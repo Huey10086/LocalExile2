@@ -19,6 +19,9 @@ public sealed partial class InstanceSessionPoe2
     // once heard (Continue).
     private uint _talkingTo;
     private bool _inNpcTalk;
+
+    // The open dialogue is a posting's or a glyph's text, started without the option list (DirectTalk): its end ends it.
+    private bool _directTalk;
     private IReadOnlyList<string>? _finishFlag;
 
     // A voiced option whose script ends the chat (NpcTalk.TalksBeforeFinishing): its finish runs at the end of its talk.
@@ -145,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
         if (Poe2QuestMarkers.Enabled
             && Poe2QuestMarkers.InteractFlags(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath, _questFlags) is { Count: > 0 } freed)
             foreach (var m in SetQuestFlags(freed)) yield return m;
-        (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk, _directTalk) = (t.Npc, false, null, null, false);
         // The NPC's own "interaction start" client Function (S→C 0x2ba): Lachlann's bitterguy_interaction_start and
         // Shambrin's shambrin_interaction_start turn them to the player (talking 1, ControlZone 15) until the player
         // walks off (their ControlZone's on_exit). Poe2ClientFunctions.InteractionStart.
@@ -156,7 +159,26 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in ChooseTalk((byte)own.Index, now)) yield return m;
             yield break;
         }
+        if (DirectTalk(ServerObjectIndex(t.Npc)!.Value) is byte text)
+        {
+            _directTalk = _objects[ServerObjectIndex(t.Npc)!.Value].Talks[text].Category == "Glyph";
+            foreach (var m in ChooseTalk(text, now)) yield return m;
+            yield break;
+        }
         yield return InstanceNpcsPoe2.Talk(t.Npc);
+    }
+
+    // The talk a click starts at once, without the option list first (the client's dialogue 0x1424ff590 takes an option's
+    // index with none open): the first voiced one still to be heard, i.e. with a QuestFlags1 flag the player lacks
+    // (NpcTalk.Unheard). The client's search for it is 0x142207490 (build 1.0.1), and its "has a quest" marker
+    // (0x1418ed0f0) is the same rule, so an NPC's Introduction left in the list kept the marker after its quest was
+    // taken (live 2026-12-25, Una). After it the options are listed; a glyph's end ends the dialogue. One whose script
+    // ends the chat (Finn leaves after his) comes after the others. Null for none, and for a glyph with several texts.
+    private byte? DirectTalk(int i)
+    {
+        var unheard = _objects[i].Talks.Values.Where(t => t.Voiced && t.Available(_questFlags, _area?.Id) && t.Unheard(_questFlags))
+            .OrderBy(t => t.FinishesChat).ThenBy(t => t.Index).ToList();
+        return unheard.Count == 0 || unheard.Count > 1 && unheard[0].Category == "Glyph" ? null : (byte)unheard[0].Index;
     }
 
     // C→S 0xa1: an option of the open dialogue, an NPCTalk row the client offered for the player's flags. As PoE1's
@@ -180,6 +202,7 @@ public sealed partial class InstanceSessionPoe2
             return sent;
         }
         if (!talk.Available(_questFlags, _area?.Id)) return [];
+        _finishAfterTalk = null;
         if (EndgameWay(talk) is { } way) return [.. EndDialogue(), .. SetQuestFlags(talk.FinishFlags), .. TakeExit(way, now) ?? []];
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
         // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
@@ -289,7 +312,8 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags(finish));
         _finishFlag = null;
-        sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
+        if (_directTalk) sent.AddRange(EndDialogue());
+        else sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
         return sent;
     }
 
@@ -315,7 +339,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EndDialogue()
     {
         uint npc = _talkingTo;
-        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk) = (0, false, null, [], null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk) = (0, false, null, [], null, false);
         _acceptDelayed = [];
         CloseShop();
         CloseRewardWindow();
