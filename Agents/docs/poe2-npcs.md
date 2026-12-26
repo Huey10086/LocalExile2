@@ -23,6 +23,13 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
   RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of
   NPCTalk `_3` and none of `_4`; the server refuses an option the flags exclude. `server_objects.py` copies the base's
   rows into the variant and names the source (`"talkFrom"`: the own Id, the base's, or null for none).
+- **What a click starts at once** (1.0.1; `InstanceSessionPoe2.DirectTalk`). The client's dialogue (`0x1424ff590`) also takes an
+  option's index with no list open: the first voiced talk still to be heard, one with a QuestFlags1 flag the player lacks
+  (`NpcTalk.Unheard`; the client's search is `0x142207490`). The client's "has a quest" marker (`0x1418ed0f0`) follows the
+  same rule, so an Introduction the server left in the list kept Una's marker up after her quest was taken. Continue then
+  opens the option list. A posting's or story glyph's text (category Glyph) plays at every click and its end closes the
+  dialogue; a glyph with several texts keeps its list. A talk whose script ends the chat (Finn leaves after his) comes
+  after the others. Confirmed in game 2026-12-25: the marker goes, and Clearfell's Proclamation opens without a prompt.
   - Live 2026-12-01: the Grelwood's Hooded One in the Tree of Souls (`HoodedMentorOldForestInTree`, row 300: no NPCTalk
     rows, no `_10`, no NPCAudios) opened with no option. The client is right: he has none in the data. The server
     gave him the camp Hooded One's options by the earlier rule (the longest type Id prefixing his), which the client
@@ -265,6 +272,26 @@ Act 1 never requests: `CcSS_glyph_02` (Glyph2) is tagged `glyph02`, which no roo
 other tiles, `feature/boss_01.tdt` (tag `bosstile`; the Grim Tangle boss room asks for `MrBossman`) and
 `feature/GrimTangle_RootShadow_glyph_1.tdt` (tag `bossglyph`), are asked for by nothing. `server-objects.json` has rows
 for Glyph2 and Glyph3 (they are in the tile sets, `"tileset npc"`), so a tile placing them is served.
+
+## Lore objects
+
+The list of every lore object is the client's own: the NPCs rows with an NPCTalk row of the category `Glyph` (5). Build
+1.0.1 has 164 with a text (161 that can be built: `GargoyleGlyphInterlude`, `GrottoGlyph` and `GraveyardGlyph` have no `.ot`);
+`server_objects.py` with `POE2_EXTRA_OBJECTS=campaign-npcs` writes a row for each. The staged test `Every_lore_object_can_be_read`
+clicks every one of them, so a new build's additions are checked. What is not in the option rows is in `Poe2LoreObjects`
+(2026-12-25):
+
+- **Gates.** A shared state `unlocked`, `targetable` or `conquerors` whose 0 is `DisableTargetable(); HideMinimapIcon();`: the
+  encounter beside the object sets it to 1 (VampireGlyphAct1-5 "Sanguar Codex", FlameWraithGlyph, RashidaGlyph,
+  LocustmasterGlyph, BathysphereGlyph_, ChattersawBook, SinBook, NunLandmarkGlyph, GardensPainterGlyph_,
+  GraveyardCaretakerLandmark, PietyLetterGlyph, the Conquerors ones). Those encounters are not served, so the objects could
+  never be clicked: they start open. **If an encounter is built, close its object's gate again and open it at the end.**
+  A state with a quest flag rule stays the flag's (FaustusBoatGlyph's `reveal`, HarbourBoatshedKeyUsed).
+- **Glyph walls** (a Transitionable: Wayfarer's Stones, Varashta's Etchings, Testament of Keth ...): `on_transition` lights
+  the wall. The server transitions it in place with the flag its text sets when read (that this is the real trigger is an
+  assumption). The Architect's diaries are clickable only when transitioned, so they are created so.
+- **Nothing to read**: the Hunting Grounds' signpost's one text requires NEVER_SET, and the Abandoned Rhoa's are used up. A
+  click opens no window (before: an empty one).
 
 ## What an option does
 
