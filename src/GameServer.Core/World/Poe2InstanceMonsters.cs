@@ -3,8 +3,8 @@ using GameServer.Core.Protocol.Instance;
 namespace GameServer.Core.World;
 
 /// <summary>
-/// The monsters of each live PoE2 area instance across entries (wave 107, Game_POE2_PROGRESSION_RULES=1). PoE keeps an
-/// area instance for a while after its last player leaves (<see cref="InstanceRegistry.Lifetime"/>, 6 minutes): going
+/// The monsters of each live PoE2 area instance across entries (wave 107). PoE keeps an
+/// area instance for a while after its last player leaves (<see cref="InstanceRegistry.Lifetime"/>, 8 minutes): going
 /// back in finds the monsters killed still dead and the same packs in the same places. Without this the Gateway rolled
 /// the area's monsters again on every entry, so a monster killed came back on a re-entry.
 /// <list type="bullet">

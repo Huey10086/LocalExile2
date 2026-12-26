@@ -122,6 +122,22 @@ public class MonsterWalkTests
     }
 
     [Fact]
+    public void Short_chase_leg_turns_without_a_stop_or_an_idle_decision_interval()
+    {
+        var s = TwoZombies((230, 200), (250, 250));
+        s.Tick(0);
+        var walk = s.MonsterWalkOf(0);
+        Assert.True(walk.Walking);
+        walk.Go((230, 201), 0);
+        var lines = new List<string>();
+        s.MonsterTrace = lines.Add;
+        s.Tick(0.15);
+        Assert.True(walk.Walking);
+        Assert.True(walk.Direction.X < 0);
+        Assert.DoesNotContain(lines, line => line.StartsWith($"move {s.MonsterId(0)} 0,0 "));
+    }
+
+    [Fact]
     public void Two_monsters_coming_the_same_way_stop_apart()
     {
         var session = TwoZombies((215, 200), (216, 201));

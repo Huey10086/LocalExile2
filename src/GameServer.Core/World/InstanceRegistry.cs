@@ -7,7 +7,7 @@ namespace GameServer.Core.World;
 /// <item>Each league shares one town instance. A capture tour can request a private layout with another seed.</item>
 /// <item>Other areas can have any number of instances. A plain area transition click joins the character's previous live instance of
 /// that area, else creates one; the instance chooser (Ctrl+click on an area transition) lists them and can create a new one.</item>
-/// <item>An instance is kept for <see cref="Lifetime"/> (default 6 minutes, within the observed 5–7) after its last player
+/// <item>An instance is kept for <see cref="Lifetime"/> (default 8 minutes) after its last player
 /// leaves, then it is gone; a town is recreated on the next entry.</item>
 /// </list>
 /// Thread-safe. Time comes from <see cref="TimeProvider"/> so tests can move it.
@@ -20,7 +20,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = [];
     private ulong _nextId = 1;
 
-    public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(6);
+    public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(8);
 
     /// <summary>Areas that are towns (WorldAreas.IsTown), by HASH16. Defaults to the towns known so far.</summary>
     public IReadOnlySet<ushort> Towns { get; init; } = Poe2Areas.Act1.Where(a => a.Town).Select(a => a.Hash).ToHashSet();
@@ -76,8 +76,8 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         lock (_lock)
         {
             if (!_instances.TryGetValue(id, out var inst)) return;
-            inst.Players.Remove(character);
-            if (inst.Players.Count == 0) inst.EmptySince = _clock.GetUtcNow();
+            // A transfer already removes the player. Its later disconnect must not restart the timer.
+            if (inst.Players.Remove(character) && inst.Players.Count == 0) inst.EmptySince = _clock.GetUtcNow();
         }
     }
 
@@ -124,7 +124,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     public AreaInstanceState? Get(ulong id)
     {
-        lock (_lock) return _instances.GetValueOrDefault(id);
+        lock (_lock) { Prune(); return _instances.GetValueOrDefault(id); }
     }
 
     private static string LeagueKey(string? league) => string.IsNullOrWhiteSpace(league) ? "STANDARD" : league.Trim().ToUpperInvariant();

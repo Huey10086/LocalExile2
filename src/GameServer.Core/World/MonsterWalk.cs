@@ -9,7 +9,7 @@ namespace GameServer.Core.World;
 /// does not put it there but turns it towards a point 180 units (16.6 cells) ahead of that cell on the sent direction
 /// (world handler 0x142159271 on Steam build 26744644, with patch_position.py), so a move sent again with the server's
 /// current cell pulls a client that drifted off the line back onto it without a snap. So, while walking, the move is sent
-/// again every <see cref="CorrectionSeconds"/>, not only when the direction changes, and the estimate keeps a fractional
+/// again periodically, allowing a client repath on long straight legs, and the estimate keeps a fractional
 /// position (each re-plan rounding to whole cells walked it off the client's by up to half a cell).
 /// </summary>
 public sealed class MonsterWalk
@@ -17,7 +17,7 @@ public sealed class MonsterWalk
     /// <summary>The length of a sent direction (the client's own, wave 12).</summary>
     public const int DirectionLength = 180;
 
-    /// <summary>A walking object's move is sent again at least this often (seconds), to correct the client's.</summary>
+    /// <summary>Base correction interval in seconds for a walking object.</summary>
     public const double CorrectionSeconds = 0.25;
 
     /// <summary>A change of direction smaller than this (summed over both axes) is not sent before the correction is due.</summary>
@@ -260,7 +260,14 @@ public sealed class MonsterWalk
         (_fromX, _fromY, To, Start, Arrive) = (x, y, target, now, now + length / Math.Max(0.1, Speed));
         var direction = ((int)Math.Round(dx * DirectionLength / length), (int)Math.Round(dy * DirectionLength / length));
         bool turned = Math.Abs(direction.Item1 - Direction.X) + Math.Abs(direction.Item2 - Direction.Y) >= TurnThreshold;
-        if (Walking && !turned && now - _lastSent < correction - 1e-9) return null;
+        // A simulated client already refreshes its path every RepathSeconds. Do not
+        // restart that same long straight leg on the very same decision. A changed
+        // speed must replace the plan immediately, after advancing at its old speed.
+        bool speedChanged = Simulating && _plans[^1].Speed != Speed;
+        if (Simulating && correction == CorrectionSeconds && direction == Direction
+            && length > DirectionLength * UnitsToCells && _plans[^1].Path.Count > 1)
+            correction += RepathSeconds;
+        if (Walking && !turned && !speedChanged && now - _lastSent < correction - 1e-9) return null;
         (Walking, Direction, _lastSent) = (true, direction, now);
         Replan(x, y, now);
         return new Order(direction.Item1, direction.Item2, at.Item1, at.Item2);

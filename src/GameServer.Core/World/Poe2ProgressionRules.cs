@@ -17,8 +17,7 @@ namespace GameServer.Core.World;
 /// </summary>
 public static class Poe2ProgressionRules
 {
-    /// <summary>Game_POE2_PROGRESSION_RULES=1 turns the rules on (the death penalty, the level 95+ penalty, and the
-    /// Gateway's per-instance monster memory).</summary>
+    /// <summary>Game_POE2_PROGRESSION_RULES=1 turns the rules on (the death penalty and the level 95+ penalty).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROGRESSION_RULES") == "1";
 
     /// <summary>The share of the current level's experience a death in the endgame loses.</summary>
