@@ -58,4 +58,26 @@ public class SupportLevelPoe2Tests
             Assert.Equal([Poe2Gems.EncodeSupport(4275, 15, 14, 0), Poe2Gems.EncodeSupport(4276, 15, 14, 1)], legacy);
         }
     }
+
+    [Fact]
+    public void Support_craft_state_survives_alongside_extended_levels_after_reordering()
+    {
+        var skill = SpellsPoe2Tests.Spark;
+        var support = new Poe2Gems.Gem("support", 4275, "Test", 11, 21, 31, 1, Poe2Gems.SupportKind, 1, 0, 0, 100,
+            new(11, "Test", 11, null, null), [new(1, 402, [502]), new(40, 403, [503])], GemType: 1);
+        var table = new Poe2Gems([skill, support, support with { Row = 4276, Id = "other", Hash = 12 }], []);
+        int[] saved = [Poe2Gems.Encode(skill.Row, 1, 14), Poe2Gems.EncodeSupport(4275, 16, 14, 0),
+            Poe2Gems.EncodeSupport(4276, 40, 14, 1), Poe2Gems.EncodeSupportState(17, true, 14, 1)];
+        for (int n = 0; n < 2; n++)
+        {
+            var player = new PlayerObjectPoe2(200, 200, Life: 55, Mana: 44, Skills: InstanceGemsPoe2.Skills(table, saved));
+            var session = new InstanceSessionPoe2(player, gemTable: table, gems: saved);
+            saved = [.. session.Gems.Distinct().Order()];
+            var sockets = InstanceGemsPoe2.SavedSupports(table, saved);
+            Assert.Equal(16, sockets[14][0].Level);
+            Assert.Equal(40, sockets[14][1].Level);
+            Assert.Equal(6, saved.Length);
+            Assert.Contains(Poe2Gems.EncodeSupportState(17, true, 14, 1), saved);
+        }
+    }
 }

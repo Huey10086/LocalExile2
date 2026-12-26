@@ -377,6 +377,26 @@ public class GemSupportsPoe2Tests
     // The skill panel's gem goes back to the inventory with its supports and its level, survives a save and a reload,
     // and goes back into a skill slot from the inventory with the same supports.
     [Fact]
+    public void Moving_the_whole_gem_carries_quality_and_corruption_to_the_new_slot()
+    {
+        var session = InWorld(null, [Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 2, 0, 1),
+            Poe2Gems.EncodeSupportState(15, true, 0, 1)]);
+        session.Handle(GridPickUp(SkillSlots, session.SkillSlots.Single().Id), 0);
+        Assert.Empty(session.Gems);
+        Assert.Equal(15, session.Held!.Item.Sockets[1].Gem!.Quality);
+        Assert.True(session.Held!.Item.Sockets[1].Gem!.Corrupted);
+        session.Handle(GridPlace(SkillSlots, 3, 0), 1);
+        Assert.Contains(Poe2Gems.EncodeSupportState(15, true, 3, 1), session.Gems);
+        Assert.DoesNotContain(Poe2Gems.EncodeSupportState(15, true, 0, 1), session.Gems);
+        var restored = InWorld(null, session.Gems.ToArray());
+        var nested = restored.SkillSlots.Single().Item.Sockets[1].Gem!;
+        Assert.True(nested.SocketedSupport);
+        Assert.Equal(15, nested.Quality);
+        Assert.True(nested.Corrupted);
+        Assert.Equal(2, nested.GemExperience);
+    }
+
+    [Fact]
     public void A_skill_gem_taken_from_the_skill_slots_keeps_its_supports_and_returns_with_them()
     {
         var session = InWorld(null, [Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 2, 0, 1)]);

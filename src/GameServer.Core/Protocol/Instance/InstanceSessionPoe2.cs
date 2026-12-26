@@ -1028,6 +1028,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(ScheduledTick(now));
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));
             sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
+            if (_finishers.Count > 0) ExpireCombo(now);
             if (_comboChanges.Count > 0)
             {
                 var changed = (_player.Skills ?? []).Where(s => _comboChanges.Contains(s.Id)).ToList();

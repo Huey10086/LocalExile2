@@ -115,15 +115,37 @@ public sealed partial class InstanceSessionPoe2
 
     // The gem of a slot as an item of the skill slots inventory, with its support sockets and the supports in
     // them (each as its own item, the Sockets component's nested item data).
-    private Item SlotItem(byte slot) => SlotItem(_gems[slot].Gem, _gems[slot].Level, _supports.GetValueOrDefault(slot));
+    private Item SlotItem(byte slot) => SlotItem(_gems[slot].Gem, _gems[slot].Level, _supports.GetValueOrDefault(slot), slot);
 
-    private Item SlotItem(Poe2Gems.Gem gem, int level, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>? sockets)
+    // A preview can be for a different skill about to displace this slot. Do not
+    // borrow its former socket state or mutate anything until placement succeeds.
+    private void AdoptSockets(byte slot, Item source, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)> supports)
+    {
+        ForgetSockets(slot);
+        if (supports.Count == 0) return;
+        _supports[slot] = supports;
+        foreach (int i in supports.Keys)
+            if (source.Sockets[i].Gem is { } child)
+                SetSupportState(slot, i, child.Quality, child.Corrupted);
+        RefreshFinisher(slot);
+    }
+
+    private void ForgetSockets(byte slot)
+    {
+        _supports.Remove(slot);
+        for (int i = 0; i < InstanceGemsPoe2.SupportSocketCount; ++i)
+            _supportStates.Remove((slot, i));
+        _finishers.Remove(InstanceGemsPoe2.FirstGemSkillId + slot);
+    }
+
+    private Item SlotItem(Poe2Gems.Gem gem, int level, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>? sockets, byte? slot = null, Item? source = null)
     {
         var item = GemItem(gem, level, ["Base", "SkillGem", "Quality", "Sockets"]);
         return item with
         {
             Sockets = [.. Enumerable.Range(0, InstanceGemsPoe2.SupportSocketCount).Select(i => new ItemSocket(Poe2Items.SupportSocketColour,
-                sockets is not null && sockets.ContainsKey(i) ? SupportItem(slot, i) : null))],
+                sockets is null || !sockets.ContainsKey(i) ? null
+                    : (slot is byte active ? SupportItem(active, i) : source!.Sockets[i].Gem!) with { SocketedSupport = true }))],
         };
     }
 
@@ -204,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);
         _nextPersistentCheck = 0;
-        _supports.Remove(slot);
+        ForgetSockets(slot);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
@@ -284,7 +306,7 @@ public sealed partial class InstanceSessionPoe2
             return _skillSlots.Restore(entry.Item, 1, 1, entry.X, entry.Y) is { } back ? [removed, back] : [removed];
         byte slot = entry.X;
         _gems.Remove(slot);
-        _supports.Remove(slot);
+        ForgetSockets(slot);
         uint skillId = InstanceGemsPoe2.FirstGemSkillId + slot;
         var messages = new List<byte[]> { removed, held };
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skillId)] };
@@ -319,7 +341,7 @@ public sealed partial class InstanceSessionPoe2
         if (_mainInventory.Take(entry.Id, 1) is not { } taken) return [];
         var messages = new List<byte[]> { taken };
         _gems[slot] = (gem, level);
-        if (supports.Count > 0) _supports[slot] = supports; else _supports.Remove(slot);
+        AdoptSockets(slot, entry.Item, supports);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         _clientSkills.Add(skill.Id);
@@ -356,7 +378,7 @@ public sealed partial class InstanceSessionPoe2
         byte slot = (byte)place.X;
         int level = gem.ItemLevel(held.Item.GemExperience);
         var supports = SupportsOfItem(held.Item);
-        var item = SlotItem(gem, level, supports);
+        var item = SlotItem(gem, level, supports, source: held.Item);
         if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills), [.. supports.Values]) is not { } skill) return [];
         if (_cursor.Remove(held.Id) is not { } gone) return [];
         var messages = new List<byte[]> { gone };
@@ -365,7 +387,7 @@ public sealed partial class InstanceSessionPoe2
         messages.Add(done.Change);
         if (done.Displaced is { } displaced && _cursor.Add(displaced.Item, 1, 1, 1) is { } swapped) messages.Add(swapped);
         _gems[slot] = (gem, level);
-        if (supports.Count > 0) _supports[slot] = supports; else _supports.Remove(slot);
+        AdoptSockets(slot, held.Item, supports);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         _clientSkills.Add(skill.Id);
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
@@ -530,6 +552,8 @@ public sealed partial class InstanceSessionPoe2
         var messages = new List<byte[]> { taken };
         sockets[socket] = (gem, level);
         _supports[targetSlot] = sockets;
+        SetSupportState(targetSlot, socket, entry.Item.Quality, entry.Item.Corrupted);
+        RefreshFinisher(targetSlot);
         if (_skillSlots.Replace(slotEntry.Id, SlotItem(targetSlot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + targetSlot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {
@@ -550,7 +574,7 @@ public sealed partial class InstanceSessionPoe2
         if (from == _skillSlots || _gems.ContainsKey(slot) || _skillSlots.Items.Any(e => e.X == slot)) return [];
         int level = gem.ItemLevel(entry.Item.GemExperience);
         var supports = SupportsOfItem(entry.Item);
-        var item = SlotItem(gem, level, supports);
+        var item = SlotItem(gem, level, supports, source: entry.Item);
         if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills), [.. supports.Values]) is not { } skill) return [];
         if (from.Take(entry.Id, 1) is not { } taken) return [];
         var messages = new List<byte[]> { taken };
@@ -561,7 +585,7 @@ public sealed partial class InstanceSessionPoe2
         }
         messages.Add(placed);
         _gems[slot] = (gem, level);
-        if (supports.Count > 0) _supports[slot] = supports; else _supports.Remove(slot);
+        AdoptSockets(slot, entry.Item, supports);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         _clientSkills.Add(skill.Id);
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));

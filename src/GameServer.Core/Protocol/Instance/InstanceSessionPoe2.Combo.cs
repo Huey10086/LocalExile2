@@ -33,6 +33,16 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    private void ExpireCombo(double now)
+    {
+        foreach (var (id, finisher) in _finishers)
+            if (finisher.Count > 0 && finisher.Expires <= now)
+            {
+                finisher.Count = 0;
+                DisplayCombo(id, 0);
+            }
+    }
+
     // The target, ground and held paths all check the same gate before mana or an action echo.
     private bool PayAttack(uint id, double now, out byte[][] sent)
     {

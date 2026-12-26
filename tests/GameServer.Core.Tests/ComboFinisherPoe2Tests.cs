@@ -94,6 +94,19 @@ public class ComboFinisherPoe2Tests
     }
 
     [Fact]
+    public void Combo_expires_on_the_panel_and_in_the_payment_gate_together()
+    {
+        var s = Session(1);
+        int Visible() => s.PlayerSkills.Single(skill => skill.Id == First + 1).SkillStats?
+            .FirstOrDefault(stat => stat.Key == InstanceGemsPoe2.ComboCurrentStat).Value ?? 0;
+        Swing(s, 0, 0);
+        Assert.Equal(GameServer.Core.Protocol.Poe2Build.Is100 ? 1 : 0, Visible());
+        s.Tick(7);
+        Assert.Equal(0, Visible());
+        Assert.Empty(s.Handle(Use(s, 1), 7.1));
+    }
+
+    [Fact]
     public void Inactivity_expires_the_counter()
     {
         var s = Session(1);
