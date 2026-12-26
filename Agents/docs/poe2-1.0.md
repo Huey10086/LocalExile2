@@ -676,3 +676,64 @@ establish a safe landing. The walk grid does not validate client mesh height.
 For movement, replay a shallow diagonal along a wall, a held click, a short click
 and predictive turns. Check for duplicate orders and loss of fractional progress.
 Keep refreshing long legs until a direction order reaches the waypoint.
+
+### Movement after gear changes and held input
+
+Use the original login speed and movement_velocity_+permyriad as a pair. Recompute
+the walk speed after saved gear loads and on stat changes. Advance to the change
+time at the old speed first. Check removing the last speed modifier while walking.
+For held mouse movement, extending a straight leg with an unchanged heading keeps
+the existing direction order until its normal refresh. Turns and short goals still
+need immediate orders. Compare diagonal repeats against the last sent heading.
+
+### Player gem action effects (1.0)
+
+Regenerate gems.json with the matching client tables. GrantedEffects supplies
+default behaviour, art and hit selectors when the primary set omits them.
+Actor spawn and skill refresh use the same per-part records. Merge level stats
+with each part's own constants before scaling radii and lifetimes. A harmless
+opening action still needs its effect inputs. Keep charge-dependent projectile
+counts conditional and keep visual overrides out of weapon damage calculations.
+
+For a visual check in an isolated session, compare Glacial Cascade's wave and
+final burst, both Rolling Slam impacts and Falling Thunder with and without
+power charges. Repeat after resocketing. Serialization tests alone cannot
+confirm the client rendered a particle or played the animation to completion.
+
+### Area re-entry, movement and identification
+
+Auth keeps the same area instance until eight minutes after its last occupant
+leaves. This is a local server setting. A disconnect after transfer cannot
+extend the old timer. Gateway now sends leave on disconnect and keeps campaign
+kills independently of the experience penalty switch. A dormant add or a
+monster waiting underground can have zero life before activation. Preserve
+both on re-entry. Check 0x1e for the same instance ID before expiry and a new
+one afterwards. The terrain seed can stay pinned. Check minimap visibility
+in a live isolated session without deleting client caches.
+
+For monster movement, compare a long straight chase with a short turn.
+Use the variety speed and client repath interval. A simulated straight walk
+can skip one redundant correction. A speed change replaces the old plan.
+A short chase leg can turn on arrival without an intermediate stop.
+
+Magic, rare and unique equipment normally drops unidentified. Check drag,
+quick equip and saved inventories with automatic identification disabled.
+A Scroll of Wisdom reveals the existing explicit mods. Normal items keep
+their base properties.
+
+### Waypoint local accounts
+
+The desktop profile uses GameServer.Auth local-accounts as a one-request
+offline command. Supply a single JSON line through stdin. The supported Op
+values are list, register (Name and Password), select (Name) and credit
+(Name and positive uint Points). The reply contains Error, Active and Accounts
+with only Name, Characters and Points. Never put passwords on the command line.
+The launcher requires the local services to be stopped before changing data.
+SQLite online backups in the sibling account-backups directory include the WAL
+contents. Keep these files as private as the original saves.
+
+Selection is stored in the database metadata. Game_POE2_ACCOUNT still takes
+precedence. The local Steam profile trusts the selected identity automatically.
+A password registered here is not an access barrier for that profile. Credit
+adds to Poe2ShopPoints in a transaction and requires no character or payment.
+Refresh the list to verify a balance if a command is interrupted.
