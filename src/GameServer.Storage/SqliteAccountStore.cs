@@ -22,6 +22,8 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
         return new SqliteAccountStore(db);
     }
 
+    public string LocalAccount => db.GetMeta(LocalAccounts.Selected) ?? "steam";
+
     public Account? FindAccount(string name) => One<Account>("SELECT account FROM accounts WHERE name = $v", name);
     public Account? GetAccount(Guid id) => One<Account>("SELECT account FROM accounts WHERE id = $v", id.ToString());
     public Character? FindCharacter(string name) => One<Character>("SELECT character FROM account_characters WHERE name = $v", name);
