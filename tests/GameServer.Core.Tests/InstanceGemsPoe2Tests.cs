@@ -10,6 +10,34 @@ namespace GameServer.Core.Tests;
 public class InstanceGemsPoe2Tests
 {
     [Fact]
+    public void Action_parts_send_visual_inputs_even_when_the_opening_swing_deals_no_damage()
+    {
+        if (!Poe2Build.Is100) return;
+        var empty = new Dictionary<string, int>();
+        var effect = RollingSlam.Effect with { Types = ["Attack", "Slam"],
+            Sets = [new("start", ["base_deal_no_damage"], new Dictionary<string, int>
+                { ["skill_behaviour_variation"] = 5, ["skill_art_variation"] = 4, ["upheaval_number_of_spikes"] = 8,
+                  ["cascade_attack_base_total_distance"] = 48, ["active_skill_base_area_of_effect_radius"] = 6 }),
+                new("burst", [], new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 3,
+                    ["damage_hit_effect_index"] = 91, ["base_skill_effect_duration"] = 1200 })] };
+        var second = new Poe2Gems.LevelSet(1, new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 2 },
+            new Dictionary<string, (int, int)>(), empty);
+        var gem = RollingSlam with { Effect = effect, Levels = [new(1, 1, [2, 3], new(0, 0, [], Sets: [second]))] };
+        var skill = InstanceGemsPoe2.Skill(gem, 1, 0, new(Poe2StartingSkills.WeaponStats(10, 20, 600, 10), 0))!;
+        var start = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
+        var burst = skill.PartStats(1)!.ToDictionary(s => s.Key, s => s.Value);
+        Assert.Equal(5, start[Poe2Build.Stat(0x16e7)]);
+        Assert.Equal(4, start[Poe2Build.Stat(0x152)]);
+        Assert.Equal(8, start[Poe2Build.Stat(0x815)]);
+        Assert.Equal(48, start[Poe2Build.Stat(0x4374)]);
+        Assert.Equal(6, start[Poe2Build.Stat(0x42b6)]);
+        Assert.Equal(5, burst[Poe2Build.Stat(0x42b6)]);
+        Assert.Equal(91, burst[Poe2Build.Stat(0x2b0d)]);
+        Assert.Equal(1200, burst[Poe2Build.Stat(0x160)]);
+        Assert.DoesNotContain(Poe2Build.Stat(0x815), burst.Keys);
+    }
+
+    [Fact]
     public void Attack_panel_serializes_both_parts_without_scaling_the_weapon_twice()
     {
         var empty = new Dictionary<string, int>();

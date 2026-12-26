@@ -73,11 +73,12 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
 
     /// <summary>A gem level's own stats of its main stat set: the effect's constant stats plus the level's (the
     /// cooldown's fixed 4 s, override, added time and uses can be either).</summary>
-    public static IReadOnlyDictionary<string, int> SkillStats(Poe2Gems.Gem gem, int level)
+    public static IReadOnlyDictionary<string, int> SkillStats(Poe2Gems.Gem gem, int level, int part = 0)
     {
         var d = new Dictionary<string, int>();
-        if (gem.Effect.Sets is [var main, ..]) foreach (var (k, v) in main.Stats) d[k] = v;
-        if (gem.At(level)?.Combat?.Sets?.FirstOrDefault(s => s.Set == 0) is { } set)
+        if (gem.Effect.Sets?.ElementAtOrDefault(part) is { } definition)
+            foreach (var (k, v) in definition.Stats) d[k] = v;
+        if (gem.At(level)?.Combat?.Sets?.FirstOrDefault(s => s.Set == part) is { } set)
             foreach (var (k, v) in set.Stats) d[k] = d.GetValueOrDefault(k) + v;
         return d;
     }

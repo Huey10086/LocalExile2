@@ -24,7 +24,7 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
     bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0,
     IReadOnlyList<(uint Key, int Value)>? SkillStats = null)
 {
-    // Per-part display overrides. Stats remains the supported weapon input to combat.
+    // Per-part display and action overrides. Stats remains the supported weapon input to combat.
     internal IReadOnlyList<IReadOnlyDictionary<uint, int>>? DisplayParts { get; init; }
 
     internal IReadOnlyList<(uint Key, int Value)>? PartStats(int part)
