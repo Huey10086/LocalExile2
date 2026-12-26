@@ -166,6 +166,7 @@ public sealed partial class InstanceSessionPoe2
     private DefenceOutcome AvoidHit(int monster, double now)
     {
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
+        if (ShieldStops(monster, now)) return DefenceOutcome.Blocked;   // Raise Shield: no roll
         double accuracy = (_monsters[monster].LevelStats?.Accuracy ?? 0) * MonsterSight(monster, now);
         if (accuracy > 0)
         {

@@ -209,7 +209,7 @@ public sealed partial class InstanceSessionPoe2
         double weakest = double.MaxValue;
         for (int k = 0; k < limit; k++)
         {
-            string slot = $"poison:{k}";
+            string slot = PoisonDotKey + k;
             double rate = _spellDots.FirstOrDefault(d => d.Monster == i && d.Key == slot && d.Until > now)?.PerSecond ?? 0;
             if (rate < weakest) (key, weakest) = (slot, rate);
             if (rate == 0) break;

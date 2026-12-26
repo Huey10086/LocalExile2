@@ -274,6 +274,7 @@ public sealed partial class InstanceSessionPoe2
     // and a player's empowered attack.
     private int AdjustHit(int i, int damage, double now, bool mitigated)
     {
+        if (_dotDamage) return damage;      // damage over time has met the resistances already and is no hit
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
@@ -327,6 +328,7 @@ public sealed partial class InstanceSessionPoe2
         _wounds.Remove(i);
         BurstPlague(i, now);
         FieryDeath(i, now);
+        ContagionDeath(i, now);         // InstanceSessionPoe2.Spells.cs
         MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");
@@ -374,19 +376,6 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // The client was paused: the wave 64 timers move on by the pause too.
-    private void ShiftSkillKinds(double d)
-    {
-        for (int r = 0; r < _resummons.Count; r++) _resummons[r] = (_resummons[r].SkillId, _resummons[r].At + d);
-        for (int r = 0; r < _skillRaises.Count; r++) _skillRaises[r] = _skillRaises[r] with { At = _skillRaises[r].At + d };
-        for (int r = 0; r < _detonations.Count; r++) _detonations[r] = _detonations[r] with { At = _detonations[r].At + d };
-        for (int r = 0; r < _pendingCurses.Count; r++)
-            _pendingCurses[r] = _pendingCurses[r] with { At = _pendingCurses[r].At + d, Debuff = _pendingCurses[r].Debuff with { Until = _pendingCurses[r].Debuff.Until + d } };
-        foreach (var list in _debuffs.Values) for (int k = 0; k < list.Count; k++) list[k] = list[k] with { Until = list[k].Until + d };
-        for (int o = 0; o < _offerings.Count; o++) _offerings[o] = _offerings[o] with { Until = _offerings[o].Until + d };
-        foreach (var b in _burns) (b.Until, b.Next) = (b.Until + d, b.Next + d);
-        foreach (var m in _minions) m.FocusUntil += d;
-    }
     // The wave 64 work of a frame: persistent skills and Spirit, resummons, raises and explosions, curses, the hound's
     // and Herald of Ash's burning, and the offerings run out.
     private IEnumerable<byte[]> SkillKindsTick(double now)

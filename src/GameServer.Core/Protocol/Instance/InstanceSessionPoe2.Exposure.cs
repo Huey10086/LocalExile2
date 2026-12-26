@@ -29,6 +29,7 @@ public sealed partial class InstanceSessionPoe2
             if (prior.Points <= points && prior.Until <= until) list.RemoveAt(k);
         }
         list.Add(new(type, points, until));
+        WakeLifeDrain(now);
         measure?.Emit("exposure", now, PlayerId, MonsterId(i), new { type = type.ToString(), points, until });
     }
 
