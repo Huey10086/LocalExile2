@@ -27,6 +27,25 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // Each finisher tracks strikes from other skills. Replacing its skill record resets the counter.
+    private readonly HashSet<uint> _comboChanges = [];
+
+    private static int ComboStat(GrantedSkillPoe2 skill, uint key) =>
+        skill.SkillStats?.FirstOrDefault(s => s.Key == key).Value ?? 0;
+
+    private static bool WaitingForCombo(GrantedSkillPoe2 skill) =>
+        ComboStat(skill, InstanceGemsPoe2.ComboCurrentStat) < ComboStat(skill, InstanceGemsPoe2.ComboRequiredStat);
+
+    private void DisplayCombo(uint id, int count)
+    {
+        if (!Poe2Build.Is100 || _player.Skills?.FirstOrDefault(s => s.Id == id) is not { SkillStats: not null } skill
+            || ComboStat(skill, InstanceGemsPoe2.ComboCurrentStat) == count) return;
+        var updated = skill with { SkillStats = [.. skill.SkillStats.Select(s =>
+            s.Key == InstanceGemsPoe2.ComboCurrentStat ? (s.Key, count) : s)] };
+        _player = _player with { Skills = [.. _player.Skills.Select(s => s.Id == id ? updated : s)] };
+        _comboChanges.Add(id);
+    }
+
     // A hit of `damage` from the skill `skillId` on the i-th monster, with its supports' on-hit effects; a skill without
     // supports (or not a gem's) is a plain DamageMonster.
     private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now)
@@ -61,6 +80,8 @@ public sealed partial class InstanceSessionPoe2
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
         var conditions = new HashSet<string>();
         if (m.MomentumUnits > 0 && Walk.DistanceAt(now) * UnitsPerCell - m.DistanceAtUse >= m.MomentumUnits) conditions.Add("momentum");
+        // The use already passed the threshold before paying mana. All hits of that use qualify.
+        if (m.ComboRequired > 0 && Poe2Build.Is100) conditions.Add("support_combo_finisher_damage_+%_final");
         if (_monsterLife[i] <= full * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.TargetLowLife);
         if (_monsterLife[i] >= full) conditions.Add(SupportsPoe2.Conditions.TargetFullLife);
         if (_playerLife <= _maximumLife * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.UserLowLife);

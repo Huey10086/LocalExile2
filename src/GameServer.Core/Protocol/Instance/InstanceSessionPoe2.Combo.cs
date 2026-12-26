@@ -29,6 +29,7 @@ public sealed partial class InstanceSessionPoe2
             if (now >= finisher.Expires) finisher.Count = 0;
             finisher.Count = Math.Min(finisher.Count + 1, finisher.Required);
             finisher.Expires = now + 6;
+            DisplayCombo(id, finisher.Count);
         }
     }
 
@@ -39,6 +40,7 @@ public sealed partial class InstanceSessionPoe2
         sent = [];
         if (now >= finisher.Expires || finisher.Count < finisher.Required || !SpendMana(id, out sent)) return false;
         finisher.Count = 0;
+        DisplayCombo(id, 0);
         return true;
     }
 }

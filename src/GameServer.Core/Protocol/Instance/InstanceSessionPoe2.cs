@@ -376,6 +376,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleTownPortal(message, now) is { } townPortal) return townPortal;   // C→S 0xd0, a Portal Scroll, a portal's click
         // Checkpoint travel: the destination list asked for (wire 0x354) and a node of the area map picked (wire 0x356).
         if (HandleCheckpointMessage(message, now) is { } checkpointAnswer) return checkpointAnswer;
+        if (InWorld && InstanceGemsPoe2.ReadGemPanelDrag(message) is { } drag) return GemPanelDrag(drag);
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
@@ -435,7 +436,23 @@ public sealed partial class InstanceSessionPoe2
         {
             // A support socket on a granted skill is a different target even when the socket number matches a jewel.
             if (click.InherentSkill != byte.MaxValue) return SocketInherentSupport(click);
-            if (IsGemSocket(click)) return SocketGem(click);
+            if (IsGemSocket(click))
+            {
+                var socketed = SocketGem(click);
+                if (socketed.Count > 0) return socketed;
+                // The gem panel names a socketed skill gem with the same 0x38 / 0x39 form as a socket click: with the
+                // cursor empty and no support socket changed, the click is the skill gem leaving its skill slot.
+                return PickUpSkillGem(new InstanceItemsPoe2.PickUp(click.InventoryId, click.ItemId, 0, 0xff, 0));
+            }
+            // A skill gem held on the cursor clicked onto a skill slot (the same 0x39 / 0x38 panel click that puts a
+            // support in a socket): the socket field names the skill slot. The main
+            // inventory is accepted as well: the panel's click may name the gem's own bag inventory instead of 63.
+            if (click.Place && HeldSkillGemItem() is not null
+                && (click.InventoryId == _skillSlots.InventoryId || click.InventoryId == _mainInventory.InventoryId || InventoryOf(click.InventoryId) is null))
+            {
+                byte? gemSlot = click.Socket < InstanceGemsPoe2.SkillSlotCount ? (byte)click.Socket : null;
+                if (gemSlot is byte s) return PlaceSkillGem(new InstanceItemsPoe2.Place(_skillSlots.InventoryId, s, 0, false));
+            }
             if (SocketJewel(click) is { } jewel) return jewel;
         }
         if (InWorld && InstanceItemsPoe2.ReadPickUp(message) is { } pickUp) return PickUpItem(pickUp);
@@ -465,8 +482,13 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceStashTabsPoe2.ReadColourTab(message) is { } colour) return ColourStashTab(colour.Kind, colour.Tab, colour.Colour, now);
         if (InWorld && InstanceEquipmentPoe2.ReadSwapWeaponSet(message) is byte weaponSet) return SwapWeaponSet(weaponSet);
         // 0x70 names the inventory: a right-click in the main inventory uses the item there (a quest item, wave 50).
+        // A right-click on a skill slot's gem (0x70 naming the skill slots) takes the gem off to the cursor as the
+        // panel's 0x39 / 0x38 click does.
         if (InWorld && InstanceFlasksPoe2.ReadUseFlask(message) is { } flask)
-            return flask.InventoryId == _mainInventory.InventoryId ? UseItem(flask.ItemId) : UseFlask(flask, now);
+            return flask.InventoryId == _mainInventory.InventoryId ? (IsSkillGem(flask.ItemId) ? UseSkillGem(flask.ItemId) : UseItem(flask.ItemId))
+                : _skillSlots.Find(flask.ItemId) is not null && (flask.InventoryId == _skillSlots.InventoryId || InventoryOf(flask.InventoryId) is null)
+                    ? PickUpSkillGem(new InstanceItemsPoe2.PickUp(flask.InventoryId, flask.ItemId, 0, 0xff, 0))
+                    : UseFlask(flask, now);
         // The flask bar's slot (build 26744644): the flask whose cell is that slot.
         if (InWorld && InstanceFlasksPoe2.ReadUseFlaskSlot(message) is uint slot)
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
@@ -567,7 +589,7 @@ public sealed partial class InstanceSessionPoe2
         // A gem's attack lands as its data says (InstanceSessionPoe2.Attacks.cs); any other attack hits the monster once.
         if (MonsterIndex(target) is int monster && AttackPoe2.Of(skill) is { } attack && !BeginSkillAttack(skill.Id, attack, monster, (0, 0), now))
             BeginAttack(monster, attack, now, skill.Id);
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, cell.X, cell.Y, skill.Id, flags, target);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, cell.X, cell.Y, InstanceGemsPoe2.ClientSkillId(skill.Id), flags, target);
     }
 
     // The next swing of a held use, once the last one has ended.
@@ -654,7 +676,7 @@ public sealed partial class InstanceSessionPoe2
             _attackFreeAt = swing + seconds;
             NoteActionTiming(skillId, swing, seconds);
         }
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, InstanceGemsPoe2.ClientSkillId(skillId), flags);
     }
 
     // The client walking the player into reach of a cell it attacks at the ground: from From (at Start) to Stop (at
@@ -868,8 +890,9 @@ public sealed partial class InstanceSessionPoe2
         if (CombatRules && attack)
         {
             if (PlayerAttackRoll(a.Monster, a.SkillId, from, now, damage) is not { } landed) yield break;
-            damage = WholeHit(MitigateAttack(a.Monster, a.SkillId, landed, DamagePoe2.Of(DamageType.Physical, landed.Damage), now).Total);
+            damage = WholeHit(MitigateAttack(a.Monster, a.SkillId, landed, a.Attack.Split(landed.Damage), now).Total);
         }
+        if (!a.Attack.Projectile && damage > 0) GainCombo(a.SkillId, now);
         ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
         yield return TrackHit(a.Attack.Projectile
             ? ProjectileHitAction
@@ -886,6 +909,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
+        if (before <= 0) yield break;   // overlapping hits cannot replay a death or its rewards
         // Damage over time has met this and the Toughness on its exact amount (SpellDotTick).
         if (!_dotDamage) damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
         int afterShock = damage;
@@ -1003,6 +1027,12 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(ScheduledTick(now));
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));
             sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
+            if (_comboChanges.Count > 0)
+            {
+                var changed = (_player.Skills ?? []).Where(s => _comboChanges.Contains(s.Id)).ToList();
+                if (changed.Count > 0) sent.Add(InstanceGemsPoe2.ActorSkills(PlayerId, changed));
+                _comboChanges.Clear();
+            }
             sent.AddRange(PickupTick(now));
             sent.AddRange(GoldTick(now));
             sent.AddRange(TalkTick(now));

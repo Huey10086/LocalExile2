@@ -204,7 +204,7 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         var (x, y) = Walk.Cell(now);
         if (RaiseOf(skillId, (x, y), aim, now + UnearthDelay) is { } raise) _raises.Add(raise);
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, InstanceGemsPoe2.ClientSkillId(skillId), flags);
     }
 
     private static (int X, int Y) MinionCell(Minion m, double now) => m.Walk.Cell(now);

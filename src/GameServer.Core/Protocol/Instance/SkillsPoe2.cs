@@ -31,6 +31,16 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
     // Server-side gem record only. A hidden cooldown bar must not disable the cooldown itself.
     // Null on records built by older or non-gem paths, where the handler must resolve it.
     internal bool? HasResolvedCooldown { get; init; }
+    // Per-part display overrides. Stats remains the supported weapon input to combat.
+    internal IReadOnlyList<IReadOnlyDictionary<uint, int>>? DisplayParts { get; init; }
+
+    internal IReadOnlyList<(uint Key, int Value)>? PartStats(int part)
+    {
+        if (DisplayParts is null || part >= DisplayParts.Count || DisplayParts[part].Count == 0)
+            return part == 0 ? RecordStats : null;
+        var values = DisplayParts[part];
+        return [.. (RecordStats ?? []).Where(s => !values.ContainsKey(s.Key)), .. values.Select(s => (s.Key, s.Value))];
+    }
 
     /// <summary>The record's stats list: <see cref="Stats"/>, then each <see cref="SkillStats"/> entry whose key is not in
     /// it.</summary>
@@ -115,8 +125,8 @@ public static class ActorSkillsPoe2
             w.U32(0);
         }
         w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
-         .Stats(s.RecordStats);
-        foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
+         .Stats(s.PartStats(0));
+        for (int part = 1; part <= (s.AdditionalStatSetRows?.Count ?? 0); part++) w.Stats(s.PartStats(part));
         if (s.Minion) w.U8(0);   // no minion entries: the server summons none
         w.U8(0);
     }

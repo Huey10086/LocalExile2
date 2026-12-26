@@ -71,6 +71,7 @@ public sealed class SkillModifiers
     public double CostMultiplier { get; set; } = 1;
 
     // Damage.
+    public int ComboRequired { get; set; }
     public List<DamageMore> More { get; } = [];
     public Dictionary<(DamageType From, DamageType To), int> Conversion { get; } = [];
     /// <summary>Gained as extra damage: from a type (null: all the damage) to a type, in percent.</summary>
@@ -162,7 +163,6 @@ public sealed class SkillModifiers
 
     // Projectiles.
     // Combo Finisher is conditional on paying for a ready attack. Its bonus does not belong in the hand stats.
-    internal int ComboRequired { get; set; }
     internal int ComboDamage { get; set; }
     public int AdditionalProjectiles { get; set; }
     public int PierceChance { get; set; }
@@ -725,6 +725,7 @@ public static class SupportsPoe2
                 m.WhileActive = m.WhileActive with { LifeFlasks = m.WhileActive.LifeFlasks + value }; return;
             case "support_cannibalism_recover_%_maximum_life_on_kill":
                 m.WhileActive = m.WhileActive with { LifeOnKill = m.WhileActive.LifeOnKill + value }; return;
+            case "support_combo_finisher_required_number_of_combo_stacks": m.ComboRequired = value; return;
             // Cost.
             case var s when s.StartsWith("support_") && s.EndsWith("cost_+%_final") && !s.Contains("spirit") && !s.Contains("life_cost"):
                 m.CostMultiplier *= more; return;

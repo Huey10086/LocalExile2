@@ -129,6 +129,11 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (!_hitSourceSet && _persistentBonuses.LifeOnKill > 0)
             sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * _persistentBonuses.LifeOnKill / 100.0));
+        int Gain(string stat) => stats.GetValueOrDefault(stat) + skillStats.GetValueOrDefault(stat);
+        int life = Gain("base_life_gained_on_enemy_death") + _maximumLife * Gain("recover_%_maximum_life_on_kill") / 100;
+        int mana = Gain("base_mana_gained_on_enemy_death") + _maximumMana * Gain("maximum_mana_%_gained_on_kill") / 100;
+        if (life > 0) sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, life));
+        if (mana > 0) sent.AddRange(RecoverPlayer(InstanceCombatPoe2.ManaPool, mana));
         sent.AddRange(FlaskChargesOnKill(rarity, stats, skillStats));
         if (skillStats.GetValueOrDefault("gain_X_flask_and_charm_charges_on_kill") is > 0 and var extra)
             sent.AddRange(AddFlaskCharges((_, _) => extra));
