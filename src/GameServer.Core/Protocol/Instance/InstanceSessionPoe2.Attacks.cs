@@ -477,7 +477,7 @@ public sealed partial class InstanceSessionPoe2
         }
         int before = _monsterLife[i];
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
-        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null)) yield return m; }
+        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null, stunScale: use?.Modifiers.HitStunMore ?? 1)) yield return m; }
         finally { _stunHitMelee = false; }
         if (use is null) yield break;
         if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && use.Gem.Is("Strike"))
