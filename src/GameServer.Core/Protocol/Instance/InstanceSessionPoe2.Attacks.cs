@@ -49,6 +49,7 @@ public sealed partial class InstanceSessionPoe2
     /// no echo and costs nothing.</summary>
     private bool AttackRefused(uint skillId)
     {
+        var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
         if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
         return !AttacksPoe2.WeaponAllows(g.Gem, skill is null ? 0 : AttackPoe2.WieldableOf(skill));
     }

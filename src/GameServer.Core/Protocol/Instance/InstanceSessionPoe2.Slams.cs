@@ -181,7 +181,7 @@ public sealed partial class InstanceSessionPoe2
                 var target = MonsterCell(i, now);
                 yield return TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags,
                     InstanceSkillsPoe2.HitAngle(target.X - from.X, target.Y - from.Y)), i, now);
-                if (GemOf(hit.SkillId) is null && hit.Maximum > 0) UpdateCombo(hit.SkillId, consume: false);
+                if (GemOf(hit.SkillId) is null && hit.Maximum > 0) GainCombo(hit.SkillId, now);
                 foreach (var m in DamageMonsterWith(hit.SkillId, i,
                     Increased(_random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), hit.Increase), now)) yield return m;
             }
