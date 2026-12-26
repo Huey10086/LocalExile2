@@ -356,7 +356,7 @@ sealed class ServerLevelsPoe2
     }
 
     internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation, o.Height, Way: o.Way, Target: o.Target,
-        OpenFlag: o.OpenFlag, Scripted: o.Scripted);
+        OpenFlag: o.OpenFlag, Scripted: o.Scripted) { Pose = o.Pose };
 
     static Poe2PlacedObject ToData(Poe2Areas.PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
 

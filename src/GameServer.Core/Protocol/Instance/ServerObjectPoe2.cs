@@ -82,6 +82,9 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// </summary>
     public float? Height { get; init; }
 
+    /// <summary>Its level line's lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public World.Poe2Pose? Pose { get; init; }
+
     /// <summary>The parts (shared states by name, or <see cref="World.Poe2QuestTriggers.Transition"/>) whose quest flag
     /// change is sent to the object in place (S→C 0x2f9 to its StateMachine and Transitionable) instead of creating it
     /// again, so the client plays its on_transition / on_state_* events
@@ -361,8 +364,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
                 // Monster.ot has 0 (the Gateway sends the player 0 and the monsters 1).
                 case "Positioned":
-                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
-                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose);
                     break;
                 case "Animated":
                     w.U8((byte)((Model is null ? 0 : 1) | (Clip is null ? 0 : ClipThen is null ? 8 : 0x28)));

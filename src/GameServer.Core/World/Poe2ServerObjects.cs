@@ -223,7 +223,7 @@ public static class Poe2ServerObjects
                 if (skipped.Add(t.Id)) notes.Add($"{t.Id}: {reason}");
                 continue;
             }
-            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height };
+            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height, Pose = o.Pose };
             placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
         placed.AddRange([.. Poe2Ghosts.Of(objects, placed)]);

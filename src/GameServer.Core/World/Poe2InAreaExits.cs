@@ -23,6 +23,11 @@ public static class Poe2InAreaExits
     public sealed record End(string Tag, int X, int Y, int ToX, int ToY, string Room, string ToRoom, float Rotation, string? Model,
         string? OpenFlag = null, string? OpenedBy = null)
     {
+        /// <summary>The transition's height, lean, size and mirroring.</summary>
+        public float? Height { get; init; }
+        /// <inheritdoc cref="Height"/>
+        public Poe2Pose? Pose { get; init; }
+
         public override string ToString() =>
             $"{Tag}: ({X}, {Y}) {Path.GetFileName(Room)} → ({ToX}, {ToY}) {Path.GetFileName(ToRoom)}";
     }
@@ -52,8 +57,8 @@ public static class Poe2InAreaExits
                 continue;
             }
             var (a, b) = (two[0], two[1]);
-            ends.Add(new(a.Tag, a.Object.X, a.Object.Y, b.Object.X, b.Object.Y, a.Object.Room!, b.Object.Room!, a.Object.Rotation, a.Object.Model));
-            ends.Add(new(b.Tag, b.Object.X, b.Object.Y, a.Object.X, a.Object.Y, b.Object.Room!, a.Object.Room!, b.Object.Rotation, b.Object.Model));
+            ends.Add(new(a.Tag, a.Object.X, a.Object.Y, b.Object.X, b.Object.Y, a.Object.Room!, b.Object.Room!, a.Object.Rotation, a.Object.Model) { Height = a.Object.Height, Pose = a.Object.Pose });
+            ends.Add(new(b.Tag, b.Object.X, b.Object.Y, a.Object.X, a.Object.Y, b.Object.Room!, a.Object.Room!, b.Object.Rotation, b.Object.Model) { Height = b.Object.Height, Pose = b.Object.Pose });
         }
         return ends;
     }
@@ -63,5 +68,5 @@ public static class Poe2InAreaExits
     /// (<see cref="AreaTransitionObjectPoe2.Index"/>); no connection is theirs, so 0.</summary>
     public static IEnumerable<AreaTransitionObjectPoe2> Exits(Poe2Areas.Area area, IEnumerable<End> ends) =>
         ends.Select(e => new AreaTransitionObjectPoe2(e.X, e.Y, area.Hash, Index: area.Town ? 0 : null, Rotation: e.Rotation,
-            Model: e.Model, InAreaTarget: (e.ToX, e.ToY), OpenFlag: e.OpenFlag, OpenedBy: e.OpenedBy));
+            Model: e.Model, InAreaTarget: (e.ToX, e.ToY), OpenFlag: e.OpenFlag, OpenedBy: e.OpenedBy) { Height = e.Height, Pose = e.Pose });
 }
