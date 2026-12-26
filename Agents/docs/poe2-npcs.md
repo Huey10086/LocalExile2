@@ -494,3 +494,11 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
   Countess' placement, Delwyn's hunt), as is the Caravan stop's `globals.clearsandstorm.CallOnClient( ClearTheSand )`.
 - `TalkReach` 6 cells is ours; NPC.ot's InteractionAction has `interaction_distance_override = 15` (unit not checked).
 - The IdentifyAll sound and an "items identified" chat line (PoE1 sends ClientStrings `IdentifyItemsChatMessage`).
+
+### Walking up to dialogue objects
+
+Use the ground-click path to the nominal interaction stop. Scenery can block that
+cell even when the object is visible. Allow the last reachable point up to one
+TalkReach from the nominal stop. Reject more distant misses. During interruption,
+apply the elapsed part of the approach before resolving the next click. Check both
+closing a conversation and redirecting before its arrival tick.

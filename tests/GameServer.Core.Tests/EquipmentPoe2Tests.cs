@@ -128,6 +128,22 @@ public class EquipmentPoe2Tests
         Assert.Equal(0, s.PlayerResistance(Poe2DamageType.Fire, 0));
     }
 
+    [Fact]
+    public void Worn_movement_speed_tracks_the_sent_stat_and_leaves_without_losing_progress()
+    {
+        var ring = Ring with { Implicits = [new("Test", 42, [new("base_movement_velocity_+%", 10, 10)])] };
+        var s = new InstanceSessionPoe2(new(200, 200, 58, ClassRow: Warrior.Index), walkSpeed: 40,
+            itemTypes: new[] { ring }.ToDictionary(t => t.Id),
+            items: [Saved(7, ring) with { Implicits = [new(42, [10])] }]);
+        s.Handle(AreaGenerated, 0);
+        Assert.Equal(1000, s.Sheet.Stats.Single(v => v.Key == Poe2CharacterStats.MovementVelocityPermyriad).Value);
+        Assert.Equal(44, s.Walk.Speed, 6);
+        s.Handle(Convert.FromHexString("00630080B400000000"), 0);
+        Assert.NotEmpty(s.Handle(PickUp(7, s.Worn[Poe2Equipment.Ring1Row].Single().Id), .5));
+        Assert.Equal(40, s.Walk.Speed, 6);
+        Assert.Equal((242, 200), s.Walk.Cell(1));
+    }
+
     static SavedItem Saved(uint inventory, Poe2Items.ItemType type, byte x = 0, byte y = 0) => new(inventory, x, y, type.Hash, 1);
 
     // The Inventories component update (0x2f9 to component 7; its compact length is one byte here).
@@ -349,6 +365,18 @@ public class EquipmentPoe2Tests
     }
 
     // C→S 0x35, the gamepad's equip (live 2026-12-24 on 1.0.1: wire 0x3a).
+    [Fact]
+    public void Unidentified_equipment_cannot_be_worn_by_drag_or_quick_equip()
+    {
+        var s = InWorld([Saved(Main, Cuirass) with { Rarity = (byte)ItemRarity.Rare, Unidentified = true }]);
+        uint id = IdOf(s, Cuirass);
+        Assert.False(s.MainInventory.Single(e => e.Id == id).Item.Identified);
+        Assert.Empty(s.Handle(QuickEquip(Main, id, BodyArmour), 1));
+        s.Handle(PickUp(Main, id), 2);
+        Assert.Empty(s.Handle(Place(BodyArmour), 3));
+        Assert.False(s.Held!.Item.Identified);
+    }
+
     static byte[] QuickEquip(uint inventory, uint item, uint target) =>
         Convert.FromHexString("00350000" + inventory.ToString("X8") + item.ToString("X8") + target.ToString("X8"));
 

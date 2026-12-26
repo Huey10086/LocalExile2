@@ -49,8 +49,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (slow == _playerSlow) return sent;
         _playerSlow = slow;
-        _walkSpeed = WalkSpeedAt(PlayerMovement(OwnMovementPermyriad, sprint: false));
-        Walk.SetSpeed(_sprinting ? SprintSpeed() : _walkSpeed, now);
+        RefreshWalkSpeed(now);
         sent.AddRange(InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(_sprinting)));
         return sent;
     }
@@ -94,19 +93,28 @@ public sealed partial class InstanceSessionPoe2
         return _playerSlow.KeepsBase ? Math.Max(whole, Math.Min(increased, 0)) : whole;
     }
 
-    // The walk speed (cells a second) at a final movement_velocity_+permyriad: the session's own speed is the player's own
-    // increase's.
+    // The Gateway supplied speed already includes the login sheet. Saved gear is
+    // restored later. Always scale from the original pair to avoid compounding bonuses.
     private double WalkSpeedAt(int permyriad) =>
-        permyriad == OwnMovementPermyriad ? _ownWalkSpeed
-            : _ownWalkSpeed * (10000 + permyriad) / Math.Max(1000, 10000 + OwnMovementPermyriad);
+        permyriad == _loginMovement ? _loginWalkSpeed
+            : _loginWalkSpeed * (10000 + permyriad) / Math.Max(1000, 10000 + _loginMovement);
+
+    private void RefreshWalkSpeed(double now)
+    {
+        _walkSpeed = WalkSpeedAt(PlayerMovement(OwnMovementPermyriad, sprint: false));
+        Walk.SetSpeed(_sprinting ? SprintSpeed() : _walkSpeed, now);
+    }
 
     // A whole stat list for the player (a level, the tree, the equipment) with the slow in its movement speed: the sheet
     // knows only the player's own.
     private IReadOnlyList<(uint Key, int Value)> WithSlow(IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (_playerSlow.Percent == 0) return stats;
         uint key = Poe2CharacterStats.MovementVelocityPermyriad;
-        int own = stats.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefault();
+        int own = stats.FirstOrDefault(s => s.Key == key).Value;
+        if (own != OwnMovementPermyriad)
+            _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => s.Key != key), (key, own)] };
+        RefreshWalkSpeed(observationTime);
+        if (_playerSlow.Percent == 0 && !_sprinting) return stats;
         return [.. stats.Where(s => s.Key != key), (key, PlayerMovement(own, _sprinting))];
     }
 }

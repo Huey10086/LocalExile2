@@ -160,7 +160,8 @@ public sealed partial class InstanceSessionPoe2
         _heldBlockers = heldBlockers ?? [];
         _playerWalkable = WithQuestBlockers(WithCheckpointFootprints(walkable));
         Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, _playerWalkable);
-        _walkSpeed = _ownWalkSpeed = walkSpeed;
+        _walkSpeed = _loginWalkSpeed = walkSpeed;
+        _loginMovement = OwnMovementPermyriad;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
         _random = random ?? Random.Shared;
@@ -174,6 +175,7 @@ public sealed partial class InstanceSessionPoe2
         // misread the skill record (login crash at 0x142b4b370). InitGems sets it again with the on-save callback.
         _gemTable = gemTable ?? Poe2Gems.Empty;
         InitItems(items, onItems, weaponSet, onWeaponSet);
+        if (OwnMovementPermyriad != _loginMovement) RefreshWalkSpeed(0);
         InitStashTabs(stashTabs, onStashTabs, stashLayouts);
         InitStash(stash, onStashMove);
         InitStashFolders(stashFolders, onStashFolders);
@@ -186,7 +188,8 @@ public sealed partial class InstanceSessionPoe2
 
     // The player's walk speed now (without a sprint; a slow makes it less, InstanceSessionPoe2.Hinder.cs), and its own.
     private double _walkSpeed;
-    private readonly double _ownWalkSpeed;
+    private readonly double _loginWalkSpeed;
+    private readonly int _loginMovement;
 
     // The area's walk map (monsters route round its walls), or null.
     private readonly Func<int, int, bool>? _walkable;

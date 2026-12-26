@@ -135,6 +135,55 @@ public class NpcSessionPoe2Tests
         Assert.Empty(session.Tick(0.6));
     }
 
+    static InstanceSessionPoe2 AtWall(int npcX)
+    {
+        var session = new InstanceSessionPoe2(new(200, 200, 100), walkSpeed: 10,
+            serverObjects: [Una(npcX, 200)], walkable: (x, _) => x <= 211)
+        {
+            WalkArea = new Poe2Pathfinder.Area(460, 460, (x, _) => x <= 211 ? 255 : 0)
+        };
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        return session;
+    }
+
+    static readonly byte[] ClickSouth = Convert.FromHexString("01A500200029090400FF00000000000000000A");
+
+    [Fact]
+    public void Dialogue_beside_scenery_leaves_the_player_on_the_floor_and_free_to_move()
+    {
+        var session = AtWall(220);
+        session.Tick(2);
+        Assert.Equal(session.ServerObjectId(0), session.TalkingTo);
+        Assert.Equal((211, 200), session.Walk.Cell(2));
+        session.Handle(Goodbye, 2.1);
+        Assert.Equal(0u, session.TalkingTo);
+        session.Handle(ClickSouth, 2.2);
+        Assert.True(session.Walk.Walking);
+        Assert.Equal((211, 210), session.Walk.Cell(3.3));
+    }
+
+    [Theory]
+    [InlineData(0.5, 205)]
+    [InlineData(1.2, 211)]
+    public void Click_retargets_from_the_approach_even_before_the_next_tick(double now, int x)
+    {
+        var session = AtWall(220);
+        session.Handle(ClickSouth, now);
+        session.Tick(now + 2);
+        Assert.Equal(0u, session.TalkingTo);
+        Assert.Equal((x, 210), session.Walk.Cell(now + 2));
+    }
+
+    [Fact]
+    public void Missing_route_does_not_grant_distant_dialogue()
+    {
+        var session = AtWall(280);
+        session.Tick(10);
+        Assert.Equal(0u, session.TalkingTo);
+        Assert.Equal((200, 200), session.Walk.Cell(10));
+    }
+
     [Fact]
     public void A_move_during_the_approach_drops_the_talk()
     {

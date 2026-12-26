@@ -11,7 +11,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How near (in cells) the player stops from an NPC to talk: NPC.ot's object_size 5 plus a cell.</summary>
     public const int TalkReach = 6;
 
-    private sealed record PendingTalk(uint Npc, (int X, int Y) From, (int X, int Y) Stop, double Start, double Arrive);
+    private sealed record PendingTalk(uint Npc, (int X, int Y) From, IReadOnlyList<(int X, int Y)> Path,
+        double Start, double Arrive, double Length);
 
     private PendingTalk? _talk;
 
@@ -50,30 +51,66 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         CancelPickup(now);
         CancelPortalWalk(now);
+        CancelTalk(now);
         var npc = _objects[ServerObjectIndex(id)!.Value];
-        var from = Walk.Cell(now);
+        var from = Walk.Turn(0, 0, now);
         double dx = npc.GridX - from.X, dy = npc.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
         double walk = Math.Max(0, distance - (Poe2LaterQuests.Reach(npc.TypePath) ?? TalkReach));
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        _talk = new(id, from, stop, now, now + walk / _walkSpeed);
+        // NPCs and lore objects can be behind scenery. The geometric stop can
+        // be in a wall. Use the reachable end of the same route as a ground click.
+        var path = stop == from ? [] : PlayerPath(from, stop);
+        double length = 0;
+        var previous = from;
+        foreach (var point in path)
+        {
+            length += TalkDistance(previous, point);
+            previous = point;
+        }
+        // Scenery can separate a prop from its nominal stop by a few cells.
+        // An exhausted path far from that stop must not activate a distant object.
+        if (previous != stop && TalkDistance(previous, stop) > TalkReach) return [];
+        // Preserve the interaction timing on an unobstructed straight approach.
+        double duration = previous == stop && path.Count <= 2 ? walk : length;
+        _talk = new(id, from, path, now, now + duration / _walkSpeed, length);
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, npc.GridX, npc.GridY, use.SkillId, use.Flags, id)];
     }
 
-    // A move drops the talk, the walk estimate where the approach has brought the player by now.
+    private static double TalkDistance((int X, int Y) a, (int X, int Y) b) =>
+        Math.Sqrt(Math.Pow(b.X - (double)a.X, 2) + Math.Pow(b.Y - (double)a.Y, 2));
+
+    // Interruptions follow the legs already traversed, not a chord through the wall.
+    private void FinishTalkApproach(PendingTalk t, double now)
+    {
+        _talk = null;
+        double remaining = now >= t.Arrive ? t.Length :
+            t.Length * Math.Clamp((now - t.Start) / (t.Arrive - t.Start), 0, 1);
+        var at = t.From;
+        foreach (var next in t.Path)
+        {
+            double leg = TalkDistance(at, next);
+            if (leg > remaining)
+            {
+                at = ((int)Math.Round(at.X + (next.X - at.X) * remaining / leg),
+                    (int)Math.Round(at.Y + (next.Y - at.Y) * remaining / leg));
+                break;
+            }
+            remaining -= leg;
+            at = next;
+        }
+        if (_playerWalkable is { } open && !open(at.X, at.Y)) at = t.From;
+        if (at != t.From) Walk.Place(at.X, at.Y, now);
+    }
+
     private void CancelTalk(double now)
     {
-        if (_talk is not { } t || now >= t.Arrive) return;
-        double f = t.Arrive <= t.Start ? 1 : Math.Clamp((now - t.Start) / (t.Arrive - t.Start), 0, 1);
-        if (t.Stop != t.From)
-            Walk.Place((int)Math.Round(t.From.X + (t.Stop.X - t.From.X) * f), (int)Math.Round(t.From.Y + (t.Stop.Y - t.From.Y) * f), now);
-        _talk = null;
+        if (_talk is { } t) FinishTalkApproach(t, now);
     }
 
     private IEnumerable<byte[]> TalkTick(double now)
     {
         if (_talk is not { } t || now < t.Arrive) yield break;
-        _talk = null;
-        if (t.Stop != t.From) Walk.Place(t.Stop.X, t.Stop.Y, now);
+        FinishTalkApproach(t, now);
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsWaypoint)
         {
             // As PoE1's server: the click activates the waypoint (the client plays it) before the panel opens.
