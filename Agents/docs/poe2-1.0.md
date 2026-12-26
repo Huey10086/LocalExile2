@@ -401,6 +401,10 @@ A registered Time Snap cast restores other stored skill uses when the cast compl
 still pays mana and keeps Time Snap's cooldown. The Time Snap cases in `SkillCooldownsPoe2Tests`
 use a two-charge skill and cover insufficient mana. This does not grant the ascendancy skill to a
 character or change weapon reload timers.
+A support in a skill slot keeps its quality and corruption. The character's gem list stores them in a second entry
+(`Poe2Gems.EncodeSupportState`), because the support's own 32-bit entry is full. The save format is unchanged: old saves
+load with quality 0, and an older server drops the extra entries. Quality lost before this change cannot be recovered.
+Covered by unit tests only, not tried with a client.
 
 ## Mouse movement
 
