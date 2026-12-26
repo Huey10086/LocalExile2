@@ -188,9 +188,11 @@ public sealed partial class InstanceSessionPoe2
                 return [];
             case SpellKind.Area:
             {
-                int delayMs = def.First.Stat("base_skill_detonation_time") + def.First.Stat("comet_fall_time_ms");
-                if (delayMs <= 0) return SpellHitArea(c, main, at, radius, now);
-                Schedule(now + delayMs / 1000.0, t => SpellHitArea(c, main, at, radius, t));
+                int fuse = def.First.Stat("base_skill_detonation_time");
+                double delay = (c.Cast.ResolvedSupports?.FuseSeconds(fuse) ?? fuse / 1000d)
+                    + def.First.Stat("comet_fall_time_ms") / 1000d;
+                if (delay <= 0) return SpellHitArea(c, main, at, radius, now);
+                Schedule(now + delay, t => SpellHitArea(c, main, at, radius, t));
                 return [];
             }
             case SpellKind.Nova:
@@ -1075,7 +1077,7 @@ public sealed partial class InstanceSessionPoe2
                 continue;
             }
             // A tick uses its own damage type. Hit penetration and physical armour do not apply.
-            double factor = d.Mitigated ? 1 : DotTaken(d.Monster, d.Type, now);
+            double rate = DotRate(d, now);
             double start = d.Since;
             double end = Math.Min(now, d.Until);
             double elapsed = Math.Max(0, end - start);
@@ -1083,7 +1085,7 @@ public sealed partial class InstanceSessionPoe2
             elapsed += WoundSeconds(d, end);
             if (d.PlaguePct > 0) StorePlague(d, elapsed);
             if (d.Type == Poe2DamageType.Physical) elapsed *= WoundFactor(d.Monster, end);
-            d.Due += d.PerSecond * factor * DotFactor(d.Monster, now) * elapsed;
+            d.Due += rate * DotFactor(d.Monster, now) * elapsed;
             d.Since = now;
             d.Due = WithDotRest(d);
             if (d.Due >= 1)

@@ -144,7 +144,8 @@ public sealed partial class InstanceSessionPoe2
         if (gem is { } sourceGem && supports.Count > 0)
             supports = SupportsPoe2.Compatible(sourceGem.Gem, supports);
         int effectiveLevel = gem?.Level ?? 1;
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel, GearCastSpeed + (Surging(now) ? 15 : 0)) : null;   // K4: compatible supports, speed
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel,
+            GearCastSpeed + (Surging(now) ? 15 : 0), supports.Count > 0 && h.Gem.Is("Spell") ? RecentSpellCount(now) : 0) : null;
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
@@ -166,7 +167,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
         var (key, behaviour) = found;
-        if (WaitingForCombo(skill) || (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId))))
+        if (WaitingForCombo(skill) || (_finishers.TryGetValue(skillId, out var combo) && !ComboReady(combo, now))
+            || (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId))))
         {
             if (!repeat) return [];
             _held = null;
@@ -183,12 +185,31 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
+        if (cast.ResolvedSupports is { MoveBeforeReuse: > 0 } move && !ReadyForAttack(skillId, move, now)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
         }
-        if (_finishers.TryGetValue(skillId, out var ready)) { ready.Count = 0; DisplayCombo(skillId, 0); }
+        if (combo is not null)
+        {
+            SpendCombo(skillId, combo, now);
+            if (cast.ResolvedSupports is { } mods && combo.Spent > 0)
+            {
+                double radius = mods.RadiusMultiplier;
+                mods.AreaIncrease += combo.Spent * mods.ComboAreaPerStack;
+                cast = cast with
+                {
+                    DamageMore = cast.DamageMore * (1 + combo.Spent * mods.ComboDamagePerStack / 100d),
+                    AreaMore = radius > 0 ? cast.AreaMore * mods.RadiusMultiplier / radius : cast.AreaMore,
+                };
+            }
+            combo.Spent = 0;
+        }
+        if (cast.ResolvedSupports is { MoveBeforeReuse: > 0 } && cast.Gem is { } moving)
+            ClockFor(skillId, moving.Row).WalkedAtUse = Walk.DistanceAt(now);
+        if (!(channel && repeat) && cast.Is("Spell") && cast.Effect is { } spell)
+            _recentSpells[spell.Id] = now;
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };

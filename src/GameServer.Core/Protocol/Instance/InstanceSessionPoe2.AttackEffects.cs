@@ -322,7 +322,7 @@ public sealed partial class InstanceSessionPoe2
         if (GroundEffectsEnabled && use.Gem.Effect.Id == "OilGrenadePlayer")
             sent.AddRange(AddGround(new("Oil", use.Value(0, "ground_oil_art_variation"), point, SetRadius(use, 0, false),
                 use.Value(0, "base_secondary_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
-                false, Key: $"oil:{use.SkillId}"), now));
+                false, Key: $"oil:{use.SkillId}"), now, use.Modifiers));
         for (int k = 1; k < use.Count; k++)
         {
             int set = k;
@@ -338,11 +338,12 @@ public sealed partial class InstanceSessionPoe2
                     sent.AddRange(AttackArea(use, set, point, SetRadius(use, set, rule.AddsRadius), now));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
-                    int ms = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse ? fuse : use.Value(set, "base_skill_effect_duration");
-                    if (use.Id(set) == "EarthquakeAftershockPlayer" && ms > 0)
-                        sent.AddRange(AddGround(new("Jagged", 0, point, SetRadius(use, 0, false), ms / 1000.0, false,
-                            Key: $"quake:{use.SkillId}", Limit: Math.Max(1, use.Value(0, "base_number_of_earthquakes_allowed"))), now));
-                    Schedule(now + Math.Max(0, ms) / 1000.0, t => AttackArea(use, set,
+                    double delay = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse
+                        ? use.Modifiers.FuseSeconds(fuse) : Math.Max(0, use.Value(set, "base_skill_effect_duration")) / 1000d;
+                    if (use.Id(set) == "EarthquakeAftershockPlayer" && delay > 0)
+                        sent.AddRange(AddGround(new("Jagged", 0, point, SetRadius(use, 0, false), delay, false,
+                            Key: $"quake:{use.SkillId}", Limit: Math.Max(1, use.Value(0, "base_number_of_earthquakes_allowed"))), now, use.Modifiers));
+                    Schedule(now + delay, t => AttackArea(use, set,
                         struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point, SetRadius(use, set, rule.AddsRadius), t));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Shards:
@@ -405,14 +406,15 @@ public sealed partial class InstanceSessionPoe2
         if (use.Has(set, "poison_duration_is_skill_duration")) return PoisonArea(use, set, centre, radius, seconds, now);
         double grows = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second") / 100.0,
             most = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second_max") / 100.0;
-        for (double after = PoisonCloudTickSeconds; after <= seconds + 1e-6; after += PoisonCloudTickSeconds)
+        double duration = use.Modifiers.GroundSeconds(seconds);
+        for (double after = PoisonCloudTickSeconds; after <= duration + 1e-6; after += PoisonCloudTickSeconds)
         {
-            double at = radius * (1 + Math.Min(most, grows * after));
+            double at = radius * (1 + Math.Min(most, grows * after)) * use.Modifiers.GroundRadius(after);
             Schedule(now + after, t => PoisonArea(use, set, centre, at, null, t));
         }
         // PoisonArea owns damage. The ground object only supplies the client's visual lifetime.
         if (GroundEffectsEnabled && use.Id(set) is "GasArrowGasDegenPlayer" or "ToxicGrenadeCloudPlayer")
-            return [.. AddGround(new("PoisonCloud", 0, centre, radius, seconds, false, Dot: [], Key: $"gas:{use.SkillId}"), now),
+            return [.. AddGround(new("PoisonCloud", 0, centre, radius, seconds, false, Dot: [], Key: $"gas:{use.SkillId}"), now, use.Modifiers),
                 .. PoisonArea(use, set, centre, radius, null, now)];
         return PoisonArea(use, set, centre, radius, null, now);
     }

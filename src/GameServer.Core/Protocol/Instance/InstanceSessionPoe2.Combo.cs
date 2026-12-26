@@ -1,11 +1,14 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
 public sealed partial class InstanceSessionPoe2
 {
-    private sealed class Finisher(int required)
+    private sealed class Finisher(int required, int cap)
     {
         public readonly int Required = required;
-        public int Count;
+        public readonly int Cap = cap;
+        public int Count, Spent;
         public double Expires;
     }
 
@@ -16,9 +19,9 @@ public sealed partial class InstanceSessionPoe2
     {
         uint id = InstanceGemsPoe2.FirstGemSkillId + slot;
         _finishers.Remove(id);
-        int required = GemModifiers(id).ComboRequired;
-        if (required > 0)
-            _finishers[id] = new(required);
+        var mods = GemModifiers(id);
+        int cap = Math.Max(mods.ComboRequired, mods.ComboCap);
+        if (cap > 0) _finishers[id] = new(mods.ComboRequired, cap);
     }
 
     private void GainCombo(uint source, double now)
@@ -27,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (source == id || AttackRefused(id)) continue;
             if (now >= finisher.Expires) finisher.Count = 0;
-            finisher.Count = Math.Min(finisher.Count + 1, finisher.Required);
+            finisher.Count = Math.Min(finisher.Count + 1, finisher.Cap);
             finisher.Expires = now + 6;
             DisplayCombo(id, finisher.Count);
         }
@@ -48,9 +51,32 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_finishers.TryGetValue(id, out var finisher)) return SpendMana(id, out sent);
         sent = [];
-        if (now >= finisher.Expires || finisher.Count < finisher.Required || !SpendMana(id, out sent)) return false;
-        finisher.Count = 0;
-        DisplayCombo(id, 0);
+        if (!ComboReady(finisher, now) || !SpendMana(id, out sent)) return false;
+        SpendCombo(id, finisher, now);
         return true;
+    }
+
+    // Culmination and Vruun's can be used with zero combo. Finishers still require their threshold.
+    private static bool ComboReady(Finisher f, double now) =>
+        f.Required <= 0 || (now < f.Expires && f.Count >= f.Required);
+
+    private void SpendCombo(uint id, Finisher f, double now)
+    {
+        f.Spent = now < f.Expires ? f.Count : 0;
+        f.Count = 0;
+        DisplayCombo(id, 0);
+    }
+
+    private void ApplySpentCombo(uint id, SkillModifiers mods, ref Poe2Gems.Combat? combat)
+    {
+        if (!_finishers.TryGetValue(id, out var f) || f.Spent == 0) return;
+        int spent = f.Spent;
+        f.Spent = 0;
+        if (mods.ComboDamagePerStack != 0) mods.More.Add(new(spent * mods.ComboDamagePerStack));
+        if (mods.ComboAreaPerStack == 0 || GemOf(id) is not { } gem) return;
+        mods.AreaIncrease += spent * mods.ComboAreaPerStack;
+        // Recalculate from the base radius so all area modifiers are rounded together.
+        int level = InstanceGemsPoe2.SupportedLevel(gem.Gem, EquippedLevel(gem.Gem, gem.Level), mods);
+        combat = InstanceGemsPoe2.Supported(gem.Gem.At(level)?.Combat, mods);
     }
 }

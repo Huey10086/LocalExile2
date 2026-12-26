@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -87,7 +89,15 @@ public sealed partial class InstanceSessionPoe2
     private static bool DrainOver(SpellDot d, double at) => d.Until <= (IsGroundDot(d) ? at : at + DrainFrame + 1e-9);
 
     // A debuff's damage per second after the monster's defences (as SpellDotTick deals it), and what DamageMonster makes of it.
-    private double DotRate(SpellDot d, double now) => d.PerSecond * (d.Mitigated ? 1 : DotTaken(d.Monster, d.Type, now));
+    private double DotRate(SpellDot d, double now)
+    {
+        double rate = d.PerSecond * (d.Mitigated ? 1 : DotTaken(d.Monster, d.Type, now));
+        // The shock owns Stormfire. Its extra lightning uses its own resistance, never hit penetration.
+        if (d.Key == "ignite" && d.Type == Poe2DamageType.Fire && _spellAilments.TryGetValue(d.Monster, out var a)
+            && a.Stormfire > 0 && now < a.StormfireUntil && now < a.ShockUntil)
+            rate += d.PerSecond * a.Stormfire / 100d * DotTaken(d.Monster, Poe2DamageType.Lightning, now);
+        return rate;
+    }
 
     private double DotFactor(int i, double now) => MonsterShockFactor(i, now) * (1 + WitheredStacks(i, now) * 0.05)
         * (MonsterEffectiveness(i) is int toughness and not 0 ? World.Poe2MonsterEffectiveness.DamageTaken(toughness) : 1);

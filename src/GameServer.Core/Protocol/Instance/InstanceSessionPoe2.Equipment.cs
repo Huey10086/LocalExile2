@@ -382,7 +382,7 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, _weaponSet), InstanceEquipmentPoe2.WeaponSetAnswered()];
         NoteWeaponSetPassives();   // wave 101
         _weaponSet = set;
-        foreach (var (id, finisher) in _finishers) { finisher.Count = 0; DisplayCombo(id, 0); }
+        foreach (var (id, finisher) in _finishers) { finisher.Count = finisher.Spent = 0; DisplayCombo(id, 0); }
         _player = _player with { WeaponSet = set };
         _onWeaponSet?.Invoke(set);
         if (measure is not null) MeasureLoadout();
