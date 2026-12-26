@@ -24,13 +24,14 @@ public sealed partial class InstanceSessionPoe2
         if (cap > 0) _finishers[id] = new(mods.ComboRequired, cap);
     }
 
-    private void GainCombo(uint source, double now)
+    private void GainCombo(uint source, double now, int additional = 0)
     {
+        int gained = additional > 0 && Roll(additional) ? 2 : 1;
         foreach (var (id, finisher) in _finishers)
         {
             if (source == id || AttackRefused(id)) continue;
             if (now >= finisher.Expires) finisher.Count = 0;
-            finisher.Count = Math.Min(finisher.Count + 1, finisher.Cap);
+            finisher.Count = Math.Min(finisher.Count + gained, finisher.Cap);
             finisher.Expires = now + 6;
             DisplayCombo(id, finisher.Count);
         }

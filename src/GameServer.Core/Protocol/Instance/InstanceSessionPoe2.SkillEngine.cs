@@ -217,6 +217,11 @@ public sealed partial class InstanceSessionPoe2
         if (channelling && !repeat) BeginSupportChannel(now);
         var charges = pulse ? [] : ConsumeSkillCharges(cast, now);
         if (!pulse && cast.Is("Travel")) _lastTravel = now;
+        if (!pulse && cast.ResolvedSupports is { } current)
+        {
+            if (current.ManaBurst) UseManaBurst(skillId, cast.AimCell, now);
+            if (cast.Is("Attack")) AttackConditions(current);
+        }
         if (cast.ResolvedSupports is { } paid)
         {
             double speed = ChargedSupportSpeed(paid, channelling);
@@ -247,7 +252,7 @@ public sealed partial class InstanceSessionPoe2
         if (!(channel && repeat) && cast.ResolvedSupports is { } resolved)
             ResolveRage(resolved, cast.Is("Attack"), now);
         if (!(channel && repeat) && cast.ResolvedSupports is { PaidUseEffect: true } support)
-            sent.AddRange(PaidSupportEffects(support, cast.From, now));
+            spent = [.. spent, .. PaidSupportEffects(support, cast.From, now)];
         if (!(channel && repeat) && cast.ResolvedSupports?.Reprieve == true)
             sent.AddRange(Reprieve(skillId, now));
         sent.AddRange(behaviour.Use(this, cast));
@@ -398,7 +403,7 @@ public sealed partial class InstanceSessionPoe2
         int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage, typedHit.HasValue, now);
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
-        if (damage > 0 && !projectile && cast.Is("MeleeSingleTarget")) GainCombo(cast.SkillId, now);
+        if (damage > 0 && !projectile && cast.Is("MeleeSingleTarget")) GainCombo(cast.SkillId, now, cast.ResolvedSupports?.ExtraCombo ?? 0);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);
@@ -441,6 +446,7 @@ public sealed partial class InstanceSessionPoe2
         {
             CommitImpale(monster, impale, now);
             if (critical) OnCriticalHit(mods, cast.SkillId, now);
+            BurstsOnHit(monster, mods, critical, now);
         }
         if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
             TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);

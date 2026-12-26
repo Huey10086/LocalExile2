@@ -320,6 +320,8 @@ public static class InstanceGemsPoe2
         // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
         var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(ownStats,
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
+        if (modifiers.SupportRecord is { Count: > 0 } added)
+            projectile = [.. projectile.Where(p => !added.Any(a => a.Key == p.Key)), .. added];
         if (Poe2Build.Is100 && modifiers.ComboRequired > 0)
             projectile = [.. projectile, (ComboRequiredStat, modifiers.ComboRequired), (ComboStackingStat, 1), (ComboCurrentStat, 0)];
         var area = World.Poe2SkillRecordStats.PlayerAreaStats(gem.Effect.Id, SkillCooldownPoe2.SkillStats(gem, level), modifiers.RadiusMultiplier);

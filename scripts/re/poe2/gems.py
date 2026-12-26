@@ -249,9 +249,12 @@ TRIGGER_ATTACKS = {
     "TriggeredSupportDismemberPlayer", "ConcussiveRunesPlayer",
     "TriggeredDeadlyCurrentAttackPlayer", "TriggeredArmourExplosionPlayer", "TriggeredArmourImplosionPlayer",
     "TriggeredIntimidateShockwavePlayer", "TriggeredImpalingBladePlayer", "TriggeredSupportGougePlayer",
+    "TriggeredShockingRiftAttackPlayer", "TriggeredLightningBurstPlayer",
     "TriggeredVolcanicEruptionPlayer", "LivingLightningZapAttack", "LivingLightningZapAttackTwo",
 }
-TRIGGER_SPELLS = {"TriggeredBoneSpirePlayer", "TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
+TRIGGER_SPELLS = {
+    "TriggeredStaticShocksPlayer", "TriggeredStaticShocksAttackPlayer", "TriggeredShockingRiftPlayer",
+    "TriggeredBoneSpirePlayer", "TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
 
 
 def trigger_damage(effects, rows, stat_ids):
@@ -271,6 +274,9 @@ def trigger_damage(effects, rows, stat_ids):
             element = "physical" if effect == "TriggeredBoneSpirePlayer" else "lightning"
             lo = stats.get(f"spell_minimum_base_{element}_damage")
             hi = stats.get(f"spell_maximum_base_{element}_damage")
+            if effect == "TriggeredStaticShocksAttackPlayer":
+                lo = stats.get("main_hand_weapon_minimum_lightning_damage")
+                hi = stats.get("main_hand_weapon_maximum_lightning_damage")
             if lo is None or hi is None or not 0 <= lo <= hi:
                 continue
             entry = {"min": lo, "max": hi}
@@ -295,6 +301,13 @@ def inherent_gold(prices):
         if sorted(levels) != list(range(1, len(levels) + 1)):
             raise ValueError(f"GoldInherentSkillPricesPerLevel: levels {sorted(levels)} of skill {skill}")
     return {skill: [levels[n] for n in sorted(levels)] for skill, levels in by_skill.items()}
+
+
+def support_record_keys(stat_ids):
+    """One-based keys from this exact client table. No cross-build constants."""
+    names = {"virtual_pinned_art_variation", "terrain_arrow_attachment_chance_reduction_+%",
+             "active_skill_show_overload_range", "virtual_movement_speed_penalty_+%_final_while_performing_action"}
+    return {name: i + 1 for i, name in enumerate(stat_ids) if name in names}
 
 
 def main():
@@ -439,7 +452,8 @@ def main():
         f.write('{"skills":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":"), ensure_ascii=False) for s in skills)
                 + '\n],"uncut":[\n' + ",\n".join(" " + json.dumps(u, separators=(",", ":"), ensure_ascii=False) for u in uncut)
                 + '\n],"starting":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in starting)
-                + '\n],"triggerDamage":' + json.dumps(triggers, separators=(",", ":")) + "}\n")
+                + '\n],"triggerDamage":' + json.dumps(triggers, separators=(",", ":"))
+                + ',"supportRecordKeys":' + json.dumps(support_record_keys(stat_ids), separators=(",", ":")) + "}\n")
     print(f"{len(skills)} gems, {len(uncut)} uncut, {len(starting)} starting -> {OUT}", file=sys.stderr)
 
 
