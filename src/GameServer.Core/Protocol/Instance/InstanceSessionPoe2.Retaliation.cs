@@ -58,11 +58,16 @@ public sealed partial class InstanceSessionPoe2
             return [];
         }
         int damage = 100 * _volatility;
-        if (CombatRules) damage = WholeHit(damage * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now), damage)));
+        if (CombatRules)
+        {
+            double reduction = Poe2CombatRules.ArmourReduction(PlayerArmour(now), damage)
+                + S(CombatStatsLocked(now), "base_additional_physical_damage_reduction_%") / 100d;
+            damage = WholeHit(damage * (1 - Math.Clamp(reduction, 0, Poe2CombatRules.PlayerMaxPhysicalReduction / 100d)));
+        }
         _volatilePower = _volatility;
         _volatility = 0;
         _volatileUntil = now + 10;
-        return GroundDamagePlayer(damage, now);
+        return GroundDamagePlayer(damage, now, selfHit: true);
     }
 
     private IEnumerable<byte[]> QuillBurst(int i, int hits, double now)

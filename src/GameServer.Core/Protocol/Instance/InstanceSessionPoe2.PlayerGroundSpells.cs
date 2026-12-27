@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
             if (cast.Effect.Id != "StaffConsecratePlayer")
             {
                 _sigil = circle;
-                return [];
+                return RefreshRestoration(now);
             }
             _consecrations.RemoveAll(c => c.Until <= now);
             if (_consecrations.Count >= 8) _consecrations.RemoveAt(0);
@@ -40,21 +40,57 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Only skill mana actually paid while standing in the circle can advance it.
-    private void SigilPayment(int mana, double now)
+    private bool SigilPayment(int mana, double now)
     {
         if (_sigil is not { } s || mana <= 0 || _maximumMana <= 0 || now < s.NextStage ||
-            !s.Inside(Walk.Cell(now), now) || s.Stages >= s.Cast.Stat("circle_of_power_max_stages")) return;
+            !s.Inside(Walk.Cell(now), now) || s.Stages >= s.Cast.Stat("circle_of_power_max_stages")) return false;
         long cost = (long)s.Cast.Stat("base_circle_of_power_mana_%_spend_per_upgrade") * _maximumMana;
-        if (cost <= 0) return;
+        if (cost <= 0) return false;
         s.Spent += mana;
-        if (100L * s.Spent < cost) return;
+        if (100L * s.Spent < cost) return false;
         s.Spent = 0;
         s.Stages++;
         s.NextStage = now + s.Cast.Stat("circle_of_power_minimum_time_between_stage_increases_ms", fallback: 1000) / 1000d;
+        return true;
     }
 
     private int SigilStat(string id, double now) =>
         _sigil is { } s && s.Inside(Walk.Cell(now), now) ? s.Stages * s.Cast.Stat(id) : 0;
+
+    // Keep the unmodified pool separate from the sheet. The player object may supply
+    // a different starting value. Never invert a rounded percentage on exit or re-entry.
+    private int _restorationPercent, _restorationBonus;
+    private int UnboostedShield => _maximumEnergyShield - _restorationBonus;
+
+    private int RestoredShield(int basis) =>
+        (int)Math.Min(int.MaxValue, basis * (100L + _restorationPercent) / 100);
+
+    private IReadOnlyList<byte[]> RefreshRestoration(double now)
+    {
+        int percent = Math.Max(0, SigilStat("sacred_ground_armour_evasion_energy_shield_+%_final_per_stage", now));
+        if (_sigil?.Until <= now) _sigil = null;
+        if (percent == _restorationPercent) return [];
+        _restorationPercent = percent;
+        int basis = UnboostedShield, previous = _maximumEnergyShield;
+        _maximumEnergyShield = RestoredShield(basis);
+        _restorationBonus = _maximumEnergyShield - basis;
+        if (previous == _maximumEnergyShield && !CombatRules) return [];
+        // A larger capacity does not heal. Only remove excess when the cap falls,
+        // preserving an existing overcharge from Meditate.
+        if (_maximumEnergyShield < previous && _playerEnergyShield > _maximumEnergyShield)
+            _playerEnergyShield = _maximumEnergyShield + Math.Max(0, _playerEnergyShield - previous);
+        var stats = new Dictionary<uint, int>();
+        foreach (var (key, value) in _player.Stats ?? []) stats[key] = value;
+        if (CombatRules && Poe2Build.Is100)
+        {
+            var sheet = CurrentSheet();
+            foreach (var (key, value) in sheet.Stats) stats[key] = value;
+        }
+        stats[Poe2CharacterStats.MaximumEnergyShield] = _maximumEnergyShield;
+        _player = _player with { Stats = [.. stats.Select(p => (p.Key, p.Value))] };
+        return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(_sprinting)),
+            InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool)];
+    }
 
     private double RestorationDefence(double now) =>
         1 + SigilStat("sacred_ground_armour_evasion_energy_shield_+%_final_per_stage", now) / 100d;

@@ -135,7 +135,7 @@ public sealed partial class InstanceSessionPoe2
             && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         _skillsRemade = true;
-        var sheet = CurrentSheet();
+        var sheet = SheetForPoolUpdate();
         var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon);
         var replaced = new HashSet<uint>([.. sheet.Stats.Select(s => s.Key), .. HandKeys, .. DefenceKeys]);
         _player = _player with
@@ -357,7 +357,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EquipmentStatsMessages()
     {
         int spiritBefore = SpiritMaximumUnlocked();
-        var sheet = CurrentSheet();
+        var sheet = SheetForPoolUpdate();
         var stats = new Dictionary<uint, int>();
         foreach (uint key in HandKeys.Concat(DefenceKeys)) stats[key] = 0;
         foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon))) stats[key] = value;

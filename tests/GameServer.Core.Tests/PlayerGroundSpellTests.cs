@@ -74,6 +74,38 @@ public sealed class PlayerGroundSpellTests
         Assert.Equal(780, s.MonsterLife(0));
     }
 
+    [Fact]
+    public void Restoration_moves_the_cap_without_refilling_on_entry_or_compounding_on_reentry()
+    {
+        var field = Field("SacredGroundPlayer");
+        var table = new Poe2Gems([field], []);
+        int[] gems = [Poe2Gems.Encode(field.Row, 1, 0)];
+        var innate = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+        var player = new PlayerObjectPoe2(200, 200, 100, EnergyShield: 103, Mana: 48,
+            Skills: [.. innate, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(innate))]);
+        var nodes = new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+        {
+            [101] = new(101, "test", "test", [("base_maximum_energy_shield", 0, 103)])
+        });
+        var s = new InstanceSessionPoe2(player, passives: [101], passiveNodes: nodes, gems: gems, gemTable: table);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        Cast(s, 0, .1);
+        Assert.Equal(123, s.Sheet.MaximumEnergyShield);
+        s.Tick(1);
+        Assert.InRange(s.PlayerEnergyShield, 103, 122);
+        s.Walk.Place(400, 200, 1.1);
+        s.Tick(1.1);
+        Assert.Equal(103, s.Sheet.MaximumEnergyShield);
+        Assert.Equal(103, s.PlayerEnergyShield);
+        s.Walk.Place(200, 200, 1.2);
+        s.Tick(1.2);
+        Assert.Equal(123, s.Sheet.MaximumEnergyShield);
+        Assert.InRange(s.PlayerEnergyShield, 103, 106);
+        s.Tick(5);
+        Assert.Equal(103, s.Sheet.MaximumEnergyShield);
+        Assert.Equal(103, s.PlayerEnergyShield);
+    }
+
     [Theory]
     [InlineData("StaffConsecratePlayer")]
     [InlineData("SacredGroundPlayer")]

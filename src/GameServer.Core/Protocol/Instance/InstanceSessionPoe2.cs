@@ -999,6 +999,7 @@ public sealed partial class InstanceSessionPoe2
             RollTick(now);
             ApproachTick(now);
             var sent = LandAndRunQueue(now);
+            if (_sigil is not null || _restorationPercent != 0) sent.AddRange(RefreshRestoration(now));
             if (_clickPath is not null && ClickMoveTick(now) is { } order) sent.Add(order);
             sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(ManaTick(now));

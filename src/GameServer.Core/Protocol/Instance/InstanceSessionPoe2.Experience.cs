@@ -64,7 +64,7 @@ public sealed partial class InstanceSessionPoe2
         int level = Progression.LevelFor(_experience, _levelStarts);
         if (level <= _level) { ProgressChanged(); yield break; }
         _level = level;
-        var sheet = CurrentSheet();
+        var sheet = SheetForPoolUpdate();
         (_maximumLife, _maximumMana, _playerLife, _playerMana) = (sheet.MaximumLife, sheet.MaximumMana, sheet.MaximumLife, sheet.MaximumMana);
         (_maximumEnergyShield, _playerEnergyShield) = (sheet.MaximumEnergyShield, sheet.MaximumEnergyShield);
         foreach (var statsMessage in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow(sheet.Stats))) yield return statsMessage;

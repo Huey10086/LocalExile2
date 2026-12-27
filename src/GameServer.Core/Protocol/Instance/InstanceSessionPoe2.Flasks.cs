@@ -89,7 +89,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (mods?.ManaBurst == true && _playerMana == _maximumMana) _fullManaUse = skillId;
             _playerMana -= mana;
-            SigilPayment(mana, observationTime);
+            if (SigilPayment(mana, observationTime)) sent = [.. sent, .. RefreshRestoration(observationTime)];
             CheckLowMana(_playerMana + mana, observationTime);
             if (mods is { ArcaneMs: > 0, ArcaneThreshold: > 0 })
             {

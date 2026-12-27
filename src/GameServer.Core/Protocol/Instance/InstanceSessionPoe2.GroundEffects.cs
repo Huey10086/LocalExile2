@@ -209,12 +209,15 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Damage over time on the player: the energy shield first, then life (0x1cf), the death screen at 0; no hit.
-    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
+    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, [System.Runtime.CompilerServices.CallerMemberName] string cause = "", bool selfHit = false)
     {
         if (_playerLife <= 0 || damage <= 0) yield break;
-        using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
+        using var dot = measure?.Enter(measure.Emit(selfHit ? "self_hit" : "player_dot", now, selfHit ? PlayerId : null, PlayerId, new { cause, damage }));
         if (damage > 0) _rage.Damaged(now);
-        int shield = Math.Min(damage, _playerEnergyShield);
+        int bypass = selfHit && CombatRules
+            ? Math.Clamp(S(CombatStatsLocked(now), "base_all_damage_bypass_energy_shield_%"), 0, 100) : 0;
+        int shield = Math.Min(damage - (int)((long)damage * bypass / 100), _playerEnergyShield);
+        if (selfHit) RecoupHit(damage, now);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)

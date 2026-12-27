@@ -129,8 +129,17 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The class's sheet at the current level with the allocated passives' stats.</summary>
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
-    private Poe2CharacterStats.Sheet CurrentSheet() =>
-        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+    private Poe2CharacterStats.Sheet CurrentSheet() => CalculateSheet(out _);
+    private Poe2CharacterStats.Sheet SheetForPoolUpdate() => CalculateSheet(out _restorationBonus);
+
+    private Poe2CharacterStats.Sheet CalculateSheet(out int restorationBonus)
+    {
+        var raw = Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+        int shield = RestoredShield(raw.MaximumEnergyShield);
+        restorationBonus = shield - raw.MaximumEnergyShield;
+        if (restorationBonus == 0) return raw;
+        return raw with { MaximumEnergyShield = shield };
+    }
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
     // The sheet, the combat stats (CombatRules.cs) and the charge and flask stats (ChargeSources.cs) all read them here.
@@ -154,7 +163,7 @@ public sealed partial class InstanceSessionPoe2
     // there goes out as 0.
     private IEnumerable<byte[]> PassiveStatsMessages()
     {
-        var sheet = CurrentSheet();
+        var sheet = SheetForPoolUpdate();
         ForgetCombatStats();   // wave 104
         (_maximumLife, _maximumMana) = (sheet.MaximumLife, sheet.MaximumMana);
         if (_playerLife > _maximumLife) _playerLife = _maximumLife;
