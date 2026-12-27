@@ -18,6 +18,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
+        public ReadyHit? Readied { get; init; }
         public int SourceLevel { get; init; }
         public int Empowered { get; init; }
         public int AftershockChance { get; init; }
@@ -106,6 +107,7 @@ public sealed partial class InstanceSessionPoe2
         SkillProjectile? shot = null)
     {
         var basis = use.BaseHand?.Split(roll, min, max, damage) ?? new DamagePoe2(damage, 0, 0, 0, 0);
+        if (use.Readied is { } bonus) basis = WithFlat(basis, bonus);
         double fire = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_fire"),
             cold = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_cold"),
             lightning = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
@@ -113,6 +115,11 @@ public sealed partial class InstanceSessionPoe2
         double total = fire + cold + lightning + chaos, share = basis.Physical / Math.Max(100, total);
         var split = new DamagePoe2(total >= 100 ? 0 : basis.Physical - total * share, basis.Fire + fire * share,
             basis.Cold + cold * share, basis.Lightning + lightning * share, basis.Chaos + chaos * share);
+        if (use.Readied?.Arrows?.Cast is { } ice)
+        {
+            double coldGain = split.Physical * ice.Stat("shearing_bolts_non_skill_base_physical_damage_%_to_convert_to_cold") / 100d;
+            split = split with { Physical = split.Physical - coldGain, Cold = split.Cold + coldGain };
+        }
         if (use.Modifiers.LightningExtremes && max > min && roll > 0)
         {
             // Resolve only the lightning part (including the attack's own conversion). Keep the original
@@ -133,7 +140,7 @@ public sealed partial class InstanceSessionPoe2
         // push an exact half below the rounding boundary after physical mitigation.
         if (use.BaseHand is not null && supported.Total == supported.Physical)
             return supported with { Physical = WholeHit(supported.Physical) };
-        if (use.BaseHand is not null || supported.Total <= 0) return supported;
+        if (use.BaseHand is not null || use.Readied is not null || supported.Total <= 0) return supported;
         return DamagePoe2.From(t => damage * (supported[t] / supported.Total));
     }
 

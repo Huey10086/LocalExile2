@@ -168,7 +168,8 @@ public sealed partial class InstanceSessionPoe2
     {
         var m = ModifiersOf(cast);
         bool mystic = cast.Is("Spell") && Mystic(cast.Now);
-        if (m.IsEmpty && !HasInfusion(cast.Now) && !mystic && cast.Now >= _volatileUntil && cast.Now >= _bladesUntil) return cast;
+        if (_readied.Count > 0) EmpowerSpell(cast, m);
+        if (m.IsEmpty && m.Gain.Count == 0 && !HasInfusion(cast.Now) && !mystic && cast.Now >= _volatileUntil && cast.Now >= _bladesUntil) return cast;
         if (cast.Now < _volatileUntil) GainElement(m, DamageType.Chaos, _volatilePower);
         if (cast.Now < _bladesUntil) GainElement(m, DamageType.Physical, _bladeGain);
         if (mystic) m.More.Add(new((int)Math.Round(15 * (1 + _persistentBonuses.MysticEffect / 100d))));

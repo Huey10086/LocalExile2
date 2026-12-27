@@ -199,6 +199,7 @@ public sealed partial class InstanceSessionPoe2
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             a.ShockUntil = now + shocks;
             (a.Stormfire, a.StormfireUntil) = (mods.Stormfire, a.ShockUntil);
+            if (shocks > 0) EarnGlory(BoltBuff, "active_skill_hundred_times_generates_glory_per_shock", 1);
             if (shocks > 0) Transfer(mods, PlayerAilmentPoe2.Shock, now, sent);
             if (mods.ReflectShock && shocks > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now))
             {

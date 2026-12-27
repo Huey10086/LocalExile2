@@ -27,6 +27,19 @@ class SpellCritTest(unittest.TestCase):
         self.assertEqual(750, sets[1]["spellCrit"])
 
 
+class ReadiedSkillTest(unittest.TestCase):
+    def test_flat_bonus_stays_on_buff_and_tempest_has_a_continuous_cost(self):
+        key = "charged_staff_attack_minimum_added_lightning_damage_per_stack"
+        row = dict(AdditionalStats=[], AdditionalStatsValues=[], FloatStats=[0], BaseResolvedValues=[7], BaseMultiplier=0)
+        self.assertEqual(7, gems.level_sets([], [key], [row], [1], [0])[0]["stats"][key])
+        self.assertEqual(60, gems.active_costs("ManaTempestPlayer", ["ManaPercentPerMinute"], [0], [60])["manaPercentPerMinute"])
+
+    def test_a_missing_child_does_not_copy_the_lower_level(self):
+        child = dict(Id="ChargedStaffShockwavePlayer", StatSet=5, AdditionalStatSets=[])
+        result = gems.active_child("ChargedStaffPlayer", [0], [child], 2, {0: {1: 10}}, [], [], [], {(5, 1): 7}, {}, {})
+        self.assertIsNone(result)
+
+
 class TriggerTest(unittest.TestCase):
     def test_static_shocks_keeps_attack_and_spell_ranges_separate(self):
         spell = "TriggeredStaticShocksPlayer"

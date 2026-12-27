@@ -60,6 +60,8 @@ public sealed partial class InstanceSessionPoe2
     {
         sent = [];
         _fullManaUse = null;
+        if (cost > 0 && InBloom(observationTime) is { } bloom)
+            cost = WholeHit(cost * (1 + bloom.Stat("toxic_domain_mana_cost_+%") / 100d));
         if (cost <= 0 && lifeCost <= 0) return true;
         var mods = _supports.Count > 0 ? GemModifiers(skillId) : null;
         if (mods is { EmpoweredDiscount: not 0 } && _empowered > 0 && mods.SkillTypes.Contains("Attack"))
@@ -89,6 +91,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (mods?.ManaBurst == true && _playerMana == _maximumMana) _fullManaUse = skillId;
             _playerMana -= mana;
+            TempestPayment(mana, observationTime);
             if (SigilPayment(mana, observationTime)) sent = [.. sent, .. RefreshRestoration(observationTime)];
             CheckLowMana(_playerMana + mana, observationTime);
             if (mods is { ArcaneMs: > 0, ArcaneThreshold: > 0 })

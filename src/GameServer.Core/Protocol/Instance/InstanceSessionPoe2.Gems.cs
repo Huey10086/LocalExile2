@@ -49,6 +49,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_gemTable.FindRow(row) is not { } gem || _gems.ContainsKey((byte)slot) || slot >= InstanceGemsPoe2.SkillSlotCount) continue;
             _gems[(byte)slot] = (gem, Math.Max(1, level));
+            if (gem.Effect.Id == "MantraOfDestructionPlayer") RefreshFinisher((byte)slot);
             if (supports.TryGetValue(slot, out var sockets))
             {
                 _supports[(byte)slot] = sockets;
@@ -188,6 +189,10 @@ public sealed partial class InstanceSessionPoe2
         _nextPersistentCheck = 0;
         _supports.Remove(slot);
         _finishers.Remove(InstanceGemsPoe2.FirstGemSkillId + slot);
+        _readyGlory.Remove(slot);
+        foreach (var pair in _readied)
+            if (pair.Value.Cast.SkillId == InstanceGemsPoe2.FirstGemSkillId + slot) _readied.Remove(pair.Key);
+        if (gem.Effect.Id == MantraBuff) RefreshFinisher(slot);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
@@ -212,6 +217,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Take(uncutEntry.Id, 1) is not { } taken) return [];
         messages.Add(taken);
         _gems[slot] = (socketed.Gem, level);
+        if (socketed.Gem.Effect.Id == MantraBuff) RefreshFinisher(slot);
         _nextPersistentCheck = 0;  // reconcile this slot before an old resummon can fire
         if (_skillSlots.Replace(target.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)

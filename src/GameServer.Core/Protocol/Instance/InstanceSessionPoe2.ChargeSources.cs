@@ -272,6 +272,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_stolenAffixes.Count != 0) ExpireStolenAffixes(double.PositiveInfinity);
         _charges.Clear();
+        _readied.Clear();
+        _readyGlory.Clear();
+        _readyBear = false;
         foreach (var type in Enum.GetValues<ChargeTypePoe2>()) _ = RemoveBuff(PlayerId, SkillChargesPoe2.BuffId(type)).ToList();
         EndCharms();
     }

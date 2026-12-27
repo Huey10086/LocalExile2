@@ -27,6 +27,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterAttackSkills(registry);
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
+        RegisterReadySkills(registry);
         registry.Add("TimeSnapPlayer", new SkillBehaviourPoe2((s, cast) => s.TimeSnap(cast)) { Held = false });
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
         registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
@@ -166,7 +167,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { Seconds = behaviour?.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
         foreach (var (support, level) in supports)
             if (SupportBehaviourOf(support.Effect.Id)?.Cast is { } change) cast = change(cast, support, level);
-        if (supports.Count > 0 || HasInfusion(now) || Mystic(now) || now < _volatileUntil || now < _bladesUntil) ApplySupportModifiers(ref cast);
+        if (_readied.Count > 0 || supports.Count > 0 || HasInfusion(now) || Mystic(now) || now < _volatileUntil || now < _bladesUntil) ApplySupportModifiers(ref cast);
         return cast;
     }
 
@@ -196,7 +197,18 @@ public sealed partial class InstanceSessionPoe2
             new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
-        if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
+        if (!CanReady(cast, now)) return [];
+        ChargeTypePoe2? bypass = null;
+        if (!(channel && repeat) && !CooldownReady(cast, now))
+        {
+            bypass = key switch
+            {
+                "IceTippedArrowsPlayer" => ChargeTypePoe2.Frenzy,
+                "FerociousRoarMetaPlayer" => ChargeTypePoe2.Endurance,
+                _ => null
+            };
+            if (bypass is not { } charge || Charges(charge, now) < 1 || ChargeUseBlocked(cast)) return [];
+        }
         if (_finishers.TryGetValue(skillId, out var combo) && !ComboReady(combo, now)) return [];
         if (cast.ResolvedSupports is { } move && !ReadyForAttack(skillId, move, now)) return [];
         if (key == "BloodRagePlayer" && (RageAt(now) == 0 || cast.Combat is not { LifeCost: > 0 }
@@ -233,7 +245,7 @@ public sealed partial class InstanceSessionPoe2
         bool channelling = channel || cast.Is("Channel");
         bool pulse = channelling && repeat;
         if (channelling && !repeat) BeginSupportChannel(now);
-        var charges = pulse ? [] : ConsumeSkillCharges(cast, now);
+        var charges = pulse ? [] : ConsumeSkillCharges(cast, now, bypass);
         if (!pulse && cast.Is("Travel")) _lastTravel = now;
         if (!pulse && cast.ResolvedSupports is { } current)
         {
@@ -253,7 +265,7 @@ public sealed partial class InstanceSessionPoe2
             if (channelMore != 1)
                 cast = cast with { DamageMore = cast.DamageMore * channelMore, DamageBeforeProjection = cast.DamageBeforeProjection * channelMore };
         }
-        byte[][] recovery = channel ? [] : StartCooldown(cast);
+        byte[][] recovery = channel || bypass is not null ? [] : StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
         if (!repeat || key is not ("CyclonePlayer" or RaiseShieldEffect)) NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;

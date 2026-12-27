@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // K0's engine, after the cost and the cooldown: the charges the cast's skill and supports consume.
-    private List<byte[]> ConsumeSkillCharges(SkillCastPoe2 cast, double now)
+    private List<byte[]> ConsumeSkillCharges(SkillCastPoe2 cast, double now, ChargeTypePoe2? bypass = null)
     {
         Array.Clear(_consumedCharges);
         var sent = new List<byte[]>();
@@ -53,16 +53,30 @@ public sealed partial class InstanceSessionPoe2
         // Barrage may lack its per-charge stat on older extracts. Use the same plan so
         // Inhibitor cannot be bypassed by a second debit in the behaviour.
         if (cast.Key == "BarragePlayer") own.Add("empower_barrage_number_of_barrage_repeats_per_frenzy_charge");
-        SpendCharges(own, cast.ResolvedSupports, now, sent);
+        var consumeAll = cast.Key switch
+        {
+            "ChargedStaffPlayer" => ChargeTypePoe2.Power,
+            "SlicingWindsPlayer" or "EchoingStrikesPlayer" => ChargeTypePoe2.Frenzy,
+            _ => (ChargeTypePoe2?)null
+        };
+        SpendCharges(own, cast.ResolvedSupports, now, sent, consumeAll ?? bypass, consumeAll != null);
         return sent;
     }
 
-    private void SpendCharges(IEnumerable<string> own, SkillModifiers? m, double now, List<byte[]> sent)
+    private void SpendCharges(IEnumerable<string> own, SkillModifiers? m, double now, List<byte[]> sent,
+        ChargeTypePoe2? required = null, bool all = false)
     {
         var stats = m?.Stats;
         int keep = stats?.GetValueOrDefault("charge_skip_consume_chance_%") ?? 0;
         int twice = stats?.GetValueOrDefault("chance_%_to_double_effect_of_removing_charges") ?? 0;
-        foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, stats?.Keys))
+        var costs = SkillChargesPoe2.ConsumedBy(own, stats?.Keys);
+        if (required is { } t)
+        {
+            var combined = new Dictionary<ChargeTypePoe2, int>(costs);
+            combined[t] = all ? int.MaxValue : Math.Max(1, combined.GetValueOrDefault(t));
+            costs = combined;
+        }
+        foreach (var (type, most) in costs)
         {
             int count = Math.Min(most, _charges.Count(type, now));
             if (count <= 0) continue;

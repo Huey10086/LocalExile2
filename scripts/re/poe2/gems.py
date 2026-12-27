@@ -133,6 +133,10 @@ COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}
 
 def active_costs(effect, cost_types, wanted, amounts):
     values = costs(cost_types, wanted, amounts)
+    if effect == "ManaTempestPlayer":
+        for row, amount in zip(wanted or [], amounts or []):
+            if row is not None and cost_types[row] == "ManaPercentPerMinute":
+                values["manaPercentPerMinute"] = amount
     if effect == "BloodRagePlayer":
         for row, amount in zip(wanted or [], amounts or []):
             if row is not None and cost_types[row] == "Life":
@@ -217,6 +221,8 @@ def level_sets(stat_sets, stat_ids, gesspl, set_ids, set_rows):
         damage, dot = {}, {}
         for k, v in zip(row["FloatStats"] or [], row["BaseResolvedValues"] or []):
             name = stat_ids[k]
+            if name in GRANTED_RANGES:
+                entry["stats"][name] = v
             for element in DAMAGE:
                 if name.endswith(f"minimum_base_{element}_damage") or name.endswith(f"minimum_added_{element}_damage"):
                     damage.setdefault(element, [0, 0])[0] = v
@@ -319,6 +325,63 @@ def inherent_gold(prices):
     return {skill: [levels[n] for n in sorted(levels)] for skill, levels in by_skill.items()}
 
 
+def part_rows(effect, level, stat_rows):
+    """Additional sets can keep their level-one row after the primary set levels up."""
+    return [stat_rows.get((effect["StatSet"], level)),
+            *(stat_rows.get((s, level), stat_rows.get((s, 1))) for s in effect["AdditionalStatSets"] or [])]
+
+
+ACTIVE_CHILDREN = {
+    "ChargedStaffPlayer": "ChargedStaffShockwavePlayer",
+    "SlicingWindsPlayer": "SlicingWindsShockwavePlayer",
+    "ShockAndAwePlayer": "ChargedArcBoltsPlayer",
+    "IceTippedArrowsPlayer": "IceTippedArrowsIceFragmentPlayer",
+    "WalkingCalamityPlayer": "WalkingCalamityMeteorPlayer",
+    "WolfLunarBlessingPlayer": "WolfLunarBlessingBeamAttackPlayer",
+    "ToxicDomainPlayer": "ToxicDomainPustulePlayer",
+    "FerociousRoarMetaPlayer": "SupportFerociousRoarPlayer",
+    "SummonMetaTotemSpellTotemPlayer": "SupportMetaTotemSpellTotemPlayer",
+    "MetaMortarCannonPlayer": "SupportMortarCannonPlayer",
+    "AncestralWarriorTotemPlayer": "SupportAncestralWarriorTotemPlayer",
+    "HandOfChayulaPlayer": "SupportHandOfChayulaPlayer",
+    "FlameEffigyPlayer": "FlameEffigyProjectilePlayer",
+    "NightmarePlayer": "NightmareStrikePlayer",
+    "WeaverTrapThrowPlayer": "SupportWeaverTrapPlayer",
+}
+
+# These flat added damage values belong to the empowering buff. They are not
+# independent spell hits or multipliers on the equipped weapon.
+GRANTED_RANGES = {
+    "charged_staff_attack_minimum_added_lightning_damage_per_stack",
+    "charged_staff_attack_maximum_added_lightning_damage_per_stack",
+    "skill_charged_sword_buff_minimum_physical_damage",
+    "skill_charged_sword_buff_maximum_physical_damage",
+    "skill_buff_minimum_added_attack_lightning_damage_to_grant",
+    "skill_buff_maximum_added_attack_lightning_damage_to_grant",
+}
+
+
+def active_child(parent, extra, effects, level, per_level, stat_sets, stat_ids, rows, stat_rows, multipliers, level_stats):
+    """An explicit GemEffects secondary action or support at the parent's exact level."""
+    for i in extra or []:
+        if i is None or effects[i]["Id"] != ACTIVE_CHILDREN.get(parent):
+            continue
+        effect = effects[i]
+        level_row = per_level.get(i, {}).get(level)
+        ids = [effect["StatSet"], *(effect["AdditionalStatSets"] or [])]
+        found = part_rows(effect, level, stat_rows)
+        if level_row is None or found[0] is None:
+            return None
+        values = combat(stat_sets, stat_ids, multipliers, ids, found, level_stats)
+        values["sets"] = level_sets(stat_sets, stat_ids, rows, ids, found)
+        main = stat_sets[ids[0]]
+        constants = {stat_ids[k]: v for k, v in zip(main["ConstantStats"] or [], main["ConstantStatsValues"] or [])}
+        values["stats"] = {**constants, **level_stats[found[0]]}
+        return {"effect": i, "id": effect["Id"], "gepl": level_row, "rows": [n for n in found if n is not None],
+                "loadMs": effect["CastTime"] or 0, **values}
+    return None
+
+
 def main():
     bases, gems, effects = dat.table("BaseItemTypes"), dat.table("SkillGems"), dat.table("GrantedEffects")
     skill_types = [t["Id"] for t in dat.table("ActiveSkillType")]
@@ -393,6 +456,11 @@ def main():
             bolts = level_stats.get(sets[0], {}).get("base_number_of_crossbow_bolts") or next(
                 (v for k, v in zip(stat_sets[e["StatSet"]]["ConstantStats"] or [], stat_sets[e["StatSet"]]["ConstantStatsValues"] or [])
                  if stat_ids[k] == "base_number_of_crossbow_bolts"), 0)
+            if e["Id"] in ACTIVE_CHILDREN:
+                child = active_child(e["Id"], fx["AdditionalGrantedEffects"], effects, level, per_level,
+                                     stat_sets, stat_ids, gesspl, stat_rows, multipliers, level_stats)
+                if child is not None:
+                    values["activePart"] = child
             device = totem_rows.get(TOTEM_SKILLS.get(e["Id"]))
             if device is not None and (child := shot(device, level, totem=True)) is not None:
                 values["totem"] = child

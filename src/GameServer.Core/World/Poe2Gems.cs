@@ -64,6 +64,10 @@ public sealed class Poe2Gems
         /// <summary>Secondary effect used by a placed totem, distinct from a crossbow clip.</summary>
         public Shot? Totem { get; init; }
 
+        /// <summary>The exact level of a separate child effect or linked skill modifier.</summary>
+        public Shot? ActivePart { get; init; }
+        public int ManaPercentPerMinute { get; init; }
+
         /// <summary>A spell's (or a warcry's secondary) base damage at this level, the two BaseResolvedValues of its
         /// minimum / maximum base damage stats (gems.py "baseDamage": Detonate Dead 19–28 at level 1); 0 without.</summary>
         public int BaseMinimum { get; init; }
@@ -394,6 +398,8 @@ public sealed class Poe2Gems
         ManaPerMinute = Int(c, "manaPerMinute"),
         LifeCost = Int(c, "lifeCost"),
         Totem = ReadChild(c, "totem"),
+        ActivePart = ReadChild(c, "activePart"),
+        ManaPercentPerMinute = Int(c, "manaPercentPerMinute"),
     };
 
     // [multiplier, radius] (wave 30), then (K2) projectiles, pierce, chains, stun, flags when gems.json has them.

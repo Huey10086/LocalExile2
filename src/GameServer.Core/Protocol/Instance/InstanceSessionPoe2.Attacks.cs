@@ -254,6 +254,7 @@ public sealed partial class InstanceSessionPoe2
         var use = new AttackUse(skillId, g.Gem, combat, weapon, modifiers, ammo)
         {
             WeaponSet = _weaponSet,
+            Readied = ReadiedAttack(g.Gem, granted, modifiers, now),
             SourceLevel = (_supports.Count > 0)
                 && GemOf(skillId) is { } source
                 ? InstanceGemsPoe2.SupportedLevel(g.Gem, source.Level, modifiers) : 1,
@@ -593,6 +594,8 @@ public sealed partial class InstanceSessionPoe2
         foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
             yield return msg;
         if (use is null) yield break;
+        if (before > _monsterLife[i] && use.Readied is { } ready)
+            foreach (var msg in ReadiedHit(use, ready, i, melee, now)) yield return msg;
         if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && (use.Gem.Is("Strike") || use.Gem.Is("MeleeSingleTarget")))
             GainCombo(use.SkillId, now, use.Modifiers.ExtraCombo);
         if (before > _monsterLife[i])

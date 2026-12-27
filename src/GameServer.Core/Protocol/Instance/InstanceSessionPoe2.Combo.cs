@@ -20,6 +20,9 @@ public sealed partial class InstanceSessionPoe2
         uint id = InstanceGemsPoe2.FirstGemSkillId + slot;
         _finishers.Remove(id);
         var mods = GemModifiers(id);
+        if (_gems.TryGetValue(slot, out var entry) && entry.Gem.Effect.Id == "MantraOfDestructionPlayer")
+            mods.ComboRequired = Math.Max(mods.ComboRequired, SkillCooldownPoe2.SkillStats(entry.Gem, entry.Level)
+                .GetValueOrDefault("active_skill_required_number_of_combo_stacks"));
         int cap = Math.Max(mods.ComboRequired, mods.ComboCap);
         if (cap > 0) _finishers[id] = new(mods.ComboRequired, cap);
     }
@@ -30,6 +33,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (id, finisher) in _finishers)
         {
             if (source == id || AttackRefused(id)) continue;
+            if (GemOf(id)?.Gem is { Effect.Id: "MantraOfDestructionPlayer" } mantra && !ReadyWeapon(id, mantra)) continue;
             if (now >= finisher.Expires) finisher.Count = 0;
             finisher.Count = Math.Min(finisher.Count + gained, finisher.Cap);
             finisher.Expires = now + 6;

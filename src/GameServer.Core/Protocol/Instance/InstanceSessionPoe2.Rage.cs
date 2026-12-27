@@ -15,12 +15,14 @@ internal sealed class RagePool
         return _balance - (int)Math.Min(_balance, Math.Floor((now - _decayFrom) * 5 + 1e-8));
     }
 
-    internal void Hit(int amount, double now)
+    internal int Hit(int amount, double now)
     {
-        if (amount <= 0 || now < _nextGain) return;
+        if (amount <= 0 || now < _nextGain) return 0;
+        int extra = Math.Max(0, At(now) + amount - Maximum);
         _balance = Math.Min(Maximum, At(now) + amount);
         _nextGain = now + 0.5;
         _decayFrom = now + 4;
+        return extra;
     }
 
     internal void Damaged(double now)
@@ -67,7 +69,7 @@ public sealed partial class InstanceSessionPoe2
         int gain = mods.RageOnMelee + RagePool.Maximum * mods.RageGainPercent / 100;
         if (mods.RageOnBleeding > 0 && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now))
             gain += mods.RageOnBleeding;
-        _rage.Hit(gain, now);
+        ExcessRage(_rage.Hit(gain, now));
     }
 
     // Capture the post-payment damage once. A volley cannot pay once per projectile.
