@@ -191,9 +191,10 @@ public static class Poe2StartingSkills
             ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
                 Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
                 AdditionalStatSetRows: ExtraStatSets(gems, (uint)first[1], (uint)first[2]),
-                Spell: IsGroundSpell(g.Id) ? null : new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
+                Spell: IsStaffAction(g.Id) ? null : new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
                     Projectile: true))
             : null;
 
-    internal static bool IsGroundSpell(string id) => id is "SigilOfPowerPlayer" or "StaffConsecratePlayer" or "SacredGroundPlayer";
+    internal static bool IsStaffAction(string id) => id is "SigilOfPowerPlayer" or "StaffConsecratePlayer" or "SacredGroundPlayer"
+        or "DarkPactPlayer" or "AbyssalPactPlayer" or "GalvanicFieldBuffPlayer" or "UnleashPlayer" or "FlameEffigyPlayer";
 }

@@ -275,6 +275,8 @@ public sealed partial class InstanceSessionPoe2
         _readied.Clear();
         _readyGlory.Clear();
         _readyBear = false;
+        _staffSeals = _awaitingField = null;
+        _fieldSerial++;
         foreach (var type in Enum.GetValues<ChargeTypePoe2>()) _ = RemoveBuff(PlayerId, SkillChargesPoe2.BuffId(type)).ToList();
         EndCharms();
     }

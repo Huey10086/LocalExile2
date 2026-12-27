@@ -191,7 +191,7 @@ public sealed partial class InstanceSessionPoe2
         if (shocking > 0 && !none && !flag("never_shock")
             && ((wet && mods.ShockDrenched && !mods.NeverInflicts.Contains(AilmentPoe2.Shock))
                 || _random.NextDouble() < (wet ? 1.5 : 1)
-                * mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier)
+                * mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * GalvanicChance * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier)
                 * (1 + stat("active_skill_shock_chance_+%_final") / 100.0)) / 100))
         {
             double magnitude = ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock) * MatchingEffect(mods, PlayerAilmentPoe2.Shock, now);
@@ -199,6 +199,7 @@ public sealed partial class InstanceSessionPoe2
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             a.ShockUntil = now + shocks;
             (a.Stormfire, a.StormfireUntil) = (mods.Stormfire, a.ShockUntil);
+            if (shocks > 0 && _awaitingField is not null) AnchorField(i, now);
             if (shocks > 0) EarnGlory(BoltBuff, "active_skill_hundred_times_generates_glory_per_shock", 1);
             if (shocks > 0) Transfer(mods, PlayerAilmentPoe2.Shock, now, sent);
             if (mods.ReflectShock && shocks > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now))

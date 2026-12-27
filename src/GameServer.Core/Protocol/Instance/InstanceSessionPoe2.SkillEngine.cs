@@ -28,6 +28,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         RegisterReadySkills(registry);
+        RegisterInherentSpells(registry);
         registry.Add("TimeSnapPlayer", new SkillBehaviourPoe2((s, cast) => s.TimeSnap(cast)) { Held = false });
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
         registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
@@ -82,12 +83,12 @@ public sealed partial class InstanceSessionPoe2
             return (gem, ReflectionLevel, byte.MaxValue);
         // Resolve only an exact level-one staff grant. Do not borrow a similarly named gem.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId &&
-            MainHand?.Grants is { Levels: [var first, ..] } grant && Poe2StartingSkills.IsGroundSpell(grant.Id) &&
+            MainHand?.Grants is { Levels: [var first, ..] } grant && Poe2StartingSkills.IsStaffAction(grant.Id) &&
             first.Length >= 5 && first[0] == 1 &&
             _gemTable.Gems.FirstOrDefault(g => g.Effect.Id == grant.Id &&
                 g.At(1) is { Combat: not null, StatSetRows: [var row, ..] } level &&
-                level.EffectsPerLevelRow == first[1] && row == first[2]) is { } circle)
-            return (circle, 1, byte.MaxValue);
+                level.EffectsPerLevelRow == first[1] && row == first[2]) is { } action)
+            return (action, 1, byte.MaxValue);
         if (skillId == Poe2StartingSkills.OffHandGrantedSkillId)
             return OffHandGem is { } shield ? (shield, RaiseShieldLevel, RaiseShieldSlot) : null;
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
@@ -188,8 +189,8 @@ public sealed partial class InstanceSessionPoe2
         if (key == "BarragePlayer" && (now < _barrageLocked || GemOf(skillId) is not { } barrage ||
             !AttacksPoe2.WeaponAllows(barrage.Gem, AttackPoe2.WieldableOf(skill)))) return [];
         var cast = CastOf(skill, key, flags, target, aim, now, repeat, behaviour);
-        bool staffCircle = skillId == Poe2StartingSkills.WeaponGrantedSkillId && Poe2StartingSkills.IsGroundSpell(key);
-        if (staffCircle && cast.Combat is null) return [];
+        bool staffAction = skillId == Poe2StartingSkills.WeaponGrantedSkillId && Poe2StartingSkills.IsStaffAction(key);
+        if (staffAction && cast.Combat is null) return [];
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
         // from building after the first one.
@@ -197,7 +198,7 @@ public sealed partial class InstanceSessionPoe2
             new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
-        if (!CanReady(cast, now)) return [];
+        if (!CanReady(cast, now) || !CanUseInherentSpell(cast)) return [];
         ChargeTypePoe2? bypass = null;
         if (!(channel && repeat) && !CooldownReady(cast, now))
         {
@@ -214,7 +215,7 @@ public sealed partial class InstanceSessionPoe2
         if (key == "BloodRagePlayer" && (RageAt(now) == 0 || cast.Combat is not { LifeCost: > 0 }
             || cast.Stat("blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed") <= 0)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent)
-            : staffCircle ? SpendMana(skillId, cast.Combat!.Mana, out spent)
+            : staffAction ? SpendMana(skillId, cast.Combat!.Mana, out spent)
             : key == "BloodRagePlayer" ? SpendCosts(skillId, 0, cast.ResolvedSupports?.Cost(cast.Combat!.LifeCost) ?? cast.Combat!.LifeCost, out spent)
             : SpendMana(skillId, out spent)))
         {

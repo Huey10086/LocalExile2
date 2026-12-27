@@ -272,6 +272,12 @@ public sealed partial class InstanceSessionPoe2
             statsOnly.AddRange(GearSkillsChanged());
             return statsOnly;
         }
+        if (hands.Main != _handsWorn.Main)
+        {
+            if (_staffSeals?.SkillId == Poe2StartingSkills.WeaponGrantedSkillId) _staffSeals = null;
+            if (_awaitingField?.SkillId == Poe2StartingSkills.WeaponGrantedSkillId) _awaitingField = null;
+            _fieldSerial++;
+        }
         _handsWorn = hands;
         _gearSkills = ReadGearSkills();   // the records made below carry them
         var messages = new List<byte[]> { HandRecords(always: true)! };

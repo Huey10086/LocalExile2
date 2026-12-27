@@ -499,6 +499,14 @@ public sealed partial class InstanceSessionPoe2
             var engineAimAt = engineUse.TargetId is null ? (engineUse.X, engineUse.Y) : (engineUse.X - engineFrom.X, engineUse.Y - engineFrom.Y);
             if (UseRegistered(engineUse.SkillId, engineUse.Flags, engineUse.TargetId, engineAimAt, now) is { } used) return used;
         }
+        // These actions need a capture, a linked active skill, a trap, or a shade. No such
+        // state currently reaches the generic weapon/Unearth fallback. A specific handler
+        // (including an override) above can still answer, but do not pay for a fake hit.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } missing &&
+            GemOf(missing.SkillId)?.Gem.Effect.Id is "BindSpectrePlayer" or "TameBeastPlayer" or
+                "SummonMetaTotemSpellTotemPlayer" or "MetaMortarCannonPlayer" or "AncestralWarriorTotemPlayer" or
+                "DetonatePlayer" or "WeaverTrapThrowPlayer" or "ContingencyPlanPlayer" or
+                "EclipsePlayer" or "NightmarePlayer" or "FlameEffigyPlayer") return [];
         // A minion skill on an object (Unearth with the cursor on a corpse): a raise at that object's cell. Answered as an
         // attack on the object, it raised nothing (live 2026-11-29).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } corpse } raiseAt &&

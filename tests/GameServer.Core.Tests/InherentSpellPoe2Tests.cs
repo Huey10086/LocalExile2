@@ -1,0 +1,115 @@
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Core.Tests;
+
+public sealed class InherentSpellPoe2Tests
+{
+    private const uint Slot = InstanceGemsPoe2.FirstGemSkillId;
+    private static void Cast(InstanceSessionPoe2 s, double now, uint skill = Slot)
+    {
+        s.Handle(Convert.FromHexString($"01A500{skill:X8}0400FF000000000500000000"), now);
+        s.Handle(InstanceCombatPoe2Tests.Release, now);
+        for (int n = 1; n <= 9; n++) s.Tick(now + n * .1);
+    }
+
+    [Theory]
+    [InlineData("DarkPactPlayer", 50, 478)]
+    [InlineData("AbyssalPactPlayer", 58, 500)]
+    public void A_pact_without_minions_uses_a_permitted_self_donor_or_fails_before_costs(string id, int life, int enemy)
+    {
+        string type = id == "DarkPactPlayer" ? "chaos" : "physical";
+        string[] flags = id == "DarkPactPlayer" ? ["skeletal_chains_no_minions_targets_self"] : [];
+        var gem = SpellsPoe2Tests.SpellGem(id, ["Spell", "Area"], 200, [new(id, flags,
+            new() { [$"skeletal_chains_aoe_%_health_dealt_as_{type}_damage"] = 13,
+                ["skeletal_chains_no_minions_damage_+%_final"] = 100, ["active_skill_base_area_of_effect_radius"] = 25 },
+            new() { [$"spell_minimum_base_{type}_damage"] = 3, [$"spell_maximum_base_{type}_damage"] = 3 })]);
+        var s = SpellsPoe2Tests.InWorld(gem, 500, (205, 200), (300, 300));
+        Cast(s, .2);
+        Assert.Equal(life, s.PlayerLife);
+        Assert.Equal(enemy, s.MonsterLife(0));
+        Assert.Equal(500, s.MonsterLife(1));
+        if (flags.Length == 0) Assert.Equal(48, s.PlayerMana);
+    }
+
+    [Fact]
+    public void The_staff_grants_two_extra_releases_for_exactly_one_spell_without_extra_costs()
+    {
+        var enchant = SpellsPoe2Tests.SpellGem("UnleashPlayer", ["Spell", "Buff", "Cooldown"], 100,
+            [new("UnleashPlayer", [], new() { ["base_osm_duration"] = 4000, ["staff_unleash_number_of_seals_for_next_skill"] = 2,
+                ["staff_unleash_cooldown_%_of_cast_time"] = 1200 }, new())], 0);
+        var attack = SpellsPoe2Tests.SpellGem("IceNovaPlayer", ["Spell", "Area", "Cold", "Nova"], 200,
+            [new("IceNovaPlayer", ["is_area_damage"], new() { ["active_skill_base_area_of_effect_radius"] = 30 },
+                new() { ["spell_minimum_base_cold_damage"] = 10, ["spell_maximum_base_cold_damage"] = 10 })]) with { Row = 901, Hash = 901 };
+        var table = new Poe2Gems([enchant, attack], []);
+        int[] gems = [Poe2Gems.Encode(enchant.Row, 1, 0), Poe2Gems.Encode(attack.Row, 1, 1)];
+        var innate = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+        var p = new PlayerObjectPoe2(200, 200, Life: 58, Mana: 48,
+            Skills: [.. innate, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(innate))]);
+        var s = new InstanceSessionPoe2(p, monsters:
+            [new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2, new(205, 200, 500, MonsterObjectPoe2.BaseComponents))],
+            random: new Random(1), gems: gems, gemTable: table);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        Cast(s, .1);
+        Assert.Equal(500, s.MonsterLife(0));
+        Cast(s, 1.2, Slot + 1);
+        Assert.Equal(470, s.MonsterLife(0));
+        Assert.True(s.PlayerMana >= 43);
+        Cast(s, 2.3, Slot + 1);
+        Assert.Equal(460, s.MonsterLife(0));
+    }
+
+    [Fact]
+    public void A_galvanic_field_does_not_shoot_on_preparation_or_without_a_shock()
+    {
+        var gem = SpellsPoe2Tests.SpellGem("GalvanicFieldBuffPlayer", ["Spell", "Lightning", "Buff"], 100,
+            [new("GalvanicFieldBuffPlayer", ["base_deal_no_damage"], new() { ["galvanic_field_shock_chance_+%_final"] = 30 }, []),
+             new("GalvanicFieldOrbPlayer", ["never_shock"], new() { ["active_skill_base_area_of_effect_radius"] = 20,
+                 ["base_skill_effect_duration"] = 1000, ["base_galvanic_field_beam_delay_ms"] = 100 },
+                 new() { ["spell_minimum_base_lightning_damage"] = 8, ["spell_maximum_base_lightning_damage"] = 8 })]);
+        var s = SpellsPoe2Tests.InWorld(gem, 500, (205, 200));
+        Cast(s, .1);
+        Assert.Equal(500, s.MonsterLife(0));
+        typeof(InstanceSessionPoe2).GetMethod("AnchorField",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(s, [0, 1d]);
+        s.Tick(1.15);
+        Assert.Equal(492, s.MonsterLife(0));
+        s.Tick(4);
+        int after = s.MonsterLife(0);
+        s.Tick(5);
+        Assert.Equal(after, s.MonsterLife(0));
+    }
+
+    [Fact]
+    public void Only_Chayula_strikes_are_enabled_as_meta_spirit_gems()
+    {
+        var gem = SpellsPoe2Tests.SpellGem("HandOfChayulaPlayer", ["Attack", "Melee", "Strike", "Meta"], 500,
+            [new("HandOfChayulaPlayer", [], new(), new())]) with
+                { Kind = Poe2Gems.SpiritKind, SkillTypes = ["Attack", "Melee", "Strike", "Meta"] };
+        Assert.Equal(AttackShapePoe2.Strike, AttacksPoe2.ShapeOf(gem, gem.Levels[0].Combat));
+        Assert.Null(AttacksPoe2.ShapeOf(gem with { Effect = gem.Effect with { Id = "Other" } }, gem.Levels[0].Combat));
+    }
+
+    [Theory]
+    [InlineData("BindSpectrePlayer")]
+    [InlineData("TameBeastPlayer")]
+    [InlineData("DetonatePlayer")]
+    [InlineData("WeaverTrapThrowPlayer")]
+    [InlineData("ContingencyPlanPlayer")]
+    [InlineData("EclipsePlayer")]
+    [InlineData("NightmarePlayer")]
+    [InlineData("SummonMetaTotemSpellTotemPlayer")]
+    [InlineData("MetaMortarCannonPlayer")]
+    [InlineData("AncestralWarriorTotemPlayer")]
+    [InlineData("FlameEffigyPlayer")]
+    public void Missing_state_is_not_paid_for_or_replaced_with_a_weapon_hit(string id)
+    {
+        var gem = SpellsPoe2Tests.SpellGem(id, ["Meta"], 200, [new(id, [], new(), new())]);
+        var s = SpellsPoe2Tests.InWorld(gem, 500, (205, 200));
+        Cast(s, .1);
+        Assert.Equal(48, s.PlayerMana);
+        Assert.Equal(500, s.MonsterLife(0));
+        Assert.Empty(s.MinionIds);
+    }
+}

@@ -120,6 +120,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void Unleash(SpellCast c, double release)
     {
+        if (_staffSeals != null) StaffUnleash(c, release);
         var cast = c.Cast;
         if (cast.ResolvedSupports is not { SealedSkill: > 0, SealCap: > 0, SealInterval: > 0 } m ||
             cast.Is("Channel") || GemOf(cast.SkillId) is not { } g) return;
