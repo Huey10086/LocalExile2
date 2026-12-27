@@ -320,7 +320,9 @@ Use `Game_POE2_LATER_ACTS=1` on both processes. Enable `Game_POE2_QUEST_OBJECTS=
 `Game_POE2_REWARD_WINDOW=1` on the Gateway. The optional `Game_POE2_LATER_OBJECTS=all`
 includes NPC component layouts without live verification. Leave proximity kill credit
 off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
-failures. G5_15 still fails terrain fill on the tested client data.
+failures. G5_15 uses seed 2 for a route through Noble Terraces. The Cradle of the Nine
+(G5_13) needs in-area travel enabled (the default) to reach its arena. See the
+[Act 5 terrain checks](re/011-level-generation.md#act-5-arena-and-terraces).
 
 ## Support gem sockets
 

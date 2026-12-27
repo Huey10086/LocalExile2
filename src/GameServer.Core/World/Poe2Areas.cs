@@ -27,11 +27,13 @@ public static class Poe2Areas
         return ById(riverbank ? "G1_1" : "G1_town")!.Hash;
     }
 
-    // On the 1.0 campaign dataset these two seed-1 layouts fail to place overlap tiles.
+    // On the 1.0 campaign dataset two seed-1 layouts fail to place overlap tiles.
+    // Noble Terraces generates, but its seed-1 entrance cannot reach the boss exit.
     // Auth chooses the seed before issuing the ticket, so the client and Gateway agree.
     public static uint CampaignSeed(ushort hash, uint configured) => (hash, configured) switch
     {
         (0xfed3, 1) => 2, // G4_8b
+        (0x818b, 1) => 2, // G5_15
         (0xcdd8, 1) => 3, // G6_6_2
         _ => configured,
     };
