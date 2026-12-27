@@ -719,3 +719,32 @@ keep their 24-bit skill field. Monster skills do not use this mapping.
 For a live check in an isolated session, compare a damaging gem's number and expanded
 details before and after moving it to another column. Rebind, cast, re-enter and remove
 the gem. Offline tests check serialization and routing only.
+
+For 1.0 gem entries in the skill list, the byte after the two optional fields selects
+weapon sets. The default enables I and II (mask 3). A zero mask disables a gem even
+with a matching weapon. This is independent of the bar bindings, the hand records
+and the skill's actual weapon requirement. Per-skill set choices are not persisted.
+Check both a full list and a bind merge. The detail view uses final duration and
+average damage per hit in addition to the per-use average. Check projectile tabs
+against their own stat sets. Conditional and target-specific estimates remain partial.
+
+For expanded skill rows, keep each merged display stat list sorted by key for binary
+lookup. Check CharacterPanelStats separately from the skill list. AttackTime and
+CastTime read attack_duration_ms and spell_cast_duration_ms. Spell damage and cast
+rate require casting_spell. NumProjectiles reads the volley total. In an isolated
+client, check Falling Thunder's melee and projectile tabs and Spark's cast time,
+damage and projectile count after changing supports. The offline checks cover the
+row inputs only. The table's visibility still needs confirmation in game.
+
+### Player ground and movement checks
+
+The Gateway checks normal arrivals against the destination walk grid after selecting
+the portal, entrance, waypoint or map start. A landing needs a cardinal step out.
+Blocked or isolated cells use the nearest usable ground from the clamped position.
+Stairs, lifts, checkpoints and resurrection also check the session's player blockers.
+Explicit test overrides retain their coordinates. Missing or empty grids cannot
+establish a safe landing. The walk grid does not validate client mesh height.
+
+For movement, replay a shallow diagonal along a wall, a held click, a short click
+and predictive turns. Check for duplicate orders and loss of fractional progress.
+Keep refreshing long legs until a direction order reaches the waypoint.

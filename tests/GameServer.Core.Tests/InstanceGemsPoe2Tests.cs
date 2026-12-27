@@ -25,10 +25,24 @@ public class InstanceGemsPoe2Tests
         if (!Poe2Build.Is100) { Assert.Null(skill.PartStats(1)); return; }
         var main = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
         var second = skill.PartStats(1)!.ToDictionary(s => s.Key, s => s.Value);
+        foreach (int part in new[] { 0, 1 })
+        {
+            var stats = skill.PartStats(part)!;
+            var keys = stats.Select(s => s.Key).ToArray();
+            Assert.Equal(keys.Distinct().Order(), keys);
+            int Read(uint key) => stats[Array.BinarySearch(keys, key)].Value;
+            Assert.Equal(1, Read(Poe2StartingSkills.SkillUsesMainHand));
+            Assert.Equal(1, Read(Poe2Build.Stat(0xb07)));
+            Assert.Equal(1000, Read(Poe2Build.Stat(0x4ffd)));
+            Assert.Equal(part == 0 ? 2300 : 3000, Read(Poe2StartingSkills.HundredTimesDamagePerSecond));
+        }
         Assert.Equal(15, main[0x290]);
         Assert.Equal(31, main[0x291]);
         Assert.Equal(9, main[0x108]);
         Assert.Equal(2300, main[0x2b3]);
+        Assert.Equal(2300, main[Poe2Build.Stat(0x7ac)]);
+        Assert.Equal(1000, main[Poe2Build.Stat(0x44e)]);
+        Assert.Equal(3000, second[Poe2Build.Stat(0x1bbf)]);
         Assert.Equal(3000, second[Poe2Build.Stat(0x7ad)]);
         Assert.Equal(13, second[InstanceGemsPoe2.ManaCostStat]);
         Assert.True(InstanceGemsPoe2.ActorSkills(Player, [skill]).Length >
@@ -45,11 +59,15 @@ public class InstanceGemsPoe2Tests
         var gem = RollingSlam with { Effect = effect, Levels = [new(1, 1, [2], new(0, 0, [], Sets: [set]))] };
         var skill = InstanceGemsPoe2.Skill(gem, 1, 0, new(Poe2StartingSkills.WeaponStats(10, 20, 600, 10), 0))!;
         var panel = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
+        Assert.Equal(1, panel[0x1aa]);
+        Assert.Equal(500, panel[Poe2Build.Stat(0x4ffe)]);
         Assert.Equal(0, panel[0x290]);
         Assert.Equal(20, panel[0xf8]);
         Assert.Equal(40, panel[0x295]);
         Assert.Equal(200, panel[0x2b6]);
         Assert.Equal(6000, panel[0x2b3]);
+        Assert.Equal(3000, panel[Poe2Build.Stat(0x1bbd)]);
+        Assert.Equal(500, panel[Poe2Build.Stat(0x450)]);
     }
 
     [Fact]
@@ -84,12 +102,25 @@ public class InstanceGemsPoe2Tests
         Assert.Contains(start, m => Convert.ToHexString(m).StartsWith("0066") && Convert.ToHexString(m).Contains("86030000"));
         var reply = Assert.Single(session.Handle(Convert.FromHexString("005C000486030000"), 1));
         Assert.StartsWith("006600010186030000", Convert.ToHexString(reply));
+        Assert.Equal(3, reply[17]); // both weapon sets survive a binding merge
         Assert.Contains(4 << 24 | (int)local, saved);
         var cast = session.Handle(Convert.FromHexString("01A500860300000400FF000000000A00000000"), 1.1);
         Assert.Contains(cast, m => Convert.ToHexString(m).StartsWith("01C8") && Convert.ToHexString(m).EndsWith("86030000FFFF00"));
         var take = session.Handle(GridPickUp(SkillSlots, session.SkillSlots.Single().Id), 2);
         Assert.Contains(InstanceGemsPoe2.ActorSkills(Player, [], [0x86030000]), take);
         Assert.DoesNotContain(4 << 24 | (int)local, saved);
+    }
+
+    [Fact]
+    public void Gem_bar_enables_both_sets_but_still_requires_the_correct_weapon()
+    {
+        if (!Poe2Build.Is100) return;
+        var staffGem = RollingSlam with { Weapons = [16] };
+        Assert.True(AttacksPoe2.WeaponAllows(staffGem, 16));
+        Assert.False(AttacksPoe2.WeaponAllows(staffGem, 5));
+        var bar = InstanceProtocolPoe2.SkillList([(InstanceGemsPoe2.FirstGemSkillId, 1), (0x20002909, 0)]);
+        Assert.Equal(0, bar[17]); // movement
+        Assert.Equal(3, bar[17 + 64]); // primary gem, after two absent optional fields
     }
 
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
