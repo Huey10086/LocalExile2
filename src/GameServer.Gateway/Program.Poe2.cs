@@ -133,6 +133,7 @@ partial class Program
         Task frameLoop = Task.CompletedTask;
         Action? leaveInstance = null;   // wave 107
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using var leave = new Poe2LeaveWait(Poe2LeaveTimeout, closed.Token);
         // Closing the TCP connection answers Exit to Character Selection. Keep it open until Auth
         // has finished the pending writes. A new session invalidates the old session's save generation.
         using (client)
@@ -187,6 +188,7 @@ partial class Program
                 // entry's inventories are one buffer of messages.
                 byte[] Seal(byte[] message, string? log)
                 {
+                    leave.Observe(message);
                     bool inventories = message.Length > 2 && (message[0] << 8 | message[1]) == InstanceInventoriesPoe2.AddInventoryId;
                     message = Poe2Ids.ToWire(message, inventories ? InstanceInventoriesPoe2.AddInventoryLength : 0);
                     if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
@@ -457,7 +459,6 @@ partial class Program
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_VERBOSE") == "1" ||
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_AREA") == Poe2AreaId(area)) : null;
                 if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
-                double? leavingSince = null;
                 bool transferred = false;
                 uint tourSeed = 0;
                 byte[] unread = [.. pending.Skip(InstanceOpeningPoe2.Length)];
@@ -501,9 +502,7 @@ partial class Program
                     }
                     // Exit to Character Selection (C→S 0x173, wave 87): closing the connection is the answer, as PoE1's 0x153.
                     if (session.ExitRequested) { reason = "exit to character selection (0x173)"; break; }
-                    if (session.LeavingTo is not null && leavingSince is null) leavingSince = clock.Elapsed.TotalSeconds;
-                    if (leavingSince is { } since && !transferred
-                        && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
+                    if (!transferred && session.LeavingTo is not null && leave.Due(session.LeaveAcknowledged))
                     {
                         transferred = true;
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
@@ -526,7 +525,9 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} C→S 0x{unread[0] << 8 | unread[1]:x4} not framed, {unread.Length} B dropped");
                         unread = [];
                     }
-                    int got = await stream.ReadAsync(buffer, closed.Token);
+                    int got;
+                    try { got = await stream.ReadAsync(buffer, leave.ReadToken(transferred)); }
+                    catch (OperationCanceledException) when (!transferred && leave.Due(false)) { continue; }
                     if (got == 0) break;
                     byte[] chunk = buffer[..got];
                     ciphers.Receive.Process(chunk);
@@ -1166,30 +1167,47 @@ partial class Program
     // Auth moves the character to the destination and issues its ticket; 0x29 sends the client there (it reconnects
     // to this Gateway with that ticket).
     // A seed (the capture tour) asks for a new instance with that seed: the destination's 0x1e carries it.
-    static async Task TransferPoe2(string remote, uint ticket, ushort from, ushort area, bool byWaypoint, InstanceKeyring keyring,
+    internal static async Task TransferPoe2(string remote, uint ticket, ushort from, ushort area, bool byWaypoint, InstanceKeyring keyring,
         Func<byte[], string?, Task> send, uint seed = 0, ulong instance = 0, InstanceSessionPoe2.PortalTravel? portal = null,
-        Poe2Endgame.OpenMap? map = null, string? atlasKey = null)
+        Poe2Endgame.OpenMap? map = null, string? atlasKey = null, Func<ControlRequest, Task<ControlResponse>>? control = null)
     {
+        control ??= request => InstanceControl.CallAsync(request);
         var r = map is not null && atlasKey is not null
-            ? await TransferPoe2Map(atlasKey, ticket, map, request => InstanceControl.CallAsync(request))
-            : await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area, New = seed != 0 && instance == 0,
+            ? await TransferPoe2Map(atlasKey, ticket, map, control)
+            : await control(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area, New = seed != 0 && instance == 0,
                 Seed = instance == 0 ? seed : 0, Instance = instance });
         // Back through a town portal whose instance is gone (6 min after its last player left): a new one of the area.
         if (!r.Ok && map is null && portal is not null && instance != 0)
         {
             Console.WriteLine($"[gateway] {remote} portal's instance {instance} of 0x{area:x4} is gone ({r.Error}): a new one");
-            (r, portal) = (await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area }), portal with { ArriveAt = null });
+            (r, portal) = (await control(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area }), portal with { ArriveAt = null });
         }
         if (!r.Ok)
         {
+            // The client has already left. End this connection through the normal save
+            // and leave path instead of ignoring all further inputs forever.
             Console.WriteLine($"[gateway] {remote} transfer to 0x{area:x4} failed: {r.Error}");
-            return;
+            throw new IOException("Area transfer was rejected");
         }
-        Poe2Areas.CameFrom[r.Ticket] = new(from, byWaypoint, ByPortal: portal is not null, At: portal?.ArriveAt);
-        string host = Environment.GetEnvironmentVariable("Game_GATEWAY_HOST") ?? "127.0.0.1";
-        ushort port = ushort.TryParse(Environment.GetEnvironmentVariable("Game_GATEWAY_PORT"), out var gp) ? gp : (ushort)6112;
-        await send(InstanceProtocolPoe2.ConnectInstance(host, port, r.Ticket, r.Area, keyring.Key(r.Ticket)),
-            $"0x29 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {r.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
+        var arrival = new Poe2Areas.Transfer(from, byWaypoint, ByPortal: portal is not null, At: portal?.ArriveAt);
+        Poe2Areas.CameFrom[r.Ticket] = arrival;
+        try
+        {
+            string host = Environment.GetEnvironmentVariable("Game_GATEWAY_HOST") ?? "127.0.0.1";
+            ushort port = ushort.TryParse(Environment.GetEnvironmentVariable("Game_GATEWAY_PORT"), out var gp) ? gp : (ushort)6112;
+            await send(InstanceProtocolPoe2.ConnectInstance(host, port, r.Ticket, r.Area, keyring.Key(r.Ticket)),
+                $"0x29 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {r.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
+        }
+        catch
+        {
+            // The new connection owns an arrival once it consumes the ticket.
+            if (Poe2Areas.CameFrom.TryRemove(new KeyValuePair<uint, Poe2Areas.Transfer>(r.Ticket, arrival)))
+            {
+                if (!(await control(new ControlRequest { Op = "leave", Ticket = r.Ticket })).Ok)
+                    Console.WriteLine($"[gateway] {remote} could not release undelivered area assignment");
+            }
+            throw;
+        }
     }
 
     // Ends a server frame every 33 ms until the connection closes (the length went with the player, 0x2f5), after the

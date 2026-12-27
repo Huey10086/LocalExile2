@@ -13,7 +13,16 @@ public class Act1QuestsPoe2Tests
     [Theory]
     [InlineData(0xfed3, 1, 2)]
     [InlineData(0xcdd8, 1, 3)]
+    [InlineData(0xcdd8, 2, 3)]
+    [InlineData(0xcdd8, 3, 3)]
     [InlineData(0xcdd8, 7, 7)]
+    [InlineData(0xb4c4, 2, 1)]
+    [InlineData(0x72a2, 2, 1)]
+    [InlineData(0x4c68, 2, 1)]
+    [InlineData(0xb4c4, 1, 1)]
+    [InlineData(0x72a2, 3, 3)]
+    [InlineData(0x4c68, 7, 7)]
+    [InlineData(0x0f14, 2, 2)]
     [InlineData(0x0f14, 1, 1)]
     public void Campaign_seeds_only_change_the_two_unsupported_defaults(ushort area, uint seed, uint expected) =>
         Assert.Equal(expected, Poe2Areas.CampaignSeed(area, seed));

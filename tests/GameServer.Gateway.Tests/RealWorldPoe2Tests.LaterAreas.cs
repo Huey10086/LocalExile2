@@ -16,6 +16,39 @@ public sealed partial class RealWorldPoe2Tests
                 ? "Set LE2_LATER_SEEDS to opt into the serial later-area generation audit." : null);
     }
 
+    [LocalWorldTheory]
+    [InlineData("G4_2_2", 1u)]
+    [InlineData("G4_3_2", 1u)]
+    [InlineData("G4_12", 1u)]
+    [InlineData("G6_6_2", 3u)]
+    public async Task Campaign_seed_two_uses_a_walkable_layout_instead_of_town_rescue(string id, uint expected)
+    {
+        using var manifest = OpenStage(out string stage);
+        var previous = (Areas: Poe2Areas.LaterActs.ToArray(), Poe2Travel.Current, Poe2Travel.Enabled);
+        const uint ticket = 0x714c0001;
+        const string player = "SeedTwoArrival";
+        try
+        {
+            output.WriteLine(Program.UsePoe2LaterActs(bundles.Read));
+            var area = Assert.Single(Poe2Areas.LaterActs, a => a.Id == id);
+            uint seed = Poe2Areas.CampaignSeed(area.Hash, 2);
+            Assert.Equal(expected, seed);
+            var layout = await Levels(stage).Load(id, seed).WaitAsync(TimeSpan.FromSeconds(60));
+            var arrival = Inspect(area, layout, seed, player, ticket);
+            Assert.Null(arrival.Rescue);
+            Assert.True(arrival.Walkable);
+            // The Nexus uses scripted travel. The three Act 4 rooms have return gates.
+            if (area.Act == 4) Assert.Equal("connected", arrival.Status);
+        }
+        finally
+        {
+            Poe2Travel.Parked.TryRemove(player, out _);
+            Poe2Areas.ServeLaterActs(previous.Areas);
+            Poe2Travel.Current = previous.Current;
+            Poe2Travel.Enabled = previous.Enabled;
+        }
+    }
+
     [LaterAuditFact]
     public async Task Audit_later_areas_and_rescue_destinations()
     {

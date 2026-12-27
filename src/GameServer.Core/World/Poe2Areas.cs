@@ -27,12 +27,16 @@ public static class Poe2Areas
         return ById(riverbank ? "G1_1" : "G1_town")!.Hash;
     }
 
-    // On the 1.0 campaign dataset these two seed-1 layouts fail to place overlap tiles.
+    // The campaign audit found tile placement failures on specific seed-1 and
+    // seed-2 layouts.
     // Auth chooses the seed before issuing the ticket, so the client and Gateway agree.
     public static uint CampaignSeed(ushort hash, uint configured) => (hash, configured) switch
     {
         (0xfed3, 1) => 2, // G4_8b
-        (0xcdd8, 1) => 3, // G6_6_2
+        (0xcdd8, 1 or 2) => 3, // G6_6_2
+        (0xb4c4, 2) => 1, // G4_2_2
+        (0x72a2, 2) => 1, // G4_3_2
+        (0x4c68, 2) => 1, // G4_12
         _ => configured,
     };
 
@@ -253,10 +257,21 @@ public static class Poe2Areas
     public static (int X, int Y)? Arrival(ushort cameFrom, IReadOnlyList<AreaTransitionObjectPoe2> exits,
         IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable)
     {
-        if (exits.FirstOrDefault(e => e.DestinationHash16 == cameFrom) is not { } back) return null;
-        var marker = objects.Where(o => o.Type == ArrivalType && Chebyshev(o.X, o.Y, back) <= ArrivalMarkerReach)
-            .MinBy(o => Chebyshev(o.X, o.Y, back));
-        return marker is not null && (walkable is null || walkable(marker.X, marker.Y)) ? (marker.X, marker.Y) : Near(back.GridX, back.GridY, walkable);
+        (int X, int Y)? fallback = null;
+        foreach (var back in exits)
+        {
+            if (back.DestinationHash16 != cameFrom) continue;
+            var marker = objects.Where(o => o.Type == ArrivalType && Chebyshev(o.X, o.Y, back) <= ArrivalMarkerReach
+                    && (walkable is null || walkable(o.X, o.Y)))
+                .MinBy(o => Chebyshev(o.X, o.Y, back));
+            if (marker is not null) return (marker.X, marker.Y);
+            var at = Near(back.GridX, back.GridY, walkable);
+            if (walkable is null || walkable(at.X, at.Y)) return at;
+            // Preserve the original fallback for the gateway's area-specific recovery,
+            // but give another gate to the same destination a chance first.
+            fallback ??= at;
+        }
+        return fallback;
     }
 
     static int Chebyshev(int x, int y, AreaTransitionObjectPoe2 exit) => Math.Max(Math.Abs(x - exit.GridX), Math.Abs(y - exit.GridY));
