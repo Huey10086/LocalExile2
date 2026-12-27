@@ -28,7 +28,7 @@ public sealed class Poe2Uniques
     /// the only monster or area it drops from, confirmed and entered by hand; null: the global pool.</summary>
     public sealed record Unique(string Name, uint? Word, string Base, ushort? VisualIdentity, string? Stash, int Level,
         Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods, int Gold = 0,
-        Poe2UniqueSource? Source = null, bool ManualOnly = false, UniqueMod[]? RandomPair = null);
+        Poe2UniqueSource? Source = null, bool ManualOnly = false, UniqueMod[]? RandomPair = null, int FixedSockets = 0);
 
     public static readonly Poe2Uniques Empty = new([]);
 
@@ -120,7 +120,7 @@ public sealed class Poe2Uniques
             Mods = [.. own.Count > 0 ? own : item.Mods.Where(m => m.Section == ModSection.Implicit), .. explicits],
             RequiredLevel = Math.Max(unique.Level, 1),
         };
-        return WithReflection(WithRingSocket(item), types);
+        return WithReflection(WithFixedSockets(item, unique), types);
     }
 
     // The three Sekhema's Resolve variants are separate 1.0.1 name words.
@@ -134,9 +134,28 @@ public sealed class Poe2Uniques
             _ => null
         };
 
-    private static Item WithRingSocket(Item item) =>
-        RequiredJewel(item) is null || !item.Components.Contains("Sockets") || item.Sockets.Count > 0
-            ? item : item with { Sockets = [new ItemSocket(Poe2Items.JewelSocketColour)] };
+    private static bool Tabula(Item item) =>
+        item is { TypeHash: 1397708555, Rarity: ItemRarity.Unique, NameWords: [1815270994] };
+
+    internal static bool JewelHost(Item item) => Tabula(item) || RequiredJewel(item) is not null;
+
+    internal static bool AllowsJewel(Item item, Item jewel, Poe2Items.ItemType type)
+    {
+        if (!Poe2Items.IsJewel(type)) return false;
+        if (Tabula(item)) return jewel.Rarity != ItemRarity.Unique && type.Id is
+            "Metadata/Items/Jewels/JewelStr" or "Metadata/Items/Jewels/JewelDex"
+            or "Metadata/Items/Jewels/JewelInt" or "Metadata/Items/Jewels/JewelDiamond";
+        return RequiredJewel(item) is not { } required || type.Id == required;
+    }
+
+    private static Item WithFixedSockets(Item item, Unique unique)
+    {
+        if (!item.Components.Contains("Sockets") || item.Sockets.Count > 0) return item;
+        int count = RequiredJewel(item) is not null ? 1 : unique.FixedSockets;
+        if (count is < 1 or > 6) return item;
+        var colour = JewelHost(item) ? Poe2Items.JewelSocketColour : Poe2Crafting.AugmentSocketColour;
+        return item with { Sockets = [.. Enumerable.Repeat(new ItemSocket(colour), count)] };
+    }
 
     // UniqueGrantsReflection1 maps to SkillGems 1488. Earlier saves may have only the name word.
     internal const uint ReflectionGemHash = 1251456464;
@@ -197,13 +216,13 @@ public sealed class Poe2Uniques
         // the same Mods row. Never throw while loading an existing character.
         var mine = unique.Mods.Concat(unique.RandomPair ?? []).GroupBy(m => m.Hash).ToDictionary(g => g.Key, g => g.First());
         var mods = saved.Where(m => mine.TryGetValue(m.Hash, out var u) && u.Stats.Length == m.Values.Count).ToList();
-        return WithRingSocket(baseItem with
+        return WithFixedSockets(baseItem with
         {
             Rarity = ItemRarity.Unique, Identified = identified, NameWords = [word],
             VisualIdentity = unique.VisualIdentity is ushort art && art != 0 ? art : baseItem.VisualIdentity,
             Mods = [.. mods.Any(m => mine[m.Hash].Implicit) ? [] : baseItem.Mods.Where(m => m.Section == ModSection.Implicit),
                 .. mods.Select(m => m with { Section = mine[m.Hash].Implicit ? ModSection.Implicit : ModSection.Explicit })],
-        });
+        }, unique);
     }
 
     /// <summary>The uniques by the file; an empty table without it.</summary>
@@ -231,7 +250,8 @@ public sealed class Poe2Uniques
                 u.TryGetProperty("legacy", out var leg) && leg.GetBoolean(),
                 [.. u.GetProperty("mods").EnumerateArray().Select(ReadMod)],
                 Int(u, "gold"), Source(u), u.TryGetProperty("manualOnly", out var manual) && manual.GetBoolean(),
-                u.TryGetProperty("randomPair", out var pair) ? [.. pair.EnumerateArray().Select(ReadMod)] : null));
+                u.TryGetProperty("randomPair", out var pair) ? [.. pair.EnumerateArray().Select(ReadMod)] : null,
+                Int(u, "fixedSockets")));
         }
         return new(list);
     }

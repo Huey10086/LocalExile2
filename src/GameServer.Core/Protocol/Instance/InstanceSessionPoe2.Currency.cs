@@ -183,7 +183,7 @@ public sealed partial class InstanceSessionPoe2
         if (craft is null) return item;
         var enchants = (craft.Enchants ?? []).Select(m => new ItemMod(ModSection.Enchant, m.Hash, [.. m.Values])).Where(_modTable.Fits);
         var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host)
-            && (Poe2Items.IsBejewelled(host) || Poe2Uniques.RequiredJewel(item) is not null)
+            && (Poe2Items.IsBejewelled(host) || Poe2Uniques.JewelHost(item))
             ? Poe2Items.JewelSocketColour : Poe2Crafting.AugmentSocketColour;
         var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, colour)).ToList();
         if (item.InherentSkill is { } skill && craft.InherentSupports is { Count: > 0 } supports)

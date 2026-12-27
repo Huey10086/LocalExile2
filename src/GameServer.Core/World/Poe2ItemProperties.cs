@@ -34,24 +34,43 @@ public static class Poe2ItemProperties
     public static IEnumerable<(string Id, int Value)> Stats(Item item, Poe2Items.ItemType type, Poe2ModTable? mods,
         Poe2Uniques? uniques, SocketTypes? socketTypes = null)
     {
+        int augmentEffect = 0, runeEffect = 0;
         foreach (var mod in item.Mods)
             foreach (var (id, value) in (StatsOf(mod, type, mods, uniques) ?? []).Zip(mod.Values))
+            {
+                if (id == "local_socketed_items_effect_+%") augmentEffect += value;
+                if (id == "local_rune_effect_+%") runeEffect += value;
                 yield return (id, value);
+            }
         if (socketTypes is null || item.Sockets.Count == 0) yield break;
-        string? required = Poe2Uniques.RequiredJewel(item);
-        bool bejewelled = Poe2Items.IsBejewelled(type) || required is not null;
+        var host = AugmentHost(item, type);
+        bool bejewelled = Poe2Items.IsBejewelled(type) || Poe2Uniques.JewelHost(item);
         foreach (var socket in item.Sockets)
         {
             if (socket.Gem is not { } nested || !socketTypes.TryGetValue(nested.TypeHash, out var guest)) continue;
-            if (bejewelled && Poe2Items.IsJewel(guest) && (required is null || guest.Id == required))
+            if (bejewelled && Poe2Uniques.AllowsJewel(item, nested, guest))
             {
                 foreach (var (id, value) in Stats(nested, guest, mods, uniques))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) yield return (id, value);
             }
-            else if (!bejewelled)
-                foreach (var stat in SocketedStats(guest, type)) yield return (stat.Id, stat.Value);
+            else if (!bejewelled && AllowsAugment(item, guest))
+            {
+                int scale = 100 + augmentEffect + (guest.Socketable?.Type == "Rune" ? runeEffect : 0);
+                foreach (var stat in SocketedStats(guest, host))
+                    yield return (stat.Id, (int)((long)stat.Value * scale / 100));
+            }
         }
     }
+
+    // The same 1.0.1 local Mods flags must be observed when crafting and
+    // when reading saved augments. Do not change the equipped item's slot.
+    internal static Poe2Items.ItemType AugmentHost(Item item, Poe2Items.ItemType type) =>
+        item.Rarity == ItemRarity.Unique && item.Mods.Any(m => m.Hash == 46373 && m.Values is [1])
+            ? type with { ItemClass = 24, ClassName = "Body Armour", Tags = ["body_armour"] } : type;
+
+    internal static bool AllowsAugment(Item item, Poe2Items.ItemType guest) =>
+        item.Rarity != ItemRarity.Unique || guest.Socketable?.Type == "Rune"
+        || !item.Mods.Any(m => m.Hash == 787 && m.Values is [1]);
 
     static Dictionary<string, int> Sum(Item item, Poe2Items.ItemType type, Poe2ModTable? mods, Poe2Uniques? uniques,
         SocketTypes? socketTypes = null)

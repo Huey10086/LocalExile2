@@ -333,7 +333,7 @@ public static class Poe2Crafting
         if (c.Has(OmenCorruption)) omens.Add(OmenCorruption); else outcomes.Add(0);
         var enchant = item.Mods.Any(m => m.Section == ModSection.Enchant) ? null : RollCorruption(item, type, c);
         if (enchant is not null) outcomes.Add(1);
-        if (!Poe2Items.IsBejewelled(type) && Poe2Uniques.RequiredJewel(item) is null && item.Components.Contains("Sockets")
+        if (!Poe2Items.IsBejewelled(type) && !Poe2Uniques.JewelHost(item) && item.Sockets.Count < 6 && item.Components.Contains("Sockets")
             && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
             outcomes.Add(2);
         if (Explicits(item).Count > item.FracturedCount) outcomes.Add(3);
@@ -412,15 +412,17 @@ public static class Poe2Crafting
     public static Item? Socket(Poe2CraftingData.SoulCore core, string coreId, Item item, Poe2Items.ItemType type, Context c)
     {
         if (item.Rarity == ItemRarity.Unique && !core.Unique) return null;
-        if (!core.Stats.Any(s => Fits(s, item, type))) return null;
         if (c.TypeOf?.Invoke(coreId) is not { } coreType) return null;
-        return FillAugmentSocket(item, type, coreType, core.Jewellery);
+        if (!Poe2ItemProperties.AllowsAugment(item, coreType)) return null;
+        var host = Poe2ItemProperties.AugmentHost(item, type);
+        if (!core.Stats.Any(s => Fits(s, item, host))) return null;
+        return FillAugmentSocket(item, host, coreType, core.Jewellery);
     }
 
     static Item? FillAugmentSocket(Item item, Poe2Items.ItemType type, Poe2Items.ItemType coreType, bool jewellery)
     {
         if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type)
-            || Poe2Uniques.RequiredJewel(item) is not null) return null;
+            || Poe2Uniques.JewelHost(item)) return null;
         if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
             || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();
@@ -436,7 +438,7 @@ public static class Poe2Crafting
         {
             "All" => true,
             "Martial Weapon" => item.Components.Contains("Weapon"),
-            "Armour" => item.Components.Contains("Armour"),
+            "Armour" => item.Components.Contains("Armour") || type.ClassName == "Body Armour",
             _ => false,
         };
 

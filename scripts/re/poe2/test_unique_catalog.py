@@ -71,6 +71,42 @@ class CatalogTests(unittest.TestCase):
             parse.assert_called_once_with("UniquePopup x ")
         self.assertEqual(cat.popup("empty"), (None, {}))
 
+    def test_hidden_match_preserves_payload_order_and_rejects_unknown_zero_fields(self):
+        card = dict(self.card, family="Keystone", generation=3, domain=1)
+        extra = ("dummy_stat_display_nothing", 0, 0)
+        ranges = [extra, ("base_health", 1, 5)]
+        row = {"Families": [0], "Id": "UniqueBloodMagic1", "GenerationType": 3, "Domain": 1}
+        families = [{"Id": "Keystone"}]
+        fixed = [(row, ranges), (dict(row, Id="UniqueBloodMagic2"), ranges)]
+        self.assertEqual(cat.hidden_match(card, fixed, families), fixed[0])
+        fixed[1][0]["Effect"] = "Different"
+        self.assertIsNone(cat.hidden_match(card, fixed, families))
+        unresolved = [("selected_skill", 0, 0), ranges[1]]
+        self.assertIsNone(cat.hidden_match(card, [(row, unresolved)], families))
+        self.assertIsNone(cat.hidden_match(card, [(row, ranges + [extra])], families))
+        self.assertIsNone(cat.hidden_match(dict(card, domain=11), [(row, ranges)], families))
+
+    def test_split_table_must_independently_cover_only_the_first_tooltip(self):
+        primary = dict(self.data, mods=[])
+        body = "UniquePopup A UniquePopup B UniquePopup C"
+        complete = self.data, {"Icon": "helm"}
+        other = dict(self.data, mods=[{"text": "Old effect"}]), {"Icon": "old"}
+        with patch.object(cat, "popup", side_effect=[complete, other]):
+            self.assertEqual(cat.split_cards("The Vertex", body, primary), complete)
+        for second in (other, complete):
+            first = other if second == other else complete
+            with patch.object(cat, "popup", side_effect=[first, second]):
+                self.assertEqual(cat.split_cards("The Vertex", body, primary), (primary, {}))
+
+    def test_skill_requires_a_unique_local_link_and_matching_visible_level(self):
+        primary = dict(self.data, implicit=["Grants Skill: Level 13 Decompose"])
+        mod = {"Id": "UniqueTriggerDecomposeOnStep1", "_row": 42}
+        args = ([{"id": mod["Id"]}], {mod["Id"]: mod}, [])
+        self.assertTrue(cat.grant_card("Corpsewade", primary, *args, {42: [681]}, {681: "Decompose"}))
+        for grants in ({42: [999]}, {42: [681, 987]}, {}):
+            self.assertFalse(cat.grant_card("Corpsewade", primary, *args, grants, {681: "Decompose"}))
+        self.assertFalse(cat.grant_card("Corpsewade", self.data, *args, {42: [681]}, {681: "Decompose"}))
+
     def test_unresolved_sources_never_fall_back_to_world_drops(self):
         for limit in ("Unknown", "「Boss」Dropped by"):
             self.assertEqual(cat.resolve_source(limit, {}, {"Boss": ["a", "b"]}), (None, True))
