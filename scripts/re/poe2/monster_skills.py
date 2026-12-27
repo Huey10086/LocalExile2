@@ -159,6 +159,29 @@ def campaign_ids(data, later):
     return base, extra
 
 
+def hit_shares(floats, constants):
+    """Summarize a spell's damage range by type, or an attack's physical conversion."""
+    weights = {}
+    for t in TYPES:
+        low, high = f"spell_minimum_base_{t}_damage", f"spell_maximum_base_{t}_damage"
+        value = floats.get(low, floats.get(high, 0)) + floats.get(high, floats.get(low, 0))
+        if value > 0:
+            weights[t] = value
+    if not weights:
+        for t in TYPES[1:]:
+            value = sum(v for k, v in constants.items() if k.endswith("physical_damage_%_to_convert_to_" + t))
+            if value > 0:
+                weights[t] = value
+        if not weights:
+            return {}
+        if sum(weights.values()) < 100:
+            weights["physical"] = 100 - sum(weights.values())
+    total = sum(weights.values())
+    shares = {t: round(100 * v / total) for t, v in weights.items()}
+    shares[max(weights, key=weights.get)] += 100 - sum(shares.values())
+    return shares
+
+
 def main():
     data = Path(REPO) / "data" / "poe2"
     base, extra = campaign_ids(data, os.environ.get("POE2_LATER_ACTS") == "1")
@@ -175,6 +198,7 @@ def main():
     gepl = dat.table("GrantedEffectsPerLevel")
     gesspl = dat.table("GrantedEffectStatSetsPerLevel")
     projectiles = dat.table("Projectiles")
+    soulrend = next((p for p in projectiles if p["Id"] == "Metadata/Projectiles/Soulrend"), None)
     variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
     mortar_rows = {r["Id"]: r for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
@@ -251,6 +275,7 @@ def main():
                                      # MonsterMortar row byte +0x38 (schema _5): the volley is one shell (the
                                      # action's vtable +0x918, 0x141beae10).
                                      "single": bool(mortar_rows[variation]["_5"])}
+        floats = {}
         if first_set and s is not None:
             floats = dict(zip([stat_ids[k] for k in first_set["FloatStats"] or []], first_set["FloatStatsValues"] or []))
             lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)
@@ -259,6 +284,16 @@ def main():
                 out["spell"] = {"be": round(set_rows[s]["BaseEffectiveness"], 4),
                                 "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5),
                                 "min": round(lo, 4), "max": round(hi, 4)}
+        # The Undertaker has only cold damage over time. Retain its own art and
+        # use the base Soulrend projectile for the server flight approximation.
+        if (a == "monster_soulrend" and soulrend and floats.get("base_cold_damage_to_deal_per_minute", 0) > 0
+                and e["Id"] in ("CoffinWretchBabySoulrend1", "CoffinWretchBabySoulrend2")):
+            out["coldSoulrend"] = {"be": set_rows[s]["BaseEffectiveness"],
+                                   "inc": set_rows[s]["DamageIncrementalEffectiveness"],
+                                   "perMinute": floats["base_cold_damage_to_deal_per_minute"],
+                                   "speed": soulrend["ProjectileSpeed"], "radius": soulrend["CollisionRadius"]}
+        if shares := hit_shares(floats, constants):
+            out["hitTypes"] = shares
         if constants.get("alternate_minion") in summoned:
             out["summon"] = {"variety": summoned[constants["alternate_minion"]],
                              "count": max(1, constants.get("number_of_monsters_to_summon", 1))}

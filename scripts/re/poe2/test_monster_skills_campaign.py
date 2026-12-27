@@ -20,6 +20,17 @@ class MonsterSkillsCampaignTests(unittest.TestCase):
     def write(self, name, value):
         (self.data / (name + ".json")).write_text(json.dumps(value), encoding="utf-8")
 
+    def test_hit_shares_preserve_physical_remainder_and_normalize_mixed_spells(self):
+        self.assertEqual({}, monster_skills.hit_shares({}, {}))
+        self.assertEqual({"physical": 40, "fire": 60}, monster_skills.hit_shares(
+            {}, {"active_skill_physical_damage_%_to_convert_to_fire": 60}))
+        split = monster_skills.hit_shares({"spell_minimum_base_fire_damage": 1,
+                                            "spell_maximum_base_fire_damage": 3,
+                                            "spell_minimum_base_chaos_damage": 1}, {})
+        self.assertEqual({"fire": 67, "chaos": 33}, split)
+        self.assertEqual(100, sum(monster_skills.hit_shares(
+            {f"spell_maximum_base_{t}_damage": 1 for t in ("fire", "cold", "chaos")}, {}).values()))
+
     def test_default_needs_no_later_input_and_ignores_stale_files(self):
         self.assertEqual(monster_skills.campaign_ids(self.data, False), (["Original"], []))
         self.write("monster-varieties-later", [{"id": "Stale"}])

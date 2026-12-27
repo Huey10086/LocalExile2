@@ -164,6 +164,14 @@ public sealed partial class InstanceSessionPoe2
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
         _random = random ?? Random.Shared;
+        // Live sessions must not restart the same entropy, block and crit stream on each transfer.
+        // Preserve deterministic replays that inject a world RNG, without consuming a world roll.
+        Random SessionRolls(int replaySeed) => random is null ? new Random() : new Random(replaySeed);
+        CombatRandom = SessionRolls(104);
+        AilmentRandom = SessionRolls(92);
+        StunRandom = SessionRolls(82);
+        ChargeRandom = SessionRolls(95);
+        SalvageRandom = SessionRolls(106);
         InitExperience(levelStarts, onLevel);
         InitChests(chests, openedChests, onChests);   // before the loot: dropped items' ids follow the chests'
         InitLoot(itemTypes, weapon);
