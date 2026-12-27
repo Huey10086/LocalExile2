@@ -4296,6 +4296,11 @@ hit stuns the player at all. Now it falls, whatever the switch (`InstanceSession
 - *Sent.* `base_heavy_stun_duration_ms` 3000 and `all_hits_stun_you` 1, the monster's `0x1cd` with byte `0xff`, then the sprint's
   stats off and `is_heavy_stunned` 1; both flags off after 3 s, or at a resurrection. The server drops the player's
   actions and holds its walk, as for the other stuns. A dodge roll pressed on the ground starts no sprint.
+- *Live 2026-12-26.* In 13 of 14 recorded falls the client walked on, while the server held the player and answered no use
+  for 3 s. Read from the running client at 3 more: `all_hits_stun_you` was 1, no action refused the stun, and the stun never
+  started. The hit was a queued one (`0x1cd` kind bit 0 clear, two frames before the contact): the client keeps it in the
+  attacker's Actor (`+0x298`, `0x1422279d0`) for the clip's contact, or for the clip's end when the contact has passed. A
+  heavy stun is now sent to be played at once (`PlayedNow`), and the client fell at each of the next 4 hits.
 - *Stays up* with `cannot_be_heavy_stunned`, `…_while_sprinting`, `…_while_sprinting_if_hit_recently` or a Stone Charm's
   effect. With Unwavering Stance a hit fills 35 % of the bar.
 - *Ours:* a hit the energy shield takes whole counts, an evaded or blocked one does not, and a roll out of a sprint is
@@ -9910,7 +9915,9 @@ in `scripts/re/poe2` still carry the older addresses.
     the area's own name; after InteractionAction a StateMachine with no states and no timers.
   - *InteractionAction's byte must be 1.* Bit 0 lands at the component's `+0x50` (reader `0x1421e18e0`) and the check
     `0x1421e1be0` refuses the interaction when it is 0: the player is teleported, but does not walk in, the lift stays
-    and the label stays up (live). Everything else is still sent 0.
+    and the label stays up (live). An exit to another area needs it too on 1.0.1 (`Poe2Build.CanInteract`): with 0 a click
+    on it did nothing and only walking into it worked (live 2026-12-26). The click walks to the
+    exit and takes it there (`UseOnExit`), also the one the player has just come out of. Walking into it still works.
   - *The ride.* The click is echoed (`0x1c8`), the player walks to `interaction_distance_override` (5 cells), then
     `interaction_duration` (4 s) and `teleport_delay` (1.5 s) pass before `0x1dd` to the telepad. A second `0x1c8` on the
     `…End` object there plays the walk out. The client moves the lift itself.
