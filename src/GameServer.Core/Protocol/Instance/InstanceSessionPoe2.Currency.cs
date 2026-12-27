@@ -182,7 +182,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (craft is null) return item;
         var enchants = (craft.Enchants ?? []).Select(m => new ItemMod(ModSection.Enchant, m.Hash, [.. m.Values])).Where(_modTable.Fits);
-        var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host) && Poe2Items.IsBejewelled(host)
+        var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host)
+            && (Poe2Items.IsBejewelled(host) || Poe2Uniques.RequiredJewel(item) is not null)
             ? Poe2Items.JewelSocketColour : Poe2Crafting.AugmentSocketColour;
         var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, colour)).ToList();
         if (item.InherentSkill is { } skill && craft.InherentSupports is { Count: > 0 } supports)
@@ -228,8 +229,11 @@ public sealed partial class InstanceSessionPoe2
     // A saved unique whose name word is not in the loaded table (data/poe2/uniques.json missing or older than the save).
     // Restored knows only its base, and the next save would then lose the unique for good. The inventory, the stash and the
     // guild stash keep the record aside instead, as an unknown type's, and try it again on the next entry.
-    private static bool IsUnresolvedUnique(SavedItem saved) =>
-        saved.Rarity == (byte)ItemRarity.Unique && saved.Name is [uint word, ..] && Poe2Uniques.Current.ByWord(word) is null;
+    private bool IsUnresolvedUnique(SavedItem saved) =>
+        saved.Rarity == (byte)ItemRarity.Unique &&
+        (saved.Name is not [uint word] || Poe2Uniques.Current.ByWord(word) is not { } row ||
+         !_itemTypesByHash.TryGetValue(saved.TypeHash, out var type) ||
+         !string.Equals(row.Base, type.Id, StringComparison.OrdinalIgnoreCase));
 
     private Item RestoredItem(Poe2Items.ItemType type, SavedItem saved)
     {
@@ -245,7 +249,7 @@ public sealed partial class InstanceSessionPoe2
         if (saved.Rarity == (byte)ItemRarity.Unique && saved.Name is [uint word, ..])
             return WithCraft(WithInherentSkill(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
                 .Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])), !saved.Unidentified) ?? item), saved.Craft);
-        var mods = (saved.Mods ?? []).Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])).Where(_modTable.Fits).ToList();
+        var mods = (saved.Mods ?? []).Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])).Where(m => _modTable.Fits(m) || Poe2Relics.Fits(type, m)).ToList();
         // An item whose saved mods no longer fit comes back normal; one saved without any (an Orb of Annulment took the
         // last) keeps its rarity and name.
         if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0 && saved.Mods is { Count: > 0 })

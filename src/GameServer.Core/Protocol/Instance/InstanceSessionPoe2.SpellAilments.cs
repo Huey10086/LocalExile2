@@ -107,14 +107,18 @@ public sealed partial class InstanceSessionPoe2
             a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock));
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             a.ShockUntil = now + shocks;
+            if (shocks > 0) AddFury();
             sent.AddRange(ApplyBuff(id, "shocked", shocks, now, skillId, values: [(int)Math.Round(a.Shock * 100)]));
         }
         if (fire > 0 && !none && !flag("never_ignite") && !mods.NeverInflicts.Contains(AilmentPoe2.Ignite)
             && (flag("always_ignite") || _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Ignite,
                 100 * ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier) * (1 + stat("active_skill_ignite_chance_+%_final") / 100.0)) / 100))
+        {
+            AddFury();
             sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
                     * mods.AilmentEffectOf(AilmentPoe2.Ignite),
                 now + IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
+        }
         sent.AddRange(ApplyPoisonAndBleeding(stat, flag, mods, i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => r.Amount),
             rolled.Where(r => r.Type == Poe2DamageType.Chaos).Sum(r => r.Amount), attack, now));
         return sent;
@@ -130,6 +134,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var a = SpellAilmentOf(i);
         a.FrozenUntil = Math.Max(a.FrozenUntil, until);
+        AddFury();
         var s = _monsterStates[i];
         (s.Hit, s.Curse) = (null, null);
         s.FreeAt = Math.Max(s.FreeAt, a.FrozenUntil);

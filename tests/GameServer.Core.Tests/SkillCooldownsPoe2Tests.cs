@@ -27,6 +27,19 @@ public class SkillCooldownsPoe2Tests
     // ---- The cooldown of a skill ---------------------------------------------------------------------------------------
 
     [Fact]
+    public void Temporalis_affects_both_the_record_and_the_clock_before_recovery_never_adding_a_cooldown()
+    {
+        var cd = SkillCooldownPoe2.Of(Combat(2000, 2), playerRecoveryPercent: 50, uniqueModifierMs: -1700);
+        Assert.Equal(new SkillCooldownPoe2(300, 2, 50), cd);
+        Assert.Equal(1.5, cd.Rate);
+        Assert.Equal(100, SkillCooldownPoe2.Of(Combat(1500), uniqueModifierMs: -2000).BaseMs);
+        Assert.Equal(80, SkillCooldownPoe2.Of(Combat(80), uniqueModifierMs: -2000).BaseMs);
+        Assert.False(SkillCooldownPoe2.Of(Combat(0), uniqueModifierMs: -2000).HasCooldown);
+        var record = InstanceGemsPoe2.Skill(Gem(cooldownMs: 2000, uses: 2), 1, 0, playerRecoveryPercent: 50, uniqueModifierMs: -1700)!;
+        Assert.Equal(300u, record.CooldownMs);
+    }
+
+    [Fact]
     public void A_gem_levels_cooldown_is_its_GEPL_cooldown_and_stored_uses()
     {
         var c = SkillCooldownPoe2.Of(Combat(3000, 2));

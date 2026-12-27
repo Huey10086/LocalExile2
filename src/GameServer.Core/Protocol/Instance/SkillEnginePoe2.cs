@@ -29,6 +29,9 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
     double Now, double Start, double Seconds, bool Repeat = false,
     double DamageMore = 1, double AreaMore = 1, int ExtraProjectiles = 0)
 {
+    internal bool AscendantEcho { get; init; }
+    internal int AscendantFire { get; init; }
+    internal int AscendantCold { get; init; }
     /// <summary>The aimed cell (absolute).</summary>
     public (int X, int Y) AimCell => (From.X + Aim.X, From.Y + Aim.Y);
 

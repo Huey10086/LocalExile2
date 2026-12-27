@@ -2,6 +2,8 @@
 
 Steam build 27643583, 24 December 2026. The local data identifies the first trial altar and the conditions for a change of class. The first-choice screen still needs a verified interaction.
 
+See the [experimental campaign routes](poe2-trial-routes.md) for a local server rehearsal with a temporary first-choice prompt.
+
 ## What the saved flags mean
 
 | Observation | Server consequence |
@@ -15,6 +17,6 @@ Steam build 27643583, 24 December 2026. The local data identifies the first tria
 
 ## Remaining evidence
 
-The first floor device inherits the interaction from `AscendancyDevice`. The two NPC options above are for respecs. They do not establish which argument opens a first selection, what input cancels it or when the point flags are awarded. The Gateway does not serve `Sanctum_1`. Rattlecage also appears in Geode, so a kill credited from the monster identity alone would grant misleading progress.
+The first floor device inherits the interaction from `AscendancyDevice`. The two NPC options above are for respecs. They do not establish which argument opens a first selection, what input cancels it or when the point flags are awarded. The experimental Gateway offers a single boss room or the [extended local route](poe2-trial-expeditions.md). A separate opt-in sends the existing selector with default arguments after a qualified interaction. This is a test hypothesis only. Rattlecage also appears in Geode, so a kill credited from the monster identity alone would grant misleading progress.
 
 Record a completed first floor, cancellation, selection, reward use and re-entry on the same build. Compare to an unfinished floor and a Geode kill. Verify the class, device and point flags after each step before connecting the altar.

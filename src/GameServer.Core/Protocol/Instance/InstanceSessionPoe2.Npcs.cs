@@ -43,17 +43,19 @@ public sealed partial class InstanceSessionPoe2
     private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].Present(_questFlags) &&
         (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
             || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed)
-            || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));
+            || IsTrialDevice(i) || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));
 
     private IReadOnlyList<byte[]> BeginTalk(uint id, UseSkillPoe2 use, double now)
     {
         CancelAttack(now);
         CancelPickup(now);
         CancelPortalWalk(now);
-        var npc = _objects[ServerObjectIndex(id)!.Value];
+        int index = ServerObjectIndex(id)!.Value;
+        var npc = _objects[index];
         var from = Walk.Cell(now);
         double dx = npc.GridX - from.X, dy = npc.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
-        double walk = Math.Max(0, distance - (Poe2LaterQuests.Reach(npc.TypePath) ?? TalkReach));
+        int reach = IsTrialDevice(index) ? TrialDeviceReach : Poe2LaterQuests.Reach(npc.TypePath) ?? TalkReach;
+        double walk = Math.Max(0, distance - reach);
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
         _talk = new(id, from, stop, now, now + walk / _walkSpeed);
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, npc.GridX, npc.GridY, use.SkillId, use.Flags, id)];
@@ -108,6 +110,11 @@ public sealed partial class InstanceSessionPoe2
             if (OpenBench(t.Npc) is { } bench) yield return bench;   // wave 106
             yield break;
         }
+        if (ServerObjectIndex(t.Npc) is int device && IsTrialDevice(device))
+        {
+            foreach (var m in UseTrialDevice(device, now)) yield return m;
+            yield break;
+        }
         if (Poe2QuestObjects.IsUseObject(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath))
         {
             foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;   // wave 102
@@ -146,7 +153,11 @@ public sealed partial class InstanceSessionPoe2
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
         // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
-        if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
+        if (talk.Category == "QuestReward" && rewardWindow is null)
+        {
+            if (TrialSaves is null) sent.AddRange(GiveQuestReward(talk));
+            else sent.AddRange(SaveTrial(() => GiveQuestReward(talk).ToArray()));
+        }
         bool quest = talk.Category == "Quests" && (!talk.FinishesChat || talk.TalksBeforeFinishing);
         _acceptFlags = quest ? [.. talk.StartFlags] : [];
         if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));

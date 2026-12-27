@@ -32,7 +32,7 @@ public sealed partial class InstanceSessionPoe2
     private (int Base, int Travel) RollTravel((int X, int Y) at, double now)
     {
         var stats = CombatStatsLocked(now);
-        int start = DodgeRollBaseTravelDistance + S(stats, "dodge_roll_base_travel_distance");
+        int start = DodgeRollBaseTravelDistance + S(stats, "dodge_roll_base_travel_distance") + RelicStat(World.Poe2Relics.Effect.RollDistance);
         int surrounded = S(stats, "dodge_roll_travel_distance_+_while_surrounded");
         return (start, start
             + S(stats, RolledRecently(now) ? "dodge_roll_travel_distance_+_if_dodge_rolled_recently" : "dodge_roll_travel_distance_+_if_not_dodge_rolled_recently")

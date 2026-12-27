@@ -32,7 +32,7 @@ public sealed class Poe2Gems
     /// "lightning", "chaos"; the tooltip's numbers), its damage over time per minute by element and its BaseMultiplier
     /// (1/10000: an attack's share of the weapon hit).</summary>
     public sealed record LevelSet(int Set, IReadOnlyDictionary<string, int> Stats,
-        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0);
+        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0, int SpellCrit = 0);
 
     /// <summary>One gem level: the GEPL row and the GESSPL rows (the effect's StatSet first, then its AdditionalStatSets),
     /// and its <see cref="Combat"/> values when gems.json has them.</summary>
@@ -59,6 +59,8 @@ public sealed class Poe2Gems
         /// channels), beside <see cref="Mana"/> a use; 0 without, and with a gems.json older than the value. Only Cyclone's is
         /// charged.</summary>
         public int ManaPerMinute { get; init; }
+        public int LifePercentCost { get; init; }
+        public IReadOnlyDictionary<string, Combat>? AscendantParts { get; init; }
 
         /// <summary>A spell's (or a warcry's secondary) base damage at this level, the two BaseResolvedValues of its
         /// minimum / maximum base damage stats (gems.py "baseDamage": Detonate Dead 19–28 at level 1); 0 without.</summary>
@@ -312,7 +314,7 @@ public sealed class Poe2Gems
                 l.TryGetProperty("damage", out var d) && d.ValueKind == JsonValueKind.Object
                     ? d.EnumerateObject().ToDictionary(p => p.Name, p => (p.Value[0].GetInt32(), p.Value[1].GetInt32()))
                     : new Dictionary<string, (int, int)>(),
-                IntMap(l, "dot"), Int(l, "multiplier")))]
+                IntMap(l, "dot"), Int(l, "multiplier"), Int(l, "spellCrit")))]
             : null,
         c.TryGetProperty("shot", out var shot) && shot.ValueKind == JsonValueKind.Object
             ? new Shot(Int(shot, "effect"), Str(shot, "id"), shot.GetProperty("gepl").GetUInt32(),
@@ -325,6 +327,9 @@ public sealed class Poe2Gems
         BaseMaximum = c.TryGetProperty("baseDamage", out var bx) && bx.ValueKind == JsonValueKind.Array && bx.GetArrayLength() >= 2 ? bx[1].GetInt32() : 0,
         Stats = IntMap(c, "stats"),
         ManaPerMinute = Int(c, "manaPerMinute"),
+        LifePercentCost = c.TryGetProperty("grantCosts", out var costs) && costs.ValueKind == JsonValueKind.Object ? Int(costs, "LifePercent") : 0,
+        AscendantParts = c.TryGetProperty("ascendantParts", out var parts) && parts.ValueKind == JsonValueKind.Object
+            ? parts.EnumerateObject().ToDictionary(p => p.Name, p => ReadCombat(p.Value)) : null,
     };
 
     // [multiplier, radius] (wave 30), then (K2) projectiles, pierce, chains, stun, flags when gems.json has them.

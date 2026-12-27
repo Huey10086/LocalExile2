@@ -211,7 +211,7 @@ public sealed partial class InstanceSessionPoe2
             var s = _monsterStates[i];
             RetimeSwing(i, now);
             // Frozen (InstanceSessionPoe2.SpellAilments.cs): it stands until it thaws.
-            if (IsMonsterFrozen(i, now))
+            if (IsMonsterFrozen(i, now) || TimeStopped(i, now))
             {
                 if (s.Walk.Stop(now) is { } frozen) yield return SendWalk(MonsterId(i), s.Walk, frozen, now);
                 continue;
@@ -244,6 +244,7 @@ public sealed partial class InstanceSessionPoe2
             // monster's throw stays at the player.
             var foe = MonsterTarget(i, at, player, now);
             double d = Distance(at, foe), toPlayer = Distance(at, player);
+            if (s.Target is null && now < _stealthUntil && _monsters[i].Object.Rarity < MonsterRarity.Rare) continue;
             if (!s.Aggro && d > variety.MaxAgroRange) continue;
             if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
             s.Aggro = true;
@@ -337,7 +338,7 @@ public sealed partial class InstanceSessionPoe2
                 target = ((int)Math.Round(at.X + (goal.X - at.X) * share), (int)Math.Round(at.Y + (goal.Y - at.Y) * share));
             }
             // Chill (K1) and Temporal Chains (K3) both slow the walk.
-            s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+            s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
             if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
         foreach (var m in AggroStepTick()) yield return m;
@@ -677,6 +678,7 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS).
     private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1)
     {
+        if (TrialRoutesOn && TrialChallengesOn && SekhemasChoosing) yield break;
         int rolled = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
         // Wave 104 (Game_POE2_COMBAT_RULES): an evaded or blocked hit deals nothing.
         uint? actor = monster < 0 ? null : MonsterId(monster);
@@ -687,6 +689,22 @@ public sealed partial class InstanceSessionPoe2
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.
         int damage = PlayerHitTaken(monster, attack, rolled, now);
+        if (TrialChallengesOn && TrialRoutesOn) damage = ChaosIncomingDamage(monster, damage);
+        if (TrialRoutesOn && TrialChallengesOn && TrialExpeditionsOn && _sekhemas is not null)
+        {
+            damage = SekhemasDamageToPlayer(monster, damage, now);
+            if (damage == 0) yield break;
+        }
+        if (_ascendantGrants.Count != 0 && !TrialBypassesAbsorption)
+        {
+            damage = AbsorbAscendantHit(damage, now, monster);
+            if (damage > 0)
+            {
+                var reactions = new List<byte[]>();
+                OnAscendantDamage(now, reactions);
+                foreach (var packet in reactions) yield return packet;
+            }
+        }
         measure?.Emit("mitigation", now, actor, PlayerId, new { damage,
             raw = _playerHitRaw.Select(p => new { type = p.Type.ToString(), p.Amount }).ToArray(),
             mitigated = _playerHitParts.Select(p => new { type = p.Type.ToString(), p.Amount }).ToArray() });
@@ -694,6 +712,16 @@ public sealed partial class InstanceSessionPoe2
             measure.Emit("defences", now, actor, PlayerId, new { armour = PlayerArmour(now), evasion = PlayerEvasion(now),
                 block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
                 player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
+        if (damage > 0)
+        {
+            if (TrialChallengesOn && TrialRoutesOn)
+            {
+                foreach (var message in ChaosTrialHit(monster, now, damage)) yield return message;
+                foreach (var message in DamageSekhemas(damage, now, monster: monster)) yield return message;
+            }
+            if (monster >= 0 && attack.Projectile == null)
+                foreach (var msg in Thorns(monster, now)) yield return msg;
+        }
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
@@ -705,6 +733,8 @@ public sealed partial class InstanceSessionPoe2
         }
         if (damage == shield)
         {
+            if (_sekhemas is not null)
+                foreach (var m in AfterSekhemasHit(monster, damage, now)) yield return m;
             foreach (var m in AilmentsOnPlayer(now)) yield return m;
             yield break;
         }
@@ -714,6 +744,8 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)
         {
+            if (_sekhemas is not null)
+                foreach (var m in AfterSekhemasHit(monster, damage, now)) yield return m;
             // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN), its types inflict their ailments.
             foreach (var m in StunPlayer(damage, attack, now)) yield return m;
             foreach (var m in AilmentsOnPlayer(now)) yield return m;

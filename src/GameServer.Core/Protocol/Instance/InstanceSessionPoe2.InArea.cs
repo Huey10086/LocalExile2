@@ -16,19 +16,27 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<((int X, int Y), (int X, int Y))> _inAreaTaken = [];
 
+    // Trial reward landings can be inside the return portal's rearm radius.
+    // A deliberate click may take that portal once in reach, after the usual trial checks.
+    private int? _clickedTrialExit;
+
     // Use the server's exit position. An object click is a single walk, never a remote teleport.
-    // ExitTick handles proximity and rearming exactly as for walking onto the same stair.
     private IReadOnlyList<byte[]>? UseOnStair(UseSkillPoe2 use, double now)
     {
         if (use.SkillId is not (InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill)
             || use.TargetId is not uint target) return null;
         long i = (long)target - ExitId(0);
-        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null, InAreaTarget: not null } stair)
+        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null } stair)
             return null;
+        bool trialExit = TrialRoutesOn && stair.InAreaTarget is null;
+        if (stair.InAreaTarget is null && (!trialExit ||
+            use.SkillId == ClickMoveSkill && InstanceHeldPoe2.IsContinuation(use))) return null;
         if (LeavingTo is not null) return [];
         var goal = ExitTrigger(stair);
-        var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
+        var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true,
+            trialExit: trialExit && _area?.Id is (Foyer or World.Poe2ChaosTrial.Airlock));
         _clickHeld = false;
+        _clickedTrialExit = trialExit ? (int)i : null;
         return orders;
     }
 
@@ -42,6 +50,7 @@ public sealed partial class InstanceSessionPoe2
     // cell, or the nearest walkable one), its actions ended.
     private IReadOnlyList<byte[]> TakeInAreaTransition((int X, int Y) target, double now)
     {
+        ResetAscendantRoom();
         var from = Walk.Cell(now);
         var stop = EndActionsForTeleport(now);
         var (x, y) = LandingCell(target);

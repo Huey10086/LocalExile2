@@ -149,6 +149,12 @@ public sealed partial class InstanceSessionPoe2
             changed = true;
             foreach (var m in sent) yield return m;
         }
+        if (_ascendantHound is uint hound && !_activePersistent.ContainsKey(AscendantSlot)
+            && PersistentSkill(hound) is { } houndSkill && SpiritReserved + houndSkill.Reservation <= SpiritMaximum)
+        {
+            changed = true;
+            foreach (var m in StartPersistent(AscendantSlot, houndSkill, now)) yield return m;
+        }
         if (changed) yield return SpiritMessage();
     }
 

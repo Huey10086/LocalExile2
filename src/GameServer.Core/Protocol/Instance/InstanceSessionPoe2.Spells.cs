@@ -937,7 +937,7 @@ public sealed partial class InstanceSessionPoe2
                 if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
                 continue;
             }
-            d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
+            d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt))) * (1 + .05 * WitheredStacks(d.Monster, now));
             if (d.Due >= 1)
             {
                 var sum = (d.Monster, d.Mitigated);
@@ -963,7 +963,7 @@ public sealed partial class InstanceSessionPoe2
             if (!MonsterAlive(i)) continue;
             using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
                 new { contributors = contributors?.GetValueOrDefault(sum)?.ToArray(), amount = (int)damage }));
-            sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: mitigated));
+            sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: mitigated, overTime: true));
             if (MonsterAlive(i)) continue;
             foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
             {
@@ -1057,8 +1057,30 @@ public sealed partial class InstanceSessionPoe2
             measure?.Emit("damage_roll", now, PlayerId, MonsterId(i), new { type = h.Type.ToString(), h.Minimum, h.Maximum, raw, amount, more = c.More }, c.SkillId);
             return (h.Type, Amount: amount);
         }).ToList();
+        bool critical = false;
+        DamagePoe2? typedHit = null;
+        if (_granted.Count != 0)
+        {
+            if (CombatRules && part.SpellCrit > 0)
+            {
+                var stats = CombatStatsLocked(now);
+                var mods = GemModifiers(c.SkillId);
+                double chance = Poe2CombatRules.CriticalChance(part.SpellCrit, 0,
+                    S(stats, "critical_strike_chance_+%") + S(stats, "spell_critical_strike_chance_+%") + mods.CriticalChanceIncrease)
+                    + CriticalWeakness(i, now);
+                if (chance > 0 && CombatRandom.NextDouble() * 100 < chance)
+                {
+                    critical = true;
+                    double multiplier = Poe2CombatRules.CriticalMultiplier(Poe2CombatRules.PlayerCriticalBonus
+                        + S(stats, "base_critical_strike_multiplier_+") + S(stats, "spell_critical_strike_multiplier_+"));
+                    for (int j = 0; j < rolled.Count; j++)
+                        rolled[j] = (rolled[j].Type, (int)Math.Round(rolled[j].Amount * multiplier, MidpointRounding.AwayFromZero));
+                }
+            }
+            typedHit = DamagePoe2.From(t => rolled.Where(r => r.Type == SpellType(t)).Sum(r => r.Amount));
+        }
         var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
-            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
+            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile, typedHit: typedHit, critical: critical));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))

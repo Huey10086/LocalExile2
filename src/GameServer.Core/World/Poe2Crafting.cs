@@ -333,7 +333,7 @@ public static class Poe2Crafting
         if (c.Has(OmenCorruption)) omens.Add(OmenCorruption); else outcomes.Add(0);
         var enchant = item.Mods.Any(m => m.Section == ModSection.Enchant) ? null : RollCorruption(item, type, c);
         if (enchant is not null) outcomes.Add(1);
-        if (!Poe2Items.IsBejewelled(type) && item.Components.Contains("Sockets")
+        if (!Poe2Items.IsBejewelled(type) && Poe2Uniques.RequiredJewel(item) is null && item.Components.Contains("Sockets")
             && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
             outcomes.Add(2);
         if (Explicits(item).Count > item.FracturedCount) outcomes.Add(3);
@@ -419,7 +419,8 @@ public static class Poe2Crafting
 
     static Item? FillAugmentSocket(Item item, Poe2Items.ItemType type, Poe2Items.ItemType coreType, bool jewellery)
     {
-        if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type)) return null;
+        if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type)
+            || Poe2Uniques.RequiredJewel(item) is not null) return null;
         if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
             || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();

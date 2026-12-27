@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
         if (!kit.BarelyMoves && toPlayer < keep && now >= k.KiteAt && KiteCell(i, at, player) is { } away)
         {
             k.KiteAt = now + Poe2MonsterSkills.KiteEverySeconds;
-            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
             if (s.Walk.Go(away, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
@@ -137,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
                 double share = toPlayer <= 0 ? 0 : Math.Max(0, (toPlayer - stopAt) / toPlayer);
                 target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
             }
-            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
             if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
@@ -217,7 +217,7 @@ public sealed partial class InstanceSessionPoe2
                 double strike = now + delay;
                 Schedule(now + Math.Max(0, delay - (queued ? QueuedHitLeadSeconds : 0)), t =>
                 {
-                    if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || _playerLife <= 0) return [];
+                    if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || TimeStopped(i, t) || _playerLife <= 0) return [];
                     if (swingTarget is uint minion) return MonsterHitMinion(i, KitAttack(i, damage), minion, t);
                     var p = Walk.Cell(t);
                     return Distance(at, p) <= reach + DodgeSlack

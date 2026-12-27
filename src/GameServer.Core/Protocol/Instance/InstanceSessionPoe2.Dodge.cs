@@ -109,7 +109,8 @@ public sealed partial class InstanceSessionPoe2
         Walk.SetCell(from.X, from.Y, now);
         Walk.PauseUntil(_roll.End);
         _rolledAt = now;
-        return [.. RollRecord(baseTravel, travel), InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags)];
+        return [.. RollRecord(baseTravel, travel), InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags),
+            .. (AscendancySkillsOn ? CompanionDodge(from, now) : [])];
     }
 
     // The way a roll goes: the client's own path search (0x141edeb10) from the player to the cell the distance ends at,

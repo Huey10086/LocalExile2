@@ -38,11 +38,12 @@ public static class Poe2ItemProperties
             foreach (var (id, value) in (StatsOf(mod, type, mods, uniques) ?? []).Zip(mod.Values))
                 yield return (id, value);
         if (socketTypes is null || item.Sockets.Count == 0) yield break;
-        bool bejewelled = Poe2Items.IsBejewelled(type);
+        string? required = Poe2Uniques.RequiredJewel(item);
+        bool bejewelled = Poe2Items.IsBejewelled(type) || required is not null;
         foreach (var socket in item.Sockets)
         {
             if (socket.Gem is not { } nested || !socketTypes.TryGetValue(nested.TypeHash, out var guest)) continue;
-            if (bejewelled && Poe2Items.IsJewel(guest))
+            if (bejewelled && Poe2Items.IsJewel(guest) && (required is null || guest.Id == required))
             {
                 foreach (var (id, value) in Stats(nested, guest, mods, uniques))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) yield return (id, value);
@@ -91,6 +92,7 @@ public static class Poe2ItemProperties
             : (int)((long)value * percent / 100);
         int min = Math.Max(0, Percent(w.MinimumDamage + Get("local_minimum_added_physical_damage"), 100 + increase));
         int max = Math.Max(0, Percent(w.MaximumDamage + Get("local_maximum_added_physical_damage"), 100 + increase));
+        if (Get("local_weapon_no_physical_damage") != 0) min = max = 0;
         int fire = 0, cold = 0, lightning = 0, each = 0;
         if (socketTypes is not null && item.Sockets.Count != 0 && bejewelled)
             foreach (var socket in item.Sockets)
@@ -160,8 +162,15 @@ public static class Poe2ItemProperties
     /// <summary>A sceptre's Spirit: ItemSpirit × (100 + local_spirit_+%) / 100; 0 for anything else. Quality does not raise
     /// it (poe2db's sceptre pages show the same Spirit at 0 and 20 % quality).</summary>
     public static int Spirit(Item item, Poe2Items.ItemType type, Poe2ModTable? mods = null, Poe2Uniques? uniques = null,
-        SocketTypes? socketTypes = null) =>
-        type.Spirit is int spirit ? spirit * (100 + Sum(item, type, mods, uniques, socketTypes).GetValueOrDefault("local_spirit_+%")) / 100 : 0;
+        SocketTypes? socketTypes = null)
+    {
+        if (type.Spirit is null && item.Mods.Count == 0 && item.Sockets.Count == 0) return 0;
+        var stats = Sum(item, type, mods, uniques, socketTypes);
+        // Flat Spirit on a non-sceptre is global and must not receive the
+        // sceptre's local percentage increase.
+        return (type.Spirit ?? 0) * (100 + stats.GetValueOrDefault("local_spirit_+%")) / 100
+            + stats.GetValueOrDefault("base_spirit_from_equipment");
+    }
 
     // ---- Requirements ----
 

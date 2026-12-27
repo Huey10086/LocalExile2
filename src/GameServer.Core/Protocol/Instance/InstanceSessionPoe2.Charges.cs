@@ -36,6 +36,7 @@ public sealed partial class InstanceSessionPoe2
     {
         taken = _charges.Consume(type, most, now);
         if (taken == 0) return [];
+        if (_granted.Count != 0) GainSurges(type, taken, now);
         int left = _charges.Count(type, now);
         return left > 0
             ? ApplyBuff(PlayerId, SkillChargesPoe2.BuffId(type), _charges.Ends(type) - now, now, stacks: left)

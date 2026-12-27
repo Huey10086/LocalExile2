@@ -20,9 +20,13 @@ public sealed partial class InstanceSessionPoe2
         LaterActsQuests ? Poe2LaterQuests.KillFlags(_monsters[monster].VarietyId) : [];
 
     // An Act 2/3 boss's quest item, once (as Act 1's, Poe2Drops.BossQuestItem).
-    private Item? LaterBossQuestItem(string varietyId) =>
-        LaterActsQuests && Poe2LaterQuests.BossQuestItems.TryGetValue(varietyId, out var id) && _itemTypes.TryGetValue(id, out var type)
+    private Item? LaterBossQuestItem(string varietyId)
+    {
+        if (!LaterActsQuests) return null;
+        if (TrialRoutesOn && ChaosTrialKeyDrop(varietyId) is { } key) return key;
+        return Poe2LaterQuests.BossQuestItems.TryGetValue(varietyId, out var id) && _itemTypes.TryGetValue(id, out var type)
             && !HadQuestItem(id) && !Poe2LaterQuests.HandedOver.Any(h => h.Value == id && _questFlags.Contains(h.Key)) ? Poe2Items.Create(type) : null;
+    }
 
     // The flags being set with the ones they imply (Zarka's ZarkaA2RubyReceived uses the Flame Ruby ...).
     private IEnumerable<string> WithLaterImplied(IEnumerable<string> flags) =>

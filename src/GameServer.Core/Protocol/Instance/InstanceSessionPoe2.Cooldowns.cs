@@ -22,13 +22,31 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The cooldown of a cast: its level's, with its supports and the player's recovery.</summary>
     internal SkillCooldownPoe2 CooldownOf(SkillCastPoe2 cast) =>
         SkillCooldownPoe2.Of(cast.Combat, ModifiersOf(cast), PlayerCooldownRecovery(),
-            cast.Gem is { } gem ? SkillCooldownPoe2.SkillStats(gem, cast.Level) : null);
+            cast.Gem is { } gem ? SkillCooldownPoe2.SkillStats(gem, cast.Level) : null, GearCooldownMs);
 
     /// <summary>Whether a cast's skill has a use left at <paramref name="now"/>.</summary>
     internal bool CooldownReady(SkillCastPoe2 cast, double now) => _skillCooldowns.Ready(cast.SkillId, CooldownOf(cast), now);
 
     // A use spends one, at the start of its action (when the client's own action consumes it, 0x141e98600).
-    private void StartCooldown(SkillCastPoe2 cast) => _skillCooldowns.TrySpend(cast.SkillId, CooldownOf(cast), cast.Start);
+    private byte[][] StartCooldown(SkillCastPoe2 cast)
+    {
+        _skillCooldowns.TrySpend(cast.SkillId, CooldownOf(cast), cast.Start);
+        return [];
+    }
+
+    // Restore stored uses when the cast finishes. The engine already charged mana and started
+    // Time Snap's own cooldown, which must survive the reset.
+    private IEnumerable<byte[]> TimeSnap(SkillCastPoe2 cast)
+    {
+        Schedule(cast.Start + cast.Seconds, _ =>
+        {
+            foreach (var id in _skillCooldowns.Skills.ToArray())
+                if (id != cast.SkillId && GemOf(id)?.Gem.Effect.Id != "TimeSnapPlayer")
+                    _skillCooldowns.Clear(id);
+            return [];
+        }, cancellable: true);
+        return [];
+    }
 
     /// <summary>When a skill's next use is free again (null: one is free now).</summary>
     public double? CooldownEnds(uint skillId)

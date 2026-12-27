@@ -201,8 +201,11 @@ public sealed partial class InstanceSessionPoe2
     // Damage over time on the player: the energy shield first, then life (0x1cf), the death screen at 0; no hit.
     private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
-        if (_playerLife <= 0 || damage <= 0) yield break;
+        if (SekhemasImmune(now)) yield break;
+        if (_playerLife <= 0 || damage <= 0 || TrialRoutesOn && TrialChallengesOn && SekhemasChoosing) yield break;
         using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
+        if (TrialChallengesOn && TrialRoutesOn)
+            foreach (var message in DamageSekhemas(damage, now, overTime: true)) yield return message;
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });

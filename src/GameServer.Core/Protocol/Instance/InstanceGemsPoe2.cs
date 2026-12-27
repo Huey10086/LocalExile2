@@ -212,7 +212,7 @@ public static class InstanceGemsPoe2
     /// cref="SkillCooldownPoe2.RecordStats"/>), so the client keeps the cooldown and the skill bar greys and sweeps;
     /// off with <see cref="CooldownsOnSkillBar"/>.</remarks>
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
-        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0, int uniqueModifierMs = 0)
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
@@ -225,7 +225,7 @@ public static class InstanceGemsPoe2
             ? [.. (handStats ?? []).Where(s => s.Key != ManaCostStat && s.Key != BaseManaCostStat), (BaseManaCostStat, rows.Combat?.Mana ?? 0), (ManaCostStat, mana)]
             : handStats;
         var cooldown = CooldownsOnSkillBar
-            ? SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, SkillCooldownPoe2.SkillStats(gem, level))
+            ? SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, SkillCooldownPoe2.SkillStats(gem, level), uniqueModifierMs)
             : SkillCooldownPoe2.None;
         if (cooldown.HasCooldown)
             stats = [.. (stats ?? []).Where(s => s.Key != SkillCooldownPoe2.BaseCooldownCountStat && s.Key != SkillCooldownPoe2.TotalCooldownCountStat

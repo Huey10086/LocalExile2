@@ -74,9 +74,12 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// port stops (the stage is in the message); a doodad stage that stops leaves the walk grid without the rest of the
     /// doodads, with a note.</summary>
     public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false)
+        => GenerateArea(files, read, LoadArea(read, areaId), seed, tileSetNpcs);
+
+    internal static Poe2Level GenerateArea(TerrainCache files, Func<string, byte[]?> read, AreaInfo area, uint seed, bool tileSetNpcs)
     {
         var clock = Stopwatch.StartNew();
-        var area = LoadArea(read, areaId);
+        string areaId = area.Id;
         var notes = new List<string>();
         var result = LevelGenerator.Generate(files, area, seed, DefaultVariant, notes: notes);
         var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));

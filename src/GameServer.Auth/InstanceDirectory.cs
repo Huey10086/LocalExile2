@@ -131,16 +131,18 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
 
     internal ControlResponse Handle(ControlRequest req)
     {
-        if (accounts is null || req.Op is not ("resolve" or "set_items")) return Answer(req);
+        bool guarded = req.Op is "set_items" or "set_trial" ||
+            req.Session != 0 && req.Op is ("set_quest_flags" or "set_passives" or "set_progress");
+        if (accounts is null || req.Op != "resolve" && !guarded) return Answer(req);
         // Together with the read or the write itself: a save let through just before a load must be in what is loaded.
         lock (_loads)
         {
             var character = _tickets.TryGetValue(req.Ticket, out var info) ? accounts.FindCharacter(info.Character) : null;
-            if (req.Op == "set_items" && character is not null
+            if (guarded && character is not null
                 && (_loads.GetValueOrDefault(character.Id) != req.Session
                     || (req.Stash is not null || req.GuildStash is not null) && _loads.GetValueOrDefault(character.AccountId) != req.Session))
             {
-                Console.WriteLine($"[auth] {character.Name}: items of session {req.Session} refused, a newer session loaded them");
+                Console.WriteLine($"[auth] {character.Name}: {req.Op} of session {req.Session} refused, a newer session loaded them");
                 return new ControlResponse { Ok = false, Error = "a newer session loaded the character or its stash" };
             }
             var reply = Answer(req);
@@ -267,6 +269,16 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 Console.WriteLine($"[auth] {info.Character}: passives {(req.Values ?? []).Count}");
                 return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_trial":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                if (req.Session == 0 || req.Stash is not null || req.GuildStash is not null ||
+                    (req.Flags is null && req.Values is null && req.Items is null && req.Progress is null))
+                    return new ControlResponse { Ok = false, Error = "invalid trial snapshot" };
+                var r = accounts.SetTrial(info.Character, req.Items, req.Flags, req.Values, req.Progress);
+                return r.Ok ? new ControlResponse { Ok = true, Character = info.Character }
+                    : new ControlResponse { Ok = false, Error = r.Error.ToString() };
             }
             case "set_items":
             {

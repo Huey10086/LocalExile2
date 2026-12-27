@@ -70,7 +70,21 @@ MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
            "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonArsonistPlayerSummoned",
            "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonClericPlayerSummoned_",
            "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned",
-           "Metadata/Monsters/RagingSpirit/RagingSpiritPlayerSummoned"]
+           "Metadata/Monsters/RagingSpirit/RagingSpiritPlayerSummoned",
+           # Ascendancy minions. Keep these in the base table even when no area pack uses them.
+           "Metadata/Monsters/Companions/DemonMagusPlayerSummoned",
+           "Metadata/Monsters/Companions/SquirePlayerSummoned",
+           "Metadata/Monsters/SummonedChayulaClone",
+           "Metadata/Monsters/MarakethWaterDjinn/WaterDjinn",
+           "Metadata/Monsters/MarakethTimeDjinn/FireDjinn",
+           "Metadata/Monsters/MarakethSamdDjinn/SandDjinn",
+           "Metadata/Monsters/Monsters/CorpseBeetlePlayerSummoned",
+           "Metadata/Monsters/CompanionBear/CompanionBearPlayerSummoned",
+           "Metadata/Monsters/AnimatedItem/AnimatedWeaponPlayerSummoned",
+           "Metadata/Monsters/LeagueAncestral/AncestralJadeHulkTotemSpirit",
+           "Metadata/Monsters/LeagueAncestral/AncestralSpiritCasterTotemSpirit",
+           "Metadata/Monsters/LeagueAncestral/AncestralTurtleTotemSpirit",
+           "Metadata/Monsters/LeagueAncestral/AncestralKaruiHornTotemSpirit"]
 COMBAT = ["Name", "LifeMultiplier", "DamageMultiplier", "ExperienceMultiplier", "AttackSpeed", "MinimumAttackDistance",
           "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange", "ModelSizeMultiplier"]
 LEVEL_FIELDS = {"MonsterLife": "life", "Damage": "damage", "Experience": "experience", "Accuracy": "accuracy",
@@ -476,10 +490,12 @@ def main():
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
-        if m["shared_timers"]:
+        if m["shared_timers"] and not (t == "Metadata/Monsters/Companions/SquirePlayerSummoned"
+                                      and m["shared_timers"] == ["idle_check"]):
             print(f"{t}: shared timers {m['shared_timers']} not written", file=sys.stderr)
             continue
         rows.append({"id": t, "row": row, "components": m["components"][:m["read"]],
+                     **({"sharedTimers": len(m["shared_timers"])} if m["shared_timers"] else {}),
                      "sharedStates": [name for name, _ in m["shared_states"]],
                      **{k[0].lower() + k[1:]: columns[row][k] for k in COMBAT},
                      "damageSpread": types[columns[row]["MonsterType"]]["DamageSpread"], **attack(row)})

@@ -179,6 +179,14 @@ public sealed partial class InstanceSessionPoe2
     // the main inventory when that is free, else (and for 0xad) at the first free cell.
     private IReadOnlyList<byte[]>? ClaimReward(uint itemId, uint? inventory = null, byte x = 0, byte y = 0)
     {
+        if (TrialSaves is not null && _rewardChoices.TryGetValue(itemId, out var candidate) &&
+            candidate.Type.Id is SekhemasQuestKey or World.Poe2ChaosTrial.Key)
+            return SaveTrial(() => ClaimRewardCore(itemId, inventory, x, y));
+        return ClaimRewardCore(itemId, inventory, x, y);
+    }
+
+    private IReadOnlyList<byte[]>? ClaimRewardCore(uint itemId, uint? inventory, byte x, byte y)
+    {
         if (_rewardOffer is not { } open || !_rewardChoices.TryGetValue(itemId, out var choice)) return null;
         if (inventory is uint into && into != _mainInventory.InventoryId) return [];
         byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1

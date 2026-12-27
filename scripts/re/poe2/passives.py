@@ -53,6 +53,8 @@ def main():
                 entry[key] = True
         if r["Ascendancy"] is not None:
             entry["ascendancyRow"] = r["Ascendancy"]
+            if r.get("GrantedSkill") is not None:
+                entry["grantedSkill"] = r["GrantedSkill"]  # SkillGems row, not BaseItemTypes
         if r["VariantType"] is not None:
             entry["choices"] = choices.get(r["VariantType"], [])
         if any(s[0] == EXTRA_ATTRIBUTES for s in entry["stats"]):

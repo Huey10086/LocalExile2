@@ -209,6 +209,7 @@ public sealed partial class InstanceSessionPoe2
         if (evasion != 0) yield return ("evasion_rating", Poe2CharacterStats.EvasionRating, evasion);
         if (shield != 0) yield return ("base_maximum_energy_shield", 0x81, shield);
         if (spirit != 0) yield return ("base_spirit", BaseSpiritKey, spirit);
+        foreach (var (id, value) in ResolveRingResistances()) yield return (id, 0, value);
         // The worn items' implicit and explicit mods the sheet folds in (attributes, life, mana, energy shield, movement
         // speed: Poe2Currency.SheetStats, wave 42; a unique's own mods too, wave 70). The folded stats need no client key (0).
         foreach (var row in ActiveRows)

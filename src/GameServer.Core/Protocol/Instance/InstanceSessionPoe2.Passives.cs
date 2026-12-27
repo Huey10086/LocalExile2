@@ -90,7 +90,11 @@ public sealed partial class InstanceSessionPoe2
     /// </summary>
     public void SetUpPassiveRules(Poe2PassiveTree? tree, bool rules, bool ascendancy = false, bool damage = false)
     {
-        lock (_lock) (_passiveTree, _passiveRules, _ascendancyOn, _passiveDamage) = (tree ?? Poe2PassiveTree.Empty, rules, ascendancy, damage);
+        lock (_lock)
+        {
+            (_passiveTree, _passiveRules, _ascendancyOn, _passiveDamage) = (tree ?? Poe2PassiveTree.Empty, rules, ascendancy, damage);
+            if (!InWorld && AscendancySkillsOn) RefreshAscendantGrants(initial: true);
+        }
     }
 
     private int WeaponSetPoints() => Math.Min(ushort.MaxValue, _quests.PassivePoints(_questFlags).WeaponSetPoints);
@@ -129,8 +133,18 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The class's sheet at the current level with the allocated passives' stats.</summary>
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
-    private Poe2CharacterStats.Sheet CurrentSheet() =>
-        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+    private Poe2CharacterStats.Sheet CurrentSheet()
+    {
+        var raw = Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+        int red = Mote(0, "gem_barrier_red_grants_maximum_life_+%");
+        if (red > 0) raw = raw with { MaximumLife = (int)Math.Min(int.MaxValue, (100L + red) * raw.MaximumLife / 100) };
+        if (TrialExpeditionsOn && _sekhemas is not null) raw = raw with
+        {
+            MaximumLife = SekhemasMaximumLife(raw.MaximumLife),
+            MaximumEnergyShield = SekhemasMaximumShield(raw.MaximumEnergyShield)
+        };
+        return raw;
+    }
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
     // The sheet, the combat stats (CombatRules.cs) and the charge and flask stats (ChargeSources.cs) all read them here.
@@ -181,7 +195,8 @@ public sealed partial class InstanceSessionPoe2
     {
         _onPassives?.Invoke(SavedPassives());
         if (measure is not null) MeasureLoadout();
-        return [PassivesMessage(), .. PassiveStatsMessages()];
+        var grants = RefreshAscendantGrants();
+        return [PassivesMessage(), .. grants, .. PassiveStatsMessages()];
     }
 
     // Câ†’S 0x3c: the client checks the node's connection itself; the server checks the points, keeps the node (with the
@@ -327,15 +342,17 @@ public sealed partial class InstanceSessionPoe2
             + (request.Resolved ? "" : $", option {request.Option} unresolved"));
     }
 
-    // /ascendancy [name | 1-3]: a test aid for the choice the trials' altar would offer (its window is never opened).
+    // /ascendancy [name | 1-3]: a test aid for characters without a pending or earned ascendancy.
     // It asks for no trial and no gold and sets no quest flag, and says so.
     private IReadOnlyList<byte[]> AscendancyCommand(string argument)
     {
         if (!_ascendancyOn) return [InstanceShopPoe2.ChatLine("Ascendancies are off on this server (start the Gateway with Game_POE2_ASCENDANCY=1).")];
-        var own = _passiveTree.Ascendancies.Where(a => a.Character == _player.ClassRow && !a.Disabled && a.Base is null).ToList();
+        var own = _passiveTree.Ascendancies.Where(a => a.Base is null && CanBecome(a)).ToList();
         if (argument.Length == 0)
             return [InstanceShopPoe2.ChatLine($"Ascendancy: {(_passiveTree.AscendancyOf(_player.ClassRow, _ascendancyClass)?.Name ?? "none")}; "
                 + $"{AscendancyPointsTotal()} points. /ascendancy <{string.Join(" | ", own.Select(a => a.Name))}>")];
+        if (_questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag) || NeedsFirstDevice || _questFlags.Contains(FirstDevice.Running))
+            return [InstanceShopPoe2.ChatLine("Use the Altar of Ascendancy or the paid change window.")];
         var pick = own.FirstOrDefault(a => a.Name.Equals(argument, StringComparison.OrdinalIgnoreCase) || a.Id.Equals(argument, StringComparison.OrdinalIgnoreCase)
             || (int.TryParse(argument, out int n) && a.ClassNo == n));
         return [.. ChooseAscendancy(pick, $"/ascendancy {argument}"), InstanceShopPoe2.ChatLine(pick is null
@@ -349,12 +366,30 @@ public sealed partial class InstanceSessionPoe2
     // an ascendancy; without one it is taken as the first choice, but a 0x40 never replaces one: no price was shown.
     private IReadOnlyList<byte[]> AscendancyPicked(byte row, bool change)
     {
+        lock (_lock) return SaveTrial(() => AscendancyPickedCore(row, change));
+    }
+
+    private IReadOnlyList<byte[]> AscendancyPickedCore(byte row, bool change)
+    {
         string what = $"row {row}";
         var pick = _passiveTree.AscendancyAt(row);
-        if (!CanBecome(pick) || (_ascendancyClass != 0 && pick.ClassNo == _ascendancyClass)) return ChooseAscendancy(pick, what);
+        if (!CanBecome(pick)) return ChooseAscendancy(pick, what);
+        if (_ascendancyClass != 0 && pick.ClassNo == _ascendancyClass)
+        {
+            // An older test class has no earned flag. Confirm only that same class after the real
+            // first trial and an explicit altar choice. Keep every node and require a separate claim.
+            if (!change && pick.Base is null && !_questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag) &&
+                NeedsFirstDevice && FirstDeviceReady)
+            {
+                _trialChoicePending = false;
+                return [PassivesMessage(), .. SetQuestFlags([Poe2PassiveTree.HaveAscendancyFlag])];
+            }
+            return [PassivesMessage()];
+        }
         bool first = _ascendancyClass == 0;
         long cost = first ? 0 : RefundPrice(_passives.Keys.Where(IsAscendancyNode));
         string? why = pick.Base is not null ? "no trial gives it"
+            : first && NeedsFirstDevice && (change || !FirstDeviceReady) ? "use the first trial altar"
             : first ? (_passiveTree.EarnedAscendancy(_questFlags) ? null : "no trial done")
             : !change ? "the character has one"
             : !_questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag) ? $"no change without {Poe2PassiveTree.HaveAscendancyFlag}"
@@ -368,13 +403,18 @@ public sealed partial class InstanceSessionPoe2
         }
         _gold -= (uint)cost;
         var sent = ChooseAscendancy(pick, what).ToList();
-        if (first) sent.AddRange(SetQuestFlags([Poe2PassiveTree.HaveAscendancyFlag]));
+        if (first)
+        {
+            _trialChoicePending = false;
+            sent.AddRange(SetQuestFlags([Poe2PassiveTree.HaveAscendancyFlag]));
+        }
         else ProgressChanged();
         return [.. sent, GoldMessage()];
     }
 
     private bool CanBecome([NotNullWhen(true)] Poe2PassiveTree.Ascendancy? pick) =>
-        _ascendancyOn && pick is not null && !pick.Disabled && pick.Character == _player.ClassRow;
+        _ascendancyOn && pick is { Disabled: false, ClassNo: >= 1 and <= 7 } &&
+        !pick.Name.Contains("DNT-UNUSED", StringComparison.Ordinal) && pick.Character == _player.ClassRow;
 
     private bool IsAscendancyNode(ushort node) => _passiveTree.Find(node)?.Ascendancy is not null;
 

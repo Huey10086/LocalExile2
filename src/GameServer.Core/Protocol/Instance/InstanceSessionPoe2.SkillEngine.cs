@@ -27,6 +27,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
+        registry.Add("TimeSnapPlayer", new SkillBehaviourPoe2((s, cast) => s.TimeSnap(cast)) { Held = false });
         return registry;
     }
 
@@ -66,6 +67,8 @@ public sealed partial class InstanceSessionPoe2
 
     private (Poe2Gems.Gem Gem, int Level, byte Slot)? GemOf(uint skillId)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var granted))
+            return (granted.Gem, granted.Level, AscendantSlot);
         // A grant has the gem's effect and level but no skill-slot supports.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
@@ -77,6 +80,8 @@ public sealed partial class InstanceSessionPoe2
     // The behaviour of a skill id and the key it was found under, or null (the older paths handle it).
     private (string Key, SkillBehaviourPoe2 Behaviour)? BehaviourOf(uint skillId)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var grant) && grant.Custom)
+            return (grant.Gem.Effect.Id, AscendantUse);
         foreach (var key in SkillKeys(skillId))
         {
             if (_skillOverrides.TryGetValue(key, out var own)) return (key, own);
@@ -143,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (support, level) in supports)
             if (SupportBehaviourOf(support.Effect.Id)?.Cast is { } change) cast = change(cast, support, level);
         if (supports.Count > 0) ApplySupportModifiers(ref cast);
-        return cast;
+        return _granted.Count != 0 ? PrepareAscendantCast(cast, now) : cast;
     }
 
     // A use (0x1a5) of a skill with a behaviour: null when it has none (the older paths answer it). Refused (nothing
@@ -154,6 +159,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
         var (key, behaviour) = found;
+        if (_ascendantGrants.TryGetValue(skillId, out var grant) && !CanUseAscendant(grant, now)) return [];
         if (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId)))
         {
             if (!repeat) return [];
@@ -169,6 +175,11 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
+        if (key == "DemonFormPlayer" && DemonActive(now))
+        {
+            EndDemon(now);
+            return [InstanceShopPoe2.ChatLine("Demon form ended.")];
+        }
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
@@ -192,6 +203,7 @@ public sealed partial class InstanceSessionPoe2
                 cast.Monster is not null ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
+        if (_granted.Count != 0 && !repeat) OnAdvancedUse(cast, now, sent);
         sent.AddRange(behaviour.Use(this, cast));
         sent.AddRange(spent);
         sent.AddRange(charges);
@@ -335,7 +347,7 @@ public sealed partial class InstanceSessionPoe2
     /// after-hit messages; the monster turns on the player. Nothing when it is already dead.
     /// </summary>
     internal List<byte[]> HitMonster(SkillCastPoe2 cast, int monster, int damage, double now, bool withAction = false,
-        ushort? flags = null, bool projectile = false)
+        ushort? flags = null, bool projectile = false, DamagePoe2? typedHit = null, bool critical = false)
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
@@ -357,10 +369,20 @@ public sealed partial class InstanceSessionPoe2
             ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
             monster, now));
+        int before = _monsterLife[monster];
+        if (_granted.Count != 0) ScaleAdvancedHit(cast, monster, now, ref damage, ref typedHit);
+        var taken = typedHit ?? (_granted.Count != 0 ? DamagePoe2.Of(MainType(cast), damage) : default);
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
+        if (before > _monsterLife[monster] && critical && _elementalStorm is not null && cast.SkillId != _elementalStorm.Id)
+            sent.AddRange(TriggerElementalStorm(monster, taken, now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
         AfterSkillHit(cast, monster, damage, now, sent);
+        if (before > _monsterLife[monster] && _granted.Count != 0 && !IsGrantedCast(cast.SkillId) && !cast.AscendantEcho)
+        {
+            CompanionHit(monster, before - _monsterLife[monster], now, cast.Is("Attack"));
+            OnAdvancedHit(cast, monster, before - _monsterLife[monster], taken, now, critical, sent);
+        }
         return sent;
     }
 
@@ -416,9 +438,10 @@ public sealed partial class InstanceSessionPoe2
     partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage);
     partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int damage, double now, List<byte[]> sent);
 
-    /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
+    /// <summary>Direct damage without a skill hit. Preserve the direct stagger used by combat
+    /// replays, but never run skill-hit triggers. Periodic effects pass overTime separately.</summary>
     internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>
-        monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0 ? [] : DamageMonster(monster, Math.Max(0, damage), now);
+        monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0 ? [] : DamageMonster(monster, Math.Max(0, damage), now, quiet: true);
 
     /// <summary>Whether the i-th monster is alive.</summary>
     internal bool MonsterAlive(int i) => i >= 0 && i < _monsters.Count && _monsterLife[i] > 0;
@@ -714,12 +737,12 @@ public sealed partial class InstanceSessionPoe2
             Schedule(at, t =>
             {
                 if (!MonsterAlive(monster)) return [];
-                carried += perSecond * (at - from);
+                carried += perSecond * (at - from) * (1 + .05 * WitheredStacks(monster, t));
                 int whole = (int)carried;
                 carried -= whole;
                 if (at < end) Next(at);
                 measure?.Emit("dot_tick", t, null, MonsterId(monster), new { whole, carried, end = at == end });
-                return whole > 0 ? DamageMonsterQuietly(monster, whole, t) : [];
+                return whole > 0 ? DamageMonster(monster, whole, t, overTime: true) : [];
             });
         }
         if (perSecond > 0 && seconds > 0) Next(now);
@@ -738,5 +761,36 @@ public sealed partial class InstanceSessionPoe2
         uint id = NewObjectId();
         if (double.IsFinite(seconds)) _removals.Add((now + seconds, id));
         return (id, InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(typePath), blob));
+    }
+
+    // KeywordPopups Withered (1.0.1) and BuffDefinitions withered: 5% increased damage
+    // over time taken per stack. The old active effect's chaos stat is not a hit bonus.
+    private const int WitherLimit = 10;
+    private readonly Dictionary<int, List<double>> _witheredUntil = [];
+
+    internal int WitheredStacks(int monster, double now)
+    {
+        if (!_witheredUntil.TryGetValue(monster, out var ends)) return 0;
+        int count = 0;
+        foreach (double end in ends) if (end > now) count++;
+        return count;
+    }
+
+    private void ApplyWither(int monster, double now, double seconds, int count = 1)
+    {
+        if (seconds <= 0 || count <= 0 || !MonsterAlive(monster) || BossUntargetable(monster, now)) return;
+        if (!_witheredUntil.TryGetValue(monster, out var ends)) _witheredUntil[monster] = ends = new(WitherLimit);
+        ends.RemoveAll(end => end <= now);
+        double until = now + seconds;
+        for (int n = 0; n < Math.Min(WitherLimit, count); n++)
+        {
+            if (ends.Count == WitherLimit)
+            {
+                if (ends[0] >= until) break;
+                ends.RemoveAt(0);
+            }
+            int at = ends.BinarySearch(until);
+            ends.Insert(at < 0 ? ~at : at, until);
+        }
     }
 }

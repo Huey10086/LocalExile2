@@ -151,6 +151,17 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var msg in Unsummon(k--, now)) yield return msg;
                 continue;
             }
+            if (AscendancySkillsOn && (DjinnActor(m) || LinkedCompanionActor(m)))
+            {
+                if (m.Walk.Tick(now) is { } arrival) yield return SendWalk(m.Id, m.Walk, arrival, now);
+                if (now >= m.NextDecision && now >= m.FreeAt)
+                {
+                    m.NextDecision = now + MinionDecisionSeconds;
+                    if (Distance(MinionCell(m, now), player) > MinionLeash)
+                        foreach (var msg in WalkMinion(m, MinionCell(m, now), player, MinionFollow, now)) yield return msg;
+                }
+                continue;
+            }
             if (m.Monster.Attack is not { } attack) continue;
             var at = MinionCell(m, now);
             if (m.Hit is double hitAt && now >= hitAt)
@@ -193,7 +204,7 @@ public sealed partial class InstanceSessionPoe2
     // target it follows the player.
     private IEnumerable<byte[]> DecideMinion(Minion m, (int X, int Y) player, double now, int prefer = -1)
     {
-        if (m.Monster.Attack is not { } attack) yield break;
+        if (m.Monster.Attack is not { } attack || AscendancySkillsOn && DjinnActor(m)) yield break;
         m.NextDecision = now + MinionDecisionSeconds;
         var at = MinionCell(m, now);
         // A Skeletal Cleric tends the minions (InstanceSessionPoe2.MinionSkills.cs) and never engages.
@@ -431,6 +442,15 @@ public sealed partial class InstanceSessionPoe2
         _minions.RemoveAt(k);
         yield return InstanceCombatPoe2.LifeUpdate(m.Id, 0);
         // A persistent minion comes back after its resummon time (InstanceSessionPoe2.MinionSkills.cs).
+        if (AscendancySkillsOn && CompanionActor(m))
+        {
+            if ((m.SkillId == AscendantSkillBase + 612 || LinkedCompanionActor(m)) && m.Life <= 0)
+                _companionReady[m.SkillId] = now + DefaultResummonSeconds;
+            _ancestorOwners.Remove(m.Id);
+            _companionAttacks.Remove(m.Id);
+            yield return RemoveWorldObject(m.Id);
+            yield break;
+        }
         MinionDied(m, now);
         _minionCorpses.Add((m.Id, MinionCell(m, now)));
         while (_minionCorpses.Count > MinionCorpseLimit)

@@ -1343,7 +1343,7 @@
     "title": "Connect the trial altar to ascendancy selection",
     "priority": "P2",
     "kind": "Implementation",
-    "evidence": "Steam build 27643583 identifies the first device and quest states 212–215. The two verified dialogue scripts open the change window. A paid change now requires both earned flags. Sanctum_1 is not served and the first selection and cancellation interaction still needs evidence. Geode shares the boss and must never grant trial credit.",
+    "evidence": "Steam build 27643583 identifies the first device and quest states 212–215. The two verified dialogue scripts open the change window. A paid change now requires both earned flags. Opt-in server tests now exercise the trial routes, guarded rewards and reloads. The native first-choice and cancellation interaction still needs client evidence. Geode shares the boss and must never grant trial credit.",
     "task": "Connect a verified PoE2 trial-completion interaction to the existing choice handler using saved trial state and eligible class options. Document any missing interaction evidence before implementing an unsupported message.",
     "verify": "Exercise a completed trial through selection and reload without a chat command. Check that an incomplete trial cannot open selection, cancellation preserves progress and a repeat interaction grants no extra points.",
     "files": [

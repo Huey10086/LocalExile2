@@ -31,6 +31,8 @@ sealed class ServerLevelsPoe2
     public sealed record AreaData(string Source, byte[]? Cells, int Width, int Height, IReadOnlyList<Poe2Areas.PlacedObject>? Objects,
         IReadOnlyDictionary<string, int> Entrances)
     {
+        public IReadOnlyList<Poe2TrialRoom> TrialRooms { get; init; } = [];
+        public Poe2TrialTerrain.BossRoomRoute? Sekhemas { get; init; }
         public Func<int, int, bool>? Walkable => Cells is null ? null : InstanceSessionPoe2.Walkable(Cells, Width, Height);
 
         /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
@@ -117,7 +119,12 @@ sealed class ServerLevelsPoe2
         return (new TerrainCache(Read), Read);
     });
 
-    static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
+    static Poe2Level GenerateFromGameFiles(string area, uint seed) =>
+        Program.GenerateTrialFloor(area)
+            ? Program.TrialExpeditionsEnabled
+                ? Poe2TrialTerrain.GenerateExpedition(GameFiles.Value.Files, GameFiles.Value.Read, area, seed)
+                : Poe2TrialTerrain.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed)
+            : Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
 
     /// <summary>The generated level of (area, seed), or null when the generation is off or fails (logged once).</summary>
     public Task<Poe2Level?> Generated(string area, uint seed)

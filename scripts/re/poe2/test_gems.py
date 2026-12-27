@@ -10,6 +10,35 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gems  # noqa: E402
 
 
+class SpellCritTest(unittest.TestCase):
+    def test_crit_is_per_payload_and_optional_on_old_tables(self):
+        row = dict(AdditionalStats=[], AdditionalStatsValues=[], FloatStats=[], BaseResolvedValues=[], BaseMultiplier=0)
+        sets = gems.level_sets([], [], [row, dict(row, SpellCritChance=750)], [1, 2], [0, 1])
+        self.assertNotIn("spellCrit", sets[0])
+        self.assertEqual(750, sets[1]["spellCrit"])
+
+
+class AscendantPartsTest(unittest.TestCase):
+    def test_absent_child_level_is_not_replaced_by_another_primary_level(self):
+        name = "ApocalypseFirePlayer"
+        child = dict(StatSet=5, AdditionalStatSets=[])
+        row = dict(AdditionalStats=[], AdditionalStatsValues=[], FloatStats=[0, 1],
+                   BaseResolvedValues=[12, 37], BaseMultiplier=0)
+        inputs = ({name: child}, [], ["spell_minimum_base_fire_damage", "spell_maximum_base_fire_damage"],
+                  [row], {(5, 1): 0})
+        self.assertEqual({}, gems.ascendant_parts("OtherPlayer", 1, *inputs))
+        self.assertEqual({}, gems.ascendant_parts("ApocalypsePlayer", 2, *inputs))
+        parts = gems.ascendant_parts("ApocalypsePlayer", 1, *inputs)
+        self.assertEqual([name], list(parts))
+        self.assertEqual({"fire": [12, 37]}, parts[name]["sets"][0]["damage"])
+
+
+class AscendantCostsTest(unittest.TestCase):
+    def test_percent_life_is_distinct_from_mana(self):
+        self.assertEqual({"mana": 7, "grantCosts": {"LifePercent": 5}},
+                         gems.costs(["Mana", "LifePercent"], [0, 1], [7, 5]))
+
+
 class SupportTest(unittest.TestCase):
     def test_fork_penalty_is_not_an_unconditional_damage_multiplier(self):
         names = ["support_fork_forked_projectile_damage_+%_final", "support_test_damage_+%_final"]

@@ -29,7 +29,8 @@ public static class Poe2Monsters
         string? Name = null, int LifeMultiplier = 100, int DamageMultiplier = 100, int ExperienceMultiplier = 100,
         int AttackSpeed = 0, int MinimumAttackDistance = 0, int MaximumAttackDistance = 0, int MovementSpeed = 0,
         int ObjectSize = 0, int MaxAgroRange = 0, int DamageSpread = 20, int AttackEffect = -1, int[][]? AttackLevels = null,
-        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null, int ModelSizeMultiplier = 100);
+        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null, int ModelSizeMultiplier = 100,
+        int SharedTimers = 0);
 
     /// <summary>A variety's monster projectile skill (ActiveSkills monster_projectile_*, wave 45), as
     /// monster_varieties.py writes it.</summary>
@@ -177,7 +178,7 @@ public static class Poe2Monsters
         foreach (var o in objects.Where(o => o.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)))
         {
             if (!varieties.TryGetValue(o.Type, out var v)) continue;    // not a variety: a marker or a controller
-            if (!MonsterObjectPoe2.CanSerialize(v.Components))
+            if (!MonsterObjectPoe2.CanSerialize(v.Components, v.SharedTimers))
             {
                 notes.Add($"{v.Id} at ({o.X}, {o.Y}): components {string.Join(", ", v.Components)} not written");
                 continue;
@@ -187,7 +188,8 @@ public static class Poe2Monsters
             IReadOnlyList<GrantedSkillPoe2>? skills = attack is null && ranged is null ? null
                 : [.. new[] { attack, ranged }.OfType<Attack>().Select(Skill)];
             monsters.Add(new(v.Id, v.Row, level, new MonsterObjectPoe2(o.X, o.Y, Life(v, stats), v.Components, o.Rotation,
-                o.Model, SharedStates: v.SharedStates, Skills: skills), v, stats, attack, ranged) { Placement = o.Placement });
+                o.Model, SharedStates: v.SharedStates, Skills: skills) { SharedTimers = v.SharedTimers },
+                v, stats, attack, ranged) { Placement = o.Placement });
         }
         return monsters;
     }

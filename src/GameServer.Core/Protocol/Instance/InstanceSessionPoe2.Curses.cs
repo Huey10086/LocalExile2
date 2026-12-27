@@ -128,8 +128,12 @@ public sealed partial class InstanceSessionPoe2
         DebuffsOn(i, now).Aggregate(1.0, (a, d) => a * Scaled(d.DamageMore, MonsterCurseShare(i))) * AuraDamageMore(i);
 
     /// <summary>The i-th monster's action speed now (Temporal Chains: 0.6): its walk speed and attack times.</summary>
-    public double MonsterActionSpeed(int i, double now) => Math.Max(0.1, DebuffsOn(i, now)
-        .Aggregate(1.0, (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))) * AuraSpeedMore(i));
+    public double MonsterActionSpeed(int i, double now) => SekhemasActionSpeed(Math.Max(0.1, DebuffsOn(i, now)
+        .Aggregate(1.0, (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))) * AuraSpeedMore(i)));
+
+    private readonly Dictionary<int, double> _riftHinder = [];
+    internal double WalkSlowFactor(int i, double now) =>
+        (1 - MonsterChillSlow(i, now)) * (_riftHinder.GetValueOrDefault(i) > now ? 1 - .30 * MonsterSlowShare(i) : 1);
 
     /// <summary>What a hit of these elements on the i-th monster is multiplied by: 1 + the largest resistance its curses
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>

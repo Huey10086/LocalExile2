@@ -87,11 +87,15 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether the player is heavy-stunned at <paramref name="now"/>.</summary>
     public bool PlayerHeavyStunned(double now) { lock (_lock) return _playerPoise.HeavyStunned(now); }
 
-    /// <summary>The player's heavy stun build-up as a share of its threshold (its maximum life).</summary>
-    public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / Math.Max(1, _maximumLife); } }
+    private double PlayerStunThreshold(Dictionary<string, int> stats) =>
+        Math.Max(1d, (double)_maximumLife + S(stats, "stun_threshold_+"));
+
+    /// <summary>The player's heavy stun build-up as a share of its threshold.</summary>
+    public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / PlayerStunThreshold(CombatStatsLocked(observationTime)); } }
 
     // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player.
-    private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now) || PlayerFrozen(now);
+    private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now) || PlayerFrozen(now) ||
+        _sekhemas is { } run && now < run.PetrifiedUntil;
 
     // A stun or a freeze holds the player's walk until `until`, its direction kept: InterruptActionsForDuration
     // (0x141e601a0) cancels the actions but leaves the stored direction (Actor +0x400), which the Actor tries again each
@@ -107,6 +111,7 @@ public sealed partial class InstanceSessionPoe2
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
+        stunDamage *= MarkStun(i, now);
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
@@ -172,7 +177,7 @@ public sealed partial class InstanceSessionPoe2
                 window.CloseSeconds is double close ? start + close : double.PositiveInfinity);
         if (effect?.Sets is [var main, ..] && main.Flags.Contains(StunPoe2.NoDecayDuringActionFlag))
         {
-            _playerPoise.Decay(Math.Max(1, _maximumLife), start);   // the decay up to the action, before the hold
+            _playerPoise.Decay(PlayerStunThreshold(CombatStatsLocked(start)), start);   // the decay up to the action, before the hold
             _decayHold = (Math.Max(start, _attackFreeAt), main.Stats.GetValueOrDefault(StunPoe2.DecayAfterActionDelayStat) / 1000.0, false);
         }
     }
@@ -210,10 +215,12 @@ public sealed partial class InstanceSessionPoe2
         if (!StunMessages || _playerLife <= 0) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
-        double threshold = Math.Max(1, _maximumLife);
+        var stats = CombatStatsLocked(now);
+        double threshold = PlayerStunThreshold(stats);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
         _playerPoise.NoDecayUntil = DecayHeldUntil();
         var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
+            canLightStun: S(stats, "cannot_be_light_stunned") == 0,
             canHeavyStun: PlayerHeavyStunnableLocked(now), heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
             lightSeconds: StunPoe2.PlayerLightStunSeconds,
             lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));

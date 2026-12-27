@@ -64,6 +64,7 @@ public sealed partial class InstanceSessionPoe2
         int level = Progression.LevelFor(_experience, _levelStarts);
         if (level <= _level) { ProgressChanged(); yield break; }
         _level = level;
+        foreach (var change in RefreshAscendantGrants()) yield return change;
         var sheet = CurrentSheet();
         (_maximumLife, _maximumMana, _playerLife, _playerMana) = (sheet.MaximumLife, sheet.MaximumMana, sheet.MaximumLife, sheet.MaximumMana);
         (_maximumEnergyShield, _playerEnergyShield) = (sheet.MaximumEnergyShield, sheet.MaximumEnergyShield);

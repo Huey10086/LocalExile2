@@ -37,6 +37,9 @@ public sealed partial class InstanceSessionPoe2
     // A gem skill's gem, level, combat values (supports applied) and kind; null for any other skill.
     private (Poe2Gems.Gem Gem, int Level, Poe2Gems.Combat Combat, Poe2SkillKinds.Info Info)? SkillKind(uint skillId)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var grant) && grant.Gem.Effect.Id == "SummonInfernalHoundPlayer"
+            && Poe2SkillKinds.Of(grant.Gem.Effect.Id) is { } hound)
+            return (grant.Gem, grant.Level, grant.Combat, hound);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
             || !_gems.TryGetValue((byte)slot, out var g) || Poe2SkillKinds.Of(g.Gem.Effect.Id) is not { } info) return null;
@@ -56,10 +59,14 @@ public sealed partial class InstanceSessionPoe2
     // Register levels a cut or upgrade can reach too: late registration is not known to work (wave 51).
     private IEnumerable<(string Variety, int Level)> SkillMinionLevels()
     {
+        if (AscendancySkillsOn)
+            foreach (var pair in CompanionTypes()) yield return pair;
         foreach (var (gem, level) in _gems.Values)
             if (SummonedVariety(gem) is { } variety)
                 yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
 
+        if (_ascendantHound is uint id && SkillKind(id) is { } hound && hound.Info.Variety is { } companion)
+            yield return (companion, MinionLevelOf(hound.Combat));
         if (_gemTable.UncutGems.Count == 0) yield break;
         foreach (var gem in _gemTable.Gems)
         {
@@ -197,6 +204,14 @@ public sealed partial class InstanceSessionPoe2
     // A corpse to use: the one clicked, else the nearest to the aimed cell within CorpsePickCells. Index ≥ 0 a monster's,
     // −1 a minion's (Id its object).
     private sealed record Corpse(int Index, uint Id, (int X, int Y) Cell, int Life);
+
+    private bool UsableMonsterCorpse(int i) => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i)
+        && _monsters[i].Object.Rarity != MonsterRarity.Unique && _monsters[i].Rolled?.Rarity != MonsterRarity.Unique;
+
+    private IEnumerable<Corpse> AvailableCorpses(double now) =>
+        Enumerable.Range(0, _monsters.Count).Where(UsableMonsterCorpse)
+            .Select(i => new Corpse(i, MonsterId(i), MonsterCell(i, now), (int)_monsters[i].Object.Life))
+            .Concat(_minionCorpses.Select(c => new Corpse(-1, c.Id, c.Cell, 0)));
 
     private Corpse? PickCorpse(uint? target, (int X, int Y) at, double now)
     {

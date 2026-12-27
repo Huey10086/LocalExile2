@@ -63,6 +63,8 @@ public static class InstanceControl
 /// "set_mystery_boxes" (Ticket, MysteryBoxes) → its account's unopened mystery boxes (wave 58);
 /// "set_character_slots" (Ticket, CharacterSlots, ShopPoints) → its account's bought character slots and shop points in
 /// one write (wave 59);
+/// "set_trial" (Ticket, Session, Items, Flags, Values, Progress) → one character snapshot for the changed trial
+/// fields only. Null leaves a field unchanged. Values is the entire passive list, including the class record.
 /// "set_skill_slots" (Ticket, Values) → its whole skill bar; "set_guild" (Ticket, Guild) → its account's guild (wave 60;
 /// "set_items" with GuildStash saves the guild stash with the inventory); "set_atlas" (Ticket, Atlas) → its endgame Atlas
 /// seed and completed nodes (wave 105). "resolve" returns all of them.

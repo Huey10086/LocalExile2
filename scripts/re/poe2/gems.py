@@ -132,9 +132,16 @@ COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}
 
 def costs(cost_types, wanted, amounts):
     """A level's mana costs: "mana" for each use, "manaPerMinute" for a channel's time (Cyclone 438 at level 1, 7.3 a
-    second). <cost_types>: the CostTypes Ids by row. The other resources are not exported."""
-    return {COST_KEYS[cost_types[t]]: amount for t, amount in zip(wanted or [], amounts or [])
-            if t is not None and cost_types[t] in COST_KEYS}
+    second). <cost_types>: the CostTypes Ids by row. An ascendancy grant can instead cost a percentage of life."""
+    result = {}
+    for t, amount in zip(wanted or [], amounts or []):
+        if t is None:
+            continue
+        if cost_types[t] in COST_KEYS:
+            result[COST_KEYS[cost_types[t]]] = amount
+        elif cost_types[t] == "LifePercent":
+            result["grantCosts"] = {"LifePercent": amount}
+    return result
 
 
 def support(stat_sets, stat_ids, stat_set, gepl):
@@ -220,6 +227,8 @@ def level_sets(stat_sets, stat_ids, gesspl, set_ids, set_rows):
             entry["dot"] = dot
         if row["BaseMultiplier"]:
             entry["multiplier"] = row["BaseMultiplier"]
+        if row.get("SpellCritChance", 0) > 0:
+            entry["spellCrit"] = row["SpellCritChance"]
         out.append(entry)
     return out
 
@@ -239,6 +248,36 @@ def required_levels(progression, actor_levels):
     ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
     level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
     return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
+
+
+# Child effects are not necessarily gems. Keep only actual, same-level combat rows.
+ASCENDANT_PARTS = {
+    "ApocalypsePlayer": ("ApocalypseColdPlayer", "ApocalypseFirePlayer", "ApocalypseLightningPlayer"),
+    "ScapegoatPlayer": ("CreateShadeScapegoatPlayer",),
+    "MetaMirageDeadeyePlayer": ("MirageDeadeyeSpawnPlayer",),
+    "ArchonOfChayulaPlayer": ("ArchonOfChayulaTornadoPlayer",),
+    "BloodstalkerPlayer": ("BloodstalkerProjectilePlayer",),
+    "HonourboundBladeEmpowermentPlayer": ("HonourboundBladeShockwavePlayer",),
+}
+
+
+def part_rows(effect, level, stat_rows):
+    """Additional sets can keep their level-one row after the primary set levels up."""
+    return [stat_rows.get((effect["StatSet"], level)),
+            *(stat_rows.get((s, level), stat_rows.get((s, 1))) for s in effect["AdditionalStatSets"] or [])]
+
+
+def ascendant_parts(parent, level, children, stat_sets, stat_ids, gesspl, stat_rows):
+    parts = {}
+    for name in ASCENDANT_PARTS.get(parent, ()):
+        if name not in children:
+            continue
+        effect = children[name]
+        sets = [effect["StatSet"], *(effect["AdditionalStatSets"] or [])]
+        rows = part_rows(effect, level, stat_rows)
+        if rows[0] is not None:
+            parts[name] = {"sets": level_sets(stat_sets, stat_ids, gesspl, sets, rows)}
+    return parts
 
 
 def main():
@@ -261,6 +300,8 @@ def main():
     minion_types = dat.table("MinionType")
     minion_levels = {r["GemLevel"]: r["MinionLevel"] for r in dat.table("MinionGemLevelScaling")}
     requirements = dat.table("ActiveSkillWeaponRequirement")
+
+    children = {e["Id"]: e for e in effects}
 
     def shot(row, level):
         """A crossbow ammo gem's shot (GemEffects AdditionalGrantedEffects: Load Fragmentation Rounds loads, the
@@ -308,6 +349,8 @@ def main():
             bolts = level_stats.get(sets[0], {}).get("base_number_of_crossbow_bolts") or next(
                 (v for k, v in zip(stat_sets[e["StatSet"]]["ConstantStats"] or [], stat_sets[e["StatSet"]]["ConstantStatsValues"] or [])
                  if stat_ids[k] == "base_number_of_crossbow_bolts"), 0)
+            if e["Id"] in ASCENDANT_PARTS:
+                values["ascendantParts"] = ascendant_parts(e["Id"], level, children, stat_sets, stat_ids, gesspl, stat_rows)
             for extra in fx["AdditionalGrantedEffects"] or []:
                 if bolts and (s := shot(extra, level)) is not None:
                     values["shot"] = {**s, "bolts": bolts, "loadMs": e["CastTime"]}

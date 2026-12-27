@@ -11,7 +11,9 @@ public sealed partial class InstanceSessionPoe2
         var worn = EquipmentOf(click.InventoryId);
         var inventory = worn ?? (click.InventoryId == _mainInventory.InventoryId ? _mainInventory : null);
         if (inventory?.Find(click.ItemId) is not { } host
-            || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type) || !Poe2Items.IsBejewelled(type)) return null;
+            || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type)) return null;
+        string? required = Poe2Uniques.RequiredJewel(host.Item);
+        if (required is null && !Poe2Items.IsBejewelled(type)) return null;
         if (click.Socket >= host.Item.Sockets.Count) return [];
 
         int index = (int)click.Socket;
@@ -21,7 +23,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (!sockets[index].IsEmpty || _cursor.Items.FirstOrDefault() is not { } held
                 || held.Item.StackSize != 1 || !_itemTypesByHash.TryGetValue(held.Item.TypeHash, out var jewel)
-                || !Poe2Items.IsJewel(jewel) || _cursor.Remove(held.Id) is not { } gone) return [];
+                || !Poe2Items.IsJewel(jewel) || required is not null && jewel.Id != required
+                || _cursor.Remove(held.Id) is not { } gone) return [];
             sockets[index] = sockets[index] with { Gem = held.Item };
             cursor = gone;
         }

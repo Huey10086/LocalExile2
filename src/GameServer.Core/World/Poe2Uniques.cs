@@ -17,7 +17,8 @@ public sealed class Poe2Uniques
 
     /// <summary>A unique mod: its Mods Id and HASH16, the stats in the row's order with their ranges, and whether the
     /// tooltip shows it among the implicits (a unique's own implicit replaces the base's).</summary>
-    public sealed record UniqueMod(string Id, ushort Hash, Poe2Items.ModRange[] Stats, bool Implicit = false, string? Text = null);
+    public sealed record UniqueMod(string Id, ushort Hash, Poe2Items.ModRange[] Stats, bool Implicit = false, string? Text = null,
+        int? Family = null);
 
     /// <summary>A unique: name, Words HASH32 (null: the client's words have no such name), base BaseItemTypes Id, art
     /// (null: the base's), UniqueStashTypes Id, the level and attributes the game requires, poe2db's section and release,
@@ -27,7 +28,7 @@ public sealed class Poe2Uniques
     /// the only monster or area it drops from, confirmed and entered by hand; null: the global pool.</summary>
     public sealed record Unique(string Name, uint? Word, string Base, ushort? VisualIdentity, string? Stash, int Level,
         Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods, int Gold = 0,
-        Poe2UniqueSource? Source = null);
+        Poe2UniqueSource? Source = null, bool ManualOnly = false, UniqueMod[]? RandomPair = null);
 
     public static readonly Poe2Uniques Empty = new([]);
 
@@ -51,7 +52,7 @@ public sealed class Poe2Uniques
         _all = [.. uniques];
         _byName = _all.GroupBy(u => u.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         _byWord = _all.Where(u => u.Word is not null).GroupBy(u => u.Word!.Value).ToDictionary(g => g.Key, g => g.First());
-        _mods = _all.SelectMany(u => u.Mods).GroupBy(m => m.Hash).ToDictionary(g => g.Key, g => g.First());
+        _mods = _all.SelectMany(u => u.Mods.Concat(u.RandomPair ?? [])).GroupBy(m => m.Hash).ToDictionary(g => g.Key, g => g.First());
     }
 
     public IReadOnlyList<Unique> All => _all;
@@ -72,8 +73,9 @@ public sealed class Poe2Uniques
     /// word, a base the server knows and can send, and the base's drop level reached. No weights: those are the drop
     /// code's.</summary>
     public IEnumerable<Unique> Droppable(int itemLevel, IReadOnlyDictionary<string, Poe2Items.ItemType> types) =>
-        _all.Where(u => !u.Legacy && u.Word is not null && types.TryGetValue(u.Base, out var t) && t.DropLevel <= itemLevel
-            && Item.CanSerialize(t.Components));
+        _all.Where(u => !u.Legacy && !u.ManualOnly && u.Word is not null &&
+            types.TryGetValue(u.Base, out var t) && t.DropLevel <= itemLevel && t.ClassName != "Relic"
+            && t.Components.Contains("Mods") && Item.CanSerialize(t.Components));
 
     /// <summary>
     /// The unique as an item: its base with rarity <see cref="ItemRarity.Unique"/>, the name word, the unique's art, the
@@ -88,10 +90,28 @@ public sealed class Poe2Uniques
         if (!types.TryGetValue(unique.Base, out var type) || !Item.CanSerialize(type.Components)) return null;
         var item = Poe2Items.Create(type, 1, random);
         if (!item.Components.Contains("Mods")) return null;
+        static int RollValue(Poe2Items.ModRange s, Random random)
+        {
+            int low = Math.Min(s.Min, s.Max), high = Math.Max(s.Min, s.Max);
+            // Temporalis rolls in hundredths of a second. Keep existing saved rolls intact.
+            int step = s.Id == "unique_cooldown_modifier_ms" && low % 10 == 0 && high % 10 == 0 ? 10 : 1;
+            return random.Next(low / step, high / step + 1) * step;
+        }
         static ItemMod Roll(UniqueMod m, ModSection section, Random random) =>
-            new(section, m.Hash, [.. m.Stats.Select(s => random.Next(Math.Min(s.Min, s.Max), Math.Max(s.Min, s.Max) + 1))]);
+            new(section, m.Hash, [.. m.Stats.Select(s => RollValue(s, random))]);
         var own = unique.Mods.Where(m => m.Implicit).Select(m => Roll(m, ModSection.Implicit, random)).ToList();
         var explicits = unique.Mods.Where(m => !m.Implicit).Select(m => Roll(m, ModSection.Explicit, random)).ToList();
+        if (unique.RandomPair is { } choices)
+        {
+            // No verified weights. Locally sample distinct compatible pairs uniformly.
+            var pairs = (from a in choices from b in choices
+                         where a.Hash < b.Hash && a.Family != b.Family && !a.Implicit && !b.Implicit
+                         select (a, b)).ToArray();
+            if (pairs.Length == 0) return null;
+            var (first, second) = pairs[random.Next(pairs.Length)];
+            explicits.Add(Roll(first, ModSection.Explicit, random));
+            explicits.Add(Roll(second, ModSection.Explicit, random));
+        }
         item = item with
         {
             Rarity = ItemRarity.Unique, Identified = identified, ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100),
@@ -100,8 +120,23 @@ public sealed class Poe2Uniques
             Mods = [.. own.Count > 0 ? own : item.Mods.Where(m => m.Section == ModSection.Implicit), .. explicits],
             RequiredLevel = Math.Max(unique.Level, 1),
         };
-        return WithReflection(item, types);
+        return WithReflection(WithRingSocket(item), types);
     }
+
+    // The three Sekhema's Resolve variants are separate 1.0.1 name words.
+    // Only regular matching jewels are eligible, never their time-lost variants.
+    internal static string? RequiredJewel(Item item) =>
+        item.TypeHash != 4268193763 || item.Rarity != ItemRarity.Unique ? null : item.NameWords switch
+        {
+            [4144159853] => "Metadata/Items/Jewels/JewelStr",
+            [1139555517] => "Metadata/Items/Jewels/JewelInt",
+            [1622751406] => "Metadata/Items/Jewels/JewelDex",
+            _ => null
+        };
+
+    private static Item WithRingSocket(Item item) =>
+        RequiredJewel(item) is null || !item.Components.Contains("Sockets") || item.Sockets.Count > 0
+            ? item : item with { Sockets = [new ItemSocket(Poe2Items.JewelSocketColour)] };
 
     // UniqueGrantsReflection1 maps to SkillGems 1488. Earlier saves may have only the name word.
     internal const uint ReflectionGemHash = 1251456464;
@@ -145,7 +180,10 @@ public sealed class Poe2Uniques
     /// itself puts the base's item level on it (<see cref="Poe2Crafting.Chance"/>).</summary>
     public Item? ChanceUnique(Poe2Items.ItemType type, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Random random, int itemLevel = 1)
     {
-        var candidates = ForBase(type.Id).Where(u => !u.Legacy && u.Word is not null).ToList();
+        // Source-specific drops cannot be obtained with an Orb of Chance. A source
+        // that failed to parse is still restricted, just as in UniquesAt.
+        if (type.ClassName == "Relic") return null;
+        var candidates = ForBase(type.Id).Where(u => !u.Legacy && !u.ManualOnly && u.Word is not null && u.Source is null).ToList();
         return candidates.Count == 0 ? null : Create(candidates[random.Next(candidates.Count)], types, random, itemLevel);
     }
 
@@ -155,15 +193,17 @@ public sealed class Poe2Uniques
     public Item? Restore(Item baseItem, uint word, IEnumerable<ItemMod> saved, bool identified)
     {
         if (ByWord(word) is not { } unique) return null;
-        var mine = unique.Mods.ToDictionary(m => m.Hash);
+        // Older exports may repeat a line when multiple public cards resolve to
+        // the same Mods row. Never throw while loading an existing character.
+        var mine = unique.Mods.Concat(unique.RandomPair ?? []).GroupBy(m => m.Hash).ToDictionary(g => g.Key, g => g.First());
         var mods = saved.Where(m => mine.TryGetValue(m.Hash, out var u) && u.Stats.Length == m.Values.Count).ToList();
-        return baseItem with
+        return WithRingSocket(baseItem with
         {
             Rarity = ItemRarity.Unique, Identified = identified, NameWords = [word],
             VisualIdentity = unique.VisualIdentity is ushort art && art != 0 ? art : baseItem.VisualIdentity,
             Mods = [.. mods.Any(m => mine[m.Hash].Implicit) ? [] : baseItem.Mods.Where(m => m.Section == ModSection.Implicit),
                 .. mods.Select(m => m with { Section = mine[m.Hash].Implicit ? ModSection.Implicit : ModSection.Explicit })],
-        };
+        });
     }
 
     /// <summary>The uniques by the file; an empty table without it.</summary>
@@ -171,6 +211,12 @@ public sealed class Poe2Uniques
     {
         if (!File.Exists(path)) return Empty;
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        static UniqueMod ReadMod(JsonElement m) =>
+            new(m.GetProperty("id").GetString()!, (ushort)m.GetProperty("hash").GetInt32(),
+                [.. m.GetProperty("stats").EnumerateArray().Select(s => new Poe2Items.ModRange(s.GetProperty("id").GetString()!,
+                    s.GetProperty("min").GetInt32(), s.GetProperty("max").GetInt32()))],
+                m.TryGetProperty("implicit", out var i) && i.GetBoolean(), Str(m, "text"),
+                m.TryGetProperty("family", out var f) ? f.GetInt32() : null);
         var list = new List<Unique>();
         foreach (var u in doc.RootElement.EnumerateArray())
         {
@@ -183,11 +229,9 @@ public sealed class Poe2Uniques
                 u.TryGetProperty("visualIdentity", out var v) && v.ValueKind == JsonValueKind.Number ? (ushort)v.GetInt32() : null,
                 Str(u, "stash"), u.TryGetProperty("level", out var l) ? l.GetInt32() : 1, attributes, Str(u, "section"), Str(u, "release"),
                 u.TryGetProperty("legacy", out var leg) && leg.GetBoolean(),
-                [.. u.GetProperty("mods").EnumerateArray().Select(m => new UniqueMod(m.GetProperty("id").GetString()!, (ushort)m.GetProperty("hash").GetInt32(),
-                    [.. m.GetProperty("stats").EnumerateArray().Select(s => new Poe2Items.ModRange(s.GetProperty("id").GetString()!,
-                        s.GetProperty("min").GetInt32(), s.GetProperty("max").GetInt32()))],
-                    m.TryGetProperty("implicit", out var i) && i.GetBoolean(), Str(m, "text")))],
-                Int(u, "gold"), Source(u)));
+                [.. u.GetProperty("mods").EnumerateArray().Select(ReadMod)],
+                Int(u, "gold"), Source(u), u.TryGetProperty("manualOnly", out var manual) && manual.GetBoolean(),
+                u.TryGetProperty("randomPair", out var pair) ? [.. pair.EnumerateArray().Select(ReadMod)] : null));
         }
         return new(list);
     }

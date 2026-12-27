@@ -49,8 +49,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (slow == _playerSlow) return sent;
         _playerSlow = slow;
-        _walkSpeed = WalkSpeedAt(PlayerMovement(OwnMovementPermyriad, sprint: false));
-        Walk.SetSpeed(_sprinting ? SprintSpeed() : _walkSpeed, now);
+        RefreshWalkSpeed(now);
         sent.AddRange(InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(_sprinting)));
         return sent;
     }
@@ -79,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
     {
         bool none = S(stats, "slows_have_no_potency_on_you") != 0
             || _sprinting && S(stats, "slows_have_no_potency_on_you_while_sprinting") != 0;
-        int potency = none ? -100 : Math.Max(-100, S(stats, "base_slow_potency_+%"));
+        int potency = none ? -100 : Math.Max(-100, S(stats, "base_slow_potency_+%") + RelicStat(Poe2Relics.Effect.SlowPotency));
         return (100 + potency) * percent / 100;
     }
 
@@ -87,7 +86,8 @@ public sealed partial class InstanceSessionPoe2
     // sum × the slow, rounded to a whole percent, the client's floats (0x142641cd0).
     private int PlayerMovement(int ownPermyriad, bool sprint)
     {
-        int increased = ownPermyriad + (sprint ? SprintMovementPercent * 100 : 0);
+        int increased = ownPermyriad + (sprint ? SprintMovementPercent * 100 : 0) + ((_sekhemas?.LastSpeed ?? 0) + ChariotSpeed) * 100;
+        if (_sekhemas is { LastSpeed: < 0 }) increased = Math.Max(-9000, increased);
         if (_playerSlow.Percent == 0) return increased;
         float percent = (100 + increased / 100) * ((100 + _playerSlow.Percent) / 100f) - 100;
         int whole = (int)(percent + (percent < 0 ? -0.5f : 0.5f)) * 100;
@@ -100,11 +100,17 @@ public sealed partial class InstanceSessionPoe2
         permyriad == OwnMovementPermyriad ? _ownWalkSpeed
             : _ownWalkSpeed * (10000 + permyriad) / Math.Max(1000, 10000 + OwnMovementPermyriad);
 
+    private void RefreshWalkSpeed(double now)
+    {
+        _walkSpeed = WalkSpeedAt(PlayerMovement(OwnMovementPermyriad, sprint: false));
+        Walk.SetSpeed(_sprinting ? SprintSpeed() : _walkSpeed, now);
+    }
+
     // A whole stat list for the player (a level, the tree, the equipment) with the slow in its movement speed: the sheet
     // knows only the player's own.
     private IReadOnlyList<(uint Key, int Value)> WithSlow(IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (_playerSlow.Percent == 0) return stats;
+        if (_playerSlow.Percent == 0 && !_sprinting && (_sekhemas?.LastSpeed ?? 0) == 0 && ChariotSpeed == 0) return stats;
         uint key = Poe2CharacterStats.MovementVelocityPermyriad;
         int own = stats.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefault();
         return [.. stats.Where(s => s.Key != key), (key, PlayerMovement(own, _sprinting))];

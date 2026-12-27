@@ -58,13 +58,27 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// <summary>The registered type path of a variety at a level (1..100).</summary>
     public static string TypePath(string varietyId, byte level) => $"{varietyId}@{level}";
 
-    public static bool CanSerialize(IReadOnlyList<string> components) =>
-        components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents) &&
-        components.Skip(BaseComponents.Length).All(c => Extras.Contains(c) || AllowNoDataExtras && NoDataExtras.Contains(c));
+    public static bool CanSerialize(IReadOnlyList<string> components) => CanSerialize(components, 0);
+
+    public static bool CanSerialize(IReadOnlyList<string> components, int sharedTimers)
+    {
+        if (components.Count < BaseComponents.Length || !components.Take(BaseComponents.Length).SequenceEqual(BaseComponents))
+            return false;
+        var extra = components.Skip(BaseComponents.Length).ToArray();
+        // 1.0.1 companion .ot tails only. PlayerClass occupies an index but reads no
+        // creation bytes (PlayerObjectPoe2). Squire's idle_check is a required timer.
+        if (sharedTimers != 0)
+            return Poe2Build.Is101 && sharedTimers == 1 && extra is
+                ["DiesAfterTime", "PlayerClass", "StateMachine", "Preload", "ControlZone", "NPC", "SectorEvents"];
+        if (Poe2Build.Is101 && extra is ["DiesAfterTime", "PlayerClass"] or
+            ["DiesAfterTime", "PlayerClass", "StateMachine", "Preload"]) return true;
+        return extra.All(c => Extras.Contains(c) || AllowNoDataExtras && NoDataExtras.Contains(c));
+    }
 
     /// <summary>The StateMachine's shared state values (in <see cref="SharedStates"/> order; missing ones are 0), as the
     /// creation blob and <see cref="StateMachineData"/> send them (wave 75: a boss's <c>introsequence</c>).</summary>
     public IReadOnlyList<int>? StateValues { get; init; }
+    public int SharedTimers { get; init; }
 
     /// <summary>The states the server set (<see cref="WithState"/>), the only ones sent with flag 0x02. Any other goes
     /// with flag 0, for which the StateMachine reader (0x141e3f4a0) takes the type's .ot default: BossBase's
@@ -115,18 +129,19 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
 
     void WriteStateMachine(BlobWriter w)
     {
-        w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
+        w.U8((byte)(SharedStates?.Count ?? 0)).U8((byte)SharedTimers);
         for (int k = 0; k < (SharedStates?.Count ?? 0); k++)
         {
             int v = StateValues is { } values && k < values.Count ? values[k] : 0;
             // 0x02 keeps the sent value (ServerObjectPoe2) of a state the server set; 0 leaves the type's default.
             w.CompactI(v).U8((byte)(ServerSet.Contains(k) ? 0x02 : 0));
         }
+        for (int k = 0; k < SharedTimers; k++) w.U32(0).U8(0); // ServerObjectPoe2.WriteStateMachine
     }
 
     public byte[] Blob()
     {
-        if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
+        if (!CanSerialize(Components, SharedTimers)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(0x02);         // object flags: bit 1, in the wake zone (outside it the object is neither drawn nor updated)
         w.U8(0);            // base data entry count

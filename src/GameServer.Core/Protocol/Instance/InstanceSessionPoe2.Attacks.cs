@@ -213,7 +213,27 @@ public sealed partial class InstanceSessionPoe2
             combat = InstanceGemsPoe2.Supported(shot.Combat, SupportsPoe2.Modifiers(g.Gem, g.Supports));
             shape = AttackShapePoe2.Projectile;
         }
-        var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo) { PassiveIncrease = AttackPassiveIncrease(skillId, weapon) };
+        var modifiers = GemModifiers(skillId);
+        var granted = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
+        SkillCastPoe2? ascendantCast = null;
+        if (_granted.Count != 0 && granted != null)
+        {
+            ascendantCast = PrepareAscendantCast(new(skillId, g.Gem.Effect.Id, granted, g.Gem, GemOf(skillId)?.Level ?? 1, g.Gem.Effect,
+                combat, [], weapon, 0, monster is int targetIndex ? MonsterId(targetIndex) : null, monster, from, aim,
+                now, now, ActionSeconds(g.Gem.Effect, combat, weapon)), now);
+            if (ascendantCast.AscendantCold > 0 && Grant("PrimalBountyPlayer") is { } feather)
+            {
+                modifiers.ProjectileSpeedIncrease += feather.Stat("multishot_empowered_projectile_speed_+%");
+            }
+            var updates = new List<byte[]>();
+            OnAdvancedUse(ascendantCast, now, updates);
+            if (updates.Count != 0) Schedule(now, _ => updates);
+        }
+        var use = new AttackUse(skillId, g.Gem, combat, weapon, modifiers, ammo)
+        {
+            AscendantCast = ascendantCast,
+            PassiveIncrease = AttackPassiveIncrease(skillId, weapon)
+        };
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
@@ -288,7 +308,8 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hit);
                     // An ammo gem's bolts are its shot effect's, not the record's skill: their own count.
-                    var volley = AttacksPoe2.Volley(aim, ammo ? hit.Projectiles : AttackProjectileCount(skillId, hit.Projectiles));
+                    var volley = AttacksPoe2.Volley(aim, (ammo ? hit.Projectiles : AttackProjectileCount(skillId, hit.Projectiles))
+                        + (ascendantCast?.ExtraProjectiles ?? 0));
                     var geometry = gemProjectile && ProjectileGeometry ? AttackVolleyGeometry(g.Gem.Effect, seconds) : null;
                     var (length, lands) = use.Flight(aim);
                     for (int k = 0; k < volley.Count; k++)
@@ -462,6 +483,19 @@ public sealed partial class InstanceSessionPoe2
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
         if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage, shot);
         var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage) : AttackDamageTypes(use, set, damage);
+        var ascendantCast = use?.AscendantCast;
+        if (_granted.Count != 0)
+        {
+            if (ascendantCast == null && _player.Skills?.FirstOrDefault(s => s.Id == skill) is { } basic)
+                ascendantCast = new(skill, "Attack", basic, null, 1, null, null, [], AttackPoe2.Of(basic), 0,
+                    MonsterId(i), i, from, (to.X - from.X, to.Y - from.Y), now, now, 0);
+            if (ascendantCast != null)
+            {
+                DamagePoe2? split = types;
+                ScaleAdvancedHit(ascendantCast, i, now, ref damage, ref split);
+                types = split ?? types;
+            }
+        }
         double whole = damage;
         // Under the rules each part then meets its own defence, and what follows the hit gets the parts that are left.
         if (roll is { } landed)
@@ -474,6 +508,13 @@ public sealed partial class InstanceSessionPoe2
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null)) yield return m; }
         finally { _stunHitMelee = false; }
+        if (before > _monsterLife[i] && _granted.Count != 0 && ascendantCast != null)
+        {
+            var packets = new List<byte[]>();
+            CompanionHit(i, before - _monsterLife[i], now, true);
+            OnAdvancedHit(ascendantCast, i, before - _monsterLife[i], types, now, roll is not null && LastAttackCritical, packets);
+            foreach (var msg in packets) yield return msg;
+        }
         if (use is null) yield break;
         if (!use.Modifiers.IsEmpty)
         {

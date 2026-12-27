@@ -116,6 +116,7 @@ public sealed partial class InstanceSessionPoe2
     // and area (InstanceGemsPoe2.Supported, wave 46); null for the other skills.
     private Poe2Gems.Combat? GemCombat(uint skillId)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var grant)) return grant.Combat;
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
             ? InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), SupportsOf((byte)slot))

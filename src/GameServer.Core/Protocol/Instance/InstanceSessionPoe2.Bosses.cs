@@ -187,7 +187,7 @@ public sealed partial class InstanceSessionPoe2
             double share = d <= 0 ? 0 : Math.Max(0, (d - stopAt) / d);
             target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
         }
-        s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+        s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
         if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
     }
 
@@ -380,7 +380,7 @@ public sealed partial class InstanceSessionPoe2
         switch (move.Shape)
         {
             case BossShape.Melee:
-                ctx.Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t)
+                ctx.Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t) && !TimeStopped(i, t)
                     ? BossHitPlayer(i, p => Distance(cast.From, p) <= MonsterReach(i) + DodgeSlack, cast.Damage, t)
                     : []);
                 break;

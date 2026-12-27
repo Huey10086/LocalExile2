@@ -11,6 +11,8 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
 {
     public int DefaultVariant { get; init; } = Poe2DefaultVariant;
 
+    internal Poe2TrialTerrain.Layout? TrialRoom { get; init; }
+
     /// <summary>The selected PoE2 client's default topology variant (Topologies +0x40).</summary>
     public static int Poe2DefaultVariant => Poe2Data.DefaultVariant;
 
@@ -147,7 +149,7 @@ public static class LevelGenerator
         {
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
-                Secondaries = secondaries, Town = area.IsTown,
+                Secondaries = secondaries, Town = area.IsTown, TrialRoom = area.TrialRoom,
             };
             grid = tiler.Generate(topology.Graph, orientation);
             records = tiler.Records;
@@ -227,6 +229,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 {
     /// <summary>The area is a town (WorldAreas IsTown): the walkability pass lets an area transition tile be enclosed.</summary>
     public bool Town { get; init; }
+    internal Poe2TrialTerrain.Layout? TrialRoom { get; init; }
 
     /// <summary>The sub-areas' subgraphs (graph, orientation), placed beside the primary (<c>0x142047e50</c>).</summary>
     public List<(string Graph, int Orientation)> Secondaries { get; init; } = [];
@@ -308,6 +311,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1")), overlap = int.Parse(master.GetValueOrDefault("RoomOverlap", "1"));
         int w = (unit - overlap) * graph.Width + overlap, h = (unit - overlap) * graph.Height + overlap;
+        if (parent < 0 && TrialRoom is { } trial)
+            (w, h) = ((unit - overlap) * trial.Width + overlap, (unit - overlap) * trial.Height + overlap);
         if (graphPath.EndsWith(".tgr", StringComparison.OrdinalIgnoreCase)) (w, h) = (graph.Width, graph.Height);
         if ((orientation & 1) != 0 && orientation < 8) (w, h) = (h, w);
         var m = Margins(master);
@@ -629,12 +634,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         bool share = true)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
+        if (primary && TrialRoom is { } trial) trial.Place(graph);
         // A Sanctum floor's .dgr is one node tagged "land"; the client rebuilds the first graph (0x141f5e790): 6 × 4
         // cells of 23 units, a node at cell (0, 0) with "default" for the server's first room and one at (4, 2) for its
         // second (0x141f5ea10: the room's .arm tag, any orientation). Without server data both are SanctumRooms row 0,
         // and every floor fails as the client does: the Crypt has no room of that tag ("No possible rooms found for room
         // at (0, 0)"), the others find no free cells for the second ("No suitable room found for room at (4, 2)").
-        if (primary && graph.Nodes.Any(n => n.Tag == "land") && SanctumRoomTag(masterPath) is { } land)
+        else if (primary && graph.Nodes.Any(n => n.Tag == "land") && SanctumRoomTag(masterPath) is { } land)
         {
             (graph.Width, graph.Height) = (6, 4);
             graph.Nodes = [new GraphNode { Tag = land, Descriptions = ["default"] }, new GraphNode { X = 4 * 23, Y = 2 * 23, Tag = land }];

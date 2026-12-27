@@ -14,6 +14,25 @@ public class SpellsPoe2Tests
     static readonly IReadOnlyList<GrantedSkillPoe2> WitchSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
     const uint SpellId = InstanceGemsPoe2.FirstGemSkillId;
 
+    [Fact]
+    public void Spell_critical_chance_is_per_payload_and_optional_in_older_tables()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                {"skills":[{"id":"TestSpell","row":900,"name":"Test","hash":42,"kind":"skill",
+                "effect":{"id":"TestSpellPlayer","hash":43,"types":["Spell"],"sets":[{"id":"first"},{"id":"second"}]},
+                "levels":[[1,10,[11,12],{"sets":[{"set":1,"spellCrit":750},{"set":0}]}]]}],"uncut":[]}
+                """);
+            var gem = Poe2Gems.Load(path).FindRow(900)!;
+            var parts = Poe2Spells.Resolve(gem, 1)!.Parts;
+            Assert.Equal(0, parts[0].SpellCrit);
+            Assert.Equal(750, parts[1].SpellCrit);
+        }
+        finally { File.Delete(path); }
+    }
+
     static Dictionary<string, int> S(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
 
     internal sealed record Part(string Id, string[] Flags, Dictionary<string, int> Stats, Dictionary<string, int> Damage, Dictionary<string, int>? Added = null);

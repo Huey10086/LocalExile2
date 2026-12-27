@@ -79,6 +79,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? UseOnChest(UseSkillPoe2 use, double now)
     {
         if (use.TargetId is not uint target || ChestIndex(target) is not int i) return null;
+        if (TrialExpeditionsOn && IsChaosChest(i) && !CanApproachChaosChest(i, now)) return [];
         if (_chests[i].Opened || (_chests[i].Breakable && GemUnusable(use.SkillId, now))) return [];
         CancelAttack(now);
         CancelPickup(now);
@@ -141,6 +142,11 @@ public sealed partial class InstanceSessionPoe2
     // WorldItems).
     private IEnumerable<byte[]> OpenChest(int i)
     {
+        if (TrialExpeditionsOn && IsChaosChest(i))
+        {
+            foreach (var packet in OpenChaosChest(i)) yield return packet;
+            yield break;
+        }
         if (_chests[i].Opened || !_openedChests.Add(i)) yield break;
         var closed = _chests[i];
         var chest = _chests[i] = closed.Open();
@@ -192,7 +198,7 @@ public sealed partial class InstanceSessionPoe2
             : chest.Rarity switch { 1 => MonsterRarity.Magic, 2 => MonsterRarity.Rare, _ => MonsterRarity.Normal };
         var context = new Poe2DropContext(ChestLevel, rarity, Source: Poe2DropSource.Chest);
         int count = ChestItemCount(chest, _random);
-        return Poe2Drops.RollItems(new Poe2DropTables(_itemTypes, _gemTable, _modTable), context, count,
+        return Poe2Drops.RollItems(new Poe2DropTables(_itemTypes, _gemTable, _modTable, Uniques), context, count,
             chest.Breakable ? BreakableGoldPercent : ChestGoldPercent, _random);
     }
 }

@@ -57,12 +57,25 @@ public sealed partial class InstanceSessionPoe2
     private bool SpendMana(uint skillId, int cost, out byte[][] sent)
     {
         sent = [];
-        if (cost <= 0) return true;
-        if (_playerMana < cost) return false;
-        _playerMana -= cost;
-        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
-            after = _playerMana, maximum = _maximumMana, cost }, skillId);
-        sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        // Sanguimancy adds the base cost. A separate percentage cost can exist even for a zero-mana cast.
+        long extraLife = _ascendantGrants.TryGetValue(skillId, out var source)
+            ? (long)_maximumLife * source.Combat.LifePercentCost / 100 : 0;
+        if (_remnants is not null && GemOf(skillId) is not null) extraLife += GemCombat(skillId)?.Mana ?? 0;
+        if (_granted.Count != 0) cost = (int)Math.Min(int.MaxValue, (long)cost + PactCost(skillId, out _));
+        if (cost <= 0 && extraLife <= 0) return true;
+        if (_playerMana < cost || extraLife > 0 && _playerLife <= extraLife) return false;
+        if (cost > 0)
+        {
+            _playerMana -= cost;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
+                after = _playerMana, maximum = _maximumMana, cost }, skillId);
+            sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        }
+        if (extraLife > 0)
+        {
+            _playerLife -= (int)extraLife;
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];
+        }
         return true;
     }
 

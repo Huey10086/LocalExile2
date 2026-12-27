@@ -17,7 +17,7 @@ public sealed class Poe2Passives
     /// <param name="AttributeChoices">The choices it adds to every attribute node's (Traveller's Wisdom), null for none.</param>
     public sealed record Node(ushort GraphId, string Id, string Name, IReadOnlyList<(string Id, uint Key, int Value)> Stats,
         int Points = 0, bool Attribute = false, bool Keystone = false, bool Notable = false,
-        IReadOnlyList<ushort>? Choices = null, IReadOnlyList<ushort>? AttributeChoices = null);
+        IReadOnlyList<ushort>? Choices = null, IReadOnlyList<ushort>? AttributeChoices = null, int? GrantedSkill = null);
 
     public const string DefaultPath = "data/poe2/passives.json", DefaultPricesPath = "data/poe2/gold-respec-prices.json";
 
@@ -56,7 +56,9 @@ public sealed class Poe2Passives
                 ? list.EnumerateArray().Select(s => (s[0].GetString() ?? "", s[1].GetUInt32(), s[2].GetInt32())).ToList() : [];
             nodes.TryAdd(id, new Node(id, e.GetProperty("id").GetString() ?? "", e.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
                 stats, e.TryGetProperty("points", out var p) ? p.GetInt32() : 0, Flag(e, "attribute"), Flag(e, "keystone"), Flag(e, "notable"),
-                GraphIds(e, "choices"), GraphIds(e, "attributeChoices")));
+                GraphIds(e, "choices"), GraphIds(e, "attributeChoices"),
+                e.TryGetProperty("grantedSkill", out var grant) && grant.ValueKind == JsonValueKind.Number &&
+                    grant.TryGetInt32(out int row) && row >= 0 ? row : null));
         }
         return new(nodes, prices);
     }

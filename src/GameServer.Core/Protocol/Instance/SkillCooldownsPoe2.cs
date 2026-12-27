@@ -53,7 +53,7 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
     /// rate, and the result is sent and kept as one percentage, as the client takes it.
     /// </summary>
     public static SkillCooldownPoe2 Of(Poe2Gems.Combat? combat, SkillModifiers? supports = null, int playerRecoveryPercent = 0,
-        IReadOnlyDictionary<string, int>? skillStats = null)
+        IReadOnlyDictionary<string, int>? skillStats = null, int uniqueModifierMs = 0)
     {
         supports ??= new SkillModifiers();
         int Stat(string name) => supports.Stat(name) + (skillStats?.GetValueOrDefault(name) ?? 0);
@@ -64,6 +64,9 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
         if (baseMs <= 0) return None;
         baseMs = Math.Max(0, baseMs + Stat(AddedMs));
         if (baseMs <= 0) return None;
+        // Temporalis subtracts a flat amount before cooldown recovery. It cannot
+        // push an existing cooldown below 100 ms or add one to an instant skill.
+        if (uniqueModifierMs < 0 && baseMs > 100) baseMs = Math.Max(100, baseMs + uniqueModifierMs);
         int uses = Math.Max(1, (combat?.Uses ?? 0) + Stat(AddedUses));
         double rate = Math.Max(0, 1 + (supports.CooldownRecoveryIncrease + playerRecoveryPercent) / 100.0) * supports.CooldownRecoveryMore;
         // The client's percentage is an integer (EDX in 0x141e98600 → 0x141e9c070); bounded so 100 + it cannot overflow.

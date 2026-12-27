@@ -170,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var s = _monsterStates[i];
         if (s.Clock is not { } clock) return;
-        clock.SetRate(now, IsMonsterFrozen(i, now) ? 0 : MonsterActionSpeed(i, now));
+        clock.SetRate(now, IsMonsterFrozen(i, now) || TimeStopped(i, now) ? 0 : MonsterActionSpeed(i, now));
         if (s.Hit is not null) s.Hit = clock.Deadline(s.ClockContact);
         double end = clock.Deadline(s.ClockDuration);
         s.FreeAt = s.NextDecision = end;

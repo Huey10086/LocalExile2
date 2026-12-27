@@ -57,6 +57,10 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- The player's stats by Stats Id -------------------------------------------------------------------------
 
+    private readonly Dictionary<int, (double Until, int Stacks)> _weakness = [];
+    internal int CriticalWeakness(int i, double now) =>
+        _weakness.TryGetValue(i, out var state) && state.Until > now ? state.Stacks : 0;
+
     private Dictionary<string, int>? _combatStats;
     private double _combatStatsAt = double.NegativeInfinity;
 
@@ -83,6 +87,7 @@ public sealed partial class InstanceSessionPoe2
             if (Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
                 foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques, _itemTypesByHash))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) Add(id, v);
+        foreach (var (id, value) in ResolveRingResistances()) Add(id, value);
         (_combatStats, _combatStatsAt) = (d, now);
         return d;
     }
@@ -106,8 +111,10 @@ public sealed partial class InstanceSessionPoe2
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
                 + S(s, "base_physical_damage_reduction_rating_no_display");
-            return Math.Max(0, flat * (1 + (S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
-                + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
+            if (_ward is not null) flat *= Math.Max(0, 1 + S(s, "witchhunter_armour_evasion_+%_final") / 100d);
+            return SekhemasDefence(true, Math.Max(0, flat * (1 + (RitualBonus(2, now)
+                + Mote(2, "gem_barrier_green_grants_physical_damage_reduction_rating_+%") + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+                + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0)));
         }
     }
 
@@ -119,8 +126,9 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
-            return Math.Max(0, flat * (1 + (S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
-                + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
+            if (_ward is not null) flat *= Math.Max(0, 1 + S(s, "witchhunter_armour_evasion_+%_final") / 100d);
+            return SekhemasDefence(false, Math.Max(0, flat * (1 + (Mote(2, "gem_barrier_green_grants_evasion_rating_+%") + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+                + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0)));
         }
     }
 
@@ -187,7 +195,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (amount <= 0) return 0;
         double left = type == Poe2DamageType.Physical
-            ? amount * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount))
+            ? amount * (1 - Math.Min(Poe2CombatRules.PlayerMaxPhysicalReduction / 100d,
+                Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount) +
+                _jadeStacks * JadeStat("additional_physical_damage_reduction_%_per_jade") / 100d))
             : amount * Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
         return Math.Max(0, (int)Math.Round(left, MidpointRounding.AwayFromZero));
     }
@@ -280,7 +290,7 @@ public sealed partial class InstanceSessionPoe2
                 return null;
             }
         }
-        double chance = PlayerAttackCriticalChance(skillId, now);
+        double chance = Math.Clamp(PlayerAttackCriticalChance(skillId, now) + CriticalWeakness(i, now), 0, 100);
         double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
         if (critRoll < chance)
         {
@@ -362,6 +372,7 @@ public sealed partial class InstanceSessionPoe2
         double perSecond = (_maximumLife * S(s, "life_regeneration_rate_per_minute_%") / 100.0 + S(s, "base_life_regeneration_rate_per_minute")) / 60
             * (1 + S(s, "life_regeneration_rate_+%") / 100.0);
         if (perSecond <= 0) yield break;
+        perSecond *= 1 + Mote(1, "gem_barrier_blue_grants_life_regeneration_rate_+%") / 100d;
         _lifeRegenFraction += Math.Max(0, now - from) * perSecond;
         int gain = (int)_lifeRegenFraction;
         if (gain <= 0) yield break;
@@ -373,11 +384,12 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The mana regeneration's factor (mana_regeneration_rate_+%).
-    private double ManaRegenFactor(double now) => CombatRules ? Math.Max(0, 1 + S(CombatStatsLocked(now), "mana_regeneration_rate_+%") / 100.0) : 1;
+    private double ManaRegenFactor(double now) => Math.Max(0, 1 + (Mote(1, "gem_barrier_blue_grants_mana_regeneration_rate_+%")
+        + DjinnManaBonus(now) + (CombatRules ? S(CombatStatsLocked(now), "mana_regeneration_rate_+%") : 0)) / 100.0);
 
     // The energy shield's recharge delay and rate factor.
     private double RechargeDelay(double now) => CombatRules
-        ? Poe2CombatRules.RechargeDelay(S(CombatStatsLocked(now), "energy_shield_delay_-%"))
+        ? Poe2CombatRules.RechargeDelay(Mote(2, "gem_barrier_green_grants_energy_shield_delay_-%") + S(CombatStatsLocked(now), "energy_shield_delay_-%"))
         : Poe2CombatRules.EnergyShieldRechargeDelaySeconds;
 
     private double RechargeFactor(double now) => CombatRules ? Math.Max(0, 1 + S(CombatStatsLocked(now), "energy_shield_recharge_rate_+%") / 100.0) : 1;
@@ -386,6 +398,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed class LeechInstance
     {
         public required byte Pool;
+        public bool KeepAtFull;
         public double Left;
         /// <summary>When its hit landed, which may be between two frames (<see cref="DueTick"/>).</summary>
         public double Start;
@@ -410,8 +423,10 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> Leech(byte pool, double amount)
     {
         if (amount <= 0) return [];
+        bool keepAtFull = pool == InstanceCombatPoe2.LifePool && Grant("LeechBearerPlayer") is not null;
+        if (keepAtFull && !CombatRules) GainReservoir(amount, false);
         if (!CombatRules) return RecoverPlayer(pool, amount);
-        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime,
+        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime, KeepAtFull = keepAtFull,
             Trace = measure?.Emit("leech_start", observationTime, null, PlayerId, new { pool_id = pool, amount }) });
         return [];
     }
@@ -434,9 +449,10 @@ public sealed partial class InstanceSessionPoe2
             if (give > 0) measure?.Emit("leech_contribution", now, null, PlayerId, new { pool_id = l.Pool, give, remaining = l.Left, dt }, parent: l.Trace);
             if (isLife) life += give; else mana += give;
         }
+        if (life > 0) GainReservoir(life, false);
         byte[][] recovered = [.. RecoverPlayer(InstanceCombatPoe2.LifePool, life), .. RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)];
         // After the recovery: the step that fills a pool ends its leech, however long the step was.
-        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool);
+        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool && !l.KeepAtFull);
         if (_playerMana >= _maximumMana) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.ManaPool);
         _leech.RemoveAll(l => l.Left <= 1e-9);
         foreach (var m in recovered) yield return m;

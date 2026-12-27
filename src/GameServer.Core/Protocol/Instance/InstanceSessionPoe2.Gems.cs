@@ -59,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
             _clientSkills.UnionWith(restored.Keys);
         }
         if (startingGem && _gems.Count == 0 && _gemTable.StartingGem(_objectType) is { } first
-            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
+            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills), uniqueModifierMs: GearCooldownMs) is { } skill)
         {
             _gems[0] = (first, 1);
             if (SocketItem(0) is { } change) _gemChanges.Add(change);
@@ -109,9 +109,11 @@ public sealed partial class InstanceSessionPoe2
     // The Actor skill of the gem behind a skill id (FirstGemSkillId + slot) with its supports, for a hand.
     private GrantedSkillPoe2? GemSkill(uint skillId, InstanceGemsPoe2.Hand hand)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var grant))
+            return MakeAscendantSkill(grant, hand);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return null;
-        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot));
+        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot), uniqueModifierMs: GearCooldownMs);
     }
 
     private IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> SupportsOf(byte slot) =>
@@ -152,7 +154,7 @@ public sealed partial class InstanceSessionPoe2
             : Enumerable.Range(0, InstanceGemsPoe2.SkillSlotCount).Select(s => (byte)s).FirstOrDefault(s => !_gems.ContainsKey(s), (byte)255) is var s && s != 255 ? s : null;
         if (free is not { } slot) return [];
         int level = Math.Max(1, uncut.Tier);
-        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
+        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills), uniqueModifierMs: GearCooldownMs) is not { } skill) return [];
         var messages = new List<byte[]>();
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);

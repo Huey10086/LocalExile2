@@ -17,6 +17,7 @@ public sealed partial class InstanceSessionPoe2
     // One use of an attack gem, kept with its hits and projectiles: a hit that lands later still has its own skill's data.
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
+        public SkillCastPoe2? AscendantCast { get; init; }
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
         public int PassiveIncrease { get; init; }
 
