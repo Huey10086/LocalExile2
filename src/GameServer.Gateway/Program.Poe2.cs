@@ -967,6 +967,7 @@ partial class Program
         var notes = new List<string>();
         var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout), layout.RoomDestinations,
             Poe2LaterEntrancePoints(area, layout));
+        if (Poe2InAreaOn && area.Id == "G5_13") exits = CradleArenaExits(area, layout, exits);
         exits = [.. exits, .. Poe2Lifts(area, layout, notes)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
