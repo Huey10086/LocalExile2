@@ -5,6 +5,28 @@ namespace GameServer.Gateway.Tests;
 
 public class Poe2InventorySavesTests
 {
+    [Fact]
+    public async Task Exit_flushes_the_final_flask_balance_after_the_frame_and_before_drain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var write = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sent = new TaskCompletionSource<int?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inventory = new Poe2InventorySaves(7, (request, _) =>
+        {
+            sent.SetResult(request.Items!.Single().FlaskCharges);
+            return write.Task;
+        }, _ => { });
+        var exit = Program.FinishPoe2Writes(frame.Task, inventory, null, () =>
+            inventory.Save([new SavedItem(12, 1, 0, 123, 1, FlaskCharges: 0)]));
+        Assert.False(sent.Task.IsCompleted);
+        frame.SetResult();
+        Assert.Equal(0, await sent.Task.WaitAsync(timeout.Token));
+        Assert.False(exit.IsCompleted);
+        write.SetResult(new() { Ok = true });
+        Assert.Null(await exit.WaitAsync(timeout.Token));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

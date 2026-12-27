@@ -171,8 +171,7 @@ public sealed partial class InstanceSessionPoe2
                 if (now >= m.NextDecision && now >= m.FreeAt)
                 {
                     m.NextDecision = now + MinionDecisionSeconds;
-                    if (Distance(MinionCell(m, now), player) > MinionLeash)
-                        foreach (var msg in WalkMinion(m, MinionCell(m, now), player, MinionFollow, now)) yield return msg;
+                    foreach (var msg in FollowOwner(m, MinionCell(m, now), player, now, companion: true)) yield return msg;
                 }
                 continue;
             }
@@ -287,17 +286,8 @@ public sealed partial class InstanceSessionPoe2
         }
         else
         {
-            // Following: from past the leash until within MinionFollow, the route planned again at each decision (the
-            // walk turns with the player instead of standing until the player is out of the leash again).
-            double fromPlayer = Distance(at, player);
-            if (fromPlayer > MinionLeash) m.Following = true;
-            if (!m.Following || fromPlayer <= MinionFollow)
-            {
-                m.Following = false;
-                if (m.Walk.Walking && m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
-                yield break;
-            }
-            (goal, stopAt) = (player, MinionFollow - 1);
+            foreach (var msg in FollowOwner(m, at, player, now)) yield return msg;
+            yield break;
         }
         foreach (var msg in WalkMinion(m, at, goal, stopAt, now)) yield return msg;
     }
@@ -307,6 +297,23 @@ public sealed partial class InstanceSessionPoe2
     // A ranged minion attacks from its MaximumAttackDistance, at most MinionRangedReach; a melee one as above.
     private static int SwingReach(Minion m, Poe2Monsters.Attack attack) =>
         m.Ranged ? Math.Min(attack.Reach, MinionRangedReach) : SwingReach(attack);
+
+    // A short straight-line distance through a wall must not satisfy the leash.
+    // Redirect only idle companions. Their own order can already have started a walk.
+    private IEnumerable<byte[]> FollowOwner(Minion m, (int X, int Y) at, (int X, int Y) player, double now, bool companion = false)
+    {
+        double distance = Distance(at, player);
+        bool blocked = distance <= MinionLeash && !ShotLineClear(at, player);
+        if (distance > MinionLeash || blocked) m.Following = true;
+        if (!m.Following || !blocked && distance <= MinionFollow)
+        {
+            bool stopWalk = !companion || m.Following;
+            m.Following = false;
+            if (stopWalk && m.Walk.Walking && m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
+            yield break;
+        }
+        foreach (var msg in WalkMinion(m, at, player, blocked ? 1 : MinionFollow - 1, now, blocked)) yield return msg;
+    }
 
     private IEnumerable<byte[]> WalkMinion(Minion m, (int X, int Y) at, (int X, int Y) goal, double stopAt, double now,
         bool blocked = false)
@@ -319,7 +326,8 @@ public sealed partial class InstanceSessionPoe2
             double body = BodyRadius(m.Monster.Variety);
             next = blocked ? GridPath.Next(walkable, at, goal, stopAt, maxNodes: 512, body: body)
                 : GridPath.Next(walkable, at, goal, stopAt, body: body);
-            if (blocked && next == at) m.NextDecision = now + 5 * MinionDecisionSeconds;
+            if (next == at && (blocked || Distance(at, goal) > stopAt))
+                m.NextDecision = now + (blocked && m.Following ? 10 : 5) * MinionDecisionSeconds;
         }
         else
         {

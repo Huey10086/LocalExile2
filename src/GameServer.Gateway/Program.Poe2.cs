@@ -31,6 +31,7 @@ partial class Program
         public IReadOnlyList<SavedItem>? GuildStash { get; init; }
         /// <summary>The character's endgame Atlas (wave 105; null: none saved).</summary>
         public SavedAtlasPoe2? Atlas { get; init; }
+        public IReadOnlyList<SavedAscendantLink>? AscendantLinks { get; init; }
         public Guid? CharacterId { get; init; }
         public string AtlasKey => CharacterId?.ToString("N") ?? Character;
         /// <summary>Auth's number for this load, sent with every inventory save.</summary>
@@ -131,6 +132,7 @@ partial class Program
         Poe2InventorySaves? inventorySaves = null;
         Poe2AtlasSaves? atlasSaves = null;
         Task frameLoop = Task.CompletedTask;
+        Action? flushFlasks = null;
         Action? leaveInstance = null;   // wave 107
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
         // Closing the TCP connection answers Exit to Character Selection. Keep it open until Auth
@@ -464,6 +466,7 @@ partial class Program
                 // Game_POE2_PASSIVE_DAMAGE (the passives' increased damage in hits); data/poe2/passive-tree.json
                 // (scripts/re/poe2/passive_tree.py).
                 session.SetUpPassiveRules(Poe2PassiveTreeTable.Value, Poe2PassiveRulesOn, Poe2AscendancyOn, Poe2PassiveDamageOn);
+                session.SetUpAscendantLinks(ticket.AscendantLinks, inventorySaves.SaveAscendantLinks);
                 session.PassiveLog = line => Console.WriteLine($"[gateway] {remote} passives: {line}");
                 if ((Poe2PassiveRulesOn || Poe2AscendancyOn) && Poe2PassiveTreeTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2PassiveTree.DefaultPath}: no tree connections or ascendancies (scripts/re/poe2/passive_tree.py)");
@@ -502,6 +505,7 @@ partial class Program
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_AREA") == Poe2AreaId(area)) : null;
                 if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
                 double? leavingSince = null;
+                flushFlasks = session.FlushFlaskCharges;
                 bool transferred = false;
                 uint tourSeed = 0;
                 byte[] unread = [.. pending.Skip(InstanceOpeningPoe2.Length)];
@@ -551,6 +555,8 @@ partial class Program
                     {
                         transferred = true;
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
+                        session.FlushFlaskCharges();
+                        flushFlasks = null; // Never save the outgoing area over the next one.
                         bool moved = await inventorySaves.TransferOnceSaved(() =>
                         {
                             // Through a map's portal (wave 105): its own instance, made with the map's seed the first time.
@@ -591,7 +597,7 @@ partial class Program
             finally
             {
                 closed.Cancel();
-                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason;
+                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves, flushFlasks) ?? reason;
                 leaveInstance?.Invoke();
                 Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
             }
@@ -599,9 +605,11 @@ partial class Program
     }
 
     // A final frame can still enqueue a save. Observe both queues only after it has stopped.
-    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas)
+    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas,
+        Action? flushFlasks = null)
     {
         await frameLoop;
+        flushFlasks?.Invoke();
         bool itemsOk = inventory is null || await inventory.Drain();
         bool atlasOk = atlas is null || await atlas.Drain();
         return !atlasOk ? "Atlas save failed" : !itemsOk ? "inventory save failed" : null;
@@ -624,7 +632,7 @@ partial class Program
                 resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
                 resolved.MysteryBoxes ?? [], resolved.CharacterSlots, resolved.CharacterSlotBase, resolved.Checkpoints ?? [])
             { Account = resolved.Account, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Atlas = resolved.Atlas,
-                CharacterId = resolved.CharacterId, Session = resolved.Session };
+                AscendantLinks = resolved.AscendantLinks, CharacterId = resolved.CharacterId, Session = resolved.Session };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
         return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, Poe2VendorStocksKept.Of(null, "Exile"), [], [], []);

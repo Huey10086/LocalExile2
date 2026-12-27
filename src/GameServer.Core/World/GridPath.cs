@@ -71,9 +71,14 @@ public static class GridPath
                     int nx = c.X + dx, ny = c.Y + dy;
                     if (!walkable(nx, ny)) continue;
                     if (dx != 0 && dy != 0 && !(walkable(c.X + dx, c.Y) && walkable(c.X, c.Y + dy))) continue;
-                    int ng = g + (dx != 0 && dy != 0 ? Diagonal : Straight) + (NextToWall(nx, ny) ? NearWall : 0);
+                    int ng = g + (dx != 0 && dy != 0 ? Diagonal : Straight);
                     long k = Key((nx, ny));
-                    if (cost.TryGetValue(k, out int old) && old <= ng) continue;
+                    // Avoid nine extra terrain reads for neighbours that cannot improve
+                    // even before applying the nonnegative wall penalty.
+                    int old = cost.GetValueOrDefault(k, int.MaxValue);
+                    if (old <= ng) continue;
+                    if (NextToWall(nx, ny)) ng += NearWall;
+                    if (old <= ng) continue;
                     cost[k] = ng;
                     parent[k] = c;
                     open.Enqueue((nx, ny), ng + H((nx, ny)));

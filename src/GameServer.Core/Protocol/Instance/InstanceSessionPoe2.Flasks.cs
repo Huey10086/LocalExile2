@@ -11,6 +11,36 @@ public sealed partial class InstanceSessionPoe2
         InstanceInventoriesPoe2.PlayerDefaults[InstanceFlasksPoe2.FlaskRow].Width, InstanceInventoriesPoe2.PlayerDefaults[InstanceFlasksPoe2.FlaskRow].Height);
     private readonly List<byte[]> _flaskChanges = [];
     private int _playerMana;
+    private uint _savedFlaskRevision;
+
+    // Flush through the existing ordered inventory queue. Shots, kills and passive regeneration
+    // can change charges several times in a frame and need no separate database write per hit.
+    public void FlushFlaskCharges()
+    {
+        lock (_lock)
+        {
+            if (_flasks.Revision == _savedFlaskRevision || _onItems is null) return;
+            _onItems(SaveItems());
+            _savedFlaskRevision = _flasks.Revision;
+        }
+    }
+
+    private const string FlaskThrowCost = "flask_throw_base_charges_used";
+
+    // The main stat set holds the cost for the whole throw, including all its projectiles.
+    // Only the mana flask actually equipped in the second cell can pay. This is not drinking it.
+    private bool PayFlaskThrow(int charges, out byte[][] sent)
+    {
+        sent = [];
+        var entry = _flasks.Items.FirstOrDefault(e => e.X == 1 && e.Y == 0);
+        if (entry is null || entry.Item.Charges < charges ||
+            _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask ||
+            Poe2FlaskRules.KindOf(flask) != Poe2FlaskRules.Kind.Mana ||
+            _flasks.Replace(entry.Id, entry.Item with { Charges = entry.Item.Charges - charges }) is not { } change)
+            return false;
+        sent = [change];
+        return true;
+    }
 
     // A recovery in progress: Amount into Pool over Seconds from Start, Applied so far.
     private sealed class Recovery(byte pool, int amount, double start, double seconds)
@@ -62,14 +92,16 @@ public sealed partial class InstanceSessionPoe2
             ? (long)_maximumLife * source.Combat.LifePercentCost / 100 : 0;
         if (_remnants is not null && GemOf(skillId) is not null) extraLife += GemCombat(skillId)?.Mana ?? 0;
         if (_granted.Count != 0) cost = (int)Math.Min(int.MaxValue, (long)cost + PactCost(skillId, out _));
-        if (cost <= 0 && extraLife <= 0) return true;
+        int charges = GemOf(skillId)?.Gem.Effect.Sets?.FirstOrDefault()?.Stats.GetValueOrDefault(FlaskThrowCost) ?? 0;
+        if (cost <= 0 && extraLife <= 0 && charges <= 0) return true;
         if (_playerMana < cost || extraLife > 0 && _playerLife <= extraLife) return false;
+        if (charges > 0 && !PayFlaskThrow(charges, out sent)) return false;
         if (cost > 0)
         {
             _playerMana -= cost;
             measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
                 after = _playerMana, maximum = _maximumMana, cost }, skillId);
-            sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         }
         if (extraLife > 0)
         {

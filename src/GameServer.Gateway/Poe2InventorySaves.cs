@@ -77,6 +77,10 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
     public void SaveTrialPassives(IReadOnlyCollection<int> nodes) =>
         SaveSnapshot(new ControlRequest { Op = "set_passives", Ticket = ticket, Values = [.. nodes] });
 
+    // Explicit bindings persist separately from the gems they borrow. Transfers wait for this write.
+    public void SaveAscendantLinks(IReadOnlyList<SavedAscendantLink> links) =>
+        Queue(new ControlRequest { Op = "set_ascendant_links", Ticket = ticket, AscendantLinks = [.. links] });
+
     // A vendor trade: the items and the gold paid or got for them in one write.
     public void SaveTrade(IReadOnlyList<SavedItem> items, SavedProgress progress) =>
         Queue(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items], Progress = progress });

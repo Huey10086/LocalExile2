@@ -33,6 +33,48 @@ public class MinionsPoe2Tests
 
     static ushort Id(byte[] m) => (ushort)(m[0] << 8 | m[1]);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_nearby_owner_across_a_wall_requires_a_real_route(bool sealedWall)
+    {
+        int probes = 0;
+        bool Floor(int x, int y)
+        {
+            probes++;
+            return x != 208 || (!sealedWall && y >= 205);
+        }
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58,
+            Skills: [new(Unearth, 1, 1, Minion: true)]),
+            monsters: [Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0)],
+            minion: Monster(Poe2Monsters.UnearthMinion, 1706, 0, 40), random: new Random(1),
+            walkable: Floor);
+        s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        // Raise on the same side, then move the owner across a nearby obstacle.
+        s.Walk.SetCell(209, 200, 0);
+        s.Handle(CastEast, .01);
+        s.Tick(.65);
+        uint id = Assert.Single(s.MinionIds);
+        s.Walk.SetCell(206, 200, .7);
+        var minion = typeof(InstanceSessionPoe2).GetMethod("FindMinion", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!.Invoke(s, [id])!;
+        var walk = (MonsterWalk)minion.GetType().GetField("Walk")!.GetValue(minion)!;
+        probes = 0;
+        for (int k = 1; k <= 40; k++)
+        {
+            double time = .7 + k * .05;
+            s.Tick(time);
+            var pos = walk.Cell(time);
+            Assert.True(Floor(pos.X, pos.Y));
+        }
+        if (sealedWall)
+        {
+            Assert.True(walk.Cell(2.7).X > 208);
+            Assert.True(probes < 200000, $"Repeated full search, {probes} probes");
+        }
+        else Assert.True(walk.Cell(2.7).X < 208);
+    }
+
     [Fact]
     public void Unearth_raises_a_minion_on_the_players_team_from_the_corpse_in_front()
     {

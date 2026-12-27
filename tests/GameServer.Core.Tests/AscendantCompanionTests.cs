@@ -37,7 +37,8 @@ public class AscendantCompanionTests
 
     private static Session Enter(int[] path, byte player = 7, byte asc = 3, bool missing = false,
         IReadOnlyDictionary<string, Poe2Monsters.Variety>? types = null, int level = 1, Func<int, int, bool>? walkable = null,
-        int gem = -1, string? weapon = null)
+        int gem = -1, string? weapon = null, IEnumerable<SavedAscendantLink>? links = null,
+        Action<IReadOnlyList<SavedAscendantLink>>? saveLinks = null)
     {
         var data = Data.Value;
         var equipped = weapon is null ? null : Items.Value.Values.First(t => t.Id.EndsWith("/" + weapon, StringComparison.Ordinal));
@@ -63,6 +64,7 @@ public class AscendantCompanionTests
                 types ?? data.Types, level, data.Levels, []).FirstOrDefault()
         };
         s.SetUpPassiveRules(data.Tree, rules: true, ascendancy: true);
+        s.SetUpAscendantLinks(links, saveLinks ?? (_ => { }));
         s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         s.Tick(.1);
         s.Tick(.6);
@@ -247,6 +249,44 @@ public class AscendantCompanionTests
     private static IReadOnlyList<byte[]> Link(Session s, int row, int slot, double now) =>
         s.Handle(new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0)
             .WStr($"/ascskills link {row} {slot}").U8(0).ToArray(), now);
+
+    [LocalCompanionFact]
+    public void Companion_links_survive_area_changes_and_reject_unowned_or_replaced_gems()
+    {
+        foreach (var (row, cls, asc, first, node, gem, weapon) in new[]
+            { (206, 1, 1, 23880, 13174, 4040, (string?)null),
+              (1284, 3, 2, 15395, 52006, 600, "FourOneHandMace1"),
+              (1340, 10, 3, 17923, 18826, 526, "FourQuarterstaff1") })
+        {
+            uint id = First + (uint)row;
+            var writes = new List<IReadOnlyList<SavedAscendantLink>>();
+            Session Reload(int selected, bool owner = true) =>
+                Enter(owner ? [first, node] : [first], (byte)cls, (byte)asc, gem: selected, weapon: weapon,
+                    links: writes.LastOrDefault(), saveLinks: writes.Add);
+            var s = Reload(gem);
+            Assert.Empty(s.MinionsOf(id));
+            Link(s, row, 1, 1);
+            s.Tick(1.1);
+            var actor = Assert.Single(s.MinionsOf(id));
+            Link(s, row, 1, 1.2);
+            Assert.Equal(actor, Assert.Single(s.MinionsOf(id)));
+            Assert.Single(Assert.Single(writes));
+            Assert.Empty(Reload(gem, false).MinionsOf(id));
+            Assert.Empty(Reload(-1).MinionsOf(id));
+            Assert.Empty(Reload(gem == 4040 ? 491 : 4040).MinionsOf(id));
+            var next = Reload(gem);
+            Assert.Single(next.MinionsOf(id));
+            Assert.Equal(s.Gems, next.Gems);
+            Link(next, row, 0, 1);
+            Assert.Empty(writes.Last());
+            Assert.Empty(Reload(gem).MinionsOf(id));
+            Link(next, row, 1, 2);
+            Assert.Single(writes.Last());
+            next.Handle(Convert.FromHexString($"{InstancePassivesPoe2.RefundId:X4}00{node:X4}00"), 3);
+            Assert.Empty(writes.Last());
+            Assert.Empty(Reload(gem).MinionsOf(id));
+        }
+    }
 
     [LocalCompanionFact]
     public void Explicitly_linked_real_skills_require_the_right_source_and_stop_after_unlink()

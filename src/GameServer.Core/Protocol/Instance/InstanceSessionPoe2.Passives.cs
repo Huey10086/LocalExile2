@@ -367,7 +367,16 @@ public sealed partial class InstanceSessionPoe2
     // an ascendancy; without one it is taken as the first choice, but a 0x40 never replaces one: no price was shown.
     private IReadOnlyList<byte[]> AscendancyPicked(byte row, bool change)
     {
-        lock (_lock) return SaveTrial(() => AscendancyPickedCore(row, change));
+        lock (_lock)
+        {
+            // Both the native response and the numbered fallback confirm a class before the separate points claim.
+            bool pending = TrialRoutesOn && TrialChallengesOn && _trialChoicePending &&
+                !_questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag);
+            var response = SaveTrial(() => AscendancyPickedCore(row, change));
+            return pending && _questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag)
+                ? [.. response, InstanceShopPoe2.ChatLine("Class confirmed. Touch the altar again to collect two points.")]
+                : response;
+        }
     }
 
     private IReadOnlyList<byte[]> AscendancyPickedCore(byte row, bool change)

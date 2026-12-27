@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 
 public sealed partial class InstanceSessionPoe2
 {
-    private double _demonRemainder;
+    private long _demonRemainder;
     private double _nextBreachHint;
     private double _shadeUntil, _stealthUntil;
     private int _shadeLife;
@@ -33,9 +33,10 @@ public sealed partial class InstanceSessionPoe2
         while (now >= s.Next && _playerLife > 1)
         {
             if (s.Count < limit) s.Count++;
-            _demonRemainder += (double)grant.Stat("demon_form_life_loss_per_minute_per_stack") * s.Count * _maximumLife / 6000;
-            int loss = (int)Math.Min(_playerLife - 1, Math.Floor(_demonRemainder));
-            _demonRemainder -= loss;
+            // The stat is flat life per minute. Keep sixtieths across ticks, even at the stack limit.
+            _demonRemainder += (long)grant.Stat("demon_form_life_loss_per_minute_per_stack") * s.Count;
+            int loss = (int)Math.Min(_playerLife - 1, _demonRemainder / 60);
+            _demonRemainder %= 60;
             _playerLife -= loss;
             s.Next++;
         }

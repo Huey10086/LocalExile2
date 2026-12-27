@@ -18,6 +18,8 @@ public class ShopPoe2Tests
     static readonly Poe2Items.ItemType Gold = new(Poe2Items.GoldCoin, 1943, "Gold", 0xaabbccdd, 1, 1, 1, 1, ["Base", "Stack"], MaxStack: 100000);
     static readonly Poe2Items.ItemType Wisdom = new("Metadata/Items/Currency/CurrencyIdentification", 10, "Scroll of Wisdom", 0x11111111, 1, 1, 1, 2,
         ["Base", "Usable", "Stack"], MaxStack: 40, Gold: 25);
+    static readonly Poe2Items.ItemType Portal = new(TownPortalPoe2.PortalScrollType, 27, "Portal Scroll", 1328218349, 1, 1, 2, 60719,
+        ["Base", "Usable", "Stack"], MaxStack: 40, Gold: 25);
     static readonly Poe2Items.ItemType LifeFlask = new(Poe2Items.LesserLifeFlask, 20, "Lesser Life Flask", 0x22222222, 1, 2, 1, 3,
         ["Base", "Mods", "Flask", "Charges"], Flask: new(1, 50, 0, 30, 60, 10), Gold: 30);
     static readonly Poe2Items.ItemType Mace = new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1", 30, "Wooden Club",
@@ -29,7 +31,7 @@ public class ShopPoe2Tests
     static readonly Poe2Items.ItemType HelmetGamble = new("Metadata/Items/Armours/Helmets/FourHelmetStrGamble", 32, "Random Helmet",
         0x66666666, 2, 2, 1, 6, ["Base"], ClassName: "HiddenItem", Gold: 90, Unsellable: true);
     static readonly Dictionary<string, Poe2Items.ItemType> Types =
-        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble }.ToDictionary(t => t.Id);
+        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble, Portal }.ToDictionary(t => t.Id);
 
     static readonly string[] NpcComponents =
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"];
@@ -42,11 +44,11 @@ public class ShopPoe2Tests
 
     // In the camp before Una with her buy window open, with 100 gold.
     internal static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
-        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false)
+        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false, bool portalCost = false)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, Experience: experience), walkSpeed: 10,
             itemTypes: Types, serverObjects: [Npc(type)], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: gold,
-            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true, Barks = barks };
+            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true, Barks = barks, TownPortalCostsScroll = portalCost };
         if (stocks is not null) session.VendorStocks = stocks;
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
@@ -225,6 +227,34 @@ public class ShopPoe2Tests
         // One named tab, then the Buyback grid: the client names every inventory from +0x36 on "Buyback".
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 13, [0x400, InstanceNpcsPoe2.BuybackTabId], [new(0, "Supplies")]), opened[4]);
         Assert.Equal(0x01, opened[4][9]);
+    }
+
+    [Fact]
+    public void Scroll_cost_adds_a_restocking_portal_scroll_to_supplies_only()
+    {
+        const string una = "Metadata/NPC/Four_Act1/Una";
+        var stocks = new Poe2VendorStocks();
+        var off = AtVendor(una, out var initial, stocks: stocks);
+        Assert.Equal(2, off.ShopItems.Count);
+        var s = AtVendor(una, out var opened, gold: 50, stocks: stocks, portalCost: true);
+        Assert.Equal(InstanceInventoriesPoe2.InventoryChange(0x400, 1, [],
+            [new(0x10000, 0, 0, Poe2Shops.Priced(LifeFlask, new(LifeFlask.Id, 1, 30), Gold)),
+             new(0x10001, 1, 0, Poe2Shops.Priced(Wisdom, new(Wisdom.Id, 1, 25), Gold)),
+             new(0x10002, 2, 0, Poe2Shops.Priced(Portal, new(Portal.Id, 1, 25), Gold))], InstanceNpcsPoe2.ShopManager), FirstTab(opened));
+        s.Handle(Buy(0x10002, 0, 0), 2);
+        Assert.Equal(25u, s.Gold);
+        s.Handle(Buy(0x10002, 0, 0), 3);
+        Assert.Equal(0u, s.Gold);
+        s.Handle(Buy(0x10002, 0, 0), 4);
+        Assert.Equal(0u, s.Gold);
+        var item = Assert.Single(s.SavedItems, it => it.TypeHash == Portal.Hash);
+        Assert.Equal(2, item.Stack);
+
+        AtVendor(una, out var restored, stocks: stocks);
+        Assert.Equal(FirstTab(initial), FirstTab(restored));
+        AtVendor("Metadata/NPC/Four_Act1/Renly", out var weapons);
+        AtVendor("Metadata/NPC/Four_Act1/Renly", out var same, portalCost: true);
+        Assert.Equal(FirstTab(weapons), FirstTab(same));
     }
 
     [Fact]

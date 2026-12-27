@@ -178,6 +178,7 @@ public sealed partial class InstanceSessionPoe2
         InitStash(stash, onStashMove);
         InitStashFolders(stashFolders, onStashFolders);
         InitFlasks(startingFlasks);
+        _savedFlaskRevision = _flasks.Revision;
         InitGems(gems, gemTable, onGems, startingGem, startingUncutGem);
         InitTestUniques();
         InitMonsters();
@@ -518,7 +519,7 @@ public sealed partial class InstanceSessionPoe2
             // A gem attack the hand cannot use (InstanceSessionPoe2.Attacks.cs) gets nothing; on a monster it costs its mana.
             if (AttackRefused(use.SkillId)) return [];
             byte[][] spentOnTarget = [];
-            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !SpendMana(use.SkillId, out spentOnTarget)) return [];
+            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !PayDirectAttack(use.SkillId, now, out spentOnTarget)) return [];
             // An attack on an object waits for the server, as in PoE1: start it from where the player is; the action
             // walks into range itself.
             if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null) _held = new(use.SkillId, use.Flags, target, (use.X, use.Y));
@@ -543,7 +544,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } ground &&
             _player.Skills?.FirstOrDefault(s => s.Id == ground.SkillId) is { } groundSkill && AttackPoe2.Of(groundSkill) is { } groundAttack)
         {
-            if (AttackRefused(ground.SkillId) || !SpendMana(ground.SkillId, out var spentOnGround)) return [];
+            if (AttackRefused(ground.SkillId) || !PayDirectAttack(ground.SkillId, now, out var spentOnGround)) return [];
             _held = new(ground.SkillId, ground.Flags, null, (ground.X, ground.Y));
             return [UseAtGround(ground.SkillId, ground.Flags, groundAttack, (ground.X, ground.Y), now), .. spentOnGround];
         }
@@ -603,7 +604,7 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0 || _player.Skills?.FirstOrDefault(s => s.Id == held.SkillId) is not { } skill ||
             AttackPoe2.Of(skill) is not { } attack) { _held = null; yield break; }
         // Each swing of a held gem attack costs its mana; without it the hold ends. A hand that no longer takes it too.
-        if (AttackRefused(held.SkillId) || !SpendMana(held.SkillId, out var paid)) { _held = null; yield break; }
+        if (AttackRefused(held.SkillId) || !PayDirectAttack(held.SkillId, now, out var paid)) { _held = null; yield break; }
         foreach (var m in paid) yield return m;
         if (held.Target is uint target)
         {
@@ -1042,6 +1043,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(SprintTick(now));
             if (!TrialRoutesOn || LeavingTo is null) sent.AddRange(ExitTick(now));
             NotePlayerActions(sent, now);
+            if (TrialRoutesOn && _trialChoicePending && !FirstDeviceReady) CancelTrialAltar();
             if (TrialExpeditionsOn) CheckpointSekhemas();
             if (measure is not null) MeasurePackets(sent, now);
             return sent;

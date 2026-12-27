@@ -135,7 +135,8 @@ public sealed partial class InstanceSessionPoe2
             ItemLevel: item.ItemLevel == 1 ? (byte)0 : item.ItemLevel, Rarity: (byte)item.Rarity,
             RequiredLevel: item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
             Name: item.NameWords.Count > 0 ? [.. item.NameWords] : null, Unidentified: !item.Identified, Craft: SavedCraftOf(item),
-            Note: string.IsNullOrEmpty(item.Note) ? null : item.Note, GemExperience: item.GemExperience);
+            Note: string.IsNullOrEmpty(item.Note) ? null : item.Note, GemExperience: item.GemExperience,
+            FlaskCharges: SavedFlaskCharges(inventoryId, item));
     }
 
     /// <summary>What crafting changed beyond the mods (wave 72): quality, corruption, fractured mods, a mirror copy, the
@@ -218,8 +219,25 @@ public sealed partial class InstanceSessionPoe2
     /// that are still the type's, or the type's fixed roll for a save without them: wave 42), and as a magic or rare item
     /// the explicit mods the mod table still knows with a value per stat (an unknown mod would stop the client) and a
     /// rare's name.</summary>
-    private Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
-        RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
+    private Item Restored(Poe2Items.ItemType type, SavedItem saved)
+    {
+        var item = RestoredItem(type, saved);
+        if (type.Flask is { } flask)
+        {
+            int charges = saved.InventoryId == _flasks.InventoryId ? flask.MaxCharges : 0;
+            if (saved.FlaskCharges is int stored)
+                charges = Math.Clamp(stored, 0, Poe2FlaskRules.UseOf(flask, item.Quality, LocalFlaskStats(item, type), null).MaxCharges);
+            item = item with { Charges = charges };
+        }
+        return !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
+    }
+
+    // Keep legacy snapshots unchanged when they already represent this count.
+    private int? SavedFlaskCharges(uint inventory, Item item)
+    {
+        if (_itemTypesByHash.GetValueOrDefault(item.TypeHash)?.Flask is not { } flask) return null;
+        return item.Charges == (inventory == _flasks.InventoryId ? flask.MaxCharges : 0) ? null : item.Charges;
+    }
 
     // A known hash may still need a component the writer cannot encode (for example, Toggleable).
     // Keep the original record in overflow or in its unresolved socket until it can be sent intact.

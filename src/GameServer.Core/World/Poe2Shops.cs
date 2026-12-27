@@ -134,7 +134,7 @@ public static class Poe2Shops
 
     public const string ScrollOfWisdom = "Metadata/Items/Currency/CurrencyIdentification";
 
-    static Offer Line(Poe2Items.ItemType type, Item item, Poe2ModTable? mods, bool restock = true) =>
+    internal static Offer Line(Poe2Items.ItemType type, Item item, Poe2ModTable? mods, bool restock = true) =>
         new(type.Id, item.StackSize, Math.Max(1, ItemValue(item, type, mods ?? Poe2ModTable.Empty)), restock ? null : item, restock);
 
     /// <summary>

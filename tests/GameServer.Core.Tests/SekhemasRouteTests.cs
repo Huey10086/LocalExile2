@@ -97,6 +97,59 @@ public class SekhemasRouteTests
     }
 
     [Fact]
+    public void A_shared_kill_flag_outside_the_floor_cannot_authorize_a_first_choice_with_campaign_trials_enabled()
+    {
+        var saved = new Character { Flags = [Cleared], Items = [] };
+        var s = saved.Enter("MapGeode", reload: true, selector: true, screens: true, expeditions: true);
+        s.Handle([0, 0x40, 0, 12], .1);
+        s.Handle([0, 0x41, 0, 12], .2);
+        Assert.Equal(0, s.AscendancyClass);
+        Assert.Empty(saved.Nodes);
+        Assert.DoesNotContain(Have, saved.Flags);
+        Assert.Equal(0, s.AscendancyPoints);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Walking_away_and_back_expires_a_choice_without_losing_the_clear(bool fallback)
+    {
+        var saved = new Character { Flags = [Cleared, "Sanctum-KillFloorBossCompleted", Spent], Items = [] };
+        var s = saved.Enter(reload: true, selector: true, screens: true, expeditions: true);
+        byte[] choice = fallback ? Chat("/试炼 1") : [0, 0x40, 0, 12];
+        Click(s, 1);
+        s.Walk.Place(400, 400, 1.5);
+        s.Tick(1.6);
+        s.Walk.Place(204, 194, 1.7);
+        s.Handle(choice, 1.8);
+        Assert.Empty(saved.Nodes);
+        Assert.DoesNotContain(Have, saved.Flags);
+        Click(s, 2);
+        s.Handle(Chat("/试炼 取消"), 2.5);
+        s.Handle(choice, 2.6);
+        Assert.Empty(saved.Nodes);
+        Click(s, 3);
+        s = saved.Enter(reload: true, selector: true, screens: true, expeditions: true);
+        s.Handle(choice, .5);
+        Assert.Empty(saved.Nodes);
+        Click(s, 1);
+        var confirmed = s.Handle(choice, 1.5);
+        Assert.Equal(1, s.AscendancyClass);
+        Assert.Contains(Have, saved.Flags);
+        Assert.Equal(0, s.AscendancyPoints);
+        byte[] hint = InstanceShopPoe2.ChatLine("Class confirmed. Touch the altar again to collect two points.");
+        Assert.Single(confirmed, packet => packet.SequenceEqual(hint));
+        Assert.DoesNotContain(s.Handle(choice, 1.6), packet => packet.SequenceEqual(hint));
+        var pending = s.Handle(Chat("/试炼"), 1.7);
+        Assert.Contains(pending, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("职业已确认。再次点击升华祭坛领取两点升华点数。")));
+        Click(s, 2);
+        Click(s, 3);
+        Assert.Equal(2, saved.Enter(reload: true).AscendancyPoints);
+        var claimed = s.Handle(Chat("/试炼"), 4);
+        Assert.Contains(claimed, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("升华点数已领取。/试炼 离开")));
+    }
+
+    [Fact]
     public void Missing_expedition_does_not_fall_back_to_a_single_guardian()
     {
         var saved = new Character();

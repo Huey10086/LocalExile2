@@ -34,6 +34,21 @@ public sealed partial class InstanceSessionPoe2
         return [];
     }
 
+    // Direct attacks do not pass through the registered spell dispatcher. A throw pays for
+    // all projectiles together and only consumes a use when every resource check succeeds.
+    private bool PayDirectAttack(uint skillId, double now, out byte[][] sent)
+    {
+        sent = [];
+        var gem = GemOf(skillId);
+        var cooldown = gem?.Gem.Effect.Sets?.FirstOrDefault()?.Stats.GetValueOrDefault(FlaskThrowCost) > 0
+            ? SkillCooldownPoe2.Of(GemCombat(skillId), playerRecoveryPercent: PlayerCooldownRecovery()) : default;
+        if (cooldown.HasCooldown && !_skillCooldowns.Ready(skillId, cooldown, now)) return false;
+        if (!SpendMana(skillId, out sent)) return false;
+        if (cooldown.HasCooldown) _skillCooldowns.TrySpend(skillId, cooldown, now);
+        if (DemonActive(now) && gem?.Gem.Is("Spell") != true) EndDemon(now);
+        return true;
+    }
+
     // Restore stored uses when the cast finishes. The engine already charged mana and started
     // Time Snap's own cooldown, which must survive the reset.
     private IEnumerable<byte[]> TimeSnap(SkillCastPoe2 cast)

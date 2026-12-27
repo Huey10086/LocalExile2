@@ -23,8 +23,9 @@ Entries on the unused Piscator branch stay disabled.
 Use `/ascskills` for the current list. Use
 `/ascskills link <grant row> <equipped slot>` for one existing skill, slot
 1 through 15. Slot 0 removes the binding. The server checks ownership,
-identity and compatibility again at activation. Links are local to the
-instance and do not edit the socketed item. Bind again after changing area.
+identity and compatibility again at activation. Bindings now persist for
+the character across areas, independently of socketed items. Removing the
+grant or unlinking clears its saved binding. See [charges and bindings](poe2-concoctions-and-bindings.md).
 
 | Grant | Skill to equip |
 | --- | --- |

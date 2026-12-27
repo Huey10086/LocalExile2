@@ -184,7 +184,14 @@ public sealed partial class InstanceSessionPoe2
             uint tab = InstanceNpcsPoe2.FirstShopTabId + (uint)t;
             var grid = new Poe2Inventory(tab, InstanceNpcsPoe2.ShopTabSlot.Width, InstanceNpcsPoe2.ShopTabSlot.Height);
             var items = new List<InventoryItem>();
-            foreach (var offer in tabs[t].Offers)
+            // A character can share rolled stock across areas. Keep this optional, restocking
+            // supply local to the open window and append it so existing lines stay in place.
+            var offers = tabs[t].Offers;
+            if (TownPortalCostsScroll && tabs[t].Name == "Supplies" &&
+                _itemTypes.TryGetValue(TownPortalPoe2.PortalScrollType, out var portal) &&
+                !offers.Any(o => o.TypeId == portal.Id))
+                offers = [.. offers, Poe2Shops.Line(portal, Poe2Items.Create(portal), _modTable)];
+            foreach (var offer in offers)
             {
                 var type = _itemTypes[offer.TypeId];
                 if (grid.FreeCell(type.Width, type.Height) is not { } cell) break;   // the tab is full

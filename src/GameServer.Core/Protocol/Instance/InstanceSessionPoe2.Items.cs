@@ -49,10 +49,9 @@ public sealed partial class InstanceSessionPoe2
                 continue;
             }
             var item = Restored(type, saved);
-            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
+            if (saved.InventoryId == _flasks.InventoryId && type.Flask is not null)
             {
-                // Refill on entry while keeping the equipped flask's saved mods and quality.
-                if (_flasks.Restore(item with { Charges = flask.MaxCharges }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
+                if (_flasks.Restore(item, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
                     _flaskChanges.Add(refilled);
                 else _itemOverflow.Add(saved);
                 continue;
@@ -76,6 +75,7 @@ public sealed partial class InstanceSessionPoe2
     private void ItemsChanged()
     {
         if (!SaveWithGuildStash() && !SaveWithStash()) _onItems?.Invoke(SaveItems());
+        _savedFlaskRevision = _flasks.Revision;
         if (measure is not null) MeasureLoadout();
     }
 

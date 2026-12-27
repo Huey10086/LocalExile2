@@ -131,7 +131,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
 
     internal ControlResponse Handle(ControlRequest req)
     {
-        bool guarded = req.Op is "set_items" or "set_trial" ||
+        bool guarded = req.Op is "set_items" or "set_trial" or "set_ascendant_links" ||
             req.Session != 0 && req.Op is ("set_quest_flags" or "set_passives" or "set_progress");
         if (accounts is null || req.Op != "resolve" && !guarded) return Answer(req);
         // Together with the read or the write itself: a save let through just before a load must be in what is loaded.
@@ -200,6 +200,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Passives = [.. character?.Passives ?? []],
                     Experience = character?.Experience ?? 0, Gold = character?.Gold ?? 0,
                     Gems = [.. character?.Gems ?? []], Items = [.. character?.Items ?? []],
+                    AscendantLinks = [.. character?.Poe2AscendantLinks ?? []],
                     SkillSlots = [.. character?.SkillSlots ?? []], WeaponSet = character?.WeaponSet ?? 0,
                     Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
                     StashFolders = [.. (character is { } folderHolder ? accounts!.GetAccount(folderHolder.AccountId)?.Poe2StashFolders : null) ?? []],
@@ -344,6 +345,14 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 Console.WriteLine(req.Guild is { } g ? $"[auth] {info.Character}: guild {g.Name} <{g.Tag}>, {g.Points} points, {g.Tabs} tabs"
                     : $"[auth] {info.Character}: no guild");
                 return new ControlResponse { Ok = true, Character = info.Character, Guild = r.Value!.Poe2Guild };
+            }
+            case "set_ascendant_links":
+            {
+                if (accounts is null || req.Session == 0 || req.AscendantLinks is not { } links)
+                    return new ControlResponse { Ok = false, Error = "invalid skill binding snapshot" };
+                var result = accounts.SetAscendantLinks(info.Character, links);
+                return result.Ok ? new ControlResponse { Ok = true, Character = info.Character }
+                    : new ControlResponse { Ok = false, Error = result.Error.ToString() };
             }
             case "set_gems":
             {

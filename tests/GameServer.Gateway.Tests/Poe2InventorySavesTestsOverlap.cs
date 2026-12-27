@@ -105,6 +105,50 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
         Assert.Equal(guild, account.Poe2GuildStash ?? []);
     }
 
+    [Fact]
+    public async Task Only_the_current_character_session_can_change_ascendant_bindings()
+    {
+        var first = await Enter("Shared", 0, "First");
+        Assert.Empty(first.Loaded.AscendantLinks!);
+        var link = new SavedAscendantLink("DemonMagusPlayer", 0, "FireballPlayer");
+        first.Saves.SaveAscendantLinks([link]);
+        Assert.True(await first.Saves.Drain());
+        var other = await Enter("Shared", 1, "Second");
+        Assert.Empty(other.Loaded.AscendantLinks!);
+        var current = await Enter("Shared", 0, "First");
+        Assert.Equal(link, Assert.Single(current.Loaded.AscendantLinks!));
+        first.Saves.SaveAscendantLinks([]);
+        Assert.False(await first.Saves.Drain());
+        Assert.Equal(link, Assert.Single(_accounts.FindCharacter("First")!.Poe2AscendantLinks!));
+        current.Saves.SaveAscendantLinks([]);
+        Assert.True(await current.Saves.Drain());
+        Assert.Empty((await Enter("Shared", 0, "First")).Loaded.AscendantLinks!);
+    }
+
+    [Theory]
+    [InlineData(10, 0)]
+    [InlineData(14, 4)]
+    public async Task A_flask_spent_before_transfer_keeps_its_exact_balance_in_the_next_area(int initial, int left)
+    {
+        var mana = new Poe2Items.ItemType(Poe2Items.LesserManaFlask, 2632, "Lesser Mana Flask", 2132925928, 1, 2, 1, 36530,
+            ["Base", "Quality", "LocalStats", "Charges", "Mods", "Usable", "Flask"], Flask: new(2, 0, 50, 20, 60, 10));
+        var current = new SavedItem(InstanceFlasksPoe2.FlaskInventoryId, 1, 0, mana.Hash, 1, FlaskCharges: initial);
+        Assert.True(_accounts.SetItems("First", [current]).Ok);
+        var first = await Enter("Shared", 0, "First");
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 80, Mana: 60),
+            items: first.Loaded.Items, itemTypes: new Dictionary<string, Poe2Items.ItemType> { [mana.Id] = mana },
+            onItems: items => first.Saves.Save(items));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        session.Handle(Convert.FromHexString("008C0000000001"), .1);
+        Assert.Equal(left, Assert.Single(session.Flasks).Item.Charges);
+        session.FlushFlaskCharges();
+        Assert.True(await first.Saves.TransferOnceSaved(async () =>
+        {
+            var next = await Enter("Shared", 0, "First");
+            Assert.Equal(current with { FlaskCharges = left }, Assert.Single(next.Loaded.Items!));
+        }));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

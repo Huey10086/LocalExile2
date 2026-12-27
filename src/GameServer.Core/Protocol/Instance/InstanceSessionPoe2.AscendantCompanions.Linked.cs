@@ -73,8 +73,7 @@ public sealed partial class InstanceSessionPoe2
         {
             // This command already consumed NextDecision, so the normal minion tick cannot follow for us.
             var player = Walk.Cell(now);
-            if (Distance(from, player) > MinionLeash)
-                foreach (var msg in WalkMinion(actor, from, player, MinionFollow, now)) yield return msg;
+            foreach (var msg in FollowOwner(actor, from, player, now, companion: true)) yield return msg;
             yield break;
         }
         var to = MonsterCell(i, now);

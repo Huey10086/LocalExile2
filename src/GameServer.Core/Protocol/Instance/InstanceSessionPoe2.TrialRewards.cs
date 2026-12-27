@@ -151,10 +151,11 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) _trialChoicePending = false;
     }
 
-    // Earlier saves and existing choice-only handlers can supply first-trial credit without the room.
-    // A real campaign clear must be used at the first device in a live session, including after reconnect.
+    // The older, choice-only mode accepts the kill flag. With campaign trials active the same flag cannot
+    // substitute for a floor clear, including when an old character loads in another area.
     private bool NeedsFirstDevice => _questFlags.Contains(FirstDevice.Cleared) &&
-        (_area?.Id == FirstDevice.Area || _questFlags.Contains(FloorBossCompleted)) && !_questFlags.Contains(FirstDevice.Points);
+        (TrialRoutesOn || _area?.Id == FirstDevice.Area || _questFlags.Contains(FloorBossCompleted)) &&
+        !_questFlags.Contains(FirstDevice.Points);
 
     private bool FirstDeviceReady
     {

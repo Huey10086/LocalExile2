@@ -16,7 +16,8 @@ public sealed partial class InstanceSessionPoe2
         public bool Custom => CompanionManual(Gem.Effect.Id) || AdvancedManual(Gem.Effect.Id) || Gem.Effect.Id is "TemporalRiftPlayer" or "TimeFreezePlayer" or
             "InevitableAgonyPlayer" or "EncaseInJadePlayer" or "MeditatePlayer";
         public bool Automatic => CompanionAutomatic(Gem.Effect.Id) || AdvancedAutomatic(Gem.Effect.Id) || Gem.Effect.Id is "ElementalStormPlayer" or "SummonInfernalHoundPlayer" or "LifeRemnantsPlayer" or "SorceryWardPlayer";
-        public bool Implemented => Custom || Automatic || Gem.Effect.Id is "TimeSnapPlayer" or "ExsanguinatePlayer";
+        public bool Concoction => Gem.Is("Attack") && Stats.GetValueOrDefault(FlaskThrowCost) > 0;
+        public bool Implemented => Custom || Automatic || Concoction || Gem.Effect.Id is "TimeSnapPlayer" or "ExsanguinatePlayer";
         private IReadOnlyDictionary<string, int> Stats { get; } = SkillCooldownPoe2.SkillStats(Gem, Level);
         public int Stat(string key, int fallback = 0) => Stats.GetValueOrDefault(key, Combat.Stat(key, fallback));
     }
@@ -101,6 +102,7 @@ public sealed partial class InstanceSessionPoe2
         if (active.Count == 0 && _ascendantGrants.Count == 0) return [];
         var sent = new List<byte[]>();
         var removed = _ascendantGrants.Keys.Except(active.Keys).ToList();
+        int linksBefore = _ascendantLinks.Count;
         var gone = removed.Where(id => !_ascendantGrants[id].Automatic).ToList();
         var others = (_player.Skills ?? []).Where(s => !_ascendantGrants.ContainsKey(s.Id)).ToArray();
         foreach (var id in removed)
@@ -119,6 +121,7 @@ public sealed partial class InstanceSessionPoe2
             _ascendantGrants.Remove(id);
         }
         foreach (var (id, grant) in active) _ascendantGrants[id] = grant;
+        if (_ascendantLinks.Count != linksBefore) SaveAscendantLinks();
         AscendantGrant? ByEffect(string key) => active.Values.FirstOrDefault(g => g.Gem.Effect.Id == key);
         _ascendantHound = ByEffect("SummonInfernalHoundPlayer")?.Id;
         _jade = ByEffect("EncaseInJadePlayer");

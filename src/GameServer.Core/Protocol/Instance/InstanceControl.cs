@@ -84,6 +84,8 @@ public sealed record ControlRequest
     /// <summary>"set_passives": the whole new list of PassiveSkillGraphIds; "set_gems": the socketed gems;
     /// "set_skill_slots": the bound slots.</summary>
     public List<int>? Values { get; init; }
+    /// <summary>"set_ascendant_links" replaces only the character's explicit grant bindings.</summary>
+    public List<SavedAscendantLink>? AscendantLinks { get; init; }
     /// <summary>"set_progress": the character's total experience and gold.</summary>
     public uint Experience { get; init; }
     public uint Gold { get; init; }
@@ -169,6 +171,7 @@ public sealed record ControlResponse
     public uint Gold { get; init; }
     /// <summary>"resolve": a PoE2 character's socketed skill gems (wave 30) and saved inventory (wave 31).</summary>
     public List<int>? Gems { get; init; }
+    public List<SavedAscendantLink>? AscendantLinks { get; init; }
     public List<SavedItem>? Items { get; init; }
     /// <summary>"resolve": a PoE2 character's saved skill bar.</summary>
     public List<int>? SkillSlots { get; init; }

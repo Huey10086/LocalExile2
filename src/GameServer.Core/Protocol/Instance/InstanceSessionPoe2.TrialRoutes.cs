@@ -203,10 +203,7 @@ public sealed partial class InstanceSessionPoe2
             !int.TryParse(argument, out int number)) return [];
         var picked = _passiveTree.Ascendancies.FirstOrDefault(a => a.Base is null && CanBecome(a) && a.ClassNo == number);
         if (picked is not { Row: >= 0 and <= 255 }) return [];
-        var response = AscendancyPicked((byte)picked.Row, change: false);
-        return TrialChallengesOn && _questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag)
-            ? [.. response, InstanceShopPoe2.ChatLine("Class confirmed. Touch the altar again to collect two points.")]
-            : response;
+        return AscendancyPicked((byte)picked.Row, change: false);
     }
 
     // A legacy save can contain only one side of the item/held pair. At the player's request

@@ -14,6 +14,8 @@ public sealed partial class InstanceSessionPoe2
     // supports' values; null for the other skills.
     private (Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> Supports)? GemAttackOf(uint skillId)
     {
+        if (_ascendantGrants.TryGetValue(skillId, out var grant) && grant.Concoction)
+            return (grant.Gem, grant.Combat, []);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
             return null;

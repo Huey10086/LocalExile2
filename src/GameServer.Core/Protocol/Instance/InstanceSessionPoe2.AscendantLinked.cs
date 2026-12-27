@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.World;
 using Cell = (int X, int Y);
 
@@ -6,8 +7,31 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // The native panel cannot yet socket a skill in a passive grant. Bind an existing
-    // equipped slot for this instance only and revalidate both ids on every activation.
+    // equipped slot and revalidate the effect and compatibility on every activation.
     private readonly Dictionary<uint, (uint Id, string Effect)> _ascendantLinks = [];
+    private Action<IReadOnlyList<SavedAscendantLink>>? _saveAscendantLinks;
+
+    /// <summary>Load after the passive tree establishes ownership and before the first frame.</summary>
+    public void SetUpAscendantLinks(IEnumerable<SavedAscendantLink>? links, Action<IReadOnlyList<SavedAscendantLink>> save)
+    {
+        lock (_lock)
+        {
+            if (InWorld || !AscendancySkillsOn) return;
+            _saveAscendantLinks = save;
+            _ascendantLinks.Clear();
+            foreach (var link in links ?? [])
+            {
+                if (link is null || string.IsNullOrEmpty(link.Owner) || !MetaLink(link.Owner) ||
+                    Grant(link.Owner) is not { } owner || link.Slot >= InstanceGemsPoe2.SkillSlotCount ||
+                    !_gems.TryGetValue(link.Slot, out var equipped) || equipped.Gem.Effect.Id != link.Effect) continue;
+                _ascendantLinks.TryAdd(owner.Id, (InstanceGemsPoe2.FirstGemSkillId + link.Slot, link.Effect));
+            }
+        }
+    }
+
+    private void SaveAscendantLinks() => _saveAscendantLinks?.Invoke(
+        [.. _ascendantLinks.OrderBy(pair => pair.Key).Select(pair => new SavedAscendantLink(
+            _ascendantGrants[pair.Key].Gem.Effect.Id, (byte)(pair.Value.Id - InstanceGemsPoe2.FirstGemSkillId), pair.Value.Effect))]);
     private static bool MetaLink(string effect) => CompanionLink(effect) || effect is "MetaCastFireSpellOnHitPlayer" or
         "MetaDeadeyeMarksPlayer" or "MetaMirageDeadeyePlayer" or "MetaHollowFormPlayer";
 
@@ -30,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
             }
             foreach (var g in _granted.Values.Where(g => MetaLink(g.Gem.Effect.Id)))
                 lines.Add(InstanceShopPoe2.ChatLine(LinkedSkill(g, now) is { } linked
-                    ? $"{g.Gem.Name} -> {linked.Gem?.Name} (this area)"
+                    ? $"{g.Gem.Name} -> {linked.Gem?.Name}"
                     : $"/ascskills link {g.Gem.SkillGemsRow} <equipped slot 1-15>"));
             return lines;
         }
@@ -41,15 +65,18 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceShopPoe2.ChatLine("Use /ascskills link <owned skill row> <slot 1-15, 0 clears>.")];
         if (slot == 0)
         {
-            _ascendantLinks.Remove(owner.Id);
+            if (_ascendantLinks.Remove(owner.Id)) SaveAscendantLinks();
             return [.. CompanionLinkChanged(owner, now), InstanceShopPoe2.ChatLine("Link cleared.")];
         }
         uint id = InstanceGemsPoe2.FirstGemSkillId + (uint)(slot - 1);
         if (EligibleLink(owner, id, now) is not { Gem: { } gem })
             return [InstanceShopPoe2.ChatLine("This socket is empty or the skill is incompatible.")];
+        if (_ascendantLinks.TryGetValue(owner.Id, out var old) && old == (id, gem.Effect.Id))
+            return [InstanceShopPoe2.ChatLine($"{owner.Gem.Name} -> {gem.Name}")];
         _ascendantLinks[owner.Id] = (id, gem.Effect.Id);
+        SaveAscendantLinks();
         State(owner).Fraction = 0;
-        return [.. CompanionLinkChanged(owner, now), InstanceShopPoe2.ChatLine($"{owner.Gem.Name} -> {gem.Name} for this area.")];
+        return [.. CompanionLinkChanged(owner, now), InstanceShopPoe2.ChatLine($"{owner.Gem.Name} -> {gem.Name}")];
     }
 
     private SkillCastPoe2? EligibleLink(AscendantGrant g, uint id, double now)

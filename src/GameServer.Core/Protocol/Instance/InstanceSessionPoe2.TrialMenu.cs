@@ -51,7 +51,9 @@ public sealed partial class InstanceSessionPoe2
         }
         if (ZarokhRewardPending) sent.Add(InstanceShopPoe2.ChatLine("清理背包后 /试炼 领奖，再使用传送门。"));
         if (_area?.Id == Floor && ClearedFirstFloor)
-            sent.Add(InstanceShopPoe2.ChatLine("点击升华祭坛后输入 /试炼 职业编号，再点祭坛领取点数。取消选择 /试炼 取消"));
+            sent.Add(InstanceShopPoe2.ChatLine(_questFlags.Contains(FirstDevice.Points) ? "升华点数已领取。/试炼 离开"
+                : _questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag) ? "职业已确认。再次点击升华祭坛领取两点升华点数。"
+                : "点击升华祭坛后输入 /试炼 职业编号，再点祭坛领取点数。取消选择 /试炼 取消"));
         return sent.Count != 0 ? sent : [InstanceShopPoe2.ChatLine("试炼已结束。/试炼 离开")];
     }
 }

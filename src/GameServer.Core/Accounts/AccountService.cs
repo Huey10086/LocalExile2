@@ -269,6 +269,18 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    public Result<Character> SetAscendantLinks(string characterName, IReadOnlyList<SavedAscendantLink> links)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var updated = c with { Poe2AscendantLinks = links.Count == 0 ? null : [.. links] };
+            store.UpdateCharacter(updated);
+            return Result<Character>.Success(updated);
+        }
+    }
+
     /// <summary>Replaces a PoE2 character's socketed skill gems (Poe2Gems.Encode), found by name (wave 30).</summary>
     public Result<Character> SetGems(string characterName, IReadOnlyList<int> gems)
     {

@@ -25,13 +25,52 @@ public partial class AscendantGrantTests
         Assert.Equal(130, StrikeDamage(ordinary, DamageType.Fire, 14.2, spell: true));
         Assert.Equal(130, StrikeDamage(disconnected, DamageType.Fire, 14.2, spell: true));
         Assert.Equal(136, StrikeDamage(mastered, DamageType.Fire, 14.2, spell: true));
-        Assert.Equal(ordinary.PlayerLife - 24, mastered.PlayerLife);
+        // 48 flat life per minute at level one. The 12 ticks add up to 75 and 78 stacks respectively.
+        Assert.Equal(940, ordinary.PlayerLife);
+        Assert.Equal(938, mastered.PlayerLife);
         mastered.Handle(Convert.FromHexString($"{InstancePassivesPoe2.RefundId:X4}00{61267:X4}00"), 14.3);
         Assert.Equal(130, StrikeDamage(mastered, DamageType.Fire, 14.4, spell: true));
         Assert.NotEmpty(mastered.Handle(Use(604), 14.5));
         Assert.Equal(100, StrikeDamage(mastered, DamageType.Fire, 14.6, spell: true));
         Assert.Empty(mastered.Handle(Use(604), 15));
         Assert.NotEmpty(mastered.Handle(Use(604), 30));
+    }
+
+    [LocalGrantFact]
+    public void Demon_drain_is_flat_preserves_fractions_and_stops_at_one_life()
+    {
+        var c = Catalog.Value;
+        foreach (uint life in new uint[] { 9, 100, 1000 })
+        {
+            var s = Enter(c.Tree, c.Nodes, c.Gems, 1, 1, [64379, 25239], life: life);
+            Assert.NotEmpty(s.Handle(Use(604), 1));
+            s.Tick(2);
+            s.Tick(4.1);
+            Assert.Equal((int)life - 2, s.PlayerLife);
+            s.Tick(6.1);
+            Assert.Equal((int)life - 8, s.PlayerLife);
+            if (life == 9)
+            {
+                Assert.Equal(100, StrikeDamage(s, DamageType.Fire, 6.2, spell: true));
+                Assert.Empty(s.Handle(Use(604), 7));
+            }
+        }
+    }
+
+    [LocalGrantFact]
+    public void An_accepted_basic_attack_ends_demon_form_but_a_missing_skill_does_not()
+    {
+        var s = Equipped(1, 1, [64379, 25239], 600);
+        Assert.NotEmpty(s.Handle(Use(604), 1));
+        s.Tick(2);
+        s.Tick(4);
+        Assert.Empty(s.Handle(Use(613), 4.1));
+        Assert.True(StrikeDamage(s, DamageType.Fire, 4.2, spell: true) > 100);
+        uint attack = s.PlayerSkills.Any(skill => skill.Id == Poe2StartingSkills.WeaponAttackId)
+            ? Poe2StartingSkills.WeaponAttackId : Poe2StartingSkills.PunchId;
+        Assert.NotEmpty(s.Handle(Convert.FromHexString($"01A500{attack:X8}0400FF000000000300000000"), 5));
+        Assert.Equal(100, StrikeDamage(s, DamageType.Fire, 5.1, spell: true));
+        Assert.True(s.CooldownEnds(First + 604) > 5);
     }
 
     // Every flame lands between the base pickup radius and the choice's 50% larger one.

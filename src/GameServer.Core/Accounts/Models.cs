@@ -71,7 +71,13 @@ public sealed record Character(
     IReadOnlyList<string>? Waypoints = null, IReadOnlyList<int>? Passives = null, uint Experience = 0, uint Gold = 0,
     IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null, IReadOnlyList<int>? SkillSlots = null,
     byte WeaponSet = 0, IReadOnlyList<SavedCosmeticPoe2>? Poe2Cosmetics = null,
-    IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null, SavedAtlasPoe2? Poe2Atlas = null);
+    IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null, SavedAtlasPoe2? Poe2Atlas = null)
+{
+    public IReadOnlyList<SavedAscendantLink>? Poe2AscendantLinks { get; init; }
+}
+
+/// <summary>A granted skill borrows one equipped slot. Both effects identify the binding across area loads.</summary>
+public sealed record SavedAscendantLink(string Owner, byte Slot, string Effect);
 
 /// <summary>A PoE2 character's endgame Atlas (wave 105, "set_atlas"; Game_POE2_ENDGAME=1): the seed of its node layout
 /// (World.Poe2Atlas.Generate) and the nodes it has completed. Null on a character that never ran a map (older saves
@@ -90,11 +96,14 @@ public sealed record SavedCosmeticPoe2(byte Slot, uint Hash, byte Option = 0);
 /// size; since wave 39 also its item level (0: level 1, as a save without it), rarity (ItemRarity), level requirement
 /// (null: the base's) and explicit mods, so a crafted item comes back as it was; since wave 42 its implicit mods' rolls
 /// (null: rolled again from the base, as a save from before) and a rare item's name (Words HASH32s). Note keeps a
-/// merchant listing. GemExperience stores the SkillGem value for a loose gem (a support's level).</summary>
+/// merchant listing. GemExperience stores the SkillGem value for a loose gem (a support's level).
+/// FlaskCharges preserves even an empty flask. An omitted value keeps the original defaults.</summary>
 public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, int Stack, byte ItemLevel = 0, byte Rarity = 0,
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
     IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, string? Note = null,
-    int GemExperience = 0);
+    int GemExperience = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    int? FlaskCharges = null);
 
 /// <summary>A PoE2 character's total experience and gold, saved together.</summary>
 public sealed record SavedProgress(uint Experience, uint Gold);

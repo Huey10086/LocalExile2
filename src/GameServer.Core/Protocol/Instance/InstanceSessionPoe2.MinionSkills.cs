@@ -395,15 +395,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in WalkMinion(m, at, c, inRange ? 1 : reach / 2.0, now, blocked: inRange)) yield return msg;
             yield break;
         }
-        double fromPlayer = Distance(at, player);
-        if (fromPlayer > MinionLeash) m.Following = true;
-        if (!m.Following || fromPlayer <= MinionFollow)
-        {
-            m.Following = false;
-            if (m.Walk.Walking && m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
-            yield break;
-        }
-        foreach (var msg in WalkMinion(m, at, player, MinionFollow - 1, now)) yield return msg;
+        foreach (var msg in FollowOwner(m, at, player, now)) yield return msg;
     }
 
     /// <summary>A Skeletal Cleric's heal per cast: this many times its damage roll (ours: HealSkeletonClericMinion's
