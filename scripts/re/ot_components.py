@@ -6,10 +6,18 @@ followed by client sections. Item types pass first=() to omit Positioned.
 import re
 
 
+# A block can disable entire server and client sections. Keep quoted scripts and paths intact.
+_COMMENT_OR_STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?P<comment>//[^\n]*|/\*.*?\*/)', re.S)
+
+
+def without_comments(text):
+    return _COMMENT_OR_STRING.sub(lambda m: " " if m["comment"] is not None else m[0], text)
+
+
 def extends_of(text):
     """Every metadata this .ot file extends, in file order; "nothing" marks the root and is dropped."""
     names = []
-    for m in re.finditer(r'^\s*extends\s+(.+)$', text or "", re.M):
+    for m in re.finditer(r'^\s*extends\s+(.+)$', without_comments(text or ""), re.M):
         for n in re.findall(r'"([^"]+)"', m.group(1)):
             if n != "nothing" and n not in names:
                 names.append(n)
@@ -21,7 +29,7 @@ TOKEN = re.compile(r'"[^"]*"|\'[^\']*\'|[{}=]|[^\s{}=]+')
 
 def parse(text):
     """-> {extends: [...], abstract, sections: [names], client: [names], server: [names]}"""
-    toks = TOKEN.findall(re.sub(r"//[^\n]*", "", text))
+    toks = TOKEN.findall(without_comments(text))
     r = {"extends": [], "abstract": False, "sections": [], "client": [], "server": [], "version": None,
          "shared_states": [], "shared_timers": [], "transitionable": {}, "tags": [], "basic_actions": [],
          "client_transitionable": {}, "client_targetable": None, "life": {}, "positioned": {}, "animated": {},
