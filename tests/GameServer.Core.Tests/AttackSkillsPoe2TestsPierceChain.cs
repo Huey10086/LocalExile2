@@ -11,7 +11,7 @@ public class AttackSkillsPoe2TestsPierceChain
 {
     const uint GemId = InstanceGemsPoe2.FirstGemSkillId, SkillSlots = 63;
     const int Life = 100_000, Never = 4001, Half = 4002, Pierce = 4003, Always = 4004, Chain = 4005, ChainTwice = 4006,
-        PierceLess = 4007, ChainLess = 4008, Fork = 4009;
+        PierceLess = 4007, ChainLess = 4008, Fork = 4009, Gamble = 4010;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
     static readonly Poe2Items.ItemType Bow =
@@ -21,6 +21,7 @@ public class AttackSkillsPoe2TestsPierceChain
         new(row, $"Test {row}", $"Test{row}Player", 1, 1, ["Projectile"], [], [], false, false, [new(1, 100, stats.ToDictionary(s => s.Stat, s => s.Value))]);
     static readonly Poe2Supports Supports = new(
     [
+        Support(Gamble, ("projectile_randomly_fork_chain_or_pierce", 1)),
         Support(Never, ("base_chance_to_pierce_%", 0)), Support(Half, ("base_chance_to_pierce_%", 50)),
         Support(Pierce, ("base_chance_to_pierce_%", 100)), Support(Always, ("always_pierce", 1)),
         Support(Chain, ("number_of_chains", 1)), Support(ChainTwice, ("number_of_chains", 2)),
@@ -56,7 +57,7 @@ public class AttackSkillsPoe2TestsPierceChain
         readonly int _count;
         double _now;
 
-        public Range(Poe2Gems.Gem gem, int[] supports, (int X, int Y)[] monsters, Random? rolls = null, Func<int, int, bool>? walkable = null)
+        public Range(Poe2Gems.Gem gem, int[] supports, (int X, int Y)[] monsters, Random? rolls = null, Func<int, int, bool>? walkable = null, Random? shotRandom = null)
         {
             _count = monsters.Length;
             var table = Poe2Gems.WithSupports(new([gem, .. Supports.Supports.Select(GemOf)], []), Supports);
@@ -66,7 +67,7 @@ public class AttackSkillsPoe2TestsPierceChain
                     Skills: [new(Poe2StartingSkills.PunchId, 0, 0, hand.Stats), .. InstanceGemsPoe2.Skills(table, gems, hand)]), walkable: walkable,
                 monsters: [.. monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
                     new MonsterObjectPoe2(m.X, m.Y, Life, MonsterObjectPoe2.BaseComponents)))],
-                random: new Random(1), gems: gems, gemTable: table) { AilmentRandom = rolls ?? new Rolls() };
+                random: shotRandom ?? new Random(1), gems: gems, gemTable: table) { AilmentRandom = rolls ?? new Rolls() };
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         }
 
@@ -105,6 +106,31 @@ public class AttackSkillsPoe2TestsPierceChain
 
     // Three in a row, and one off the line that only a chain can reach, nearest to the first.
     static readonly (int X, int Y)[] Row = [(215, 200), (230, 200), (245, 200), (215, 210)];
+
+    private sealed class ProjectileChoice(int choice) : Random(1)
+    {
+        public int Decisions;
+        public override int Next(int maxValue)
+        {
+            if (maxValue != 3) return base.Next(maxValue);
+            Decisions++;
+            return choice;
+        }
+    }
+
+    [Theory]
+    [InlineData(0, Pierce)]
+    [InlineData(1, Chain)]
+    [InlineData(2, Fork)]
+    public void Gambleshot_grants_a_single_projectile_behaviour_without_rerolling_on_children(int choice, int control)
+    {
+        var random = new ProjectileChoice(choice);
+        var shot = new Range(Attack(), [Gamble], Branches, shotRandom: random);
+        int[] expected = new Range(Attack(), [control], Branches).Shoot();
+        Assert.True(expected.Length > 1);
+        Assert.Equal(expected, shot.Shoot());
+        Assert.Equal(1, random.Decisions);
+    }
 
     // One straight shot east. A single fork can hit the two targets at +/-60 degrees.
     // A second fork at either of them would also hit a target due east of that one.

@@ -8,7 +8,8 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<string, Infusion> _infusions = [];
     private double _reprieveReady = double.NegativeInfinity;
 
-    private bool HasInfusion(double now) => _infusions.Count != 0 && _infusions.Values.Any(b => b.Until > now);
+    private bool HasInfusion(double now) => _infusions.Count != 0 && _infusions.Values.Any(b => b.Until > now)
+        || _stolenAffixes.Count != 0 && _stolenAffixes.Values.Any(b => b.Until > now);
 
     private IEnumerable<byte[]> GrantInfusion(string id, int percent, double ms, double now, int shock = 0)
     {
@@ -28,6 +29,7 @@ public sealed partial class InstanceSessionPoe2
     // nova cannot change the remaining hits of that same nova.
     private void SnapshotInfusions(SkillModifiers m, double now, bool spell)
     {
+        ApplyStolenDamage(m, now);
         foreach (var (id, buff) in _infusions)
         {
             if (now >= buff.Until) continue;

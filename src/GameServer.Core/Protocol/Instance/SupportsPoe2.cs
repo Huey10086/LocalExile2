@@ -58,7 +58,7 @@ public sealed record DamageMore(int Percent, DamageTypeSet Types = DamageTypeSet
 /// The skills' code reads what it needs: the damage of a hit (<see cref="Apply"/>), the action time, the area, the
 /// projectiles, the duration, the cooldown, the ailments, culling, leech, the minions.
 /// </summary>
-public sealed class SkillModifiers
+public sealed partial class SkillModifiers
 {
     /// <summary>The supports applied, and the ones refused as incompatible (their rows).</summary>
     public List<int> Applied { get; } = [];
@@ -301,6 +301,13 @@ public sealed class SkillModifiers
     internal Persistent WhileActive { get; set; }
     internal int ReservedSpirit { get; set; }
     public int SkillLevelAdded { get; set; }
+    internal int StealRareCount { get; set; }
+    internal int StealRareMs { get; set; }
+    internal bool LowLifeOnly { get; set; }
+    internal bool LightningExtremes { get; set; }
+    internal bool RandomProjectileBehaviour { get; set; }
+    internal int QualityRadiusAdded { get; set; }
+    internal int QualityDurationMs { get; set; }
     internal int OtherSupports { get; init; }
     public int ElementalPenetration { get; set; }
     public bool IgnoreFireResistance { get; set; }
@@ -556,7 +563,8 @@ public static class SupportsPoe2
                 foreach (var (stat, value) in data.Stats)
                 {
                     m.Stats[stat] = m.Stats.GetValueOrDefault(stat) + value;
-                    if (stat is PinArt or TerrainArt or OverloadRange or MobilityPenalty or DeliberationPenalty) continue;
+                    if (stat is PinArt or TerrainArt or OverloadRange or MobilityPenalty or DeliberationPenalty
+                        or "supported_active_skill_gem_quality_%") continue;
                     // The bifurcation support has a minimum but grants no Combo Finisher damage.
                     if (stat == "support_combo_finisher_required_number_of_combo_stacks"
                         && data.Stats.GetValueOrDefault("attacks_roll_crits_twice") > 0)
@@ -573,6 +581,17 @@ public static class SupportsPoe2
             m.ReservedSpirit += Math.Max(0, gem.At(level)?.Combat?.Reservation ?? 0);
             m.Applied.Add(gem.Row);
         }
+        // Gambleshot is currently implemented by the moving attack projectile only.
+        if (m.RandomProjectileBehaviour && (!types.Contains("Attack") ||
+            !skill.Levels.Any(l => l.Combat?.Hits.Any(h => (h.Flags & Poe2Gems.HitFlags.Projectile) != 0) == true)))
+        {
+            m.RandomProjectileBehaviour = false;
+            m.Unapplied.Add("projectile_randomly_fork_chain_or_pierce");
+        }
+        if (m.LightningExtremes && !types.Contains("Attack") && !types.Contains("Spell"))
+            m.Unapplied.Add("lightning_damage_roll_always_min_or_max");
+        if (m.Stats.TryGetValue("supported_active_skill_gem_quality_%", out int quality))
+            Poe2GemQuality.Apply(skill, m, quality);
         if (m.Ballistics && m.ProjectileSpeedIncrease != 0)
             m.More.Add(new(m.ProjectileSpeedIncrease, Scope: HitScopePoe2.Projectile));
         if (m.Applied.Count > 0) ResolveRecordStats(m, skill.RecordKeys);
@@ -675,9 +694,17 @@ public static class SupportsPoe2
     /// <summary>One support stat into the modifiers; the ones not known go to <see cref="SkillModifiers.Unapplied"/>.</summary>
     public static void ApplyStat(SkillModifiers m, string stat, int value)
     {
+        if (m.ApplyMinionSupport(stat, value)) return;
         double more = 1 + value / 100.0;
         switch (stat)
         {
+            case "support_executioner_gain_one_rare_monster_mod_on_kill_ms":
+                (m.StealRareCount, m.StealRareMs) = (1, value); return;
+            case "support_executioner_gain_two_rare_monster_mod_on_kill_ms":
+                (m.StealRareCount, m.StealRareMs) = (2, value); return;
+            case "can_only_damage_low_life_enemies": m.LowLifeOnly |= value != 0; return;
+            case "lightning_damage_roll_always_min_or_max": m.LightningExtremes |= value != 0; return;
+            case "projectile_randomly_fork_chain_or_pierce": m.RandomProjectileBehaviour |= value != 0; return;
             case "base_skill_gain_es_cost_%_of_mana_cost": m.AdditionalShieldCost += value; return;
             case "all_damage_gained_as_cold_instead": m.GainAsCold |= value != 0; return;
             case "support_demolisher_physical_damage_taken_+%_on_fully_armour_breaking_up_to_20%": m.BreakVulnerability += value; return;

@@ -108,6 +108,7 @@ public sealed partial class InstanceSessionPoe2
         // A projectile aimed at the player's own cell goes where the client's action start sends it (StartAim).
         if (def.Kind == SpellKind.Projectile && StartAim(cast, def.First.Has("projectiles_rain")) is { } moved)
             cast = cast with { Aim = (moved.X - cast.From.X, moved.Y - cast.From.Y) };
+        more *= 1 + SigilStat("circle_of_power_spell_damage_+%_final_per_stage", cast.Now) / 100d;
         var c = new SpellCast(cast, def, more, area);
         var sent = new List<byte[]>();
         if (IsChannel(def))
@@ -1139,11 +1140,14 @@ public sealed partial class InstanceSessionPoe2
         bool projectile = false)
     {
         if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
+        if (c.Cast.ResolvedSupports?.LowLifeOnly == true && !TargetOnLowLife(i)) return [];
         using var impact = measure?.Enter(measure.Emit("spell_impact", now, PlayerId, MonsterId(i), new { more = c.More }, c.SkillId));
         var basis = new DamagePoe2();
         foreach (var h in part.Hit)
         {
-            int raw = Roll((h.Minimum, h.Maximum));
+            int raw = h.Type == Poe2DamageType.Lightning && h.Minimum < h.Maximum && c.Cast.ResolvedSupports?.LightningExtremes == true
+                ? (_random.Next(2) == 0 ? h.Minimum : h.Maximum)
+                : Roll((h.Minimum, h.Maximum));
             double amount = raw * c.More;
             measure?.Emit("damage_roll", now, PlayerId, MonsterId(i), new { type = h.Type.ToString(), h.Minimum, h.Maximum, raw, amount, more = c.More }, c.SkillId);
             // DamageType and Poe2DamageType do not share their numeric ordering.

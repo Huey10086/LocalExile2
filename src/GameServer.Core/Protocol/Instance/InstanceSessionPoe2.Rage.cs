@@ -49,6 +49,17 @@ public sealed partial class InstanceSessionPoe2
 {
     private readonly RagePool _rage = new();
     private int _spentRage;
+
+    private IEnumerable<byte[]> ConvertRageToFrenzy(SkillCastPoe2 cast)
+    {
+        int spent = RageAt(cast.Now);
+        int chance = spent * cast.Stat("blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed");
+        _rage.Adjust(-spent, cast.Now);
+        _spentRage += spent;
+        int gains = chance / 100 + (Roll(chance % 100) ? 1 : 0);
+        return SkillChargeGain(ChargeTypePoe2.Frenzy, gains, cast.Now, cast.ResolvedSupports?.Stats ?? new());
+    }
+
     internal int RageAt(double now) => _rage.At(now);
 
     private void MeleeRage(SkillModifiers mods, int i, double now)

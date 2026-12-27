@@ -59,6 +59,7 @@ public sealed class Poe2Gems
         /// channels), beside <see cref="Mana"/> a use; 0 without, and with a gems.json older than the value. Only Cyclone's is
         /// charged.</summary>
         public int ManaPerMinute { get; init; }
+        public int LifeCost { get; init; }
 
         /// <summary>Secondary effect used by a placed totem, distinct from a crossbow clip.</summary>
         public Shot? Totem { get; init; }
@@ -114,6 +115,7 @@ public sealed class Poe2Gems
         /// <summary>Whether the gem's skill has the ActiveSkillTypes Id (gems.json "skillTypes"; false without them).</summary>
         public bool Is(string skillType) => SkillTypes?.Contains(skillType) == true;
         internal IReadOnlyDictionary<string, int>? RecordKeys { get; init; }
+        internal Lazy<Poe2GemQualityIndex>? QualityIndex { get; init; }
 
         /// <summary>A support gem's supports.json entry (its type expressions and level stats, wave 46 follow-up); null without it.</summary>
         public Poe2Supports.Support? SupportData { get; init; }
@@ -193,6 +195,14 @@ public sealed class Poe2Gems
     /// <summary>The same table with these tags (tests).</summary>
     public Poe2Gems WithTags(IReadOnlyDictionary<int, IReadOnlyList<int>> tags) => new(_byRow.Values.ToList(), _uncut, _starting) { _tags = tags, Triggers = Triggers };
 
+    /// <summary>The same table with these client tables (tests).</summary>
+    public Poe2Gems WithClientTables(Poe2ClientTables tables)
+    {
+        var quality = new Lazy<Poe2GemQualityIndex>(() => new(tables));
+        return new([.. Gems.Select(g => g with { QualityIndex = quality })], _uncut, _starting)
+            { _tags = _tags, ClientTables = tables, Triggers = Triggers };
+    }
+
     /// <summary>The gem a new character of a class (its object type, Characters Id) starts with, or null.</summary>
     public Gem? StartingGem(string characterId) => _starting.TryGetValue(characterId, out int row) ? FindRow(row) : null;
 
@@ -239,8 +249,9 @@ public sealed class Poe2Gems
     {
         var folder = Path.GetDirectoryName(path) ?? "";
         var gems = WithSupports(LoadGems(path), Poe2Supports.Load(Path.Combine(folder, "supports.json")));
-        if (!ReferenceEquals(gems, Empty)) gems.ClientTables = Poe2ClientTables.Load(folder);
-        return gems;
+        if (ReferenceEquals(gems, Empty)) return gems;
+        var tables = Poe2ClientTables.Load(folder);
+        return ReferenceEquals(tables, Poe2ClientTables.Empty) ? gems : gems.WithClientTables(tables);
     }
 
     public Poe2ClientTables ClientTables { get; private set; } = Poe2ClientTables.Empty;
@@ -356,6 +367,7 @@ public sealed class Poe2Gems
         BaseMaximum = c.TryGetProperty("baseDamage", out var bx) && bx.ValueKind == JsonValueKind.Array && bx.GetArrayLength() >= 2 ? bx[1].GetInt32() : 0,
         Stats = IntMap(c, "stats"),
         ManaPerMinute = Int(c, "manaPerMinute"),
+        LifeCost = Int(c, "lifeCost"),
         Totem = ReadChild(c, "totem"),
     };
 

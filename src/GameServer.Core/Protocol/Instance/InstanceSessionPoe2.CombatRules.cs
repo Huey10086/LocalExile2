@@ -73,6 +73,7 @@ public sealed partial class InstanceSessionPoe2
 
     private Dictionary<string, int> CombatStatsLocked(double now)
     {
+        if (now >= _nextStolenExpiry) ExpireStolenAffixes(now);
         if (_combatStats is { } cached && now >= _combatStatsAt && now - _combatStatsAt < CombatStatsSeconds) return cached;
         var d = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string id, int v) => d[id] = d.GetValueOrDefault(id) + v;
@@ -83,6 +84,8 @@ public sealed partial class InstanceSessionPoe2
             if (Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
                 foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques, _itemTypesByHash))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) Add(id, v);
+        foreach (var affix in _stolenAffixes.Values)
+            foreach (var (stat, amount) in affix.Values) Add(stat, amount);
         (_combatStats, _combatStatsAt) = (d, now);
         return d;
     }
@@ -106,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
                 + S(s, "base_physical_damage_reduction_rating_no_display");
-            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(true, now) + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * RestorationDefence(now) * (1 + (ActionDefenceIncrease(true, now) + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -119,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
-            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(false, now) + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * RestorationDefence(now) * (1 + (ActionDefenceIncrease(false, now) + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -448,6 +451,8 @@ public sealed partial class InstanceSessionPoe2
         _lifeRegenFrom = now;
         if (_playerLife <= 0 || _playerLife >= _maximumLife) { _lifeRegenFraction = 0; yield break; }
         double perSecond = _maximumLife * _persistentBonuses.LifePerMinute / 6000.0;
+        perSecond += _maximumLife * .05 * ConsecrationEffect(now)
+            + SigilStat("sacred_ground_life_regeneration_for_allies_per_minute_per_stage", now) / 60d;
         if (CombatRules)
         {
             var s = CombatStatsLocked(now);
@@ -541,7 +546,9 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> CombatRulesTick(double now)
     {
         if (CombatRules) return [.. LifeRegenTick(now), .. LeechTick(now)];
-        if (_persistentBonuses.LifePerMinute > 0) return LifeRegenTick(now);
+        if (_persistentBonuses.LifePerMinute > 0 || _consecrations.Any(c => c.Until > now)
+            || _sigil is { } sigil && sigil.Until > now && sigil.Cast.Effect?.Id == "SacredGroundPlayer")
+            return LifeRegenTick(now);
         _lifeRegenFrom = now;
         _lifeRegenFraction = 0;
         return [];

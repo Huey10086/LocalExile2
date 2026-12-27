@@ -86,14 +86,16 @@ public static class InstanceGemsPoe2
     {
         if (combat is null) return null;
         double radius = m.RadiusMultiplier, time = m.ActionTimeMultiplier(attack);
-        if (m.CostMultiplier == 1 && radius == 1 && time == 1) return combat;
+        if (m.CostMultiplier == 1 && radius == 1 && time == 1 && m.QualityRadiusAdded == 0 && m.QualityDurationMs == 0) return combat;
         return combat with
         {
             Mana = m.Cost(combat.Mana),
             ManaPerMinute = m.Cost(combat.ManaPerMinute),
+            DurationMs = combat.DurationMs > 0 ? Math.Max(0, combat.DurationMs + m.QualityDurationMs) : 0,
             Hits = [.. (combat.Hits.Count > 0 ? combat.Hits : [new Poe2Gems.Hit(0, 0)]).Select(h => h with
             {
-                Radius = (int)Math.Round(h.Radius * radius, MidpointRounding.AwayFromZero),
+                Radius = h.Radius > 0 ? (int)Math.Round(Math.Max(0, h.Radius + m.QualityRadiusAdded) * radius,
+                    MidpointRounding.AwayFromZero) : h.Radius,
             })],
             ActionTimeMultiplier = combat.ActionTimeMultiplier * time,
         };
@@ -361,7 +363,8 @@ public static class InstanceGemsPoe2
         var m = SupportsPoe2.Modifiers(gem, supports);
         m.CastSpeedIncrease += castSpeed + recentSpells * m.CastSpeedPerRecentSpell;
         effectiveLevel = SupportedLevel(gem, level, m);
-        return Supported(gem.At(effectiveLevel)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
+        var combat = Supported(gem.At(effectiveLevel)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
+        return Poe2GemQuality.ApplySets(gem, combat, m);
     }
 
     /// <summary>The Actor skills of a character's saved gems (<see cref="Poe2Gems.Encode"/>), with the supports saved in

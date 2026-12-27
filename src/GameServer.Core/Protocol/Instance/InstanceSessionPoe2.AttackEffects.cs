@@ -113,6 +113,19 @@ public sealed partial class InstanceSessionPoe2
         double total = fire + cold + lightning + chaos, share = basis.Physical / Math.Max(100, total);
         var split = new DamagePoe2(total >= 100 ? 0 : basis.Physical - total * share, basis.Fire + fire * share,
             basis.Cold + cold * share, basis.Lightning + lightning * share, basis.Chaos + chaos * share);
+        if (use.Modifiers.LightningExtremes && max > min && roll > 0)
+        {
+            // Resolve only the lightning part (including the attack's own conversion). Keep the original
+            // roll for physical, fire, cold and chaos, and retain the hit multipliers already applied.
+            double Endpoint(int amount)
+            {
+                var hand = use.BaseHand?.Split(amount, min, max, amount) ?? new DamagePoe2(amount, 0, 0, 0, 0);
+                return hand.Lightning + hand.Physical * lightning / Math.Max(100, total);
+            }
+            double low = Endpoint(min), high = Endpoint(max);
+            if (high > low)
+                split = split with { Lightning = (_random.Next(2) == 0 ? low : high) * damage / roll };
+        }
         if (use.Modifiers.IsEmpty && use.Modifiers.More.Count == 0 && use.Modifiers.Gain.Count == 0) return split;
         var supported = use.Modifiers.Apply(split, conditions: HitConditions(use.Modifiers, i, now, shot));
         // Only an older skill record without the raw hand has already rolled the supported total.

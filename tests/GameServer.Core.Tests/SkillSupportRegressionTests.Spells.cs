@@ -31,6 +31,24 @@ public partial class SkillSupportRegressionTests
         for (int tick = 1; tick <= 25; tick++) s.Tick(now + tick / 30d);
     }
 
+    [Theory]
+    [InlineData(0, 125)]
+    [InlineData(1, 225)]
+    public void Lightning_endpoints_leave_flat_fire_intact_on_spells(int endpoint, int expected)
+    {
+        var gem = SpellsPoe2Tests.SpellGem("IceNovaPlayer", ["Spell", "Area", "Hit", "Damage", "Nova", "Lightning"], 1000,
+            [new("IceNovaPlayer", ["is_area_damage"], new() { ["active_skill_base_area_of_effect_radius"] = 28 },
+                new()
+                {
+                    ["spell_minimum_base_lightning_damage"] = 100, ["spell_maximum_base_lightning_damage"] = 200,
+                    ["spell_minimum_base_fire_damage"] = 25, ["spell_maximum_base_fire_damage"] = 25
+                })]);
+        var support = Support(4977, new() { ["lightning_damage_roll_always_min_or_max"] = 1 });
+        var s = Session(gem, [support], monsters: [Target()], dice: new MidpointRoll(endpoint));
+        Cast(s);
+        Assert.Equal(expected, 10000 - s.MonsterLife(0));
+    }
+
     static Poe2Gems.Gem WithLegacy(Poe2Gems.Gem sup, int more) =>
         sup with { Levels = [new(1, 10002, [10003], new(0, 0, [], Support: new(MoreDamage: more)))] };
 

@@ -344,8 +344,12 @@ public sealed partial class InstanceSessionPoe2
 
     // A minion's hit on a monster: its elements, its supports' and offering's damage and the monster's curses
     // (InstanceSessionPoe2.Curses.cs).
-    private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now) =>
-        HitWith(m.Elements, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(damage * MinionDamageMore(m, now), MidpointRounding.AwayFromZero)), now));
+    private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now)
+    {
+        double scaled = damage * MinionDamageMore(m, now);
+        if (scaled <= 0) return [];
+        return HitWith(m.Elements, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(scaled, MidpointRounding.AwayFromZero)), now));
+    }
 
     // Runs a hit with its source (a minion, or the player when null) and elements known to DamageMonster's adjustment,
     // eagerly (DamageMonster is an iterator).
@@ -423,9 +427,11 @@ public sealed partial class InstanceSessionPoe2
         foreach (var hound in _minions.ToList())
         {
             if (SkillKind(hound.SkillId) is not { Gem.Effect.Id: "SummonInfernalHoundPlayer" } kind) continue;
-            double radius = AreaCells(kind.Combat.Stat("infernal_familiar_minion_burn_radius", 25)) + AreaSlack;
+            double more = hound.DamageMore * MinionSupportFactor(hound, now);
+            if (more <= 0) continue;
+            double radius = MinionAreaRadius(hound.Support, kind.Combat.Stat("infernal_familiar_minion_burn_radius", 25)) + AreaSlack;
             int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0
-                * HoundBurnSeconds * hound.DamageMore));
+                * HoundBurnSeconds * more));
             var at = MinionCell(hound, now);
             for (int i = 0; i < _monsters.Count; i++)
             {
@@ -494,7 +500,7 @@ public sealed partial class InstanceSessionPoe2
         _offerings.Where(o => now < o.Until && (double.IsPositiveInfinity(o.Radius) || Distance(MinionCell(m, now), o.Centre) <= o.Radius));
 
     // Its skill's supports and the offerings on it, each once.
-    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore)
+    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore * MinionSupportFactor(m, now), (a, o) => a * o.DamageMore)
         * (_playerMana < _maximumMana ? 1 + _persistentBonuses.MinionWhileMissing / 100d : 1)
         * (m.Focus >= 0 && now < m.FocusUntil ? 1 + .1 * PuppetStacks(now) : 1);
     private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore)

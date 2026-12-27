@@ -30,6 +30,9 @@ public sealed partial class InstanceSessionPoe2
         registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
             { WhileMoving = true, Release = (s, cast) => s.EndWither(cast) });
         registry.Add("BarragePlayer", new SkillBehaviourPoe2((s, cast) => s.ReadyBarrage(cast)) { Held = false });
+        foreach (var effect in new[] { "SigilOfPowerPlayer", "SacredGroundPlayer", "StaffConsecratePlayer" })
+            registry.Add(effect, new SkillBehaviourPoe2((s, cast) => s.PlacePlayerCircle(cast)) { Held = false, WhileMoving = true });
+        registry.Add("BloodRagePlayer", new SkillBehaviourPoe2((s, cast) => s.ConvertRageToFrenzy(cast)) { Held = false, WhileMoving = true });
         return registry;
     }
 
@@ -72,6 +75,14 @@ public sealed partial class InstanceSessionPoe2
         // A grant has the gem's effect and level but no skill-slot supports.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
+        // Resolve only an exact level-one staff grant. Do not borrow a similarly named gem.
+        if (skillId == Poe2StartingSkills.WeaponGrantedSkillId &&
+            MainHand?.Grants is { Levels: [var first, ..] } grant && Poe2StartingSkills.IsGroundSpell(grant.Id) &&
+            first.Length >= 5 && first[0] == 1 &&
+            _gemTable.Gems.FirstOrDefault(g => g.Effect.Id == grant.Id &&
+                g.At(1) is { Combat: not null, StatSetRows: [var row, ..] } level &&
+                level.EffectsPerLevelRow == first[1] && row == first[2]) is { } circle)
+            return (circle, 1, byte.MaxValue);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
             ? (g.Gem, EquippedLevel(g.Gem, g.Level), (byte)slot) : null;
@@ -170,6 +181,8 @@ public sealed partial class InstanceSessionPoe2
         if (key == "BarragePlayer" && (now < _barrageLocked || GemOf(skillId) is not { } barrage ||
             !AttacksPoe2.WeaponAllows(barrage.Gem, AttackPoe2.WieldableOf(skill)))) return [];
         var cast = CastOf(skill, key, flags, target, aim, now, repeat, behaviour);
+        bool staffCircle = skillId == Poe2StartingSkills.WeaponGrantedSkillId && Poe2StartingSkills.IsGroundSpell(key);
+        if (staffCircle && cast.Combat is null) return [];
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
         // from building after the first one.
@@ -179,7 +192,12 @@ public sealed partial class InstanceSessionPoe2
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (cast.ResolvedSupports is { } move && !ReadyForAttack(skillId, move, now)) return [];
-        if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
+        if (key == "BloodRagePlayer" && (RageAt(now) == 0 || cast.Combat is not { LifeCost: > 0 }
+            || cast.Stat("blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed") <= 0)) return [];
+        if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent)
+            : staffCircle ? SpendMana(skillId, cast.Combat!.Mana, out spent)
+            : key == "BloodRagePlayer" ? SpendCosts(skillId, 0, cast.ResolvedSupports?.Cost(cast.Combat!.LifeCost) ?? cast.Combat!.LifeCost, out spent)
+            : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];

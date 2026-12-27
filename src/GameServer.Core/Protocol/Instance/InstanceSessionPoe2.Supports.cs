@@ -38,6 +38,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in DamageMonster(i, damage, now)) yield return msg;
             yield break;
         }
+        if (m.LowLifeOnly && !TargetOnLowLife(i)) yield break;
         damage = ConditionalDamage(m, DamageType.Physical, i, damage, now);   // the weapon skills the server knows hit physical
         int before = _monsterLife[i];
         foreach (var msg in DamageMonster(i, damage, now, stunScale: m.HitStunMore, buildOnly: m.BuildOnly > 0)) yield return msg;
@@ -99,6 +100,8 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var msg in GrantInfusion("support_thrill_of_the_kill_buff", m.Thrill, m.ThrillMs, now, m.ThrillShock))
                     yield return msg;
         }
+        if (before > 0 && _monsterLife[i] == 0 && m.StealRareCount > 0 && m.StealRareMs > 0)
+            StealRareAffixes(i, m.StealRareCount, m.StealRareMs, now);
         if (m.BoneShrapnel && before > 0 && _monsterLife[i] == 0 && Pinned(i, now))
         {
             var point = MonsterCell(i, now);

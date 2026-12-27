@@ -59,3 +59,13 @@ Run the existing private [data generation steps](poe2-1.0.md#generate-a-private-
 Run `dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~SkillSupportRegressionTests` for synthetic encounters. Repeat under both profiles and run the [full offline checks](../GettingStarted.md#offline-checks). The data tests in `scripts/re/poe2/test_gems.py` cover missing and reordered child stats.
 
 The simulator uses a shared visited set for ignites and samples contact periodically. Chain targets resolve in one scheduled action. Projectile travel, visual effects, controller input, monster behaviour and client timing still require live comparison. A parsed field alone does not establish gameplay parity.
+
+## Quality, monster modifiers and skill-specific effects
+
+- The quality support reads the default quality row for the matching granted effect from the local client tables. It combines quality before integer division by 1,000. Missing, ambiguous, alternative and partially supported rows remain in the unmapped stats report. A mapped bonus may round to zero.
+- Behead samples transferable explicit affixes from the defeated rare. It preserves their rolled numbers, groups stats by affix and refreshes a repeated hash. The player receives supported resistances, accuracy, critical chance, regeneration or extra elemental and chaos damage. Monster-only effects, auras and summons do not transfer. The low-life restriction checks the target before damage.
+- Gambleshot rolls one extra pierce, chain or fork per moving attack projectile, respecting restrictions. A fork child does not reroll. Other delivery paths stay in the audit. Lightning endpoint rolls apply to lightning spell hits and the lightning portion of the weapon roll including native physical conversion.
+- Minion supports cover elemental resistance, splash, periodic burning, low-life explosions, damage immunity and distinct persistent undead types. The explosion uses a local two-metre radius. This radius and client visuals are unverified.
+- Blood Rage needs an exported positive life cost and current rage. Rebuild the private gem table to supply the cost for each level. Missing cost data rejects the use. The three ground skills affect the player inside the circle. Sigils start with one stage. A staff grant requires the matching level-one effect and stat-set rows. Switching weapons before release cancels placement. Ally effects and the energy shield increase are pending.
+
+Run the SkillSupportRegressionTests, AttackSkillsPoe2TestsPierceChain, MinionLegionSupportTests, PlayerGroundSpellTests and BloodRageSpellTests together with the ordinary suites. Check the active skill paths separately from the support mapping counts.

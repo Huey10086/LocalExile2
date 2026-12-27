@@ -360,13 +360,19 @@ public sealed partial class InstanceSessionPoe2
                     var barrage = !ammo ? TakeBarrage(g.Gem, now, seconds) : default;
                     for (int pass = 0; pass <= barrage.Repeats; pass++)
                     for (int k = 0; k < volley.Count; k++)
+                    {
+                        // Roll per original projectile. Fork children inherit the outcome without rolling again.
+                        int extra = use.Modifiers.RandomProjectileBehaviour && !lands ? _random.Next(3) : -1;
+                        int pierce = extra == 0 && !use.OwnFlag(0, "cannot_pierce") ? 1 : 0;
+                        int chains = extra == 1 && !use.OwnFlag(0, "base_projectiles_cannot_chain") ? 1 : 0;
                         _skillProjectiles.Add(new SkillProjectile
                         {
                             Ux = volley[k].X, Uy = volley[k].Y, Release = contact + pass * .1, Length = length, Lands = lands,
                             Use = use, Set = use.SetOfHit(0), Follows = true,
-                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = ChainCount(hit.Chains + use.SupportChains, use.Modifiers),
+                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce + pierce,
+                            ChainsLeft = ChainCount(hit.Chains + use.SupportChains + chains, use.Modifiers),
                             PierceChance = use.SupportPierceChance,
-                            CanFork = use.Modifiers.Fork && !lands && !use.Has(use.SetOfHit(0), "projectiles_cannot_fork"),
+                            CanFork = (use.Modifiers.Fork || extra == 2) && !lands && !use.Has(use.SetOfHit(0), "projectiles_cannot_fork"),
                             Minimum = pass == 0 ? min : WholeHit(min * barrage.Damage),
                             Maximum = pass == 0 ? max : WholeHit(max * barrage.Damage), Stun = hit.Stun,
                             Target = nova ? null : monster, VolleyIndex = k, VolleyCount = volley.Count,
@@ -374,6 +380,7 @@ public sealed partial class InstanceSessionPoe2
                             CollisionRadius = Poe2Spells.ProjectileRows.GetValueOrDefault(g.Gem.Effect.Id)?.CollisionRadius ?? Poe2Spells.BaseProjectileCollisionRadius,
                             CellsPerSecond = ShotSpeed(use),
                         });
+                    }
                 }
                 break;
             case AttackShapePoe2.Rain:
@@ -525,6 +532,7 @@ public sealed partial class InstanceSessionPoe2
         AttackUse? use = null, int set = 0, SkillProjectile? shot = null)
     {
         if (_monsterLife[i] <= 0) yield break;
+        if (use?.Modifiers.LowLifeOnly == true && !TargetOnLowLife(i)) yield break;
         uint skill = use?.SkillId ?? _attackSkillInFlight;
         Provoke(i);
         var to = MonsterCell(i, now);

@@ -184,11 +184,13 @@ public static class Poe2StartingSkills
     /// time as virtual_base_spell_cast_time_ms (<see cref="InstanceGemsPoe2.CastTimeStats"/>): without it the client
     /// asked for 1.0 s (Chaos Bolt's contact at clip 0.5 s about 495 ms in, logs/hit-timing-session1).</summary>
     public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon, Poe2Gems? gems = null) =>
-        weapon?.Grants is { Levels: [var first, ..] } g
+        weapon?.Grants is { Levels: [var first, ..] } g && first.Length >= 5
             ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
                 Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
                 AdditionalStatSetRows: ExtraStatSets(gems, (uint)first[1], (uint)first[2]),
-                Spell: new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
+                Spell: IsGroundSpell(g.Id) ? null : new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
                     Projectile: true))
             : null;
+
+    internal static bool IsGroundSpell(string id) => id is "SigilOfPowerPlayer" or "StaffConsecratePlayer" or "SacredGroundPlayer";
 }

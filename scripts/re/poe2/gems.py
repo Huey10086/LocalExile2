@@ -130,6 +130,15 @@ CONDITIONAL = ("while", "per_", "from", "_vs_", "minion", "enraged", "over_time"
 COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}
 
 
+def active_costs(effect, cost_types, wanted, amounts):
+    values = costs(cost_types, wanted, amounts)
+    if effect == "BloodRagePlayer":
+        for row, amount in zip(wanted or [], amounts or []):
+            if row is not None and cost_types[row] == "Life":
+                values["lifeCost"] = amount
+    return values
+
+
 def costs(cost_types, wanted, amounts):
     """A level's mana costs: "mana" for each use, "manaPerMinute" for a channel's time (Cyclone 438 at level 1, 7.3 a
     second). <cost_types>: the CostTypes Ids by row. The other resources are not exported."""
@@ -380,7 +389,7 @@ def main():
             # The mana a use costs: GrantedEffectsPerLevel CostAmounts for the effect's CostTypes "Mana" (Unearth 7 at
             # level 1); the server spends it on each use.
             # (Its own name: this loop once reused `kind` and wrote a cost type's index as the gem's kind.)
-            values.update(costs(cost_types, e["CostTypes"], gepl_rows[gepl]["CostAmounts"]))
+            values.update(active_costs(e["Id"], cost_types, e["CostTypes"], gepl_rows[gepl]["CostAmounts"]))
             if e["IsSupport"]:
                 values["support"] = support(stat_sets, stat_ids, e["StatSet"], gepl_rows[gepl])
             # The skill engine's values (K0): cooldown, stored uses, spirit, attack speed and each stat set's level part.

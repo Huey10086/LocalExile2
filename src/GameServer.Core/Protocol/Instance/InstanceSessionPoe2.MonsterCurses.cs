@@ -25,7 +25,9 @@ public sealed partial class InstanceSessionPoe2
 
     // What a monster's curse adds to the player's resistance to a type (percent, negative).
     private int CurseResistance(Poe2DamageType type, double now) =>
-        type is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning ? PlayerCurseLocked(now)?.ElementalResistance ?? 0 : 0;
+        type is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning ?
+            (int)Math.Round((PlayerCurseLocked(now)?.ElementalResistance ?? 0) * Math.Max(0, 1 - .5 * ConsecrationEffect(now)),
+                MidpointRounding.AwayFromZero) : 0;
 
     // The i-th monster casts a curse at a cell, its cast reaching its contact at `contact`.
     private void KitCurse(int i, MonsterCurse curse, (int X, int Y) centre, double contact)

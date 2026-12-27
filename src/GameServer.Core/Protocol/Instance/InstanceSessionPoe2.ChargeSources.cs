@@ -270,6 +270,7 @@ public sealed partial class InstanceSessionPoe2
     // forgets them without sending 0x1ec.
     private void OnPlayerDeath()
     {
+        if (_stolenAffixes.Count != 0) ExpireStolenAffixes(double.PositiveInfinity);
         _charges.Clear();
         foreach (var type in Enum.GetValues<ChargeTypePoe2>()) _ = RemoveBuff(PlayerId, SkillChargesPoe2.BuffId(type)).ToList();
         EndCharms();

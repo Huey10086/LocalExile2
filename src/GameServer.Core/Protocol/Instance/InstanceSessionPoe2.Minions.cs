@@ -70,6 +70,8 @@ public sealed partial class InstanceSessionPoe2
         // Its skill's supports ("Minions from Supported Skills deal / take X% more Damage"), as they were when it was
         // summoned; their life is in Monster, which is then this minion's own copy.
         public double DamageMore = 1, DamageTakenMore = 1;
+        public required SkillModifiers Support;
+        public double BurnFrom, BurnFraction, NextIgnite;
         // Commanded at a monster until FocusUntil (a use of its persistent skill).
         public int Focus = -1;
         public double FocusUntil;
@@ -158,6 +160,16 @@ public sealed partial class InstanceSessionPoe2
                     foreach (var msg in TotemPulse(m, totem, now)) yield return msg;
                 continue;
             }
+            // Some companion supports supply the ignite aura without Infernal Legion's self-burn.
+            if (m.Support.MinionBurnPerMinute > 0 || m.Support.MinionIgniteBase > 0)
+                foreach (var msg in MinionLegion(m, now)) yield return msg;
+            if (UnstableMinion(m))
+                foreach (var msg in MinionExplode(m, now)) yield return msg;
+            if (m.Life <= 0)
+            {
+                foreach (var msg in Unsummon(k--, now)) yield return msg;
+                continue;
+            }
             if (m.Monster.Attack is not { } attack) continue;
             var at = MinionCell(m, now);
             if (m.Hit is double hitAt && now >= hitAt)
@@ -171,7 +183,12 @@ public sealed partial class InstanceSessionPoe2
                     Provoke(t, m.Id);
                     yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
                         InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
-                    foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
+                    int roll = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
+                    foreach (var msg in MinionDamagesMonster(m, t, roll, now)) yield return msg;
+                    if (m.Support.MinionSplash && !m.Ranged && attack.Projectile is null)
+                        foreach (var other in MonstersInRadius(target, MinionAreaRadius(m.Support, 15), now))
+                            if (other != t)
+                                foreach (var msg in MinionDamagesMonster(m, other, roll, now)) yield return msg;
                 }
             }
             if (m.Walk.Tick(now) is { } arrived) yield return SendWalk(m.Id, m.Walk, arrived, now);
@@ -328,9 +345,13 @@ public sealed partial class InstanceSessionPoe2
         // .MinionSkills.cs).
         int damage = (int)Math.Round(_random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) * MonsterDamageMore(i, now)
             * MinionTakenMore(m, now), MidpointRounding.AwayFromZero);
+        damage = MinionResistedHit(m, i, attack.Projectile is not null, damage);
+        if (damage <= 0) yield break;
         int before = m.Life;
         m.Life = Math.Max(0, m.Life - damage);
         measure?.Emit("pool", now, MonsterId(i), m.Id, new { pool = "life", cause = "damage", before, after = m.Life, maximum = m.MaximumLife, rolled = damage, owner = PlayerId });
+        if (UnstableMinion(m))
+            foreach (var msg in MinionExplode(m, now)) yield return msg;
         if (m.Life > 0)
         {
             yield return InstanceCombatPoe2.LifeUpdate(m.Id, m.Life);
@@ -399,6 +420,7 @@ public sealed partial class InstanceSessionPoe2
             Expires = now + seconds, FreeAt = now + MinionRiseSeconds, Life = (int)Math.Max(1, type.Object.Life), SkillId = skillId,
             Ranged = (type.Variety?.MaximumAttackDistance ?? 0) >= RangedMinionDistance,
             Healer = Poe2SkillKinds.IsHealer(type.VarietyId),
+            Support = supports, BurnFrom = now, NextIgnite = now,
             DamageMore = supports.MinionDamageMore, DamageTakenMore = supports.MinionDamageTakenMore,
         };
         setup?.Invoke(minion);

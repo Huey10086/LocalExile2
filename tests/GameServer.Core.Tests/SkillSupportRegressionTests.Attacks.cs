@@ -12,13 +12,15 @@ public partial class SkillSupportRegressionTests
         int neighbours = 0, int manaCost = 0, int? maxPhys = null, Random? dice = null, int chaos = 0, int corpses = 0, int armour = 0, int breakAmount = 0, int cooldown = 0, int uses = 1,
         Dictionary<string, int>? resistance = null, (string Key, int Value)? ownCooldown = null, bool channel = false,
         Dictionary<string, int>? second = null, bool includeTriggers = true, bool slam = false,
-        int wieldable = 5, string[]? nativeFlags = null, bool parry = false, int incoming = 0, int thorns = 0, Func<int, int, bool>? terrain = null)
+        int wieldable = 5, string[]? nativeFlags = null, bool parry = false, int incoming = 0, int thorns = 0, Func<int, int, bool>? terrain = null,
+        Poe2MonsterRarity.Rolled? rolled = null, int lightning = 0)
     {
         string[] types = ["Attack", "Melee", "Strike", "Hit"];
         if (slam) types = ["Attack", "Melee", "Slam", "Area", "Hit"];
         if (channel) types = [.. types, "Channel"];
         var statsOfSet = new Dictionary<string, int>
             { ["active_skill_base_physical_damage_%_to_convert_to_fire"] = fire,
+                ["active_skill_base_physical_damage_%_to_convert_to_lightning"] = lightning,
                 ["active_skill_base_physical_damage_%_to_convert_to_chaos"] = chaos,
                 ["apply_X_armour_break_on_hit"] = breakAmount };
         if (ownCooldown is { } cd) statsOfSet[cd.Key] = cd.Value;
@@ -62,7 +64,7 @@ public partial class SkillSupportRegressionTests
         var player = new PlayerObjectPoe2(200, 200, Life: 1000, Mana: 1000, ClassRow: 6,
             Skills: [.. Poe2StartingSkills.For(warrior), .. InstanceGemsPoe2.Skills(table, saved, hand)]);
         var target = Target(201, life, resistance);
-        target = target with { Object = target.Object with { Rarity = (MonsterRarity)rarity },
+        target = target with { Rolled = rolled ?? target.Rolled, Object = target.Object with { Rarity = rolled?.Rarity ?? (MonsterRarity)rarity },
             LevelStats = new(2, 20, 10, 10, 0, Evasion: evasion, Armour: armour) };
         if (incoming > 0) target = AttackingZombie(incoming, life);
         var extra = Enumerable.Range(0, neighbours).Select(n => Target(206 + n));
@@ -99,6 +101,23 @@ public partial class SkillSupportRegressionTests
             if (firstHitOnly && s.MonsterLife(0) < hp) break;
         }
         return hp - s.MonsterLife(0);
+    }
+
+    private sealed class MidpointRoll(int endpoint) : Random(1)
+    {
+        public override int Next(int minValue, int maxValue) =>
+            (minValue, maxValue) == (100, 201) ? 150 : base.Next(minValue, maxValue);
+        public override int Next(int maxValue) => maxValue == 2 ? endpoint : base.Next(maxValue);
+    }
+
+    [Theory]
+    [InlineData(0, 125)]
+    [InlineData(1, 175)]
+    public void Lightning_endpoints_preserve_the_non_lightning_portion_of_a_mixed_attack(int endpoint, int expected)
+    {
+        var s = Strike(0, new() { ["lightning_damage_roll_always_min_or_max"] = 1 }, phys: 100, maxPhys: 200,
+            lightning: 50, dice: new MidpointRoll(endpoint));
+        Assert.Equal(expected, Swing(s));
     }
 
     [Theory]

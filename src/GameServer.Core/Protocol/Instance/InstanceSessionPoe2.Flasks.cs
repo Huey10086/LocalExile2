@@ -54,15 +54,18 @@ public sealed partial class InstanceSessionPoe2
     // there is not enough; the new mana (0x1cf on the mana pool) when there was a cost.
     private bool SpendMana(uint skillId, out byte[][] sent) => SpendMana(skillId, GemCombat(skillId)?.Mana ?? 0, out sent);
 
-    private bool SpendMana(uint skillId, int cost, out byte[][] sent)
+    private bool SpendMana(uint skillId, int cost, out byte[][] sent) => SpendCosts(skillId, cost, 0, out sent);
+
+    private bool SpendCosts(uint skillId, int cost, int lifeCost, out byte[][] sent)
     {
         sent = [];
         _fullManaUse = null;
-        if (cost <= 0) return true;
+        if (cost <= 0 && lifeCost <= 0) return true;
         var mods = _supports.Count > 0 ? GemModifiers(skillId) : null;
         if (mods is { EmpoweredDiscount: not 0 } && _empowered > 0 && mods.SkillTypes.Contains("Attack"))
             cost = (int)Math.Round(cost * Math.Max(0, 1 + mods.EmpoweredDiscount / 100d), MidpointRounding.AwayFromZero);
         var (mana, life) = mods?.Payment(cost) ?? (cost, 0);
+        if (lifeCost > 0) life = (int)Math.Min(int.MaxValue, (long)life + lifeCost);
         if (mana > 0 && mods?.FreeManaWhenSurrounded == true
             && Surrounded(Walk.Cell(observationTime), CombatStatsLocked(observationTime), observationTime)) mana = 0;
         // Derange adds a cost based on the mana still due, after cost transfers and waivers.
@@ -86,6 +89,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (mods?.ManaBurst == true && _playerMana == _maximumMana) _fullManaUse = skillId;
             _playerMana -= mana;
+            SigilPayment(mana, observationTime);
             CheckLowMana(_playerMana + mana, observationTime);
             if (mods is { ArcaneMs: > 0, ArcaneThreshold: > 0 })
             {
