@@ -268,7 +268,7 @@ public sealed partial class InstanceSessionPoe2
         _empoweredUse = attack && _empowered > 0;
         if (_empoweredUse)
         {
-            _empowered--;
+            if (!Roll(_keepEmpower)) _empowered--;
             GainVolatility(GemModifiers(skillId).EmpoweredVolatility, now);
         }
         if (gem is not null && _gemTable.Tags(gem).Contains(Poe2SkillKinds.FireTag) && _gemTable.Tags(gem).Contains(Poe2SkillKinds.SpellTag)
@@ -321,16 +321,19 @@ public sealed partial class InstanceSessionPoe2
         }
         int per = Math.Max(1, c.Stat("warcry_empowers_per_X_monster_power", 10)), cap = c.Stat("warcry_empowers_per_X_monster_power_mp_cap", 50);
         int empowered = power == 0 ? 0 : Math.Max(1, Math.Min(power, cap > 0 ? cap : power) / per);
+        if (power >= 5 && mods is { CryRagePerFive: > 0 })
+            _rage.Adjust(power / 5 * mods.CryRagePerFive, now);
         if (mods is { DazeCry: true, NoDaze: false })
         {
             var updates = inRange.SelectMany(i => Daze(i, now, mods.DazeCryMs / 1000d, skillId)).ToList();
             if (updates.Count > 0) Schedule(now, _ => updates);
         }
         if (effectId is "WolfArcticHowlPlayer" or "IntimidatePlayer" or "WhispersOfTheDamnedPlayer")
-            return NewCry(skillId, effectId, c, inRange, empowered, now);
+            return NewCry(skillId, effectId, c, inRange, empowered, now, mods?.ConserveExert ?? 0);
         if (c.Stat("infernal_cry_exerted_attack_all_damage_%_to_gain_as_fire_%") is int fire and > 0)
             (_empowered, _empowerMore) = (empowered, 1 + fire / 100.0);
         else if (empowered > 0) (_empowered, _empowerMore) = (empowered, 1);
+        if (empowered > 0) _keepEmpower = mods?.ConserveExert ?? 0;
         var sent = new List<byte[]>();
         sent.AddRange(ShowBuff(PlayerId, info.Buff, c.Stat("base_skill_effect_duration", 8000) / 1000.0, now));
         // Seismic Cry: its secondary damage on the area at once.

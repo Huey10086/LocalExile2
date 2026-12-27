@@ -10,7 +10,8 @@ public sealed partial class InstanceSessionPoe2
         public readonly Queue<double> Cadence = new();
         public double LockedUntil, VampiricReady, LastCritical, AncestralReady, SpiritReady;
         public int AncestralLeft;
-        public int RuthlessUses;
+        public int RuthlessUses, Shots;
+        public bool Charged;
         public double? LastSeal, WalkedAtUse;
     }
 
@@ -70,6 +71,8 @@ public sealed partial class InstanceSessionPoe2
     private double AttackCycle(uint id, Poe2Gems.Gem gem, SkillModifiers m, double now)
     {
         if (gem.Is("Travel")) _lastTravel = now;
+        if (m.ChargedEvery > 0 && ClockFor(id, gem.Row).Charged)
+            GainElement(m, DamageType.Lightning, m.ChargedLightning);
         if (m.NoFear && m.SteadyDamage > 0)
             m.More.Add(new((int)Math.Min(30, Math.Floor(Math.Max(0, now - _lastTravel)) * m.SteadyDamage)));
         if (m.RuthlessCount > 0)

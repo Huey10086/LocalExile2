@@ -204,7 +204,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 // Empty: the use loads (the load's time at the gem's speed), the next use fires.
                 double start = Math.Max(now, _attackFreeAt);
-                double load = Math.Max(1, shot.LoadMs) / (1000.0 * Math.Max(0.01, modifiers.ReloadSpeed));
+                double load = Math.Max(1, shot.LoadMs) / (1000.0 * modifiers.EffectiveReload);
                 _empoweredClips.Remove(skillId);
                 _reloadedAt[skillId] = start + load;
                 _bolts[skillId] = Math.Max(1, shot.Bolts + modifiers.ExtraBolts);
@@ -485,14 +485,15 @@ public sealed partial class InstanceSessionPoe2
             var player = Walk.Cell(now);
             foreach (int i in Struck(hit, player, now))
                 foreach (var msg in HitMonster(i, hit.Minimum, hit.Maximum, hit.Stun, player, melee: true, now, hit.Use, hit.Set)) yield return msg;
-            // One roll per paid slam, independent of the number of victims.
+            // One set of rolls per paid slam, independent of the number of victims.
             // Keep the area where it landed. Never replay travel, native follow-ups or the proc itself.
             if (hit.Aftershock) continue;
-            if (hit.Use is { AftershockChance: > 0, AftershockRolled: false } slam)
+            if (hit.Use is { AftershockRolled: false } slam)
             {
                 slam.AftershockRolled = true;
-                if (Roll(slam.AftershockChance))
-                    _skillHits.Add(hit with { At = now + 0.3, Released = now, Carry = null, Target = null, Single = false, Aftershock = true });
+                int count = AftershockCount(slam);
+                for (int n = 1; n <= count; n++)
+                    _skillHits.Add(hit with { At = now + n * 0.3, Released = now, Carry = null, Target = null, Single = false, Aftershock = true });
             }
             if (hit.Use is { } use && hit.Set == use.SetOfHit(0))
                 foreach (var msg in AttackFollowUps(use, hit.Centre, null, (hit.Centre.X - player.X, hit.Centre.Y - player.Y), now)) yield return msg;

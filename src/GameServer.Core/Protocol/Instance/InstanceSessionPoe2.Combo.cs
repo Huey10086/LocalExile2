@@ -4,10 +4,12 @@ namespace GameServer.Core.Protocol.Instance;
 
 public sealed partial class InstanceSessionPoe2
 {
-    private sealed class Finisher(int required, int cap)
+    private sealed class Finisher(int required, int cap, SkillModifiers mods)
     {
         public readonly int Required = required;
         public readonly int Cap = cap;
+        public readonly double Timeout = 6d / Math.Max(.01, 1 + mods.ComboDecay / 100d);
+        public readonly int ChargeChance = mods.ChargeOnCombo;
         public int Count, Spent;
         public double Expires;
     }
@@ -24,7 +26,7 @@ public sealed partial class InstanceSessionPoe2
             mods.ComboRequired = Math.Max(mods.ComboRequired, SkillCooldownPoe2.SkillStats(entry.Gem, entry.Level)
                 .GetValueOrDefault("active_skill_required_number_of_combo_stacks"));
         int cap = Math.Max(mods.ComboRequired, mods.ComboCap);
-        if (cap > 0) _finishers[id] = new(mods.ComboRequired, cap);
+        if (cap > 0) _finishers[id] = new(mods.ComboRequired, cap, mods);
     }
 
     private void GainCombo(uint source, double now, int additional = 0)
@@ -36,17 +38,19 @@ public sealed partial class InstanceSessionPoe2
             if (GemOf(id)?.Gem is { Effect.Id: "MantraOfDestructionPlayer" } mantra && !ReadyWeapon(id, mantra)) continue;
             if (now >= finisher.Expires) finisher.Count = 0;
             finisher.Count = Math.Min(finisher.Count + gained, finisher.Cap);
-            finisher.Expires = now + 6;
+            finisher.Expires = now + finisher.Timeout;
         }
     }
 
     // The target, ground and held paths all check the same gate before mana or an action echo.
-    private bool PayAttack(uint id, double now, out byte[][] sent)
+    private bool PayAttack(uint id, double now, SkillModifiers? mods, out byte[][] sent)
     {
-        if (!_finishers.TryGetValue(id, out var finisher)) return SpendMana(id, out sent);
         sent = [];
-        if (!ComboReady(finisher, now) || !SpendMana(id, out sent)) return false;
-        SpendCombo(id, finisher, now);
+        int before = _playerMana;
+        if (_finishers.TryGetValue(id, out var finisher) && !ComboReady(finisher, now)) return false;
+        if (!SpendMana(id, out sent)) return false;
+        if (finisher is not null) SpendCombo(id, finisher, now);
+        PaidShot(id, before, mods, ref sent);
         return true;
     }
 
@@ -58,6 +62,12 @@ public sealed partial class InstanceSessionPoe2
     {
         f.Spent = now < f.Expires ? f.Count : 0;
         f.Count = 0;
+        // 1.0.1 Ailith's Chimes awards a single charge on expenditure, not one per combo.
+        if (f.Spent > 0 && Roll(f.ChargeChance))
+        {
+            var updates = GainCharges(ChargeTypePoe2.Power, 1, now);
+            if (updates.Count > 0) Schedule(now, _ => updates);
+        }
     }
 
     private void ApplySpentCombo(uint id, SkillModifiers mods, ref Poe2Gems.Combat? combat)

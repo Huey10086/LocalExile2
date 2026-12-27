@@ -11,7 +11,7 @@ public class ComboFinisherPoe2Tests
 
     // A normal Strike and two independently supported finishers using the same fixed-damage hand.
     static InstanceSessionPoe2 Session(int required = 2, int more = 40, bool slam = false,
-        int cost = 10, uint mana = Mana, int builderCost = 0)
+        int cost = 10, uint mana = Mana, int builderCost = 0, bool chimes = false)
     {
         Poe2Gems.Gem Skill(int row, string tag, int costOfSkill)
         {
@@ -30,7 +30,9 @@ public class ComboFinisherPoe2Tests
                 [new(1, 100, new Dictionary<string, int>
                 {
                     ["support_combo_finisher_required_number_of_combo_stacks"] = required,
-                    ["support_combo_finisher_damage_+%_final"] = more
+                    ["support_combo_finisher_damage_+%_final"] = more,
+                    ["combo_falloff_speed_+%"] = chimes ? -60 : 0,
+                    ["chance_%_to_gain_a_power_charge_per_combo_spent"] = chimes ? 100 : 0
                 })])
         };
         var table = new Poe2Gems([builder, a, b, support], []);
@@ -59,6 +61,20 @@ public class ComboFinisherPoe2Tests
         s.Handle(Convert.FromHexString("01AC00"), now + .01);
         for (int k = 1; k <= 30; k++) s.Tick(now + k / 30d);
         return before - s.MonsterLife(0);
+    }
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(19, false)]
+    public void Slower_expiry_and_single_charge_only_when_combo_is_spent(int when, bool valid)
+    {
+        var s = Session(chimes: true);
+        Swing(s, 0, 0);
+        Swing(s, 0, 2);
+        Assert.Equal(0, s.Charges(ChargeTypePoe2.Power, 3));
+        if (valid) Assert.Equal(140, Swing(s, 1, when));
+        else Assert.Empty(s.Handle(Use(s, 1), when));
+        Assert.Equal(valid ? 1 : 0, s.Charges(ChargeTypePoe2.Power, when + 1));
     }
 
     [Fact]

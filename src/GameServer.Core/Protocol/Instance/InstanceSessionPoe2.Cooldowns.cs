@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
         var cooldown = NativeCooldown(skillId, out var mods);
         if (_supports.Count > 0 && !ReadyForAttack(skillId, mods ??= GemModifiers(skillId), now)) return false;
         if (cooldown.HasCooldown && !_skillCooldowns.Ready(skillId, cooldown, now)) return false;
-        if (!PayAttack(skillId, now, out sent)) return false;
+        if (!PayAttack(skillId, now, mods, out sent)) return false;
         if (!heldPulse && GemOf(skillId) is { } started && started.Gem.Is("Channel"))
             BeginSupportChannel(now);
         if (_supports.Count > 0 && (mods ?? GemModifiers(skillId)).Reprieve) sent = [.. sent, .. Reprieve(skillId, now)];

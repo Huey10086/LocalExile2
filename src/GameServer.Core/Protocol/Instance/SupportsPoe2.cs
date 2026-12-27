@@ -204,7 +204,7 @@ public sealed partial class SkillModifiers
     internal double GroundSeconds(double seconds) => seconds * Math.Max(0, 1 + GroundDuration / 100d);
     internal double GroundRadius(double after) => 1 + Math.Clamp(GroundGrowth * after, 0, Math.Max(0, GroundGrowthLimit)) / 100d;
     internal double DetonationTime { get; set; } = 1;
-    internal double FuseSeconds(int ms) => Math.Max(0, ms) * DetonationTime / 1000d;
+    internal double FuseSeconds(int ms) => Math.Max(0, ms) * DetonationTime * Math.Max(0, 1 + DetonationIncrease / 100d) / 1000d;
     // Combo Finisher is conditional on paying for a ready attack. Its bonus does not belong in the hand stats.
     internal int ComboRequired { get; set; }
     internal int ComboDamage { get; set; }
@@ -701,7 +701,7 @@ public static class SupportsPoe2
     /// <summary>One support stat into the modifiers; the ones not known go to <see cref="SkillModifiers.Unapplied"/>.</summary>
     public static void ApplyStat(SkillModifiers m, string stat, int value)
     {
-        if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value)) return;
+        if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value) || m.ApplyRhythmSupport(stat, value)) return;
         double more = 1 + value / 100.0;
         switch (stat)
         {

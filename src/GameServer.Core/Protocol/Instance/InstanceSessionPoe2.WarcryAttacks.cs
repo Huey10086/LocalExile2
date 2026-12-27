@@ -44,13 +44,14 @@ public sealed partial class InstanceSessionPoe2
     private HashSet<int> _linked = [];
     private double _linkedUntil, _share;
     private bool _sharing;
-    private IEnumerable<byte[]> NewCry(uint skill, string effect, Poe2Gems.Combat combat, List<int> targets, int uses, double now)
+    private IEnumerable<byte[]> NewCry(uint skill, string effect, Poe2Gems.Combat combat, List<int> targets, int uses, double now, int conserve)
     {
         int Stat(string key, int fallback = 0) => combat.Sets?.FirstOrDefault()?.Stats.GetValueOrDefault(key, combat.Stat(key, fallback)) ?? combat.Stat(key, fallback);
         if (effect == "IntimidatePlayer")
         {
             foreach (int k in targets) _intimidate[k] = now + Stat("warcry_intimidate_for_ms", 8000) / 1000d;
             _cryUses = uses;
+            _keepCry = conserve;
             _waveLimit = Stat("insulting_cry_max_triggered_shockwaves_per_action", 5);
             _waveLevel = GemOf(skill)?.Level ?? 1;
         }
@@ -60,6 +61,7 @@ public sealed partial class InstanceSessionPoe2
             _linkedUntil = now + Stat("base_skill_effect_duration") / 1000d;
             _chaosGain = Stat("dark_whispers_cry_gain_all_damage_%_as_chaos");
             _chaosUses = uses;
+            _keepChaos = conserve;
             _share = Stat("dark_whispers_cry_share_%_damage", 25) / 100d * (1 + Math.Max(
                 Stat("dark_whispers_cry_damage_shared_per_affected_target_+%_final_min", -50),
                 targets.Count * Stat("dark_whispers_cry_damage_shared_per_affected_target_+%_final", -10)) / 100d);
@@ -85,11 +87,11 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_chaosUses > 0)
         {
-            _chaosUses--;
+            if (!Roll(_keepChaos)) _chaosUses--;
             GainElement(m, DamageType.Chaos, _chaosGain);
         }
         if (_cryUses <= 0 || !gem.Is("Melee")) return;
-        _cryUses--;
+        if (!Roll(_keepCry)) _cryUses--;
         (m.WavesLeft, m.WaveLevel) = (_waveLimit, _waveLevel);
     }
 

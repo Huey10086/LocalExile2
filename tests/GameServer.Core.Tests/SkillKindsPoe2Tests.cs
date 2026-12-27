@@ -95,10 +95,11 @@ public class SkillKindsPoe2Tests
     static readonly byte[] SetOne = Convert.FromHexString("00FE0000"), SetTwo = Convert.FromHexString("00FE0001");
 
     static InstanceSessionPoe2 Session(Poe2Gems.Gem[] socketed, Poe2Monster[] monsters, int spirit = 0, uint life = 58,
-        Func<uint, string, int, byte[]?>? buff = null, IReadOnlyList<SavedItem>? items = null)
+        Func<uint, string, int, byte[]?>? buff = null, IReadOnlyList<SavedItem>? items = null, Poe2Gems.Gem? support = null)
     {
-        var table = new Poe2Gems(socketed, [UncutTwo]).WithTags(new Dictionary<int, IReadOnlyList<int>> { [495] = [11, 4, 0] });
+        var table = new Poe2Gems(support == null ? socketed : [.. socketed, support], [UncutTwo]).WithTags(new Dictionary<int, IReadOnlyList<int>> { [495] = [11, 4, 0], [850] = [Poe2SkillKinds.AttackTag] });
         int[] gems = [.. socketed.Select((g, slot) => Poe2Gems.Encode(g.Row, 1, slot))];
+        if (support != null) gems = [.. gems, Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)];
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)],
                 Stats: spirit > 0 ? [(InstanceSessionPoe2.BaseSpiritKey, spirit)] : null),
@@ -334,6 +335,33 @@ public class SkillKindsPoe2Tests
         for (int i = 1; i <= 8; i++) session.Tick(1.5 + i * 0.5);
 
         Assert.Equal(after - 8, session.MonsterLife(1));                                    // half the overkill over 3 s
+    }
+
+    [Theory]
+    [InlineData(4, 0)]
+    [InlineData(5, 4)]
+    [InlineData(10, 8)]
+    public void Raging_Cry_uses_whole_groups_of_five_power(int count, int rage)
+    {
+        var support = SkillSupportRegressionTests.Support(4127, new() { ["warcry_grant_X_rage_per_5_power"] = 4 });
+        var monsters = Enumerable.Range(0, count).Select(_ => Monster("Metadata/Monsters/Near", 1735, 203, 100)).ToArray();
+        var s = Session([InfernalCry], monsters, support: support);
+        Assert.NotEmpty(s.Handle(Use(Slot0, 0, 0), 0));
+        Assert.Equal(rage, s.RageAt(.1));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(100, 1)]
+    public void Tireless_roll_is_owned_by_the_warcry(int chance, int expected)
+    {
+        var support = SkillSupportRegressionTests.Support(4804, new() { ["chance_for_exerted_attacks_to_not_reduce_count_%"] = chance });
+        var s = Session([InfernalCry, DetonateDead with { Row = 850 }], [Monster("Metadata/Monsters/Near", 1735, 203, 100)], support: support);
+        Assert.NotEmpty(s.Handle(Use(Slot0, 0, 0), 0));
+        Assert.Equal(1, s.EmpoweredAttacks);
+        var note = typeof(InstanceSessionPoe2).GetMethod("NoteSkillUse", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        _ = ((IEnumerable<byte[]>)note.Invoke(s, [Slot1, 1d])!).ToList();
+        Assert.Equal(expected, s.EmpoweredAttacks);
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public sealed partial class InstanceSessionPoe2
         SkillProjectile? shot = null)
     {
         var basis = use.BaseHand?.Split(roll, min, max, damage) ?? new DamagePoe2(damage, 0, 0, 0, 0);
-        if (use.Readied is { } bonus) basis = WithFlat(basis, bonus);
+        if (use.Readied is { } ready) basis = WithFlat(basis, ready);
         double fire = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_fire"),
             cold = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_cold"),
             lightning = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
