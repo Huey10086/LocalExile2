@@ -952,7 +952,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         if (!overTime && stunScale > 0)
-            foreach (var m in StunMonster(i, damage - loss, stun, now, stunScale, buildOnly)) yield return m;
+            foreach (var m in StunMonster(i, damage - loss, stun, now, stunScale, buildOnly, hitMods)) yield return m;
         if (_monsterLife[i] == 0)
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now, repeatKill)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;

@@ -268,7 +268,7 @@ TRIGGER_ATTACKS = {
     "TriggeredVolcanicEruptionPlayer", "LivingLightningZapAttack", "LivingLightningZapAttackTwo",
 }
 TRIGGER_SPELLS = {
-    "TriggeredStaticShocksPlayer", "TriggeredStaticShocksAttackPlayer", "TriggeredShockingRiftPlayer",
+    "TriggeredMorrigansInsightPlayer", "TriggeredStaticShocksPlayer", "TriggeredStaticShocksAttackPlayer", "TriggeredShockingRiftPlayer",
     "TriggeredBoneSpirePlayer", "TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
 
 
@@ -286,6 +286,13 @@ def trigger_damage(effects, rows, stat_ids):
                 continue
         else:
             stats = {stat_ids[i]: v for i, v in zip(row["FloatStats"] or [], row["BaseResolvedValues"] or [])}
+            if effect == "TriggeredMorrigansInsightPlayer":
+                lo = stats.get("morrigan_ward_thorns_minimum_base_cold_damage", 0)
+                hi = stats.get("morrigan_ward_thorns_maximum_base_cold_damage", 0)
+                guard = stats.get("morrigan_ward_gain_X_guard", 0)
+                if 0 < lo <= hi and guard > 0:
+                    result.setdefault(effect, {})[row["GemLevel"]] = {"min": lo, "max": hi, "guard": guard}
+                continue
             element = "physical" if effect == "TriggeredBoneSpirePlayer" else "lightning"
             lo = stats.get(f"spell_minimum_base_{element}_damage")
             hi = stats.get(f"spell_maximum_base_{element}_damage")

@@ -256,7 +256,7 @@ public sealed partial class InstanceSessionPoe2
                         sent.AddRange(ConsumeFreeze(i, false, skillId, now));
                     }
                 }
-                sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, rate, now + seconds, now, "ignited", fieryDeathChance: mods.FieryDeathChance, spreadRadius: mods.IgniteSpreadRadius));
+                sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, rate, now + seconds, now, "ignited", fieryDeathChance: mods.FieryDeathChance, spreadRadius: mods.IgniteSpreadRadius, reward: FireOnKill(mods)));
                 Transfer(mods, PlayerAilmentPoe2.Ignite, now, sent);
                 Expose(i, Poe2DamageType.Fire, mods, mods.ExposeOnIgniteMs, now);
             }

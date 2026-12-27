@@ -133,6 +133,14 @@ public sealed partial class InstanceSessionPoe2
             if (high > low)
                 split = split with { Lightning = (_random.Next(2) == 0 ? low : high) * damage / roll };
         }
+        var bonus = FieryBonus(now);
+        if (bonus.Max > 0)
+        {
+            // The buff adds flat attack fire, not a second copy of the weapon roll.
+            double added = _random.Next(bonus.Min, bonus.Max + 1) * (roll > 0 ? damage / roll : 1);
+            split = split with { Fire = split.Fire + added };
+            damage += added;
+        }
         if (use.Modifiers.IsEmpty && use.Modifiers.More.Count == 0 && use.Modifiers.Gain.Count == 0) return split;
         var supported = use.Modifiers.Apply(split, conditions: HitConditions(use.Modifiers, i, now, shot));
         // Only an older skill record without the raw hand has already rolled the supported total.

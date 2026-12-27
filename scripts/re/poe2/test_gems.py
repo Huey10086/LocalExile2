@@ -41,6 +41,15 @@ class ReadiedSkillTest(unittest.TestCase):
 
 
 class TriggerTest(unittest.TestCase):
+    def test_natures_exchange_requires_both_the_guard_and_the_cold_thorns_range(self):
+        effect = "TriggeredMorrigansInsightPlayer"
+        stats = ["morrigan_ward_gain_X_guard", "morrigan_ward_thorns_maximum_base_cold_damage",
+                 "morrigan_ward_thorns_minimum_base_cold_damage"]
+        rows = [dict(StatSet=5, GemLevel=1, FloatStats=[0, 2, 1], BaseResolvedValues=[16, 3, 5]),
+                dict(StatSet=5, GemLevel=2, FloatStats=[1, 2], BaseResolvedValues=[6, 4])]
+        self.assertEqual({effect: {1: {"guard": 16, "min": 3, "max": 5}}},
+                         gems.trigger_damage([{"Id": effect, "StatSet": 5}], rows, stats))
+
     def test_static_shocks_keeps_attack_and_spell_ranges_separate(self):
         spell = "TriggeredStaticShocksPlayer"
         attack = "TriggeredStaticShocksAttackPlayer"

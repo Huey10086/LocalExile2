@@ -13,7 +13,7 @@ public partial class SkillSupportRegressionTests
         Dictionary<string, int>? resistance = null, (string Key, int Value)? ownCooldown = null, bool channel = false,
         Dictionary<string, int>? second = null, bool includeTriggers = true, bool slam = false,
         int wieldable = 5, string[]? nativeFlags = null, bool parry = false, int incoming = 0, int thorns = 0, Func<int, int, bool>? terrain = null,
-        Poe2MonsterRarity.Rolled? rolled = null, int lightning = 0)
+        Poe2MonsterRarity.Rolled? rolled = null, int lightning = 0, int combustion = 0)
     {
         string[] types = ["Attack", "Melee", "Strike", "Hit"];
         if (slam) types = ["Attack", "Melee", "Slam", "Area", "Hit"];
@@ -29,6 +29,12 @@ public partial class SkillSupportRegressionTests
             Poe2Gems.SkillKind, 1, 100, 0, 0, new(700, "Strike", 700, "Strike", "Strike", Types: types, Sets: [set]),
             [new(1, 1, [1], new(0, 0, [new(0, 0)], Mana: manaCost, CooldownMs: cooldown, Uses: uses))], SkillTypes: types);
         var support = Support(4219, stats, ["Attack"]);
+        if (combustion > 0)
+        {
+            var range = new Dictionary<string, (int, int)> { ["fire"] = (combustion, combustion) };
+            var data = new Poe2Gems.LevelSet(0, new Dictionary<string, int>(), range, new Dictionary<string, int>());
+            support = support with { Levels = [support.Levels[0] with { Combat = new(0, 0, [], Sets: [data]) }] };
+        }
         int[] saved = [Poe2Gems.Encode(gem.Row, 1, 0), Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)];
         var gems = new List<Poe2Gems.Gem> { gem, support };
         if (second != null)

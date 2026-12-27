@@ -571,6 +571,7 @@ public static class SupportsPoe2
                 // Other supports can require combo without granting Combo Finisher's damage bonus.
                 const string requirement = "support_combo_finisher_required_number_of_combo_stacks";
                 const string damage = "support_combo_finisher_damage_+%_final";
+                if (data.Stats.ContainsKey("support_fiery_demise_base_buff_duration")) m.FieryGem = gem;
                 bool finisher = data.Stats.ContainsKey(requirement) && data.Stats.ContainsKey(damage);
                 if (finisher) (m.ComboRequired, m.ComboDamage) = (data.Stats[requirement], data.Stats[damage]);
                 foreach (var (stat, value) in data.Stats)
@@ -700,7 +701,7 @@ public static class SupportsPoe2
     /// <summary>One support stat into the modifiers; the ones not known go to <see cref="SkillModifiers.Unapplied"/>.</summary>
     public static void ApplyStat(SkillModifiers m, string stat, int value)
     {
-        if (m.ApplyMinionSupport(stat, value)) return;
+        if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value)) return;
         double more = 1 + value / 100.0;
         switch (stat)
         {

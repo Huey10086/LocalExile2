@@ -291,7 +291,10 @@ public sealed class Poe2Gems
             gems._uncut, gems._starting) { _tags = gems._tags, Triggers = gems.Triggers };
     }
 
-    internal readonly record struct TriggerDamage(int Scale, int Min, int Max);
+    internal readonly record struct TriggerDamage(int Scale, int Min, int Max)
+    {
+        public int Guard { get; init; }
+    }
     internal IReadOnlyDictionary<(string Id, int Level), TriggerDamage> Triggers { get; init; }
         = new Dictionary<(string, int), TriggerDamage>();
 
@@ -308,7 +311,8 @@ public sealed class Poe2Gems
                     table[(effect.Name, level)] = new(scale.GetInt32(), 0, 0);
                 else if (values.TryGetProperty("min", out var min) && values.TryGetProperty("max", out var max)
                     && min.GetInt32() >= 0 && max.GetInt32() >= min.GetInt32() && max.GetInt32() < int.MaxValue)
-                    table[(effect.Name, level)] = new(0, min.GetInt32(), max.GetInt32());
+                    table[(effect.Name, level)] = new(0, min.GetInt32(), max.GetInt32())
+                        { Guard = values.TryGetProperty("guard", out var guard) ? guard.GetInt32() : 0 };
             }
         return table;
     }

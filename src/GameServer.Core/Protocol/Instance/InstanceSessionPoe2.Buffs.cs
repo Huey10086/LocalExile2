@@ -354,6 +354,7 @@ public sealed partial class InstanceSessionPoe2
         _impales.Remove(i);
         _wounds.Remove(i);
         BurstPlague(i, now);
+        FieryDeathReward(i, now);
         FieryDeath(i, now);
         ContagionDeath(i, now);         // InstanceSessionPoe2.Spells.cs
         MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)

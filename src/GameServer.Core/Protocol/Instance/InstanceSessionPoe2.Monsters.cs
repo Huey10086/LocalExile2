@@ -373,6 +373,8 @@ public sealed partial class InstanceSessionPoe2
         // Wave 107: the mana refilled above reaches the client too (it was set on the server only).
         if (_playerMana != manaBefore) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
         ClearPlayerAilments();
+        _supportGuard = 0;
+        _fieryDemise = _natureThorns = default;
         LiftPlayerStun(now);
         sent.AddRange(LiftPlayerCurse());
         _monsterShots.Clear();
@@ -689,13 +691,15 @@ public sealed partial class InstanceSessionPoe2
             measure.Emit("defences", now, actor, PlayerId, new { armour = PlayerArmour(now), evasion = PlayerEvasion(now),
                 block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
                 player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
+        bool retaliate = damage > 0 && monster >= 0 && !attack.AreaImpact && attack.Projectile is null;
+        if (_supportGuard > 0) damage = SpendSupportGuard(damage, now);
         if (damage > 0)
         {
             _rage.Damaged(now);
             RecoupHit(damage, now);
-            if (monster >= 0 && attack.Projectile == null)
-                foreach (var msg in Thorns(monster, now)) yield return msg;
         }
+        if (retaliate)
+            foreach (var msg in Thorns(monster, now)) yield return msg;
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });

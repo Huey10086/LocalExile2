@@ -893,6 +893,7 @@ public sealed partial class InstanceSessionPoe2
         public double PerSecond, Until, Due, Since, Seconds;
         public Poe2DamageType Type;
         public int FieryDeathChance, OpenWound, PlaguePct, PlagueCap;
+        public FieryGrant? Reward;
         public FireFront? Wildfire;
         public double AggravatedFrom = double.PositiveInfinity;
         public bool Mitigated;      // the monster's defences are in PerSecond already (AttackAilments)
@@ -910,7 +911,7 @@ public sealed partial class InstanceSessionPoe2
     // kept, the duration refreshed; its buff when it has one (contagion), with the buff's implementation data.
     private IEnumerable<byte[]> SpellAddDot(int monster, string key, Poe2DamageType type, double perSecond, double until, double now, string? buff = null,
         SpellCast? spreads = null, IReadOnlyList<uint>? data = null, int spread = 0, double? since = null, int fieryDeathChance = 0,
-        int spreadRadius = 0, HashSet<int>? visited = null, int openWound = 0, SkillModifiers? plague = null, SkillModifiers? bleeding = null)
+        int spreadRadius = 0, HashSet<int>? visited = null, int openWound = 0, SkillModifiers? plague = null, SkillModifiers? bleeding = null, FieryGrant? reward = null)
     {
         if (perSecond <= 0) return [];
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
@@ -927,6 +928,7 @@ public sealed partial class InstanceSessionPoe2
             dot.AggravatedFrom = double.PositiveInfinity;
             dot.Seconds = until - now;
             dot.FieryDeathChance = fieryDeathChance;
+            dot.Reward = reward;
             dot.OpenWound = openWound;
             if (bleeding != null)
             {
@@ -1077,6 +1079,7 @@ public sealed partial class InstanceSessionPoe2
         }
         var accrued = new Dictionary<int, double>();
         Dictionary<int, int>? finalIgnites = null;
+        Dictionary<int, FieryGrant>? finalRewards = null;
         var contributors = measure is null ? null : new Dictionary<int, List<long>>();
         foreach (var d in _spellDots.ToList())
         {
@@ -1107,6 +1110,8 @@ public sealed partial class InstanceSessionPoe2
                 // Carry it only for the victim to whose final tick it actually contributed.
                 if (now >= d.Until && d.Key == "ignite" && d.FieryDeathChance > 0)
                     (finalIgnites ??= [])[d.Monster] = d.FieryDeathChance;
+                if (now >= d.Until && d.Key == "ignite" && d.Reward is { } reward)
+                    (finalRewards ??= [])[d.Monster] = reward;
                 var component = measure?.Emit("dot_tick", now, null, MonsterId(d.Monster), new { key = d.Key, rate = d.PerSecond,
                     whole = (int)Math.Floor(d.Due), fraction = d.Due - Math.Floor(d.Due) }, parent: d.Trace);
                 if (component is not null && contributors is not null)
@@ -1129,9 +1134,10 @@ public sealed partial class InstanceSessionPoe2
             using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
                 new { contributors = contributors?.GetValueOrDefault(i)?.ToArray(), amount = (int)damage }));
             _finishingIgnite = (i, finalIgnites?.GetValueOrDefault(i) ?? 0);
+            _finishingReward = finalRewards?.GetValueOrDefault(i);
             _dotDamage = true;
             try { sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: true, overTime: true)); }     // a death spreads a Contagion (OnMonsterKilled)
-            finally { _dotDamage = false; _finishingIgnite = default; }
+            finally { _dotDamage = false; _finishingIgnite = default; _finishingReward = null; }
         }
         sent.AddRange(SpellBombTick(now));
         _spellTicking = false;

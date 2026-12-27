@@ -104,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool buildOnly = false)
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool buildOnly = false, SkillModifiers? source = null)
     {
         if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
@@ -118,6 +118,9 @@ public sealed partial class InstanceSessionPoe2
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
             buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1, buildOnly: buildOnly);
         if (outcome == StunPoe2.Outcome.None) yield break;
+        if (source is { GuardDurationMs: > 0 })
+            GainSupportGuard(outcome == StunPoe2.Outcome.Heavy ? source.GuardOnHeavy : source.GuardOnStun,
+                source.GuardDurationMs / 1000d, now);
         // Unlike a regular swing, a scripted charge has its contact queued in the boss scheduler.
         if (outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) && boss.Current?.Move.ChargeLine == true)
             boss.Current = null;

@@ -20,7 +20,7 @@ public sealed partial class InstanceSessionPoe2
         if (i < 0 || !MonsterAlive(i) || BossUntargetable(i, now)) yield break;
         if (strike != null && _thornsHits >= Math.Max(strike.Barbs, strike.DoubleBarbs)) yield break;
         var stats = CombatStatsLocked(now);
-        if (stats.Count == 0) yield break;
+        if (stats.Count == 0 && _natureThorns.Until <= now) yield break;
         double factor = 1 + (S(stats, "thorns_damage_+%") + _persistentBonuses.Thorns) / 100d;
         if (factor <= 0) yield break;
         if (strike != null && _thornsHits < strike.DoubleBarbs) factor *= 2;
@@ -28,6 +28,11 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (type, min, max, block) in ThornsTypes)
         {
             int low = Math.Max(0, S(stats, min)), high = Math.Max(low, S(stats, max));
+            if (type == DamageType.Cold && _natureThorns.Until > now)
+            {
+                low += _natureThorns.Min;
+                high += _natureThorns.Max;
+            }
             if (high == 0 || S(stats, block) != 0 || !MonsterAlive(i)) continue;
             int before = _monsterLife[i];
             foreach (var msg in Secondary(i, WholeHit(_random.Next(low, high + 1) * factor), type, now)) yield return msg;

@@ -26,7 +26,10 @@ public sealed partial class InstanceSessionPoe2
         if (mods is null) yield break;
         foreach (var m in ControlOnHit(i, before, hit, mods, skill, now, crit)) yield return m;
         if (mods.ConsumesFreeze && IsMonsterFrozen(i, now))
+        {
             foreach (var msg in ConsumeFreeze(i, mods.ChillOnConsume, skill, now)) yield return msg;
+            foreach (var msg in ExchangeFreeze(mods, skill, now)) yield return msg;
+        }
         if ((mods.ForgeNormal > 0 || mods.ImpactRadius > 0) && MonsterHeavyStunned(i, now))
         {
             if (mods.ForgeNormal > 0) Forge(i, mods, now, heavyBefore);

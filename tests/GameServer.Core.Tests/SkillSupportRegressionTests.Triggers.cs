@@ -8,6 +8,7 @@ public partial class SkillSupportRegressionTests
     // Only the rows the synthetic level-one encounters use. No external files required.
     private static Dictionary<(string, int), Poe2Gems.TriggerDamage> SyntheticTriggers() => new()
     {
+        [("TriggeredMorrigansInsightPlayer", 1)] = new(0, 3, 5) { Guard = 16 },
         [("LivingLightningZapAttack", 1)] = new(1000, 0, 0),
         [("LivingLightningZapSpell", 1)] = new(0, 1, 2),
         [("LivingLightningZapAttackTwo", 1)] = new(1000, 0, 0),

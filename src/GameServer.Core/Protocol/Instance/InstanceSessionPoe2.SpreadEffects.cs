@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
             try
             {
                 foreach (var msg in SpellAddDot(i, "ignite", Poe2DamageType.Fire, source.PerSecond, now + front.Duration,
-                    now, "ignited", fieryDeathChance: source.FieryDeathChance, spreadRadius: front.Radius, visited: front.Visited))
+                    now, "ignited", fieryDeathChance: source.FieryDeathChance, spreadRadius: front.Radius, visited: front.Visited, reward: source.Reward))
                     yield return msg;
             }
             finally { _dotsMitigated = outer; }
