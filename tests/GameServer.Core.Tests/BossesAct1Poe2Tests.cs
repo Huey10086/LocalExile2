@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Act 1 boss scripts (PORTING-POE2.md, wave 76): every boss registered, its moves among its own variety's
 /// GrantedEffects (build 26744644), its phases in order, its quest flags, and the fights run on the framework (Beira's
 /// phase 2, Count Geonor's transformation into the Putrid Wolf).</summary>
-public class BossesAct1Poe2Tests
+public partial class BossesAct1Poe2Tests
 {
     // MonsterVarieties.GrantedEffects of each scripted variety, as GrantedEffects Ids (dat.py, build 26744644).
     static readonly Dictionary<string, string[]> Effects = new()

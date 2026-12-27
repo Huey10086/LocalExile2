@@ -516,6 +516,16 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // Root and hand-over forms share the same attempt boundary. In particular, the
+    // previous form's arena timeout and invulnerability cannot carry into a new spawn.
+    private static void EndBossAttempt(BossState b)
+    {
+        (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
+        (b.UntargetableUntil, b.LeftCreationStance) = (double.NegativeInfinity, false);
+        b.Attempt++;
+        b.Ready.Clear();
+    }
+
     // The fight starts again: back to the spawn, full life, phase 1, the bar and the start states as at the creation.
     private IEnumerable<byte[]> ResetBoss(int i, BossState b, double now)
     {
@@ -523,17 +533,15 @@ public sealed partial class InstanceSessionPoe2
         var ctx = Context(i);
         int phaseBefore = b.Phase;
         bool leftStance = b.LeftCreationStance;
-        (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
-        (b.UntargetableUntil, b.LeftCreationStance) = (double.NegativeInfinity, false);
-        b.Attempt++;   // what the attempt scheduled (hits, telegraphs, script steps) is dropped
-        b.Ready.Clear();
+        EndBossAttempt(b);
+        foreach (var m in ClearAttemptEffects(i, remainsVisible: !b.Away)) yield return m;
         (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, now, null, null, null, null);
         // The monsters the fight woke go back (removed, dormant again: the next attempt summons them afresh).
         foreach (var m in PutBackWoken(b, now)) yield return m;
         if (b.Away)
         {
             // One that turned into its next form is created again, as at the start.
-            b.Away = false;
+            b.Away = b.Risen = false;
             b.Object = b.Initial;
             foreach (var m in WakeDormant(i, b.Spawn, now, emerge: false)) yield return m;
             s.Aggro = false;
@@ -580,11 +588,12 @@ public sealed partial class InstanceSessionPoe2
             if (own is not null)
             {
                 foreach (var m in PutBackWoken(own, now)) yield return m;
-                (own.Fighting, own.Phase, own.PendingPhase, own.Current, own.LeftCreationStance) = (false, 0, null, null, false);
-                own.Attempt++;
-                own.Ready.Clear();
-                own.Woken.Clear();
+                EndBossAttempt(own);
+                // WakeDormant uses CurrentObject as the next creation template.
+                own.Object = own.Initial;
+                own.Risen = false;
             }
+            foreach (var m in ClearAttemptEffects(k, remainsVisible: false)) yield return m;
             _dormant[k] = true;
             _monsterLife[k] = 0;
             _usedCorpses.Add(k);

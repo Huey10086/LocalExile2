@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// change of a boss created in its pre-emerge stance (BossBase.ot introsequence, CTS1BossFightStart), the big bar hidden
 /// by disable_life_bar after the player's death, the fight's states, adds and pending hits cleared, and a barrage hit at
 /// each contact of its clip.</summary>
-public class BossResetPoe2Tests
+public partial class BossResetPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] Resurrect = Convert.FromHexString("006C0000");
