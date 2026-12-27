@@ -7,6 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>A monster projectile skill's record carries its stat set (Poe2SkillRecordStats; PORTING-POE2.md, "Monster
 /// projectiles and other delivered effects", *Why no monster projectile was drawn*): the client reads a skill's stats from
 /// its record only, and its volley fires nothing while virtual_base_number_of_projectiles is 0.</summary>
+[Collection(nameof(Poe2SkillRecordStats))]
 public class ProjectileSkillStatsPoe2Tests
 {
     // Client stat keys (Stats.datc64 row + 1) for 1.0.1, 1.0.0 and 0.5.5.

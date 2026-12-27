@@ -304,8 +304,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     {
         int slash = p.LastIndexOf('/');
         if (slash < 0) return null;
-        var data = read(p[..(slash + 1)] + "alttiles/" + reskin + "/" + reskin + "_" + p[(slash + 1)..^4] + ".tmd");
-        if (data is null) return null;
+        // Several tile definitions can reuse a single reskinned mesh. Cache the parsed
+        // file (including misses), but resolve virtual models in each tile's own folder.
+        var records = ObjectFile(p[..(slash + 1)] + "alttiles/" + reskin + "/" + reskin + "_" + p[(slash + 1)..^4] + ".tmd");
+        if (records is null) return null;
         // The copy's records are named "<reskin>_<name>". The captures keep that name when its .ao exists (1_3_14_1's
         // lunaris_temple_to_battlefront_… pillars, beside the original .ao); else they place "<.tdt folder>/<name>.ao"
         // (its Hull) when the record starts with the Reskin as the master writes it (case counts) and that .ao exists,
@@ -313,7 +315,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         // rot_…_assHole02 / rot_…_bellyfx (no such files) and 2_10_6's blood_…_cartblocker (master "Blood") keep it.
         // The client code that does it was not found.
         string prefix = reskin + "_";
-        return TileObjectFile.Parse(data)
+        return records
             .Select(o => o.Name.StartsWith(prefix, StringComparison.Ordinal) && Text(o.VirtualModel(tdtPath)) is null &&
                 o with { Name = o.Name[prefix.Length..] } is var original && Text(original.VirtualModel(tdtPath)) is not null ? original : o)
             .ToList();

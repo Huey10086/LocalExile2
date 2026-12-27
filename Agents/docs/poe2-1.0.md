@@ -59,6 +59,13 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
+## Ordinary gear candidates
+
+`Poe2Drops.GearBases` reuses a read-only list for the same loaded item table and level through 100.
+Higher levels are filtered on demand. Loading a new table gives it independent lists. Eligibility,
+row order and random selection stay the same. The pool test in `DropsPoe2Tests` checks level
+boundaries, order, sharing and table isolation.
+
 ## Equipment quality (ITEM-05)
 
 See the [weapon and listed-item checks](poe2-weapon-quality.md) for build 27643583.
@@ -100,6 +107,13 @@ also requires the requested level when the gem specifies one.
 [SkillKindsPoe2Tests](../../tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs) compares a mid-area change with
 a fresh entry and checks the missing definition, the other slot's pending summons and Spirit priority.
 These are server tests. The client's handling of the expanded area-entry list still needs a live check.
+
+## Support multipliers on hits and ailments
+
+Faster burning raises ignite damage per second and shortens the burn in the same proportion before
+tick rounding. Swift Affliction scales damaging ailments. Overpower scales stun damage on supported
+weapon hits without increasing the hit's life damage. See `AilmentSupportScalingTests` for the
+stat checks. These checks do not measure rendered effects or final tick rounding.
 
 ## Reproduce the offline tests
 
@@ -207,6 +221,11 @@ is rejected. Nothing is installed over active data. Only use output from a compl
 `false`. Keep the generated files out of Git. During staging the generator ignores `QUEST_OBJECTS_OUT`,
 so a standalone output override cannot overwrite an existing quest catalogue.
 
+The last step, `client_constants`, reads the 64-byte table of the client's latency side channel from the program beside
+`Bundles2` (`Poe2LatencyAnswers.cs`). It runs for 1.0.1 only and is left out, with a note, when only the bundles are
+there. To add the file to existing data, run `python -B scripts/re/poe2/client_constants.py`; without it the Gateway
+works as before, but the client's F1 network graph climbs.
+
 On Steam build **27491293**, all 23 steps produced 27 JSON files. Build detection worked with `Game_POE2_BUILD` unset. The staged Clearfell round trip passed,
 and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the [level generation notes](re/011-level-generation.md).
 With `--later-acts --client-tables`, the generator produced 203 files in 26 steps. Regenerate older stages
@@ -308,7 +327,23 @@ Use `Game_POE2_LATER_ACTS=1` on both processes. Enable `Game_POE2_QUEST_OBJECTS=
 `Game_POE2_REWARD_WINDOW=1` on the Gateway. The optional `Game_POE2_LATER_OBJECTS=all`
 includes NPC component layouts without live verification. Leave proximity kill credit
 off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
-failures. G5_15 still fails terrain fill on the tested client data.
+failures. G5_15 uses seed 2 for a route through Noble Terraces. The Cradle of the Nine
+(G5_13) needs in-area travel enabled (the default) to reach its arena. See the
+[Act 5 terrain checks](re/011-level-generation.md#act-5-arena-and-terraces).
+
+## Combo Finisher on gem attacks
+
+A melee gem with the Combo Finisher requirement and damage stats keeps its own counter in the area.
+A damaging melee hit from another Strike adds one while the finisher can use the active weapon.
+An accepted finisher spends its counter once, before the swing. A rejected attempt costs no mana,
+and failed payment preserves the counter. A held repeat checks again. A real weapon-set change or
+six seconds without a new Strike resets progress. Changing supports resets that slot.
+
+The requirement and multiplier come from the equipped support. The timeout and weapon-set reset
+follow the Combo keyword. This covers the native gem attack path, including ground and targeted uses.
+It does not implement intrinsic combo skills, other supports that use combo, channel behaviours or a
+client counter display. Run the server regression with
+`dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~ComboFinisherPoe2Tests`.
 
 ## Support gem sockets
 
@@ -334,6 +369,18 @@ level 12 Witch with Echo and two Rubies in the main hand.
 
 On the same client a Rusted Cuirass with an empty augment socket showed no ring with code 3 or 4, and a rune could not
 be placed. What that socket needs is not known yet.
+
+A support in a skill slot keeps its quality and corruption. The character's gem list stores them in a second entry
+(`Poe2Gems.EncodeSupportState`), because the support's own 32-bit entry is full. The save format is unchanged: old saves
+load with quality 0, and an older server drops the extra entries. Quality lost before this change cannot be recovered.
+Covered by unit tests only, not tried with a client.
+
+## Time Snap
+
+A registered Time Snap cast restores other stored skill uses when the cast completes. The caster
+still pays mana and keeps Time Snap's cooldown. The Time Snap cases in `SkillCooldownsPoe2Tests`
+use a two-charge skill and cover insufficient mana. This does not grant the ascendancy skill to a
+character or change weapon reload timers.
 
 ## Mouse movement
 
@@ -390,6 +437,11 @@ Existing saved gems have no provenance and are preserved.
 Upgrading a socketed skill requires a row for the exact base level of the uncut gem.
 If that row is missing, both gems and the linked supports stay in place. Equipment
 bonuses affect the active skill while the saved gem keeps its base level.
+The client adds "+N to Level of all … Skills" to the level it shows itself, from the player's Stats component
+and by the gem's GemTags (1.0.1: tooltip 0x142adb0bb, total 0x142921a50, global modifiers 0x142922820). A raised gem
+shows the total and "+1 Level from Global Modifiers". Worn items' and passives' level stats therefore go out with the
+sheet (`Poe2GemLevelStats`, keys from the GemTags client table), and the skill record counts them by the same tags.
+The stats of corrupted gems (`corrupted_skill_gem_level_+`, `corrupted_spell_skill_gem_level_+`) are neither sent nor counted.
 The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
 before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
 Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic
@@ -547,7 +599,8 @@ With the optional endgame enabled, `/atlas run <node>` prepares the layout and m
 If generation fails or the entrance cannot reach every required target, the player stays in the hub with the waystone
 and any earlier portals intact. Retry the command for a fresh seed. A successful run reuses the checked layout and
 monsters on re-entry. The [server tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) use synthetic encounters
-and check four-direction walk-grid connectivity. Live map traversal still needs verification.
+and check four-direction walk-grid connectivity. One map was [walked and completed in the client](poe2-first-waystone.md#graphical-client-run).
+Other layouts still need live verification.
 
 If a map boss marker is blocked, preparation can place that boss one cell north, south, east or west on open
 ground. The entrance must still reach the resulting position. A valid marker stays in place. This adjustment
