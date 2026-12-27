@@ -10,7 +10,7 @@ public sealed partial class InstanceSessionPoe2
         public readonly Queue<double> Cadence = new();
         public double LockedUntil, VampiricReady, LastCritical, AncestralReady, SpiritReady;
         public int AncestralLeft;
-        public int RuthlessUses, Shots;
+        public int RuthlessUses, Shots, Blocks, Shards;
         public bool Charged;
         public double? LastSeal, WalkedAtUse;
     }
@@ -119,23 +119,6 @@ public sealed partial class InstanceSessionPoe2
             clock.LockedUntil = now + m.CadenceLock / 1000d;
         }
         return speed;
-    }
-
-    private void Unleash(SpellCast c, double release)
-    {
-        if (_staffSeals != null) StaffUnleash(c, release);
-        var cast = c.Cast;
-        if (cast.ResolvedSupports is not { SealedSkill: > 0, SealCap: > 0, SealInterval: > 0 } m ||
-            cast.Is("Channel") || GemOf(cast.SkillId) is not { } g) return;
-        var clock = ClockFor(cast.SkillId, g.Gem.Row);
-        double interval = Math.Max(.01, cast.Seconds * m.SealInterval / 100d);
-        double elapsed = cast.Now - (clock.LastSeal ?? cast.Now);
-        int seals = Math.Clamp((int)(elapsed / interval), 0, m.SealCap);
-        clock.LastSeal = cast.Now - (seals == m.SealCap ? 0 : elapsed % interval);
-        if (seals == 0) return;
-        var echo = c with { More = c.More * Math.Max(0, 1 + m.SealDamage / 100d) };
-        for (int n = 1; n <= seals * m.SealRepeats; n++)
-            Schedule(release + .1 * n, t => SpellReleaseAt(echo, t), cancellable: true);
     }
 
     private readonly Dictionary<int, (double Stored, double Cap)> _plague = [];
@@ -259,6 +242,7 @@ public sealed partial class InstanceSessionPoe2
     {
         while (_blockedHits.Count > 0 && _blockedHits.Peek() <= now - 4) _blockedHits.Dequeue();
         _blockedHits.Enqueue(now);
+        GrantBlockSeals();
     }
 
     // One pair of echoes for the paid Strike. Their impacts reuse the hit data, never its payment.

@@ -56,6 +56,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed record SpellCast(SkillCastPoe2 Cast, SpellDef Def, double More, double Area)
     {
         public uint SkillId => Cast.SkillId;
+        public bool WildProjectiles { get; init; }
         public int? Target => Cast.Monster;
         public (int X, int Y) Aim => Cast.Aim;
     }
@@ -132,8 +133,9 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         double release = cast.Start + PlayerContact(cast.Effect?.Id ?? def.EffectId, cast.SkillId, cast.Seconds, SpellRelease);
+        if (def.Kind == SpellKind.Projectile && WildNova(c)) c = c with { WildProjectiles = true };
+        c = PrepareEchoes(c, release);
         Schedule(release, t => SpellReleaseAt(c, t), cancellable: true);
-        Unleash(c, release);
         return sent;
     }
 
@@ -164,23 +166,26 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- what a spell does when it leaves ----
 
-    private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now)
+    private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now, (int X, int Y)? cascade = null)
     {
         var from = Walk.Cell(now);
         // Where the client's action aims when the spell leaves: its target object's position now, else its own cell
         // (ReleaseAim). The cast's aim was taken at the use, a cast time earlier.
-        var aimed = ReleaseAim(c.Cast, from, now);
+        var aimed = cascade is { } point ? (X: point.X - from.X, Y: point.Y - from.Y) : ReleaseAim(c.Cast, from, now);
+        if (cascade != null) c = c with { Cast = c.Cast with { Monster = null } };
         using var release = measure?.Enter(measure.Emit("release", now, PlayerId, c.Cast.Target,
             new { family = c.Def.Kind.ToString(), c.Cast.Key, aim_at_use = c.Cast.AimCell, aim = (from.X + aimed.X, from.Y + aimed.Y) }, c.SkillId));
         c = c with { Cast = c.Cast with { From = from, Aim = aimed } };
         var def = c.Def;
         var main = def.Main!;
         double radius = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
-        var at = SpellClamp(from, c.Aim, Poe2Spells.DefaultRange);
+        var at = cascade ?? SpellClamp(from, c.Aim, Poe2Spells.DefaultRange);
+        if (cascade == null) SpellCascade(c, at, radius, now);
         SpellLeavesGround(c, from, at, now);   // wave 81: the ground it leaves (InstanceSessionPoe2.GroundEffects.cs)
         switch (def.Kind)
         {
             case SpellKind.Projectile:
+                if (c.WildProjectiles) SpellLaunch(c, main, (from.X, from.Y), c.Aim, 8, now, wild: true);
                 SpellLaunch(c, main, (from.X, from.Y), c.Aim, SpellProjectileCount(c, main), now);
                 return [];
             case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
@@ -198,7 +203,7 @@ public sealed partial class InstanceSessionPoe2
                 return [];
             }
             case SpellKind.Nova:
-                return SpellHitArea(c, main, from, radius, now);
+                return SpellHitArea(c, main, cascade != null || c.Cast.ResolvedSupports?.ProjectNova == true ? at : from, radius, now);
             case SpellKind.Chain:
                 return SpellChain(c, main, from, SpellPick(c, now), Math.Max(0, main.Chains), now);
             case SpellKind.Ground:
@@ -323,13 +328,13 @@ public sealed partial class InstanceSessionPoe2
     // (the contact, Poe2Projectiles.Fire) in its fan (Poe2Projectiles.Fan), each stepping cell by cell and touching a
     // monster by the client's rule; else as before: the first along the aim, the others alternately either side of it
     // over the spread. All round for a nova of projectiles.
-    private void SpellLaunch(SpellCast c, SpellPayload part, (double X, double Y) origin, (int X, int Y) aim, int n, double now)
+    private void SpellLaunch(SpellCast c, SpellPayload part, (double X, double Y) origin, (int X, int Y) aim, int n, double now, bool wild = false)
     {
         double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
         double angle = length == 0 ? Math.PI / 2 : Math.Atan2(aim.Y, aim.X);
-        bool round = part.Has("projectiles_nova") || c.Cast.ResolvedSupports?.NovaShots > 0;
+        bool round = wild || part.Has("projectiles_nova") || c.Cast.ResolvedSupports?.NovaShots > 0;
         double spread = (c.Def.EffectId == "SparkPlayer" ? SparkSpreadDegrees : SpellSpreadDegrees) * Math.PI / 180;
-        double speed = SpellProjectileSpeed(c.Def), range = SpellProjectileRange(c.Def, part, speed);
+        double speed = SupportedSpeed(c), range = SpellProjectileRange(c.Def, part, speed);
         n = Math.Max(1, n);
         bool spark = SparkPaths && !round && c.Def.First.Stat("spark_pathing_width_bounds") > 0;
         var own = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
@@ -613,7 +618,7 @@ public sealed partial class InstanceSessionPoe2
             AlternateSideChancePercent: first.Stat("spark_chance_to_force_alternate_angle_side_%"),
             AbsoluteAngleOverrideDegrees: first.Stat("spark_projectile_absolute_angle_override_deg"));
         double clearMs = first.Stat("spark_min_time_between_target_clearing_ms");
-        float speed = (float)(SpellProjectileSpeed(c.Def) * UnitsPerCell);
+        float speed = (float)(SupportedSpeed(c) * UnitsPerCell);
         bool pierce = part.Has("always_pierce") || first.Has("always_pierce");
         var flown = new List<(Poe2SparkPath.Seed, Poe2SparkPath.Flight)>();
         for (int k = 0; k < n; k++)
@@ -638,7 +643,7 @@ public sealed partial class InstanceSessionPoe2
             SparkFlyCells(c, part, flight, clearSeconds, pierce, now);
             return;
         }
-        double cellsPerSecond = SpellProjectileSpeed(c.Def);
+        double cellsPerSecond = SupportedSpeed(c);
         double step = cellsPerSecond > 0 ? FlightStep / cellsPerSecond : 0.01;
         var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
         double end = flight.End;

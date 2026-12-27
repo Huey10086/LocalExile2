@@ -571,6 +571,8 @@ public static class SupportsPoe2
                 // Other supports can require combo without granting Combo Finisher's damage bonus.
                 const string requirement = "support_combo_finisher_required_number_of_combo_stacks";
                 const string damage = "support_combo_finisher_damage_+%_final";
+                if (data.Stats.ContainsKey("support_spell_echo_number_of_echo_cascades"))
+                    m.AddedCooldownMs = Math.Max(m.AddedCooldownMs, gem.At(level)?.Combat?.CooldownMs ?? 0);
                 if (data.Stats.ContainsKey("support_fiery_demise_base_buff_duration")) m.FieryGem = gem;
                 bool finisher = data.Stats.ContainsKey(requirement) && data.Stats.ContainsKey(damage);
                 if (finisher) (m.ComboRequired, m.ComboDamage) = (data.Stats[requirement], data.Stats[damage]);
@@ -599,6 +601,7 @@ public static class SupportsPoe2
             m.Unapplied.Add("lightning_damage_roll_always_min_or_max");
         if (m.Stats.TryGetValue("supported_active_skill_gem_quality_%", out int quality))
             Poe2GemQuality.Apply(skill, m, quality);
+        m.ProjectileSpeedIncrease += m.CastSpeedIncrease * m.CastToSpeed / 100;
         if (m.Ballistics && m.ProjectileSpeedIncrease != 0)
             m.More.Add(new(m.ProjectileSpeedIncrease, Scope: HitScopePoe2.Projectile));
         if (m.Applied.Count > 0) ResolveRecordStats(m, skill.RecordKeys);
@@ -701,7 +704,8 @@ public static class SupportsPoe2
     /// <summary>One support stat into the modifiers; the ones not known go to <see cref="SkillModifiers.Unapplied"/>.</summary>
     public static void ApplyStat(SkillModifiers m, string stat, int value)
     {
-        if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value) || m.ApplyRhythmSupport(stat, value)) return;
+        if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value) || m.ApplyRhythmSupport(stat, value)
+            || m.ApplyEchoSupport(stat, value)) return;
         double more = 1 + value / 100.0;
         switch (stat)
         {
