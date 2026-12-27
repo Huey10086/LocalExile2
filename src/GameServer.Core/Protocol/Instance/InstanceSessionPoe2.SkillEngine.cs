@@ -31,6 +31,7 @@ public sealed partial class InstanceSessionPoe2
         registry.Add("ManaDrainPlayer", new SkillBehaviourPoe2((s, cast) => s.CastWeaponUtility(cast)));
         registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
             { WhileMoving = true, Release = (s, cast) => s.EndWither(cast) });
+        registry.Add(ParryEffect, new SkillBehaviourPoe2((s, cast) => s.StartParry(cast)) { Held = false, Seconds = _ => ParrySeconds });
         return registry;
     }
 
@@ -71,6 +72,8 @@ public sealed partial class InstanceSessionPoe2
     private (Poe2Gems.Gem Gem, int Level, byte Slot)? GemOf(uint skillId)
     {
         // A grant has the gem's effect and level but no skill-slot supports.
+        if (skillId == Poe2StartingSkills.OffHandGrantedSkillId && BucklerParry is { } parry)
+            return (parry, 1, 0xfe);
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && _weaponUtility is { } utility)

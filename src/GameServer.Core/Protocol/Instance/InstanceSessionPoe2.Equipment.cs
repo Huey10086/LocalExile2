@@ -263,7 +263,7 @@ public sealed partial class InstanceSessionPoe2
         // The off-hand grant has a different actor id, so equipping a sceptre keeps the wand spell.
         var offHand = Poe2Equipment.IsSceptre(OffHand) && Poe2StartingSkills.Granted(OffHand, _gemTable) is { } grant
             ? grant with { Id = Poe2StartingSkills.OffHandGrantedSkillId }
-            : null;
+            : BucklerGrant(hand);
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
             Poe2StartingSkills.WeaponGrantedSkillId, Poe2StartingSkills.OffHandGrantedSkillId };
         return
@@ -295,6 +295,7 @@ public sealed partial class InstanceSessionPoe2
         var sources = HandSources();
         bool mainChanged = !ReferenceEquals(_handSources.Main, sources.Main);
         bool offChanged = !ReferenceEquals(_handSources.Off, sources.Off);
+        if (offChanged) _parryStart = double.NegativeInfinity;
         _handSources = sources;
         bool Replaced(uint id) => id switch
         {

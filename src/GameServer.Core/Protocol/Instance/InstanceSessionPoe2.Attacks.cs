@@ -44,12 +44,14 @@ public sealed partial class InstanceSessionPoe2
         return Math.Max(1, Poe2ProjectileCount.Volley(view, Poe2ProjectileCount.KindOf(g.Gem.Effect.Types)));
     }
 
-    /// <summary>Whether the server refuses a use of the skill: a gem attack whose weapon requirement the main hand does not
+    /// <summary>Whether the server refuses a use of the skill: a gem attack whose weapon requirement the relevant hand does not
     /// meet (Lightning Arrow without a bow, Rolling Slam without a mace). The client greys it; a use that still comes gets
     /// no echo and costs nothing.</summary>
     private bool AttackRefused(uint skillId)
     {
-        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
+        if (GemAttackOf(skillId) is not { } g) return false;
+        if (g.Gem.Is("ShieldSkill")) return ShieldRefused(g.Gem);
+        if (AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
         var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
         return !AttacksPoe2.WeaponAllows(g.Gem, skill is null ? 0 : AttackPoe2.WieldableOf(skill));
     }
@@ -76,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
         public bool Follows, Lands;
         // The supports' chance (percent) to pierce a monster struck once PierceLeft is used up; what it has done so far.
         public int PierceChance;
-        public bool Pierced, Forked, Chained, Burst;
+        public bool Pierced, Forked, Chained, Burst, Returning;
         public bool CanFork;
         public bool FromPlayer = true;
         // The monster the use named, and this arrow's place in its volley: at the release the volley turns to where
@@ -213,6 +215,8 @@ public sealed partial class InstanceSessionPoe2
             combat = InstanceGemsPoe2.Supported(shot.Combat, SupportsPoe2.Modifiers(g.Gem, g.Supports));
             shape = AttackShapePoe2.Projectile;
         }
+        if (g.Gem.Is("ShieldSkill") && ShieldHitBasis(g.Gem, combat) is { } shield)
+            weapon = weapon with { MinimumDamage = shield.Min, MaximumDamage = shield.Max };
         var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo) { PassiveIncrease = AttackPassiveIncrease(skillId, weapon) };
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
@@ -450,6 +454,7 @@ public sealed partial class InstanceSessionPoe2
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
         int damage = Increased(_random.Next(minimum, Math.Max(minimum, maximum) + 1), use?.PassiveIncrease ?? 0);
+        if (HasBuff(MonsterId(i), "parried", now)) damage = Increased(damage, 50);
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
         AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage) : null;
         if (CombatRules && roll is null) yield break;
@@ -583,6 +588,7 @@ public sealed partial class InstanceSessionPoe2
             }
             if (reach >= 0) p.Flown = reach;
             if (!done) continue;
+            if (ReturnThrownShield(p, wall ?? p.Flown, now)) continue;
             // It struck nothing that set its further sets off: they follow at the wall, or where it lands.
             if (p is { Follows: true, Use: { } landed } && !p.Burst && (wall is not null || p.Lands))
             {

@@ -683,6 +683,13 @@ public sealed partial class InstanceSessionPoe2
         using var hit = measure?.Enter(measure.Emit("hit", now, actor, PlayerId, new { rolled, minimum = attack.MinimumDamage,
             maximum = attack.MaximumDamage, attack.EffectsPerLevelRow }, attack.SkillId));
         LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
+        if (LastDefence == DefenceOutcome.Hit && monster >= 0 && attack.Projectile == null && ParryWindow(now))
+        {
+            LastDefence = DefenceOutcome.Blocked;
+            foreach (var message in ApplyBuff(MonsterId(monster), "parried", 2, now,
+                Poe2StartingSkills.OffHandGrantedSkillId, values: [50, 0]))
+                yield return message;
+        }
         measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.

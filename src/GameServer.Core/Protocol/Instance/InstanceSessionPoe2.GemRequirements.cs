@@ -18,6 +18,8 @@ public sealed partial class InstanceSessionPoe2
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
             return false;
+        // The warcry and other skill-kind handlers run before attacks.
+        if (g.Gem.Is("ShieldSkill") && ShieldRefused(g.Gem)) return true;
         if (SupportsOf((byte)slot).Any(s => s.Gem.RequiredLevel(s.Level) > _level)) return true;
         var stats = CombatStatsLocked(now);
         // The saved level, not EquippedLevel: the client takes it from the gem's item.

@@ -248,7 +248,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
             .U8((byte)((Mirrored ? 0x1 : 0) | (Foresight != 0 ? 0x80 : 0)));
-        if (InherentSkill is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
+        // The implicit display grant has no stored skill. Materialize it only for the identified item payload.
+        Item? parry = Poe2Build.Is101 && Identified && InherentSkill == null &&
+            Mods.Any(m => m.Section == ModSection.Implicit && m.Hash == 26869)
+            ? new Item(InstanceSessionPoe2.ParryGemHash, ["Base", "SkillGem", "Quality", "Sockets"], 44893) : null;
+        if ((InherentSkill ?? parry) is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
         else w.U8(0);
         w.U8(0);
         MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount);
