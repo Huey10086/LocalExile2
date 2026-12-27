@@ -44,6 +44,31 @@ public class BundleFileTests
     }
 
     [Fact]
+    public void A_small_slice_does_not_copy_the_other_compressed_chunks()
+    {
+        // Two plain test chunks, with the requested bytes at the end of the bundle.
+        const int size = 1 << 20;
+        var data = new byte[68 + size + 2];
+        void Field(int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(at), value);
+        Field(0, size + 2);
+        Field(4, size + 2);
+        Field(12, 9);
+        Field(36, 2);
+        Field(40, size);
+        Field(60, size);
+        Field(64, 2);
+        "ab"u8.CopyTo(data.AsSpan(68 + size));
+
+        var decoder = new Decoder();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var result = BundleFile.DecompressSlice(data, size, 2, decoder);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal("ba"u8.ToArray(), result);
+        Assert.Equal(1, decoder.Calls);
+        Assert.True(bytes < size, $"Copied a skipped block while reading 2 bytes ({bytes} allocated)");
+    }
+
+    [Fact]
     public void Equal_lengths_alone_never_select_stored_mode()
     {
         var decoder = new Decoder();
