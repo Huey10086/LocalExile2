@@ -239,6 +239,40 @@ public partial class SkillSupportRegressionTests
     }
 
     [Theory]
+    [InlineData(true, 100, 2)]
+    [InlineData(false, 100, 1)]
+    [InlineData(true, 0, 1)]
+    public void Tear_repeats_a_killing_skills_charge_only_against_bleeding_enemies(bool bleed, int chance, int charges)
+    {
+        var s = Strike(0, bleed ? new() { ["base_chance_to_inflict_bleeding_%"] = 100 } : [],
+            life: 180, second: new() { ["on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies"] = chance,
+                ["skill_grant_X_power_charges_against_normal_and_magic_monsters"] = 1 });
+        Swing(s, firstHitOnly: true);
+        Assert.Equal(0, s.Charges(ChargeTypePoe2.Power, .9));
+        Swing(s, 1, slot: 1);
+        Assert.Equal(0, s.MonsterLife(0));
+        Assert.Equal(charges, s.Charges(ChargeTypePoe2.Power, 2));
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(100, 1)]
+    public void Bifurcate_checks_combo_before_payment_and_spends_it_once(int additional, int strikes)
+    {
+        var s = Strike(0, new() { ["attacks_roll_crits_twice"] = 1,
+            ["support_combo_finisher_required_number_of_combo_stacks"] = 2 },
+            manaCost: 100, second: new() { ["additional_combo_gain_chance_%"] = additional });
+        Assert.Empty(s.Handle(Use(), 0));
+        Assert.Equal(1000, s.PlayerMana);
+        for (int k = 1; k <= strikes; k++)
+            Assert.Equal(100, Swing(s, 2 * k, slot: 1));
+        Assert.Equal(100, Swing(s, 6));
+        Assert.Empty(s.Handle(Use(), 8));
+        Assert.Equal(100, Swing(s, 10, slot: 1));
+        Assert.Empty(s.Handle(Use(), 17));
+    }
+
+    [Theory]
     [InlineData(true, 200)]
     [InlineData(false, 100)]
     public void Tear_repeats_on_kill_mana_only_against_bleeding_enemies(bool bleed, int recovery)

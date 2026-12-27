@@ -10,10 +10,12 @@ This fork branch records a merge rehearsal on `ee070019`. Use the [standalone ch
 - Cache the item candidates selected by the new drop rules. Retain the quest reward, resistance and equipment inputs to the character sheet.
 - Preserve socket quality and corruption independently from extended levels. Moving an entire gem transfers its embedded socket state. A skill slot and a free support use different item flags. Old writers can still truncate levels over 15 if they re-save the fallback entry.
 - Preserve the sprint and held-input changes. No claim about live frame pacing or rubber-banding.
+- Keep the per-skill finisher counters when combining #236 with #245. Exclude damage over time from repeat kills. Keep the Tear and Bifurcate cases and one copy of the Essence Harvest death/dismissal test.
+- Retain the action and movement records from #235, minion reservation changes from #231 and the class and respec checks from #246.
 
 ## Offline checks
 
-Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following [the skill notes](poe2-supported-skills.md). Run the unfiltered Release suites for both profiles. In the combined checkout each profile passed 4,137 tests with 20 skipped and zero failures. The Python suites passed 132 tests in total. Private Gateway checks and live client behaviour remain unverified.
+Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following [the skill notes](poe2-supported-skills.md). Run the unfiltered Release suites for both profiles. In the combined checkout each profile passed 4,384 tests with 22 skipped and zero failures. The Python suites passed 138 tests in total. Private Gateway checks and live client behaviour remain unverified.
 
 ## Included upstream pull request heads
 
@@ -26,11 +28,11 @@ Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following 
 | [#211](https://github.com/Ehco/LocalExile2/pull/211) | [b7621c3ba](https://github.com/Ehco/LocalExile2/commit/b7621c3bae9e1019ba78b809b5b61233b4bb1835) |
 | [#212](https://github.com/Ehco/LocalExile2/pull/212) | [0c747647b](https://github.com/Ehco/LocalExile2/commit/0c747647bb83963145866ea226d937806fb23bb4) |
 | [#225](https://github.com/Ehco/LocalExile2/pull/225) | [d9af9461a](https://github.com/Ehco/LocalExile2/commit/d9af9461ae46f05b4b4373e5df2295c23b8fe392) |
-| [#231](https://github.com/Ehco/LocalExile2/pull/231) | [3e1df093d](https://github.com/Ehco/LocalExile2/commit/3e1df093d6f28aaa0f9626c6088651f033cde386) |
-| [#232](https://github.com/Ehco/LocalExile2/pull/232) | [bed2a48cb](https://github.com/Ehco/LocalExile2/commit/bed2a48cbabd53717a3c31ca1341c8aed167f99e) |
-| [#233](https://github.com/Ehco/LocalExile2/pull/233) | [a33ece6c6](https://github.com/Ehco/LocalExile2/commit/a33ece6c61009a0837a8090cd76f286a19214a3a) |
+| [#231](https://github.com/Ehco/LocalExile2/pull/231) | [97331173e](https://github.com/Ehco/LocalExile2/commit/97331173e3ade2504c649ec3b85d5fec83ba9f9e) |
+| [#232](https://github.com/Ehco/LocalExile2/pull/232) | [25a6aafe9](https://github.com/Ehco/LocalExile2/commit/25a6aafe9b1a87572cc17ea5ccccee0b2f83235f) |
+| [#233](https://github.com/Ehco/LocalExile2/pull/233) | [857545c0f](https://github.com/Ehco/LocalExile2/commit/857545c0fe9246bdf87980a6a1a03f94163ec548) |
 | [#234](https://github.com/Ehco/LocalExile2/pull/234) | [6a18df7ab](https://github.com/Ehco/LocalExile2/commit/6a18df7ab4a48d94100421650ddf41cebc79461a) |
-| [#235](https://github.com/Ehco/LocalExile2/pull/235) | [04d75a42b](https://github.com/Ehco/LocalExile2/commit/04d75a42bd6abd98b3240c29ff05d8106291f894) |
+| [#235](https://github.com/Ehco/LocalExile2/pull/235) | [04b30cc3b](https://github.com/Ehco/LocalExile2/commit/04b30cc3be46a734c0b4532aa60f9bf6059f24c3) |
 | [#236](https://github.com/Ehco/LocalExile2/pull/236) | [8f6f78ff1](https://github.com/Ehco/LocalExile2/commit/8f6f78ff18b48e1f73197c078d7c456b0c8d2790) |
 | [#237](https://github.com/Ehco/LocalExile2/pull/237) | [1040e544e](https://github.com/Ehco/LocalExile2/commit/1040e544e678be9094666d643024581b69df7b3b) |
 | [#238](https://github.com/Ehco/LocalExile2/pull/238) | [d46e42543](https://github.com/Ehco/LocalExile2/commit/d46e425430b5024eb2da22324e721ce461ac2a98) |
@@ -40,3 +42,5 @@ Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following 
 | [#242](https://github.com/Ehco/LocalExile2/pull/242) | [30b0ef9bb](https://github.com/Ehco/LocalExile2/commit/30b0ef9bb0811e84df189abbd79d351cdd802b1a) |
 | [#243](https://github.com/Ehco/LocalExile2/pull/243) | [cdca6729a](https://github.com/Ehco/LocalExile2/commit/cdca6729af72291eb88b781e5af7b6c6f3a4fb37) |
 | [#244](https://github.com/Ehco/LocalExile2/pull/244) | [610f06507](https://github.com/Ehco/LocalExile2/commit/610f0650770b1d6e2dff89f0a3999b3495fcba91) |
+| [#245](https://github.com/Ehco/LocalExile2/pull/245) | [45ff20190](https://github.com/Ehco/LocalExile2/commit/45ff20190bd27a753a3867873530bfb23b942973) |
+| [#246](https://github.com/Ehco/LocalExile2/pull/246) | [e79f3b51b](https://github.com/Ehco/LocalExile2/commit/e79f3b51b4facfbe911a2ac0e8ff289bb4192f99) |

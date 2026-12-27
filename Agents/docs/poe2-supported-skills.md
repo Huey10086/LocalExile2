@@ -6,6 +6,8 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 
 ## Per-use effects
 
+- Garukhan's Resolve checks its combo threshold before payment. Bifurcate and the other finishers use a single per-skill counter, including extra stacks from other strikes.
+
 - Culmination and Vruun's Inevitability build on other melee strikes. The next paid use spends the stack count for damage or area. Zero stacks are legal. Combo Finisher keeps its required minimum.
 - Shifting Rapid Casting counts distinct previously paid spell effects over eight seconds. Hit and Run checks walked distance before payment. An initial use is allowed. Relocation alone does not reset the distance gate.
 - Ammo Conservation rolls once per fired bolt use, independently of projectile count. Short Fuse scales detonation times on grenades, delayed attack sets and area spells. The second tier also reduces damage. Ordinary duration and comet fall time are separate.

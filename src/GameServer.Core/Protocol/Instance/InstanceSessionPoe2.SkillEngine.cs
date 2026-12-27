@@ -403,7 +403,7 @@ public sealed partial class InstanceSessionPoe2
         int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage, typedHit.HasValue, now);
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
-        if (damage > 0 && !projectile && cast.Is("MeleeSingleTarget")) GainCombo(cast.SkillId, now, cast.ResolvedSupports?.ExtraCombo ?? 0);
+        if (damage > 0 && !projectile && (cast.Is("Strike") || cast.Is("MeleeSingleTarget"))) GainCombo(cast.SkillId, now, cast.ResolvedSupports?.ExtraCombo ?? 0);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);

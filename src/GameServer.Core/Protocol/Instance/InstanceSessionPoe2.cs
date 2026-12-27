@@ -943,7 +943,7 @@ public sealed partial class InstanceSessionPoe2
             elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
         if (!_sharing && _linkedUntil > now && _linked.Contains(i) && before > _monsterLife[i])
             QueueSharedDamage(i, before - _monsterLife[i], now);
-        bool repeatKill = _monsterLife[i] == 0 && !_dotDamage && hitMods is { RepeatKill: > 0 }
+        bool repeatKill = _monsterLife[i] == 0 && !_dotDamage && !overTime && hitMods is { RepeatKill: > 0 }
             && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now)
             && Roll(hitMods.RepeatKill);
         if (_monsterLife[i] == 0 && overkill < damage)
