@@ -54,6 +54,7 @@ public sealed partial class InstanceSessionPoe2
                 _supports[(byte)slot] = sockets;
                 foreach (var state in states[slot].Where(s => sockets.ContainsKey(s.Socket)))
                     SetSupportState((byte)slot, state.Socket, Math.Min(state.Quality, (byte)Poe2Crafting.MaximumQuality), state.Corrupted);
+                RefreshFinisher((byte)slot);
             }
             if (SocketItem((byte)slot) is { } change) _gemChanges.Add(change);
         }
@@ -278,6 +279,7 @@ public sealed partial class InstanceSessionPoe2
             sockets.Remove(socket);
             _supportStates.Remove((slot, socket));
         }
+        RefreshFinisher(slot);
         if (_skillSlots.Replace(entry.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {

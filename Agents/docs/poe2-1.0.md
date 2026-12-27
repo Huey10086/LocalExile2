@@ -324,6 +324,20 @@ failures. G5_15 uses seed 2 for a route through Noble Terraces. The Cradle of th
 (G5_13) needs in-area travel enabled (the default) to reach its arena. See the
 [Act 5 terrain checks](re/011-level-generation.md#act-5-arena-and-terraces).
 
+## Combo Finisher on gem attacks
+
+A melee gem with the Combo Finisher requirement and damage stats keeps its own counter in the area.
+A damaging melee hit from another Strike adds one while the finisher can use the active weapon.
+An accepted finisher spends its counter once, before the swing. A rejected attempt costs no mana,
+and failed payment preserves the counter. A held repeat checks again. A real weapon-set change or
+six seconds without a new Strike resets progress. Changing supports resets that slot.
+
+The requirement and multiplier come from the equipped support. The timeout and weapon-set reset
+follow the Combo keyword. This covers the native gem attack path, including ground and targeted uses.
+It does not implement intrinsic combo skills, other supports that use combo, channel behaviours or a
+client counter display. Run the server regression with
+`dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~ComboFinisherPoe2Tests`.
+
 ## Support gem sockets
 
 The code of a socket (the Sockets component's byte is code × 2, plus 1 when it holds an item) says what the client puts
