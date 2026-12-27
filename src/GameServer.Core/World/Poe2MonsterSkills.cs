@@ -30,6 +30,7 @@ public sealed class Poe2MonsterSkills
     /// factors summed over the types (Poe2BossesLate's monster spell formula).</summary>
     public sealed record SpellData(double Be, double Inc, double Min, double Max);
 
+    public sealed record SoulrendData(double Be, double Inc, double PerMinute, int Speed, int Radius);
     public sealed record SummonData(string Variety, int Count);
 
     public sealed record MobileStateData(string State, int Value);
@@ -52,8 +53,20 @@ public sealed class Poe2MonsterSkills
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
         SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0,
         GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null, string[]? Types = null,
-        GeometryAttackData? Geometry = null)
+        GeometryAttackData? Geometry = null, IReadOnlyDictionary<string, int>? HitTypes = null, SoulrendData? ColdSoulrend = null)
     {
+        public Poe2HitTypes.Hit? HitProfile()
+        {
+            if (HitTypes is null) return null;
+            var types = new Dictionary<Poe2DamageType, int>();
+            foreach (var (key, value) in HitTypes)
+                if (Poe2HitTypes.TypeOf(key) is { } type && value is > 0 and <= 100) types[type] = value;
+            if (types.Values.Sum() != 100) return null;
+            var stats = Stats?.ToDictionary() ?? [];
+            foreach (var flag in Flags ?? []) stats.TryAdd(flag, 1);
+            return new(Id, types, stats);
+        }
+
         /// <summary>Its GeometryAttack shape as the server tests it (scripts/re/poe2/geometry_attacks.py), else null.</summary>
         public GeometrySkill? GeometryShape => GeometrySkill.Of(Id, Geometry, Stats, Flags);
 
@@ -176,14 +189,21 @@ public sealed class Poe2MonsterSkills
         if (hit is not null && Poe2Monsters.AttackOf(v, m.LevelStats) is { MaximumDamage: > 0 } plain)
             rarity = (double)hit.MaximumDamage / plain.MaximumDamage;
         int attackMs = hit?.AttackMs ?? (v.AttackSpeed > 0 ? v.AttackSpeed : Poe2Monsters.DefaultAttackMs);
-        var byId = e.Skills.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        // A variety can grant the same effect twice (Flamehorn Gladiator). Keep both Actor slots and
+        // their level rows. Only the part-name lookup needs a single definition for each Id.
+        var byId = new Dictionary<string, Skill>(StringComparer.Ordinal);
+        foreach (var skill in e.Skills) byId.TryAdd(skill.Id, skill);
         bool ranged = e.Has("ranged") || e.Has("caster");
         double shotRange = 0;
         var moves = new List<MonsterMove>();
         for (int k = 0; k < e.Skills.Count; k++)
         {
             var s = e.Skills[k];
-            if (s.Role != "move" || s.RowAt(level) is null) continue;
+            // The wheel's only damaging action has no animation key. The seven
+            // rotate/translate segments must not become independent attacks.
+            bool wheel = s.Role == "part" && s.Id == "GAShipWheelSlice" &&
+                s.Active == "geometry_attack" && s.Effect == v.AttackEffect && e.Skills.All(x => x.Role == "part");
+            if (s.Role != "move" && !wheel || s.RowAt(level) is null) continue;
             var parts = (s.Parts ?? []).Select(p => byId.GetValueOrDefault(p)).OfType<Skill>().ToList();
             if (MoveOf(s, parts, ActorSkillsPoe2.FirstSkillId + (uint)k, v, m, hit, rarity, attackMs) is not { } move) continue;
             if (s.Effect == v.AttackEffect && move.Kind == MonsterMoveKind.Melee) move = move with { Basic = true, Generic = true };
@@ -200,11 +220,17 @@ public sealed class Poe2MonsterSkills
             deaths.Add(new MonsterDeathEffect(s.Id, ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, s), radius, damage,
                 s.Active == InstanceSessionPoe2.GroundEffectSkillKind || s.Active == "monster_cast_ground_effect" ? s : null)
             {
-                Geometry = shape, ActorScale = scale,
+                Geometry = shape, ActorScale = scale, Hit = s.HitProfile(),
             });
         }
         return new MonsterKit(e.Id, e.Immobile, e.MobileState, ranged && shotRange > 0, e.Has("monster_barely_moves"),
-            shotRange, moves, deaths, records, meleeId, rangedId);
+            shotRange, moves, deaths, records, meleeId, rangedId)
+        {
+            // A granted slot can be a triggered buff, a projectile or a spinning blade.
+            // None is a second, unconditional generic melee swing.
+            SuppressBasicSwing = moves.Any(a => a.ColdDot is not null || a.Effect == "GAShipWheelSlice") ||
+                e.Skills.Count > 0 && e.Skills.All(x => x.Active == "add_buff_to_target_triggered" && x.Role == "part")
+        };
     }
 
     static int IndexOf(Entry e, Skill s)
@@ -257,6 +283,22 @@ public sealed class Poe2MonsterSkills
         // The skill that fires the projectile (the move's own, else its first part with one): its stats give the volley.
         var shooter = s.Projectile is not null ? s : parts.FirstOrDefault(p => p.Projectile is not null);
         var shot = shooter?.Projectile;
+        if (a == "monster_soulrend" && s.ColdSoulrend is { Speed: > 0, PerMinute: > 0 } cold)
+        {
+            double duration = s.Stat("base_skill_effect_duration") * (100d + s.Stat("skill_effect_duration_+%")) / 100000;
+            if (duration <= 0) return null;
+            double rate = Poe2BossesLate.SpellBase(new("", cold.Be, cold.Inc), level) *
+                cold.PerMinute / 60 * rarity * Poe2Monsters.DamageScalePercent / 100d;
+            var flight = new Poe2Monsters.ShotProjectile("Metadata/Projectiles/Soulrend",
+                cold.Speed / InstanceSessionPoe2.UnitsPerCell, cold.Radius + Poe2Monsters.ShotSlack,
+                Poe2MonsterVolley.Of(s.Stats, s.Flags, s.Types, cold.Speed, cold.Radius, false));
+            double range = Poe2Monsters.BaseShotCells * (100d + s.Stat("spell_maximum_action_distance_+%")) / 100;
+            return new MonsterMove(s.Id, skillId, MonsterMoveKind.Projectile, s.CooldownMs / 1000d,
+                s.CastMs / 1000d, s.CastMs * .0006, 0, range, 0, (0, 0), true, flight)
+            {
+                Basic = s.CooldownMs == 0, Animation = s.Animation, ColdDot = new(rate, duration)
+            };
+        }
         bool spell = source.Spell is not null;
         bool attackKind = !spell && (a == "melee" || a.Contains("attack", StringComparison.Ordinal) || a == "monster_projectile_weapon"
             || a == "leap_slam" || a.Contains("charge", StringComparison.Ordinal) || RangedAreas.Contains(a) || source.Active.Contains("attack", StringComparison.Ordinal)
@@ -332,6 +374,7 @@ public sealed class Poe2MonsterSkills
         return new MonsterMove(s.Id, skillId, kind, cooldown, seconds, Math.Min(delay, seconds), min, fromReach ? Math.Max(0, max) : Math.Max(1, max),
             radius, damage, spell, projectile)
         {
+            Hit = source.HitProfile(),
             Basic = cooldown == 0,
             Animation = s.Animation,
             MeleeAction = a == "melee",
@@ -407,6 +450,8 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     double DelaySeconds, double MinCells, double MaxCells, double RadiusCells, (int Min, int Max) Damage, bool Spell,
     Poe2Monsters.ShotProjectile? Shot = null)
 {
+    public Poe2HitTypes.Hit? Hit { get; init; }
+    public Poe2Monsters.ColdDrain? ColdDot { get; init; }
     /// <summary>No cooldown: the monster's everyday attack (its sling, its basic bolt).</summary>
     public bool Basic { get; init; }
     /// <summary>The ACT key the client plays for it (GrantedEffects Animation), for the animation clock.</summary>
@@ -457,6 +502,7 @@ public sealed record MonsterSpawns(SpawnObjectData Spawn, GeometryTriggerData? T
 public sealed record MonsterDeathEffect(string Effect, uint SkillId, double RadiusCells, (int Min, int Max) Damage,
     Poe2MonsterSkills.Skill? Ground)
 {
+    public Poe2HitTypes.Hit? Hit { get; init; }
     /// <summary>The GeometryAttack shape of its hit (<see cref="MonsterMove.Geometry"/>), or null.</summary>
     public GeometrySkill? Geometry { get; init; }
     /// <summary>The caster's scale (<see cref="MonsterMove.ActorScale"/>).</summary>
@@ -471,4 +517,7 @@ public sealed record MonsterDeathEffect(string Effect, uint SkillId, double Radi
 /// <param name="RangeCells">Its longest projectile or mortar reach.</param>
 public sealed record MonsterKit(string VarietyId, bool Immobile, Poe2MonsterSkills.MobileStateData? MobileState, bool KeepsDistance,
     bool BarelyMoves, double RangeCells, IReadOnlyList<MonsterMove> Moves, IReadOnlyList<MonsterDeathEffect> OnDeath,
-    IReadOnlyList<GrantedSkillPoe2> Records, uint? MeleeSkillId, uint? RangedSkillId);
+    IReadOnlyList<GrantedSkillPoe2> Records, uint? MeleeSkillId, uint? RangedSkillId)
+{
+    public bool SuppressBasicSwing { get; init; }
+}

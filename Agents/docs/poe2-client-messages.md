@@ -70,7 +70,7 @@ sizes paired in order with this page's. "Supported" are the ids the server sends
 
 | Wire id | Code id | Seen | Context | What it is |
 |---|---|---|---|---|
-| `0x1c` | `0x1c` | 173,833 | every 100 ms | Heartbeat: u8 route and a changing u32. Framed and ignored. |
+| `0x1c` | `0x1c` | 173,833 | every 100 ms | The latency tick (wire `0x21` since 1.0): u8 and a changing u32. Answered with S→C `0x1d` (wire `0x22`), see `Poe2LatencyAnswers.cs`. |
 | `0x354` | `0x351` | 286 (262 dropped reads) | on entering, around the tutorial's `0x23d` | The checkpoint list request of CheckPointQuickTravelTutorial's start (`0x140f28e30`), route only; answered with S→C wire `0x355` (wave 86 follow-up). Unframed, it also dropped the `0x23d` sent in the same read. |
 | `0x2e8` | `0x2e8` | 143 (156 dropped) | on entering | The option "sprint_continues_with_move_input" (string `0x1430b9990`), u8. Unframed, it also dropped the two `0x14c` after it. |
 | `0x14c` | `0x14c` | 156 (92 dropped) | on entering | Join a chat channel: global (`00`) or trade (`01`), channel `0xffff`. |
@@ -135,7 +135,7 @@ code ID because its wire ID already means something else on the older client.
 |---|---|---|---|---|---|---|
 | `0x16` | `0x16` | Chat | u8 route, wstr line | - | 369 | Handled (/points, guild commands; other lines ignored) |
 | `0x17` | `0x17` | ChatCommand | u8 route, u8 command (Commands row + 1), wstr argument (at most 300 characters, 1000 for `0x36`); sent by the chat box's matcher `0x14211cc30` for a Commands row with SendsGenericCommandPacket, and by `0x14211e270` | `0x14022baf0` (+1) |  | Handled (wave 108): command 9 DestroyCursorItem (the town popup's Destroy, or `/destroy`) removes the cursor item; the other commands (/played, /age, /remaining, /deaths, /whois, /itemlevel …) are read and get no answer |
-| `0x1c` | `0x1c` | Heartbeat | u8 route, u32 (changes every send) | - | 173833 | Ignored (every 100 ms; not catalogued: built outside the send helper) |
+| `0x1c` | `0x1c` | LatencyTick | u8 frames behind, u32 (the HNC side channel, changes every send) | - | 173833 | Handled: the Gateway answers each with S→C `0x1d`, or the client's F1 network graph climbs (every 100–500 ms; not catalogued: built outside the send helper) |
 | `0x27` | `0x27` | - | writer: `2 1 4 4 4 2 2` | `0x1416fd930` |  | Not handled (catalogued, not seen live) |
 | `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
 | `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
@@ -382,8 +382,8 @@ code ID because its wire ID already means something else on the older client.
 | `0x2d6` | `0x2d6` | - | writer: `2 1 1` | `0x140e10e70` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x2d7` | `0x2d7` | - | writer: `2 1` | `0x140fcd750` |  | Not handled (catalogued, not seen live) |
 | `0x2da` | `0x2da` | - | writer: `2 1 1` | `0x1408f4c70` |  | Not handled (catalogued, not seen live) |
-| `0x2e0` | `0x2e0` | - | writer: `2 1` | `0x140c88eb0` |  | Not handled (catalogued, not seen live) |
-| `0x2e4` | `0x2e4` | - | writer: `2 1 4 4 1 1` | `0x140ce7570` |  | Not handled (catalogued, not seen live) |
+| `0x2e0` | `0x2e0` | SalesHistoryRequest | u8 route | `0x140c88eb0` | 1 | Answered with the Sales History, S→C `0x2e1` (TRADE-08; 1.0 wire `0x301`, seen once while the Earnings tab and the Sales History were clicked, its trigger not decoded) |
+| `0x2e4` | `0x2e4` | WithdrawEarnings | u8 route, u32 currency HASH32, u32 amount, u8, u8 | `0x140ce7570`, 1.0 `0x140e506f0` |  | Ignored (TRADE-08; 1.0 wire `0x305`, from the writer, not captured live; the server keeps no Earnings balance) |
 | `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Handled (the dodge roll's key: sent before the roll's `0x1a5` and after its `0x1ac`; its release ends the sprint's hold, `InstanceSessionPoe2.Sprint.cs`) |
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
@@ -448,6 +448,8 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
 | `0x2ba` | same | `0x141f5a780` (world, class 0x68, vtable `0x143522a78`; handler `0x142143b00` case `0x1421444fb` → `0x141d885f0`): object header (unused by the case), u8 target kind (1: compact unsigned entity id; 3, 4, 8, 9 other forms), u32 BE Function name hash (`0x14010bf70`: MurmurHash2 over UTF-16LE), u8 argument mask (arg1…arg8), per set bit u8 count, u8 type (1: count × u32 BE entity ids; 0xb: count × i32 BE; other types by `0x1434fc7a0`) | added: a client Function's call, the server's `CallOnClient` (poe2-npcs.md, "The server's call of a client Function"); not seen live |
 | `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; 1 (read by `0x141e8d110` itself) is count × u32 LE entity ids, an id the client does not have yet resolved when its object arrives (`0x141e81850`); count 0 removes the variable) | added: an object's GEAL variables (`this.x`, and an unprefixed name: lookup `0x142202c80`); integers for Count Geonor's rolls, an object for the fallen Hooded One's `controller` (2026-12-04); not seen live |
+| `0x322` (1.0.1) | `0x2fe` | `0x1424832d0` (1.0.1, world factory `0x142586090`, class 0x38, vtable `0x143ae2d78`, shared with `0x31d`, `0x320` and `0x321`; handler `0x142531fb0` case `0x142533fb4` → `0x1421ae3f0`): the layout of `0x304` above | an object's GEAL variables on 1.0.1. The `0x304` of this code is not sent on 1.0: shifted it would be `0x328`, the Atlas; Contagion's wisps use `0x322` |
+| `0x323` (1.0.1) | `0x2ff` | `0x142483390` (1.0.1, class 0x40, vtable `0x143ae2f78`; handler case `0x1425336c0` → the object's task list `0x1421bf860`): object header, u16 BE GameObjectTasks HASH16, u16 BE length (not compact), the task's own bytes. AddEffectPack (`0x2d87`, `0x141b28f70`): u8 flags, by flag u32 LE MiscEffectPacks row + 1 (1), f32 delay (8), f32 duration (2), f32 elapsed (4) | starts a client task on an object, here an effect pack; Contagion's wisps |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 | `0x146` (1.0) | `0x134` | `0x142545cc0` (1.0, class `0x143ac7148`, writer `0x14216ac20`, dispatcher case `0x14250bec8`): u8 route, u8 (session `+0x2305`), u32 (`+0x2970`; a callback instead once in the world), u8 MiniQuestStates row (`+0x2328`), the scene a town takes at its next quest flag change; the one it is entered in is `0x1e`'s byte after the level (`+0x29`) | added with the caravan's side ramp (PORTING-POE2.md wave 99): sent before the local player, with the first two fields at their initial 0 because their meaning was not found; accepted live, where it does not lower the ramp on entering |
 
@@ -502,6 +504,30 @@ no travel distance it does not move (`0x141b9abc4`). Its own queue time is 100 m
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
 `life_` / `mana_` / `energy_shield_recovery_per_minute`, so mana is pool 1.
+
+**Damage over time on the life bar** (1.0.1, read in the client; the drain seen there on 2026-12-25). The Life component's tick (`0x1421f6f00`,
+not run in a pause) calls the life pool's frame `0x1421f85a0`: each of these stats of the object × dt / 60 comes off the
+life, its value as sent by `0x1d3`:
+
+| key | stat | reason | at 0 |
+| --- | --- | --- | --- |
+| `0xc59` | `total_damage_taken_per_minute_to_life` | 1 | the client plays the death |
+| `0x49c8` | `total_self_damage_taken_per_minute_to_life` | `0x15` | the same |
+| `0x1b0d` | `virtual_life_degeneration_per_minute` | 5 | the same |
+| `0xc5c` | `total_self_nonlethal_damage_taken_per_minute_to_life` | `0x15` | stops at 1 |
+| `0x4d7f` | `life_lost_per_minute_nonlethal` | 5 | stops at 1 (`0x1421f7c2a`) |
+
+The server sends the last (1.0.0: `0x4d7d`), so a death stays its own to tell. The pool keeps the part of a point as a
+float at `+0x30`, negative while it drains (`0x1421f7b92`); `0x1cf`'s first u32 is stored there as it is (`0x1421f6b78`).
+While the drain runs the server sends no `0x1cf` for the damage over time it deals; it sends one for a hit, a death, the
+drain's end, and when the client's bar must have come apart from its own (`MonsterLifeUpdates`). A whole point left in that
+fraction is not drawn until a drain runs, so the server keeps it above -1.
+
+The bars over the monsters and at the top draw whole points and do not ease: both take `0x1421f9890`, the pool's int life
+(`+0x38`) / int maximum (`+0x34`), when that int changes (mini bar: listener `0x1402a8280`, drawn at `0x1402ab550`; target:
+`0x140480fb0` and `0x140485400`, drawn at `0x140485ba0`). The fraction at `+0x30` is not in it. So a monster of 20 life
+falls 5 % at a time whatever is sent. The official game's bars were seen (2026-12-25) to fall in steps in low-level areas
+too and evenly in high-level ones, where a point is under 1 % of the bar.
 
 The last four bytes of `0x1cd` (reader `0x1419a3de0`, hit `+0x89..+0x8c`, read unless the hit is a miss) are the
 heavy stun, freeze, electrocute and pin build-ups, each a small float (`0x141e47240`: e = byte >> 5,
@@ -591,6 +617,12 @@ league; u16 BE length + the sold item), u8 new. New = 1 fires the stash manager'
 appends to a loaded Sales History; 0 replaces the Sales History. The server sends 1 for each local sale and 0 with
 `/merchant` (PORTING-POE2.md, wave 109).
 
+`0x2e2` (1.0 wire `0x303`; build 27491293: stash manager case `0x1424d4bcc`, reader `0x14216c480`; TRADE-08): the
+Earnings balances. u8 route, compact uint n, n × (u32 BE currency HASH32, u32 BE amount). It replaces the list at stash
+manager `+0x4118`; the client lays the stacks out on its own 12 × 12 pages. `0x2e3` (1.0 wire `0x304`; case
+`0x1424d4bf6`, reader `0x14215e3a0`): u8 route, u8 flag stored at `+0x40fa`, meaning not proven. The server sends neither
+([poe2-merchant.md](poe2-merchant.md)).
+
 The Currency Exchange (wave 109, decoded statically, not built): wire ids on build 26744644 (code ids are 3 lower).
 C→S `0x33b` request orders (route only), `0x343` market query (u32 lower hash, u32 higher hash), `0x344` item market
 list (u32 hash), `0x349` gold fee of the I Want item (u32 hash), `0x33d` place (u32 want hash, u32 have hash, u32 want
@@ -645,24 +677,42 @@ change. That was the Actor's and the look's `0x2f9` going to the component one b
 fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
 180 `0x1d3`).
 
+## Omens in the inventory (ITEM-09)
+
+All 45 toggleable types of the local 1.0 and 1.0.1 item catalogues are `Metadata/Items/Currency/Omen...` with the
+components Base, Stack, Toggleable and Usable. The older `/Omens/` path matches none of them; the server accepts both.
+
+- **Toggleable is one u8, the active state** (component `+0x18`). Build 27491293 reads it at `0x142b5fc20` and writes it
+  at `0x14211d3f0`; build 27643583 at `0x142b75fa0` and `0x14212ae90`. Before the server wrote it, a saved omen was kept
+  off the grid and could not be used.
+- The client draws a red frame on the icon from that byte and changes nothing by itself: it sends `0x70` for a right-click
+  and shows the state of the item it holds. The server answers with one `0xde` that replaces the omen in its cell with
+  the state changed.
+- Seen live on build 27643583 (2026-12-25, isolated copy on a closed loopback network, disposable save) with three Omens
+  of Greater Exaltation:
+
+  | Step | Frame | Omens | Currency |
+  |---|---|---|---|
+  | Right-click | on | 3 | |
+  | Right-click again | off | 3 | |
+  | Active, Exalted Orb on a normal cuirass (the client refuses it) | | 3 | 5 orbs kept |
+  | Active, Armourer's Scrap on the cuirass | stays on | 3 | 4 to 3 scraps |
+  | Active, Exalted Orb on a rare sword with two modifiers | off | 2 | 5 to 4 orbs, two modifiers added |
+  | Inactive, the same again | off | 2 | 4 to 3 orbs, one modifier added |
+  | Active, Exalted Orb on the sword with six modifiers | stays on | 2 | 2 orbs kept |
+  | Moved to another cell | off | 2 | |
+  | Active, then character selection and back | off | 2 | |
+
+- The server's own choices, not compared with the official one: what is left of a stack is inactive after a use, and moving
+  an omen or loading the character turns it off. The active state is not saved.
+- The client did not ask the server for the two refused uses. The server's own refusal is covered by
+  [CraftingPoe2Tests](../../tests/GameServer.Core.Tests/CraftingPoe2Tests.cs), as are the wire byte and the stack rules.
+
 ## Open points
 
 - **The Atlas and Genesis trees' requests** (`0x46`–`0x48`, `0x361` / `0x362`; mapped statically in BUILD-07,
   PORTING-POE2.md). Still to see live: any of them, and what the server answers. The ascendancy selector's opening
   message for `0x41` is open too.
-- **Inventory omen feedback (ITEM-09).** In a local 1.0 item catalogue, all 45 toggleable types
-  used `Metadata/Items/Currency/Omen...`. The old `/Omens/` check matched none. The new check
-  recognizes all 45. This identifies the item type only.
-  - On build 27643583, restoring an Omen of Greater Exaltation with `Toggleable` used to throw in
-    `Item.Payload` before the first right-click. The server now preserves the original stack off the
-    inventory grid until it has a compatible writer. It remains unavailable and inactive. The
-    [recovery test](../../tests/GameServer.Core.Tests/CraftingPoe2Tests.cs) checks the backpack,
-    personal stash and guild stash across a catalogue change. The component layout is unknown.
-  - With the existing serializable test fixture, a right-click toggles `ActiveOmens` without a reply.
-    A refused Exalt and a successful Armourer's Scrap preserve the active omen. An Exalt on a rare
-    wand spends the omen and adds two modifiers. Cancelling first leaves the omen and adds one modifier.
-  - A live check still needs the original component, the inventory indicator after both clicks
-    and a comparison with the server state after each craft.
 - **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
   not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind

@@ -6,6 +6,32 @@ namespace GameServer.Data.Tests;
 public class LevelGenerationTests
 {
     [Fact]
+    public void Reskins_cache_the_mesh_records_but_resolve_each_tile_folder_separately()
+    {
+        int found = 0, absent = 0;
+        byte[]? Read(string path)
+        {
+            if (path == "Art/alttiles/Dark/Dark_rock.tmd")
+            {
+                found++;
+                const string text = "version 7\n4 7 0 2 0 0 0 0 1 \"\" \"Dark_lamp\" \"\" \"light\"";
+                return [0xff, 0xfe, .. Encoding.Unicode.GetBytes(text)];
+            }
+            if (path == "Art/alttiles/Missing/Missing_rock.tmd") absent++;
+            return path == "Town/lamp.ao" ? "object"u8.ToArray() : null;
+        }
+        var files = new TerrainCache(Read);
+        var tile = new TileDef("Town/tile.tdt", "", new TileKey { Width = 1, Height = 1 }) { Mesh = "Art/rock.tgt" };
+        var other = tile with { Path = "Quarry/tile.tdt" };
+        Assert.Equal("lamp", Assert.Single(files.ReskinObjects(tile, "Dark")!).Name);
+        Assert.Equal("Dark_lamp", Assert.Single(files.ReskinObjects(other, "Dark")!).Name);
+        Assert.Equal("lamp", Assert.Single(files.ReskinObjects(tile, "Dark")!).Name);
+        Assert.Null(files.ReskinObjects(other, "Missing"));
+        Assert.Null(files.ReskinObjects(tile, "Missing"));
+        Assert.Equal((1, 1), (found, absent));
+    }
+
+    [Fact]
     public void LevelRandomIsStdMt19937()
     {
         // std::mt19937's default seed 5489: first output and the 10000th (the C++ standard's check value).

@@ -9,6 +9,27 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     /// <summary>A fill choice: a tile or a room, its orientation (8 = any) and weight (0x18 / 0x20-byte entries).</summary>
     sealed record Choice(TileDef? Tile, RoomDef? Room, int Orientation, int Weight);
 
+    public bool NobleTerraces { get; init; }
+
+    // The Terraces entrance leaves a one-slot-wide strip ending at a forced blank.
+    // The building pool starts at 3x3. Extend only that existing 1x1 seam, never a
+    // different room tile, and only after the normal weighted choices were exhausted.
+    TileDef? TerracesSeam(int x, int y)
+    {
+        const string blank = "Metadata/Terrain/forced_blank.tdt";
+        if (x < 0 || y < 0 || x + 3 > width || y + 3 > height || !AreaFree(x + offsetX, y + offsetY, 1, 1))
+            return null;
+        TileDef? end = null;
+        for (int dy = 0; dy < 3; dy++)
+            for (int dx = 0; dx < 3; dx++)
+                if (Entry(x + dx, y + dy) is { } entry)
+                {
+                    if (entry.Tile is not { Path: blank, Width: 1, Height: 1 }) return null;
+                    if (dx == 0 && dy > 0) end = entry.Tile;
+                }
+        return end;
+    }
+
     int Flags(string? g) => files.Ground(g)?.Flags ?? 0;
 
     /// <summary>The listeners <c>0x141feb970</c> / <c>0x141fe89e0</c> call after each tile (tile, orientation, view
@@ -117,6 +138,15 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                 if (o != 8) { chosen = c; break; }
                 Without(list, c, ref total);
             }
+        }
+        if (chosen is null && NobleTerraces && height.HasValue &&
+            ground == "Metadata/Terrain/Oriath/Domes/Thickwall/DomesBuilding.gt" &&
+            group.Rooms.Count == 0 && group.Tiles.All(c => c.Tile is { Width: >= 3, Height: >= 3 }) &&
+            TerracesSeam(x, y) is { } seam)
+        {
+            notes.Add($"Terraces entrance seam at ({x}, {y})");
+            chosen = new(seam, null, 0, 1);
+            o = 0;
         }
         if (chosen is null) throw new InvalidOperationException($"Failed to find suitable fill tile/room. ({x}, {y})");
         if (chosen.Tile is { } tile)
