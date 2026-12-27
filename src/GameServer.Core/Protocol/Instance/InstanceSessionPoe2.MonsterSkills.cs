@@ -106,11 +106,11 @@ public sealed partial class InstanceSessionPoe2
         if (pick is null)
         {
             var basics = kit.Moves.Where(m => m.Basic && Usable(m)).ToList();
-            bool meleeInReach = _monsters[i].Attack is not null && d <= reach;
+            bool meleeInReach = !kit.SuppressBasicSwing && _monsters[i].Attack is not null && d <= reach;
             var ranged = basics.Where(m => !m.FromReach).ToList();
             var melee = basics.Where(m => m.FromReach).ToList();
             if (!meleeInReach && ranged.Count > 0) pick = ranged[_random.Next(ranged.Count)];
-            else if (meleeInReach && melee.Count > 0 && _random.Next(melee.Count + 1) > 0) pick = melee[_random.Next(melee.Count)];
+            else if (melee.Count > 0 && (kit.SuppressBasicSwing || meleeInReach && _random.Next(melee.Count + 1) > 0)) pick = melee[_random.Next(melee.Count)];
             else if (meleeInReach) return (false, sent);      // the generic swing
             else if (ranged.Count > 0) pick = ranged[_random.Next(ranged.Count)];
         }
@@ -119,7 +119,12 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(KitUse(i, kit, k, pick, at, foe, player, now));
             return (true, sent);
         }
-        if (_monsters[i].Attack is not null && d <= reach) return (false, sent);
+        if (kit.SuppressBasicSwing && kit.Moves.Count == 0 && d <= reach)
+        {
+            if (s.Walk.Stop(now) is { } stopped) sent.Add(SendWalk(MonsterId(i), s.Walk, stopped, now));
+            return (true, sent);
+        }
+        if (!kit.SuppressBasicSwing && _monsters[i].Attack is not null && d <= reach) return (false, sent);
         if (immobile)
         {
             if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
@@ -213,6 +218,7 @@ public sealed partial class InstanceSessionPoe2
         var aim = move.FromReach ? foe : player;
         uint? target = move.Kind == MonsterMoveKind.Melee ? s.Target ?? PlayerId : null;
         var damage = (move.Damage.Min, Math.Max(move.Damage.Min, move.Damage.Max));
+        var impact = new KitImpact(move.SkillId, move.Hit, move.Shot);
         switch (move.Kind)
         {
             case MonsterMoveKind.Melee:
@@ -226,12 +232,12 @@ public sealed partial class InstanceSessionPoe2
                 Schedule(now + Math.Max(0, delay - (queued ? QueuedHitLeadSeconds : 0)), t =>
                 {
                     if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || _playerLife <= 0) return [];
-                    if (swingTarget is uint minion) return MonsterHitMinion(i, KitAttack(i, damage), minion, t);
+                    if (swingTarget is uint minion) return MonsterHitMinion(i, KitAttack(i, damage) with { SkillId = move.SkillId, HitProfile = move.Hit }, minion, t);
                     var p = Walk.Cell(t);
                     return Distance(at, p) <= reach + DodgeSlack
                         // The monster named: a kit melee is an attack, so the player's evasion and block apply to it
                         // (AvoidHit) and its hit types and ailments are the monster's, as the plain swing's.
-                        ? MeleeHitOnPlayer(i, at, p, DamagePlayer(Weakened(i, KitAttack(i, damage), t), t, i), queued, strike) : [];
+                        ? MeleeHitOnPlayer(i, at, p, DamagePlayer(Weakened(i, KitAttack(i, damage) with { SkillId = move.SkillId, HitProfile = move.Hit }, t), t, i), queued, strike) : [];
                 });
                 break;
             }
@@ -243,14 +249,18 @@ public sealed partial class InstanceSessionPoe2
                     Schedule(now + delay, t =>
                     {
                         if (!MonsterAlive(i)) return [];
+                        var projectile = KitAttack(i, damage, move.MaxCells) with
+                        {
+                            Projectile = shot, SkillId = move.SkillId, HitProfile = move.Hit, ColdDot = move.ColdDot
+                        };
                         // The client's volley: its count, fan, range, steps and touch (Poe2MonsterVolley).
-                        if (LaunchVolley(i, KitAttack(i, damage, move.MaxCells) with { Projectile = shot }, at, aimAt, t, shotSequence))
+                        if (LaunchVolley(i, projectile, at, aimAt, t, shotSequence))
                             return [];
                         double dx = aimAt.X - at.X, dy = aimAt.Y - at.Y, length = Math.Sqrt(dx * dx + dy * dy);
                         if (length == 0) (dx, dy, length) = (0, 1, 1);
                         _monsterShots.Add(new MonsterShot
                         {
-                            Monster = i, Attack = KitAttack(i, damage, move.MaxCells) with { Projectile = shot },
+                            Monster = i, Attack = projectile,
                             X = at.X, Y = at.Y, Ux = dx / length, Uy = dy / length, Length = move.MaxCells + ShotOvershootCells, Release = t,
                             Sequence = shotSequence,
                         });
@@ -268,12 +278,12 @@ public sealed partial class InstanceSessionPoe2
                     var blastAt = aim;
                     if (ReleasedEffectObjects)
                         Schedule(now + delay, t => MonsterAlive(i) ? [ReleasedEffectObject(released, blastAt, t)] : []);
-                    KitCircle(i, aim, move.RadiusCells, damage, now + delay + move.LandsAfterSeconds, needsAlive: true);
+                    KitCircle(i, impact, aim, move.RadiusCells, damage, now + delay + move.LandsAfterSeconds, needsAlive: true);
                 }
                 // A geometry skill: the client's shape from the caster towards its target (Poe2GeometryAttack).
                 else if (move.Geometry is { } geometry)
-                    KitGeometry(i, geometry, move.ActorScale, at, aim, damage, now + delay, needsAlive: true, slow);
-                else KitCircle(i, aim, move.RadiusCells, damage, now + delay, needsAlive: true);
+                    KitGeometry(i, impact, geometry, move.ActorScale, at, aim, damage, now + delay, needsAlive: true, slow);
+                else KitCircle(i, impact, aim, move.RadiusCells, damage, now + delay, needsAlive: true);
                 break;
             case MonsterMoveKind.Mortar:
             {
@@ -286,12 +296,12 @@ public sealed partial class InstanceSessionPoe2
                     var flights = volley.Fly(at, player);
                     LastMonsterVolley = flights;
                     foreach (var f in flights)
-                        KitCircle(i, f.End, move.RadiusCells, damage, now + delay + f.Seconds, needsAlive: false,
+                        KitCircle(i, impact, f.End, move.RadiusCells, damage, now + delay + f.Seconds, needsAlive: false,
                             projectileSequence: s.SwingSequence, clone: f.CloneIndex);
                     break;
                 }
                 double speed = move.Shot?.CellsPerSecond ?? Poe2MonsterSkills.MortarCellsPerSecond;
-                KitCircle(i, player, move.RadiusCells, damage, now + delay + Distance(at, player) / Math.Max(1, speed), needsAlive: false,
+                KitCircle(i, impact, player, move.RadiusCells, damage, now + delay + Distance(at, player) / Math.Max(1, speed), needsAlive: false,
                     projectileSequence: s.SwingSequence);
                 break;
             }
@@ -303,7 +313,7 @@ public sealed partial class InstanceSessionPoe2
                 {
                     _usedCorpses.Add(corpse);
                     aim = MonsterCell(corpse, 0);
-                    KitCircle(i, aim, move.RadiusCells, damage, now + delay, needsAlive: false);
+                    KitCircle(i, impact, aim, move.RadiusCells, damage, now + delay, needsAlive: false);
                 }
                 break;
             case MonsterMoveKind.Dash:
@@ -319,8 +329,8 @@ public sealed partial class InstanceSessionPoe2
                 ScheduleAction(now + delay, t => { if (MonsterAlive(i)) _monsterStates[i].Walk.Place(landing, t); });
                 // The leap's slam: a geometry part from where it lands (the caster's cell then), facing the player.
                 if (damage.Item2 > 0 && move.Geometry is { } slam)
-                    KitGeometry(i, slam, move.ActorScale, landing, player, damage, now + delay, needsAlive: true, slow);
-                else if (damage.Item2 > 0) KitCircle(i, landing, Math.Max(move.RadiusCells, 2), damage, now + delay, needsAlive: true);
+                    KitGeometry(i, impact, slam, move.ActorScale, landing, player, damage, now + delay, needsAlive: true, slow);
+                else if (damage.Item2 > 0) KitCircle(i, impact, landing, Math.Max(move.RadiusCells, 2), damage, now + delay, needsAlive: true);
                 break;
             }
             case MonsterMoveKind.Teleport:
@@ -469,10 +479,21 @@ public sealed partial class InstanceSessionPoe2
             MinimumDamage = Math.Max(1, damage.Min), MaximumDamage = Math.Max(Math.Max(1, damage.Min), damage.Max), Reach = (int)Math.Ceiling(reach),
         };
 
+    private readonly record struct KitImpact(uint SkillId, Poe2HitTypes.Hit? Profile, Poe2Monsters.ShotProjectile? Shot);
+
+    private IEnumerable<byte[]> KitImpactDamage(int i, (int Min, int Max) damage, KitImpact source, double now)
+    {
+        var attack = KitAttack(i, damage) with
+        {
+            SkillId = source.SkillId, HitProfile = source.Profile, Projectile = source.Shot, AreaImpact = true
+        };
+        return DamagePlayer(Weakened(i, attack, now), now, i);
+    }
+
     // An area's hit at time `at`: the player within the radius (and the slack) of the centre takes the damage, with the
     // action hit from the monster (0x1cd); dropped when the monster died first, unless the area is already on its way.
     // A projectile's landing (a mortar shell) names the action that fired it (`projectileSequence`, MonsterProjectileHit).
-    private void KitCircle(int i, (int X, int Y) centre, double radius, (int Min, int Max) damage, double at, bool needsAlive,
+    private void KitCircle(int i, KitImpact source, (int X, int Y) centre, double radius, (int Min, int Max) damage, double at, bool needsAlive,
         ushort? projectileSequence = null, byte clone = InstanceSkillsPoe2.FirstDetachedClone)
     {
         if (damage.Max <= 0) return;
@@ -486,7 +507,7 @@ public sealed partial class InstanceSessionPoe2
             return HitOnPlayer(projectileSequence is ushort sequence
                     ? MonsterProjectileHit(i, sequence, angle, clone)
                     : InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null),
-                DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
+                KitImpactDamage(i, damage, source, t));
         });
     }
 
@@ -498,7 +519,7 @@ public sealed partial class InstanceSessionPoe2
     /// (Character.ot's object_targeting_size 3, <see cref="Poe2ClientReach.Player"/>). With <paramref name="needsAlive"/>
     /// the monster must live at the contact (the action reaches it); its expansion goes on after.
     /// </summary>
-    private void KitGeometry(int i, GeometrySkill geometry, double actorScale, (int X, int Y) caster, (int X, int Y) target,
+    private void KitGeometry(int i, KitImpact source, GeometrySkill geometry, double actorScale, (int X, int Y) caster, (int X, int Y) target,
         (int Min, int Max) damage, double contact, bool needsAlive, double actionSpeed)
     {
         if (damage.Max <= 0 || geometry.Place(caster, target, actorScale) is not { } cast) return;
@@ -518,7 +539,7 @@ public sealed partial class InstanceSessionPoe2
                 var from = MonsterCell(i, t);
                 byte angle = InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y);
                 return HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null),
-                    DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
+                    KitImpactDamage(i, damage, source, t));
             });
         }
     }
@@ -533,12 +554,13 @@ public sealed partial class InstanceSessionPoe2
         var at = MonsterCell(i, now);
         foreach (var death in kit.OnDeath)
         {
+            var impact = new KitImpact(death.SkillId, death.Hit, null);
             if (MonsterDeathActions)
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, death.SkillId, MonsterActionFlags);
             if (death.Geometry is { } geometry)   // facing the player (the server's corpse has no other facing)
-                KitGeometry(i, geometry, death.ActorScale, at, PlayerCellAt(now), death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds,
+                KitGeometry(i, impact, geometry, death.ActorScale, at, PlayerCellAt(now), death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds,
                     needsAlive: false, 1);
-            else KitCircle(i, at, death.RadiusCells, death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds, needsAlive: false);
+            else KitCircle(i, impact, at, death.RadiusCells, death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds, needsAlive: false);
             if (death.Ground is { } ground && GroundEffectsEnabled
                 && BossGroundSpec(ground.AsBossSkill(), at, death.Damage.Max > 0 ? death.Damage : (_monsters[i].Attack is { } a ? (a.MinimumDamage, a.MaximumDamage) : (1, 1)),
                     $"death:{i}:{ground.Id}") is { } spec)

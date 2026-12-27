@@ -45,6 +45,8 @@ public static class Poe2Monsters
     public sealed record RangedSkill(int Effect, int[][] Levels, string Projectile, int Speed, int Radius,
         int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0, bool? UseTarget = null);
 
+    public sealed record ColdDrain(double PerSecond, double Seconds);
+
     /// <summary>The projectile a ranged attack flies: its Projectiles Id, speed in cells per second and how near its line
     /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>; the earlier test,
     /// <c>Game_POE2_MONSTER_PROJECTILE_FLIGHT=0</c>). <paramref name="Volley"/> is how the client fires and flies it
@@ -68,7 +70,12 @@ public static class Poe2Monsters
     /// <param name="SkillId">The Actor's id of the skill (the melee is the first, a ranged attack the next).</param>
     public sealed record Attack(int MinimumDamage, int MaximumDamage, int AttackMs, int Reach, uint EffectsPerLevelRow,
         uint StatSetsPerLevelRow, int ContactMs = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null, bool Minion = false,
-        ShotProjectile? Projectile = null, uint SkillId = ActorSkillsPoe2.FirstSkillId);
+        ShotProjectile? Projectile = null, uint SkillId = ActorSkillsPoe2.FirstSkillId)
+    {
+        public Poe2HitTypes.Hit? HitProfile { get; init; }
+        public bool AreaImpact { get; init; }
+        public ColdDrain? ColdDot { get; init; }
+    }
 
     /// <summary>A playability scale on monster hit damage (percent), not a rule from the game: the client's own
     /// formula is not known yet (see <see cref="AttackOf"/>). Env Game_POE2_MONSTER_DAMAGE overrides it.</summary>

@@ -185,7 +185,7 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || WaitingToEmerge(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
             // A monster with a kit throws its projectiles through it (InstanceSessionPoe2.MonsterSkills.cs, wave 96).
             var kit = KitOf(i);
-            var (attack, ranged) = (monster.Attack, kit is null ? monster.Ranged : null);
+            var (attack, ranged) = (kit?.SuppressBasicSwing == true ? null : monster.Attack, kit is null ? monster.Ranged : null);
             if (attack is null && ranged is null && kit is null) continue;
             var s = _monsterStates[i];
             RetimeSwing(i, now);
@@ -657,12 +657,21 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS).
     private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1)
     {
+        if (attack.ColdDot is { } cold)
+        {
+            // A projectile contact applies one non-stacking drain. There is no
+            // physical impact, stun, chill, reflection or fictitious client buff.
+            double rate = CombatRules ? DotTaken(Poe2DamageType.Cold, cold.PerSecond, now) : cold.PerSecond;
+            foreach (var packet in AddPlayerDot("soulrend", rate, cold.Seconds, false, null, now)) yield return packet;
+            yield break;
+        }
         int rolled = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
         // Wave 104 (Game_POE2_COMBAT_RULES): an evaded or blocked hit deals nothing.
         uint? actor = monster < 0 ? null : MonsterId(monster);
         using var hit = measure?.Enter(measure.Emit("hit", now, actor, PlayerId, new { rolled, minimum = attack.MinimumDamage,
             maximum = attack.MaximumDamage, attack.EffectsPerLevelRow }, attack.SkillId));
-        LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
+        // A blast retains a source for mitigation but does not roll melee avoidance.
+        LastDefence = CombatRules && !attack.AreaImpact ? AvoidHit(monster, now) : DefenceOutcome.Hit;
         measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.

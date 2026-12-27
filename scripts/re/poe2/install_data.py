@@ -200,6 +200,8 @@ def generate(root, stage, steps, build):
                     with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                         try:
                             script, settings = OPTIONAL_STEPS.get(name, (name, {}))
+                            if name == "monster_skills" and "monster_varieties_later" in steps:
+                                settings = {"POE2_LATER_ACTS": "1"}
                             os.environ.update(settings)
                             try:
                                 runpy.run_path(str(scripts / (script + ".py")), run_name="__main__")
@@ -247,7 +249,8 @@ def main():
     if args.later_acts:
         if steps != STEPS:
             parser.error("--later-acts requires the full base stage")
-        steps.extend(LATER_STEPS)
+        steps.insert(steps.index("monster_skills"), "monster_varieties_later")
+        steps.append("server_objects_later")
     if args.endgame:
         if args.through != STEPS[-1]:
             parser.error("--endgame requires the full base stage")

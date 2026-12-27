@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
     public bool StunMessages { get; set; } = StunMessagesDefault;
 
     /// <summary>The light stun chance's rolls (its own stream, so that the damage rolls do not move).</summary>
-    public Random StunRandom { get; set; } = new(82);
+    public Random StunRandom { get; set; }
 
     /// <summary>Whether the player can be heavy-stunned: null (the default) follows the client's rule from the player's
     /// stats (<see cref="StunPoe2.PlayerHeavyStunnable"/>: immune unless a stat lifts it); true or false overrides it.</summary>
