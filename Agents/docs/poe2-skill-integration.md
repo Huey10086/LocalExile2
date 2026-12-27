@@ -13,9 +13,13 @@ This fork branch records a merge rehearsal on `ee070019`. Use the [standalone ch
 - Keep the per-skill finisher counters when combining #236 with #245. Exclude damage over time from repeat kills. Keep the Tear and Bifurcate cases and one copy of the Essence Harvest death/dismissal test.
 - Retain the action and movement records from #235, minion reservation changes from #231 and the class and respec checks from #246.
 
+## Act 5 routes
+
+This revision also includes the [Cradle and Terraces changes](https://github.com/Huey10086/LocalExile2/commit/bf841c6c9760860740a0d7d9386704016420ce3f). The arena uses in-area travel. Noble Terraces uses the campaign seed selection at ticket creation. See the [terrain checks and limits](re/011-level-generation.md#act-5-arena-and-terraces).
+
 ## Offline checks
 
-Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following [the skill notes](poe2-supported-skills.md). Run the unfiltered Release suites for both profiles. In the combined checkout each profile passed 4,384 tests with 22 skipped and zero failures. The Python suites passed 138 tests in total. Private Gateway checks and live client behaviour remain unverified.
+Follow [GettingStarted](../GettingStarted.md). Rebuild local gem data following [the skill notes](poe2-supported-skills.md). Run the unfiltered Release suites for both profiles. In the combined checkout each profile passed 4,389 tests with 23 skipped and zero failures. The Python suites passed 138 tests in total. Private Gateway checks and live client behaviour remain unverified.
 
 ## Included upstream pull request heads
 
