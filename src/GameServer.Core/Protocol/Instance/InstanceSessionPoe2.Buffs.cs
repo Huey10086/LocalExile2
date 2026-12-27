@@ -149,7 +149,27 @@ public sealed partial class InstanceSessionPoe2
             changed = true;
             foreach (var m in sent) yield return m;
         }
+        // Hand grants have their own reserved slot ids, outside the socketed gem range.
+        if (_sceptreWarriors is not null)
+        {
+            foreach (var (slot, skillId) in SceptreSlots)
+            {
+                if (ActivateSceptre(slot, skillId, now) is not { } sent) continue;
+                changed = true;
+                foreach (var m in sent) yield return m;
+            }
+        }
         if (changed) yield return SpiritMessage();
+    }
+
+    private static readonly (byte Slot, uint SkillId)[] SceptreSlots =
+        [(byte.MaxValue, Poe2StartingSkills.WeaponGrantedSkillId), (0xfe, Poe2StartingSkills.OffHandGrantedSkillId)];
+
+    private List<byte[]>? ActivateSceptre(byte slot, uint skillId, double now)
+    {
+        if (_activePersistent.ContainsKey(slot) || PersistentSkill(skillId) is not { } active
+            || SpiritReserved + active.Reservation > SpiritMaximum) return null;
+        return StartPersistent(slot, active, now);
     }
 
     private byte[] SpiritMessage() =>
@@ -344,6 +364,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_pausedAt is not null) yield break;
         foreach (var m in PersistentTick(now)) yield return m;
+        if (_weaponAura.IntervalMs > 0)
+            foreach (var m in MaliceTick(now)) yield return m;
         foreach (var m in ResummonTick(now)) yield return m;
         foreach (var m in CorpseSkillsTick(now)) yield return m;
         foreach (var m in CurseTick(now)) yield return m;

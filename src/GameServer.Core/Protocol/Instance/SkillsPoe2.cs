@@ -109,7 +109,7 @@ public static class ActorSkillsPoe2
         w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
          .Stats(s.RecordStats);
         foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
-        if (s.Minion) w.U8(0);   // no minion entries: the server summons none
+        if (s.Minion) w.U8(0);   // initially empty, live minions follow separately
         w.U8(0);
     }
 }

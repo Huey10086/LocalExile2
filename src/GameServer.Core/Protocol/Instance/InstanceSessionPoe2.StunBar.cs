@@ -76,7 +76,7 @@ public sealed partial class InstanceSessionPoe2
     public (double Freeze, double Electrocute) MonsterBars(int i)
     {
         lock (_lock)
-            return (_freezeBars.TryGetValue(i, out var f) ? f.Value / MonsterBarThreshold(i) : 0,
+            return (_freezeBars.TryGetValue(i, out var f) ? f.Value / FreezeLimit(i, MonsterBarThreshold(i), observationTime) : 0,
                 _electrocuteBars.TryGetValue(i, out var e) ? e.Value / MonsterBarThreshold(i) : 0);
     }
 
@@ -117,10 +117,11 @@ public sealed partial class InstanceSessionPoe2
         double threshold = MonsterBarThreshold(i);
         if (cold > 0 && now >= SpellAilmentOf(i).FrozenUntil)
         {
-            double share = cold * Math.Max(0, freezeMore) / threshold;
+            double limit = FreezeLimit(i, threshold, now);
+            double share = cold * Math.Max(0, freezeMore) / limit;
             StampBuildup(i, HitBuildupPoe2.Freeze, share, now);
             var bar = _freezeBars.TryGetValue(i, out var f) ? f : _freezeBars[i] = new Bar();
-            if (bar.Add(share * threshold * Poe2AilmentConstants.FreezeDamageScale, threshold, now))
+            if (bar.Add(share * limit * Poe2AilmentConstants.FreezeDamageScale, limit, now))
             {
                 SpellFreeze(i, now + Poe2AilmentConstants.FreezeSeconds);
                 foreach (var m in ApplyBuff(MonsterId(i), "frozen", Poe2AilmentConstants.FreezeSeconds, now, skillId)) yield return m;

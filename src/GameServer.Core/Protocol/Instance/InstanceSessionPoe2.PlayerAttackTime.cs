@@ -25,6 +25,32 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The time of a player attack and the duration its clip parts ask for by the hand they name.</summary>
     private sealed record AttackClock(double Seconds, Func<Poe2AttackTime.HandTag, double> ByHand);
 
+    // The two parts of the dual melee and dagger basic chains are tagged main then off.
+    // Keep one cursor for target clicks and ground swings. A new pair starts on the main hand.
+    private (uint Skill, int Part, double End)? _basicChain;
+    private readonly record struct HandRoll(int Accuracy, int Critical, int Bonus);
+    private readonly record struct BasicSwing(AttackPoe2 Hit, double Seconds, int? Part, HandRoll? Roll, string? Weapon);
+
+    private BasicSwing BasicHand(uint skillId, AttackPoe2 attack, AttackClock clock, double start)
+    {
+        if (skillId is not (Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId)
+            || attack.Projectile || OffHandWeapon is not { Weapon: not null } other)
+            return new(attack, clock.Seconds, null, null, MainHand?.Id);
+
+        int part = _basicChain is { } last && last.Skill == skillId && start <= last.End + DefaultActionQueueSeconds
+            ? 1 - last.Part : 0;
+        bool second = part == 1;
+        double seconds = clock.ByHand(second ? Poe2AttackTime.HandTag.Off : Poe2AttackTime.HandTag.Main);
+        _basicChain = (skillId, part, start + seconds);
+        var type = second ? other : MainHand!;
+        byte row = second ? Poe2Equipment.OffRow(_weaponSet) : Poe2Equipment.MainRow(_weaponSet);
+        // Keep the local stats of this swing even if its weapon is removed before contact.
+        var roll = new HandRoll(HandLocal(row, "local_accuracy_rating"), type.Weapon!.Critical,
+            HandLocal(row, "local_critical_strike_multiplier_+"));
+        var hit = second ? AttackPoe2.FromStats(Poe2StartingSkills.MainHandStats(ClassRow, other))! : attack;
+        return new(hit, seconds, part, roll, type.Id);
+    }
+
     // Whether the off hand can use the skill: it holds a weapon (a shield or a focus has no weapon values) that the gem's
     // weapon requirement takes (the server's AttacksPoe2.WeaponAllows, not the client's 0x141e94880, which is not ported);
     // a basic attack takes a weapon in the off hand (every off-hand weapon is a one-handed melee weapon).

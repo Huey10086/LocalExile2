@@ -27,6 +27,10 @@ public sealed partial class InstanceSessionPoe2
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
+        registry.Add("FeastOfFleshPlayer", new SkillBehaviourPoe2((s, cast) => s.CastWeaponUtility(cast)) { Held = false });
+        registry.Add("ManaDrainPlayer", new SkillBehaviourPoe2((s, cast) => s.CastWeaponUtility(cast)));
+        registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
+            { WhileMoving = true, Release = (s, cast) => s.EndWither(cast) });
         return registry;
     }
 
@@ -69,6 +73,8 @@ public sealed partial class InstanceSessionPoe2
         // A grant has the gem's effect and level but no skill-slot supports.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
+        if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && _weaponUtility is { } utility)
+            return (utility, 1, byte.MaxValue);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
             ? (g.Gem, EquippedLevel(g.Gem, g.Level), (byte)slot) : null;
@@ -133,6 +139,8 @@ public sealed partial class InstanceSessionPoe2
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
         var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
+        if (_weaponAura.Speed != 0 && combat is not null && gem?.Gem.Effect.Is("Spell") == true)
+            combat = combat with { ActionTimeMultiplier = combat.ActionTimeMultiplier * 100d / (100 + _weaponAura.Speed) };
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
@@ -160,6 +168,11 @@ public sealed partial class InstanceSessionPoe2
             _held = null;
             return ReleaseRegistered(now);
         }
+        if (key == "PowerSiphonPlayer" && (target is not uint victim || MonsterIndex(victim) is not int enemy || !CanSiphon(enemy, now)))
+        {
+            if (repeat) _held = null;
+            return [];
+        }
         var cast = CastOf(skill, key, flags, target, aim, now, repeat, behaviour);
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
@@ -167,7 +180,7 @@ public sealed partial class InstanceSessionPoe2
         using var source = measure?.Enter(measure.Emit("cast_attempt", now, PlayerId, target,
             new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
-        bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
+        bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {

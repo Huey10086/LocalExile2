@@ -185,6 +185,11 @@ public sealed class SkillModifiers
     public bool Culls(int rarity, double lifeFraction)
     {
         if (!CullsAll && !(CullsRareOrUnique && rarity >= 2)) return false;
+        return InCullRange(rarity, lifeFraction);
+    }
+
+    internal static bool InCullRange(int rarity, double lifeFraction)
+    {
         double threshold = rarity switch { 0 => 0.30, 1 => 0.20, 2 => 0.10, _ => 0.05 };
         return lifeFraction > 0 && lifeFraction <= threshold;
     }

@@ -184,11 +184,12 @@ public sealed class Poe2PlayerClips
     /// (<see cref="Poe2AttackTime.UsesMainHand"/>: the dual-wield Melee's a / b swings, with_main_hand then with_off_hand),
     /// by the part's tag; null takes <paramref name="durationSeconds"/> for every part.</param>
     public (ActionTiming? Timing, string? Gap) Contact(string classId, string effectId, int? mainStance, int? offStance,
-        double durationSeconds, Func<Poe2AttackTime.HandTag, double>? durationOfHand = null)
+        double durationSeconds, Func<Poe2AttackTime.HandTag, double>? durationOfHand = null, int? chainPart = null)
     {
         var (chain, where, chainGap) = ChainOf(classId, effectId, mainStance, offStance);
         if (chain is null) return (null, chainGap);
         if (!(durationSeconds > 0) || !double.IsFinite(durationSeconds)) return (null, "no action duration");
+        if (chainPart is int index && (uint)index < chain.Length) chain = [chain[index]];
         ActionTiming? first = null;
         foreach (var part in chain)
         {

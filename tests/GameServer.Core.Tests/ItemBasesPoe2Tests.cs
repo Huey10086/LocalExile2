@@ -49,6 +49,24 @@ public class ItemBasesPoe2Tests
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types =
         new[] { Club, Cuirass, Buckler, Sceptre, Belt, Rune, Wand, Charm, LifeFlask }.ToDictionary(t => t.Id);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_wand_and_a_sceptre_use_separate_hands_without_allowing_two_wands(byte set)
+    {
+        byte main = Poe2Equipment.MainRow(set), off = Poe2Equipment.OffRow(set);
+        Assert.True(Poe2Equipment.Fits(Wand, main));
+        Assert.True(Poe2Equipment.Fits(Sceptre, off));
+        Assert.True(Poe2Equipment.Together(Wand, Sceptre));
+        Assert.True(Poe2Equipment.Together(Wand with { ClassName = null }, Sceptre with { ClassName = null }));
+        Assert.False(Poe2Equipment.Fits(Wand, off));
+        Assert.True(Poe2Equipment.Fits(Club, off));
+        Assert.True(Poe2Equipment.Together(Club, Sceptre));
+        Assert.False(Poe2Equipment.Together(Wand, Club));
+        Assert.False(Poe2Equipment.Together(Sceptre, Sceptre));
+        Assert.False(Poe2Equipment.Together(Club with { ClassName = "Crossbow" }, Sceptre));
+    }
+
     static Poe2ModTable.Mod Mod(string id, ushort hash, string kind, params (string Stat, int Min, int Max)[] stats) =>
         new(id, hash, id, kind, 1, 0, [id], [.. stats.Select(s => new Poe2ModTable.ModStat(s.Stat, s.Min, s.Max))], [("default", 1)]);
 

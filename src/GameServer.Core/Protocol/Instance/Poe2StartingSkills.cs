@@ -38,6 +38,7 @@ public static class Poe2StartingSkills
 
     /// <summary>The skill the weapon grants by itself (a wand's Chaos Bolt), of weapon set I.</summary>
     public const uint WeaponGrantedSkillId = ActorSkillsPoe2.FirstSkillId + 3;
+    public const uint OffHandGrantedSkillId = ActorSkillsPoe2.FirstSkillId + 4;
 
     /// <summary>How far a weapon's spell projectile reaches, in cells (ours: the data's range is per projectile type).</summary>
     public const int SpellProjectileRange = 60;
@@ -99,8 +100,8 @@ public static class Poe2StartingSkills
     /// no weapon values and gives none): off_hand_base_weapon_attack_duration_ms, off_hand_total_base_attack_duration_ms
     /// and off_hand_maximum_attack_distance (<see cref="Poe2AttackTime"/>). An attack both hands can use and whose clip key
     /// names no hand is timed by the off hand when its sequence is odd (0x141a4ef50; the player's 0x1c8 carries 0xffff),
-    /// and without these stats the client found a 0 base and asked for 1.0 s. The off hand's damage is not sent (the
-    /// server's hits are the main hand's).
+    /// and without these stats the client found a 0 base and asked for 1.0 s. The off hand's damage is resolved
+    /// server-side from the equipped item at the start of its basic swing.
     /// </summary>
     public static IReadOnlyList<(uint Key, int Value)> OffHandStats(Poe2Items.ItemType? offHand) =>
         offHand?.Weapon is { } o
@@ -183,12 +184,22 @@ public static class Poe2StartingSkills
     /// its spell damage and cast time for the server's hits; null for a weapon without one. Its record carries the cast
     /// time as virtual_base_spell_cast_time_ms (<see cref="InstanceGemsPoe2.CastTimeStats"/>): without it the client
     /// asked for 1.0 s (Chaos Bolt's contact at clip 0.5 s about 495 ms in, logs/hit-timing-session1).</summary>
-    public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon, Poe2Gems? gems = null) =>
-        weapon?.Grants is { Levels: [var first, ..] } g
-            ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
-                Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
-                AdditionalStatSetRows: ExtraStatSets(gems, (uint)first[1], (uint)first[2]),
-                Spell: new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
-                    Projectile: true))
-            : null;
+    public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon, Poe2Gems? gems = null)
+    {
+        if (weapon?.Grants is not { Levels: [var first, ..] } g || first.Length < 5) return null;
+        var gem = gems?.Gems.FirstOrDefault(t => t.Effect.Id == g.Id && t.At(1)?.EffectsPerLevelRow == first[1]);
+        // The reader uses GrantedEffects.MinionType, not whether a minion already exists.
+        // A missing empty count shifts every following field. Older item-only profiles
+        // have no gem table, so retain the known 1.0.1 weapon effects in that case.
+        bool minion = gem?.Effect.Minion ?? (g.Id is "SummonSkeletalWarriorsPlayer" or "FlameEffigyPlayer"
+            or "SummonSpiralingConspiracyPlayer");
+        bool persistent = gem is not null && (gem.Is("Persistent") || gem.Effect.Is("Persistent"));
+        return new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
+            Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
+            AdditionalStatSetRows: ExtraStatSets(gems, (uint)first[1], (uint)first[2]), Minion: minion,
+            Spell: Poe2Equipment.IsSceptre(weapon) || minion || persistent
+                || g.Id is "WitherPlayer" or "ManaDrainPlayer" or "FeastOfFleshPlayer" ? null
+                : new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
+                    Projectile: true));
+    }
 }

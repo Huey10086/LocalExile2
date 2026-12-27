@@ -262,9 +262,9 @@ public sealed partial class InstanceSessionPoe2
     private void WeaponModsChanged()
     {
         if (MainHandInventory.Items.FirstOrDefault() is not { } weapon || _itemTypesByHash.GetValueOrDefault(weapon.Item.TypeHash) is not { } type
-            || Poe2StartingSkills.Granted(type)?.Spell is not { } spell
+            || Poe2StartingSkills.Granted(type, _gemTable)?.Spell is not { } spell
             || _player.Skills?.FirstOrDefault(s => s.Id == Poe2StartingSkills.WeaponGrantedSkillId) is not { } granted) return;
-        var scaled = granted with { Spell = Poe2Currency.WithWeaponMods(spell, weapon.Item, _modTable) };
+        var scaled = WithWeaponAura(granted with { Spell = Poe2Currency.WithWeaponMods(spell, weapon.Item, _modTable) });
         _player = _player with { Skills = [.. _player.Skills.Select(s => s.Id == granted.Id ? scaled : s)] };
     }
 }

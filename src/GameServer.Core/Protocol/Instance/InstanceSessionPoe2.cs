@@ -703,6 +703,8 @@ public sealed partial class InstanceSessionPoe2
     private sealed record PendingAttack(int Monster, AttackPoe2 Attack, (int X, int Y) From, (int X, int Y) Stop,
         double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null)
     {
+        public HandRoll? Hand { get; init; }
+        public string? Weapon { get; init; }
         // The passives' increased damage at its start (AttackPassiveIncrease).
         public int Increase { get; init; }
     }
@@ -786,16 +788,19 @@ public sealed partial class InstanceSessionPoe2
         // The time the client asks the animation for: a melee attack's by its hand and speed (PlayerAttackClock); a
         // weapon's spell (the wand's Chaos Bolt) its cast time, with the supports' speed.
         var clock = attack.Projectile && !attack.Ranged ? null : PlayerAttackClock(skillId, attack, combat);
-        double seconds = clock?.Seconds ?? attack.AttackMs * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
-        // The contact of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier share.
-        double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint,
-            clock?.ByHand);
+        var basic = clock is null
+            ? new BasicSwing(attack, attack.AttackMs * (combat?.ActionTimeMultiplier ?? 1) / 1000.0, null, null, MainHand?.Id)
+            : BasicHand(skillId, attack, clock, swing);
+        attack = basic.Hit;
+        double seconds = basic.Seconds;
+        var contacts = PlayerContacts(PlayerEffectId(skillId), skillId, seconds, clock?.ByHand, basic.Part);
+        double released = swing + (contacts is [var first, ..] ? first : seconds * (attack.Projectile ? SpellReleasePoint : ContactPoint));
         // A projectile then flies to the monster.
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
             measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
-                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true))
-            { Increase = AttackPassiveIncrease(skillId, attack) };
+                weapon = basic.Weapon, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true))
+            { Increase = AttackPassiveIncrease(skillId, attack), Hand = basic.Roll, Weapon = basic.Weapon };
         _attackFreeAt = swing + seconds;
         NoteActionTiming(skillId, swing, seconds);
     }
@@ -810,6 +815,7 @@ public sealed partial class InstanceSessionPoe2
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
         if (dropCasts) { _groundBolts.Clear(); CancelScheduled(now); }
         if (_attack is not { } a || now >= a.Hit) return;
+        if (a.Hand is not null) _basicChain = null;
         // A targeted wand cast, like one aimed at the ground, continues through direction changes.
         if (!dropCasts && a.Attack is { Projectile: true, Ranged: false } && now < a.Released) return;
         if (a.Attack.Projectile && now >= a.Released)
@@ -858,10 +864,10 @@ public sealed partial class InstanceSessionPoe2
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
         using var ancestry = measure?.Enter(a.Trace);
         using var hit = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(a.Monster),
-            new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = MainHand?.Id }, a.SkillId));
+            new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = a.Weapon }, a.SkillId));
         if (CombatRules && attack)
         {
-            if (PlayerAttackRoll(a.Monster, a.SkillId, from, now, damage) is not { } landed) yield break;
+            if (PlayerAttackRoll(a.Monster, a.SkillId, from, now, damage, hand: a.Hand) is not { } landed) yield break;
             damage = WholeHit(MitigateAttack(a.Monster, a.SkillId, landed, DamagePoe2.Of(DamageType.Physical, landed.Damage), now).Total);
         }
         ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
@@ -979,6 +985,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
+            if (_recoup.Count > 0) sent.AddRange(RecoupTick(now));
             sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));

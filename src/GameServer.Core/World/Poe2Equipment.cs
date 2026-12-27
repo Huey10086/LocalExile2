@@ -80,6 +80,8 @@ public static class Poe2Equipment
     /// <see cref="Kind.None"/> for anything else (currency, gems, flasks, traps, hidden items).</summary>
     public static Kind KindOf(Poe2Items.ItemType type)
     {
+        // A transformed template has no original item to restore when equipped by itself.
+        if (type.Components.Contains("Transformed")) return Kind.None;
         if (type.ClassName is { } name) return ByClass.GetValueOrDefault(name);
         if (!type.Id.StartsWith("Metadata/Items/", StringComparison.Ordinal)) return Kind.None;
         string[] parts = type.Id.Split('/');
@@ -88,11 +90,12 @@ public static class Poe2Equipment
 
     /// <summary>Whether the item goes in this equipment row: a weapon in the main hand, a shield, buckler, focus or
     /// quiver in the off hand, each armour piece and each piece of jewellery in its own (a ring in either ring row).
-    /// Both weapon sets take the same. Dual wielding (a one-handed weapon in the off hand) is not allowed yet.</summary>
+    /// The two sets share the same hand rules. Together checks the pair in either equip order.</summary>
     public static bool Fits(Poe2Items.ItemType type, byte row) => (KindOf(type), row) switch
     {
         (Kind.OneHandWeapon or Kind.TwoHandWeapon, Weapon1Row or Weapon2Row) => true,
         (Kind.Offhand or Kind.Quiver, Offhand1Row or Offhand2Row) => true,
+        (Kind.OneHandWeapon, Offhand1Row or Offhand2Row) => IsSceptre(type) || DualMelee(type),
         (Kind.BodyArmour, BodyArmourRow) or (Kind.Helmet, HelmRow) or (Kind.Gloves, GlovesRow) or (Kind.Boots, BootsRow) => true,
         (Kind.Ring, Ring1Row or Ring2Row) or (Kind.Amulet, AmuletRow) or (Kind.Belt, BeltRow) => true,
         _ => false,
@@ -101,9 +104,25 @@ public static class Poe2Equipment
     /// <summary>A quiver pairs only with a bow. Other off-hand items require a free hand.
     /// Either slot may be left empty while changing weapons.</summary>
     public static bool Together(Poe2Items.ItemType? main, Poe2Items.ItemType? off) =>
-        main is null || off is null || (KindOf(off) == Kind.Quiver
-            ? (main.ClassName ?? ClassOfFolder(main)) == "Bow"
-            : KindOf(main) != Kind.TwoHandWeapon);
+        main?.Components.Contains("Transformed") != true && off?.Components.Contains("Transformed") != true
+        && (main is null || off is null || (KindOf(off) switch
+        {
+            Kind.Quiver => (main.ClassName ?? ClassOfFolder(main)) == "Bow",
+            // Axes, maces and swords share ItemStances 3 and the two-part attack.
+            // Daggers have a separate pair. A sceptre never supplies a second strike.
+            Kind.OneHandWeapon when IsSceptre(off) => (main.ClassName ?? ClassOfFolder(main)) is
+                "Wand" or "One Hand Sword" or "One Hand Mace" or "One Hand Axe" or "Dagger" or "Spear" or "Flail",
+            Kind.OneHandWeapon => DualMelee(off) && DualMelee(main)
+                && ((main.ClassName ?? ClassOfFolder(main)) == "Dagger") == ((off.ClassName ?? ClassOfFolder(off)) == "Dagger"),
+            _ => KindOf(main) != Kind.TwoHandWeapon,
+        }));
+
+    internal static bool DualMelee(Poe2Items.ItemType? type) =>
+        type?.Weapon is not null && !type.Components.Contains("Transformed") && (type.ClassName ?? ClassOfFolder(type)) is
+            "One Hand Sword" or "One Hand Mace" or "One Hand Axe" or "Dagger";
+
+    internal static bool IsSceptre(Poe2Items.ItemType? type) =>
+        type is not null && (type.ClassName ?? ClassOfFolder(type)) == "Sceptre";
 
     static string? ClassOfFolder(Poe2Items.ItemType type) =>
         type.Id.Split('/') is { Length: >= 2 } parts ? ByFolder.GetValueOrDefault(parts[^2]) : null;

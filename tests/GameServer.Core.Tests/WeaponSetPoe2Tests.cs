@@ -68,7 +68,8 @@ public class WeaponSetPoe2Tests
         Assert.True(Poe2Equipment.Fits(Bow, Poe2Equipment.Weapon2Row));
         Assert.True(Poe2Equipment.Fits(Shield, Poe2Equipment.Offhand2Row));
         Assert.False(Poe2Equipment.Fits(Shield, Poe2Equipment.Weapon2Row));
-        Assert.False(Poe2Equipment.Fits(WoodenClub, Poe2Equipment.Offhand2Row));
+        Assert.True(Poe2Equipment.Fits(WoodenClub, Poe2Equipment.Offhand2Row));
+        Assert.False(Poe2Equipment.Fits(Bow, Poe2Equipment.Offhand2Row));
         // Inventories row byte 23: set II is drawn in its own slots.
         Assert.Equal(2, Poe2Equipment.VisualSlot(Poe2Equipment.Weapon2Row));
         Assert.Equal(3, Poe2Equipment.VisualSlot(Poe2Equipment.Offhand2Row));

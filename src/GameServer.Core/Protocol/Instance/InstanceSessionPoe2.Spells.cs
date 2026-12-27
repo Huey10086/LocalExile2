@@ -190,6 +190,10 @@ public sealed partial class InstanceSessionPoe2
             }
             case SpellKind.Nova:
                 return SpellHitArea(c, main, from, radius, now);
+            case SpellKind.Chain when def.EffectId == "PowerSiphonPlayer":
+                // Never retarget a cull after its victim heals or dies during the cast.
+                return c.Target is int victim && CanSiphon(victim, now)
+                    ? SpellHit(c, main, victim, from, now) : [];
             case SpellKind.Chain:
                 return SpellChain(c, main, from, c.Target, at, Math.Max(0, main.Chains), now);
             case SpellKind.Ground:
@@ -300,7 +304,14 @@ public sealed partial class InstanceSessionPoe2
                 SparkLaunch(c, part, release.SpawnCell, [.. points.Select(Poe2Projectiles.CellOf)], now);
                 return;
             }
-            foreach (var point in points) SpellFlyCells(c, part, release.Spawn, point, speed, range, now);
+            var flight = release.Spawn;
+            // If the projected contact coincides with the exact aim, Fire keeps the
+            // animation's forward spawn. Test the intercepted body before flying past it.
+            if (c.Def.EffectId == "FireboltPlayer" && release.Between is int body
+                && MonsterCell(body, now) == release.AimCell
+                && Distance(own, release.SpawnCell) > Distance(own, release.AimCell))
+                flight = Poe2Projectiles.CentreOf(release.AimCell);
+            foreach (var point in points) SpellFlyCells(c, part, flight, point, speed, range, now);
             return;
         }
         LastRelease = null;
@@ -937,7 +948,7 @@ public sealed partial class InstanceSessionPoe2
                 if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
                 continue;
             }
-            d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
+            d.Due += d.PerSecond * (1 + WitheredStacks(d.Monster, now) * 0.05) * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
             if (d.Due >= 1)
             {
                 var sum = (d.Monster, d.Mitigated);
@@ -1059,7 +1070,14 @@ public sealed partial class InstanceSessionPoe2
         }).ToList();
         var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
             flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
-        if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
+        if (c.Def.EffectId == "PowerSiphonPlayer")
+        {
+            if (MonsterAlive(i) && CanSiphon(i, now))
+                sent.AddRange(DamageMonster(i, _monsterLife[i], now, kill: true));
+            if (!MonsterAlive(i))
+                sent.AddRange(GainChargesNow(ChargeTypePoe2.Power, Roll(part.Stat("chance_to_gain_1_more_charge_%")) ? 2 : 1, now));
+        }
+        else if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))
             sent.AddRange(DamageMonster(i, _monsterLife[i], now, kill: true));
@@ -1069,6 +1087,10 @@ public sealed partial class InstanceSessionPoe2
                 sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
         return sent;
     }
+
+    private bool CanSiphon(int i, double now) => MonsterAlive(i) && !BossUntargetable(i, now)
+        && SkillModifiers.InCullRange((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity),
+            _monsterLife[i] / (double)SpellMaximumLife(i));
 
     private int SpellMaximumLife(int i) => Math.Max(1, (int)_monsters[i].Object.Life);
 }

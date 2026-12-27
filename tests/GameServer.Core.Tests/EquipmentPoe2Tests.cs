@@ -128,11 +128,129 @@ public class EquipmentPoe2Tests
         throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData("One Hand Sword")]
+    [InlineData("One Hand Mace")]
+    [InlineData("One Hand Axe")]
+    [InlineData("Dagger")]
+    public void Matching_melee_pairs_use_both_sets_but_cannot_mix_with_two_handed_weapons(string name)
+    {
+        var left = WoodenClub with { ClassName = name };
+        var right = Hammer with { ClassName = name };
+        Assert.True(Poe2Equipment.Fits(right, Poe2Equipment.Offhand1Row));
+        Assert.True(Poe2Equipment.Fits(right, Poe2Equipment.Offhand2Row));
+        Assert.True(Poe2Equipment.Together(left, right));
+        Assert.False(Poe2Equipment.Together(Bow, right));
+        Assert.False(Poe2Equipment.Together(left, right with { ClassName = "Spear" }));
+        Assert.False(Poe2Equipment.Together(left with { ClassName = "Wand" }, right));
+    }
+
+    [Theory]
+    [InlineData(true, "One Hand Mace", 12, 5)]
+    [InlineData(false, "One Hand Mace", 12, 5)]
+    [InlineData(true, "One Hand Axe", 11, 4)]
+    [InlineData(false, "One Hand Sword", 9, 3)]
+    public void Basic_attacks_alternate_real_damage_and_speed_then_reset_on_unequip(bool targeted, string name, int itemClass, byte wieldable)
+    {
+        var main = WoodenClub with { Weapon = new(10, 10, 800, 13, 0), Stance = 3 };
+        var off = Hammer with { ClassName = name, ItemClass = itemClass, Wieldable = wieldable, Weapon = new(35, 35, 400, 13, 0), Stance = 3 };
+        var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+            new MonsterObjectPoe2(201, 200, 500, MonsterObjectPoe2.BaseComponents));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100, ClassRow: Warrior.Index,
+            Skills: Poe2StartingSkills.For(Warrior, main)), monsters: [target], itemTypes: new[] { main, off }.ToDictionary(t => t.Id),
+            items: [Saved(Weapon1, main), Saved(Offhand1, off)]) { CombatRules = false };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Assert.Single(session.Worn[Poe2Equipment.Offhand1Row]);
+        string action = targeted ? $"08{session.MonsterId(0):X8}000000C9000000C8" : "000000000100000000";
+        var press = Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponAttackId:X8}0400FF{action}");
+        session.Handle(press, 0);
+        void At(double now, int life)
+        {
+            session.Tick(now);
+            Assert.Equal(life, session.MonsterLife(0));
+        }
+        At(0.39, 500);
+        At(0.41, 490);
+        At(0.81, 490);
+        At(1.02, 455);
+        At(1.22, 455);
+        At(1.62, 445);
+        session.Handle(Convert.FromHexString("01AC00"), 1.65);
+        Assert.NotEmpty(session.Handle(PickUp(Offhand1, session.Worn[Poe2Equipment.Offhand1Row].Single().Id), 1.7));
+        session.Handle(press, 3.0);
+        At(3.42, 435);
+    }
+
+    [Fact]
+    public void A_held_grant_cannot_be_replayed_as_the_next_weapon_using_the_same_actor_id()
+    {
+        var first = new Poe2Items.ItemType("Metadata/Items/Weapons/OneHandWeapons/Wands/First", 10, "First", 1001, 1, 3, 1, 1,
+            ["Base", "Mods", "Wieldable"], ItemClass: 8, ClassName: "Wand", Stance: 2, Wieldable: 2,
+            Grants: new(1, "FirstBolt", "First Bolt", 750, [[1, 20, 30, 3, 5]]));
+        var second = first with { Id = "Metadata/Items/Weapons/OneHandWeapons/Wands/Second", Hash = 1002, Row = 11,
+            Grants = new(2, "SecondBolt", "Second Bolt", 700, [[1, 40, 50, 30, 50]]) };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100, ClassRow: Warrior.Index,
+            Skills: Poe2StartingSkills.For(Warrior, first)), itemTypes: new[] { first, second }.ToDictionary(t => t.Id),
+            items: [Saved(Weapon1, first), Saved(Main, second)]);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        const uint id = Poe2StartingSkills.WeaponGrantedSkillId;
+        var press = Convert.FromHexString($"01A500{id:X8}0400FF000000001400000000");
+        session.Handle(press, 0);
+        Assert.Equal(id, session.HeldSkillId);
+        session.Handle(PickUp(Main, session.MainInventory.Single().Id), 0.1);
+        session.Handle(Place(Weapon1), 0.2);
+        Assert.Null(session.HeldSkillId);
+        Assert.Equal(first.Hash, session.Held?.Item.TypeHash);
+        Assert.Equal(40u, session.PlayerSkills.Single(skill => skill.Id == id).EffectsPerLevelRow);
+        session.Tick(1.5);
+        Assert.Null(session.HeldSkillId);
+    }
+
+    [Theory]
+    [InlineData("SummonSkeletalWarriorsPlayer", true)]
+    [InlineData("FlameEffigyPlayer", true)]
+    [InlineData("SummonSpiralingConspiracyPlayer", true)]
+    [InlineData("DisciplinePlayer", false)]
+    public void Empty_minion_list_preserves_the_next_record_boundary_even_without_a_gem_table(string effect, bool minion)
+    {
+        var weapon = WoodenClub with { ClassName = "Sceptre", Weapon = null, Attack = null,
+            Grants = new(1, effect, effect, 0, [[1, 20, 30, 0, 0]]) };
+        var grant = Assert.IsType<GrantedSkillPoe2>(Poe2StartingSkills.Granted(weapon));
+        var writer = new BlobWriter();
+        ActorSkillsPoe2.WriteRecord(writer, grant);
+        writer.U32(0x44332211);
+        // Empty stats and no supports. After byte 30 the reader expects an extra
+        // zero count for a minion, a terminal flag, then the next record's id.
+        var bytes = writer.ToArray();
+        Assert.Equal(minion ? 37 : 36, bytes.Length);
+        Assert.Equal(minion ? "000011223344" : "0011223344", Convert.ToHexString(bytes.AsSpan(31)));
+    }
+
+    [Fact]
+    public void Swapping_two_copies_of_one_offhand_base_refreshes_the_local_speed_roll()
+    {
+        var type = Hammer with { Implicits = [new("Speed", 56, [new("local_attack_speed_+%", 0, 50)])] };
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100, ClassRow: Warrior.Index,
+            Skills: Poe2StartingSkills.For(Warrior, WoodenClub)), itemTypes: new[] { WoodenClub, type }.ToDictionary(t => t.Id),
+            items: [Saved(Weapon1, WoodenClub), Saved(Offhand1, type) with { Implicits = [new(56, [0])] },
+                Saved(Main, type) with { Implicits = [new(56, [50])] }]);
+        s.Handle(AreaGenerated, 0);
+        int Speed() => s.PlayerSkills.Single(skill => skill.Id == Poe2StartingSkills.WeaponAttackId)
+            .Stats!.Single(stat => stat.Key == Poe2AttackTime.OffHandBaseWeaponAttackDurationStat).Value;
+        Assert.Equal(690, Speed());
+        s.Handle(PickUp(Main, s.MainInventory.Single().Id), 1);
+        s.Handle(Place(Offhand1), 2);
+        Assert.Equal(460, Speed());
+        s.Handle(Place(Offhand1), 3);
+        Assert.Equal(690, Speed());
+    }
+
     [Fact]
     public void Each_kind_of_item_fits_its_own_rows()
     {
         Assert.True(Poe2Equipment.Fits(WoodenClub, Poe2Equipment.Weapon1Row));
-        Assert.False(Poe2Equipment.Fits(WoodenClub, Poe2Equipment.Offhand1Row));   // no dual wielding yet
+        Assert.True(Poe2Equipment.Fits(WoodenClub, Poe2Equipment.Offhand1Row));
+        Assert.False(Poe2Equipment.Fits(Bow, Poe2Equipment.Offhand1Row));
         Assert.True(Poe2Equipment.Fits(Cuirass, Poe2Equipment.BodyArmourRow));
         Assert.False(Poe2Equipment.Fits(Cuirass, Poe2Equipment.HelmRow));
         Assert.True(Poe2Equipment.Fits(Shield, Poe2Equipment.Offhand1Row));

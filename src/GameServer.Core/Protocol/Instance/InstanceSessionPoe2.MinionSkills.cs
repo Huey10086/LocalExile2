@@ -34,9 +34,25 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly Dictionary<(string Variety, int Level), (ushort Row, Poe2Monster? Type)> _skillTypes = [];
 
-    // A gem skill's gem, level, combat values (supports applied) and kind; null for any other skill.
+    // A sceptre can be picked up after the area has loaded. Its warriors use the exact
+    // level and stat set of the weapon grant, without borrowing a socket or its supports.
+    private Poe2Gems.Gem? _sceptreWarriors;
+
+    private Poe2Gems.Gem? SceptreWarriors(uint skillId)
+    {
+        if (_sceptreWarriors is not { } gem) return null;
+        var held = skillId == Poe2StartingSkills.OffHandGrantedSkillId ? OffHand : WornType(Poe2Equipment.MainRow(_weaponSet));
+        return Poe2Equipment.IsSceptre(held) && held?.Grants is { Levels: [var first, ..] } grant
+            && grant.Id == gem.Effect.Id && gem.At(1) is { StatSetRows: [var set, ..] } level
+            && first[1] == level.EffectsPerLevelRow && first[2] == set ? gem : null;
+    }
+
     private (Poe2Gems.Gem Gem, int Level, Poe2Gems.Combat Combat, Poe2SkillKinds.Info Info)? SkillKind(uint skillId)
     {
+        if (skillId is Poe2StartingSkills.WeaponGrantedSkillId or Poe2StartingSkills.OffHandGrantedSkillId
+            && SceptreWarriors(skillId) is { } warriors && warriors.At(1)?.Combat is { } summon
+            && Poe2SkillKinds.Of(warriors.Effect.Id) is { } kind)
+            return (warriors, 1, summon, kind);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
             || !_gems.TryGetValue((byte)slot, out var g) || Poe2SkillKinds.Of(g.Gem.Effect.Id) is not { } info) return null;
@@ -60,6 +76,14 @@ public sealed partial class InstanceSessionPoe2
             if (SummonedVariety(gem) is { } variety)
                 yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
 
+        const string effect = "SummonSkeletalWarriorsPlayer";
+        if (_itemTypesByHash.Values.Any(t => t.Grants?.Id == effect && Poe2Equipment.IsSceptre(t))
+            && _gemTable.Gems.FirstOrDefault(g => g.Effect.Id == effect) is { } warriors
+            && SummonedVariety(warriors) is { } skeleton && warriors.At(1)?.Combat is { } summon)
+        {
+            _sceptreWarriors = warriors;
+            yield return (skeleton, MinionLevelOf(summon));
+        }
         if (_gemTable.UncutGems.Count == 0) yield break;
         foreach (var gem in _gemTable.Gems)
         {
@@ -198,11 +222,15 @@ public sealed partial class InstanceSessionPoe2
     // −1 a minion's (Id its object).
     private sealed record Corpse(int Index, uint Id, (int X, int Y) Cell, int Life);
 
+    private IEnumerable<Corpse> AvailableCorpses(double now) =>
+        Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i)
+            && _monsters[i].Object.Rarity != MonsterRarity.Unique && _monsters[i].Rolled?.Rarity != MonsterRarity.Unique)
+            .Select(i => new Corpse(i, MonsterId(i), MonsterCell(i, now), (int)_monsters[i].Object.Life))
+            .Concat(_minionCorpses.Select(c => new Corpse(-1, c.Id, c.Cell, 0)));
+
     private Corpse? PickCorpse(uint? target, (int X, int Y) at, double now)
     {
-        var all = Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i))
-            .Select(i => new Corpse(i, MonsterId(i), MonsterCell(i, now), (int)_monsters[i].Object.Life))
-            .Concat(_minionCorpses.Select(c => new Corpse(-1, c.Id, c.Cell, 0))).ToList();
+        var all = AvailableCorpses(now).ToList();
         if (target is uint id && all.Find(c => c.Id == id) is { } clicked) return clicked;
         return all.Where(c => Distance(c.Cell, at) <= CorpsePickCells).OrderBy(c => Distance(c.Cell, at)).FirstOrDefault();
     }

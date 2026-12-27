@@ -16,13 +16,15 @@ public sealed partial class InstanceSessionPoe2
     private Poe2Items.ItemType? _startingWeapon;
 
     // A craft or a swap between two copies of the same base can change the attack's values.
-    private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon, bool Reflection, int SwordLevels, Item? InherentSkill) _handsWorn;
+    private readonly record struct WornHands(uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon,
+        Poe2Items.WeaponValues? OffWeapon, bool Reflection, int SwordLevels, Item? InherentSkill);
+    private WornHands _handsWorn;
 
-    private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon, bool Reflection, int SwordLevels, Item? InherentSkill) EquippedHands()
+    private WornHands EquippedHands()
     {
         var main = MainHand;
         int swordLevels = main?.Wieldable is 3 or 8 ? MainHandLocal("sword_skill_gem_level_+") : 0;
-        return (main?.Hash, OffHand?.Hash, main?.Weapon, HasReflection, swordLevels, MainHandInventory.Items.FirstOrDefault()?.Item.InherentSkill);
+        return new(main?.Hash, OffHand?.Hash, main?.Weapon, OffHandWeapon?.Weapon, HasReflection, swordLevels, MainHandInventory.Items.FirstOrDefault()?.Item.InherentSkill);
     }
 
     // The Actor's three hand records as last sent (0x324): the hands in use, weapon set I's, weapon set II's.
@@ -86,7 +88,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Weapon = v with
             {
-                MinimumDamage = w.TotalMinimum, MaximumDamage = w.TotalMaximum, AttackMs = w.AttackMs, Range = w.Range, Critical = w.Critical,
+                MinimumDamage = w.TotalMinimum, MaximumDamage = w.TotalMaximum, AttackMs = WeaponAuraTime(w.AttackMs), Range = w.Range, Critical = w.Critical,
                 DamageByType = w.TotalMinimum != w.PhysicalMinimum || w.TotalMaximum != w.PhysicalMaximum ? w : null,
             },
         };
@@ -95,7 +97,10 @@ public sealed partial class InstanceSessionPoe2
 
     // The off hand with its own weapon values (as MainHand): what a dual-wielded attack is timed with (its attack
     // speed), null for an empty off hand. A shield or a focus has no weapon values (Poe2StartingSkills.OffHandStats).
-    private Poe2Items.ItemType? OffHandWeapon => EffectiveWeapon(Poe2Equipment.OffRow(_weaponSet));
+    // A lone melee weapon in the right slot is allowed while rearranging gear, but
+    // cannot change the speed or damage of the unarmed main hand.
+    private Poe2Items.ItemType? OffHandWeapon => Poe2Equipment.DualMelee(WornType(Poe2Equipment.MainRow(_weaponSet)))
+        && Poe2Equipment.DualMelee(OffHand) ? EffectiveWeapon(Poe2Equipment.OffRow(_weaponSet)) : null;
     private Poe2Inventory MainHandInventory => Equipment[Poe2Equipment.MainRow(_weaponSet)];
 
     // The rows whose items count now: every equipment row but the inactive weapon set's.
@@ -126,11 +131,12 @@ public sealed partial class InstanceSessionPoe2
         if (_startingWeapon is { } weapon && !savedEquipment && !savedTypes.Contains(weapon.Hash)
             && _weapon1.Add(Poe2Items.Create(weapon), weapon.Width, weapon.Height, 1) is { } given)
             _equipmentChanges.Insert(0, given);
+        RefreshWeaponEffects();
         _handsWorn = EquippedHands();
         _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
         _clientSkills.UnionWith((_player.Skills ?? []).Select(sk => sk.Id));
         bool asBuilt = Equipment.All(e => e.Key == Poe2Equipment.Weapon1Row || e.Value.Items.Count == 0)
-            && !_handsWorn.Reflection && _handsWorn.SwordLevels == 0
+            && !_handsWorn.Reflection && _handsWorn.SwordLevels == 0 && _weaponAura == default && _weaponUtility == null
             && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
             && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
@@ -205,6 +211,7 @@ public sealed partial class InstanceSessionPoe2
                 (armour, evasion, shield) = (armour + a, evasion + e, shield + es);
                 spirit += Poe2ItemProperties.Spirit(worn.Item, wornType, _modTable, uniques, _itemTypesByHash);
             }
+        if (_weaponAura.Recovery != 0) yield return ("base_cooldown_speed_+%", SkillCooldownPoe2.BaseCooldownSpeedStat, _weaponAura.Recovery);
         if (armour != 0) yield return ("armour", Poe2CharacterStats.Armour, armour);
         if (evasion != 0) yield return ("evasion_rating", Poe2CharacterStats.EvasionRating, evasion);
         if (shield != 0) yield return ("base_maximum_energy_shield", 0x81, shield);
@@ -225,7 +232,7 @@ public sealed partial class InstanceSessionPoe2
             Poe2StartingSkills.MainHandWeaponType, .. Poe2StartingSkills.OffHandKeys,
             .. InstanceGemsPoe2.DamageKeys.Where(d => d.Key != DamageType.Physical).SelectMany(d => new[] { d.Value.Min, d.Value.Max })];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
-        BaseSpiritKey];
+        BaseSpiritKey, SkillCooldownPoe2.BaseCooldownSpeedStat];
 
     // The player's skills for the main hand worn: the attack (Punch unarmed, Default Attack with a weapon), the dodge roll,
     // the weapon's own attack and the skill it grants (Poe2StartingSkills.For), the socketed gems' skills with the new hand
@@ -235,13 +242,18 @@ public sealed partial class InstanceSessionPoe2
         var starting = Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable);
         var hand = InstanceGemsPoe2.HandOf(starting);
         var reflection = ReflectionGrant(hand);
+        // The off-hand grant has a different actor id, so equipping a sceptre keeps the wand spell.
+        var offHand = Poe2Equipment.IsSceptre(OffHand) && Poe2StartingSkills.Granted(OffHand, _gemTable) is { } grant
+            ? grant with { Id = Poe2StartingSkills.OffHandGrantedSkillId }
+            : null;
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
-            Poe2StartingSkills.WeaponGrantedSkillId };
+            Poe2StartingSkills.WeaponGrantedSkillId, Poe2StartingSkills.OffHandGrantedSkillId };
         return
         [
             // The roll does not depend on the hands: its record stays as it was last sent (InstanceSessionPoe2.DodgeDistance.cs).
-            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : s),
+            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : WithWeaponAura(s)),
             .. reflection is not null ? new[] { reflection } : [],
+            .. offHand is not null ? new[] { offHand } : [],
             .. (_player.Skills ?? []).Where(s => !startingIds.Contains(s.Id))
                 .Select(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId ? GemSkill(s.Id, hand) ?? s with { Stats = hand.Stats, Source = hand.Source } : s),
         ];
@@ -257,6 +269,8 @@ public sealed partial class InstanceSessionPoe2
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
         ForgetCombatStats();   // wave 104
+        if (_handsWorn.Main != WornType(Poe2Equipment.MainRow(_weaponSet))?.Hash || _handsWorn.Off != OffHand?.Hash)
+            RefreshWeaponEffects();
         var hands = EquippedHands();
         if (hands == _handsWorn)
         {
@@ -269,8 +283,28 @@ public sealed partial class InstanceSessionPoe2
             statsOnly.AddRange(EquipmentStatsMessages());
             return statsOnly;
         }
+        // Actor ids are reused across weapons. A held or queued press belongs to
+        // the original item and must not turn into a cast from its replacement.
+        bool Replaced(uint id) => id switch
+        {
+            Poe2StartingSkills.WeaponGrantedSkillId => _handsWorn.Main != hands.Main ||
+                _handsWorn.Reflection != hands.Reflection || _handsWorn.InherentSkill != hands.InherentSkill,
+            Poe2StartingSkills.OffHandGrantedSkillId => _handsWorn.Off != hands.Off,
+            Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId => _handsWorn.Main != hands.Main,
+            _ => false,
+        };
+        if (_held is { } held && Replaced(held.SkillId)) _held = null;
+        if (_heldCast is { } cast && Replaced(cast.SkillId)) _heldCast = null;
+        if (_queuedUse is { } queued && Replaced(queued.Use.SkillId)) DropQueuedUse(queued, observationTime);
+
         _handsWorn = hands;
-        var messages = new List<byte[]> { HandRecords(always: true)! };
+        _basicChain = null;
+        var messages = new List<byte[]>();
+        // Retire the previous weapon's summons before its id is re-used by a new skill.
+        foreach (var (slot, id) in SceptreSlots)
+            if (_activePersistent.ContainsKey(slot) && SceptreWarriors(id) is null)
+                messages.AddRange(Deactivate(slot, observationTime));
+        messages.Add(HandRecords(always: true)!);
         var before = (_player.Skills ?? []).ToDictionary(s => s.Id);
         var after = HandSkills();
         var changed = after.Where(s => !before.TryGetValue(s.Id, out var old) || !SameRecord(old, s)).ToList();
@@ -294,6 +328,11 @@ public sealed partial class InstanceSessionPoe2
         // A skill new to the client's list (the first time a weapon's skill comes) needs the full list (SkillListUpdate).
         if (changed.Count > 0) messages.Add(SkillListUpdate(changed.Select(s => s.Id)));
         messages.AddRange(EquipmentStatsMessages());
+        // The rise delay starts when the item is equipped, including a swap and
+        // re-equip between frames. First publish the new skill and Spirit pool.
+        if (_sceptreWarriors is not null)
+            foreach (var (slot, id) in SceptreSlots)
+                if (ActivateSceptre(slot, id, observationTime) is { } added) messages.AddRange(added);
         return messages;
     }
 
@@ -319,7 +358,8 @@ public sealed partial class InstanceSessionPoe2
         bool sword = InstanceSkillsPoe2.UsesSwordStance(records.Item1);
         var main = WornType(Poe2Equipment.MainRow(_weaponSet));
         bool mace = Poe2Build.Is100 && main is { Wieldable: 5 or 10, Stance: not null };
-        _usesExplicitStance |= sword || mace;
+        _usesExplicitStance |= sword || mace || (Poe2Build.Is100 && main is not null &&
+            (Poe2Equipment.DualMelee(OffHand) || Poe2Equipment.IsSceptre(OffHand)));
         string? stance = null;
         if (_usesExplicitStance && !sword)
         {

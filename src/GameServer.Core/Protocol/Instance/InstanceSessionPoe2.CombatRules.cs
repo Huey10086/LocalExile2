@@ -83,6 +83,7 @@ public sealed partial class InstanceSessionPoe2
             if (Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
                 foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques, _itemTypesByHash))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) Add(id, v);
+        if (_weaponAura.Resistance is string resist) Add(resist, _weaponAura.Resist);
         (_combatStats, _combatStatsAt) = (d, now);
         return d;
     }
@@ -131,8 +132,11 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return PlayerResistanceLocked(type, now);
     }
 
-    private int PlayerResistanceLocked(Poe2DamageType type, double now)
+    private int PlayerResistanceLocked(Poe2DamageType type, double now) => PlayerResistanceLocked(type, now, out _);
+
+    private int PlayerResistanceLocked(Poe2DamageType type, double now, out int uncapped)
     {
+        uncapped = 0;
         string? name = type switch
         {
             Poe2DamageType.Fire => "fire", Poe2DamageType.Cold => "cold", Poe2DamageType.Lightning => "lightning",
@@ -145,6 +149,7 @@ public sealed partial class InstanceSessionPoe2
             + (elemental ? S(s, "base_resist_all_elements_%") + Poe2CombatRules.ResistancePenalty(AreaLevel) : 0);
         int maximum = Poe2CombatRules.BaseMaxResistance + S(s, $"base_maximum_{name}_damage_resistance_%")
             + S(s, "additional_maximum_all_resistances_%") + (elemental ? S(s, "additional_maximum_all_elemental_resistances_%") : 0);
+        uncapped = value;
         return Poe2CombatRules.CappedResistance(value, maximum);
     }
 
@@ -200,23 +205,27 @@ public sealed partial class InstanceSessionPoe2
     // ---- Offence ---------------------------------------------------------------------------------------------------
 
     /// <summary>The player's accuracy rating (before its distance falloff).</summary>
-    public double PlayerAccuracy(double now)
+    public double PlayerAccuracy(double now) => PlayerAccuracy(now, null);
+
+    private double PlayerAccuracy(double now, HandRoll? hand)
     {
         lock (_lock)
         {
             var s = CombatStatsLocked(now);
-            int local = MainHandLocal("local_accuracy_rating");
+            int local = hand?.Accuracy ?? MainHandLocal("local_accuracy_rating");
             return Poe2CombatRules.PlayerAccuracy(_level, CurrentSheet().Dexterity, S(s, "accuracy_rating") + local, S(s, "accuracy_rating_+%"));
         }
     }
 
     /// <summary>The player's accuracy with a skill's supports (<see cref="PlayerAccuracy"/> for one without any) against a
     /// monster this many cells from the player, before the distance falloff.</summary>
-    public double PlayerAttackAccuracy(uint skillId, double cells, double now)
+    public double PlayerAttackAccuracy(uint skillId, double cells, double now) => PlayerAttackAccuracy(skillId, cells, now, null);
+
+    private double PlayerAttackAccuracy(uint skillId, double cells, double now, HandRoll? hand)
     {
         lock (_lock)
         {
-            double accuracy = PlayerAccuracy(now);
+            double accuracy = PlayerAccuracy(now, hand);
             if (skillId == 0) return accuracy;
             var m = GemModifiers(skillId);
             return accuracy * m.AccuracyMore * (cells <= CloseAccuracyCells ? m.CloseAccuracyMore : 1);
@@ -227,21 +236,25 @@ public sealed partial class InstanceSessionPoe2
     private static readonly double CloseAccuracyCells = AreaCells(20);
 
     // A local stat of the main hand (its own mods).
-    private int MainHandLocal(string id)
+    private int MainHandLocal(string id) => HandLocal(Poe2Equipment.MainRow(_weaponSet), id);
+
+    private int HandLocal(byte row, string id)
     {
-        if (Equipment[Poe2Equipment.MainRow(_weaponSet)].Items.FirstOrDefault() is not { } worn
+        if (Equipment[row].Items.FirstOrDefault() is not { } worn
             || _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is not { } type) return 0;
         return Poe2ItemProperties.Stats(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash).Where(s => s.Id == id).Sum(s => s.Value);
     }
 
     /// <summary>The player's attack critical chance (percent) with a skill's supports.</summary>
-    public double PlayerAttackCriticalChance(uint skillId, double now)
+    public double PlayerAttackCriticalChance(uint skillId, double now) => PlayerAttackCriticalChance(skillId, now, null);
+
+    private double PlayerAttackCriticalChance(uint skillId, double now, HandRoll? hand)
     {
         lock (_lock)
         {
             var s = CombatStatsLocked(now);
             var m = skillId == 0 ? null : GemModifiers(skillId);
-            int weapon = MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance;
+            int weapon = hand?.Critical ?? MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance;
             return Poe2CombatRules.CriticalChance(weapon, 0,
                 S(s, "critical_strike_chance_+%") + S(s, "attack_critical_strike_chance_+%") + (m?.CriticalChanceIncrease ?? 0),
                 m?.CriticalChanceMore ?? 1);
@@ -249,13 +262,15 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>The player's attack critical damage bonus (percent).</summary>
-    public int PlayerAttackCriticalBonus(double now)
+    public int PlayerAttackCriticalBonus(double now) => PlayerAttackCriticalBonus(now, null);
+
+    private int PlayerAttackCriticalBonus(double now, HandRoll? hand)
     {
         lock (_lock)
         {
             var s = CombatStatsLocked(now);
             return Poe2CombatRules.PlayerCriticalBonus + S(s, "base_critical_strike_multiplier_+") + S(s, "attack_critical_strike_multiplier_+")
-                + MainHandLocal("local_critical_strike_multiplier_+");
+                + (hand?.Bonus ?? MainHandLocal("local_critical_strike_multiplier_+"));
         }
     }
 
@@ -263,7 +278,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly record struct AttackRoll(int Damage, double CriticalChance, double? CriticalRoll);
 
     // A player attack's roll of `damage` on the i-th monster from `from`: null when it misses.
-    private AttackRoll? PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, int damage)
+    private AttackRoll? PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, int damage, HandRoll? hand = null)
     {
         (LastAttackMissed, LastAttackCritical) = (false, false);
         int evasion = _monsters[i].LevelStats?.Evasion ?? 0;
@@ -271,7 +286,7 @@ public sealed partial class InstanceSessionPoe2
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
             double accuracy = Poe2CombatRules.AccuracyAtDistance(
-                PlayerAttackAccuracy(skillId, Distance(Walk.Cell(now), MonsterCell(i, now)), now), units);
+                PlayerAttackAccuracy(skillId, Distance(Walk.Cell(now), MonsterCell(i, now)), now, hand), units);
             var entropy = _monsterEvasion.TryGetValue(i, out var e) ? e : _monsterEvasion[i] = new EvasionEntropy();
             if (!entropy.Hits(Poe2CombatRules.HitChance(accuracy, evasion), now, CombatRandom))
             {
@@ -280,12 +295,12 @@ public sealed partial class InstanceSessionPoe2
                 return null;
             }
         }
-        double chance = PlayerAttackCriticalChance(skillId, now);
+        double chance = PlayerAttackCriticalChance(skillId, now, hand) + WeaponWeakness(i, now);
         double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
         if (critRoll < chance)
         {
             LastAttackCritical = true;
-            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now)), MidpointRounding.AwayFromZero);
+            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now, hand)), MidpointRounding.AwayFromZero);
         }
         return new(damage, chance, critRoll);
     }
@@ -387,6 +402,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public required byte Pool;
         public double Left;
+        public double Rate = 1;
         /// <summary>When its hit landed, which may be between two frames (<see cref="DueTick"/>).</summary>
         public double Start;
         public CombatMeasurementPoe2.Link? Trace;
@@ -429,7 +445,7 @@ public sealed partial class InstanceSessionPoe2
         {
             bool isLife = l.Pool == InstanceCombatPoe2.LifePool;
             double dt = Math.Max(0, now - Math.Max(from, l.Start));
-            double give = Math.Min(l.Left, Poe2CombatRules.LeechRatePerSecond * (isLife ? _maximumLife : _maximumMana) * dt);
+            double give = Math.Min(l.Left, l.Rate * Poe2CombatRules.LeechRatePerSecond * (isLife ? _maximumLife : _maximumMana) * dt);
             l.Left -= give;
             if (give > 0) measure?.Emit("leech_contribution", now, null, PlayerId, new { pool_id = l.Pool, give, remaining = l.Left, dt }, parent: l.Trace);
             if (isLife) life += give; else mana += give;
@@ -443,5 +459,5 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The rules' per-frame work: life regeneration and leech.
-    private IEnumerable<byte[]> CombatRulesTick(double now) => CombatRules ? [.. LifeRegenTick(now), .. LeechTick(now)] : [];
+    private IEnumerable<byte[]> CombatRulesTick(double now) => CombatRules ? [.. LifeRegenTick(now), .. LeechTick(now)] : _leech.Count == 0 ? [] : LeechTick(now);
 }

@@ -74,7 +74,11 @@ public sealed partial class InstanceSessionPoe2
     // after an approach starts at its arrival).
     private (uint SkillId, double Start, double Seconds)? _actionTiming;
 
-    private void NoteActionTiming(uint skillId, double start, double seconds) => _actionTiming = (skillId, start, seconds);
+    private void NoteActionTiming(uint skillId, double start, double seconds)
+    {
+        if (_basicChain is { } previous && previous.Skill != skillId) _basicChain = null;
+        _actionTiming = (skillId, start, seconds);
+    }
 
     // A use waiting for the action in progress: the message as it came, when it came, until when it may wait, and
     // whether its button was let go meanwhile.

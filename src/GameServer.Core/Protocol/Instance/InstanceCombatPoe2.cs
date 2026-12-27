@@ -23,7 +23,12 @@ public sealed record AttackPoe2(int MinimumDamage, int MaximumDamage, int Attack
     public static AttackPoe2? Of(GrantedSkillPoe2 skill)
     {
         if (skill.Spell is { } spell) return spell;
-        var stats = (skill.Stats ?? []).ToDictionary(s => s.Key, s => s.Value);
+        return FromStats(skill.Stats ?? []);
+    }
+
+    internal static AttackPoe2? FromStats(IReadOnlyList<(uint Key, int Value)> values)
+    {
+        var stats = values.ToDictionary(s => s.Key, s => s.Value);
         if (!stats.TryGetValue(Poe2StartingSkills.MainHandMinimumTotalDamage, out int min) ||
             !stats.TryGetValue(Poe2StartingSkills.MainHandMaximumTotalDamage, out int max) ||
             !stats.TryGetValue(Poe2StartingSkills.MainHandBaseWeaponAttackDurationMs, out int ms)) return null;

@@ -92,6 +92,7 @@ public static class Poe2Spells
     public static readonly IReadOnlyDictionary<string, SpellKind> KindOverrides = new Dictionary<string, SpellKind>
     {
         ["ArcPlayer"] = SpellKind.Chain,
+        ["PowerSiphonPlayer"] = SpellKind.Chain, // single targeted hit, 1.0.1 calls it Hit rather than Damage
         ["OrbOfStormsPlayer"] = SpellKind.Orb,
         ["SolarOrbPlayer"] = SpellKind.Orb,
         ["IncineratePlayer"] = SpellKind.Channel,
@@ -120,7 +121,7 @@ public static class Poe2Spells
         ["FrostboltPlayer"] = 300,             // Metadata/Projectiles/FrostBolt
         ["BallLightningPlayer"] = 400,         // Metadata/Projectiles/BallLightningPlayer
         ["BonestormPlayer"] = 2700,            // Metadata/Projectiles/BoneSpikePlayer
-        ["FireboltPlayer"] = 1040,             // as Fireball's (Firebolt's projectile is not found by name)
+        ["FireboltPlayer"] = 1040,             // Metadata/Projectiles/StaffProjectileFirebolt
         ["FrostDartsPlayer"] = 2000,           // Metadata/Projectiles/FrostDarts
         // Attack gems whose projectile row carries the effect's name (InstanceSessionPoe2.Attacks.cs).
         ["LightningArrowPlayer"] = 5400,       // Metadata/Projectiles/LightningArrow
@@ -143,6 +144,7 @@ public static class Poe2Spells
     /// <summary>The Projectiles rows of the spells whose projectile is known by name (as <see cref="ProjectileSpeeds"/>).</summary>
     public static readonly IReadOnlyDictionary<string, ProjectileRow> ProjectileRows = new Dictionary<string, ProjectileRow>
     {
+        ["FireboltPlayer"] = new("Metadata/Projectiles/StaffProjectileFirebolt", 2, false, 2),
         ["SparkPlayer"] = new("Metadata/Projectiles/Spark", 1, true, 2),                    // row 17
         ["FireballPlayer"] = new("Metadata/Projectiles/Fireball", 2, false, 2),             // row 0
         ["FrostboltPlayer"] = new("Metadata/Projectiles/FrostBolt", 2, false, 4),           // row 207
