@@ -183,7 +183,7 @@ public sealed partial class InstanceSessionPoe2
             case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
                 // Only a damage over time (Profane Ritual, Tornado): a burning circle at the aim for its duration.
                 SpellAddGround(new((at.X, at.Y), (at.X, at.Y), radius, [.. main.Dot.Select(d => (d.Type, d.PerSecond * c.More))],
-                    now + Math.Max(1000, main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs) / 1000.0, $"ground:{c.SkillId}"), 1, now);
+                    now + SpellSeconds(c, Math.Max(1000, main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs)), $"ground:{c.SkillId}"), 1, now);
                 return [];
             case SpellKind.Area:
             {
@@ -792,7 +792,7 @@ public sealed partial class InstanceSessionPoe2
         var dot = (def.DotPart ?? main).Dot.Select(d => (d.Type, d.PerSecond * c.More)).ToList();
         int ms = main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs;
         if (dot.Count > 0 && ms > 0)
-            SpellAddGround(new(a, b, width, dot, now + ms / 1000.0, $"ground:{c.SkillId}"), def.First.Stat("number_of_allowed_firewalls", 3), now);
+            SpellAddGround(new(a, b, width, dot, now + SpellSeconds(c, ms), $"ground:{c.SkillId}"), def.First.Stat("number_of_allowed_firewalls", 3), now);
         return sent;
     }
 
@@ -824,7 +824,8 @@ public sealed partial class InstanceSessionPoe2
         int interval = p.Stat("lightning_storm_hit_frequency_ms") is int f and > 0 ? f
             : p.Stat("fire_storm_fireball_delay_ms") is int g and > 0 ? g : p.Stat("rain_hit_delay_ms", 250);
         int fall = p.Stat("firestorm_fall_time_ms");
-        double until = now + Math.Max(1000, p.DurationMs) / 1000.0;
+        if (interval <= 0) return;
+        double until = now + SpellSeconds(c, Math.Max(1000, p.DurationMs));
         var main = c.Def.Main!;
         for (double t = now + interval / 1000.0; t <= until; t += interval / 1000.0)
             Schedule(t + fall / 1000.0, at =>
@@ -845,7 +846,8 @@ public sealed partial class InstanceSessionPoe2
         var main = c.Def.Main!;
         int interval = p.Stat("orb_of_storms_base_bolt_frequency_ms") is int a and > 0 ? a : p.Stat("solar_orb_base_pulse_frequency_ms", 1000);
         int hits = p.Stat("orb_of_storms_maximum_number_of_hits", int.MaxValue);
-        double until = now + Math.Max(1000, p.DurationMs) / 1000.0, radius = SpellRadius(p.Radius, c);
+        if (interval <= 0) return;
+        double until = now + SpellSeconds(c, Math.Max(1000, p.DurationMs)), radius = SpellRadius(p.Radius, c);
         int k = 0;
         for (double t = now + Math.Min(interval, 1000) / 1000.0; t <= until && k < hits; t += interval / 1000.0, k++)
             Schedule(t, at => main.Chains > 0
@@ -1139,7 +1141,7 @@ public sealed partial class InstanceSessionPoe2
         int limit = Math.Max(1, c.Def.First.Stat("living_bomb_base_number_of_bombs_allowed", 1));
         while (_spellBombs.Count(b => b.Cast.SkillId == c.SkillId) >= limit) _spellBombs.Remove(_spellBombs.First(b => b.Cast.SkillId == c.SkillId));
         Provoke(m);
-        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0,
+        _spellBombs.Add(new(m, c, now + SpellSeconds(c, Math.Max(1000, c.Def.First.DurationMs)),
             measure?.Emit("plant_bomb", now, PlayerId, MonsterId(m), new { limit }, c.SkillId)));
         SpellWakeTick(now);
         return [];
