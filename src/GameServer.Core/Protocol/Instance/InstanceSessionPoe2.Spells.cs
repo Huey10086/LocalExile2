@@ -235,8 +235,6 @@ public sealed partial class InstanceSessionPoe2
         return (cell.X - from.X, cell.Y - from.Y);
     }
 
-    // Scale the lifetime once. Pulse spacing and the maximum number of hits remain independent.
-    private static double SpellSeconds(SpellCast c, int ms) => ms / 1000.0 * ModifiersOf(c.Cast).DurationMultiplier;
     /// <summary>
     /// The enemy a spell for one enemy takes when the client names none (a use at the ground): the live one nearest the
     /// aimed cell (the cursor) within the spell's own reach of it, for a chain (Arc) else the one nearest the player; null
