@@ -4003,7 +4003,9 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   Persistent skills switch on in slot order while they fit (checked every 0.5 s, so a gem cut or socketed later too);
   a persistent minion skill reserves Reservation × (minions − `first_X_minions_have_0_base_spirit_reservation`):
   Skeletal Warriors' two are free. A use of a persistent buff toggles it (the client's toggle is not mapped). Each
-  change sends `0x1d3` with `spirit` and `spirit_reservation` (0x3ef3) — not verified on the HUD. Spirit gems
+  change sends `0x1d3` with `spirit` and, on 1.0.1, `spirit_reserved` (0x6f77; free Spirit `0x14265c2f0`). Not
+  `spirit_reservation`: that is a skill's own cost, read from the skill record, which has the player's value for a stat it
+  lacks. Until 2026-12-26 the player had it, and the dodge roll did not roll with a gem in that reserves Spirit. Spirit gems
   (GemType 2) can now be cut from an uncut spirit gem.
 - **Heralds and buffs.** Herald of Ash: a kill with an overkill of at least 20 % of the monster's life burns the
   monsters within 12 units for half the overkill over 3 s (1000 %/min). The other heralds, Archmage, Blink and Ghost
@@ -6271,7 +6273,8 @@ walks slower).
   tick every 0.25 s (ignite, contagion as their buffs). The client drains the bar itself at
   `life_lost_per_minute_nonlethal`, sent (`0x1d3`) when a monster's rate changes, and gets a `0x1cf` only at the drain's end,
   a hit or the death (`InstanceSessionPoe2.LifeDrain.cs`; Agents/docs/poe2-client-messages.md, "Damage over time on the
-  life bar", also on the steps of low-life monsters).
+  life bar", also on the steps of low-life monsters). The death does not wait for the next tick: the client's bar stops at
+  its last point, so the kill is dealt when the life has run out (`DotDeathTick`, seen live 2026-12-26).
 - **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
   `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
   0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull
