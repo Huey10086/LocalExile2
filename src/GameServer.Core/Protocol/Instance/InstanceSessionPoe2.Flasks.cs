@@ -110,6 +110,7 @@ public sealed partial class InstanceSessionPoe2
         if (life > 0)
         {
             _playerLife -= life;
+            if (_supportGlory.Count != 0) GloryFromLife(skillId, life, observationTime);
             measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "cost", before = _playerLife + life,
                 after = _playerLife, maximum = _maximumLife, cost = life }, skillId);
             sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];

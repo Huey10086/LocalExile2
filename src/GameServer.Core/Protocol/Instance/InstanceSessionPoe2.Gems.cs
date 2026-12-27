@@ -189,6 +189,7 @@ public sealed partial class InstanceSessionPoe2
         _nextPersistentCheck = 0;
         _supports.Remove(slot);
         _finishers.Remove(InstanceGemsPoe2.FirstGemSkillId + slot);
+        ClearSupportCounters(InstanceGemsPoe2.FirstGemSkillId + slot);
         _readyGlory.Remove(slot);
         foreach (var pair in _readied)
             if (pair.Value.Cast.SkillId == InstanceGemsPoe2.FirstGemSkillId + slot) _readied.Remove(pair.Key);

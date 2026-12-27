@@ -211,7 +211,7 @@ public sealed partial class InstanceSessionPoe2
             if (bypass is not { } charge || Charges(charge, now) < 1 || ChargeUseBlocked(cast)) return [];
         }
         if (_finishers.TryGetValue(skillId, out var combo) && !ComboReady(combo, now)) return [];
-        if (cast.ResolvedSupports is { } move && !ReadyForAttack(skillId, move, now)) return [];
+        if (cast.ResolvedSupports is { } move && !ReadyForAttack(skillId, move, now, channel && repeat)) return [];
         if (key == "BloodRagePlayer" && (RageAt(now) == 0 || cast.Combat is not { LifeCost: > 0 }
             || cast.Stat("blood_rage_surpassing_chance_%_to_gain_frenzy_charge_per_rage_consumed") <= 0)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent)
@@ -222,6 +222,7 @@ public sealed partial class InstanceSessionPoe2
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
         }
+        if (!(channel && repeat)) PaidGlory(skillId);
         if (combo is not null)
         {
             SpendCombo(skillId, combo, now);

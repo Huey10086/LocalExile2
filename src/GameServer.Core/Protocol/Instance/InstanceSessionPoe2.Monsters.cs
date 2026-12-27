@@ -700,6 +700,9 @@ public sealed partial class InstanceSessionPoe2
         }
         if (retaliate)
             foreach (var msg in Thorns(monster, now)) yield return msg;
+        if (monster >= 0 && MonsterAlive(monster) && ChannelSupport(now) is { BarrierMana: > 0 } barrier)
+            foreach (var msg in Secondary(monster, _maximumMana * barrier.BarrierMana / 100, DamageType.Lightning, now))
+                yield return msg;
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });

@@ -113,6 +113,25 @@ public partial class SkillSupportRegressionTests
     }
 
     [Fact]
+    public void Sione_resets_stacks_after_a_successful_circle()
+    {
+        var spell = SpellsPoe2Tests.SpellGem("FrostboltPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Cold"], 800,
+            [new("FrostboltPlayer", ["base_is_projectile", "always_pierce"], new() { ["projectile_maximum_range_override"] = 60 },
+                new() { ["spell_minimum_base_cold_damage"] = 50, ["spell_maximum_base_cold_damage"] = 50 })]);
+        var s = Session(spell, [Support(4650, new() { ["gain_X_wildshard_stacks_on_cast"] = 1,
+            ["spell_skill_%_chance_to_fire_8_additional_projectiles_in_nova_per_wildshard_stack"] = 20 })],
+            monsters: [Target(215), Target(185)]);
+        s.ChargeRandom = new FixedRoll(30);
+        ReleaseAt(s, 30, 0);
+        Assert.Equal(10000, s.MonsterLife(1));
+        ReleaseAt(s, 30, 2);
+        int after = s.MonsterLife(1);
+        Assert.True(after < 10000);
+        ReleaseAt(s, 30, 4);
+        Assert.Equal(after, s.MonsterLife(1));
+    }
+
+    [Fact]
     public void Propulsion_applies_only_increased_cast_speed_once()
     {
         var mods = SupportsPoe2.Modifiers(Nova(), [(Support(4179, new() {

@@ -4,7 +4,7 @@ namespace GameServer.Core.Protocol.Instance;
 
 public sealed partial class InstanceSessionPoe2
 {
-    private readonly record struct BrokenArmour(double Amount, double Until, bool Cold = false, bool Lightning = false);
+    private readonly record struct BrokenArmour(double Amount, double Until, bool Cold = false, bool Lightning = false, bool Sundered = false);
     private readonly Dictionary<int, int> _breakVulnerability = [];
 
     private double BrokenHitFactor(int i, DamageType type, double now)
@@ -12,7 +12,7 @@ public sealed partial class InstanceSessionPoe2
         bool broken = _brokenArmour.TryGetValue(i, out var b) && b.Until > now;
         return type switch
         {
-            DamageType.Physical => 1 + (_breakVulnerability.GetValueOrDefault(i) + (broken ? 25 : 0)) / 100d,
+            DamageType.Physical => 1 + (_breakVulnerability.GetValueOrDefault(i) + (broken ? b.Sundered ? 50 : 25 : 0)) / 100d,
             DamageType.Cold when broken && b.Cold => 1.25,
             DamageType.Lightning when broken && b.Lightning => 1.25,
             _ => 1,

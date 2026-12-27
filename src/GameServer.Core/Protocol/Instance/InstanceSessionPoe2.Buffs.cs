@@ -309,7 +309,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> Warcry(uint skillId, string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, double now, SkillModifiers? mods)
     {
         var at = Walk.Cell(now);
-        double radius = AreaCells(c.Stat("active_skill_base_area_of_effect_radius", 40)) + AreaSlack;
+        double radius = AreaCells(c.Stat("active_skill_base_area_of_effect_radius", 40))
+            * (mods is { GloryRequired: > 0 } ? mods.RadiusMultiplier : 1) + AreaSlack;
         int power = 0;
         var inRange = new List<int>();
         for (int i = 0; i < _monsters.Count; i++)
@@ -342,7 +343,8 @@ public sealed partial class InstanceSessionPoe2
             {
                 int prior = _monsterLife[i];
                 sent.AddRange(HitWith(Poe2SkillKinds.Element.Physical, null,
-                    () => DamageMonster(i, _random.Next(c.BaseMinimum, Math.Max(c.BaseMinimum, c.BaseMaximum) + 1), now)));
+                    () => DamageMonster(i, WholeHit(_random.Next(c.BaseMinimum, Math.Max(c.BaseMinimum, c.BaseMaximum) + 1)
+                        * (1 + (mods?.GloryDamage ?? 0) / 100d)), now)));
                 if (_monsterLife[i] >= prior || mods is not { ExposeAllOnHitMs: > 0 }) continue;
                 Expose(i, Poe2DamageType.Fire, mods, mods.ExposeAllOnHitMs, now);
                 Expose(i, Poe2DamageType.Cold, mods, mods.ExposeAllOnHitMs, now);

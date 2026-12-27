@@ -705,7 +705,7 @@ public static class SupportsPoe2
     public static void ApplyStat(SkillModifiers m, string stat, int value)
     {
         if (m.ApplyMinionSupport(stat, value) || m.ApplyDefensiveSupport(stat, value) || m.ApplyRhythmSupport(stat, value)
-            || m.ApplyEchoSupport(stat, value)) return;
+            || m.ApplyEchoSupport(stat, value) || m.ApplyGlorySupport(stat, value)) return;
         double more = 1 + value / 100.0;
         switch (stat)
         {

@@ -587,6 +587,8 @@ public sealed partial class InstanceSessionPoe2
         finally { _stunHitMelee = false; }
         if (before > _monsterLife[i])
         {
+            if (_supportGlory.Count > 0) GloryFromAttack(skill, i, now);
+            if (use?.Modifiers.Sunder == true) SunderHit(i, now);
             CommitImpale(i, impale, now);
             if (weakness > 0) _easyTargets.Remove(i);
             if (critical) OnCriticalHit(use?.Modifiers, skill, now);
