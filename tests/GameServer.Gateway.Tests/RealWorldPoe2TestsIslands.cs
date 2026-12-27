@@ -128,7 +128,7 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
     }
 
     [LaterStageFact]
-    public void The_shore_crews_return_to_ship_does_nothing()
+    public void The_shore_crews_return_to_ship_needs_quest_travel_and_the_deck_leads_back()
     {
         var island = Open("G4_1_1", 1);
         var notes = new List<string>();
@@ -154,6 +154,35 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
 
         Assert.Null(session.LeavingTo);
         Assert.Equal(beside, session.Walk.Cell(12));
+
+        var enabled = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: at.X, GridY: at.Y, Life: 5000, ClassRow: 6), walkSpeed: 10,
+            walkable: island.Walkable, serverObjects: placed, quests: Poe2Quests.Load(Stage(Poe2Quests.DefaultPath)), area: island.Area)
+            { LaterActsTravel = true, QuestTravel = true };
+        enabled.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        id = enabled.ServerObjectId(placed.ToList().IndexOf(kanu));
+        enabled.Handle(Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{kanu.GridX:X8}{kanu.GridY:X8}"), 0);
+        enabled.Handle(Convert.FromHexString("01AC00"), 0);
+        Assert.Contains(enabled.Tick(5), m => m.AsSpan().SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+        var sent = enabled.Handle(Convert.FromHexString("00A10000"), 6);
+        var deck = Open("G4_ship", 1);
+        Assert.Equal(deck.Area.Hash, enabled.LeavingTo);
+        Assert.Contains(sent, m => m.AsSpan().SequenceEqual(InstanceProtocolPoe2.ChangeArea(deck.Area.Hash)));
+        Assert.True(enabled.LeavingAtWaypoint);
+        const uint voyage = 0x7fcad003;
+        Poe2Areas.CameFrom[voyage] = new(island.Area.Hash, ByWaypoint: true);
+        try
+        {
+            var back = Assert.Single(Program.Poe2ShipExits(voyage, deck.Area.Hash, deck.Layout, deck.Exits));
+            Assert.Equal(island.Area.Hash, back.DestinationHash16);
+            var aboard = Program.Poe2Spawn("deck", voyage, deck.Area.Hash, [back], deck.Objects, deck.Walkable, deck.Layout.Points);
+            Assert.True(deck.Reached(aboard)(back.GridX, back.GridY));
+            var login = Assert.Single(Program.Poe2ShipExits(voyage, deck.Area.Hash, deck.Layout, deck.Exits));
+            Assert.Equal(Poe2Areas.ById("G4_town")!.Hash, login.DestinationHash16);
+            var landed = island.ArriveFrom("G4_ship");
+            var shore = Assert.Single(island.Objects, o => o.Type == Poe2Travel.LandingType);
+            Assert.InRange(Distance(landed, shore.X, shore.Y), 0, 16);
+        }
+        finally { Poe2Areas.CameFrom.TryRemove(voyage, out _); }
     }
 
     [LaterStageFact]

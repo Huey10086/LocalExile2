@@ -27,6 +27,13 @@ public sealed partial class InstanceSessionPoe2
             return null;
         if (LeavingTo is not null) return [];
         var goal = ExitTrigger(stair);
+        // Arrival suppresses automatic bounce-back. A fresh interaction with a
+        // nearby campaign gate is deliberate and still goes through ExitTick.
+        var at = Walk.Cell(now);
+        if (stair.RequiresAnyFlag.Count != 0 && _exitsOpen is not null &&
+            Math.Max(Math.Abs(at.X - goal.X), Math.Abs(at.Y - goal.Y)) <= ExitReach &&
+            _questFlags.Overlaps(stair.RequiresAnyFlag))
+            _exitsOpen[(int)i] = true;
         var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
         _clickHeld = false;
         return orders;

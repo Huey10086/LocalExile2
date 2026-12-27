@@ -23,7 +23,19 @@ public sealed partial class InstanceSessionPoe2
             var ground = _playerWalkable is { } open
                 ? new Poe2Pathfinder.Area(area.Width, area.Height, (a, b) => open(a, b) ? area.Walk(a, b) : 0, area.LargestBody)
                 : area;
-            path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false).Waypoints;
+            var first = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false);
+            // A nearby click beyond a long wall can miss the narrow search ellipse.
+            // Retry once at the existing search ceiling, only for a walkable target.
+            // A sealed room retains the original partial route, never a remote detour.
+            const int ceiling = 136;
+            path = first.Waypoints;
+            if (!first.Reached && Distance(from, goal) < ceiling / 2 &&
+                (uint)goal.X < ground.Width && (uint)goal.Y < ground.Height && ground.Walk(goal.X, goal.Y) > 0)
+            {
+                var wider = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size,
+                    monster: false, minEllipse: ceiling);
+                if (wider.Reached && wider.End(from) == goal) path = wider.Waypoints;
+            }
         }
         _clickHeld = true;
         PrepareMove((int)dx, (int)dy, now);

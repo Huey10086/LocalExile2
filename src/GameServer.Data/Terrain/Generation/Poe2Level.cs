@@ -31,6 +31,11 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>The in-area teleports the rooms write out (<see cref="Poe2Teleports"/>: Ogham Manor's stairs and lift).</summary>
     public IReadOnlyList<Poe2Teleport> Teleports { get; init; } = [];
 
+    // Some campaign graphs put the teleport and pad numbers on the room node
+    // instead of the individual object. Only a unique placement can identify a pad.
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> RouteNodes { get; init; } =
+        new Dictionary<string, IReadOnlyList<string>>();
+
     /// <summary>The Act 1 quest objects tiles place (<see cref="AreaObjects.Poe2QuestTiles"/>: Leitis, the rune stakes;
     /// wave 102), apart from <see cref="Objects"/>, which a capture is compared with.</summary>
     public IReadOnlyList<Poe2PlacedObject> QuestTiles { get; init; } = [];
@@ -95,6 +100,10 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, Poe2Objects.Of(files, result), AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
         { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
+          RouteNodes = result.Records.SelectMany(r => r.Rooms).GroupBy(r => r.Room.Path, StringComparer.OrdinalIgnoreCase)
+              .Where(g => g.Count() == 1 && g.First().Descriptions.Any(d => d.StartsWith("tele", StringComparison.Ordinal)
+                  || d == "link" || d == "entrance1disabled"))
+              .ToDictionary(g => g.Key, g => g.First().Descriptions, StringComparer.OrdinalIgnoreCase),
           EntranceSets = Poe2Exits.Sets(result), Teleports = Poe2Teleports.Of(result, files.Text, ClientString, notes),
           QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
           // The model the client built for the record when it loaded the tile (TileObject.ClientModel): a story glyph's

@@ -240,6 +240,7 @@ partial class Program
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90, 99
+                exits = Poe2ShipExits(opening.Ticket, area, layout, exits);
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable, layout.Points, prepared?.Spawn);
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = atlasSaves is null ? null : Poe2EndgameRun(remote, ticket.AtlasKey, ticket.Atlas, area, seed, instance);
@@ -914,6 +915,7 @@ partial class Program
         var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout), layout.RoomDestinations,
             Poe2LaterEntrancePoints(area, layout));
         exits = [.. exits, .. Poe2Lifts(area, layout, notes)];
+        if (CampaignRoutes) exits = CompleteCampaignExits(area, layout, exits, notes);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
             string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → " +

@@ -44,6 +44,8 @@ sealed class ServerLevelsPoe2
         /// <summary>The generated level's in-area teleports (Poe2Teleports: Ogham Manor's lift). A capture takes its
         /// generation's, as for the entrances.</summary>
         public IReadOnlyList<Poe2Teleport> Teleports { get; init; } = [];
+        public IReadOnlyDictionary<string, IReadOnlyList<string>> RouteNodes { get; init; } =
+            new Dictionary<string, IReadOnlyList<string>>();
 
         /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets; wave 90,
         /// only with Game_POE2_LATER_ACTS=1, <see cref="Destinations"/>).</summary>
@@ -194,7 +196,7 @@ sealed class ServerLevelsPoe2
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
         {
             Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
-            TileNpcs = [.. level.TileNpcs.Select(ToArea)], Teleports = level.Teleports,
+            TileNpcs = [.. level.TileNpcs.Select(ToArea)], Teleports = level.Teleports, RouteNodes = level.RouteNodes,
         };
 
     /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the

@@ -1060,6 +1060,7 @@ public sealed partial class InstanceSessionPoe2
             bool stair = _exits[i].InAreaTarget is not null;
             if (distance > (stair ? ExitReach : ExitRearm)) _exitsOpen[i] = true;
             if (distance > ExitReach || _exits[i].Lift is not null) continue;
+            if (_exits[i].RequiresAnyFlag is { Count: > 0 } required && !_questFlags.Overlaps(required)) continue;
             if (!_exitsOpen[i] && (stair || !_stoodHere || !WalksOut(_exitTriggers[i]))) continue;
             if (nearest < 0) nearest = i;
         }
@@ -1069,7 +1070,8 @@ public sealed partial class InstanceSessionPoe2
         {
             var landing = LandingCell(inArea);
             if (_walkable is not null && !_walkable(landing.X, landing.Y)) return [];
-            return TakeInAreaTransition(inArea, now);
+            var moved = TakeInAreaTransition(inArea, now);
+            return near.VisitFlag is { } visited ? [.. moved, .. SetQuestFlags([visited])] : moved;
         }
         if (CampLocked && near.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash) return [];
         if (HubLocked(near.DestinationHash16)) return [];

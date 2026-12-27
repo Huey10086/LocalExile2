@@ -21,6 +21,13 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
     /// <summary>The ride of an in-area transition with an object type of its own (Ogham Manor's lift), or null.</summary>
     public InAreaLiftPoe2? Lift { get; init; }
 
+    /// <summary>Alternative progression flags for this exit. Checked at use time so a
+    /// boss kill can open the way without reloading the area. Never sent on the wire.</summary>
+    public IReadOnlyList<string> RequiresAnyFlag { get; init; } = [];
+
+    /// <summary>Visit recorded only after reaching an in-area destination.</summary>
+    public string? VisitFlag { get; init; }
+
     /// <summary>The path whose hash the 0x2f7 names.</summary>
     public string TypePath => Lift?.TypePath ?? MetadataPath;
 

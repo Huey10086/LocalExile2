@@ -58,6 +58,16 @@ public sealed partial class InstanceSessionPoe2
             _onWaypoints?.Invoke([.. _waypoints]);
             yield return WaypointsMessage();
         }
+        if (QuestTravel && LaterActsTravel && LeavingTo is null && Poe2Travel.IsShore(_area)
+            && !_questFlags.Contains("SettingSail") && talk.Category == "Quests"
+            && talk.Script?.Contains("triggerer.DispatchRulesetEvent(returntoboat);", StringComparison.Ordinal) == true
+            && _objects[npc].TypePath is "Metadata/NPC/Four_Act4/KaruiFirstMate/KaruiFirstMateDinghyShore"
+                or "Metadata/NPC/Four_Act4/LilyRothsCrew/LilyRothsCrewBrawnShore"
+            && Poe2Areas.ById("G4_ship") is { Act: 4 } ship)
+        {
+            (LeavingTo, LeavingAtWaypoint) = (ship.Hash, true);
+            yield return InstanceProtocolPoe2.ChangeArea(ship.Hash);
+        }
         if (QuestTravel && LeavingTo is null && Poe2QuestTriggers.AreaTransition(talk.Script) is { } to
             && _quests.WaypointBit(to) is int bit && _quests.Waypoints[bit].Hash != _area?.Hash)
         {

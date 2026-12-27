@@ -23,6 +23,31 @@ partial class Program
     /// <summary>The room point an area's boss stands at (PoE1's Gateway uses the same, Agents/docs/protocol/12-quests.md §6).</summary>
     const string MapBossPoint = "mapboss";
 
+    // In Doryani's Dream both the forced marker and the icon are over the
+    // animated elevator. The server only has its static collision grid.
+    internal static (int X, int Y, float Angle)? DreamBossLanding(ServerLevelsPoe2.AreaData layout)
+    {
+        if (layout.Source != "generated" || layout.Cells is null) return null;
+        var markers = layout.Points.Where(p => p.Name == "force:mapboss").Take(2).ToArray();
+        if (markers.Length != 1 || layout.Points.Any(p => p.Name == MapBossPoint)) return null;
+        var marker = markers[0];
+        var floor = Poe2Pathfinder.Area.FromGrid(layout.Cells, layout.Width, layout.Height);
+        bool Open(int x, int y) => (uint)x < floor.Width && (uint)y < floor.Height && floor.Walk(x, y) > 0;
+        (int X, int Y, float Angle)? best = null;
+        int distance = int.MaxValue;
+        // Limit the search to a single tile on either side and require an open first step.
+        for (int y = marker.Y - 23; y <= marker.Y + 23; y++)
+        for (int x = marker.X - 23; x <= marker.X + 23; x++)
+        {
+            int dx = x - marker.X, dy = y - marker.Y, d = dx * dx + dy * dy;
+            if (d >= distance || !Open(x, y)) continue;
+            if (!Open(x - 1, y) && !Open(x + 1, y) && !Open(x, y - 1) && !Open(x, y + 1)) continue;
+            best = (x, y, marker.Angle);
+            distance = d;
+        }
+        return best;
+    }
+
     static void Poe2BossDied(string remote, string key, string boss)
     {
         Poe2KilledBosses.Add(key, boss);
@@ -51,6 +76,8 @@ partial class Program
         if (!Poe2Bosses.Enabled) return objects;
         var spots = points.Where(p => p.Name == MapBossPoint).Select(p => Poe2BossSpot(p, map))
             .Concat(objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal)).Select(o => (o.X, o.Y, o.Rotation)));
+        if (CampaignRoutes && area == "G6_3" && map is not null && DreamBossLanding(map) is { } landing)
+            spots = [landing];
         return Poe2BossTable.Value.Place(area, objects, spots, Poe2KilledBosses.In(key),
             line => Console.WriteLine($"[gateway] {remote} {area}: {line}"));
     }

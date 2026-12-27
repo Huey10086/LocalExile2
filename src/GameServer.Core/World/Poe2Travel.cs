@@ -88,6 +88,11 @@ public static class Poe2Travel
     /// "Return to Ship" stand by it.</summary>
     public const string LandingType = "Metadata/MiscellaneousObjects/RowBoatEnd";
 
+    // Only a served two-way island connection may be used as a ship's return shore.
+    public static bool IsShore(Poe2Areas.Area? area) =>
+        area is { Act: 4, Town: false } && area.Connections.Contains("G4_town") &&
+        Poe2Areas.ById("G4_town") is { Town: true } port && port.Connections.Contains(area.Id);
+
     /// <summary>The caravan town's exit objects (one per connection and side).</summary>
     public const string CaravanExitType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition";
 
