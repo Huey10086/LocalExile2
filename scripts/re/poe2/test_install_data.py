@@ -198,6 +198,8 @@ class InstallDataTests(unittest.TestCase):
                 def generate(root, stage, steps, build):
                     self.assertEqual("monster_varieties_endgame" in steps, "--endgame" in args)
                     self.assertEqual("monster_varieties_later" in steps, "--later-acts" in args)
+                    if "--later-acts" in args:
+                        self.assertLess(steps.index("monster_varieties_later"), steps.index("monster_skills"))
                     self.assertEqual("bosses_late" in steps, "--late-bosses" in args)
                     self.assertNotIn("POE2_ENDGAME", os.environ)
                     (root / "data").mkdir()

@@ -3,6 +3,7 @@
     python scripts/re/poe2/monster_skills.py
 
 - The monsters: every variety of data/poe2/monster-varieties.json that is not a boss of data/poe2/bosses.json.
+- POE2_LATER_ACTS=1 also includes regular pack members from later campaign areas with granted effects.
 - Per monster:
   - "immobile": the .ot chain's server `Pathfinding { immobile = true }` (the Mud Burrow's ranged larvae);
   - "mobileState": {"state", "value"}: the shared state value whose create/on script calls `SetImmobile( false )` (the larva's multistage 2);
@@ -44,12 +45,14 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import dat  # noqa: E402
+import ot_components  # noqa: E402
 import spawned_objects  # noqa: E402
 import geometry_attacks  # noqa: E402
 from bosses import record_variations  # noqa: E402
@@ -112,7 +115,7 @@ def ot_text(path):
         return None
     b = open(f, "rb").read()
     t = b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") else b.decode("utf-8", "replace")
-    return re.split(r"\n\s*client\s*\n", t)[0]   # the server part
+    return re.split(r"\n\s*client\s*\n", ot_components.without_comments(t))[0]   # the server part
 
 
 def ot_chain(base):
@@ -132,9 +135,35 @@ def ot_chain(base):
     return out
 
 
+def campaign_ids(data, later):
+    """Keep the base catalog in its original order. Extra boss and summon varieties are not pack members."""
+    def read(name):
+        with (data / (name + ".json")).open(encoding="utf-8") as source:
+            return json.load(source)
+
+    base = [v["id"] for v in read("monster-varieties")]
+    if not later:
+        return base, []
+    from monster_varieties import members
+
+    # Match Poe2MonsterPacks.WithLater: the base area's entire pack list wins on overlap.
+    areas = read("monster-packs")
+    wanted = {vid for area, packs in read("monster-packs-later").items() if area not in areas
+              for pack in packs for vid in members(pack)}
+    wanted.difference_update(base)
+    extra = []
+    for row in read("monster-varieties-later"):
+        if row["id"] in wanted:
+            extra.append(row["id"])
+            wanted.remove(row["id"])
+    return base, extra
+
+
 def main():
-    varieties = json.load(open(os.path.join(REPO, "data", "poe2", "monster-varieties.json"), encoding="utf-8"))
-    bosses = {b["id"] for b in json.load(open(os.path.join(REPO, "data", "poe2", "bosses.json"), encoding="utf-8"))["bosses"]}
+    data = Path(REPO) / "data" / "poe2"
+    base, extra = campaign_ids(data, os.environ.get("POE2_LATER_ACTS") == "1")
+    with (data / "bosses.json").open(encoding="utf-8") as source:
+        bosses = {b["id"] for b in json.load(source)["bosses"]}
     mv = dat.table("MonsterVarieties")
     by_id = {r["Id"]: r for r in mv}
     tags = [r["Id"] for r in dat.table("Tags")]
@@ -255,10 +284,10 @@ def main():
         return out
 
     rows = []
-    for v in varieties:
-        if v["id"] in bosses or v["id"] not in by_id:
+    for vid in base + [vid for vid in extra if by_id.get(vid, {}).get("GrantedEffects")]:
+        if vid in bosses or vid not in by_id:
             continue
-        r = by_id[v["id"]]
+        r = by_id[vid]
         variety_tags = {tags[k] for k in r["Tags"] or []}
         skills = [skill(e) for e in r["GrantedEffects"] or []]
         moves = [s for s in skills if s["role"] == "move"]
@@ -272,7 +301,7 @@ def main():
                 p["role"] = "death"     # the Blood Carrier's burst and ground: no move fires them
         chain = ot_chain(r["BaseMonsterTypeIndex"])
         text = "\n".join(chain)
-        entry = {"id": v["id"], "name": r["Name"]}
+        entry = {"id": vid, "name": r["Name"]}
         if re.search(r"Pathfinding\s*\{[^}]*\bimmobile\s*=\s*true", text):
             entry["immobile"] = True
             m = re.search(r"(?:create|on)_state_(\w+?)_(\d+)\s*=\s*\{[^}]*SetImmobile\(\s*false\s*\)", text)

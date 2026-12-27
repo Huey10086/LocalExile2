@@ -176,7 +176,10 @@ public sealed class Poe2MonsterSkills
         if (hit is not null && Poe2Monsters.AttackOf(v, m.LevelStats) is { MaximumDamage: > 0 } plain)
             rarity = (double)hit.MaximumDamage / plain.MaximumDamage;
         int attackMs = hit?.AttackMs ?? (v.AttackSpeed > 0 ? v.AttackSpeed : Poe2Monsters.DefaultAttackMs);
-        var byId = e.Skills.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        // A variety can grant the same effect twice (Flamehorn Gladiator). Keep both Actor slots and
+        // their level rows. Only the part-name lookup needs a single definition for each Id.
+        var byId = new Dictionary<string, Skill>(StringComparer.Ordinal);
+        foreach (var skill in e.Skills) byId.TryAdd(skill.Id, skill);
         bool ranged = e.Has("ranged") || e.Has("caster");
         double shotRange = 0;
         var moves = new List<MonsterMove>();
