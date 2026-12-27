@@ -31,13 +31,18 @@ public partial class ChaosTrialTests
         { Row = (ushort)(1 + n), Dormant = true, Placement = w.Placement })];
 
     static Session Enter(string area = Trial.Arena, bool key = true, bool enabled = true, string[]? flags = null,
-        Poe2Monster[]? monsters = null, bool exit = false, bool challenges = false, bool expeditions = false)
+        Poe2Monster[]? monsters = null, bool exit = false, bool challenges = false, bool expeditions = false,
+        uint shield = 0, int bypass = 0)
     {
-        var s = new Session(new PlayerObjectPoe2(200, 200, Life: 80, Mana: 70, ClassRow: 1),
+        var s = new Session(new PlayerObjectPoe2(200, 200, Life: 80, Mana: 70, ClassRow: 1, EnergyShield: shield),
             exits: exit ? [new AreaTransitionObjectPoe2(200, 200, 111)] : [],
             area: new Poe2Areas.Area(area, 110, 38, [], Act: 3),
             monsters: monsters ?? Waves(), quests: Quests, itemTypes: Types,
-            passives: [Poe2Passives.EncodeAscendancy(1)],
+            passiveNodes: bypass == 0 ? null : new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+            {
+                [60000] = new(60000, "test_bypass", "Shield split", [("base_all_damage_bypass_energy_shield_%", 0, bypass)])
+            }),
+            passives: bypass == 0 ? [Poe2Passives.EncodeAscendancy(1)] : [Poe2Passives.EncodeAscendancy(1), 60000],
             questFlags: flags ?? [Have, First, Trial.Held],
             items: key ? [new SavedItem(InstanceInventoriesPoe2.InventoryId(0), 0, 0, KeyHash, 1)] : [])
             { LaterActsTravel = true, TrialRoutesOn = enabled, TrialChallengesOn = challenges, TrialExpeditionsOn = expeditions };

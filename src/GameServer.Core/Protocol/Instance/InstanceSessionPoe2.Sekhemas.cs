@@ -149,11 +149,15 @@ public sealed partial class InstanceSessionPoe2
 
     // Only hostile post-mitigation damage arrives here. Energy shield absorbs life damage, but hits
     // that cost only energy shield still count. A ward protects honour, never the actual health pool.
-    private IReadOnlyList<byte[]> DamageSekhemas(int damage, double now, bool overTime = false, int monster = -1)
+    private IReadOnlyList<byte[]> DamageSekhemas(int damage, double now, bool overTime = false, int monster = -1) =>
+        DamageSekhemasAfterShield(damage, Math.Min(damage, _playerEnergyShield), now, overTime, monster);
+
+    private IReadOnlyList<byte[]> DamageSekhemasAfterShield(int damage, int shieldLoss, double now, bool overTime = false, int monster = -1)
     {
         if (damage <= 0 || _sekhemas is not { } run || SekhemasChoosing || run.Stage == SekhemasStage.Won) return [];
         // Resolve a lethal hit before thorns can kill the guardian on the same hit.
-        if (damage >= (long)_playerLife + _playerEnergyShield) return FailTrialRoute();
+        int lifeLoss = damage - shieldLoss;
+        if (lifeLoss >= _playerLife) return FailTrialRoute();
         if (!overTime && run.Ward)
         {
             run.Ward = false;
@@ -175,9 +179,9 @@ public sealed partial class InstanceSessionPoe2
             int before = _playerLife, shield = _playerEnergyShield;
             var messages = fatal ? SekhemasFailed("Ghastly Scythe.") : HonourDepleted(run);
             if (_playerEnergyShield < shield)
-                _playerEnergyShield += Math.Min(shield - _playerEnergyShield, damage);
+                _playerEnergyShield += Math.Min(shield - _playerEnergyShield, shieldLoss);
             if (_playerLife < before)
-                _playerLife += Math.Min(before - _playerLife, Math.Max(0, damage - shield));
+                _playerLife += Math.Min(before - _playerLife, lifeLoss);
             return messages;
         }
         run.Honour -= (int)loss;

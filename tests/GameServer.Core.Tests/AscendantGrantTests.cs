@@ -12,12 +12,12 @@ public partial class AscendantGrantTests
 
     static InstanceSessionPoe2 Enter(Poe2PassiveTree tree, Poe2Passives nodes, Poe2Gems gems,
         byte player, byte asc, int[] path, bool enabled = true, string[]? proof = null, uint life = 1000,
-        Action<IReadOnlyList<int>>? bar = null, IEnumerable<int>? savedBar = null)
+        Action<IReadOnlyList<int>>? bar = null, IEnumerable<int>? savedBar = null, Random? random = null)
     {
         var monster = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(203, 200, 5000, MonsterObjectPoe2.BaseComponents));
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: life, Mana: 500, EnergyShield: 200, ClassRow: player),
-            monsters: [monster], minion: monster, random: new Random(5), passives: [Poe2Passives.EncodeAscendancy(asc), .. path],
+            monsters: [monster], minion: monster, random: random ?? new Random(5), passives: [Poe2Passives.EncodeAscendancy(asc), .. path],
             passiveNodes: nodes, questFlags: proof ?? Proof, gemTable: gems, gold: 100000, onSkillSlots: bar, skillSlots: savedBar)
             { AscendancySkillsOn = enabled, MinionOf = (id, level) => monster with { VarietyId = id, Level = level } };
         s.SetUpPassiveRules(tree, rules: true, ascendancy: true);

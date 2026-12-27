@@ -135,7 +135,8 @@ public sealed partial class InstanceSessionPoe2
 
     private Poe2CharacterStats.Sheet CurrentSheet()
     {
-        var raw = Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+        var raw = Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()],
+            Poe2CombatRules.ResistancePenalty(AreaLevel));
         int red = Mote(0, "gem_barrier_red_grants_maximum_life_+%");
         if (red > 0) raw = raw with { MaximumLife = (int)Math.Min(int.MaxValue, (100L + red) * raw.MaximumLife / 100) };
         if (TrialExpeditionsOn && _sekhemas is not null) raw = raw with

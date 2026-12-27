@@ -712,17 +712,19 @@ public sealed partial class InstanceSessionPoe2
             measure.Emit("defences", now, actor, PlayerId, new { armour = PlayerArmour(now), evasion = PlayerEvasion(now),
                 block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
                 player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
+        // Trial deaths must precede retaliation, even with an intact shield and a partial bypass.
+        int shield = ShieldAbsorbed(damage, now, false);
         if (damage > 0)
         {
             if (TrialChallengesOn && TrialRoutesOn)
             {
-                foreach (var message in ChaosTrialHit(monster, now, damage)) yield return message;
-                foreach (var message in DamageSekhemas(damage, now, monster: monster)) yield return message;
+                foreach (var message in ChaosTrialHit(monster, now, damage - shield)) yield return message;
+                foreach (var message in DamageSekhemasAfterShield(damage, shield, now, monster: monster)) yield return message;
             }
             if (monster >= 0 && attack.Projectile == null)
                 foreach (var msg in Thorns(monster, now)) yield return msg;
         }
-        int shield = Math.Min(damage, _playerEnergyShield);
+        shield = Math.Min(shield, _playerEnergyShield); // ending a trial can remove bonus maximum shield
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)

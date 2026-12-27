@@ -278,6 +278,27 @@ public class AscendantCompanionTests
     }
 
     [LocalCompanionFact]
+    public void A_linked_companion_follows_when_no_target_is_visible()
+    {
+        if (!Data.Value.Types.Values.Any(v => v.Row == 883)) return;
+        var s = Enter([23880, 13174], 1, 1, gem: 4040);
+        Link(s, 206, 1, .7);
+        s.Tick(.8);
+        var actor = Assert.Single(s.MinionsOf(First + 206));
+        // Spawn far from all monsters, then move the owner out of leash range.
+        Link(s, 206, 0, .9);
+        s.Walk.SetCell(300, 300, 1);
+        Link(s, 206, 1, 1.1);
+        s.Tick(1.2);
+        var replacement = Assert.Single(s.MinionsOf(First + 206));
+        Assert.NotEqual(actor, replacement);
+        s.Walk.SetCell(330, 300, 1.3);
+        Assert.Contains(s.Tick(1.7), msg => msg.Length >= 6 &&
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(msg) == InstanceMovementPoe2.DirectionMoveEchoId &&
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(msg.AsSpan(2)) == replacement);
+    }
+
+    [LocalCompanionFact]
     public void Dreamers_path_requires_a_living_keeper_and_consumes_it_until_resummon()
     {
         if (!Data.Value.Types.Values.Any(v => v.Row == 3231)) return;

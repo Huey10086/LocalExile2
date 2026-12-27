@@ -41,6 +41,23 @@ for the basic water, sand or fire command. They have separate granted effects
 but no independent gem records. Commands consume resources. Water follow-ups
 require the appropriate ice or shield state.
 
+### Ascendancy modifiers and trial deaths
+
+Demon Form checks the connected Mastered Darkness node for its stack
+limit. Losing that node caps existing stacks immediately. Refunding
+the form itself ends it and starts its cooldown. Lucid Dreaming uses the
+allocated colour variant once, including its remnant pickup range and
+effect. Ineligible or disconnected branches grant no bonus. The staged
+checks in AscendantModifierTests.cs exercise refunding and reallocation
+within one session.
+
+When the combat rules apply, determine lethal damage in both trials from
+the portion reaching life after shield absorption and bypass. This happens
+before retaliation can complete an encounter. A surviving hit can still
+cost honour even when the shield absorbs it all. See
+[defences and shield bypass](poe2-equipment-defences.md) and
+[minion contacts](poe2-minion-contacts.md).
+
 ### Limits to test with a client
 
 * Native meta sockets, alternate forms, terrain effects, clones, decoys,

@@ -41,7 +41,7 @@ public partial class SekhemasRelicTests
     // actual item deserialiser, chat, damage, objective, completion and reward code paths.
     private static Session Enter(IReadOnlyList<SavedItem>? bag = null, int distance = 60, bool mind = false,
         string area = "Sanctum_1", bool taken = false, bool key = true, SekhemasCarryPoe2? carry = null, Random? random = null,
-        uint shield = 0)
+        uint shield = 0, int bypass = 0)
     {
         List<SavedItem> items = key ? [new(Bag, 0, 0, Barya.Hash, 1)] : [];
         items.AddRange(bag ?? []);
@@ -53,12 +53,13 @@ public partial class SekhemasRelicTests
         var guard = new Poe2Monster("Guard", 1, 22, new MonsterObjectPoe2(260, 200, 500, MonsterObjectPoe2.BaseComponents))
             { Placement = Poe2TrialRoom.Slot(0, 0) };
         var nodes = new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node> {
+            [60000] = new(60000, "test_bypass", "Shield split", [("base_all_damage_bypass_energy_shield_%", 0, bypass)]),
             [45918] = new(45918, "passive_keystone_mind_over_matter", "Mind Over Matter", [("keystone_mana_shield", 1893, 1)], Keystone: true)
         });
         var s = new Session(new PlayerObjectPoe2(200, 200, Life: 200, Mana: 100, EnergyShield: shield, Name: "Trial", ClassRow: 1,
                 Stats: mind && Poe2Build.Is100 ? [(Poe2Build.Stat(24989), 55)] : null),
             area: new Poe2Areas.Area(area, 110, 22, [], Act: 2), monsters: [boss, guard], quests: Quests, itemTypes: Types,
-            passiveNodes: nodes, passives: mind ? [45918] : [], items: items, questFlags: flags, random: random ?? new Random(18))
+            passiveNodes: nodes, passives: bypass != 0 ? [60000] : mind ? [45918] : [], items: items, questFlags: flags, random: random ?? new Random(18))
             { TrialRoutesOn = true, TrialChallengesOn = true, TrialExpeditionsOn = true, SekhemasCarry = carry, SekhemasRewardLanding = (204, 194) };
         s.SetUpPassiveRules(Tree, rules: true, ascendancy: true);
         s.Handle(Convert.FromHexString("009A000000000000000000"), 0);

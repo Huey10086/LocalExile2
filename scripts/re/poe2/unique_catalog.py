@@ -9,7 +9,7 @@ No raw page or client asset is copied into the catalog. No guessed affix rolls.
 
 Only public pages with no displayed source restriction are default local world
 drops. This is a policy for the offline server, not a list of official drop
-weights. Unresolved source restrictions are never removed. The five unique
+weights. Items with unresolved source restrictions are manual-only. The five unique
 relics have no collection slot, so check the icon against ItemVisualIdentity
 and restrict all of them to Zarokh. See poe2wiki.net/wiki/Unique_relic.
 """
@@ -29,6 +29,15 @@ RINGS = {
     "Sekhema's Resolve Fire": ("Safrin's Resolve", "ruby", "UniqueLoreweaveSekhemasResolveRuby1"),
     "Sekhema's Resolve Cold": ("Eshtera's Path", "sapphire", "UniqueLoreweaveSekhemasResolveSapphire1"),
     "Sekhema's Resolve Lightning": ("Zaida's Longevity", "emerald", "UniqueLoreweaveSekhemasResolveEmerald1"),
+}
+
+
+# The 1.0.1 Words and public index spell these names differently. In addition
+# to the named crosswalk, require the exact client visual and all roll ranges.
+SPELLINGS = {
+    "Brynabas": "Byrnabas",
+    "Horns of Bynden": "Horns of Brynden",
+    "Splinter of Loratta": "Splinter of Lorrata",
 }
 
 
@@ -55,8 +64,23 @@ def card_key(gen, domain, ranges):
 
 def match(card, index, families):
     candidates = index.get(card_key(card["generation"], card["domain"], card["stats"]), [])
-    by_family = [pair for pair in candidates if card["family"] in
-                 {families[f]["Id"] for f in pair[0]["Families"] or []}]
+
+    def family_names(pair):
+        return {families[f]["Id"] for f in pair[0]["Families"] or []}
+
+    if ", " in card["family"]:
+        # The page joins multiple families into one label. Require all of
+        # them and reject rows that differ in anything except their identity.
+        required = set(card["family"].split(", "))
+        matches = [pair for pair in candidates if family_names(pair) == required]
+
+        def effect(pair):
+            return {k: v for k, v in pair[0].items() if k not in ("Id", "HASH16", "HASH32", "_row")}
+
+        if not matches or any(effect(p) != effect(matches[0]) for p in matches[1:]):
+            return None
+        return matches[0]
+    by_family = [pair for pair in candidates if card["family"] in family_names(pair)]
     # A unique match with a different family can have very different effects.
     # With equivalent fields, keep the same preference/order as uniques.py.
     if not by_family:
@@ -64,6 +88,79 @@ def match(card, index, families):
             return None
         return candidates[0]
     return max(by_family, key=lambda p: p[0]["Id"].startswith("Unique"))
+
+
+def popup(body):
+    """Use one self-contained popup, never the union of variant and legacy cards."""
+    start = body.find("UniquePopup")
+    if start == -1:
+        return None, {}
+    end = body.find("UniquePopup", start + 1)
+    if end != -1:
+        body = body[:end]
+    data, meta = site.parse(body), fields(body)
+    if not meta.get("Icon") or not meta.get("BaseType") or not data["mods"]:
+        return data, {}
+    return data, meta
+
+
+def base_ranges(base):
+    return {card_key(None, None, [(s["id"], s["min"], s["max"]) for s in mod["stats"]])
+            for mod in base.get("implicits", []) if mod.get("stats")}
+
+
+def select_base(candidates, data):
+    if len(candidates) <= 1:
+        return next(iter(candidates), None)
+    # Shared base names can denote rings with different implicits, sceptres
+    # with different granted skills, or an older tier with different requirements.
+    granted = {v.removeprefix("Grants Skill: ") for v in data["implicit"]
+               if v.startswith("Grants Skill: ") and not v.startswith("Grants Skill: Level ")}
+    implicit = {card_key(None, None, c["stats"]) for c in data["mods"]
+                if c["text"] in data["implicit"] and c["stats"]}
+    if granted and any(b.get("grants") for b in candidates):
+        candidates = [b for b in candidates if b.get("grants", {}).get("name") in granted]
+    if implicit and any(base_ranges(b) for b in candidates):
+        candidates = [b for b in candidates if implicit <= base_ranges(b)]
+    if len(candidates) > 1 and data["attributes"]:
+        fields = {"Str": "strength", "Dex": "dexterity", "Int": "intelligence"}
+        candidates = [b for b in candidates if b.get("dropLevel") == data["level"] and
+                      all(b.get("requirements", {}).get(k, 0) == data["attributes"].get(a, 0)
+                          for a, k in fields.items())]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def repeated_explicit(card, data, base):
+    # The page can print one card twice for a single explicit line. A shared
+    # implicit must already be present on the base; preserve both actual rolls.
+    text = card["text"]
+    if data["mods"].count(card) != 2 or data["explicit"].count(text) != 1:
+        return False
+    if text not in data["implicit"]:
+        return True
+    return (data["implicit"].count(text) == 1 and
+            card_key(None, None, card["stats"]) in base_ranges(base))
+
+
+def missing_lines(explicit, cards):
+    # Popup rendering can split one multiline card into two multiline fields.
+    lines = Counter(line for c in cards for line in c["text"].splitlines())
+    return Counter(line for v in explicit for line in v.splitlines()) - lines
+
+
+def resolve_source(limit, existing, by_monster):
+    source = existing.get("source")
+    if source:
+        return source, bool(existing.get("manualOnly"))
+    # A missing source label on re-export must not turn restricted items
+    # into world drops. Only map a newly confirmed, unique monster identity.
+    if limit:
+        label = re.fullmatch(r"「([^」]+)」Dropped by", limit)
+        candidates = by_monster.get(label[1], []) if label else []
+        if len(candidates) == 1:
+            return {"monster": candidates[0]}, False
+        return None, True
+    return None, bool(existing.get("manualOnly"))
 
 
 def darkness(mods, stats):
@@ -102,7 +199,7 @@ def main(args):
     monsters = json.loads((args.data / "monster-varieties.json").read_bytes())
     source_file = args.data / "uniques.json"
     old = json.loads(source_file.read_bytes()) if source_file.is_file() else []
-    sources = {r["name"]: r["source"] for r in old if r.get("source") is not None}
+    previous = {r["name"]: r for r in old}
     bases = dat.table("BaseItemTypes")
     mods, stats, families = dat.table("Mods"), dat.table("Stats"), dat.table("ModFamily")
     names = dat.table("Words")
@@ -140,7 +237,7 @@ def main(args):
 
     def build(name, rec):
         ring = RINGS.get(name)
-        public_name = ring[0] if ring else name
+        public_name = ring[0] if ring else SPELLINGS.get(name, name)
         if public_name not in listing:
             return "no-public-mapping"
         path, base_name, section = listing[public_name]
@@ -156,21 +253,14 @@ def main(args):
             body = site.page(path)
         except (SystemExit, OSError):
             return "page-unavailable"
-        # A glove page can contain a second, legacy popup with its own mod
-        # cards. Combining both would double the item's properties.
-        start = body.find("UniquePopup")
-        if start == -1:
+        data, meta = popup(body)
+        if data is None:
             return "missing-popup"
-        end = body.find("UniquePopup", start + 1)
-        if end != -1:
-            body = body[:end]
-        data, meta = site.parse(body), fields(body)
-        if not meta.get("Icon") or not meta.get("BaseType") or not data["mods"]:
+        if not meta:
             return "missing-cards"
-        possible = by_name[meta["BaseType"]]
-        if len(possible) != 1:
+        base = select_base(by_name[meta["BaseType"]], data)
+        if not base:
             return "ambiguous-base"
-        base = possible[0]
         rec["base"] = base["id"]
         if relic:
             art = by_icon[(meta["Icon"] + ".dds").lower()]
@@ -183,7 +273,7 @@ def main(args):
             if row["ItemVisualIdentityKey"] is None or word["Wordlist"] != 6:
                 return "missing-art-or-word"
             visual = visuals[row["ItemVisualIdentityKey"]]
-            if ring and visual["DDSFile"].lower() != (meta["Icon"] + ".dds").lower():
+            if (visual.get("DDSFile") or "").lower() != (meta["Icon"] + ".dds").lower():
                 return "wrong-variant-art"
             category = stash[row["UniqueStashTypesKey"]]["Id"] if row["UniqueStashTypesKey"] is not None else None
         if not word["HASH32"] or not visual["HASH16"]:
@@ -210,9 +300,12 @@ def main(args):
             mod, ranges = result
             if mod["HASH16"] in own:
                 continue
+            repeated = repeated_explicit(card, data, base)
             if any(x["hash"] == mod["HASH16"] for x in matched):
+                if repeated:
+                    continue
                 return "duplicate-mod"
-            implicit = any(card["text"].split("\n")[0] == line.split("\n")[0] for line in data["implicit"])
+            implicit = not repeated and any(card["text"].split("\n")[0] == line.split("\n")[0] for line in data["implicit"])
             matched.append({"id": mod["Id"], "hash": mod["HASH16"],
                             **({"implicit": True} if implicit else {}),
                             "stats": [{"id": s, "min": lo, "max": hi} for s, lo, hi in ranges]})
@@ -225,25 +318,23 @@ def main(args):
             return "random-mods"
         # One Mods row may render several tooltip lines. Only treat it as
         # multiple lines when every displayed line is accounted for.
-        lines = [line for card in data["mods"] for line in card["text"].splitlines()]
-        if not choices and len(explicit) > sum(not m.get("implicit") for m in matched) and any(line not in lines for line in explicit):
+        # Previously checked entries may aggregate two rolls into one line.
+        # Do not infer such arithmetic for newly discovered entries.
+        fewer_rows = len(explicit) > sum(not m.get("implicit") for m in matched)
+        if not choices and (name not in previous or fewer_rows) and missing_lines(explicit, data["mods"]):
             return "missing-explicit"
         rec["limit"] = meta.get("Limit", "")
-        source = sources.get(name)
-        if rec["limit"] and not source:
-            limit = re.fullmatch(r"「([^」]+)」Dropped by", rec["limit"])
-            candidates = by_monster[limit[1]] if limit else []
-            if len(candidates) != 1:
-                return "unresolved-source"
-            # Zarokh's gear requires applying a particular unique relic, not
-            # merely killing the boss. Do not mix it into his ordinary pool.
-            source = {"monster": candidates[0]}
+        source, manual = resolve_source(rec["limit"], previous.get(name, {}), by_monster)
         if (relic or choices) and source != {"monster": "Metadata/Monsters/ApparitionBoss/SilentSpiresApparition"}:
             return "unconfirmed-relic-source"
         level = 64 if relic else data["level"]
         item = {"name": name, "word": word["HASH32"], "base": base["id"], "visualIdentity": visual["HASH16"],
                 "stash": category, "level": level, "attributes": data["attributes"], "section": section,
                 "gold": gold.get(word["_row"], 0), "mods": matched}
+        if manual:
+            # Retain the relationship in the private audit only. ManualOnly
+            # excludes these from the world pool and chance crafting.
+            item["manualOnly"] = True
         if choices:
             item["randomPair"] = choices
         if source:
@@ -254,6 +345,8 @@ def main(args):
                 item["manualOnly"] = True
         items.append(item)
         rec["mods"] = len(matched) + (2 if choices else 0)
+        if manual and not source:
+            return "restricted-manual"
         return "relic" if relic else "requires-relic" if item.get("manualOnly") else "source" if source else "world"
 
     # Preserve the locally validated Reflection skill grant exactly, including

@@ -14,6 +14,9 @@ public sealed partial class InstanceSessionPoe2
     private Cell? _previousStagPosition;
     private bool DemonActive(double now) => Existing("DemonFormPlayer") is { } s && now < s.Until;
 
+    private int DemonLimit(AscendantGrant grant) => _ascendantModifiers.GetValueOrDefault("demon_form_has_no_max_stacks") > 0
+        ? int.MaxValue : GrantValue(grant, "max_demon_form_stacks", 10);
+
     private void EndDemon(double now)
     {
         if (Grant("DemonFormPlayer") is not { } grant || !DemonActive(now)) return;
@@ -26,9 +29,10 @@ public sealed partial class InstanceSessionPoe2
     private void TickDemon(AscendantGrant grant, AscendantState s, double now, List<byte[]> sent)
     {
         int before = _playerLife;
+        int limit = DemonLimit(grant);
         while (now >= s.Next && _playerLife > 1)
         {
-            s.Count = Math.Min(GrantValue(grant, "max_demon_form_stacks", 10), s.Count + 1);
+            if (s.Count < limit) s.Count++;
             _demonRemainder += (double)grant.Stat("demon_form_life_loss_per_minute_per_stack") * s.Count * _maximumLife / 6000;
             int loss = (int)Math.Min(_playerLife - 1, Math.Floor(_demonRemainder));
             _demonRemainder -= loss;
@@ -87,6 +91,16 @@ public sealed partial class InstanceSessionPoe2
         state.Count = (int)Math.Min(g.Stat("leech_bearer_maximum_stored_physical_damage"), state.Count + Math.Floor(state.Fraction));
         state.Fraction %= 1;
     }
+    private int BreachFlameColour()
+    {
+        if (_ascendantModifiers.GetValueOrDefault("can_only_spawn_red_flame_of_chayula_remnants") > 0) return 0;
+        if (_ascendantModifiers.GetValueOrDefault("can_only_spawn_blue_flame_of_chayula_remnants") > 0) return 1;
+        if (_ascendantModifiers.GetValueOrDefault("can_only_spawn_purple_flame_of_chayula_remnants") > 0) return 2;
+        return _random.Next(3);
+    }
+    private double RemnantMultiplier(AscendantGrant grant, string stat) =>
+        Math.Max(0, 1 + (grant.Stat(stat) + _ascendantModifiers.GetValueOrDefault(stat)) / 100d);
+
     // Flames use the trial profile's server proximity pickup. Purple expires independently.
     private void TickBreach(AscendantGrant grant, AscendantState s, double now, List<byte[]> sent)
     {
@@ -100,18 +114,20 @@ public sealed partial class InstanceSessionPoe2
                 double dist = radius * _random.NextDouble();
                 Cell pos = (player.X + (int)(Math.Cos(angle) * dist), player.Y + (int)(Math.Sin(angle) * dist));
                 if (_playerWalkable?.Invoke(pos.X, pos.Y) == false) continue;
-                s.Objects.Add((pos, now + grant.Stat("base_remnant_duration_ms") / 1000d, _random.Next(3)));
+                s.Objects.Add((pos, now + grant.Stat("base_remnant_duration_ms") / 1000d, BreachFlameColour()));
                 break;
             }
         }
         s.Objects.RemoveAll(o => o.Until <= now);
+        double pickup = 10 * RemnantMultiplier(grant, "remnant_pickup_range_+%");
         for (int j = s.Objects.Count - 1; j >= 0; j--)
         {
             var flame = s.Objects[j];
-            if (flame.Type == 3 || Distance(player, flame.At) > 10) continue;
+            if (flame.Type == 3 || Distance(player, flame.At) > pickup) continue;
             s.Objects.RemoveAt(j);
-            if (flame.Type == 0) sent.AddRange(Leech(InstanceCombatPoe2.LifePool, _maximumLife * grant.Stat("breach_flame_life_leech_%") / 100d));
-            else if (flame.Type == 1) sent.AddRange(Leech(InstanceCombatPoe2.ManaPool, _maximumMana * grant.Stat("breach_flame_mana_leech_%") / 100d));
+            double effect = RemnantMultiplier(grant, "remnant_effect_+%");
+            if (flame.Type == 0) sent.AddRange(Leech(InstanceCombatPoe2.LifePool, effect * _maximumLife * grant.Stat("breach_flame_life_leech_%") / 100d));
+            else if (flame.Type == 1) sent.AddRange(Leech(InstanceCombatPoe2.ManaPool, effect * _maximumMana * grant.Stat("breach_flame_mana_leech_%") / 100d));
             else if (s.Objects.Count(o => o.Type == 3) < 10) s.Objects.Add((player, now + 8, 3));
         }
         if (now >= _nextBreachHint && s.Objects.FirstOrDefault(o => o.Type < 3) is { Until: > 0 } near)

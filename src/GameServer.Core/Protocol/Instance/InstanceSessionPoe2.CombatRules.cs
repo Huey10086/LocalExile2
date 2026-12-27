@@ -110,7 +110,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
-                + S(s, "base_physical_damage_reduction_rating_no_display");
+                + S(s, "base_physical_damage_reduction_rating_no_display") + S(s, "armour_and_evasion_rating_+");
             if (_ward is not null) flat *= Math.Max(0, 1 + S(s, "witchhunter_armour_evasion_+%_final") / 100d);
             return SekhemasDefence(true, Math.Max(0, flat * (1 + (RitualBonus(2, now)
                 + Mote(2, "gem_barrier_green_grants_physical_damage_reduction_rating_+%") + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
@@ -125,7 +125,8 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
         {
             var s = CombatStatsLocked(now);
-            double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
+            double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating")
+                + S(s, "armour_and_evasion_rating_+");
             if (_ward is not null) flat *= Math.Max(0, 1 + S(s, "witchhunter_armour_evasion_+%_final") / 100d);
             return SekhemasDefence(false, Math.Max(0, flat * (1 + (Mote(2, "gem_barrier_green_grants_evasion_rating_+%") + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0)));
@@ -149,23 +150,26 @@ public sealed partial class InstanceSessionPoe2
         if (name is null) return 0;
         var s = CombatStatsLocked(now);
         bool elemental = type != Poe2DamageType.Chaos;
+        if (elemental && S(s, "your_elemental_resistances_do_not_exist") != 0) return 0;
         int value = S(s, $"base_{name}_damage_resistance_%") + CharmResistance(type, now) + CurseResistance(type, now)
             + (elemental ? S(s, "base_resist_all_elements_%") + Poe2CombatRules.ResistancePenalty(AreaLevel) : 0);
+        value += Poe2CharacterStats.PairedResistance(s, name);
         int maximum = Poe2CombatRules.BaseMaxResistance + S(s, $"base_maximum_{name}_damage_resistance_%")
             + S(s, "additional_maximum_all_resistances_%") + (elemental ? S(s, "additional_maximum_all_elemental_resistances_%") : 0);
         return Poe2CombatRules.CappedResistance(value, maximum);
     }
 
-    /// <summary>The player's chance to block (percent): the worn shield's (or buckler's) with block_chance_+%, capped.</summary>
+    /// <summary>The player's chance to block (percent): shield base plus flat block, then increases and the cap.</summary>
     public int PlayerBlockChance(double now)
     {
         lock (_lock)
         {
-            if (Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is not { } worn
-                || _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is not { } type) return 0;
             var s = CombatStatsLocked(now);
-            return Poe2CombatRules.BlockChance(Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash),
-                S(s, "block_chance_+%"), S(s, "additional_maximum_block_%"));
+            int block = S(s, "additional_block_%");
+            if (Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is { } worn
+                && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
+                block += Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash);
+            return Poe2CombatRules.BlockChance(block, S(s, "block_chance_+%"), S(s, "additional_maximum_block_%"));
         }
     }
 
@@ -190,16 +194,55 @@ public sealed partial class InstanceSessionPoe2
         return DefenceOutcome.Hit;
     }
 
-    // A part of a hit on the player after its mitigation: armour on the physical part, resistance on the others.
+    // Armour uses the pre-resistance size of this part only. A percentage above 100
+    // (e.g. Blackbraid) describes how much armour to use, not a damage reduction cap.
     private int MitigatePart(Poe2DamageType type, int amount, double now)
     {
         if (amount <= 0) return 0;
-        double left = type == Poe2DamageType.Physical
-            ? amount * (1 - Math.Min(Poe2CombatRules.PlayerMaxPhysicalReduction / 100d,
-                Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount) +
-                _jadeStacks * JadeStat("additional_physical_damage_reduction_%_per_jade") / 100d))
-            : amount * Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
-        return Math.Max(0, (int)Math.Round(left, MidpointRounding.AwayFromZero));
+        var stats = CombatStatsLocked(now);
+        int elements = S(stats, "armour_%_applies_to_fire_cold_lightning_damage");
+        int share = type switch
+        {
+            Poe2DamageType.Physical => 100,
+            Poe2DamageType.Fire => elements + S(stats, "base_armour_%_applies_to_fire_damage"),
+            Poe2DamageType.Cold => elements + S(stats, "base_armour_%_applies_to_cold_damage"),
+            Poe2DamageType.Lightning => elements + S(stats, "base_armour_%_applies_to_lightning_damage")
+                + (S(stats, "base_armour_applies_to_lightning_damage") != 0 ? 100 : 0),
+            Poe2DamageType.Chaos => S(stats, "base_armour_%_applies_to_chaos_damage"),
+            _ => 0
+        };
+        double armour = share > 0 ? PlayerArmour(now) * share / 100d : 0;
+        if (_playerEnergyShield > 0 && S(stats, "defend_with_%_armour_while_you_have_energy_shield") is > 0 and var defend)
+            armour *= defend / 100d;
+        double reduction = Poe2CombatRules.ArmourReduction(armour, amount);
+        if (type == Poe2DamageType.Physical)
+            reduction += (S(stats, "base_additional_physical_damage_reduction_%")
+                + _jadeStacks * JadeStat("additional_physical_damage_reduction_%_per_jade")) / 100d;
+        double left = amount * (1 - Math.Clamp(reduction, 0, Poe2CombatRules.PlayerMaxPhysicalReduction / 100d));
+        if (type != Poe2DamageType.Physical)
+        {
+            // The 1.0.1 stat spells "lighting" this way. Keep the actual resistance on the sheet.
+            bool ignore = type == Poe2DamageType.Lightning && S(stats, "lightning_resistance_does_not_apply_to_lighting_damage") != 0;
+            left *= ignore ? 1 : Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
+        }
+        return (int)Math.Clamp(Math.Round(left, MidpointRounding.AwayFromZero), 0, int.MaxValue);
+    }
+
+    private int _dotBypassRemainder;
+
+    // Only the non-bypassing share can be absorbed. The caller takes the rest off
+    // life once, even when the shield runs out. Carry fractions between DoT ticks.
+    private int ShieldAbsorbed(int damage, double now, bool overTime)
+    {
+        int available = Math.Min(damage, _playerEnergyShield);
+        if (!CombatRules || available <= 0) return available;
+        var stats = CombatStatsLocked(now);
+        int bypass = Math.Clamp(S(stats, "base_all_damage_bypass_energy_shield_%"), 0, 100);
+        if (bypass == 0 || overTime && S(stats, "unique_body_armour_unfaltering_faith_damage_over_time_does_not_bypass_energy_shield") != 0)
+            return available;
+        long scaled = (long)damage * bypass + (overTime ? _dotBypassRemainder : 0);
+        if (overTime) _dotBypassRemainder = (int)(scaled % 100);
+        return Math.Min(available, damage - (int)(scaled / 100));
     }
 
     // A damage over time on the player from a hit's raw part: its resistance (fire for ignite, chaos for poison; a
@@ -369,8 +412,13 @@ public sealed partial class InstanceSessionPoe2
         _lifeRegenFrom = now;
         if (!CombatRules || _playerLife <= 0 || _playerLife >= _maximumLife) { _lifeRegenFraction = 0; yield break; }
         var s = CombatStatsLocked(now);
+        if (S(s, "no_life_regeneration") != 0 || S(s, "life_recovery_from_regeneration_is_not_applied") != 0)
+        {
+            _lifeRegenFraction = 0;
+            yield break;
+        }
         double perSecond = (_maximumLife * S(s, "life_regeneration_rate_per_minute_%") / 100.0 + S(s, "base_life_regeneration_rate_per_minute")) / 60
-            * (1 + S(s, "life_regeneration_rate_+%") / 100.0);
+            * (1 + (S(s, "life_regeneration_rate_+%") + S(s, "life_and_mana_regeneration_rate_+%")) / 100.0);
         if (perSecond <= 0) yield break;
         perSecond *= 1 + Mote(1, "gem_barrier_blue_grants_life_regeneration_rate_+%") / 100d;
         _lifeRegenFraction += Math.Max(0, now - from) * perSecond;
@@ -384,8 +432,16 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The mana regeneration's factor (mana_regeneration_rate_+%).
-    private double ManaRegenFactor(double now) => Math.Max(0, 1 + (Mote(1, "gem_barrier_blue_grants_mana_regeneration_rate_+%")
-        + DjinnManaBonus(now) + (CombatRules ? S(CombatStatsLocked(now), "mana_regeneration_rate_+%") : 0)) / 100.0);
+    private double ManaRegenFactor(double now)
+    {
+        int increased = Mote(1, "gem_barrier_blue_grants_mana_regeneration_rate_+%") + DjinnManaBonus(now);
+        if (CombatRules)
+        {
+            var s = CombatStatsLocked(now);
+            increased += S(s, "mana_regeneration_rate_+%") + S(s, "life_and_mana_regeneration_rate_+%");
+        }
+        return Math.Max(0, 1 + increased / 100.0);
+    }
 
     // The energy shield's recharge delay and rate factor.
     private double RechargeDelay(double now) => CombatRules

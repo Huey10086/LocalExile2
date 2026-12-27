@@ -113,6 +113,90 @@ public class SkillKindsPoe2Tests
 
     static ushort Id(byte[] m) => (ushort)(m[0] << 8 | m[1]);
 
+    // A stationary target inside the 40 cell shot range. Nothing else can damage it.
+    static InstanceSessionPoe2 RangedFight(int intervalMs = 1000, Func<int, int, bool>? walkable = null)
+    {
+        var table = new Poe2Gems([Arsonists], []);
+        int[] gems = [Poe2Gems.Encode(Arsonists.Row, 1, 0)];
+        var session = new InstanceSessionPoe2(
+            new PlayerObjectPoe2(200, 200, Life: 1000, Skills: [.. InstanceGemsPoe2.Skills(table, gems)]),
+            monsters: [Monster("Metadata/Monsters/Live", 1735, 232, 5000) with { Attack = null }],
+            gems: gems, gemTable: table, random: new Random(1), walkable: walkable,
+            itemTypes: ItemTypes, items: [WornSceptre])
+        {
+            MinionOf = (id, level) => MinionOf(id, level) is { Attack: { } attack } m
+                ? m with { Attack = attack with { AttackMs = intervalMs } } : null
+        };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(.1);
+        Assert.Single(session.MinionIds);
+        return session;
+    }
+
+    [Fact]
+    public void Faster_than_flight_does_not_overwrite_an_earlier_shot()
+    {
+        var session = RangedFight(200);
+        for (int frame = 4; frame <= 20; ++frame) session.Tick(frame / 10d);
+        int hits = (5000 - session.MonsterLife(0)) / 9;
+        Assert.InRange(hits, 4, 7);
+    }
+
+    [Fact]
+    public void Pausing_preserves_each_pending_minion_shot_until_its_contact_time()
+    {
+        var session = RangedFight(200);
+        for (int frame = 4; frame <= 7; ++frame) session.Tick(frame / 10d);
+        Assert.Equal(5000, session.MonsterLife(0));
+        session.Handle(Convert.FromHexString("01FF0001"), .7);
+        session.Handle(Convert.FromHexString("01FF0000"), 10.7);
+        session.Tick(10.71);
+        Assert.Equal(5000, session.MonsterLife(0));
+        for (int frame = 108; frame <= 116; ++frame) session.Tick(frame / 10d);
+        Assert.True(session.MonsterLife(0) <= 5000 - 2 * 9);
+    }
+
+    [Fact]
+    public void A_ranged_minion_behind_a_short_wall_moves_until_it_has_a_clear_shot()
+    {
+        var session = RangedFight(walkable: (x, y) => x != 216 || Math.Abs(y - 200) > 6);
+        var start = session.Tick(.5);
+        Assert.DoesNotContain(start, m => Id(m) == InstanceSkillsPoe2.ActionStartedId);
+        Assert.Contains(start, m => Id(m) == InstanceMovementPoe2.DirectionMoveEchoId);
+        for (int frame = 6; frame <= 40; ++frame) session.Tick(frame / 10d);
+        Assert.True(session.MonsterLife(0) < 5000);
+    }
+
+    [Fact]
+    public void A_wall_closing_before_impact_stops_the_shot_and_bounds_the_detour()
+    {
+        bool closed = false;
+        int probes = 0;
+        var session = RangedFight(walkable: (x, _) =>
+        {
+            ++probes;
+            return !closed || x != 216;
+        });
+        Assert.Contains(session.Tick(.5), m => Id(m) == InstanceSkillsPoe2.ActionStartedId);
+        closed = true;
+        probes = 0;
+        session.Tick(1.5);
+        Assert.Equal(5000, session.MonsterLife(0));
+        Assert.InRange(probes, 1, 50_000);
+    }
+
+    [Fact]
+    public void Losing_spirit_before_contact_cancels_a_shot_even_on_the_dismissal_frame()
+    {
+        var session = RangedFight();
+        Assert.Contains(session.Tick(.5), m => Id(m) == InstanceSkillsPoe2.ActionStartedId);
+        session.Handle(SetTwo, 1.3);
+        session.Tick(1.5);
+        Assert.Empty(session.MinionIds);
+        Assert.Equal(0, session.SpiritReserved);
+        Assert.Equal(5000, session.MonsterLife(0));
+    }
+
     [Fact]
     public void Raise_Zombie_raises_a_zombie_of_its_gems_level_from_the_corpse_near_the_aim()
     {

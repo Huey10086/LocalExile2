@@ -300,8 +300,12 @@ public sealed partial class InstanceSessionPoe2
         if (!m.Persistent || !_activePersistent.Values.Any(a => a.SkillId == m.SkillId)) return;
         double delay = SkillKind(m.SkillId)?.Combat.Stat("minion_base_resummon_time_ms", (int)(DefaultResummonSeconds * 1000)) / 1000.0
             ?? DefaultResummonSeconds;
-        _resummons.Add((m.SkillId, now + delay));
+        _resummons.Add((m.SkillId, now + MinionReviveDelay(delay, now)));
     }
+
+    // Snapshot speed at death. Initial rise, skill wind-up and summon duration are unrelated timers.
+    private double MinionReviveDelay(double seconds, double now) =>
+        seconds / Math.Max(.01, 1 + S(CombatStatsLocked(now), "minion_resummon_speed_+%") / 100d);
 
     /// <summary>A persistent minion's resummon time when its gem gives none (seconds; the skeletons' 12).</summary>
     public const double DefaultResummonSeconds = 12;
@@ -365,11 +369,14 @@ public sealed partial class InstanceSessionPoe2
     // ClericHealFactor; ours) within reach, else follows the player.
     private IEnumerable<byte[]> DecideHealer(Minion m, Poe2Monsters.Attack attack, (int X, int Y) at, (int X, int Y) player, double now)
     {
-        var hurt = _minions.Where(o => o != m && o.Life < o.MaximumLife && !o.Untargetable).OrderBy(o => (double)o.Life / o.MaximumLife).FirstOrDefault();
+        var hurt = _minions.Where(o => o != m && o.Life > 0 && o.Expires > now &&
+            o.Life < o.MaximumLife && !o.Untargetable).MinBy(o => (double)o.Life / o.MaximumLife);
         if (hurt is not null)
         {
             var c = MinionCell(hurt, now);
-            if (Distance(at, c) <= Math.Min(attack.Reach, MinionRangedReach))
+            int reach = Math.Min(attack.Reach, MinionRangedReach);
+            bool inRange = Distance(at, c) <= reach;
+            if (inRange && ShotLineClear(at, c))
             {
                 if (m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
                 // The animation clock: the heal's clip (its variety's attack key, chosen by the action's own sequence) lands
@@ -379,14 +386,13 @@ public sealed partial class InstanceSessionPoe2
                 if (m.Monster.Variety is { } mv && ClockedAction(m.Monster, AnimationKeyOf(m.Monster, mv.AttackEffect), at, c,
                         attack.AttackMs, melee: false, sequence) is { } clocked)
                     (contact, seconds) = (clocked.Contact, clocked.Duration);
-                (m.Hit, m.HitTarget, m.Target, m.FreeAt) = (now + contact, -1, -1, now + seconds);
-                m.Focus = -1;
-                _healTargets[m.Id] = hurt.Id;
+                m.Hits.Add(new(now + contact, at, -1, hurt.Id));
+                (m.Target, m.FreeAt, m.Focus) = (-1, now + seconds, -1);
                 yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId, MonsterActionFlags,
                     hurt.Id, sequence);
                 yield break;
             }
-            foreach (var msg in WalkMinion(m, at, c, MinionRangedReach / 2.0, now)) yield return msg;
+            foreach (var msg in WalkMinion(m, at, c, inRange ? 1 : reach / 2.0, now, blocked: inRange)) yield return msg;
             yield break;
         }
         double fromPlayer = Distance(at, player);
@@ -404,11 +410,9 @@ public sealed partial class InstanceSessionPoe2
     /// stats are not read).</summary>
     public const int ClericHealFactor = 2;
 
-    private readonly Dictionary<uint, uint> _healTargets = [];
-
-    private IEnumerable<byte[]> MinionHeal(Minion m, Poe2Monsters.Attack attack)
+    private IEnumerable<byte[]> MinionHeal(uint id, Poe2Monsters.Attack attack, double now)
     {
-        if (!_healTargets.Remove(m.Id, out uint id) || FindMinion(id) is not { } hurt) yield break;
+        if (FindMinion(id) is not { Life: > 0 } hurt || hurt.Expires <= now) yield break;
         hurt.Life = Math.Min(hurt.MaximumLife, hurt.Life + ClericHealFactor * _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1));
         yield return InstanceCombatPoe2.LifeUpdate(hurt.Id, hurt.Life);
     }
@@ -425,7 +429,7 @@ public sealed partial class InstanceSessionPoe2
             if (SkillKind(hound.SkillId) is not { Gem.Effect.Id: "SummonInfernalHoundPlayer" } kind) continue;
             double radius = AreaCells(kind.Combat.Stat("infernal_familiar_minion_burn_radius", 25)) + AreaSlack;
             int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0
-                * HoundBurnSeconds * hound.DamageMore));
+                * HoundBurnSeconds * hound.DamageMore * IncreasedMinionDamage(now)));
             var at = MinionCell(hound, now);
             for (int i = 0; i < _monsters.Count; i++)
             {
@@ -494,7 +498,9 @@ public sealed partial class InstanceSessionPoe2
         _offerings.Where(o => now < o.Until && (double.IsPositiveInfinity(o.Radius) || Distance(MinionCell(m, now), o.Centre) <= o.Radius));
 
     // Its skill's supports and the offerings on it, each once.
-    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore);
+    private double IncreasedMinionDamage(double now) => Math.Max(0, 1 + S(CombatStatsLocked(now), "minion_damage_+%") / 100d);
+
+    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore * IncreasedMinionDamage(now), (a, o) => a * o.DamageMore);
     private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore);
     private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageTakenMore, (a, o) => a * o.TakenMore);
 

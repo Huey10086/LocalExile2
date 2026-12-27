@@ -193,20 +193,27 @@ public sealed partial class InstanceSessionPoe2
         {
             using var shared = measure?.Enter(measure.Emit("ground_tick", now, null, PlayerId, new { candidates = inside.Select(g => g.Serial).ToArray(),
                 perSecond, whole, dt, remainder = _groundPlayerDue }));
-            sent.AddRange(GroundDamagePlayer(whole, now));
+            sent.AddRange(GroundDamagePlayer(whole, now, overTime: true));
         }
         return sent;
     }
 
     // Damage over time on the player: the energy shield first, then life (0x1cf), the death screen at 0; no hit.
-    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
+    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, bool overTime = false, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         if (SekhemasImmune(now)) yield break;
         if (_playerLife <= 0 || damage <= 0 || TrialRoutesOn && TrialChallengesOn && SekhemasChoosing) yield break;
         using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
+        // Compute a real DoT's split only once, including its fractional remainder.
+        // Scripted costs still consume shield first and do not advance that remainder.
+        int shield = overTime ? ShieldAbsorbed(damage, now, true) : Math.Min(damage, _playerEnergyShield);
         if (TrialChallengesOn && TrialRoutesOn)
-            foreach (var message in DamageSekhemas(damage, now, overTime: true)) yield return message;
-        int shield = Math.Min(damage, _playerEnergyShield);
+        {
+            var messages = overTime ? DamageSekhemasAfterShield(damage, shield, now, overTime: true)
+                : DamageSekhemas(damage, now, overTime: true);
+            foreach (var message in messages) yield return message;
+            shield = Math.Min(shield, _playerEnergyShield);
+        }
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)

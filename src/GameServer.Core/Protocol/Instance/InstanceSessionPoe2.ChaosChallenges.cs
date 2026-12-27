@@ -109,11 +109,11 @@ public sealed partial class InstanceSessionPoe2
         damage > 0 && ChaosRiskApplies(monster, ChaosRisk.Fury) ? (int)Math.Min(int.MaxValue, damage * 5L / 4) : damage;
 
     // The combat hook runs only after evasion, blocks and mitigation. No ground damage or missed attacks.
-    private IReadOnlyList<byte[]> ChaosTrialHit(int monster, double now, int damage)
+    private IReadOnlyList<byte[]> ChaosTrialHit(int monster, double now, int lifeDamage)
     {
         // A lethal blow must end this attempt before thorns can kill the last boss.
         if (_chaosRun is not { } run) return [];
-        if (damage >= (long)_playerLife + _playerEnergyShield) return FailChaosTrial();
+        if (lifeDamage >= _playerLife) return FailChaosTrial();
         if (run.Chosen.Count > _chaosWave && ChaosTimeOrBoundaryFailure(run, now) is { } failure)
             return ChaosDefeat(failure);
         if (!ChaosRiskApplies(monster, ChaosRisk.Ruin)) return [];

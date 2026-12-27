@@ -23,6 +23,7 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly Dictionary<uint, AscendantGrant> _ascendantGrants = [];
     private readonly List<string> _pendingAscendant = [];
+    private readonly Dictionary<string, int> _ascendantModifiers = [];
     private uint? _ascendantHound;
     private AscendantGrant? _jade, _rift, _remnants, _ward;
     internal int ActiveAscendantGrants => _ascendantGrants.Count;
@@ -49,11 +50,19 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_passiveTree.Find(node)?.Ascendancy != own.Row || disconnected.Contains(node) ||
                 _passiveSets.ContainsKey(node) || _passiveNodes.Find(node) is not { } passive) continue;
+            // Related notables can modify an existing grant without granting their own skill.
+            // Count only connected nodes from this ascendancy. The chosen variant replaces
+            // the parent stats, which can include the same bonuses as the variant.
+            var source = passive;
             if (choice != 0)
             {
                 if (passive.Choices?.Contains(choice) != true || _passiveNodes.Find(choice) is not { } option) continue;
+                source = option;
                 if (option.GrantedSkill.HasValue) passive = option;
             }
+            if (choice != 0 || passive.Choices is not { Count: > 0 })
+                foreach (var (id, _, value) in source.Stats)
+                    _ascendantModifiers[id] = _ascendantModifiers.GetValueOrDefault(id) + value;
             if (passive.GrantedSkill is not int row || row is < 0 or > 0xfff) continue;
             if (_gemTable.Gems.Where(g => g.SkillGemsRow == row).Take(2).ToArray() is not [var gem] ||
                 gem.Kind == "support" || gem.Name.Contains("[DNT", StringComparison.OrdinalIgnoreCase)) continue;
@@ -73,6 +82,7 @@ public sealed partial class InstanceSessionPoe2
         var active = new Dictionary<uint, AscendantGrant>();
         var records = new List<GrantedSkillPoe2>();
         var hand = InstanceGemsPoe2.HandOf(_player.Skills);
+        _ascendantModifiers.Clear();
         var allocated = AllocatedAscendantSkills().ToArray();
         var eligible = allocated.Where(g => g.Implemented && AdvancedDataReady(g) && CompanionTemplateReady(g)).ToArray();
         foreach (var grant in allocated)
@@ -102,6 +112,9 @@ public sealed partial class InstanceSessionPoe2
                 sent.AddRange(Deactivate(AscendantSlot, observationTime));
             sent.AddRange(RemoveCompanion(_ascendantGrants[id], observationTime));
             _ascendantLinks.Remove(id);
+            // An active transformation has no running cooldown until it ends. End it
+            // before dropping ownership so a refund and reallocation cannot skip it.
+            if (_ascendantGrants[id].Gem.Effect.Id == "DemonFormPlayer") EndDemon(observationTime);
             ClearAscendantEffect(_ascendantGrants[id].Gem.Effect.Id);
             _ascendantGrants.Remove(id);
         }
@@ -113,6 +126,8 @@ public sealed partial class InstanceSessionPoe2
         _remnants = ByEffect("LifeRemnantsPlayer");
         _ward = ByEffect("SorceryWardPlayer");
         _elementalStorm = ByEffect("ElementalStormPlayer");
+        if (ByEffect("DemonFormPlayer") is { } demon && Existing("DemonFormPlayer") is { } form)
+            form.Count = Math.Min(form.Count, DemonLimit(demon));
         _granted.Clear();
         foreach (var g in active.Values) _granted[g.Gem.Effect.Id] = g;
         _nextPersistentCheck = 0;

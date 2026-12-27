@@ -69,7 +69,14 @@ public sealed partial class InstanceSessionPoe2
         actor.NextDecision = now + MinionDecisionSeconds;
         var from = MinionCell(actor, now);
         int i = ClosestCompanionTarget(from, MinionAggro, now);
-        if (i < 0) yield break;
+        if (i < 0)
+        {
+            // This command already consumed NextDecision, so the normal minion tick cannot follow for us.
+            var player = Walk.Cell(now);
+            if (Distance(from, player) > MinionLeash)
+                foreach (var msg in WalkMinion(actor, from, player, MinionFollow, now)) yield return msg;
+            yield break;
+        }
         var to = MonsterCell(i, now);
         double reach = cast.Is("Spell") ? MinionRangedReach : Math.Max(6, cast.Weapon?.Range ?? 6);
         if (Distance(from, to) > reach)

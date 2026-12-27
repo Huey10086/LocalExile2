@@ -258,7 +258,7 @@ public sealed partial class InstanceSessionPoe2
         if (whole > 0)
         {
             using var aggregate = measure?.Enter(measure.Emit("dot_application", now, null, PlayerId, new { whole, contributors = contributors?.ToArray(), remainder = _playerDotDue }));
-            foreach (var m in GroundDamagePlayer(whole, now)) yield return m;
+            foreach (var m in GroundDamagePlayer(whole, now, overTime: true)) yield return m;
         }
     }
 
@@ -266,6 +266,7 @@ public sealed partial class InstanceSessionPoe2
     private void ClearPlayerAilments()
     {
         _playerDots.Clear();
+        _dotBypassRemainder = 0;
         _playerFreezeBar.Value = 0;
         _playerFrozenUntil = _playerShockUntil = double.NegativeInfinity;
     }

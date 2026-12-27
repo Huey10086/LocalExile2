@@ -97,7 +97,8 @@ public sealed partial class InstanceSessionPoe2
             State(rip).Objects.Any(o => o.Type == monster && o.Until > now && Distance(o.At, MonsterCell(monster, now)) <= 10))
             scale *= 1 + rip.Stat("time_rip_damage_share_%") / 100d;
         if (Grant("IntoTheBreachPlayer") is { } breach)
-            added = State(breach).Objects.Count(o => o.Type == 3 && o.Until > now) * breach.Stat("breach_flame_chaos_addition_%") / 100d;
+            added = State(breach).Objects.Count(o => o.Type == 3 && o.Until > now) *
+                breach.Stat("breach_flame_chaos_addition_%") * RemnantMultiplier(breach, "remnant_effect_+%") / 100d;
         if (scale == 1 && elemental == 1 && dark == 1 && chaos == 1 && added == 0 && cast.AscendantCold == 0 && cast.AscendantFire == 0) return;
         var parts = typed is { Total: > 0 } hit ? hit : DamagePoe2.Of(MainType(cast), damage);
         double factor = scale * damage / parts.Total;

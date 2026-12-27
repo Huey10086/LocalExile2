@@ -51,14 +51,18 @@ public sealed partial class InstanceSessionPoe2
     /// target unless another is this many cells nearer (ours).</summary>
     public const double GrudgeSeconds = 4, RetargetCells = 3;
 
+    // A fast ranged minion can launch another shot before the previous one lands.
+    // Keep contacts on the actor so dismissing it cancels all remaining work.
+    private readonly record struct MinionHit(double At, (int X, int Y) From, int Target, uint Heal = 0);
+
     private sealed class Minion
     {
         public uint Id;
         public required Poe2Monster Monster;
         public required MonsterWalk Walk;
         public double Expires, FreeAt, NextDecision;
-        public double? Hit;
-        public int HitTarget = -1, Target = -1, Life;
+        public readonly List<MinionHit> Hits = [];
+        public int Target = -1, Life;
         public bool Following;
         // The skill that summoned it (its limit counts per skill), and the wave 64 kinds (InstanceSessionPoe2.MinionSkills.cs):
         // a persistent minion comes back after its resummon time; a ranged one (a Skeletal Sniper or mage) attacks from
@@ -69,6 +73,7 @@ public sealed partial class InstanceSessionPoe2
         // Its skill's supports ("Minions from Supported Skills deal / take X% more Damage"), as they were when it was
         // summoned; their life is in Monster, which is then this minion's own copy.
         public double DamageMore = 1, DamageTakenMore = 1;
+        public double SupportedLife;
         // Commanded at a monster until FocusUntil (a use of its persistent skill).
         public int Focus = -1;
         public double FocusUntil;
@@ -132,6 +137,10 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> MinionTick(double now)
     {
+        // A weapon swap or lost gem can invalidate a minion on the very frame its attack lands.
+        // Reconcile before contacts. The normal skill tick still handles initial summons and revives.
+        if (_pausedAt is null && _activePersistent.Count != 0 && _minions.Count != 0 && now >= _nextPersistentCheck)
+            foreach (var message in PersistentTick(now)) yield return message;
         foreach (var message in ReflectionTick(now)) yield return message;
         for (int r = 0; r < _removals.Count; r++)
             if (now >= _removals[r].At) { yield return RemoveWorldObject(_removals[r].Id); _removals.RemoveAt(r--); }
@@ -151,6 +160,11 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var msg in Unsummon(k--, now)) yield return msg;
                 continue;
             }
+            if (ApplyMinionLife(m, S(CombatStatsLocked(now), "minion_maximum_life_+%")))
+            {
+                yield return InstanceCombatPoe2.StatsUpdate(m.Id, [(Poe2CharacterStats.MaximumLife, m.MaximumLife)]);
+                yield return InstanceCombatPoe2.LifeUpdate(m.Id, m.Life);
+            }
             if (AscendancySkillsOn && (DjinnActor(m) || LinkedCompanionActor(m)))
             {
                 if (m.Walk.Tick(now) is { } arrival) yield return SendWalk(m.Id, m.Walk, arrival, now);
@@ -164,17 +178,21 @@ public sealed partial class InstanceSessionPoe2
             }
             if (m.Monster.Attack is not { } attack) continue;
             var at = MinionCell(m, now);
-            if (m.Hit is double hitAt && now >= hitAt)
+            for (int h = 0; h < m.Hits.Count; ++h)
             {
-                m.Hit = null;
-                int t = m.HitTarget;
-                if (m.Healer) foreach (var msg in MinionHeal(m, attack)) yield return msg;
-                else if (t >= 0 && _monsterLife[t] > 0 && Distance(at, MonsterCell(t, now)) <= SwingReach(m, attack) + MinionHitLeeway)
+                var hit = m.Hits[h];
+                if (now < hit.At) continue;
+                m.Hits.RemoveAt(h--);
+                int t = hit.Target;
+                if (m.Healer) foreach (var msg in MinionHeal(hit.Heal, attack, now)) yield return msg;
+                else if (MonsterAliveInWorld(t) && !BossUntargetable(t, now))
                 {
                     var target = MonsterCell(t, now);
+                    var origin = m.Ranged ? hit.From : at;
+                    if (Distance(origin, target) > SwingReach(m, attack) + MinionHitLeeway || !ShotLineClear(origin, target)) continue;
                     Provoke(t, m.Id);
                     yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
-                        InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
+                        InstanceSkillsPoe2.HitAngle(target.X - origin.X, target.Y - origin.Y)), t, now);
                     foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
                 }
             }
@@ -204,7 +222,8 @@ public sealed partial class InstanceSessionPoe2
     // target it follows the player.
     private IEnumerable<byte[]> DecideMinion(Minion m, (int X, int Y) player, double now, int prefer = -1)
     {
-        if (m.Monster.Attack is not { } attack || AscendancySkillsOn && DjinnActor(m)) yield break;
+        if (m.Monster.Attack is not { } attack ||
+            AscendancySkillsOn && (DjinnActor(m) || LinkedCompanionActor(m))) yield break;
         m.NextDecision = now + MinionDecisionSeconds;
         var at = MinionCell(m, now);
         // A Skeletal Cleric tends the minions (InstanceSessionPoe2.MinionSkills.cs) and never engages.
@@ -220,7 +239,7 @@ public sealed partial class InstanceSessionPoe2
         double bestRank = double.MaxValue;
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_monsterLife[i] <= 0) continue;
+            if (!MonsterAliveInWorld(i) || BossUntargetable(i, now)) continue;
             var c = MonsterCell(i, now);
             double d = Distance(at, c), fromPlayer = Distance(player, c);
             if (fromPlayer > MinionChase && i != prefer) continue;
@@ -237,8 +256,10 @@ public sealed partial class InstanceSessionPoe2
         {
             m.Following = false;
             var c = MonsterCell(best, now);
-            // A ranged minion also needs a clear line (its shot stops at a wall).
-            if (Distance(at, c) <= SwingReach(m, attack) && (!m.Ranged || ShotLineClear(at, c)))
+            // A wall inside attack range is not a valid stopping point, even for a melee swing.
+            int reach = SwingReach(m, attack);
+            bool inRange = Distance(at, c) <= reach;
+            if (inRange && ShotLineClear(at, c))
             {
                 if (m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
                 // Pain Offering's attack and cast speed shortens the attack (InstanceSessionPoe2.MinionSkills.cs).
@@ -251,14 +272,18 @@ public sealed partial class InstanceSessionPoe2
                         AnimationKeyOf(m.Monster, m.Ranged && mv.Ranged is { } r ? r.Effect : mv.AttackEffect), at, c, attack.AttackMs,
                         melee: !m.Ranged, sequence) is { } clocked)
                     (contact, seconds) = (clocked.Contact / more, clocked.Duration / more);
-                m.Hit = now + contact + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0);
-                m.HitTarget = best;
+                m.Hits.Add(new(now + contact + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0), at, best));
                 m.FreeAt = now + seconds;
                 yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId,
                     MonsterActionFlags, MonsterId(best), sequence);
                 yield break;
             }
-            (goal, stopAt) = (c, Math.Max(1, SwingReach(m, attack) - 1));
+            if (inRange)
+            {
+                foreach (var msg in WalkMinion(m, at, c, 1, now, blocked: true)) yield return msg;
+                yield break;
+            }
+            (goal, stopAt) = (c, Math.Max(1, reach - 1));
         }
         else
         {
@@ -283,10 +308,19 @@ public sealed partial class InstanceSessionPoe2
     private static int SwingReach(Minion m, Poe2Monsters.Attack attack) =>
         m.Ranged ? Math.Min(attack.Reach, MinionRangedReach) : SwingReach(attack);
 
-    private IEnumerable<byte[]> WalkMinion(Minion m, (int X, int Y) at, (int X, int Y) goal, double stopAt, double now)
+    private IEnumerable<byte[]> WalkMinion(Minion m, (int X, int Y) at, (int X, int Y) goal, double stopAt, double now,
+        bool blocked = false)
     {
         (int X, int Y) next;
-        if (_walkable is { } walkable) next = GridPath.Next(walkable, at, goal, stopAt, body: BodyRadius(m.Monster.Variety));
+        if (_walkable is { } walkable)
+        {
+            // Keep detours around a blocked shot local. A sealed wall must not trigger a full
+            // 12,000-node search per actor ten times a second while the target is in range.
+            double body = BodyRadius(m.Monster.Variety);
+            next = blocked ? GridPath.Next(walkable, at, goal, stopAt, maxNodes: 512, body: body)
+                : GridPath.Next(walkable, at, goal, stopAt, body: body);
+            if (blocked && next == at) m.NextDecision = now + 5 * MinionDecisionSeconds;
+        }
         else
         {
             double d = Distance(at, goal), share = d <= stopAt ? 0 : (d - stopAt) / d;
@@ -350,7 +384,8 @@ public sealed partial class InstanceSessionPoe2
         {
             m.Walk.Shift(seconds);
             (m.Expires, m.FreeAt, m.NextDecision) = (m.Expires + seconds, m.FreeAt + seconds, m.NextDecision + seconds);
-            if (m.Hit is double hit) m.Hit = hit + seconds;
+            for (int h = 0; h < m.Hits.Count; h++)
+                m.Hits[h] = m.Hits[h] with { At = m.Hits[h].At + seconds };
         }
         for (int r = 0; r < _raises.Count; r++) _raises[r] = _raises[r] with { At = _raises[r].At + seconds };
         if (_reflection is { } copy)
@@ -392,8 +427,6 @@ public sealed partial class InstanceSessionPoe2
         double now, Action<Minion>? setup = null, SkillModifiers? supports = null)
     {
         supports ??= GemModifiers(skillId);
-        if (supports.MinionLifeMore != 1)
-            type = type with { Object = type.Object with { Life = (uint)Math.Max(1, Math.Round(type.Object.Life * supports.MinionLifeMore, MidpointRounding.AwayFromZero)) } };
         var sent = new List<byte[]>();
         while (limit > 0 && _minions.Count(m => m.SkillId == skillId) >= limit)
             sent.AddRange(Unsummon(_minions.FindIndex(m => m.SkillId == skillId), now));
@@ -403,16 +436,29 @@ public sealed partial class InstanceSessionPoe2
             Expires = now + seconds, FreeAt = now + MinionRiseSeconds, Life = (int)Math.Max(1, type.Object.Life), SkillId = skillId,
             Ranged = (type.Variety?.MaximumAttackDistance ?? 0) >= RangedMinionDistance,
             Healer = Poe2SkillKinds.IsHealer(type.VarietyId),
+            SupportedLife = type.Object.Life * supports.MinionLifeMore,
             DamageMore = supports.MinionDamageMore, DamageTakenMore = supports.MinionDamageTakenMore,
         };
         setup?.Invoke(minion);
+        ApplyMinionLife(minion, S(CombatStatsLocked(now), "minion_maximum_life_+%"));
         _minions.Add(minion);
         measure?.Emit("minion_spawn", now, PlayerId, minion.Id, new { type = type.VarietyId, maximum = minion.MaximumLife,
             expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
-        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
+        var obj = minion.Monster.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, InstanceSkillsPoe2.UnarmedType));
         return sent;
+    }
+
+    // Rebuild from the supported template on gear changes. Preserve the fraction of life remaining, not a full heal.
+    private static bool ApplyMinionLife(Minion m, int increased)
+    {
+        int before = m.MaximumLife;
+        int cap = (int)Math.Clamp(Math.Round(m.SupportedLife * (1 + increased / 100d), MidpointRounding.AwayFromZero), 1, int.MaxValue);
+        if (cap == before) return false;
+        m.Monster = m.Monster with { Object = m.Monster.Object with { Life = (uint)cap } };
+        m.Life = (int)Math.Clamp(Math.Round((double)m.Life * cap / before, MidpointRounding.AwayFromZero), 1, cap);
+        return true;
     }
 
     /// <summary>A minion whose variety attacks from this far or farther (MaximumAttackDistance, cells) is ranged: the
@@ -445,7 +491,7 @@ public sealed partial class InstanceSessionPoe2
         if (AscendancySkillsOn && CompanionActor(m))
         {
             if ((m.SkillId == AscendantSkillBase + 612 || LinkedCompanionActor(m)) && m.Life <= 0)
-                _companionReady[m.SkillId] = now + DefaultResummonSeconds;
+                _companionReady[m.SkillId] = now + MinionReviveDelay(DefaultResummonSeconds, now);
             _ancestorOwners.Remove(m.Id);
             _companionAttacks.Remove(m.Id);
             yield return RemoveWorldObject(m.Id);

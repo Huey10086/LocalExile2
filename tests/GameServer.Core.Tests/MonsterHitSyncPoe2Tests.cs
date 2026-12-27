@@ -4,9 +4,15 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
+// This suite temporarily disables the process-wide hit queue while other
+// combat tests expect the same switch to stay enabled across several ticks.
+[CollectionDefinition(nameof(InstanceSessionPoe2.MonsterHitSync), DisableParallelization = true)]
+public sealed class MonsterHitSyncCollection { }
+
 /// <summary>A monster's melee hit on the player timed by the clip the client plays (InstanceSessionPoe2.AnimationClock.cs):
 /// the plain melee of an attack effect without an Animation plays the Melee key, and a swing timed by its clip's contact
 /// event sends its hit queued (0x1cd kind bit 0 clear, the swing's sequence) two server frames before that contact.</summary>
+[Collection(nameof(InstanceSessionPoe2.MonsterHitSync))]
 public class MonsterHitSyncPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
