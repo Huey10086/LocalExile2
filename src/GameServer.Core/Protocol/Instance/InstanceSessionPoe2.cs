@@ -880,7 +880,7 @@ public sealed partial class InstanceSessionPoe2
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
     // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
     // resistances are in `damage` already (MitigateAttack). `kill`: `damage` is all the life it has left (Culling Strike).
-    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false)
+    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false, double stunScale = 1)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
@@ -908,7 +908,7 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
         foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
-        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
+        foreach (var m in StunMonster(i, damage, stun, now, stunScale)) yield return m;
         if (_monsterLife[i] == 0)
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
