@@ -16,8 +16,16 @@ public sealed class DirectionWalk
     // The longest step checked against the walkability, in cells: short enough not to cross a one-cell wall corner.
     private const double MaxStep = 0.25;
 
+    // Accumulated path length after the last public update, excluding position corrections.
+    internal double Travelled { get; private set; }
+
     private double _speed;
     private double _remaining = double.PositiveInfinity;
+    private (int X, int Y)? _clickGoal;
+    private bool _finishingClick;
+    // A timing sample can cut a collision step in two. Keep the rest of that
+    // step so the next frame uses the same slide decision and spatial grid.
+    private double _stepLeft, _stepX, _stepY;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
 
@@ -58,9 +66,15 @@ public sealed class DirectionWalk
     public (int X, int Y) Turn(int dx, int dy, double now)
     {
         var here = Cell(now);
+        _clickGoal = null;
         _remaining = double.PositiveInfinity;
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
-        (_dx, _dy) = length > 0 ? (dx / length, dy / length) : (0, 0);
+        (double X, double Y) direction = length > 0 ? (dx / length, dy / length) : (0d, 0d);
+        // Proportional input vectors can normalise a few ulps apart. Changing
+        // their magnitude must not restart the current collision step.
+        if (Math.Abs(direction.X - _dx) < 1e-14 && Math.Abs(direction.Y - _dy) < 1e-14) return here;
+        _stepLeft = 0;
+        (_dx, _dy) = direction;
         return here;
     }
 
@@ -79,12 +93,16 @@ public sealed class DirectionWalk
     public void SetCell(int x, int y, double now)
     {
         if (Cell(now) == (x, y)) return;
+        _stepLeft = 0;
         (_x, _y, _since) = (x + 0.5, y + 0.5, Math.Max(_since, now));
+        if (Walking && _clickGoal is { } goal) AimAt(goal.X, goal.Y);
     }
 
     /// <summary>Puts the walker in a cell, standing (e.g. the client reported where it is).</summary>
     public void Place(int x, int y, double now)
     {
+        _clickGoal = null;
+        _stepLeft = 0;
         (_x, _y, _since, _dx, _dy) = (x + 0.5, y + 0.5, now, 0, 0);
     }
 
@@ -92,12 +110,24 @@ public sealed class DirectionWalk
     public void WalkTo(int x, int y, double now)
     {
         Advance(now);
+        _clickGoal = (x, y);
+        _finishingClick = false;
+        AimAt(x, y);
+    }
+
+    private void AimAt(int x, int y)
+    {
+        _stepLeft = 0;
         double dx = x + 0.5 - _x, dy = y + 0.5 - _y;
         _remaining = Math.Sqrt(dx * dx + dy * dy);
         (_dx, _dy) = _remaining > 0 ? (dx / _remaining, dy / _remaining) : (0, 0);
     }
 
-    private (int X, int Y) Here => ((int)Math.Floor(_x), (int)Math.Floor(_y));
+    // Fractional sampling can put an exact grid boundary a few ulps below
+    // its integer. Use one convention for both occupancy and collision tests.
+    private static int CellIndex(double value) => (int)Math.Floor(value + 1e-10);
+
+    private (int X, int Y) Here => (CellIndex(_x), CellIndex(_y));
 
     private void Advance(double now)
     {
@@ -106,32 +136,92 @@ public sealed class DirectionWalk
         if (elapsed <= 0 || !Walking) return;
         double distance = _speed * elapsed;
         if (!double.IsFinite(distance)) return;
-        distance = Math.Min(distance, _remaining);
-        _remaining -= distance;
-        AdvanceDistance(distance);
-        if (_remaining <= 0) (_dx, _dy) = (0, 0);
+        double leg = Math.Min(distance, _remaining);
+        _remaining -= leg;
+        bool completed = AdvanceDistance(leg);
+        if (_remaining > 0 && completed) return;
+        // A slide consumes distance without advancing along the original line.
+        // Finish at most one adjacent open cell, paying for the actual walk.
+        // Never skip a blocked corner or continue a leg stopped by a wall.
+        if (completed && !_finishingClick && _clickGoal is { } goal && Here != goal && _walkable is not null
+            && Math.Abs((long)goal.X - Here.X) <= 1 && Math.Abs((long)goal.Y - Here.Y) <= 1
+            && _walkable(goal.X, goal.Y) && CanEnter(goal.X, goal.Y))
+        {
+            _finishingClick = true;
+            AimAt(goal.X, goal.Y);
+            double last = Math.Min(distance - leg, _remaining);
+            _remaining -= last;
+            if (AdvanceDistance(last) && _remaining > 0) return;
+        }
+        if (!double.IsFinite(_remaining)) return; // keep a held direction against a wall
+        _remaining = _stepLeft = 0;
+        _clickGoal = null;
+        (_dx, _dy) = (0, 0);
     }
 
-    private void AdvanceDistance(double distance)
+    private bool AdvanceDistance(double distance)
     {
         if (_walkable is null)
         {
+            Travelled += distance;
             (_x, _y) = (_x + _dx * distance, _y + _dy * distance);
-            return;
+            return true;
         }
         while (distance > 0)
         {
-            double step = Math.Min(distance, MaxStep);
-            distance -= step;
+            if (_stepLeft > 0)
+            {
+                double used = Math.Min(distance, _stepLeft);
+                double t = used / _stepLeft;
+                double x = used == _stepLeft ? _stepX : _x + (_stepX - _x) * t;
+                double y = used == _stepLeft ? _stepY : _y + (_stepY - _y) * t;
+                // A door or quest blocker may have changed since the preview.
+                if (!CanEnter(CellIndex(x), CellIndex(y)))
+                {
+                    _stepLeft = 0;
+                    continue;
+                }
+                (_x, _y) = (x, y);
+                _stepLeft -= used;
+                distance -= used;
+                Travelled += used;
+                continue;
+            }
+            double step = Math.Min(MaxStep, distance + _remaining);
+            double startX = _x, startY = _y;
             if (!TryStep(_dx * step, _dy * step) && !Slide(step))
             {
-                // A click has a finite destination. Stop on contact instead of walking in
-                // place until its distance budget runs out. WASD keeps the held direction.
-                if (double.IsFinite(_remaining)) _remaining = 0;
-                return;
+                // A blocked preview must not stop short just because a sample
+                // ended before contact. Clamp to the same side of the first
+                // grid boundary for both a single long tick and many short ones.
+                var cell = Here;
+                double limit = Math.Min(ToEdge(_x, _dx, cell.X), ToEdge(_y, _dy, cell.Y));
+                if (distance >= limit)
+                {
+                    double contact = Math.Min(step, limit) - 1e-9;
+                    if (contact > 1e-10 && TryStep(_dx * contact, _dy * contact))
+                        Travelled += contact;
+                    return false;
+                }
+                if (!TryStep(_dx * distance, _dy * distance)) return false;
+                step = distance;
             }
+            if (step > distance)
+            {
+                (_stepX, _stepY, _stepLeft) = (_x, _y, step - distance);
+                double t = distance / step;
+                (_x, _y) = (startX + (_x - startX) * t, startY + (_y - startY) * t);
+                step = distance;
+            }
+            distance -= step;
+            Travelled += step;
         }
+        return true;
     }
+
+    private static double ToEdge(double at, double direction, int cell) =>
+        direction > 0 ? (cell + 1d - at) / direction :
+        direction < 0 ? (cell - at) / direction : double.PositiveInfinity;
 
     // Against a wall: the free axis at full speed, the walk's larger component first.
     private bool Slide(double step)
@@ -147,14 +237,19 @@ public sealed class DirectionWalk
     private bool TryStep(double dx, double dy)
     {
         double x = _x + dx, y = _y + dy;
+        if (!CanEnter(CellIndex(x), CellIndex(y))) return false;
+        (_x, _y) = (x, y);
+        return true;
+    }
+
+    private bool CanEnter(int nextX, int nextY)
+    {
         var here = Here;
-        int nextX = (int)Math.Floor(x), nextY = (int)Math.Floor(y);
         if (_walkable!(here.X, here.Y))
         {
             if ((nextX, nextY) != here && !_walkable(nextX, nextY)) return false;
             if (nextX != here.X && nextY != here.Y && !(_walkable(nextX, here.Y) && _walkable(here.X, nextY))) return false;
         }
-        (_x, _y) = (x, y);
         return true;
     }
 }
