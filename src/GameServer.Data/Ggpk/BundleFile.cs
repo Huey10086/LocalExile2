@@ -81,7 +81,9 @@ public static class BundleFile
         for (int idx = 0; idx < chunkCount; idx++)
         {
             int chunkSize = BinaryPrimitives.ReadInt32LittleEndian(bundle.Slice(ChunkSizesOffset + (idx * 4), 4));
-            var chunk = bundle.Slice(chunkBegin, chunkSize).ToArray();
+            // Still validate every chunk boundary, but a tiny terrain file should not
+            // allocate a copy of every unrelated block in the same bundle.
+            var chunk = bundle.Slice(chunkBegin, chunkSize);
 
             int decompChunkSize = (idx == chunkCount - 1)
                 ? decompressedSize - decompOffset
@@ -93,7 +95,7 @@ public static class BundleFile
                 int begin = Math.Max(sliceOffset - decompOffset, 0);
                 int end = Math.Min(sliceOffset + sliceSize - decompOffset, decompChunkSize);
 
-                byte[] raw = decoder.Decompress(chunk, decompChunkSize);
+                byte[] raw = decoder.Decompress(chunk.ToArray(), decompChunkSize);
                 if (raw.Length < end)
                     throw new GgpkFormatException($"chunk produced {raw.Length} bytes, need {end}");
 

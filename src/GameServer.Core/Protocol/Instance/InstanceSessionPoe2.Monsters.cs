@@ -103,7 +103,6 @@ public sealed partial class InstanceSessionPoe2
 
     private MonsterState[] _monsterStates = [];
     private int _playerLife, _playerEnergyShield;
-    private double? _pausedAt;
 
     /// <summary>The player's current energy shield (the server's).</summary>
     public int PlayerEnergyShield { get { lock (_lock) return _playerEnergyShield; } }
@@ -158,26 +157,6 @@ public sealed partial class InstanceSessionPoe2
         ArriveEmerge();     // after the bosses: they keep their own intro (InstanceSessionPoe2.Emerge.cs)
     }
 
-    // While the client has the game paused (loading, the Esc menu) the monsters wait; on resume their timers move on by
-    // the pause.
-    private void PauseMonsters(bool paused, double now)
-    {
-        if (paused) { _pausedAt ??= now; return; }
-        if (_pausedAt is not double at) return;
-        _pausedAt = null;
-        double d = now - at;
-        foreach (var s in _monsterStates)
-        {
-            s.Walk.Shift(d);
-            (s.NextDecision, s.FreeAt) = (s.NextDecision + d, s.FreeAt + d);
-            if (s.Hit is double hit) s.Hit = hit + d;
-            s.Clock?.Shift(d);
-        }
-        foreach (var shot in _monsterShots) shot.Release += d;
-        ShiftMinions(d);
-        ShiftSkillEngine(d);
-    }
-
     /// <summary>Where the server estimates the i-th monster is at <paramref name="now"/>.</summary>
     public (int X, int Y) MonsterCell(int i, double now) => _monsterStates[i].Walk.Cell(now);
 
@@ -206,7 +185,7 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || WaitingToEmerge(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
             // A monster with a kit throws its projectiles through it (InstanceSessionPoe2.MonsterSkills.cs, wave 96).
             var kit = KitOf(i);
-            var (attack, ranged) = (monster.Attack, kit is null ? monster.Ranged : null);
+            var (attack, ranged) = (kit?.SuppressBasicSwing == true ? null : monster.Attack, kit is null ? monster.Ranged : null);
             if (attack is null && ranged is null && kit is null) continue;
             var s = _monsterStates[i];
             RetimeSwing(i, now);
@@ -394,6 +373,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 107: the mana refilled above reaches the client too (it was set on the server only).
         if (_playerMana != manaBefore) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
         ClearPlayerAilments();
+        LiftPlayerStun(now);
         sent.AddRange(LiftPlayerCurse());
         _monsterShots.Clear();
         // A few seconds of peace, as on entering an area: the pack that killed the player is still round the checkpoint.
@@ -677,12 +657,21 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS).
     private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1)
     {
+        if (attack.ColdDot is { } cold)
+        {
+            // A projectile contact applies one non-stacking drain. There is no
+            // physical impact, stun, chill, reflection or fictitious client buff.
+            double rate = CombatRules ? DotTaken(Poe2DamageType.Cold, cold.PerSecond, now) : cold.PerSecond;
+            foreach (var packet in AddPlayerDot("soulrend", rate, cold.Seconds, false, null, now)) yield return packet;
+            yield break;
+        }
         int rolled = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
         // Wave 104 (Game_POE2_COMBAT_RULES): an evaded or blocked hit deals nothing.
         uint? actor = monster < 0 ? null : MonsterId(monster);
         using var hit = measure?.Enter(measure.Emit("hit", now, actor, PlayerId, new { rolled, minimum = attack.MinimumDamage,
             maximum = attack.MaximumDamage, attack.EffectsPerLevelRow }, attack.SkillId));
-        LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
+        // A blast retains a source for mitigation but does not roll melee avoidance.
+        LastDefence = CombatRules && !attack.AreaImpact ? AvoidHit(monster, now) : DefenceOutcome.Hit;
         measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.

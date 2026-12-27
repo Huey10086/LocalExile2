@@ -15,7 +15,7 @@ public sealed partial class InstanceSessionPoe2
     public bool Benches { get; set; }
 
     /// <summary>The roll of the quality between 5 % steps.</summary>
-    public Random SalvageRandom { get; set; } = new(106);
+    public Random SalvageRandom { get; set; }
 
     /// <summary>The smithing tools Renly takes back (Finding the Forge).</summary>
     public const string CraftingBenchTools = Poe2QuestObjects.BenchTools;
