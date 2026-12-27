@@ -8,7 +8,17 @@ public sealed partial class InstanceSessionPoe2
     private bool _clickHeld;
     private (int X, int Y) _lastClickEcho;
     private bool _echoReachesWaypoint;
+    private (int X, int Y) _echoHeading;
     private Queue<(int X, int Y)>? _clickPath;
+
+    private IReadOnlyList<(int X, int Y)> PlayerPath((int X, int Y) from, (int X, int Y) goal)
+    {
+        if (_walkArea is not { } area) return [goal];
+        var ground = _playerWalkable is { } open
+            ? new Poe2Pathfinder.Area(area.Width, area.Height, (a, b) => open(a, b) ? area.Walk(a, b) : 0, area.LargestBody)
+            : area;
+        return Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false).Waypoints;
+    }
 
     // Ground uses and 0x1a8 give offsets. The other cursor updates name absolute cells.
     // Release ends retargeting, but a short click still walks all the way to the destination.
@@ -17,20 +27,37 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         long dx = absoluteCell ? (long)x - from.X : x, dy = absoluteCell ? (long)y - from.Y : y;
         if (Math.Abs(dx) > 512 || Math.Abs(dy) > 512) return [];
-        var goal = (X: from.X + (int)dx, Y: from.Y + (int)dy);
-        IReadOnlyList<(int X, int Y)> path = [goal];
-        if (_walkArea is { } area)
+        // Resolve the interrupted approach before choosing the start cell for this path.
+        if (_talk is not null)
         {
-            var ground = _playerWalkable is { } open
-                ? new Poe2Pathfinder.Area(area.Width, area.Height, (a, b) => open(a, b) ? area.Walk(a, b) : 0, area.LargestBody)
-                : area;
-            path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false).Waypoints;
+            CancelTalk(now);
+            from = Walk.Cell(now);
+            if (absoluteCell) (dx, dy) = ((long)x - from.X, (long)y - from.Y);
         }
+        (int X, int Y) goal = absoluteCell ? (x, y) : (from.X + x, from.Y + y);
+        var path = PlayerPath(from, goal);
+        bool held = _clickHeld;
         _clickHeld = true;
-        var legs = path.SkipWhile(p => p == from);
+        var legs = new Queue<(int X, int Y)>(path.SkipWhile(p => p == from));
         if (Walk.Walking && _clickPath is not null && _clickPath.SequenceEqual(legs)) return [];
+        // A held relative aim moves its destination as the player advances.
+        // Keep the existing echo until its normal refresh if the heading is unchanged.
+        if (held && !absoluteCell && Walk.Walking && !_echoReachesWaypoint &&
+            _clickPath is { Count: 1 } && legs.Count == 1 && legs.Peek() == goal)
+        {
+            // Compare with the sent heading. Subtracting the current rounded
+            // cell from the old goal introduces a false turn on diagonals.
+            var (ox, oy) = _echoHeading;
+            int reach = (int)(MonsterWalk.DirectionLength * MonsterWalk.UnitsToCells);
+            if (dx * dx + dy * dy > reach * reach && ox * dx + oy * dy > 0 && ox * dy == oy * dx)
+            {
+                _clickPath = legs;
+                Walk.WalkTo(goal.X, goal.Y, now);
+                return [];
+            }
+        }
         PrepareMove((int)dx, (int)dy, now);
-        _clickPath = new(legs);
+        _clickPath = legs;
         return [NextClickLeg(now)];
     }
 
@@ -48,6 +75,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _lastClickEcho = at;
         int dx = next.X - at.X, dy = next.Y - at.Y;
+        _echoHeading = (dx, dy);
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
         int reach = (int)(MonsterWalk.DirectionLength * MonsterWalk.UnitsToCells);
         _echoReachesWaypoint = length <= reach;

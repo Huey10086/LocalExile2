@@ -26,6 +26,19 @@ try
 {
 switch (cmd)
 {
+    case "local-accounts":
+    {
+        Console.InputEncoding = Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+        try
+        {
+            var request = System.Text.Json.JsonSerializer.Deserialize<LocalAccounts.Request>(Console.ReadLine() ?? "");
+            if (request is null) return 2;
+            using var db = new SaveDatabase(SaveDatabase.DefaultPath);
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new LocalAccounts(db).Execute(request)));
+            return 0;
+        }
+        catch (Exception) { Console.Error.WriteLine("Local account operation failed."); return 1; }
+    }
     case "passwd" when args.Length >= 3:
     {
         var service = new AccountService(SqliteAccountStore.Open());
@@ -111,7 +124,8 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
 
 static async Task Serve(LoginServerKeys keys)
 {
-    var accounts = new AccountService(SqliteAccountStore.Open());
+    var store = SqliteAccountStore.Open();
+    var accounts = new AccountService(store);
     Console.OutputEncoding = System.Text.Encoding.UTF8; // decoded wide strings
     GameServer.Core.Diagnostics.ServerLog.Install("auth");   // after the encoding: it wraps the console writer as it is
     int port = int.TryParse(Environment.GetEnvironmentVariable("Game_LOGIN_PORT"), out var p) ? p : 20493;
@@ -134,7 +148,7 @@ static async Task Serve(LoginServerKeys keys)
     };
     var directory = new InstanceDirectory(registry, accounts);
     _ = directory.ServeControlAsync(InstanceControl.Port);
-    var poe2 = Poe2Login.FromEnvironment();
+    var poe2 = Poe2Login.FromEnvironment(store.LocalAccount);
     Console.WriteLine($"[auth] PoE2 profile {Poe2Build.Profile}");
     // Created now, so a bad Game_POE2_ACCOUNT stops Auth instead of failing every login.
     var steam = accounts.LoginTrusted(poe2.Account);
@@ -300,8 +314,8 @@ sealed record Poe2Login(string Account, string Character)
         ushort.TryParse(Environment.GetEnvironmentVariable("Game_POE2_START_AREA"),
             System.Globalization.NumberStyles.HexNumber, null, out ushort area) ? area : null;
 
-    public static Poe2Login FromEnvironment() =>
-        new(Environment.GetEnvironmentVariable("Game_POE2_ACCOUNT") ?? "steam",
+    public static Poe2Login FromEnvironment(string localAccount = "steam") =>
+        new(Environment.GetEnvironmentVariable("Game_POE2_ACCOUNT") ?? localAccount,
             Environment.GetEnvironmentVariable("Game_POE2_CHARACTER") ?? "Exile");
 }
 

@@ -37,6 +37,30 @@ public class ClickMovePoe2Tests
             Assert.Single(open.Handle(Click(-1, 60), 0)));
     }
 
+    [Fact]
+    public void Repeated_relative_aim_extends_a_long_leg_without_restarting_each_frame()
+    {
+        var s = Start();
+        s.Handle(Click(30, 0), 0);
+        var repeat = Convert.FromHexString("01A500200029090000FF130000001E00000000");
+        Assert.Empty(s.Handle(repeat, .3));
+        Assert.Empty(s.Handle(repeat, .6));
+        Assert.Single(s.Tick(.8));
+        Assert.Equal((236, 200), s.Walk.Cell(4));
+    }
+
+    [Fact]
+    public void Held_diagonal_ignores_rounding_noise_but_a_turn_is_immediate()
+    {
+        var s = Start();
+        s.Handle(Click(-15, -10), 0);
+        var repeated = Convert.FromHexString("01A500200029090000FF13FFFFFFF1FFFFFFF6");
+        Assert.Empty(s.Handle(repeated, .25));
+        Assert.Empty(s.Handle(repeated, .5));
+        Assert.Single(s.Handle(Click(0, 30), .55));
+        Assert.Equal((0d, 1d), (Math.Round(s.Walk.Direction.X, 1), Math.Round(s.Walk.Direction.Y, 1)));
+    }
+
     static InstanceSessionPoe2 Start(Func<int, int, bool>? open = null)
     {
         var s = new InstanceSessionPoe2(new(200, 200, 100), walkSpeed: 10, walkable: open);

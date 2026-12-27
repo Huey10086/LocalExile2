@@ -49,7 +49,7 @@ public sealed partial class InstanceSessionPoe2
                 continue;
             }
             var item = Restored(type, saved);
-            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
+            if (item.Identified && saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
             {
                 // Refill on entry while keeping the equipped flask's saved mods and quality.
                 if (_flasks.Restore(item with { Charges = flask.MaxCharges }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
@@ -127,7 +127,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Find(move.ItemId) is not { } entry) return [];
         if (from == _mainInventory && EquipmentRowOf(into.InventoryId) is byte row)
         {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(type, row)
+            if (!entry.Item.Identified || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(type, row)
                 || entry.Width > into.Width || entry.Height > into.Height) return [];
             var worn = into.Items.FirstOrDefault();
             if (worn is not null && !from.CanHold(entry, (worn.Width, worn.Height))) return [];
@@ -186,11 +186,11 @@ public sealed partial class InstanceSessionPoe2
         // there (wave 40).
         byte? wornRow = EquipmentRowOf(into.InventoryId);
         bool worn = wornRow is not null;
-        if (wornRow is byte row && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(wear, row)))
+        if (wornRow is byte row && (!held.Item.Identified || _itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(wear, row)))
             return [];
         if (worn) place = place with { X = 0, Y = 0, One = false };
         // The flask bar (wave 92): a life flask at x 0, a mana flask at x 1, charms in the open charm cells.
-        if (into == _flasks && !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y)) return [];
+        if (into == _flasks && (!held.Item.Identified || !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y))) return [];
         // An item of a Fragment, Breach or Relic tab's pages dropped on the tab itself: the first page with room for it.
         if (DroppedOnTab(into, held) is { } page && page.Inventory.FreeCell(held.Width, held.Height) is { } free)
             (into, place) = (page.Inventory, place with { InventoryId = page.Inventory.InventoryId, X = free.X, Y = free.Y });

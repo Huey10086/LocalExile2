@@ -38,6 +38,20 @@ public class MonsterClientPathPoe2Tests
     }
 
     [Fact]
+    public void Straight_chase_keeps_the_client_repath_but_changes_speed_and_turns_immediately()
+    {
+        var plans = new List<double>();
+        var walk = Walker(WalledArea(), 10, 80, 37, plans);
+        Assert.NotNull(walk.Go((70, 80), 0));
+        Assert.Null(walk.Go((75, 80), 0.25));
+        Assert.Equal(2, plans.Count);
+        Assert.NotNull(walk.Go((75, 80), 0.5));
+        walk.Speed = 10;
+        Assert.NotNull(walk.Go((75, 80), 0.51));
+        Assert.NotNull(walk.Go((29, 60), 0.52));
+    }
+
+    [Fact]
     public void An_open_walk_goes_straight_at_its_speed()
     {
         var walk = Walker(WalledArea(), 20, 80, 10);

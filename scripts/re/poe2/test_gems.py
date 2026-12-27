@@ -61,6 +61,21 @@ class TriggerTest(unittest.TestCase):
                          gems.trigger_damage(effects, rows, stats))
 
 
+class VariationTest(unittest.TestCase):
+    def test_secondary_rows_keep_their_slots_when_only_the_primary_levels_up(self):
+        effect = {"StatSet": 3, "AdditionalStatSets": [4, 5]}
+        rows = {(3, 1): 7, (3, 2): 8, (4, 1): 0, (5, 1): 11, (5, 2): 12}
+        self.assertEqual([8, 0, 12], gems.part_rows(effect, 2, rows))
+        self.assertIsNone(gems.part_rows(effect, 3, rows)[0])
+
+    def test_action_defaults_preserve_explicit_hit_art(self):
+        row = {"Id": "Test", "ImplicitStats": [], "ConstantStats": [0], "ConstantStatsValues": [91]}
+        parts = gems.gem_sets([row], ["damage_hit_effect_index"], [0, 0], {"SkillID": 5, "_22": 4, "_23": 30})
+        self.assertEqual({"skill_behaviour_variation": 5, "skill_art_variation": 4,
+                          "damage_hit_effect_index": 91}, parts[0]["stats"])
+        self.assertEqual({"damage_hit_effect_index": 91}, parts[1]["stats"])
+
+
 class SupportTest(unittest.TestCase):
     def test_fork_penalty_is_not_an_unconditional_damage_multiplier(self):
         names = ["support_fork_forked_projectile_damage_+%_final", "support_test_damage_+%_final"]

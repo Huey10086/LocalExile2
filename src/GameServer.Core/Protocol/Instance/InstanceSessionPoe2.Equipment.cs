@@ -140,7 +140,7 @@ public sealed partial class InstanceSessionPoe2
     // A saved item back in its equipment row (0xde on entering); false when it does not belong there or the row is taken.
     private bool RestoreWorn(Item item, Poe2Items.ItemType type, uint inventoryId)
     {
-        if (EquipmentRowOf(inventoryId) is not byte row || Equipment[row].Items.Count > 0 || !CanWear(type, row)) return false;
+        if (!item.Identified || EquipmentRowOf(inventoryId) is not byte row || Equipment[row].Items.Count > 0 || !CanWear(type, row)) return false;
         if (Equipment[row].Restore(item, type.Width, type.Height, 0, 0) is not { } change) return false;
         _equipmentChanges.Add(change);
         return true;
@@ -400,6 +400,7 @@ public sealed partial class InstanceSessionPoe2
         int spiritBefore = SpiritMaximumUnlocked();
         var sheet = CurrentSheet();
         var stats = new Dictionary<uint, int>();
+        if (OwnMovementPermyriad != 0) stats[Poe2CharacterStats.MovementVelocityPermyriad] = 0;
         foreach (uint key in HandKeys.Concat(DefenceKeys)) stats[key] = 0;
         if (Poe2Build.Is100 && _player.Stats?.Any(s => s.Key == Poe2Build.Stat(0x5c12)) == true)
             ArmourDisplay(stats, 0, 0);

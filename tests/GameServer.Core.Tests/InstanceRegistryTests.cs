@@ -13,6 +13,24 @@ public class InstanceRegistryTests
     }
 
     [Fact]
+    public void Empty_area_expires_eight_minutes_after_last_player_even_with_a_late_disconnect()
+    {
+        var clock = new FakeClock();
+        var reg = new InstanceRegistry(clock) { SeedFor = _ => 1 };
+        var area = reg.Enter(Clearfell, "a");
+        reg.EnterExisting(area.Id, "b");
+        reg.Enter(Town, "a");
+        clock.Now += TimeSpan.FromMinutes(10);
+        Assert.Same(area, reg.Get(area.Id));
+        reg.Leave(area.Id, "b");
+        clock.Now += TimeSpan.FromSeconds(479);
+        reg.Leave(area.Id, "a");
+        Assert.Same(area, reg.Get(area.Id));
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.NotEqual(area.Id, reg.Enter(Clearfell, "a").Id);
+    }
+
+    [Fact]
     public void A_town_has_one_instance_for_everyone()
     {
         var reg = new InstanceRegistry();

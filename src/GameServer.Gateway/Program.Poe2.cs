@@ -143,7 +143,8 @@ partial class Program
         Poe2InventorySaves? inventorySaves = null;
         Poe2AtlasSaves? atlasSaves = null;
         Task frameLoop = Task.CompletedTask;
-        Action? leaveInstance = null;   // wave 107
+        Action? leaveInstance = null;
+        uint? joinedTicket = null;
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
         // Closing the TCP connection answers Exit to Character Selection. Keep it open until Auth
         // has finished the pending writes. A new session invalidates the old session's save generation.
@@ -172,6 +173,7 @@ partial class Program
                 Console.WriteLine($"[gateway] {remote} PoE2 opening: ticket=0x{opening.Ticket:x8} address=0x{opening.Address:x8} " +
                     $"digest={Convert.ToHexString(opening.Digest)} time={opening.Time} flag={opening.Flag}");
                 var ticket = await ResolvePoe2Ticket(remote, opening.Ticket);
+                joinedTicket = opening.Ticket;
                 if (Poe2Endgame.Enabled && ticket.CharacterId is Guid owner)
                 {
                     atlasSaves = new(opening.Ticket, owner, ticket.Character,
@@ -259,12 +261,13 @@ partial class Program
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = atlasSaves is null ? null : Poe2EndgameRun(remote, ticket.AtlasKey, ticket.Atlas, area, seed, instance);
                 // The tour only waits for the client's capture: no monsters on the way.
-                // Wave 107: with Game_POE2_PROGRESSION_RULES=1 the instance keeps its monsters (the killed ones stay dead).
+                // The instance keeps its monsters until the last player has been away for its lifetime.
                 var (monsters, monsterVisit) = tour is null
                     ? Poe2InstanceMonstersFor(remote, Poe2ChestKey(area, instance), () =>
-                        prepared?.Monsters ?? Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance), mapRun),
-                        keepForMap: prepared is not null)
+                        prepared?.Monsters ?? Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance), mapRun))
                     : ([], null);
+                // Balance Enter even if constructing the session fails before it can record kills.
+                if (monsterVisit is not null) leaveInstance = () => Poe2InstanceMemory.Leave(monsterVisit, _ => false);
                 var questFlagSet = new HashSet<string>(ticket.QuestFlags, StringComparer.Ordinal);
                 var serverObjects = Poe2AreaServerObjects(remote, area,
                     Poe2WithTileNpcs(remote, area, Poe2WithQuestObjects(remote, area, objects, layout, questFlagSet), layout));   // wave 102; the tiles' glyphs
@@ -578,8 +581,21 @@ partial class Program
             finally
             {
                 closed.Cancel();
-                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason;
-                leaveInstance?.Invoke();
+                try { reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason; }
+                finally
+                {
+                    leaveInstance?.Invoke();
+                    if (joinedTicket is uint id)
+                    {
+                        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        try
+                        {
+                            var left = await InstanceControl.CallAsync(new() { Op = "leave", Ticket = id }, ct: timeout.Token);
+                            if (!left.Ok) Console.WriteLine($"[gateway] {remote} leave failed: {left.Error}");
+                        }
+                        catch (OperationCanceledException) { Console.WriteLine($"[gateway] {remote} leave timed out"); }
+                    }
+                }
                 Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
             }
         }
