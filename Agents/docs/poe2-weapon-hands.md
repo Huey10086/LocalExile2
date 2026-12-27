@@ -6,6 +6,12 @@ A wand, spear, flail or one of those four melee weapons can carry a sceptre. A s
 
 The skill writer needs one extra byte for an initially empty minion list whenever the matching GrantedEffects row has a MinionType. This includes a grant written before any minion exists. The equipment tests put a second record after the grant and check its offset. The staged tests compare the serialized records against the gem table.
 
+## Active hand changes
+
+The session compares the actual item in each active hand before reusing an unchanged skill record. Replacing a wand with another copy of the same base or switching to that copy in the other set clears a held grant. Rearranging the inactive set keeps the active press intact.
+
+Crafting a worn item refreshes both hands' attack modifiers even when the character sheet has no corresponding change. The server tests roll attack speed on a ring and local attack speed on the second weapon in each set. They compare the attack records immediately after crafting and after a fresh session loads the saved items. The ring changes both speeds. The off-hand roll changes only the second weapon.
+
 ## Level-one effects
 
 The session resolves zero-reservation weapon auras from the active set. The effect id and both level row ids must agree with the item grant. Discipline adds total energy shield after scaling. The three Purity auras and Impurity feed the sheet and the combat resistance calculation before the cap. Transience changes attack and cast speed and cooldown recovery. Malice grants timed Critical Weakness stacks to enemies that remain in presence. Heart of Ice uses mean base cold damage to estimate continuous chill without rolling hits. The freeze threshold changes only inside presence. These are server-side player and enemy effects. Ally projection, client icons, exact chill magnitude, multi-target sharing from Fulmination and higher grant levels remain unverified or unimplemented.
@@ -21,7 +27,7 @@ Wither, Mana Drain and Feast of Flesh use the matching level data. Mana Drain us
 Use the matching private 1.0.1 stage described in the [data guide](poe2-1.0.md) for the Gateway tests. From the repository root, run
 
 ```powershell
-dotnet test tests/GameServer.Core.Tests -c Release --filter 'FullyQualifiedName~EquipmentPoe2Tests|FullyQualifiedName~WeaponSetPoe2Tests|FullyQualifiedName~ItemBasesPoe2Tests'
+dotnet test tests/GameServer.Core.Tests -c Release --filter 'FullyQualifiedName~EquipmentPoe2Tests|FullyQualifiedName~CurrencyPoe2Tests|FullyQualifiedName~WeaponSetPoe2Tests|FullyQualifiedName~ItemBasesPoe2Tests'
 dotnet test tests/GameServer.Gateway.Tests -c Release --filter 'FullyQualifiedName~Hand_combinations|FullyQualifiedName~Wand_and_sceptre|FullyQualifiedName~WeaponAura|FullyQualifiedName~WeaponGrant|FullyQualifiedName~Transformed_weapons'
 ```
 

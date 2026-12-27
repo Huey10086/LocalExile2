@@ -100,16 +100,11 @@ public sealed partial class InstanceSessionPoe2
                 if (_mainInventory.Take(still.Id, 1) is { } omenChange) replies.Add(omenChange);
                 if (_mainInventory.Find(still.Id) is null) _activeOmens.Remove(still.Id);
             }
-        if (worn) ForgetCombatStats();
         ItemsChanged();
-        // Local weapon values are also embedded in attack records, separate from the character sheet.
-        if (into == MainHandInventory && EquippedHands() != _handsWorn)
-            replies.AddRange(EquipmentChanged());
-        else
-        {
-            if (into == MainHandInventory) WeaponModsChanged();
-            if (sheet is not null && !sheet.SequenceEqual(CurrentSheet().Stats)) replies.AddRange(EquipmentStatsMessages());
-        }
+        // Local off-hand rolls and global attack mods on jewellery can both
+        // change the Actor skills even when no sheet stat moves.
+        if (sheet is not null && outcome.Kind != Poe2Crafting.OutcomeKind.Copied)
+            replies.AddRange(EquipmentChanged(sheet));
         return replies;
     }
 

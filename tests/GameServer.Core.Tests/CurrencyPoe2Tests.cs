@@ -325,6 +325,50 @@ public class CurrencyPoe2Tests
         Assert.Contains("01D3", Ids(reply));
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void Crafting_a_worn_ring_or_second_weapon_refreshes_the_active_attack_records(byte set, bool ring)
+    {
+        var club = new Poe2Items.ItemType("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/Test", 2040, "Club", 1234,
+            2, 3, 1, 1, ["Base", "Mods", "Weapon"], Weapon: new(6, 10, 690, 13, 500), ClassName: "One Hand Mace",
+            Attack: new(400, 400), Tags: ["mace"], Wieldable: 5, ItemClass: 12);
+        var band = new Poe2Items.ItemType("Metadata/Items/Rings/Test", 2041, "Band", 1235,
+            1, 1, 1, 1, ["Base", "Mods"], ClassName: "Ring", Tags: ["ring"]);
+        var speed = Mod("Speed", 123, Poe2ModTable.Suffix, 1, "Speed", [(ring ? "ring" : "mace", 1)],
+            (ring ? "attack_speed_+%" : "local_attack_speed_+%", 50, 50));
+        byte row = ring ? Poe2Equipment.Ring1Row : Poe2Equipment.OffRow(set);
+        uint slot = InstanceInventoriesPoe2.InventoryId(row);
+        var types = new[] { club, band, Transmute }.ToDictionary(t => t.Id);
+        IReadOnlyList<SavedItem> saved = [];
+        InstanceSessionPoe2 Enter(IEnumerable<SavedItem> items)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58), weaponSet: set, itemTypes: types,
+                mods: new Poe2ModTable([speed]), items: items, onItems: next => saved = next);
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+        var s = Enter([new(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.MainRow(set)), 0, 0, club.Hash, 1),
+            new(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.OffRow(set)), 0, 0, club.Hash, 1),
+            new(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Ring1Row), 0, 0, band.Hash, 1),
+            new(Main, 0, 0, Transmute.Hash, 1)]);
+        (int, int) Speeds()
+        {
+            var skill = s.PlayerSkills.Single(x => x.Id == Poe2StartingSkills.WeaponAttackId);
+            return (AttackPoe2.Of(skill)!.AttackMs,
+                skill.Stats!.Single(stat => stat.Key == Poe2AttackTime.OffHandBaseWeaponAttackDurationStat).Value);
+        }
+        Assert.Equal((690, 690), Speeds());
+        var reply = s.Handle(UseOn(Main, s.MainInventory.Single().Id, slot, s.Worn[row].Single().Id), 1);
+        Assert.Empty(s.MainInventory);
+        Assert.Equal((ring ? 460 : 690, 460), Speeds());
+        Assert.Contains("01D3", Ids(reply));
+        s = Enter(saved);
+        Assert.Equal((ring ? 460 : 690, 460), Speeds());
+    }
+
     [Fact]
     public void The_mod_table_is_read_from_its_file()
     {

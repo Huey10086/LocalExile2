@@ -181,6 +181,34 @@ public class EquipmentPoe2Tests
         At(3.42, 435);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Weapon_grant_presses_are_bound_to_the_original_item_even_for_the_same_base(bool swapSet)
+    {
+        var wand = new Poe2Items.ItemType("Metadata/Items/Weapons/OneHandWeapons/Wands/First", 10, "First", 1001, 1, 3, 1, 1,
+            ["Base", "Mods", "Wieldable"], ItemClass: 8, ClassName: "Wand", Stance: 2, Wieldable: 2,
+            Grants: new(1, "FirstBolt", "First Bolt", 750, [[1, 20, 30, 3, 5]]));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100, ClassRow: Warrior.Index,
+            Skills: Poe2StartingSkills.For(Warrior, wand)), itemTypes: new[] { wand }.ToDictionary(t => t.Id),
+            items: [Saved(Weapon1, wand), Saved(Main, wand), Saved(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Weapon2Row), wand)]);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        const uint id = Poe2StartingSkills.WeaponGrantedSkillId;
+        var press = Convert.FromHexString($"01A500{id:X8}0400FF000000001400000000");
+        session.Handle(press, 0);
+        Assert.Equal(id, session.HeldSkillId);
+        session.Handle(PickUp(Main, session.MainInventory.Single().Id), 0.1);
+        session.Handle(Place(swapSet ? InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Weapon2Row) : Weapon1), 0.2);
+        if (swapSet)
+        {
+            Assert.Equal(id, session.HeldSkillId);
+            session.Handle(Convert.FromHexString("00FE0001"), 0.3);
+            Assert.Equal(1, session.WeaponSet);
+        }
+        Assert.Null(session.HeldSkillId);
+        Assert.Single(session.PlayerSkills, skill => skill.Id == id);
+    }
+
     [Fact]
     public void A_held_grant_cannot_be_replayed_as_the_next_weapon_using_the_same_actor_id()
     {

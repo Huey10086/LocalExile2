@@ -37,8 +37,11 @@ public sealed partial class InstanceSessionPoe2
     private int WeaponWeakness(int i, double now) =>
         _weakness.TryGetValue(i, out var w) && w.Until > now ? w.Stacks : 0;
 
-    private int WeaponAuraTime(int ms) => _weaponAura.Speed == 0 ? ms
-        : Math.Max(1, (int)Math.Round(ms * 100d / Math.Max(1, 100 + _weaponAura.Speed)));
+    private int WeaponAuraTime(int ms, int attackSpeed = 0)
+    {
+        int speed = _weaponAura.Speed + attackSpeed;
+        return speed == 0 ? ms : Math.Max(1, (int)Math.Round(ms * 100d / Math.Max(1, 100 + speed)));
+    }
 
     private GrantedSkillPoe2 WithWeaponAura(GrantedSkillPoe2 skill) =>
         _weaponAura.Speed != 0 && skill.Spell is { } spell

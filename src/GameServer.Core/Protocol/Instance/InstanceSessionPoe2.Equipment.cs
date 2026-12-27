@@ -19,6 +19,9 @@ public sealed partial class InstanceSessionPoe2
     private readonly record struct WornHands(uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon,
         Poe2Items.WeaponValues? OffWeapon, bool Reflection, int SwordLevels, Item? InherentSkill);
     private WornHands _handsWorn;
+    private (Item? Main, Item? Off) _handSources;
+    private (Item? Main, Item? Off) HandSources() => (MainHandInventory.Items.FirstOrDefault()?.Item,
+        Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault()?.Item);
 
     private WornHands EquippedHands()
     {
@@ -88,11 +91,24 @@ public sealed partial class InstanceSessionPoe2
         {
             Weapon = v with
             {
-                MinimumDamage = w.TotalMinimum, MaximumDamage = w.TotalMaximum, AttackMs = WeaponAuraTime(w.AttackMs), Range = w.Range, Critical = w.Critical,
+                MinimumDamage = w.TotalMinimum, MaximumDamage = w.TotalMaximum, AttackMs = WeaponAuraTime(w.AttackMs, _wornAttackSpeed), Range = w.Range, Critical = w.Critical,
                 DamageByType = w.TotalMinimum != w.PhysicalMinimum || w.TotalMaximum != w.PhysicalMaximum ? w : null,
             },
         };
     }
+    // A global attack speed roll on a ring or other active slot applies to both
+    // hand records. Local rolls are already included by Poe2ItemProperties.
+    private int _wornAttackSpeed;
+    private int ReadWornAttackSpeed()
+    {
+        int speed = 0;
+        foreach (byte row in ActiveRows)
+            if (Equipment[row].Items.FirstOrDefault() is { } worn && WornType(row) is { } type)
+                foreach (var (id, value) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash))
+                    if (id is "attack_speed_+%" or "attack_and_cast_speed_+%") speed += value;
+        return speed;
+    }
+
     private Poe2Items.ItemType? OffHand => WornType(Poe2Equipment.OffRow(_weaponSet));
 
     // The off hand with its own weapon values (as MainHand): what a dual-wielded attack is timed with (its attack
@@ -131,8 +147,10 @@ public sealed partial class InstanceSessionPoe2
         if (_startingWeapon is { } weapon && !savedEquipment && !savedTypes.Contains(weapon.Hash)
             && _weapon1.Add(Poe2Items.Create(weapon), weapon.Width, weapon.Height, 1) is { } given)
             _equipmentChanges.Insert(0, given);
+        _wornAttackSpeed = ReadWornAttackSpeed();
         RefreshWeaponEffects();
         _handsWorn = EquippedHands();
+        _handSources = HandSources();
         _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
         _clientSkills.UnionWith((_player.Skills ?? []).Select(sk => sk.Id));
         bool asBuilt = Equipment.All(e => e.Key == Poe2Equipment.Weapon1Row || e.Value.Items.Count == 0)
@@ -264,39 +282,47 @@ public sealed partial class InstanceSessionPoe2
     // the model wears with every skill's weapon check run again (0x2f9 to Inventories), the skill bar's entries for the
     // changed skills (0x66: a merge, or the full list for a new one), and the stats (0x1d3, with the energy shield pool
     // when its maximum moved).
-    private IReadOnlyList<byte[]> EquipmentChanged()
+    private IReadOnlyList<byte[]> EquipmentChanged(IReadOnlyList<(uint Key, int Value)>? beforeCraft = null)
     {
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
         ForgetCombatStats();   // wave 104
+        _wornAttackSpeed = ReadWornAttackSpeed();
         if (_handsWorn.Main != WornType(Poe2Equipment.MainRow(_weaponSet))?.Hash || _handsWorn.Off != OffHand?.Hash)
             RefreshWeaponEffects();
-        var hands = EquippedHands();
-        if (hands == _handsWorn)
-        {
-            WeaponModsChanged(); // same wand base, possibly a different spell damage roll
-            _player = _player with { Visible = WornLooks(empty: false) };
-            var statsOnly = new List<byte[]>();
-            // A change in the inactive weapon set: its hand record only.
-            if (HandRecords() is { } records) statsOnly.Add(records);
-            if (SendEquipmentLook) statsOnly.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true), []));
-            statsOnly.AddRange(EquipmentStatsMessages());
-            return statsOnly;
-        }
-        // Actor ids are reused across weapons. A held or queued press belongs to
-        // the original item and must not turn into a cast from its replacement.
+        // Actor ids and even the complete attack record can match across two
+        // copies. Compare the actual source before taking the stats-only path.
+        var sources = HandSources();
+        bool mainChanged = !ReferenceEquals(_handSources.Main, sources.Main);
+        bool offChanged = !ReferenceEquals(_handSources.Off, sources.Off);
+        _handSources = sources;
         bool Replaced(uint id) => id switch
         {
-            Poe2StartingSkills.WeaponGrantedSkillId => _handsWorn.Main != hands.Main ||
-                _handsWorn.Reflection != hands.Reflection || _handsWorn.InherentSkill != hands.InherentSkill,
-            Poe2StartingSkills.OffHandGrantedSkillId => _handsWorn.Off != hands.Off,
-            Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId => _handsWorn.Main != hands.Main,
+            Poe2StartingSkills.WeaponGrantedSkillId => mainChanged,
+            Poe2StartingSkills.OffHandGrantedSkillId => offChanged,
+            Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId => mainChanged,
             _ => false,
         };
         if (_held is { } held && Replaced(held.SkillId)) _held = null;
         if (_heldCast is { } cast && Replaced(cast.SkillId)) _heldCast = null;
         if (_queuedUse is { } queued && Replaced(queued.Use.SkillId)) DropQueuedUse(queued, observationTime);
 
+        var hands = EquippedHands();
+        if (hands == _handsWorn)
+        {
+            WeaponModsChanged(); // same wand base, possibly a different spell damage roll
+            var statsOnly = new List<byte[]>();
+            if (beforeCraft is null)
+            {
+                _player = _player with { Visible = WornLooks(empty: false) };
+                // A change in the inactive weapon set: its hand record only.
+                if (HandRecords() is { } records) statsOnly.Add(records);
+                if (SendEquipmentLook) statsOnly.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true), []));
+            }
+            if (beforeCraft is null || !beforeCraft.SequenceEqual(CurrentSheet().Stats))
+                statsOnly.AddRange(EquipmentStatsMessages());
+            return statsOnly;
+        }
         _handsWorn = hands;
         _basicChain = null;
         var messages = new List<byte[]>();
