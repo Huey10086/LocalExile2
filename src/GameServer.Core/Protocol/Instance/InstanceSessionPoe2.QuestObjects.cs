@@ -106,6 +106,30 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob());
     }
 
+    // Area entry restores opened sources, but their ground items do not survive the transfer.
+    // Recreate only the missing quest drop. Do not reopen the chest, roll loot or advance a flag.
+    private IEnumerable<byte[]> RestoreUnclaimedQuestDrops()
+    {
+        int remaining = Poe2QuestObjects.ObelisksDone(_questFlags), k = 0;
+        foreach (var o in _objects)
+        {
+            if (k >= remaining) break;
+            if (!string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase)) continue;
+            // Prepare restores the first k obelisks in object order irrespective of the original click order.
+            string rune = Poe2QuestObjects.Runes[k++];
+            if (o.TransitionState == 2 && _quests.QuestItemOf(rune) is not null)
+                foreach (var message in DropQuestItemAt(o.GridX, o.GridY, rune)) yield return message;
+        }
+        foreach (var chest in _chests)
+        {
+            if (!chest.Opened || chest.QuestDrop is not { } id || _quests.QuestItemOf(id) is null ||
+                !Poe2QuestObjects.Chests.TryGetValue(chest.TypePath, out var source) || source.Drop != id) continue;
+            // CraftingBenchTools has no used flag in QuestItems. Its dialogue sets one separately.
+            if (id == Poe2QuestObjects.BenchTools && _questFlags.Contains(Poe2QuestObjects.BenchToolsUsed)) continue;
+            foreach (var message in DropQuestItemAt(chest.GridX, chest.GridY, id)) yield return message;
+        }
+    }
+
     // Each trigger once: in reach with its flags, it sets its flags and drops its item there.
     private IEnumerable<byte[]> QuestTriggerTick(double now)
     {
@@ -180,6 +204,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? ClaimReward(uint itemId, uint? inventory = null, byte x = 0, byte y = 0)
     {
         if (_rewardOffer is not { } open || !_rewardChoices.TryGetValue(itemId, out var choice)) return null;
+        if (open.Offer.Taken is { } takenFlag && _questFlags.Contains(takenFlag)) return [];
         if (inventory is uint into && into != _mainInventory.InventoryId) return [];
         byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1
             ? _mainInventory.Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;

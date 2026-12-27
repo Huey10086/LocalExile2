@@ -82,6 +82,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_questFlags.Count > 0 && _quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
         if (_quests.Waypoints.Count > 0) yield return WaypointsMessage();
+        foreach (var m in RestoreUnclaimedQuestDrops()) yield return m;
     }
 
     private byte[] WaypointsMessage() =>

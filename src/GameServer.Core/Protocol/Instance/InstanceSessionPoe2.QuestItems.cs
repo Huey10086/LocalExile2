@@ -22,6 +22,10 @@ public sealed partial class InstanceSessionPoe2
         // A quest item (Una's book) sets its held flag too; any other reward (the Miller's Uncut Skill Gem, the
         // MudBurrower's Uncut Support Gem) is a plain item: live 2026-11-29 the Miller's reward gave nothing.
         var quest = _quests.QuestItemOf(type.Id);
+        // Some dialogues exclude only the used flag (Final Letter). Do not issue a
+        // second usable book while the first is still in the character's inventory.
+        if (quest is { Script.Length: > 0 } &&
+            (_questFlags.Contains(quest.Held) || _mainInventory.Items.Any(e => e.Item.TypeHash == type.Hash))) yield break;
         if (_mainInventory.Add(item, type.Width, type.Height, type.MaxStack) is not { } added) yield break;
         yield return added;
         ItemsChanged();
@@ -35,6 +39,15 @@ public sealed partial class InstanceSessionPoe2
         string[] taken = offer.Taken is { } flag ? [flag]
             : [.. (talk.Excludes ?? []).Where(f => f.EndsWith("RewardTaken", StringComparison.Ordinal))];
         foreach (var m in SetQuestFlags(quest is null ? taken : [.. taken, quest.Held])) yield return m;
+    }
+
+    // A few rows start with their own taken flag (ConquerorsCraftingWeapon) or
+    // the item's held flag. Only the successful inventory mutation may commit these.
+    private IEnumerable<string> RewardStartFlags(NpcTalk talk)
+    {
+        if (_quests.Offer(talk.Offer) is not { } offer) return talk.StartFlags;
+        return talk.StartFlags.Where(flag => flag != offer.Taken &&
+            !offer.Rewards.Any(r => _quests.QuestItemOf(r.Item)?.Held == flag));
     }
 
     // The item a QuestRewards row gives. The untiered "Uncut Skill Gem" / "Uncut Support Gem" with a RewardLevel is the

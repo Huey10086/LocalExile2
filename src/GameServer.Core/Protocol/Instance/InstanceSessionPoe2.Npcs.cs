@@ -149,7 +149,7 @@ public sealed partial class InstanceSessionPoe2
         if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
         bool quest = talk.Category == "Quests" && (!talk.FinishesChat || talk.TalksBeforeFinishing);
         _acceptFlags = quest ? [.. talk.StartFlags] : [];
-        if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));
+        if (!quest) sent.AddRange(SetQuestFlags(talk.Category == "QuestReward" ? RewardStartFlags(talk) : talk.StartFlags));
         if (rewardWindow is not null)
         {
             (_inNpcTalk, _finishFlag) = (false, null);

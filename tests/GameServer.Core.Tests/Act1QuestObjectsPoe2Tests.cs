@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Wave 102, Act 1's missing quest pieces: the reward window (S→C 0xa8), SendOpenScreen (S→C 0x98 kinds), the quest
 /// objects (obelisks, rune stakes, the Grim Tangle's summon, Leitis, the bench, the quest chests) and the proximity
 /// triggers (the memorial gate, the skipped bosses).</summary>
-public class Act1QuestObjectsPoe2Tests
+public partial class Act1QuestObjectsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
