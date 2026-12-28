@@ -92,10 +92,11 @@ public sealed partial class InstanceSessionPoe2
 
     private bool NextSpellIsFree(double now) => now >= _freeSpellAt && BagStat(FreeSpellEvery) > 0;
 
-    private bool SpendCost(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null)
+    // `ask`: only whether it can be paid; nothing is spent.
+    private bool SpendCost(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, bool ask = false)
     {
         sent = [];
-        _lifePaid.Remove(skillId);
+        if (!ask) _lifePaid.Remove(skillId);
         if (RunsOn(skillId)) return true;   // InstanceSessionPoe2.ChannelCost.cs
         bool unpaid = cost is null && NextSpellIsFree(observationTime) && GemOf(skillId)?.Gem.Is("Spell") == true;
         if (!unpaid && !AffordsChannel(skillId)) return false;
@@ -103,7 +104,8 @@ public sealed partial class InstanceSessionPoe2
         if (rage > _rage) return false;
         int part = unpaid ? 0 : _maximumMana * (GemCombat(skillId)?.PercentCosts?.GetValueOrDefault("ManaPercent") ?? 0) / 100;
         if (part > _playerMana) return false;
-        if (!GrenadeFlask(skillId, out var flask, out int charges) || !unpaid && !SpendPools(skillId, out sent, cost)) return false;
+        if (!GrenadeFlask(skillId, out var flask, out int charges) || !unpaid && !SpendPools(skillId, out sent, cost, ask: ask)) return false;
+        if (ask) return true;
         if (unpaid) _freeSpellAt = observationTime + BagStat(FreeSpellEvery) / 1000.0;
         if (flask is not null && _flasks.Replace(flask.Id, flask.Item with { Charges = flask.Item.Charges - charges }) is { } change)
             sent = [.. sent, change];
@@ -144,7 +146,7 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private bool SpendPools(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, int percent = 100)
+    private bool SpendPools(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, int percent = 100, bool ask = false)
     {
         sent = [];
         if ((cost ?? ShotCombat(skillId) ?? GemCombat(skillId)) is not { } combat || combat is { Mana: <= 0, TotalMana: <= 0, Ward: <= 0, EnergyShield: <= 0, AddedLife: <= 0 }) return true;
@@ -164,7 +166,9 @@ public sealed partial class InstanceSessionPoe2
         if (_playerMana < mana && !(GemOf(skillId)?.Gem.Is("Spell") == true && AtmosphericMana(observationTime)) || life > 0 && (_playerLife <= life || LifeHeld) || _playerEnergyShield < shield) return false;
         var pools = new List<byte[]>();
         int divinity = Poe2PassiveStats.DivinityCost(PassiveStatBag(), combat, GemOf(skillId)?.Gem.Effect.Types);
-        if (_playerDivinity < divinity || !SpendWard(combat.Ward, skillId, pools)) return false;
+        if (_playerDivinity < divinity) return false;
+        if (ask) return _playerWard >= combat.Ward;
+        if (!SpendWard(combat.Ward, skillId, pools)) return false;
         SpendDivinity(divinity, skillId, pools);
         if (life > 0)
         {

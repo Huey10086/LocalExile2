@@ -365,4 +365,19 @@ public class VendorsPoe2Tests
         }
         Assert.InRange(uniques, 1, 60);
     }
+
+    [Fact]
+    public void A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices()
+    {
+        var stocks = new Poe2VendorStocks();
+        stocks.Set(Poe2Shops.ShopRow(Renly), new(Renly, 20, [new("Armour", [new(Cuirass.Id, 1, 50, Restock: false), new(Plate.Id, 1, 60, Restock: false), new(Hybrid.Id, 1, 55, Restock: false)])]));
+        var without = WithGold.Where(t => t.Key != Plate.Id).ToDictionary();
+        var session = At(Renly, without, stocks);
+        uint[] lines = [.. session.ShopItems.Order()];
+        Assert.Equal(2, lines.Length);
+        session.Handle(Buy(lines[1]), 2);
+        Assert.Equal((100000u - 55, Hybrid.Hash), (session.Gold, Assert.Single(session.MainInventory).Item.TypeHash));
+        var restored = At(Renly, WithGold, stocks);
+        Assert.Equal(2, restored.ShopItems.Count);
+    }
 }

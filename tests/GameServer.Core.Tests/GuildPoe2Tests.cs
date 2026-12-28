@@ -540,8 +540,9 @@ public partial class GuildPoe2Tests
         var saves = new Saves();
         var session = InWorld(saves, new SavedGuild("Exiles", "EXL"), guildStash: [new(0x905, 1, 1, Wisdom.Hash, 2), new(GuildTab0, 0, 0, 12345, 1)]);
 
-        // The item of tab 5 goes to the first tab; the unknown type is kept aside, and saved again.
-        Assert.Single(session.GuildStashTab(0));
+        // The item of tab 5, which the guild does not have, and the unknown type are kept aside, and saved again as they were.
+        Assert.Empty(session.GuildStashTab(0));
+        Assert.Contains(new SavedItem(0x905, 1, 1, Wisdom.Hash, 2), session.SavedGuildStash);
         Assert.Contains(new SavedItem(GuildTab0, 0, 0, 12345, 1), session.SavedGuildStash);
         Assert.Equal(2, session.SavedGuildStash.Count);
     }
@@ -681,5 +682,27 @@ public partial class GuildPoe2Tests
         Assert.Equal(InstanceShopPoe2.NotEnoughPoints, ResultOf(Assert.Single(session.Handle(Purchase(InstanceGuildPoe2.GuildStashTabItem, 60, true), 2))));
         Assert.Equal((430u, 50u, 1, 1), State());
         Assert.Equal((guilds, 50u, 1), (saves.Guilds.Count, saves.Guilds[^1]!.Points, saves.Guilds[^1]!.Tabs));
+    }
+
+    [Theory]
+    [InlineData(144)]
+    [InlineData(1)]
+    public void An_item_of_a_guild_tab_that_is_away_is_back_in_it_when_the_tab_is(int visible)
+    {
+        // The guild's second tab is missing on one visit, on which the first is changed.
+        var hidden = new SavedItem(GuildTab0 + 1, 3, 4, Wisdom.Hash, 21);
+        var first = Enumerable.Range(0, visible).Select(n => new SavedItem(GuildTab0, (byte)(n % 12), (byte)(n / 12), Wisdom.Hash, 1)).ToList();
+        var saves = new Saves();
+        var session = InWorld(saves, new SavedGuild("Exiles", "EXL", Tabs: 1), items: [new(Main, 0, 0, Wisdom.Hash, 5)], guildStash: [.. first, hidden], objects: [GuildStash(220, 200)]);
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        session.Tick(3);
+        session.Handle(GridPickUp(Main, session.MainInventory.Single().Id), 3);
+        session.Handle(GridPlace(GuildTab0, 0, 0), 3);                       // onto the stack there: six now
+        var next = InWorld(new(), new SavedGuild("Exiles", "EXL", Tabs: 2), guildStash: saves.Moves[^1].Guild);
+        Assert.Equal(visible + 5 + 21, next.SavedGuildStash.Sum(s => s.Stack));
+        Assert.Equal(6, next.GuildStashTab(0).Single(e => (e.X, e.Y) == (0, 0)).Item.StackSize);
+        var back = Assert.Single(next.GuildStashTab(1));
+        Assert.Equal((3, 4, 21), (back.X, back.Y, (int)back.Item.StackSize));
+        Assert.Empty(next.SavedStash);
     }
 }

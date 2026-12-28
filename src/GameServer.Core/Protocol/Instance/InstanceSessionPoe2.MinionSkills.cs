@@ -160,6 +160,7 @@ public sealed partial class InstanceSessionPoe2
         if (_player.Skills?.Any(s => s.Id == use.SkillId) != true) return null;
         if (UseSkillKind(use, now) is { } answer) return answer;
         if (SkillKind(use.SkillId) is not null) return null;
+        if (UseIsRefused(use.SkillId, now)) return null;
         var noted = NoteSkillUse(use.SkillId, now).ToList();
         return noted.Count == 0 ? null : MergeAnswer(noted, message, now);
     }
@@ -173,15 +174,31 @@ public sealed partial class InstanceSessionPoe2
     private bool CannotPlay(Poe2Gems.Effect effect) => PlayerClips.ClassCount > 0 && effect.Is("Persistent")
         && !PlayerClips.Has(ClassRow.ObjectType, effect.Id, MainHand?.Stance, OffHand?.Stance);
 
+    // A use that its own path will refuse (its cost, its cooldown, an attack the hand cannot make): it never starts, so it breaks no
+    // Stealth and takes nothing that waits for the next use: a warcry's or Temper Weapon's empowerment, Viper Strike's bursts, a bounty,
+    // the wisps. The persistent skills' commands cost nothing. That a refused use keeps them is ours: no file of the client says it.
+    private bool UseIsRefused(uint skillId, double now)
+    {
+        if (SkillKind(skillId)?.Info.Kind is Poe2SkillKinds.Kind.PersistentMinion or Poe2SkillKinds.Kind.Persistent or Poe2SkillKinds.Kind.RagingSpirits) return false;
+        if (_thrownWeapons.Any(w => w.Skill == skillId)) return false;      // it calls its weapon back (RecallWeapon)
+        if (IsAttackUse(skillId) && (AttackRefused(skillId, now)
+            || AttackCoolsDown(skillId, now) && !(AttackCast(skillId, now) is { } cast && BypassesCooldown(cast, now)))) return true;
+        return !SpendCost(skillId, out _, ask: true);
+    }
+
     // The same for a use that came with no message (the next one of a hold); null when it is none of these skills.
     private IReadOnlyList<byte[]>? UseSkillKind(UseSkillPoe2 use, double now)
     {
         if (FormRefused(use.SkillId, now) || GloryRefused(use.SkillId) || ChargesRefused(use.SkillId, now) || DjinnRefuses(use.SkillId, now)) return [];
         if (SkillKind(use.SkillId) is { Info.Kind: Poe2SkillKinds.Kind.DetonateTraps } detonator && !CanDetonateTraps(detonator.Gem, now)) return [];   // it breaks no Stealth
-        NoteStealthUse(use.SkillId, now);
-        NoteDamagingUse(use, now);
-        NoteBountyUse(use.SkillId, now);
-        if (_vividWisps > 0 && IsAttackUse(use.SkillId) && !AttackCoolsDown(use.SkillId, now))
+        bool refused = UseIsRefused(use.SkillId, now);
+        if (!refused)
+        {
+            NoteStealthUse(use.SkillId, now);
+            NoteDamagingUse(use, now);
+            NoteBountyUse(use.SkillId, now);
+        }
+        if (!refused && _vividWisps > 0 && IsAttackUse(use.SkillId) && !AttackCoolsDown(use.SkillId, now))
         {
             var stands = Walk.Cell(now);
             SendStags(use.TargetId is uint prey && TargetCell(prey, now) is { } hunted ? (hunted.X - stands.X, hunted.Y - stands.Y) : (use.X, use.Y), now);

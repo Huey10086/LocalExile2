@@ -28,9 +28,10 @@ public sealed partial class InstanceSessionPoe2
                 && !HadQuestItem(id) && !Poe2LaterQuests.HandedOver.Any(h => h.Value == id && _questFlags.Contains(h.Key))) yield return Poe2Items.Create(type);
     }
 
-    // The flags being set with the ones they imply (Zarka's ZarkaA2RubyReceived uses the Flame Ruby ...).
+    // The flags being set with the ones they imply (Zarka's ZarkaA2RubyReceived uses the Flame Ruby ...). Without the later quests a
+    // hand-in that takes an item by them is refused, not half done: else the flag stood and the item stayed in the bag for good.
     private IEnumerable<string> WithLaterImplied(IEnumerable<string> flags) =>
-        LaterActsQuests ? Poe2LaterQuests.WithImplied(flags) : flags;
+        LaterActsQuests ? Poe2LaterQuests.WithImplied(flags) : flags.Where(f => !Poe2LaterQuests.HandIns.Contains(f));
 
     // The weapon pieces the character's kills have brought.
     private IEnumerable<string> CountedFlags() => LaterActsQuests ? Poe2LaterQuests.Counted(_questFlags) : [];

@@ -141,9 +141,19 @@ public class Act2And3QuestsPoe2Tests
         Open(off, 0x1001);
         off.Handle(Option(4), 2);
         off.Handle(Goodbye, 3);
-        Assert.Contains("ZarkaA2RubyReceived", off.QuestFlags);
+        Assert.DoesNotContain("ZarkaA2RubyReceived", off.QuestFlags);    // refused whole: she takes nothing and notes nothing
         Assert.DoesNotContain("EyeOfTheTitanUsed", off.QuestFlags);
+        Assert.Contains("FlameRubyHeld", off.QuestFlags);
         Assert.Single(off.MainInventory);
+
+        // The same character with the later acts: the hand-in still works, once.
+        var back = Session(true, off.QuestFlags, off.SavedItems, Zarka);
+        Open(back, 0x1001);
+        back.Handle(Option(4), 2);
+        back.Handle(Goodbye, 3);
+        Assert.Contains("EyeOfTheTitanUsed", back.QuestFlags);
+        Assert.DoesNotContain("FlameRubyHeld", back.QuestFlags);
+        Assert.Empty(back.MainInventory);
     }
 
     [Fact]

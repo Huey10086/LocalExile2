@@ -328,7 +328,7 @@
     "title": "Inspect account state after a failed file replacement",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: JsonAccountStoreTests.A_change_while_the_account_store_is_briefly_held_is_saved. JsonAccountStore changes its memory before it writes. When the write fails the caller gets the error, but the rejected value stays in the store and the next unrelated save writes it. Expected: a rejected change is gone. The server itself uses the SQLite store; this one is for tools, tests and the import.",
+    "evidence": "Baseline test: JsonAccountStoreTests.A_change_while_the_account_store_is_briefly_held_is_saved. JsonAccountStoreTests.A_change_that_could_not_be_written_does_not_come_back_with_the_next_save plays the scene of the check. The store writes a changed copy and takes it over only once it is on the disk. The server itself uses the SQLite store; this one is for tools, tests and the import.",
     "task": "Make a disposable account store unwritable for one update, then compare its in-memory lookup, reopened file and next unrelated save.",
     "verify": "Identify whether a rejected edit can reappear later. Record old and new field values and the error returned to the caller.",
     "files": [
@@ -338,8 +338,8 @@
     "test": "JsonAccountStoreTests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "JsonAccountStoreTests.A_change_that_could_not_be_written_does_not_come_back_with_the_next_save passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. A change whose write fails is gone from the memory too: the caller gets the error, and the next save writes the old value."
   },
   {
     "id": "SAVE-18",
@@ -2760,7 +2760,7 @@
     "title": "Retry the Flame Ruby hand-in after a disabled visit",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts. Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in plays the scene of the check.",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts. Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in plays the scene of the check. Without the later acts a hand-in that takes a quest item is refused whole (Zarka's three items and the Final Letter); before, its flag was set and the item stayed.",
     "task": "Meet Zarka with later acts disabled and return with the same character when enabled. Submit the hand-in twice.",
     "verify": "Verify the first visit preserves the ruby and eligibility. Exactly one enabled hand-in may consume the ruby and set its flags.",
     "files": [
@@ -2772,7 +2772,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A meeting without the later acts leaves the ruby with the player."
+    "proof": "Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts and Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in passed on fb2ad5afa with the fix, client build 27643583, played on the server alone. Neither a meeting nor a hand-in without the later acts takes the ruby or sets a flag, and the hand-in with them takes it once."
   },
   {
     "id": "QUEST-29",
@@ -3475,7 +3475,7 @@
     "title": "Trace Infernal Cry through a refused attack",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: SkillKindsPoe2Tests.Infernal_Cry_taunts_and_empowers_the_next_attack. WarriorCriesPoe2Tests.Infernal_Cry_gives_the_next_melee_attack_its_share_as_fire compares the empowered and the ordinary attack (private data). A melee attack that is refused because the mana does not pay for it still uses up the attack that Infernal Cry empowered: the count goes from 1 to 0 when the use arrives, before the cost is asked (NoteSkillUse runs before the attack). Expected: a refused attack leaves the empowerment for the next one that starts.",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Infernal_Cry_taunts_and_empowers_the_next_attack. WarriorCriesPoe2Tests.An_attack_refused_for_its_mana_leaves_the_cry_for_the_next_one and AmbushStrikesPoe2Tests.An_attack_refused_for_its_mana_takes_neither_a_burst_nor_Stealth play the scene of the check. Whether a use will be refused is asked before anything waiting for the next use is taken: every warcry, Temper Weapon, Viper Strike's bursts, bounties, the wisps, and Stealth. That a refused use keeps them is inferred; the client data does not say it.",
     "task": "Trigger the warcry, attempt an unaffordable attack and then execute two valid attacks.",
     "verify": "Verify refusal leaves the empowerment intact. Compare the subsequent empowered and ordinary damage with a control without the refusal.",
     "files": [
@@ -3486,8 +3486,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "WarriorCriesPoe2Tests.An_attack_refused_for_its_mana_leaves_the_cry_for_the_next_one and AmbushStrikesPoe2Tests.An_attack_refused_for_its_mana_takes_neither_a_burst_nor_Stealth passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. A refused attack keeps the empowerment, and the attacks after it hit as in a run without the refusal."
   },
   {
     "id": "COMBAT-01",
@@ -6343,7 +6343,7 @@
     "title": "Trace vendor refresh after an item definition disappears",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock. A stock line whose item type is no longer in the item table stops the whole vendor window: opening it ends in an exception (key not found) instead of a window without that line. Expected: the line is left out or refused, its neighbors keep their ids and prices, and nothing missing is charged.",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock. VendorsPoe2Tests.A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices plays the scene of the check, at an unchanged level; a level refresh already accepts a line whose type is gone. Such a line is not listed, so it cannot be selected or charged, and it stays in the stock.",
     "task": "Keep a stock line across a level refresh with its item type omitted from the refreshed catalogue. Restore the type for a later visit.",
     "verify": "Record how the retired line is listed, priced and selected. Verify adjacent offers retain their own item IDs and no missing item is charged.",
     "files": [
@@ -6354,8 +6354,8 @@
     "test": "VendorsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VendorsPoe2Tests.A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. The window opens without the missing line, the line after it costs its own price and gives its own item, and the missing line is back with its type."
   },
   {
     "id": "TRADE-24",
@@ -6400,7 +6400,7 @@
     "title": "Resolve a currency deposit with room in both dedicated and spare cells",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one. A Ctrl + click deposit into a currency tab moves a stack whole or not at all: 12 units are refused when the own slot has room for 5 and the spare stack for 10, and nothing moves. Expected: the own slot is filled first and the rest goes onto the spare stack. Stacks of an ordinary tab are already topped up that way.",
+    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one. StashTabsPoe2Tests.A_deposit_larger_than_the_slots_room_fills_the_slot_and_goes_on_into_the_spare_stack plays the scene of the check. A stack that one cell takes whole still goes there whole; only a larger one is divided, own slot first, and one that does not fit in all of them stays in the bag. The order is inferred.",
     "task": "Partially fill the dedicated slot and a matching spare stack. Deposit a quantity larger than the dedicated capacity but within the combined space.",
     "verify": "Check priority and remainder placement against the slot limits. Reconcile the bag and both cells after reopening.",
     "files": [
@@ -6412,8 +6412,8 @@
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashTabsPoe2Tests.A_deposit_larger_than_the_slots_room_fills_the_slot_and_goes_on_into_the_spare_stack passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. Of 12 units 5 fill the own slot, 7 go onto the spare stack, and the bag is empty."
   },
   {
     "id": "TRADE-27",
@@ -6439,7 +6439,7 @@
     "title": "Recover guild stash contents after tab capacity returns",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept. An item of a guild tab that is missing on one visit is moved into the first free cell of a visible tab and saved there, so it does not return to its own tab when that comes back; no unit is lost, and with a full visible tab it is kept aside and does return. Expected: it returns to its original tab once.",
+    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept. GuildPoe2Tests.An_item_of_a_guild_tab_that_is_away_is_back_in_it_when_the_tab_is plays the scene of the check. An item of a tab the guild does not have is kept aside with its tab and cell and saved again.",
     "task": "Load an account with an occupied guild tab temporarily outside the available range. Edit a visible tab and restore the missing capacity.",
     "verify": "Confirm the hidden item returns to its original guild tab once and the visible edit survives. Check the personal stash is unchanged.",
     "files": [
@@ -6450,8 +6450,8 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GuildPoe2Tests.An_item_of_a_guild_tab_that_is_away_is_back_in_it_when_the_tab_is passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. The hidden item is back in its cell once, the change of the visible tab stays, and the personal stash is empty as before."
   },
   {
     "id": "TRADE-29",
