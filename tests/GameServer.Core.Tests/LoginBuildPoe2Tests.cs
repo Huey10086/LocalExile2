@@ -11,13 +11,13 @@ public class LoginBuildPoe2Tests
     const LoginDirection Up = LoginDirection.ClientToServer, Down = LoginDirection.ServerToClient;
 
     [Theory]
-    [InlineData(null, "1.0")]
-    [InlineData("", "1.0")]
+    [InlineData(null, "1.0.1")]
+    [InlineData("", "1.0.1")]
     [InlineData("1.0", "1.0")]
     [InlineData("1.0.0", "1.0")]
     [InlineData(" 1.0.1 ", "1.0.1")]
     [InlineData("0.5.5", "0.5.5")]
-    public void Current_protocol_is_the_default_and_archived_builds_are_explicit(string? setting, string expected) =>
+    public void The_frozen_client_build_is_the_default_and_older_ones_are_explicit(string? setting, string expected) =>
         Assert.Equal(expected, Poe2Build.SelectProfile(setting));
 
     [Fact]

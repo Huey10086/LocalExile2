@@ -1,6 +1,6 @@
 # PoE2 handoff
 
-Start with the [current 1.0 guide](Agents/docs/poe2-1.0.md), [status](Agents/Status.md) and [feature roadmap](Agents/Roadmap.md). For a contributor assignment use the [queue guide](Agents/roadmap/START.md).
+The client is frozen at [1.0.1, Steam build 27643583](Agents/ClientBuild.md). Start with the [current guide](Agents/docs/poe2-1.0.md), [status](Agents/Status.md) and [feature roadmap](Agents/Roadmap.md). For a contributor assignment use the [queue guide](Agents/roadmap/START.md).
 
 ## Historical PoE2 switches
 

@@ -3,7 +3,8 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol;
 
 /// <summary>
-/// PoE2 uses the 1.0 profile by default.
+/// The 1.0.1 profile is the default: the client build everybody works on, Steam 27643583 (Agents/ClientBuild.md).
+/// Game_POE2_BUILD=1.0 selects the build before it, which is no longer tested.
 /// Game_POE2_BUILD=0.5.5 explicitly selects the archived protocol for compatibility testing.
 /// </summary>
 public static class Poe2Build
@@ -16,8 +17,8 @@ public static class Poe2Build
 
     internal static string SelectProfile(string? value) => value?.Trim() switch
     {
-        null or "" or "1.0" or "1.0.0" => "1.0",
-        "1.0.1" => "1.0.1",
+        null or "" or "1.0.1" => "1.0.1",
+        "1.0" or "1.0.0" => "1.0",
         "0.5.5" => "0.5.5",
         _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0, 1.0.1 or 0.5.5.")
     };

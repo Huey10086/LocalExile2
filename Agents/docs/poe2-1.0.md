@@ -1,6 +1,6 @@
-# PoE2 1.0 and 1.0.1 development
+# PoE2 1.0.1 development
 
-The default PoE2 profile on main is **1.0**. Set `Game_POE2_BUILD=1.0.1` explicitly for the 1.0.1 inventory layout, gamepad controls and skill data.
+The default profile on main is **1.0.1**, for the client everybody works on: [Steam build 27643583](../ClientBuild.md). Notes below that name build 27491293 are of 1.0.
 The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) is archived for older installations.
 Use separate data directories and disposable saves for each build. Keep the 0.5.5 checkout for regenerating its data.
 
@@ -12,7 +12,7 @@ Use separate data directories and disposable saves for each build. Keep the 0.5.
 
 Both servers run PoE2 only. Leave `Game_CLIENT` unset or set it to `poe2`.
 Keep `Game_BIND` on loopback. Local sessions share a development identity.
-An unset `Game_POE2_BUILD`, `1.0` and `1.0.0` select 1.0. Use `0.5.5` only for legacy tests.
+An unset `Game_POE2_BUILD` and `1.0.1` select 1.0.1. `1.0` selects the older build, which is no longer tested. Use `0.5.5` only for legacy tests.
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
 
@@ -232,12 +232,12 @@ simulated sessions. Live portal travel still needs verification.
 
 ## Generate a private trial dataset
 
-The staged generator supports **1.0** and **1.0.1**. It needs a locally installed Steam copy, Python 3,
+The staged generator reads the [frozen client build](../ClientBuild.md), 1.0.1. It needs a local Steam copy of it, Python 3,
 Node.js with npm and .NET 10. For a non-default Steam library, pass `--bundles` with the path to its `Bundles2` directory.
 Run the following from the repository root.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 dotnet build scripts/re/poe2/steamdump/SteamDump.csproj -c Release
 dotnet build scripts/re/levelgen/LevelGen.csproj -c Release
 npm ci --prefix Tools/ooz --ignore-scripts --no-audit --no-fund
@@ -248,19 +248,7 @@ python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial --later-a
 The Clearfell route alone does without the last three options. The other private Gateway tests need `--later-acts` and
 `--client-tables`, and `ObjectLayoutsPoe2Tests` also `--endgame`, for the maps' monsters.
 
-For **1.0.1**, use a matching installation. Build the same tools and install the same dependencies as above, then replace the profile and generator commands with these.
-
-```powershell
-$env:Game_POE2_BUILD = '1.0.1'
-python -B scripts/re/poe2/install_data.py --check
-if ($LASTEXITCODE) { throw 'Preflight failed' }
-python -B scripts/re/poe2/install_data.py --stage artifacts/trial-101
-if ($LASTEXITCODE) { throw 'Stage generation failed' }
-python -B scripts/re/poe2/install_data.py --verify artifacts/trial-101
-if ($LASTEXITCODE) { throw 'Stage verification failed' }
-```
-
-Keep the profile set for tests and both servers. Use `artifacts/trial-101` in place of `artifacts/poe2-trial` in the route examples. For the full suite below use the same 1.0.1 setting and a new folder such as `artifacts/full-101` throughout. A manifest for the other profile will fail verification. Setting the variable alone cannot convert a dataset.
+Keep the profile the same for the generator, the tests and both servers. A manifest of another profile fails verification. Setting the variable alone cannot convert a dataset.
 
 The generator defaults to a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination
@@ -305,7 +293,7 @@ After building the tools above, generate a new stage with all optional inputs. O
 **27643583**, this produced 206 files in 28 steps. Run from the repository root.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 python -B scripts/re/poe2/install_data.py --stage artifacts/full --later-acts --endgame --client-tables --late-bosses
 if ($LASTEXITCODE) { throw 'Stage generation failed' }
 python -B scripts/re/poe2/install_data.py --verify artifacts/full
@@ -700,7 +688,7 @@ routes of `RealWorldPoe2Tests` that can do without the later acts leave them out
 models in the files the stage has. All of them read their tables from the stage and none from `data/poe2`. Keep optional gameplay switches at their defaults.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 $env:LE2_STAGE = (Resolve-Path 'artifacts/poe2-trial').Path
 dotnet test tests/GameServer.Gateway.Tests -c Release --logger 'console;verbosity=detailed'
 ```
@@ -847,7 +835,7 @@ Entering the hub can itself add flags that allow return visits. Check access aga
 
 ## Before a playable release
 
-1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293, with camp exits in
+1. Repeat the [live Clearfell route](#live-clearfell-route) on [build 27643583](../ClientBuild.md), with camp exits in
    both directions and a reconnect.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The variable message for scripted
    events and links between quest objects goes out on 1.0 too (code `0x2fe`, wire `0x322`: read from build 27491293, not

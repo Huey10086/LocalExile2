@@ -1,6 +1,6 @@
 # LocalExile2
 
-A local C# server for **Path of Exile 2**, built with .NET 10. PoE2 **1.0** remains the default. The **1.0.1** profile adds gamepad controls. Start in Clearfell Encampment for testing, or opt into the Riverbank introduction and the Bloated Miller fight. The campaign and endgame are still in development.
+A local C# server for **Path of Exile 2**, built with .NET 10. Everybody works on client **1.0.1, Steam build 27643583**, until the maintainers announce a move ([exact build](Agents/ClientBuild.md)). Start in Clearfell Encampment for testing, or opt into the Riverbank introduction and the Bloated Miller fight. The campaign and endgame are still in development.
 
 [Latest source release](https://github.com/Ehco/LocalExile2/releases/latest) · [Feature tracker](https://ehco.github.io/LocalExile2/) · [Build guide](Agents/GettingStarted.md) · [PoE2 data setup](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset)
 
@@ -26,7 +26,7 @@ dotnet test GameServer.slnx -c Release --no-build
 
 **To test real maps**, follow the [private data guide](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset). It uses your own Steam installation, Python 3.11+ and Node.js. The map tests skip until you point `LE2_STAGE` at a matching dataset. They use simulated input.
 
-**Upgrading?** Back up saves and keep your working data. For PoE2 1.0.1, set `$env:Game_POE2_BUILD = '1.0.1'` for the exporter, tests and both servers. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
+**Upgrading?** Back up saves and keep your working data. PoE2 1.0.1 is now the default for the exporter, tests and both servers, so leave `Game_POE2_BUILD` unset. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
 
 ## Server mods
 

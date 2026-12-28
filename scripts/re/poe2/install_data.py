@@ -125,14 +125,16 @@ def steam_build(bundles):
 
 
 def selected_profile(build, *, verifying=False):
-    """Only recognized 1.0 builds can start an export without an explicit profile."""
+    """The frozen client build (Agents/ClientBuild.md) needs no explicit profile, a build known as 1.0 gets that one."""
     value = os.getenv("Game_POE2_BUILD", "").strip()
     if value in {"1.0", "1.0.0"}:
         return "1.0"
     if value == "1.0.1":
         return value
-    if not value and (verifying or build in ("27347227", "27353744", "27491293", "27643583")):
+    if not value and build in ("27347227", "27353744", "27491293"):
         return "1.0"
+    if not value and (verifying or build == "27643583"):
+        return "1.0.1"
     raise SystemExit("Set Game_POE2_BUILD=1.0 or 1.0.1 to match the installation before staging.")
 
 

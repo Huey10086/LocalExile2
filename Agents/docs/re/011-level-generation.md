@@ -285,7 +285,7 @@ Of the 13,476 `.tmd` files in that build, two more have a waypoint of this form,
 Use the [verified private stage](../poe2-1.0.md#run-the-clearfell-route) and its matching installation. For a custom library, set `Game_POE2_BUNDLES` to the same `Bundles2` folder. Run from the repository root without spawn overrides.
 
 ```powershell
-$env:Game_POE2_BUILD = '1.0'
+$env:Game_POE2_BUILD = '1.0.1'
 $env:LE2_STAGE = (Resolve-Path 'artifacts/poe2-trial').Path
 $env:LE2_LATER_SEEDS = '1,2'
 $env:LE2_LATER_AREAS = $null

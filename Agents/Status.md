@@ -1,8 +1,8 @@
-# PoE2 1.0 and 1.0.1 status
+# PoE2 1.0.1 status
 
 [Build compatibility](docs/poe2-compatibility.md) · [v1.0.6 test report](releases/v1.0.6.md#verification) · [Roadmap](Roadmap.md) · [Shared task status](https://ehco.github.io/LocalExile2/) · [Reproduce the checks](GettingStarted.md)
 
-The default profile is 1.0. For 1.0.1 use [the matching profile and a separate dataset](docs/poe2-1.0.md#generate-a-private-trial-dataset). The 1.0.1 offline tests cover gamepad controls, inventory layout and attack timing. The staged routes below used 1.0.
+Everybody works on [client 1.0.1, Steam build 27643583](ClientBuild.md), the default profile, with a [dataset made from it](docs/poe2-1.0.md#generate-a-private-trial-dataset). The 1.0.1 offline tests cover gamepad controls, inventory layout and attack timing. Rows that name build 27491293 are observations on 1.0.
 
 | Area | Evidence | What remains |
 |---|---|---|

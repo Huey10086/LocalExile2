@@ -1,6 +1,6 @@
 # PoE2 technical notes
 
-Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
+Everybody works on [client 1.0.1, Steam build 27643583](../ClientBuild.md). Use the [setup and verification guide](poe2-1.0.md) and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
 
 - [Instance messages](poe2-client-messages.md) of build 26744644
 - [Sailing to the Act 4 islands](poe2-island-travel.md)

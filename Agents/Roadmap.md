@@ -2,7 +2,7 @@
 
 [Open the interactive tracker](https://ehco.github.io/LocalExile2/) · [Pick up a task with an AI](roadmap/START.md) · [What works today](Status.md) · [Build and test](GettingStarted.md)
 
-The goal is a reproducible local PoE2 1.0 session. A character should be able to finish an encounter, claim the reward, move to another zone and come back with the right inventory, build and progress. The milestones below define what contributors can demonstrate at each step.
+The goal is a reproducible local PoE2 1.0.1 session on the [frozen client build](ClientBuild.md). A character should be able to finish an encounter, claim the reward, move to another zone and come back with the right inventory, build and progress. The milestones below define what contributors can demonstrate at each step.
 
 ## Milestones
 

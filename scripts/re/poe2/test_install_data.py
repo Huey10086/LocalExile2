@@ -32,11 +32,14 @@ class InstallDataTests(unittest.TestCase):
         with patch.dict(os.environ, Game_POE2_BUILD=""), \
                 patch.object(sys, "argv", ["install_data.py", "--check"]), \
                 patch.object(install_data, "preflight", return_value=[]), \
-                patch.object(install_data, "steam_build", side_effect=["27491293", "27643583", "unverified"]):
+                patch.object(install_data, "steam_build", side_effect=["27491293", "27643583", "unverified"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
             install_data.main()
             install_data.main()
             with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
                 install_data.main()
+        self.assertIn("Profile 1.0, Steam build 27491293", out.getvalue())
+        self.assertIn("Profile 1.0.1, Steam build 27643583", out.getvalue())
 
     def verify(self, manifest, steam='"installdir" "poe2" "buildid" "200"', files=("poe2/a.json",), profile=""):
         """Runs --verify on a stage and an installation made of temporary files. Returns what it prints."""
@@ -62,7 +65,7 @@ class InstallDataTests(unittest.TestCase):
                     self.assertEqual(before, sorted(Path(tmp).rglob("*")))
             return out.getvalue()
 
-    STAGE = {"profile": "1.0", "steamBuild": "200", "partial": False, "steps": ["passives"], "files": ["poe2/a.json"]}
+    STAGE = {"profile": "1.0.1", "steamBuild": "200", "partial": False, "steps": ["passives"], "files": ["poe2/a.json"]}
 
     def test_verify_accepts_a_whole_stage_of_the_installed_build(self):
         self.assertIn("both Steam build 200", self.verify(self.STAGE))
@@ -89,10 +92,10 @@ class InstallDataTests(unittest.TestCase):
                 self.assertIn("both Steam build 200", self.verify(manifest, files=manifest["files"], profile=value))
 
     def test_matching_steam_ids_cannot_mix_profiles(self):
-        with self.assertRaisesRegex(SystemExit, "expected 1.0.1"):
-            self.verify(self.STAGE, profile="1.0.1")
-        with self.assertRaisesRegex(SystemExit, "profile is 1.0.1"):
-            self.verify(self.STAGE | {"profile": "1.0.1"})
+        with self.assertRaisesRegex(SystemExit, "expected 1.0\."):
+            self.verify(self.STAGE, profile="1.0")
+        with self.assertRaisesRegex(SystemExit, "profile is 1.0, expected 1.0.1"):
+            self.verify(self.STAGE | {"profile": "1.0"})
         with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
             self.verify(self.STAGE, profile="1.1")
 
