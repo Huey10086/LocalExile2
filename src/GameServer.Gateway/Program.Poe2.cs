@@ -50,6 +50,10 @@ partial class Program
         public TimeSpan Lifetime { get; init; }
     }
 
+    // Which explored map the client takes back, kept across restarts as the client's file is.
+    static readonly Lazy<Poe2MapChecks> Poe2MapNumbers = new(() =>
+        new(Path.Combine("data", "poe2-map-numbers.json"), line => Console.WriteLine($"[gateway] {line}")));
+
     // Game_POE2_TRACE=1 logs every decrypted client chunk (its first 48 bytes), to map new C→S messages.
     static bool Poe2Trace = Environment.GetEnvironmentVariable("Game_POE2_TRACE") == "1";
 
@@ -292,8 +296,10 @@ partial class Program
                 var mapRun = atlasSaves is null ? null : Poe2EndgameRun(remote, ticket.Character, savedAtlas, area, ticket.Seed, instance,   // Auth's seed: PlayableSeed may serve another
                     ticket.MemoryKey);
                 areaRow = Poe2Endgame.AtLevel(areaRow, mapRun);
-                await Send(Poe2AreaInstance(area, seed, instance, ticket.QuestFlags, Poe2QuestObjectTypes.Value, areaRow).Encode(),
-                    $"0x1e area 0x{area:x4} seed {seed} instance {instance}");
+                uint worldMapSeed = Poe2MapChecks.Enabled && Poe2Areas.ByHash(area) is { } visited
+                    ? Poe2MapNumbers.Value.For(visited, ticket.MemoryKey, instance, ticket.Created) : 0;
+                await Send(Poe2AreaInstance(area, seed, instance, ticket.QuestFlags, Poe2QuestObjectTypes.Value, areaRow, worldMapSeed).Encode(),
+                    $"0x1e area 0x{area:x4} seed {seed} instance {instance} map number 0x{worldMapSeed:x8}");
 
                 var row = Poe2Classes.Of(ticket.Class);
                 // The client derives no life or mana from the attributes: the final values go in the Stats, full pools.
