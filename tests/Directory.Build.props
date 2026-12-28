@@ -1,5 +1,8 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)tests.runsettings')">
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)tests.runsettings</RunSettingsFilePath>
+  </PropertyGroup>
   <!-- What keeps every test project repeatable: the comments in Shared/. -->
   <ItemGroup>
     <Using Include="GameServer.TestSupport" />

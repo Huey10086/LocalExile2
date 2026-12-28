@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For every "dotnet test" here (Directory.Build.props). The tests make short-lived objects without end: with .NET's own size of the youngest
+     generation they spend almost half their time collecting. 256 MB (hexadecimal): 369 tests of Core took 857 instead of 1515 test seconds,
+     and more gave no more. A test program takes that much more memory. -->
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <DOTNET_GCgen0size>0x10000000</DOTNET_GCgen0size>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
