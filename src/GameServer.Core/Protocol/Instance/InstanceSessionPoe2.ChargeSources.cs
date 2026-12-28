@@ -32,7 +32,7 @@ public sealed partial class InstanceSessionPoe2
     public Dictionary<string, int> BonusPlayerStats { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The rolls of the charge and flask chances (its own stream, so the damage rolls do not move).</summary>
-    public Random ChargeRandom { get; set; } = new(95);
+    public Random ChargeRandom { get; set; }
 
     // The skill whose hit last struck each monster (its kill or stun gives that skill's charges), by monster index.
     private readonly Dictionary<int, uint> _lastHitSkill = [];

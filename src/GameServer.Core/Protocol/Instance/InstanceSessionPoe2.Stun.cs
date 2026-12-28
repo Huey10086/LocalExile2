@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
     public bool StunMessages { get; set; } = StunMessagesDefault;
 
     /// <summary>The light stun chance's rolls (its own stream, so that the damage rolls do not move).</summary>
-    public Random StunRandom { get; set; } = new(82);
+    public Random StunRandom { get; set; }
 
     /// <summary>Whether the player can be heavy-stunned: null (the default) follows the client's rule from the player's
     /// stats (<see cref="StunPoe2.PlayerHeavyStunnable"/>: immune unless a stat lifts it); true or false overrides it.</summary>
@@ -81,7 +81,8 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return i < _monsterPoise.Length && _monsterPoise[i].Primed(MonsterStunThreshold(i), _monsters[i].Object.Rarity);
     }
 
-    /// <summary>Whether the player is stunned at <paramref name="now"/> (only with <see cref="StunMessages"/>).</summary>
+    /// <summary>Whether the player is stunned at <paramref name="now"/> (without <see cref="StunMessages"/> only by a hit while
+    /// sprinting).</summary>
     public bool PlayerStunned(double now) { lock (_lock) return _playerPoise.Stunned(now); }
 
     /// <summary>Whether the player is heavy-stunned at <paramref name="now"/>.</summary>
@@ -90,8 +91,9 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's heavy stun build-up as a share of its threshold (its maximum life).</summary>
     public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / Math.Max(1, _maximumLife); } }
 
-    // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player.
-    private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now) || PlayerFrozen(now);
+    // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player. Without StunMessages only a hit while
+    // sprinting stuns it (InstanceSessionPoe2.SprintFall.cs).
+    private bool PlayerStunBlocks(double now) => _playerPoise.Stunned(now) || PlayerFrozen(now);
 
     // A stun or a freeze holds the player's walk until `until`, its direction kept: InterruptActionsForDuration
     // (0x141e601a0) cancels the actions but leaves the stored direction (Actor +0x400), which the Actor tries again each
@@ -104,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
     // swing in progress until the stun ends.
     private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool buildOnly = false)
     {
-        if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
+        if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale * (Dazed(i, now) ? 1.5 : 1);
         var poise = PoiseOf(i);
@@ -193,6 +195,7 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         _areaHits.RemoveAll(h => h.At > now);
         _approach = null;
+        _shieldUp = null;   // InstanceSessionPoe2.RaiseShield.cs
         _attackFreeAt = Math.Min(_attackFreeAt, now);
         _clientActionEnds = Math.Min(_clientActionEnds, now);   // the hits of what flies on name the clone
         _queuedUse = null;   // InstanceSessionPoe2.ActionQueue.cs
@@ -262,7 +265,12 @@ public sealed partial class InstanceSessionPoe2
             case StunPoe2.Outcome.Heavy:
                 foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId,
                     [(StunPoe2.BaseHeavyStunDurationKey, (int)(StunPoe2.PlayerHeavyStunSeconds * 1000))])) yield return m;
-                yield return StunPoe2.WithHeavyStun(hit);
+                // Hit while sprinting: what lifts the client's immunity.
+                if (_allHitsStunShown)
+                    foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, 1)])) yield return m;
+                // Now, not at the swing's contact: one the client's clip has passed already is kept until the clip's end
+                // (0x1422279d0), when the player may not be stunnable any more, and it never falls.
+                yield return InstanceSkillsPoe2.PlayedNow(StunPoe2.WithHeavyStun(hit));
                 break;
             default:
                 yield return hit;
@@ -278,11 +286,15 @@ public sealed partial class InstanceSessionPoe2
         return [.. CarryPlayerStun(hit), .. dealt];
     }
 
-    // A monster's damage on the player, dealt now: its stun is kept for the hit's action hit (CarryPlayerStun).
+    // A monster's damage on the player, dealt now: its stun is kept for the hit's action hit (CarryPlayerStun). A hit that
+    // landed (it set _lastHitAt) knocks a sprinting player down.
     private List<byte[]> DamageCarryingStun(IEnumerable<byte[]> damage)
     {
         _playerHitStun = StunPoe2.Outcome.None;
-        return damage.ToList();
+        double hitBefore = _lastHitAt;
+        var dealt = damage.ToList();
+        if (dealt.Count > 0 && LastDefence == DefenceOutcome.Hit) dealt.AddRange(SprintFall(hitBefore, _lastHitAt));
+        return dealt;
     }
 
     // The client's side of a monster's stun: the animation for its time, and is_heavy_stunned for a heavy one.

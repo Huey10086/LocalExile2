@@ -78,6 +78,10 @@ public sealed partial class SkillModifiers
     public DamageTypeSet NoDamage { get; set; }
 
     // Speed: attack and cast speed increases, skill speed and attack / cast speed "more".
+    public double HitStunMore { get; set; } = 1;
+    public int IgniteFasterPercent { get; set; }
+    public double IgniteSpeed => Math.Max(0.01, 1 + IgniteFasterPercent / 100.0);
+
     public int AttackSpeedIncrease { get; set; }
     internal int AdditionalShieldCost { get; set; }
     internal bool GainAsCold { get; set; }
@@ -90,7 +94,6 @@ public sealed partial class SkillModifiers
     internal int PactPercent, PactDamage;
     internal bool PaidUseEffect => SacrificeLife > 0 || PoolLoss > 0 || RageLossPerFive > 0 || CorpseLimit > 0 || PactPercent > 0 || LifeFlaskPercent > 0 || ManaFlaskPercent > 0;
     internal bool PhysicalPins, CannotPin;
-    internal double HitStunMore = 1;
     internal double PinBuildup = 1, PinDuration = 1;
     internal int PinBreak, PinPhysicalTaken, PinCritical, PinAggravate;
     internal int WeaknessOnFull, BonusCriticalDamage, RefreshIgniteOnCritical;
@@ -180,7 +183,7 @@ public sealed partial class SkillModifiers
     internal int PillarCount, PillarLimit, ExtraPillars, PillarsUsed;
     internal bool GroundingRod, Stormchain;
     internal int QuillHits, RageGainPercent, RageLossPerFive, RageSpeedPerFive, PoolLoss;
-    internal int CritCap, ShatterMs, CommiserateMore, BifurcateRequired;
+    internal int CritCap, ShatterMs, CommiserateMore;
     internal bool Bifurcate, TransferAilment;
     internal bool CallSpirit, AlwaysSpirit;
     internal int SpiritMs, RequiredBlocks, ExtraCombo, SacrificeLife, RepeatKill;
@@ -202,6 +205,9 @@ public sealed partial class SkillModifiers
     internal double GroundRadius(double after) => 1 + Math.Clamp(GroundGrowth * after, 0, Math.Max(0, GroundGrowthLimit)) / 100d;
     internal double DetonationTime { get; set; } = 1;
     internal double FuseSeconds(int ms) => Math.Max(0, ms) * DetonationTime / 1000d;
+    // Combo Finisher is conditional on paying for a ready attack. Its bonus does not belong in the hand stats.
+    internal int ComboRequired { get; set; }
+    internal int ComboDamage { get; set; }
     public int AdditionalProjectiles { get; set; }
     public int PierceChance { get; set; }
     public int Chains { get; set; }
@@ -373,10 +379,12 @@ public sealed partial class SkillModifiers
         NeverInflicts.Contains(a) ? 0 : (basePercent + AilmentChance.GetValueOrDefault(a)) * AilmentChanceMore.GetValueOrDefault(a, 1);
 
     public double AilmentEffectOf(AilmentPoe2 a) =>
-        Math.Max(0, 1 + AilmentEffectIncrease.GetValueOrDefault(a) / 100.0) * AilmentEffectMore.GetValueOrDefault(a, 1);
+        Math.Max(0, 1 + AilmentEffectIncrease.GetValueOrDefault(a) / 100.0) * AilmentEffectMore.GetValueOrDefault(a, 1)
+            * (a == AilmentPoe2.Ignite ? IgniteSpeed : 1);
 
     public double AilmentDurationOf(AilmentPoe2 a) =>
-        Math.Max(0, 1 + AilmentDurationIncrease.GetValueOrDefault(a) / 100.0) * AilmentDurationMore.GetValueOrDefault(a, 1);
+        Math.Max(0, 1 + AilmentDurationIncrease.GetValueOrDefault(a) / 100.0) * AilmentDurationMore.GetValueOrDefault(a, 1)
+            / (a == AilmentPoe2.Ignite ? IgniteSpeed : 1);
 
     /// <summary>Whether Culling Strike kills a monster of a rarity (0 normal, 1 magic, 2 rare, 3 unique) at this share of
     /// its life: PoE2's thresholds are 30 % normal, 20 % magic, 10 % rare, 5 % unique.</summary>
@@ -560,19 +568,17 @@ public static class SupportsPoe2
             if (gem.SupportData?.At(level) is { } data)
             {
                 m.CostMultiplier *= data.CostMultiplier / 100.0;
+                // Other supports can require combo without granting Combo Finisher's damage bonus.
+                const string requirement = "support_combo_finisher_required_number_of_combo_stacks";
+                const string damage = "support_combo_finisher_damage_+%_final";
+                bool finisher = data.Stats.ContainsKey(requirement) && data.Stats.ContainsKey(damage);
+                if (finisher) (m.ComboRequired, m.ComboDamage) = (data.Stats[requirement], data.Stats[damage]);
                 foreach (var (stat, value) in data.Stats)
                 {
                     m.Stats[stat] = m.Stats.GetValueOrDefault(stat) + value;
+                    if (finisher && stat is requirement or damage) continue;
                     if (stat is PinArt or TerrainArt or OverloadRange or MobilityPenalty or DeliberationPenalty
                         or "supported_active_skill_gem_quality_%") continue;
-                    // The bifurcation support has a minimum but grants no Combo Finisher damage.
-                    if (stat == "support_combo_finisher_required_number_of_combo_stacks"
-                        && data.Stats.GetValueOrDefault("attacks_roll_crits_twice") > 0)
-                    {
-                        m.BifurcateRequired = Math.Max(m.BifurcateRequired, value);
-                        m.ComboCap = Math.Max(m.ComboCap, value);
-                        continue;
-                    }
                     ApplyStat(m, stat, value);
                 }
             }
@@ -791,6 +797,7 @@ public static class SupportsPoe2
             case "support_medveds_felling_lose_x%_of_life_per_5_rage_on_skill_use": m.RageLossPerFive += value; return;
             case "support_medveds_felling_attack_speed_+%_per_5_rage": m.RageSpeedPerFive += value; return;
             case "lose_%_of_life_es_and_mana_when_skill_is_used": m.PoolLoss += value; return;
+            case "support_combo_finisher_required_number_of_combo_stacks": m.ComboRequired = value; return;
             case "attacks_roll_crits_twice": m.Bifurcate |= value != 0; return;
             case "maximum_critical_strike_chance_is_%_from_support_garukhans_resolve": m.CritCap = value; return;
             case "supported_skill_grants_shatter_fang_to_you_and_allies_in_presence_for_base_X_ms_on_freeze": m.ShatterMs = value; return;
@@ -1041,6 +1048,14 @@ public static class SupportsPoe2
             case "base_limit_+": m.LimitAdded += value; return;
             case "support_hourglass_display_cooldown_time_ms": m.AddedCooldownMs = Math.Max(m.AddedCooldownMs, value); return;
             // Ailments.
+            case "support_overpower_hit_damage_stun_multiplier_+%_final":
+                m.HitStunMore *= Math.Max(0, more); return;
+            // Faster burning compresses the same total damage into a shorter duration.
+            case "faster_burn_%": m.IgniteFasterPercent += value; return;
+            case "support_swift_affliction_damaging_ailment_effect_+%_final":
+                foreach (var a in new[] { AilmentPoe2.Ignite, AilmentPoe2.Bleed, AilmentPoe2.Poison })
+                    MulAilment(m.AilmentEffectMore, a, more);
+                return;
             case "base_chaos_damage_can_ignite": m.ChaosCanIgnite |= value != 0; return;
             case "chaos_damage_can_freeze": m.ChaosCanFreeze |= value != 0; return;
             case "chaos_damage_can_shock": m.ChaosCanShock |= value != 0; return;

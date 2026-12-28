@@ -131,6 +131,14 @@ public sealed class Poe2Gems
         public int? RequiredLevel(int gemLevel) => RequiredLevels.Count == 0 ? null
             : RequiredLevels[Math.Max(0, RequiredLevels.Count(r => r.GemLevel <= gemLevel) - 1)].Character;
 
+        /// <summary>What the skill adds to the base gold of an item that carries it, for levels 1, 2, … of the carried skill
+        /// (gems.json "inherentGold", GoldInherentSkillPricesPerLevel); empty for a skill without a price.</summary>
+        public IReadOnlyList<int> InherentGold { get; init; } = [];
+
+        /// <summary>The price of the skill at a level; 0 at a level without a row, as the client's exact lookup gives
+        /// (0x142b93b2d on build 27491293).</summary>
+        public int InherentPrice(int level) => level >= 1 && level <= InherentGold.Count ? InherentGold[level - 1] : 0;
+
         /// <summary>The level a socketed support of this gem has from its item's SkillGem i32 (<see cref="ItemExperience"/>:
         /// a support's i32 is its level): at least 1, at most the highest level its tables have.</summary>
         public int SupportLevel(int itemValue) =>
@@ -243,6 +251,21 @@ public sealed class Poe2Gems
     public static (int Row, int Level, int Slot, int Socket) DecodeSupport(int value) =>
         (value & 0xffff, (value >> 20) & 0xf, (value >> 24) & 0x7f, (value >> 16) & 0xf);
 
+    // Added to the skill slot of an EncodeSupport entry: the entry then holds the crafted state of that support.
+    const int SupportStateSlot = 0x40;
+
+    /// <summary>The quality and corruption of a socketed support, a second entry beside its <see cref="EncodeSupport"/>
+    /// one, which has no bit left for them: the top bit set, the quality in the low 8 bits, corrupted in bit 8, the socket
+    /// in bits 16–19, the skill slot + 64 in bits 24–30. A server from before these entries sees a support of a skill slot
+    /// that does not exist and drops it. Only written for a support that has either.</summary>
+    public static int EncodeSupportState(byte quality, bool corrupted, int slot, int socket) =>
+        EncodeSupport(quality | (corrupted ? 0x100 : 0), 0, slot | SupportStateSlot, socket);
+
+    public static bool IsSupportState(int value) => IsSupport(value) && (DecodeSupport(value).Slot & SupportStateSlot) != 0;
+
+    public static (byte Quality, bool Corrupted, int Slot, int Socket) DecodeSupportState(int value) =>
+        ((byte)value, (value & 0x100) != 0, (value >> 24) & (SupportStateSlot - 1), (value >> 16) & 0xf);
+
     /// <summary>The tables of <paramref name="path"/>, or <see cref="Empty"/> without the file. The support data of
     /// supports.json beside it (<see cref="Poe2Supports"/>, wave 46 follow-up) joins each gem when that file is there.</summary>
     public static Poe2Gems Load(string path = DefaultPath)
@@ -323,6 +346,8 @@ public sealed class Poe2Gems
                     ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null)
             {
                 RecordKeys = recordKeys.Count > 0 ? recordKeys : null,
+                InherentGold = e.TryGetProperty("inherentGold", out var inherent) && inherent.ValueKind == JsonValueKind.Array
+                    ? [.. inherent.EnumerateArray().Select(v => v.GetInt32())] : [],
                 RequiredLevels = e.TryGetProperty("requiredLevels", out var required) && required.ValueKind == JsonValueKind.Array
                     ? [.. required.EnumerateArray().Select(r => (r[0].GetInt32(), r[1].GetInt32())).OrderBy(r => r.Item1)] : [],
             });

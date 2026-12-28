@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
         var cooldown = NativeCooldown(skillId, out var mods);
         if (_supports.Count > 0 && !ReadyForAttack(skillId, mods ??= GemModifiers(skillId), now)) return false;
         if (cooldown.HasCooldown && !_skillCooldowns.Ready(skillId, cooldown, now)) return false;
-        if (!SpendMana(skillId, out sent)) return false;
+        if (!PayAttack(skillId, now, out sent)) return false;
         if (!heldPulse && GemOf(skillId) is { } started && started.Gem.Is("Channel"))
             BeginSupportChannel(now);
         if (_supports.Count > 0 && (mods ?? GemModifiers(skillId)).Reprieve) sent = [.. sent, .. Reprieve(skillId, now)];
@@ -81,6 +81,20 @@ public sealed partial class InstanceSessionPoe2
             if (recovery.Length > 0) sent = [.. sent, .. recovery];
         }
         return true;
+    }
+
+    // Restore stored uses when the cast finishes. The engine already charged mana and started
+    // Time Snap's own cooldown, which must survive the reset.
+    private IEnumerable<byte[]> TimeSnap(SkillCastPoe2 cast)
+    {
+        Schedule(cast.Start + cast.Seconds, _ =>
+        {
+            foreach (var id in _skillCooldowns.Skills.ToArray())
+                if (id != cast.SkillId && GemOf(id)?.Gem.Effect.Id != "TimeSnapPlayer")
+                    _skillCooldowns.Clear(id);
+            return [];
+        }, cancellable: true);
+        return [];
     }
 
     /// <summary>When a skill's next use is free again (null: one is free now).</summary>

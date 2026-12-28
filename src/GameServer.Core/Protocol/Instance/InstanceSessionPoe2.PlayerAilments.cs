@@ -36,7 +36,7 @@ public sealed partial class InstanceSessionPoe2
     public bool PlayerAilments { get; set; } = PlayerAilmentsDefault;
 
     /// <summary>The ailment chances' rolls (their own stream, so that the damage rolls do not move).</summary>
-    public Random AilmentRandom { get; set; } = new(92);
+    public Random AilmentRandom { get; set; }
 
     /// <summary>The smallest chill the player gets (percent; ours).</summary>
     public const double MinimumChillPercent = 5;
@@ -80,7 +80,7 @@ public sealed partial class InstanceSessionPoe2
     {
         (_playerHitParts, _playerHitRaw) = ([], []);
         if (!PlayerAilments && !CombatRules || monster < 0 || monster >= _monsters.Count) return damage;
-        _playerHitKind = HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null);
+        _playerHitKind = attack.HitProfile ?? HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null);
         if (now < _playerShockUntil) damage = (int)Math.Round(damage * (1 + _playerShock), MidpointRounding.AwayFromZero);
         var raw = _playerHitKind.Split(damage);
         // Wave 104 (Game_POE2_COMBAT_RULES): armour on the physical part, the resistances (a charm's among them) on the
@@ -196,7 +196,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A damage over time on the player: an ignite or a bleed replaces a weaker one (the time refreshed), poison stacks.
-    private IEnumerable<byte[]> AddPlayerDot(string kind, double perSecond, double seconds, bool stacks, string buff, double now)
+    private IEnumerable<byte[]> AddPlayerDot(string kind, double perSecond, double seconds, bool stacks, string? buff, double now)
     {
         if (perSecond <= 0) return [];
         if (_playerDots.Count == 0) (_playerDotFrom, _playerDotDue) = (now, 0);
@@ -209,6 +209,7 @@ public sealed partial class InstanceSessionPoe2
             if (perSecond > old.PerSecond) old.Trace = application;
             (old.PerSecond, old.Until) = (Math.Max(old.PerSecond, perSecond), Math.Max(old.Until, now + seconds));
         }
+        if (buff is null) return [];
         double until = _playerDots.Where(d => d.Kind == kind).Max(d => d.Until);
         int count = _playerDots.Count(d => d.Kind == kind && now < d.Until);
         return ApplyBuff(PlayerId, buff, until - now, now, stacks: stacks ? count : 1);

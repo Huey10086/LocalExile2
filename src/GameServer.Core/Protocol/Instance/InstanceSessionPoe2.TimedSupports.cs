@@ -58,8 +58,6 @@ public sealed partial class InstanceSessionPoe2
 
     private bool ReadyForAttack(uint id, SkillModifiers m, double now)
     {
-        if (m.BifurcateRequired > 0 && (!_strikeBonuses.TryGetValue(id, out var bonus)
-            || now >= bonus.Expires || bonus.Count < m.BifurcateRequired)) return false;
         if (m.RequiredBlocks > 0 && _blockedHits.Count(t => t > now - 4) < m.RequiredBlocks) return false;
         if (m.StillMs > 0 && Walk.StationarySeconds(now) * 1000 < m.StillMs) return false;
         if ((m.CadenceCap <= 0 && m.MoveBeforeReuse <= 0) || GemOf(id) is not { } g) return true;

@@ -20,7 +20,7 @@ public sealed partial class InstanceSessionPoe2
         // The supports that fit, with their speed, as the skill's record has them (InstanceGemsPoe2.Skill): the client swings
         // by the record, and the hits have to land with its swing.
         var supports = SupportsOf((byte)slot);
-        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports), supports);
+        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports, GearCastSpeed), supports);
     }
 
     /// <summary>
@@ -224,7 +224,7 @@ public sealed partial class InstanceSessionPoe2
             combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("consume_parry_debuff_on_hit_to_gain_X_frenzy_charges") ?? 0);
         if (raw is not null)
             weapon = weapon with { MinimumDamage = (int)raw.Minimum.Total, MaximumDamage = (int)raw.Maximum.Total };
-        ApplyStrikeBonus(skillId, modifiers, ref combat, now);
+        ApplySpentCombo(skillId, modifiers, ref combat);
         if (modifiers.ManaBurst) UseManaBurst(skillId, (from.X + aim.X, from.Y + aim.Y), now);
         AttackConditions(modifiers);
         double boost = AncestralSlam(skillId, g.Gem, modifiers, now);
@@ -553,6 +553,7 @@ public sealed partial class InstanceSessionPoe2
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
                 ? PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
+        if (use is { Modifiers.ComboRequired: > 0 }) damage = Increased(damage, use.Modifiers.ComboDamage);
         var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage)
             : AttackDamageTypes(use, set, damage, rawDamage, minimum, maximum, i, now, shot);
         if (types.Total <= 0) yield break;
@@ -592,10 +593,10 @@ public sealed partial class InstanceSessionPoe2
         foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
             yield return msg;
         if (use is null) yield break;
+        if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && (use.Gem.Is("Strike") || use.Gem.Is("MeleeSingleTarget")))
+            GainCombo(use.SkillId, now, use.Modifiers.ExtraCombo);
         if (before > _monsterLife[i])
         {
-            if (melee && use.WeaponSet == _weaponSet && (use.Gem.Is("Strike") || use.Gem.Is("MeleeSingleTarget")))
-                BuildStrikeBonus(use.SkillId, now, use.Modifiers.ExtraCombo);
             if (use.Modifiers is { ImpalingBlade: > 0 } or { Crystals: > 0 } or { Eruption: > 0 }) AfterWeaponHit(i, use, now);
             if (melee && use.Modifiers.WavesLeft > 0) IntimidatingWave(i, use, now);
             if (melee) MeleeRage(use.Modifiers, i, now);
