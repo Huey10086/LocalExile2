@@ -374,6 +374,7 @@ partial class Program
                     [.. monsters.Where(m => !m.Dormant).Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY)), .. chests.Select(c => (c.GridX, c.GridY))])];
                 // What was placed since the level's own were closed, before the session takes the grids.
                 layout = Poe2ClosedByPlaced(remote, Poe2AreaId(area), layout, serverObjects.Skip(levels), ServerLevelsPoe2.ClosingOf, Environment.GetEnvironmentVariable("Game_POE2_SENT_HULLS"));
+                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled);
                 walkable = layout.Walkable ?? walkable;
                 serverObjects = Poe2ArenaTests.WithPassed([.. serverObjects], Poe2ArenaTests.In(Poe2AreaId(area), objects), questFlagSet);
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
@@ -456,6 +457,7 @@ partial class Program
                     OnNextItemsLost = inventorySaves.IfNextItemsLost,
                     // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
                     WalkArea = layout.Cells is { } walkCells ? Poe2Pathfinder.Area.FromGrid(walkCells, layout.Width, layout.Height) : null,
+                    FieldGrounds = arenaFields,
                     // What a leap or a charge may cross (InstanceSessionPoe2.MoveEnds.cs).
                     ProjectileLayer = layout.ShotCells is { } over ? Poe2Pathfinder.Area.FromGrid(over, layout.Width, layout.Height) : null,
                     GroundHeights = layout.Heights is { } heights ? (heights, layout.Width, layout.Height) : null,

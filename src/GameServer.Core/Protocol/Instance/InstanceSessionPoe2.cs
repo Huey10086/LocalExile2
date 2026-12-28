@@ -1391,6 +1391,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
         sent.AddRange(MerchantSalesTick());   // wave 109: the local buyer's offline sales
         sent.AddRange(MonsterTick(now));
+        sent.AddRange(ArenaDoorsTick(now));
         sent.AddRange(StunTick(now));
         sent.AddRange(MonsterModsTick(now));
         sent.AddRange(SpeedTick(now));

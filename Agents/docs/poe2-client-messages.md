@@ -1123,7 +1123,7 @@ sections above.
 | `0x1ee` | `0x1ee` | world | `0x143522938` / `0x141f7bbc0` | `hdr 4 4@20 4@24 4@28 1@2c 1@2c (= 29 bytes after the id)` |  |  |
 | `0x1ef` | `0x1ef` | world | `0x1434e85b8` / `0x141dd89b0` | `hdr 1 (= 12 bytes after the id)` |  |  |
 | `0x1f0` | `0x1f0` | world | `0x143522978` / `0x141f7bcb0` | `hdr (= 11 bytes after the id)` |  |  |
-| `0x1f1` | `0x1f1` | world | `0x143522838` / `0x141f7cdf0` | `hdr 1 ?1 *1 *c141e33f50` |  |  |
+| `0x1f1` | `0x1f1` | world | `0x143522838` / `0x141f7cdf0` | `hdr 1 ?1 *1 *c141e33f50` | ChestObjectPoe2.BlockageMessage | sent |
 | `0x1f2` | `0x1f2` | world | `0x143522cd8` / `0x1421962c0` | `hdr 2 2@20 4@22 1@24 1@24 4@24 (= 25 bytes after the id)` | InstanceNpcsPoe2.TextAudioId | sent |
 | `0x1f3` | `0x1f3` | world | `0x143522798` / `0x1421964f0` | `hdr c141f5bad0 2 1@38` |  |  |
 | `0x1f4` | `0x1f4` | main | `0x143521d48` / `0x14216f120` | `1 4 2@18 2@1e (= 9 bytes after the id)` |  |  |

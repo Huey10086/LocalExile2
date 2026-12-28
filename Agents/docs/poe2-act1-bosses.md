@@ -295,13 +295,25 @@ The drops wait there, on the way of the main quest.
 
 ## The arena's force field
 
-`Metadata/MiscellaneousObjects/BossForceFieldDoor` stands in the arena's room (Draven's G1_8, G2_9_2, G4_2_2, G4_11_2). `BossBase.ot`,
+`Metadata/MiscellaneousObjects/BossForceFieldDoor` stands in the arena's room (22 areas of the campaign: G1_6 to G5_13). `BossBase.ot`,
 `door_type` 1: "forcefield blocks entrance on boss aggro, is removed on boss death". `InstanceSessionPoe2.ArenaDoors.cs` steps its
-Transitionable to 2 (S→C 0x2f9) when the nearest boss's fight starts and back to 1 at his death, his next form or a reset.
+Transitionable to 2 (S→C 0x2f9) for the fight of the nearest boss and back to 1 at his death, his next form or a reset.
 
-- Components on the wire: `TriggerableBlockage` is one byte, 0 for not blocked (1.0 client: vtable `0x143a96730`, reader `0x142236b30`).
-- That component takes no update (`+0xb0` is a bare `ret`), so the field is drawn but does not stop a player. The message that
-  blocks the terrain under it is not decoded.
+- Components on the wire: `TriggerableBlockage` is one byte, 0 for not blocked, or 1, a count and as many sections of the model (1.0 client:
+  vtable `0x143a96730`, reader `0x142236b30`; build 27643583: `0x143ae2428`, `0x142244cc0`). No section named: all of the model's.
+- That component takes no update (`+0xb0` is a bare `ret`): the 0x2f9 only draws the field. S→C 0x1f1 (wire 0x206) closes the ground: after the
+  object header u8 1, u8 count, the sections; u8 0 gives it back (build 27643583: reader `0x142484cb0`, handler `0x142533de3`, on
+  `0x142243f50`, off `0x142244590`). "On" lays the `Hull` of the door's model over the ground, `proj_tri` for walks and shots alike.
+- The level gives a door its own model: `force_wall.ao` (39 cells wide), `force_wall_extra_width.ao` (65: G1_6, G1_13_2) or G3_14's
+  `boss_door_forcefield.ao` (68). `Program.Poe2ArenaFields.cs` lays the same hull over grids of the session's own. With seed 1 no way leads round any of
+  the fields of the 22 areas (`ArenaFieldsPoe2Tests`). An unknown hull (no game files), or `Game_POE2_QUEST_BLOCKERS=0`: a picture on both sides.
+- Who stands in the doorway: `BossForceFieldDoor.ot` has `shunt_objects_away`. The client moves each body whose cell has no more room for it along the line
+  across the field, as far as the longer side of its bounds, towards the nearer end first, to the first cell with room (`0x142245270`,
+  `0x142245470`), but not in lockstep (world `+0x68c` = 2), which it plays here. So the server does it by the same rule and sends 0x1dd.
+- OURS: the field waits until the player is on the boss's side, and goes down when he is put outside alive (a checkpoint's travel). Our bosses
+  notice him by `MaxAgroRange`, often from outside the door (the Goblin Giant: 135 cells, the door 86 away; the Queen of Filth: 200 and 161).
+  A field that closed at once would keep him out for good. What the real server does then is not in the client. His minions that are left
+  outside are brought to him, as after a checkpoint's travel (ours too).
 - The bosses' own `door_type` values are not in the client; the nearest boss of the area is the server's rule.
 - `BossForceFieldDoorVisuals` (G4_11_2) has no known trigger and is not served.
 

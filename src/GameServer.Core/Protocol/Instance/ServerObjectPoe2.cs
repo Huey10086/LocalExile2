@@ -21,7 +21,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// type vtables have <c>ret 0</c> as the component builder), so no bytes and no component index. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
 /// <item>ControlZone, LimitedLifespan, Brackets: no data (each component's creation reader is <c>ret 0</c>, build 27491293).
-/// Buffs: u16 count 0. TriggerableBlockage: u8 0 (reader 0x142236b30: anything else is followed by its cells).</item>
+/// Buffs: u16 count 0. TriggerableBlockage: u8 0, or 1 and the sections of its model that
+/// block (<see cref="Shut"/>; reader 0x142236b30).</item>
 /// <item>Life and Actor, of an NPC that is no monster (the interlude's Djinn order): as a monster's, with its .ot's
 /// base_maximum_life (<see cref="MaximumLife"/>); at life 0 the Actor's reader (0x14252fc30) would want a death's data.</item>
 /// </list>
@@ -142,6 +143,9 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <paramref name="maximumLife"/>.</summary>
     public static bool CanSerialize(IReadOnlyList<string> components, uint maximumLife = 0) => components.Count > 0 &&
         components[0] == "Positioned" && components.All(c => Supported.Contains(c) || maximumLife > 0 && Living.Contains(c));
+
+    /// <summary>Its TriggerableBlockage is on: the ground under its model is closed.</summary>
+    public bool Shut { get; init; }
 
     /// <summary>What a shrine's component says (<see cref="World.Poe2Shrines"/>).</summary>
     public ShrinePart? Shrine { get; init; }
@@ -376,7 +380,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 case "InteractionAction":
                     w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
                     break;
-                case "TriggerableBlockage": w.U8(0); break;
+                case "TriggerableBlockage": if (Shut) w.U8(1).U8(0); else w.U8(0); break;   // on, no section named: all of the model's
                 case "NPC": w.U8(1).U8(0xff); break;
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Buffs": w.U16(0); break;
