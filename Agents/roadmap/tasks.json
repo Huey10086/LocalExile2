@@ -3475,7 +3475,7 @@
     "title": "Trace Infernal Cry through a refused attack",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: SkillKindsPoe2Tests.Infernal_Cry_taunts_and_empowers_the_next_attack. WarriorCriesPoe2Tests.Infernal_Cry_gives_the_next_melee_attack_its_share_as_fire compares the empowered and the ordinary attack (private data). A melee attack that is refused because the mana does not pay for it still uses up the attack that Infernal Cry empowered: the count goes from 1 to 0 when the use arrives, before the cost is asked (NoteSkillUse runs before the attack). Expected: a refused attack leaves the empowerment for the next one that starts.",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Infernal_Cry_taunts_and_empowers_the_next_attack. WarriorCriesPoe2Tests.An_attack_refused_for_its_mana_leaves_the_cry_for_the_next_one and AmbushStrikesPoe2Tests.An_attack_refused_for_its_mana_takes_neither_a_burst_nor_Stealth play the scene of the check. Whether a use will be refused is asked before anything waiting for the next use is taken: every warcry, Temper Weapon, Viper Strike's bursts, bounties, the wisps, and Stealth. That a refused use keeps them is inferred; the client data does not say it.",
     "task": "Trigger the warcry, attempt an unaffordable attack and then execute two valid attacks.",
     "verify": "Verify refusal leaves the empowerment intact. Compare the subsequent empowered and ordinary damage with a control without the refusal.",
     "files": [
@@ -3486,8 +3486,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "WarriorCriesPoe2Tests.An_attack_refused_for_its_mana_leaves_the_cry_for_the_next_one and AmbushStrikesPoe2Tests.An_attack_refused_for_its_mana_takes_neither_a_burst_nor_Stealth passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. A refused attack keeps the empowerment, and the attacks after it hit as in a run without the refusal."
   },
   {
     "id": "COMBAT-01",

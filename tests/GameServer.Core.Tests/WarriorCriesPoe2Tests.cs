@@ -168,4 +168,34 @@ public class WarriorCriesPoe2Tests
         Assert.Equal(2 * free.Count, shaken.Count);
         Near(free.Sum(h => h.Life) * (2 + quality * 0.5 / 100), shaken.Sum(h => h.Life));
     }
+
+    [Fact]
+    public void An_attack_refused_for_its_mana_leaves_the_cry_for_the_next_one()
+    {
+        if (!Ready) return;
+        (List<(double At, int Monster, double Life)> Hits, int Left) Strikes(bool refused)
+        {
+            var s = Fight(Infernal, 1, 0, [Still(206, 200)], wear: [Base(5)], others: (Boneshatter, 1));
+            Hits(s, 1, 3, 1, aim: (1, 0));
+            Assert.Equal(1, s.EmpoweredAttacks);
+            if (refused)
+            {
+                s.Arrange("mana", 3, "off");
+                WornStats.Set(s, "_playerMana", 0);
+                s.BonusPlayerStats["base_mana_cost_+"] = 1000;
+                Assert.Empty(Hits(s, 3, 5, 1, target: 0, slot: 1));
+                Assert.Equal(1, s.EmpoweredAttacks);
+                s.BonusPlayerStats.Remove("base_mana_cost_+");
+                s.Arrange("mana", 5, "on");
+            }
+            var hits = Hits(s, 5, 7, 1, target: 0, slot: 1);
+            hits.AddRange(Hits(s, 7, 9, 1, target: 0, slot: 1));
+            return (hits, s.EmpoweredAttacks);
+        }
+        var (plain, after) = (Strikes(false), Strikes(true));
+        Assert.Equal((2, 2), (plain.Hits.Count, after.Hits.Count));
+        Assert.Equal(plain.Hits.Select(h => h.Life), after.Hits.Select(h => h.Life));
+        Assert.True(after.Hits[0].Life > after.Hits[1].Life * 1.2);
+        Assert.Equal((0, 0), (plain.Left, after.Left));
+    }
 }

@@ -281,4 +281,36 @@ public class AmbushStrikesPoe2Tests
         Assert.True(Lost(s, 0) > 0);
         Assert.Equal(0, s.BurstingAttacks(2.5));
     }
+
+    // A refused use takes nothing of Stealth or of Viper Strike's bursts.
+    [Fact]
+    public void An_attack_refused_for_its_mana_takes_neither_a_burst_nor_Stealth()
+    {
+        if (!Ready) return;
+        var s = World(Viper, 1, false, true, Still(206, 200));
+        void Refused(double at)
+        {
+            int mana = s.PlayerMana;
+            s.Arrange("mana", at, "off");
+            WornStats.Set(s, "_playerMana", 0);
+            var c = s.MonsterCell(0, at);
+            Assert.DoesNotContain(s.Handle(PresetWorldPoe2.UseOn(Slot(), s.MonsterId(0), c.X, c.Y), at), m => m[0] == 1 && m[1] == 0xc8);    // no action
+            s.Handle(Release, at + 0.005);
+            WornStats.Set(s, "_playerMana", mana);
+            s.Arrange("mana", at + 0.006, "on");
+        }
+        Refused(1.01);
+        Assert.True(s.InStealth);
+        Strike(s, 1.05);                        // an ambush still
+        Assert.False(s.InStealth);
+        Run(s, 1.06, 4);
+        Assert.Equal(3, s.BurstingAttacks(4));
+        Refused(4);
+        Assert.Equal(3, s.BurstingAttacks(4.1));
+        double before = Lost(s, 0);
+        Strike(s, 4.2);
+        Run(s, 4.21, 5.7);
+        Assert.Equal(2, s.BurstingAttacks(5.7));
+        Assert.True(Lost(s, 0) > before);
+    }
 }
