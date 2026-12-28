@@ -36,8 +36,18 @@ public sealed class Poe2Microtransactions
 
     /// <summary>The microtransaction a shop item id grants, or null. A guild item ("GuildVaalCacheStashSkin") is the same
     /// microtransaction as the personal one without the prefix when MtxTypes has no row of its own for it.</summary>
-    public Mtx? Find(string shopId) =>
-        _byId.GetValueOrDefault(shopId) ?? (shopId.StartsWith("Guild", StringComparison.Ordinal) ? _byId.GetValueOrDefault(shopId[5..]) : null);
+    public Mtx? Find(string shopId)
+    {
+        if (_byId.TryGetValue(shopId, out var exact)) return exact;
+        if (!shopId.StartsWith("Guild", StringComparison.Ordinal)) return null;
+        if (_byId.TryGetValue(shopId[5..], out var personal)) return personal;
+
+        // Only this 1.0.1 guild offer spells "Masters" with a capital M. Both catalogue
+        // offers name the same HASH32. Keep the general lookup ordinal and case-sensitive.
+        return shopId == "GuildTheForgeMastersMapDevice" &&
+            _byId.TryGetValue("TheForgemastersMapDevice", out var device) &&
+            device.Hash == 3311923916u && ByHash(device.Hash) == device ? device : null;
+    }
 
     public Mtx? ByHash(uint hash) => _byHash.GetValueOrDefault(hash);
 

@@ -194,6 +194,85 @@ public class MtxShopPoe2Tests
     }
 
     [Fact]
+    public void A_guild_purchase_refreshes_the_correct_list_immediately_and_when_reopened()
+    {
+        var session = InWorld(400, owned: [Horns.Hash]);
+        session.SetUpGuild(true, "Test", new SavedGuild("Exiles", "EXL", Points: 100), [], _ => { }, null);
+        var buy = session.Handle(Purchase("GuildBanditOtterPet", 50, true), 1);
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(buy[^1]));
+        Assert.Equal(InstanceShopPoe2.Balance(400, 50), buy[^2]);
+        Assert.Equal(3, buy.Count);
+        Assert.Equal(InstanceMicrotransactions.StoreSecond, OwnedOf(buy[0]).List);
+        Assert.Equal([(Otter.Hash, 6216u)], OwnedOf(buy[0]).Records);
+        Assert.Equal(buy[0], Assert.Single(session.Handle(Convert.FromHexString("02250008"), 2)));
+        var all = session.Handle(Convert.FromHexString("0225001F"), 3);
+        Assert.Equal(buy[0], all[4]);
+        Assert.Equal([(Horns.Hash, 101u)], OwnedOf(all[1]).Records);
+        Assert.Equal(InstanceShopPoe2.HideoutUnlocks(), all[2]);
+    }
+
+    [Theory]
+    [InlineData("SkinTransfer")]
+    [InlineData("SkinTransferPack10")]
+    [InlineData("SkinTransferPack50")]
+    [InlineData("HideoutMusicPlayer")]
+    [InlineData("GuildHideoutMusicPlayer")]
+    [InlineData("GuildMemberSlotBundle")]
+    public void Unavailable_services_do_not_grant_a_placeholder_or_charge_points(string id)
+    {
+        var table = new Poe2Microtransactions([new(id, 4, 37, "Placeholder")]);
+        var session = InWorld(200, table: table);
+        session.ExplainOfflineShopFailures = true;
+        session.SetUpGuild(true, "Test", new SavedGuild("Exiles", "EXL", Points: 200), [], _ => Assert.Fail("guild write"), null);
+        var reply = session.Handle(Purchase(id, 50, id.StartsWith("Guild", StringComparison.Ordinal)), 1);
+        Assert.Equal(2, reply.Count);
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(reply[^1]));
+        Assert.Equal(200u, session.ShopPoints);
+        Assert.Equal(200u, session.GuildPoints);
+        Assert.Empty(session.GuildMicrotransactions);
+        Assert.Empty(session.OwnedMicrotransactions);
+    }
+
+    [Theory]
+    [InlineData("TransmutedPeddlersRain", 3485038435u)]
+    [InlineData("ExaltedPeddlersRain", 1175625017u)]
+    [InlineData("ChaoticPeddlersRain", 4252646805u)]
+    public void Shared_decoration_needs_its_exact_catalogue_id_and_hash(string name, uint hash)
+    {
+        var row = new Poe2Microtransactions.Mtx("Guild" + name, 7952, hash, "Rain");
+        var s = InWorld(10, table: new([row]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(s.Handle(Purchase(name, 5), 1)[^1]));
+        Assert.Equal([hash], s.OwnedMicrotransactions);
+        Assert.Empty(s.GuildMicrotransactions);
+        foreach (var wrong in new[] { row with { Hash = hash + 1 }, row with { Id = "GuildUnrelated" } })
+        {
+            s = InWorld(10, table: new([wrong]));
+            Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(s.Handle(Purchase(name, 5), 2)[^1]));
+            Assert.Equal(10u, s.ShopPoints);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_bundle_containing_an_unavailable_service_never_grants_or_charges_even_for_a_valid_first_part(bool guild)
+    {
+        var prefix = guild ? "Guild" : "";
+        var invalid = new Poe2Microtransactions.Mtx("ChaosHideout", 51, 153, "Hideout");
+        var session = InWorld(80, table: new([Otter, invalid]));
+        session.SetUpGuild(true, "Test", new SavedGuild("Exiles", "EXL", Points: 80), [], _ => Assert.Fail("guild write"), null);
+        var bundle = new Poe2ShopBundles.Bundle(prefix + "TestSet", "Set", 40, guild,
+            [new(prefix + Otter.Id, 1, Otter.Hash), new(prefix + invalid.Id, 1, invalid.Hash)]);
+        session.SetUpShopBundles(new([bundle]));
+        var reply = session.Handle(Purchase(bundle.Id, 40, guild), 1);
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(Assert.Single(reply)));
+        Assert.Equal(80u, session.ShopPoints);
+        Assert.Equal(80u, session.GuildPoints);
+        Assert.Empty(session.OwnedMicrotransactions);
+        Assert.Empty(session.GuildMicrotransactions);
+    }
+
+    [Fact]
     public void The_lists_request_is_answered_list_by_list()
     {
         Assert.Equal(InstanceMicrotransactions.Lists.Records | InstanceMicrotransactions.Lists.StoreOwned | InstanceMicrotransactions.Lists.Hideouts,

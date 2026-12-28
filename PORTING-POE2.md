@@ -5844,7 +5844,8 @@ Every purchase now sends what it grants first (`InstanceShopPoe2.Completed`: the
 record by hash with record byte `+0x08` bit 0 clear (sent 0) and opens the "Equip Cosmetic" menu.
 
 *The owned lists.* `0x225` was not framed before (the shop's lists stayed unanswered): now records and store owned get
-the account's owned microtransactions, hideouts and the guild's lists empty. Live 2026-11-29, the first answer to the
+the account's owned microtransactions. The guild store has its own records and both hideout lists stay empty.
+Live 2026-11-29, the first answer to the
 shop's `0x225 07` (`0x227` 0, `0x227` 1, `0x228`, all empty) crashed the client at `0x1408d66a5` in `0x1408d65e0`.
 That function is the hideout test, not the cosmetics' one. Its argument is a Hideouts row (93 bytes: the `0x5d` the
 divide recovers). A row with IsEnabled (`+0x32`) and an MtxType (`+0x45`) is looked up in the `0x228` lists (`+0x4128`,
@@ -6044,8 +6045,16 @@ ids have no row and are added by name, the only part not read from a table: `Sta
 `PremiumQuadTab`, `TradeStashTabBundle` 6 × `TradeStashTab`, and the mixed ones (`ExilesStashBundleAncients`
 thirteen tabs, `CurrencyHoardersBundle` / `CurrencyCollectorsBundle` a Currency tab and cosmetics,
 `SpeedrunnersMappingBundle` / `MappersAzmerianStarterKit` a Map tab and cosmetics). `BuyBundle` appends a bundle's tab parts itself (with its
-cosmetics, in one purchase). Refused: `UpgradeToPremiumStashTab` (no ShopItemToStashId row; which tab it upgrades is
-not in the cart's `0x140`, maybe its second wstr: not derived), guild tabs without a guild (with one: wave 60).
+cosmetics, in one purchase). Guild tabs require a guild (wave 60).
+
+**Upgrade an existing tab.** The offline rule for `UpgradeToPremiumStashTab` is to upgrade the first personal Normal
+tab in storage order, starting with the four free tabs and then purchased Normal tabs. The cart's `0x140` has no
+verified selector. An unknown nonempty second string is rejected without charging. Normal and Premium must be the
+same 12 × 12 size. The purchase sends the updated personal list, balance and result without creating an inventory.
+Items, folder membership and merchant indices stay in place. Rename and colour use the existing premium settings.
+The price and settings go through `set_stash_tabs` together. Tagged `FreeTab` records in this control message go
+into the account's optional `Poe2FreeTabUpgrades` field, leaving the appended tab list and its storage positions
+unchanged on older accounts. The original client selection policy and live panel refresh remain unverified.
 
 **Sizes.** StashType columns 3 and 4 are the inventory's width and height, as on PoE1 (18-stash §4): Normal, Premium,
 Merchant's, Relic 12 × 12, Quad 24 × 24; the special tabs count their slots' cells (Currency 53 × 4, Essence 88 × 4,
@@ -6129,7 +6138,7 @@ saved stash.
 | Breach (`BreachTab`) | 22 | 13 × 5 | granted | 29 slots in 4 rows | — |
 | Abyss (`AbyssTab`) | 23 | 12 × 3 | granted | 21 slots in 3 rows | — |
 | Relic (`RelicTab`, no table row) | 24 | 12 × 12 | granted | relics, any cell | its sub-groups (RelicStashTabSubGroup) |
-| Upgrade to Premium (`UpgradeToPremiumStashTab`) | — | — | refused (DoesNotExist) | — | which tab the cart names |
+| Upgrade to Premium (`UpgradeToPremiumStashTab`) | 1 | 12 × 12 | in place | first normal personal tab | native selection policy |
 
 Not seen live: none of the special pages. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
 type and size, saved, back after a relog); the slot cells are the data's in the client's own columns (above), the
@@ -6567,19 +6576,24 @@ row-26 inventory of that manager as the guild's (`0x140447100`). As PoE1 (manage
 the grid's messages; Ctrl + click with the guild stash open carries kind 1 in the kind byte's low bits (`0x101`,
 `0x102`, `0x106`, wave 52) and is handled before the personal stash's. A move that changes the guild stash saves the
 inventory, the guild stash (and the personal stash if it changed too) in one "set_items". A saved stack above the item's
-own size comes back in stacks of that size. The guild starts with one tab; each Premium Guild Stash Tab bought adds one
+own size uses the layout's stack limit and splits into inventory-sized stacks on withdrawal. The guild starts
+with one tab. Each Premium Guild Stash Tab bought adds one
 (at most 32).
 
 **Guild points.** The guild has a points balance (`SavedGuild.Points`); `/myguild points [set] <amount>` adds or sets
 it (answered with the chat line and `0x14a` carrying it in the guild field). The shop code reaches the guild through
 `IGuildPoints` (`HasGuild`, `GuildPoints` for `0x14a`'s third u32 / local player `+0x42f4`, `SpendGuildPoints`,
-`GuildMicrotransactions` for `0x227` list 3); the only edit in the shop is one line in `Buy`: a `0x140` with the guild
-flag while the player has a guild is paid from the guild's points (`BuyForGuild`), else refused as before. A purchase
+`GuildMicrotransactions` for `0x227` list 3); a `0x140` with the guild flag and a guild product ID
+uses the guild's points (`BuyForGuild`). A missing membership or mismatched store is refused. A purchase
 of `GuildStashTab` adds a tab (with the stash already opened, its `0xdf` and the new list follow the result); a guild
 cosmetic is granted to the guild's owned list by its MtxTypes row, the catalogue id's or, for the catalogue's "Guild…"
-copies that have none, the personal item's (`GuildKaruiWellDecoration` → `KaruiWellDecoration`); anything else
-(the other guild tabs, member slots, bundles) is refused (MicrotransactionDoesNotExist). The account's points are not
-touched.
+copies that have none, the personal item's (`GuildKaruiWellDecoration` → `KaruiWellDecoration`). A guild purchase
+leaves personal points and ownership alone.
+
+On 1.0.1 the catalogue's `GuildTheForgeMastersMapDevice` and the MtxTypes row `TheForgemastersMapDevice`
+differ in case as well as prefix. Both use HASH32 `3311923916`. This one alias requires the exact row ID and
+hash. `GuildMapDevicePoe2Tests` checks the saved guild, the guild list on reopen and a repeated purchase.
+Placing the device in a guild hideout is outside that check.
 
 **CLIENT-05, live** (build 27491293, 2026-12-24; the client in standalone mode in a closed loopback network, two disposable
 local accounts). Before the change the panel created a guild, but showed no member, no name box and no status box. After it:
@@ -14166,3 +14180,23 @@ that would end in another monster's body ends before it (8 cells at least) or be
 
 **Known and left alone:** in a pack, monsters whose bodies already overlap can hold one another for seconds: the search leaves such bodies out and the step check refuses the step. With
 `Game_POE2_MONSTER_WAY_OUT=1` (the client's rule by its code; off until a film shows it) that does not happen in the simulation.
+
+### Offline shop eligibility and guild layouts
+
+The guild stores an optional positional list of tab types alongside its count. A missing list preserves
+the original normal grids. Purchases queue one snapshot for the debit and tab type. Manager 2 uses
+separate sub-inventory IDs from 0x20000 for waystone pages and unique categories. Their slot rules,
+stack limits and placement use the personal layout tables. Guild Abyss and Relic offers use the matching
+personal tab definitions when their exact guild mappings are absent. A missing saved layout preserves
+items and keeps the grid closed. Personal inventory keys never change during a guild purchase.
+
+The offline Gateway explains unavailable hideouts, music players, member slots and skin transfers before
+payment. The same check applies to bundle parts and when messages are disabled. Existing records stay intact.
+Set `Game_POE2_PANEL_LANGUAGE=zh` for Chinese shop notices. English is the default.
+Three personal Peddler's Rain offers share guild rows. Each alias requires the matching ID and hash.
+A rejected save callback leaves the pending guild purchase or upgrade unpublished. The Gateway still queues
+writes asynchronously, so a later disk failure is outside this check.
+
+The guild Forgemaster device is a collection record only until
+hideout placement works. Protocol tests and local table probes exercise purchasing and reloading.
+Client rendering and placement still require live verification.

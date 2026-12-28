@@ -12,7 +12,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Guilds (PORTING-POE2.md, wave 60; seen live on 1.0 for CLIENT-05): the guild messages' layouts,
 /// creating, renaming and leaving, the guild stash on the camp's GuildStash object, guild points for the shop's guild
 /// purchases, and the guild saved with the account through Auth.</summary>
-public class GuildPoe2Tests
+public partial class GuildPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, GuildTab0 = 0x900;
@@ -337,6 +337,27 @@ public class GuildPoe2Tests
         Assert.Single(saves.Moves);
     }
 
+    [Theory]
+    [InlineData("GuildKaruiWellDecoration", false, true)]
+    [InlineData("KaruiWellDecoration", true, true)]
+    [InlineData("GuildMemberSlotBundle", true, true)]
+    [InlineData("GuildKaruiWellDecoration", true, false)]
+    public void Wrong_shop_or_missing_grants_explain_the_refusal_and_keep_both_balances(string id, bool guild, bool member)
+    {
+        var saved = new Saves();
+        var session = InWorld(saved, member ? new SavedGuild("Exiles", "EXL", Points: 120) : null, shopPoints: 500);
+        session.ExplainOfflineShopFailures = true;
+        var reply = session.Handle(Purchase(id, 50, guild), 1);
+        Assert.Equal(2, reply.Count);
+        Assert.Equal(InstanceShopPoe2.ChatLineId, Id(reply[0]));
+        Assert.Equal(member ? InstanceShopPoe2.DoesNotExist : InstanceShopPoe2.NotEnoughPoints, ResultOf(reply[^1]));
+        Assert.Equal(500u, session.ShopPoints);
+        Assert.Equal(member ? 120u : 0u, session.GuildPoints);
+        Assert.Empty(session.GuildMicrotransactions);
+        Assert.Empty(session.OwnedMicrotransactions);
+        Assert.Empty(saved.Guilds);
+    }
+
     [Fact]
     public void Guild_purchases_pay_with_guild_points()
     {
@@ -369,6 +390,134 @@ public class GuildPoe2Tests
         Assert.Equal([InstanceInventoriesPoe2.AddInventoryId, InstanceStashPoe2.TabListId, InstanceShopPoe2.BalanceId, InstanceShopPoe2.PurchaseResultId],
             third.Select(Id));
         Assert.Equal(InstanceInventoriesPoe2.AddInventory(0x902, InstanceStashPoe2.TabSlot, 2), third[0]);
+    }
+
+    static readonly Poe2Microtransactions.Mtx Cache = new("VaalCacheStashSkin", 7701, 1562903633, "Vaal Cache Stash");
+    static readonly Poe2Microtransactions.Mtx GuildCache = new("VaalCacheGuildStashSkin", 7702, 3524738902, "Vaal Cache Guild Stash");
+    static readonly Poe2ShopBundles.Bundle CacheSet = new("GuildVaalCacheStashBundle", "Vaal Cache", 120, true,
+        [new("Guild" + Cache.Id, 1, Cache.Hash), new("Guild" + GuildCache.Id, 1, GuildCache.Hash)]);
+
+    static InstanceSessionPoe2 GuildShop(Saves saves, SavedGuild guild, Poe2ShopBundles.Bundle? offer = null)
+    {
+        var session = InWorld(saves, guild);
+        session.SetUpShop(500, [Cache.Hash], new([Cache, GuildCache, Well]), (_, _) => Assert.Fail("No personal write for a guild purchase."));
+        session.SetUpShopBundles(new([offer ?? CacheSet]));
+        return session;
+    }
+
+    [Theory]
+    [InlineData("GuildVaalCacheStashBundle", 120, 1562903633u, 3524738902u)]
+    [InlineData("GuildShatteredMirrorStashBundle", 135, 206576451u, 2344565100u)]
+    [InlineData("GuildAfflictedAltarStashBundle", 125, 1698175246u, 4067760212u)]
+    public void Real_guild_stash_skins_buy_both_parts_in_one_save(string id, uint cost, uint first, uint second)
+    {
+        var cosmetics = PresetWorldPoe2.Table("mtx.json");
+        var bundles = PresetWorldPoe2.Table("mtx-bundles.json");
+        if (!File.Exists(cosmetics) || !File.Exists(bundles)) return;
+        var saved = new Saves();
+        var s = InWorld(saved, new SavedGuild("Exiles", "EXL", Points: 500));
+        s.SetUpShop(800, [first], Poe2Microtransactions.Load(cosmetics), (_, _) => Assert.Fail("Wrong balance."));
+        s.SetUpShopBundles(Poe2ShopBundles.Load(bundles));
+
+        var answer = s.Handle(Purchase(id, cost, true), 1);
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answer[^1]));
+        Assert.Equal(InstanceShopPoe2.Balance(800, 500 - cost), answer[^2]);
+        Assert.Equal([first, second], s.GuildMicrotransactions);
+        Assert.Equal([first], s.OwnedMicrotransactions);
+        var guild = Assert.Single(saved.Guilds)!;
+        Assert.Equal([first, second], guild.Microtransactions);
+        Assert.Equal(500 - cost, guild.Points);
+        Assert.Equal(1, guild.Tabs);
+        Assert.Equal(InstanceShopPoe2.AlreadyOwned, ResultOf(s.Handle(Purchase(id, cost, true), 2)[^1]));
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(s.Handle(Purchase("GuildMemberSlotBundle", 100, true), 3)[^1]));
+        Assert.Equal(guild.Points, s.GuildPoints);
+        Assert.Single(saved.Guilds);
+    }
+
+    [Fact]
+    public void A_partly_owned_guild_bundle_adds_only_missing_parts_and_cannot_be_billed_again_after_reload()
+    {
+        var saved = new Saves();
+        var s = GuildShop(saved, new SavedGuild("Exiles", "EXL", Points: 300, Microtransactions: [Well.Hash, GuildCache.Hash]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(s.Handle(Purchase(CacheSet.Id, 120, true), 1)[^1]));
+        var guild = Assert.Single(saved.Guilds)!;
+        Assert.Equal(180u, guild.Points);
+        Assert.Equal([Cache.Hash, Well.Hash, GuildCache.Hash], guild.Microtransactions);
+        var reloaded = GuildShop(saved, guild);
+        Assert.Equal(InstanceShopPoe2.AlreadyOwned, ResultOf(reloaded.Handle(Purchase(CacheSet.Id, 120, true), 2)[^1]));
+        Assert.Equal(InstanceShopPoe2.AlreadyOwned, ResultOf(reloaded.Handle(Purchase("Guild" + Cache.Id, 50, true), 3)[^1]));
+        Assert.Single(saved.Guilds);
+        Assert.Equal(180u, reloaded.GuildPoints);
+        Assert.Equal(500u, reloaded.ShopPoints);
+        Assert.Equal([Cache.Hash], reloaded.OwnedMicrotransactions);
+    }
+
+    [Fact]
+    public void Guild_bundle_refusals_leave_both_wallets_and_all_ownership_untouched()
+    {
+        var first = CacheSet.Parts[0];
+        var last = CacheSet.Parts[1];
+        foreach (var invalid in new[]
+        {
+            CacheSet with { Guild = false },
+            CacheSet with { Parts = [] },
+            CacheSet with { Parts = [first, first] },
+            CacheSet with { Parts = [first, last with { Hash = 0 }] },
+            CacheSet with { Parts = [first, last with { Hash = Well.Hash }] },
+            CacheSet with { Parts = [first, last with { Quantity = 2 }] },
+            CacheSet with { Parts = [first, last with { Id = GuildCache.Id }] },
+            CacheSet with { Parts = [first, last with { Id = "GuildNoSuchSkin" }] },
+            CacheSet with { Parts = [first, new("GuildMemberSlot", 10, 0)] }
+        })
+            Refused(invalid, 300, 120, InstanceShopPoe2.DoesNotExist);
+        Refused(CacheSet, 119, 120, InstanceShopPoe2.NotEnoughPoints);
+        Refused(CacheSet, 300, 0, InstanceShopPoe2.DoesNotExist);
+        Refused(CacheSet, 300, 121, InstanceShopPoe2.DoesNotExist);
+
+        static void Refused(Poe2ShopBundles.Bundle offer, uint points, uint price, ushort code)
+        {
+            var saved = new Saves();
+            var s = GuildShop(saved, new SavedGuild("Exiles", "EXL", Points: points, Microtransactions: [Well.Hash]), offer);
+            var reply = s.Handle(Purchase(offer.Id, price, true), 1);
+            Assert.Equal(code, ResultOf(Assert.Single(reply)));
+            Assert.Equal(points, s.GuildPoints);
+            Assert.Equal(500u, s.ShopPoints);
+            Assert.Equal([Cache.Hash], s.OwnedMicrotransactions);
+            Assert.Equal([Well.Hash], s.GuildMicrotransactions);
+            Assert.Empty(saved.Guilds);
+        }
+    }
+
+    [Fact]
+    public void Guild_purchase_cannot_substitute_another_cosmetic_or_strip_the_guild_prefix_twice()
+    {
+        var saved = new Saves();
+        var s = GuildShop(saved, new SavedGuild("Exiles", "EXL", Points: 300));
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, s.SpendGuildPoints("Guild" + Cache.Id, 50, Well.Hash));
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, s.SpendGuildPoints("GuildUnknown", 50, Cache.Hash));
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, s.SpendGuildPoints(Cache.Id, 50, Cache.Hash));
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(s.Handle(Purchase("GuildGuild" + Cache.Id, 50, true), 1)[^1]));
+        Assert.Empty(saved.Guilds);
+        Assert.Empty(s.GuildMicrotransactions);
+        Assert.Equal(300u, s.GuildPoints);
+    }
+
+    [Theory]
+    [InlineData("GuildStashTab", 50)]
+    [InlineData("GuildVaalCacheStashBundle", 120)]
+    public void A_failed_guild_save_callback_does_not_publish_a_purchase(string id, uint price)
+    {
+        var guild = new SavedGuild("Exiles", "EXL", Points: 300);
+        var s = GuildShop(new Saves(), guild);
+        s.SetUpGuild(true, "Probe", guild, [], _ => throw new IOException("Cannot queue save."), null);
+        Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(Assert.Single(s.Handle(Purchase(id, price, true), 1))));
+        Assert.Equal(guild, s.Guild);
+        Assert.Empty(s.GuildMicrotransactions);
+        Assert.Equal(300u, s.GuildPoints);
+        var saves = new Saves();
+        s.SetUpGuild(true, "Probe", s.Guild, [], saves.Guilds.Add, null);
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(s.Handle(Purchase(id, price, true), 2)[^1]));
+        Assert.Equal(300 - price, Assert.Single(saves.Guilds)!.Points);
     }
 
     [Fact]
@@ -455,7 +604,7 @@ public class GuildPoe2Tests
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
-            var guild = new SavedGuild("Exiles", "EXL", "Hi", 30, 2, 99, [Well.Hash]);
+            var guild = new SavedGuild("Exiles", "EXL", "Hi", 30, 2, 99, [Well.Hash], [0, 7]);
 
             var set = directory.Handle(new() { Op = "set_guild", Ticket = info.U32_38, Guild = guild });
             var moved = directory.Handle(new() { Op = "set_items", Ticket = info.U32_38, Items = [], GuildStash = [new(GuildTab0, 1, 2, Wisdom.Hash, 3)] });
@@ -467,6 +616,17 @@ public class GuildPoe2Tests
             Assert.Equal([Well.Hash], resolved.Guild.Microtransactions);
             Assert.Equal([new SavedItem(GuildTab0, 1, 2, Wisdom.Hash, 3)], resolved.GuildStash);
             Assert.Null(accounts.GetAccount(account.Id)!.Poe2Stash);       // the personal stash is not touched
+            ulong order = 0;
+            var cart = GuildShop(new Saves(), resolved.Guild);
+            cart.SetUpGuild(true, account.Name, resolved.Guild, resolved.GuildStash, changed =>
+                Assert.True(directory.Handle(new() { Op = "set_guild", Ticket = info.U32_38, Session = resolved.Session, Order = ++order, Guild = changed }).Ok), null);
+            cart.Handle(Chat("/myguild points 100"), 1);
+            Assert.Equal(InstanceShopPoe2.Success, ResultOf(cart.Handle(Purchase(CacheSet.Id, 120, true), 2)[^1]));
+            var purchased = directory.Handle(new() { Op = "resolve", Ticket = info.U32_38 }).Guild!;
+            Assert.Equal(10u, purchased.Points);
+            Assert.Equal([Cache.Hash, Well.Hash, GuildCache.Hash], purchased.Microtransactions);
+            Assert.Equal(2, purchased.Tabs);
+            Assert.Equal(new byte[] { 0, 7 }, purchased.TabTypes);
             // The account's: the other character has it; leaving removes the guild but keeps its stash.
             Assert.True(accounts.SetGuild("GuildAlt", null).Ok);
             Assert.Null(accounts.GetAccount(account.Id)!.Poe2Guild);

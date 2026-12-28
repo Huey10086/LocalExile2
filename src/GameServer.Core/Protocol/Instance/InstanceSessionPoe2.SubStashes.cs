@@ -67,7 +67,9 @@ public sealed partial class InstanceSessionPoe2
     private SubStashTab? SubStashOf(uint inventoryId) =>
         inventoryId >= 0x10000 ? _subStashes.FirstOrDefault(s => s.Inventory.InventoryId == inventoryId) : null;
 
-    private SubStashTab? SubStashOf(Poe2Inventory inventory) => SubStashOf(inventory.InventoryId) is { } s && s.Inventory == inventory ? s : null;
+    private SubStashTab? SubStashOf(Poe2Inventory inventory) => inventory.InventoryId >= GuildPageBase
+        ? _guildPages.FirstOrDefault(p => p.Inventory == inventory)
+        : SubStashOf(inventory.InventoryId) is { } s && s.Inventory == inventory ? s : null;
 
     /// <summary>
     /// The most of an item type a stack holds in an inventory: in a slotted tab, CurrencyItems.CurrencyTab_StackSize
@@ -96,7 +98,7 @@ public sealed partial class InstanceSessionPoe2
     private SubStashCell? SubStashCellOf(SubStashTab sub, Item item, byte width, byte height)
     {
         if (_itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { } type) return null;
-        byte tabType = StashTypeOf(sub.Storage);
+        byte tabType = sub.Inventory.InventoryId >= GuildPageBase ? _guildTypes[sub.Storage] : StashTypeOf(sub.Storage);
         if (tabType == Poe2StashLayouts.MapStash)
             return (_stashLayouts.WaystoneTier(type.Id) ?? type.WaystoneTier) is int tier && Poe2StashLayouts.MapKey(tier, (int)(sub.Key >> 8)) == sub.Key
                 ? new SubStashCell(true) : null;
@@ -161,7 +163,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Pages = [.. pages.Where(p => p.Key != key), saved with { Name = name ?? saved.Name, Colour = colour ?? saved.Colour }],
         };
-        _onStashTabs?.Invoke([.. _boughtTabs], null);
+        SaveStashSettings();
     }
 
     // The sub-stash of a tab's that holds an item id (each sub-stash counts its ids in its own range).

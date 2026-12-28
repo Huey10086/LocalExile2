@@ -109,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The tab list as the client is sent it: the free tabs, the bought ones but the Merchant's, then the folders
     /// (<see cref="InstanceStashPoe2.Tabs"/>).</summary>
-    private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs, SubStashRecords());
+    private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs, SubStashRecords(), _upgradedFree);
 
     /// <summary>The trade list: the Merchant's tabs (<see cref="InstanceStashPoe2.TradeTabs"/>).</summary>
     private IReadOnlyList<InstanceStash.Tab> TradeStashTabs() => InstanceStashPoe2.TradeTabs(_boughtTabs);
