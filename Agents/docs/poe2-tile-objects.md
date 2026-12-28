@@ -43,8 +43,7 @@ Open: the tomb's own Hull (two blocks beside the opening) may be switched on onc
 
 Live (2026-12-28, build 27643583, seed 1, packs and chests off): the crypt's door stopped the player until its switch was clicked, then
 let them through without a pull back. The tomb opened and its way worked in both directions. After a visit to G1_7 both were still open
-in the same instance, and the crypt's used switch took no second click. Not tried live: a second click on the tomb's switch, other
-seeds and two players.
+in the same instance, and neither used switch took a second click. Not tried live: other seeds and two players.
 
 ## Off the terrain
 
