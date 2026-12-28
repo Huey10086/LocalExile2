@@ -439,6 +439,7 @@ partial class Program
                     heldBlockers: Poe2HeldBlockers(remote, area, objects, Poe2QuestObjectTypes.Value),   // the caravan's side ramp
                     entered: rescue is null)
                 {
+                    ClientDevice = (byte)opening.Flag,
                     StashLayouts = Poe2StashLayoutTable.Value,
                     Mods = Poe2Mods,
                     EssencePrisons = Poe2PlacedPrisons.GetValueOrDefault(instanceKey) ?? [],

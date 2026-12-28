@@ -26,6 +26,24 @@ public sealed partial class InstanceSessionPoe2
     // 1 for RT, 5 for Y), 0xff with a mouse and for the dodge roll and the interaction.
     private bool _gamepadUse;
 
+    /// <summary>The input device the client named last (<see cref="PlayerInputPoe2"/>): the opening's at first.</summary>
+    public byte ClientDevice
+    {
+        get { lock (_lock) return _clientDevice; }
+        init => _clientDevice = value;
+    }
+
+    private byte _clientDevice;
+
+    // The client names a new device (C→S 0x200): the Player component follows once per change of its mode. Before the player is
+    // in the world its creation holds it.
+    private IReadOnlyList<byte[]> ChangeDevice(byte device)
+    {
+        byte before = PlayerInputPoe2.Mode(_clientDevice), mode = PlayerInputPoe2.Mode(device);
+        _clientDevice = device;
+        return InWorld && mode != before && Poe2Build.Is101 ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
+    }
+
     private void NoteGamepad(ReadOnlySpan<byte> message)
     {
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not (Poe2StartingSkills.DodgeRollId or InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill) } use)
@@ -34,8 +52,8 @@ public sealed partial class InstanceSessionPoe2
 
     // The 0x1c8 flags of an action at the ground. A gamepad has no cursor: it aims 30 to 80 cells away along the stick, and
     // the client ran there before it attacked (live 2026-12-24: 66 cells at walking speed, the stick turning all the
-    // while). Its own rule for a gamepad is to stand without an enemy as the target (0x141c21450,
-    // console_enable_chase_without_target_enemy), in a mode of the Player component (+0x44f, 2 or 3) not sent here.
+    // while). Its own rule for a gamepad is to stand without an enemy as the target, once its Player component says that a gamepad
+    // is used (PlayerInputPoe2). The flag stays: it says the same, and the server's own walk goes by it.
     private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | InstanceSkillsPoe2.InPlaceFlag) : flags;
 
     /// <summary>C→S 0x5d (wire 0x68, built at 0x140338ce4): u8 route, u8 the button to interact with (0-23). The client
