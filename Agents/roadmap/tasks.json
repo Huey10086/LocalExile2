@@ -8931,5 +8931,24 @@
     ],
     "done": false,
     "proof": ""
+  },
+  {
+    "id": "TRADE-37",
+    "title": "Bring back guild stash items whose cell no longer fits their special tab",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "RestoreSpecialGuildItem puts an item of a special guild tab only into its saved cell, and LoadGuildStash keeps it aside when that cell belongs to something else. A build without special guild tabs moves such items to ordinary cells when it saves the guild stash, and a changed slot layout has the same effect. The items stay in the save, but no tab shows them and nothing tells the player.",
+    "task": "Store 61 Scrolls of Wisdom in a guild Currency tab, move the saved stack to the cell of another currency and load the account again. When its saved cell does not fit, try the item’s own slot, then a normal guild tab, and log what still finds no room.",
+    "verify": "The scrolls appear once in their own slot, or in a normal guild tab when that slot is full, with their count unchanged after a second load. Items of a page that is missing stay aside as before, and the personal stash is unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Guild.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GuildTabs.cs",
+      "tests/GameServer.Core.Tests/GuildPoe2TestsSpecial.cs"
+    ],
+    "test": "GuildPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
   }
 ]

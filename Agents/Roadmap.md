@@ -445,6 +445,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [TRADE-34](https://ehco.github.io/LocalExile2/#TRADE-34) | P1 | Regression | Open the middle record of a multi-box grant across re-entry | — |
 | [TRADE-35](https://ehco.github.io/LocalExile2/#TRADE-35) | P1 | Regression | Recompute the remaining prize pool between consecutive openings | TRADE-34 |
 | [TRADE-36](https://ehco.github.io/LocalExile2/#TRADE-36) | P2 | Investigation | Trace an unopened box with no positive prize weight | — |
+| [TRADE-37](https://ehco.github.io/LocalExile2/#TRADE-37) | P1 | Regression | Bring back guild stash items whose cell no longer fits their special tab | — |
 
 ### [Atlas & waystones](https://ehco.github.io/LocalExile2/#ATLAS)
 
