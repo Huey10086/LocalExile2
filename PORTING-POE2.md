@@ -3929,6 +3929,11 @@ Arbalest's multishot, the Witch's teleport with and without our `0x1dd`, the Dre
 Zombie's explosion (`0x1cd` from a corpse), also with `Game_POE2_MONSTER_DEATH_ACTIONS=1`. 5. The kiting distance and
 step-back rate (ours).
 
+**Seen live on 1.0.1 (2026-12-28), point 3:** it does not play the crab's spikes. Its attack is an empty action, so the player
+lost life with no projectile to see. The server now starts the part with the projectile at each contact as an action of its own
+(`0x1f9`, `MonsterMove.TriggeredSkillId`), as for Beira's ice spears, and the shot's hit names that action. The same holds for every
+kit move that is an `empty_action_*` with a projectile part (the Arbalest's multishot); only the crab's has been seen in the game.
+
 **Not done; ours.** Use rates, the kite rule, the default radius (12 units), the summon, dash and teleport ranges and
 the on-death delay are ours. Not modelled: multi-projectile spreads, cones and lasers (circles), curses on the player
 other than Elemental Weakness (the action only), the Vile Hag's revive, the larva's `multistage` 2.

@@ -133,6 +133,8 @@ def status(delivery, kind, s):
     if delivery in ("projectile", "mortar"):
         if kind == "projectile" and s["active"] == "monster_soulrend" and s.get("dot"):
             return "client-drawn; server shot timed at the contact, leaves its damage over time (no hit damage in its stat set)"
+        if kind == "projectile" and s["active"].startswith("empty_action"):
+            return "server starts the part at each contact (0x1f9), which the client draws; its shot's hit names that action's clone"
         if kind in ("projectile", "mortar"):
             return "client-drawn; server shot timed at the contact, hit names the action's clone"
         return "client-drawn; server hits as " + kind
