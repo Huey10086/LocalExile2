@@ -44,7 +44,7 @@ public static partial class Act1BossScripts
                     BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 4),
                     BossMovePoe2.Melee("SwollenMillerMeleeSlap", weight: 2),
                     BossMovePoe2.Melee("SwollenMillerMeleeBackhand", weight: 2),
-                    BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 2, cooldown: 6, at: BossAim.Self),
+                    MillerTrample(weight: 2),
                     // The saw slam: a long straight shockwave (melee_range_+ 45).
                     BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
                     .. MillerCharges,
@@ -59,7 +59,7 @@ public static partial class Act1BossScripts
                 [
                     BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 4),
                     BossMovePoe2.Melee("SwollenMillerMeleeSlap", weight: 2),
-                    BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 2, cooldown: 6, at: BossAim.Self),
+                    MillerTrample(weight: 2),
                     BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
                     BossMovePoe2.Line("TCSwollenMillerChargeEnraged", lengthCells: 50, widthCells: 7, delaySeconds: 1.0, weight: 2, cooldown: 8).Tune(min: 15) with { ChargeLine = true },
                     MillerRaisesDrowned,

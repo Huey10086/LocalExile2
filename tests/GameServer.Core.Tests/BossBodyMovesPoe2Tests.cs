@@ -888,4 +888,31 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal((210, 200), To(_ => false));                       // nothing free: he stays
         Assert.Equal((210, 200), To(c => c == (210, 200)));
     }
+
+    // The trample's clip combo_01 swings twice, at 1.03 and 1.94 s (its two damage patterns); the real game takes life twice, 0.93 s
+    // apart (a recording, 2026-12-28).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_Millers_trample_hits_twice(bool recorded)
+    {
+        const string trample = "SwollenMillerMeleeTrampleCombo";
+        foreach (var phase in (recorded ? Act1BossScripts.MillerScript : Act1BossScripts.MillerByGuides).Phases)
+        {
+            var move = phase.Moves.Single(m => m.Effect == trample);
+            var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1,
+                $$"""{"effect":8227,"id":"{{trample}}","active":"melee","castMs":3200,"levels":[[1,500,600]]}""") + "]}");
+            var session = ChargeSession(table, move, 8, -1);
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            int life = session.PlayerLife, start = -1;
+            var hits = new List<int>();
+            for (int ms = 0; ms < 5000 && (start < 0 || ms < start + 3000); ms += 10)
+            {
+                if (session.Tick(ms / 1000.0).Any(m => Is(m, InstanceSkillsPoe2.ActionStartedId)) && start < 0) start = ms;
+                if (session.PlayerLife < life) hits.Add(ms - start);
+                life = session.PlayerLife;
+            }
+            Assert.Equal([1030, 1940], hits);
+        }
+    }
 }

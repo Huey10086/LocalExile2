@@ -44,7 +44,9 @@ public static partial class Act1BossScripts
         BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 1),
         BossMovePoe2.Melee("SwollenMillerMeleeSlap", weight: 3),
         BossMovePoe2.Melee("SwollenMillerMeleeBackhand", weight: 2),
-        BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 4, cooldown: 6, at: BossAim.Self),
+        // Its clip combo_01 swings twice (the middles of its two damage patterns: 1.03 and 1.94 s). Recorded: it took life twice, at 0.80 and 1.92 s, and 0.93 s apart
+        // in another recording; why the first came before its pattern begins (0.93 s) is not known.
+        MillerTrample(weight: 4),
         // From 25 to 53 cells; 58 is what his data allows (hand 14, melee_range_+ 45, less 1).
         BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 58, widthCells: 6, delaySeconds: 1.1, weight: 5, cooldown: 9),
         // Begun from 12 to 56 cells.
@@ -61,4 +63,7 @@ public static partial class Act1BossScripts
         OncePerPhase = true, Weight = 1000,
         Before = (b, t) => b.Session.StanceOf(b.Index) == "stance2" || b.SkillData("ChangeToStance2Immediate") is null ? [] : b.Action("ChangeToStance2Immediate", b.Cell(t), t, 0),
     };
+
+    static BossMovePoe2 MillerTrample(int weight) =>
+        BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 1.03, weight: weight, cooldown: 6, at: BossAim.Self) with { Hits = 2, RepeatSeconds = 0.91 };
 }

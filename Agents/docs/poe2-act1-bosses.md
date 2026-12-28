@@ -45,7 +45,7 @@ stance change. `Game_POE2_MILLER_RECORDED=0` brings back the script this table d
 
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
-| SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him) | built |
+| SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him, twice: at 1.03 and 1.94 s of its clip) | built |
 | SwollenMillerSlam | `geometry_attack`, GroundSlam (slam_01 contact 1803 ms), melee_range_+ 45 | action | a 45 × 6 line | built, ours (shape) |
 | SwollenMillerChargeNear / MediumNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69, `base_deal_no_damage`, `shield_charge_continue_past_target` | body move | the run from the action's start to the player's cell + 0 / 25 / 50 cells at MovementSpeed × 1.69 (16 → 27 cells/s), no walk message, cut by the walk map; no hit of its own; a melee of his follows when it reaches ("Charges a short distance before swiping", web:poe2wiki) | built, off by default (`Game_POE2_SHIELD_CHARGE`: the client does not make the run; its start, stop and speed are measured, "Live client" below; ranges ours; [poe2-boss-fights-web.md](poe2-boss-fights-web.md), "ShieldCharge") |
 | TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: measured ("Live client" below), not followed; its side step is not decoded |
