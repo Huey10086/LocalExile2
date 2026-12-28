@@ -1027,4 +1027,42 @@ public class SkillKindsPoe2Tests
             Assert.Equal(1, s.MonsterTakenMore(immune, Poe2SkillKinds.Element.Fire, at + 1.9), 6);
         }
     }
+
+    [Fact]
+    public void Bone_Offering_takes_the_other_skeleton_when_the_chosen_one_is_gone_before_the_contact()
+    {
+        (uint Offered, uint[] Left, int Mana, int Offerings, double Until, uint[] Shielded) Play(bool lost)
+        {
+            var shielded = new List<uint>();
+            var session = Session([Warriors, BoneOffering], [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
+                buff: (id, buff, _) => { if (buff.Contains("offering")) shielded.Add(id); return null; });
+            session.Tick(0.1);
+            session.Tick(0.7);
+            uint[] two = [.. session.MinionsOf(Slot0)];
+            Assert.Equal(2, two.Length);
+            session.Handle(Use(Slot1, 0, 0), 1);
+            uint chosen = two[0];
+            if (lost)
+            {
+                chosen = Play(false).Offered;
+                Assert.Equal(2, session.MinionsOf(Slot0).Count);
+                int k = session.MinionIds.ToList().IndexOf(chosen);
+                foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(session, "Unsummon", k, 1.05, false)!) { }
+                Assert.DoesNotContain(chosen, session.MinionsOf(Slot0));
+            }
+            for (double t = 1.1; t <= 2.5; t += 0.1) session.Tick(t);
+            uint[] left = [.. session.MinionsOf(Slot0).Where(two.Contains)];
+            var offerings = (System.Collections.IList)WornStats.Get(session, "_offerings")!;
+            double until = offerings.Count == 0 ? 0 : (double)offerings[0]!.GetType().GetProperty("Until")!.GetValue(offerings[0])!;
+            return (two.FirstOrDefault(m => !left.Contains(m) && !(lost && m == chosen)), left, session.PlayerMana, offerings.Count, until, [.. shielded.Distinct()]);
+        }
+        var plain = Play(false);
+        var after = Play(true);
+        Assert.Equal((after.Mana, after.Offerings, after.Until), (plain.Mana, 1, plain.Until));       // paid once, as long in both
+        Assert.InRange(plain.Until, 9, 10);                                                           // 8 s from the contact
+        Assert.Equal(plain.Left, plain.Shielded);                                                     // the other one is shielded
+        Assert.Equal(Assert.Single(plain.Left), after.Offered);                                       // and is the one taken when the first is gone
+        Assert.Empty(after.Left);
+        Assert.Empty(after.Shielded);
+    }
 }

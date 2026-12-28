@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -339,5 +340,50 @@ public class ProjectilesPoe2Tests
         for (double t = 0.033; t <= 3; t += 0.033) s.Tick(t);
         Assert.Null(s.LastRelease);
         Assert.True(s.MonsterLife(0) < 1000);
+    }
+
+    // A bolt fired at point blank along the corner of a wall, and the grid mirrored at the diagonal. The monster stands behind the wall.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_bolt_beside_a_blocked_corner_neither_skips_the_wall_nor_hits_behind_it(bool mirrored)
+    {
+        (int X, int Y) M(int x, int y) => mirrored ? (200 + y, 200 + x) : (200 + x, 200 + y);
+        // The wall runs along the diagonal in steps, its cells joined at their sides: x + y of 4 and 5.
+        var wall = Enumerable.Range(-20, 45).SelectMany(i => new[] { M(4 - i, i), M(5 - i, i) }).ToHashSet();
+        var gem = SpellsPoe2Tests.SpellGem("SparkPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Lightning", "Duration"], 700,
+            [new("SparkPlayer", ["base_is_projectile"], new() { ["base_skill_effect_duration"] = 2000 },
+                new() { ["spell_minimum_base_lightning_damage"] = 5, ["spell_maximum_base_lightning_damage"] = 5 }, new() { ["base_number_of_projectiles"] = 1 })], mana: 0);
+        int Fight(bool walled, (int X, int Y) aim)
+        {
+            var table = new Poe2Gems([gem], []);
+            int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
+            var witch = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+            var (x, y) = M(4, 4);
+            var monster = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2, new MonsterObjectPoe2(x, y, 1000, MonsterObjectPoe2.BaseComponents),
+                new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [], ObjectSize: 2));
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: [.. witch, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(witch))]),
+                monsters: [monster], random: new Random(1), gems: gems, gemTable: table, walkable: (a, b) => !walled || !wall.Contains((a, b)));
+            s.Handle(WornStats.AreaGenerated, 0);
+            s.Handle(Convert.FromHexString("01A500" + InstanceGemsPoe2.FirstGemSkillId.ToString("X8") + "0400FF00" + (aim.X - 200).ToString("X8") + (aim.Y - 200).ToString("X8")), 0);
+            s.Handle(InstanceCombatPoe2Tests.Release, 0);
+            for (double t = 0.033; t < 4; t += 0.033) s.Tick(t);
+            return 1000 - s.MonsterLife(0);
+        }
+        Assert.True(Fight(false, M(4, 4)) > 0);                         // without the wall it hits
+        foreach (var aim in new[] { M(4, 4), M(3, 2), M(2, 3), M(1, 1), M(5, 3), M(3, 5) })
+        {
+            Assert.Equal(0, Fight(true, aim));
+            // The spawn and the cells on the way to it: none of the wall, and nothing beyond.
+            float facing = Poe2Projectiles.Facing((200, 200), aim)!.Value;
+            var fired = Poe2Projectiles.Fire((200, 200), aim, (0f, -65f), facing, SparkRelease, passable: (a, b) => !wall.Contains((a, b)))!.Value;
+            var (dx, dy) = (fired.SpawnCell.X - 200, fired.SpawnCell.Y - 200);
+            Assert.True(dx + dy < 4, $"aim {aim}: spawn {fired.SpawnCell}");
+            Assert.DoesNotContain(Poe2Projectiles.LineCells((200, 200), fired.SpawnCell), c => wall.Contains(c));
+        }
+        // Cells joined at the corners only are no closed wall: the client's walk asks the cells of the line, which goes between two of them.
+        var aside = M(3, 2);
+        var loose = Poe2Projectiles.Fire((200, 200), aside, (0f, -65f), Poe2Projectiles.Facing((200, 200), aside)!.Value, SparkRelease, passable: (a, b) => a + b != 404)!.Value;
+        Assert.True(loose.SpawnCell.X + loose.SpawnCell.Y > 404);
     }
 }

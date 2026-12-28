@@ -53,4 +53,37 @@ public class Client101Poe2Tests
         const int header = 6;   // u32 type, u16 flags
         Assert.Equal(header + (Poe2Build.Is100 ? 0 : before), new Item(1, [component], 0).Payload().Length);
     }
+
+    // Object flags and count 2, Positioned 17, Animated 1, WorldItem's own 9: the item begins at 29, with its u32 type and u16 flags.
+    [Theory]
+    [InlineData("Armour")]
+    [InlineData("Map")]
+    public void An_armour_or_a_map_on_the_ground_ends_where_the_client_ends_it(string component)
+    {
+        if (!Poe2Build.Is101) return;
+        byte[] Ground(params string[] components) => new WorldItemObjectPoe2(3, 4, new Item(0x11223344, components, 0) { Quality = 17 }).Blob();
+        var alone = Ground(component);
+        Assert.Equal(29 + 6 + 2, alone.Length);
+        Assert.Equal(0x11223344u, BinaryPrimitives.ReadUInt32LittleEndian(alone.AsSpan(29)));
+        Assert.Equal([1, 0], alone[^2..]);                      // may be used; no tasks
+        var followed = Ground(component, "Quality");
+        Assert.Equal(Ground("Quality"), followed);              // the component before it wrote nothing
+        Assert.Equal(17, followed[35]);
+        Assert.Equal([1, 0], followed[^2..]);
+    }
+
+    [Fact]
+    public void What_follows_the_interaction_keeps_its_place_in_a_checkpoint_and_in_an_npc()
+    {
+        if (!Poe2Build.Is101) return;
+        byte[] Of(string type) => new ServerObjectPoe2(type, 1, 2, ["Positioned", "BaseEvents", "InteractionAction", "NPC"]).Blob();
+        var (npc, checkpoint) = (Of("Metadata/NPC/Test"), Of(ServerObjectPoe2.CheckpointPath));
+        const int at = 2 + 17;                                  // object flags, count, Positioned; BaseEvents has none
+        Assert.Equal((1, 0), (npc[at], checkpoint[at]));
+        Assert.Equal([1, 0xff, 0], npc[(at + 1)..]);            // NPC's two bytes, no tasks
+        Assert.Equal(npc[(at + 1)..], checkpoint[(at + 1)..]);
+        Assert.Equal(npc[..at], checkpoint[..at]);
+        // Only a checkpoint is without it.
+        foreach (string other in new[] { ServerObjectPoe2.HealingWellPath, ServerObjectPoe2.StashPath, "Metadata/MiscellaneousObjects/Waypoint" }) Assert.Equal(1, Of(other)[at]);
+    }
 }

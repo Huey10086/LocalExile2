@@ -7,9 +7,9 @@ namespace GameServer.Core.Tests;
 public class MinionsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
-    const uint Unearth = 0x0105;
+    internal const uint Unearth = 0x0105;
 
-    static Poe2Monster Monster(string id, ushort row, int x, uint life, int damage = 5)
+    internal static Poe2Monster Monster(string id, ushort row, int x, uint life, int damage = 5)
     {
         var variety = new Poe2Monsters.Variety(id, row, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1000,
             MaximumAttackDistance: 6, MovementSpeed: 30, MaxAgroRange: 40);

@@ -208,5 +208,21 @@ public class ServerObjectPoe2Tests
         Assert.Equal(["MudBurrowerQuestReceived"], types["Metadata/NPC/Four_Act1/RenlyIntro"].Talks[16].Start!);
         Assert.Empty(types["Metadata/NPC/Four_Act1/Finn"].Talks);
     }
-}
 
+    [Fact]
+    public void A_state_comes_back_when_the_flag_that_overrode_it_is_cleared()
+    {
+        var una = new ServerObjectPoe2("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", 0, 0, NpcComponents)
+        {
+            StateDefaults = [("visible", 0), ("hide", 0), ("convulse", 0)],
+            StateRules = [("visible", 1, "Released"), ("convulse", 1, "Animated"), ("visible", 0, "Overridden")],
+        };
+        var overridden = una.ForFlags(new HashSet<string> { "Released", "Animated", "Overridden" });
+        Assert.Equal([0, 0, 1], overridden.SharedStates);
+        var left = new HashSet<string> { "Released", "Animated" };
+        var updated = overridden.ForFlags(left);
+        Assert.Equal([1, 0, 1], updated.SharedStates);
+        Assert.Equal(una.ForFlags(left).SharedStates, updated.SharedStates);
+        Assert.Equal(una.ForFlags(left).Blob(), updated.Blob());
+    }
+}

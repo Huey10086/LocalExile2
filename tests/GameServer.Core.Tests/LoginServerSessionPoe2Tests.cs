@@ -457,4 +457,35 @@ public class LoginServerSessionPoe2Tests
         Assert.Equal(LoginServerSession.ResultAccountDoesNotExist, result.Result);
         Assert.True(session.Failed);
     }
+
+    [Fact]
+    public void Details_asked_in_turn_and_the_list_after_a_change_show_each_character_its_own_gear()
+    {
+        Poe2Items.ItemType Weapon(uint hash, ushort look) => new("Weapon" + hash, (int)hash, "Weapon", hash, 1, 3, 1, look, ["Base"], ItemClass: 8, Stance: 2, ClassName: "Wand");
+        var types = new[] { Weapon(501, 71), Weapon(502, 72), Weapon(503, 73) }.ToDictionary(t => t.Hash);
+        var accounts = new AccountService(new JsonAccountStore());
+        var session = new LoginServerSession(accounts) { SteamAccount = "steam", SteamCharacter = "Wanderer", Poe2Preview = c => Poe2Equipment.Preview(c.Items, types) };
+        RoundTrip(session, SteamLogin);
+        accounts.CreateCharacter(session.Account!.Id, "Second", CharacterClass.Monk);
+        SavedItem Hand(uint hash) => new(3, 0, 0, hash, 1);
+        Assert.True(accounts.SetItems("Wanderer", [Hand(501)]).Ok);
+        Assert.True(accounts.SetItems("Second", [Hand(502)]).Ok);
+        byte[] Shown(uint hash) => CharacterPreviewPoe2.Blob([Poe2Equipment.Visible(types[hash], Poe2Equipment.Weapon1Row)]);
+        var worn = new Dictionary<string, uint> { ["Wanderer"] = 501, ["Second"] = 502 };
+        void Check()
+        {
+            var list = Assert.IsType<CharacterListPoe2>(Assert.Single(RoundTrip(session, new U32Message(0x18, 7))));
+            Assert.Equal(2, list.Entries.Count);
+            Assert.Contains(worn.Values, w => Shown(w).SequenceEqual(list.Data));        // the selected one's
+            for (int turn = 0; turn < 4; turn++)
+            {
+                var detail = Assert.IsType<CharacterDetailPoe2>(Assert.Single(RoundTrip(session, new CharacterDetailRequestPoe2(7, (byte)(turn % 2)))));
+                Assert.Equal(Shown(worn[list.Entries[turn % 2].Name]), detail.Data);
+            }
+        }
+        Check();
+        Assert.True(accounts.SetItems("Second", [Hand(503)]).Ok);
+        worn["Second"] = 503;
+        Check();
+    }
 }

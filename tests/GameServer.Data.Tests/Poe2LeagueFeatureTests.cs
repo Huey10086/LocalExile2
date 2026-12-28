@@ -108,4 +108,26 @@ public class Poe2LeagueFeatureTests
             Assert.Equal((first < 50 ? 3 : 2, 1), (Roll(200, 50, 0, 0, 3, seed).Count, Roll(200, 50, 0, 0, 3, seed).Draws.Count));
         }
     }
+
+    [Fact]
+    public void The_extra_roll_comes_after_the_repeats_and_goes_over_the_most()
+    {
+        // Everything sure: base 1, the chance 1, repeats up to 3, and the extra one is not held by the 3.
+        Assert.Equal((4, 0), (Roll(100, 100, 100, 1, 3).Count, Roll(100, 100, 100, 1, 3).Draws.Count));
+        Assert.Equal(3, Roll(100, 100, 0, 1, 3).Count);
+        // The base and the chance's own count are not held either; from the most on there is no repeat roll.
+        Assert.Equal((7, 0), (Roll(100, 50, 100, 5, 3).Count, Roll(100, 50, 100, 5, 3).Draws.Count));
+        int most = 0, below = 0;
+        for (uint seed = 1; seed <= 200; seed++)
+        {
+            var (without, before) = Roll(60, 70, 0, 1, 4, seed);
+            var (with, draws) = Roll(60, 70, 50, 1, 4, seed);
+            Assert.Equal(before, draws.Take(before.Count));                  // the same draws in the same order, then the extra one
+            Assert.Equal(before.Count + 1, draws.Count);
+            Assert.Equal(without + (draws[^1].Result < 50 ? 1 : 0), with);
+            Assert.InRange(without, 1, 4);
+            if (without == 4) most++; else below++;
+        }
+        Assert.True(most > 0 && below > 0);
+    }
 }

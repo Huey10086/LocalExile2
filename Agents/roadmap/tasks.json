@@ -2204,7 +2204,7 @@
     "title": "Trace extra feature chance after a capped repeat sequence",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: Poe2LeagueFeatureTests.The_extra_chance_rolls_last_and_the_base_adds.",
+    "evidence": "Baseline test: Poe2LeagueFeatureTests.The_extra_chance_rolls_last_and_the_base_adds. Poe2LeagueFeatureTests.The_extra_roll_comes_after_the_repeats_and_goes_over_the_most plays the scene of the check.",
     "task": "Combine nonzero base count, repeat chance and one extra roll. Run with the repeat cap reached and missed.",
     "verify": "Log draw order and which counts the cap constrains. Compare against a control with the extra chance removed.",
     "files": [
@@ -2216,8 +2216,8 @@
     "needs": [
       "WORLD-39"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Poe2LeagueFeatureTests.The_extra_roll_comes_after_the_repeats_and_goes_over_the_most passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Order of the draws: chance, repeats, extra. The most holds only the repeats: the base, the chance and the extra roll go over it."
   },
   {
     "id": "QUEST-01",
@@ -3139,7 +3139,7 @@
     "title": "Bound projectile creation beside a diagonal wall",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ProjectilesPoe2Tests.The_spawn_is_walked_to_its_cells_centre_and_stops_before_a_wall.",
+    "evidence": "Baseline test: ProjectilesPoe2Tests.The_spawn_is_walked_to_its_cells_centre_and_stops_before_a_wall. ProjectilesPoe2Tests.A_bolt_beside_a_blocked_corner_neither_skips_the_wall_nor_hits_behind_it plays the scene of the check.",
     "task": "Aim along a blocked corner at point blank range with a monster behind the wall. Mirror the grid and repeat.",
     "verify": "Record the spawn and first traversed cells. No projectile may skip a blocked segment or damage the shielded target through it.",
     "files": [
@@ -3150,8 +3150,8 @@
     "test": "ProjectilesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ProjectilesPoe2Tests.A_bolt_beside_a_blocked_corner_neither_skips_the_wall_nor_hits_behind_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The walk to the spawn asks the cells of the line, as the client does, so a wall whose cells touch only at their corners is not closed; one joined at its sides is."
   },
   {
     "id": "SKILL-17",
@@ -3436,7 +3436,7 @@
     "title": "Trace Bone Offering when the chosen skeleton disappears",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: SkillKindsPoe2Tests.Bone_Offering_impales_a_skeleton_and_shields_the_other_minions.",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Bone_Offering_impales_a_skeleton_and_shields_the_other_minions. SkillKindsPoe2Tests.Bone_Offering_takes_the_other_skeleton_when_the_chosen_one_is_gone_before_the_contact plays the scene of the check.",
     "task": "Despawn the selected skeleton before the offering resolves with one other minion present. Compare with an uninterrupted cast.",
     "verify": "Record sacrifice identity, shield recipients, cost and duration. Determine whether another minion is selected before changing behavior.",
     "files": [
@@ -3448,8 +3448,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillKindsPoe2Tests.Bone_Offering_takes_the_other_skeleton_when_the_chosen_one_is_gone_before_the_contact passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The server picks again at the contact: the other skeleton is taken, nobody is left to shield, and the mana is paid once."
   },
   {
     "id": "SKILL-33",
@@ -4326,7 +4326,7 @@
     "title": "Compare reachability in narrow dead ends across search modes",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: Poe2PathfinderTests.JumpPointSearchMatchesTheClient.",
+    "evidence": "Baseline test: Poe2PathfinderTests.JumpPointSearchMatchesTheClient. Poe2PathfinderTests.Both_searches_reach_in_narrow_dead_ends_what_a_full_flood_reaches plays the scene of the check.",
     "task": "Use small synthetic grids with a single turning pocket, a sealed destination and a reachable detour. Run both search modes.",
     "verify": "Check reachability against exhaustive legal neighbours and validate every returned leg. Separate alternate valid paths from unreachable results.",
     "files": [
@@ -4336,8 +4336,8 @@
     "test": "Poe2PathfinderTests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Poe2PathfinderTests.Both_searches_reach_in_narrow_dead_ends_what_a_full_flood_reaches passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Only the older search of a normal monster stops short of a reachable goal, at its limit of 100 steps; it never claims one that is sealed."
   },
   {
     "id": "COMBAT-46",
@@ -7343,7 +7343,7 @@
     "title": "Drain frame timing debt across consecutive stalls",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_stall_longer_than_a_frame_can_say_is_sent_over_the_next_frames.",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_stall_longer_than_a_frame_can_say_is_sent_over_the_next_frames. FrameSyncPoe2Tests.Two_stalls_with_a_frame_between_them_are_paid_back_whole_and_only_once plays the scene of the check.",
     "task": "Advance through two long stalls separated by an ordinary frame and then resume a steady clock.",
     "verify": "Sum transmitted frame lengths through recovery and compare with elapsed simulation time. Check for dropped or double-counted debt.",
     "files": [
@@ -7354,15 +7354,15 @@
     "test": "FrameSyncPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "FrameSyncPoe2Tests.Two_stalls_with_a_frame_between_them_are_paid_back_whole_and_only_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-09",
     "title": "Release two scheduled player events across a stalled frame",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_cast_release_is_due_at_its_own_time_and_runs_then.",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_cast_release_is_due_at_its_own_time_and_runs_then. FrameSyncPoe2Tests.Two_releases_due_inside_a_stall_run_once_each_in_the_order_of_a_steady_clock plays the scene of the check.",
     "task": "Arrange two distinct due times inside a stall and compare action order with a steady tick sequence.",
     "verify": "Verify each event runs once in chronological order and the next ordinary frame contains no replay.",
     "files": [
@@ -7375,15 +7375,15 @@
     "needs": [
       "CLIENT-08"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "FrameSyncPoe2Tests.Two_releases_due_inside_a_stall_run_once_each_in_the_order_of_a_steady_clock passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-10",
     "title": "Preserve a cleared gamepad binding during keyboard edits",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in GamepadSkillBarPoe2Tests.A_keyboard_edit_preserves_the_saved_pad_action_across_profiles.",
+    "evidence": "Existing coverage in GamepadSkillBarPoe2Tests.A_keyboard_edit_preserves_the_saved_pad_action_across_profiles. GamepadSkillBarPoe2Tests.A_cleared_pad_action_stays_cleared_through_a_keyboard_edit_and_the_reload plays the scene of the check.",
     "task": "Clear one assigned gamepad action, change a different keyboard slot and reload under each supported profile.",
     "verify": "Compare the two saved bindings and an untouched slot. Distinguish explicit removal from first-login defaults.",
     "files": [
@@ -7393,15 +7393,15 @@
     "test": "GamepadSkillBarPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GamepadSkillBarPoe2Tests.A_cleared_pad_action_stays_cleared_through_a_keyboard_edit_and_the_reload passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-11",
     "title": "Check complete ground item tails on both builds",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in Client101Poe2Tests.Armour_and_map_items_have_no_data_of_their_own_since_1_0.",
+    "evidence": "Existing coverage in Client101Poe2Tests.Armour_and_map_items_have_no_data_of_their_own_since_1_0. Client101Poe2Tests.An_armour_or_a_map_on_the_ground_ends_where_the_client_ends_it plays the scene of the check.",
     "task": "Place an armour item and a map item in full ground objects under each profile. Include a following component with a known value.",
     "verify": "Check the item payload boundary, interaction field and trailing task count for each profile using independent expected offsets.",
     "files": [
@@ -7414,15 +7414,15 @@
     "needs": [
       "CLIENT-06"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Client101Poe2Tests.An_armour_or_a_map_on_the_ground_ends_where_the_client_ends_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-12",
     "title": "Compare checkpoint and NPC interaction fields with trailing components",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in Client101Poe2Tests.Usable_objects_allow_the_interaction_and_checkpoints_have_no_byte_for_it.",
+    "evidence": "Existing coverage in Client101Poe2Tests.Usable_objects_allow_the_interaction_and_checkpoints_have_no_byte_for_it. Client101Poe2Tests.What_follows_the_interaction_keeps_its_place_in_a_checkpoint_and_in_an_npc plays the scene of the check.",
     "task": "Serialize both object types with a component after InteractionAction and vary the enabled build in separate runs.",
     "verify": "Assert the interaction value and the next component’s offset and contents. Verify the checkpoint exception stays local to its object type.",
     "files": [
@@ -7434,15 +7434,15 @@
     "needs": [
       "CLIENT-06"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Client101Poe2Tests.What_follows_the_interaction_keeps_its_place_in_a_checkpoint_and_in_an_npc passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The checkpoint has 0 where the others have 1; its real type has the interaction last."
   },
   {
     "id": "CLIENT-13",
     "title": "Refresh unique weapon art after changing the active set",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CharacterPreviewPoe2Tests.Saved_unique_art_is_written_in_both_preview_references_and_only_the_equipped_set.",
+    "evidence": "The preview writes each weapon set in its own visual slots (0 and 1, 2 and 3), so a unique weapon shows its art only in its own slot (CharacterPreviewPoe2Tests.Saved_unique_art_is_written_in_both_preview_references_and_only_the_equipped_set). The record carries both sets and does not name the active one, so it is the same before and after a switch. Whether the client then shows only the active set has to be seen in the client.",
     "task": "Equip distinct unique weapons in each set and reopen the preview after switching without moving either item.",
     "verify": "Compare both visual references with each active weapon alone. The inactive weapon must not contribute artwork.",
     "files": [
@@ -7461,7 +7461,7 @@
     "title": "Keep base art isolated when one unique look is unavailable",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CharacterPreviewPoe2Tests.Missing_or_mismatched_unique_data_keeps_the_base_art.",
+    "evidence": "Baseline test: CharacterPreviewPoe2Tests.Missing_or_mismatched_unique_data_keeps_the_base_art. CharacterPreviewPoe2Tests.A_missing_unique_look_falls_back_in_its_own_slot_only_and_comes_back plays the scene of the check.",
     "task": "Give two visible slots different unique records and omit only one corresponding art definition. Restore it on the next render.",
     "verify": "Check fallback on the affected slot only. The second slot must keep both references and rendering must leave the save untouched.",
     "files": [
@@ -7472,15 +7472,15 @@
     "test": "CharacterPreviewPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CharacterPreviewPoe2Tests.A_missing_unique_look_falls_back_in_its_own_slot_only_and_comes_back passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-15",
     "title": "Remove a skin while retaining its weapon effect",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CharacterPreviewPoe2Tests.A_skin_and_an_effect_replace_the_items_own_references.",
+    "evidence": "Baseline test: CharacterPreviewPoe2Tests.A_skin_and_an_effect_replace_the_items_own_references. CharacterPreviewPoe2Tests.A_skin_taken_off_gives_the_base_look_back_and_leaves_the_effect plays the scene of the check.",
     "task": "Apply a skin and a separate effect, remove only the skin and regenerate the character preview.",
     "verify": "Compare the restored base reference with an unskinned control. The second reference must still identify the selected effect.",
     "files": [
@@ -7493,15 +7493,15 @@
     "needs": [
       "CLIENT-14"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CharacterPreviewPoe2Tests.A_skin_taken_off_gives_the_base_look_back_and_leaves_the_effect passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-16",
     "title": "Keep list and detail previews aligned across character switches",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: LoginServerSessionPoe2Tests.The_list_and_the_detail_carry_the_characters_preview.",
+    "evidence": "Baseline test: LoginServerSessionPoe2Tests.The_list_and_the_detail_carry_the_characters_preview. LoginServerSessionPoe2Tests.Details_asked_in_turn_and_the_list_after_a_change_show_each_character_its_own_gear plays the scene of the check.",
     "task": "Request details for two differently equipped characters in alternating order, then reload the list after changing one active set.",
     "verify": "Match each detail to its character and latest list entry. The other character’s appearance must remain unchanged.",
     "files": [
@@ -7514,15 +7514,15 @@
     "needs": [
       "CLIENT-13"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "LoginServerSessionPoe2Tests.Details_asked_in_turn_and_the_list_after_a_change_show_each_character_its_own_gear passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-17",
     "title": "Clear one cosmetic-only slot without clearing its neighbour",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.An_update_empties_the_cosmetic_only_slots_no_longer_worn.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.An_update_empties_the_cosmetic_only_slots_no_longer_worn. CosmeticLooksPoe2Tests.Taking_one_of_two_attachments_off_empties_only_its_own_slot plays the scene of the check.",
     "task": "Equip two independent attachments and remove just one while in the area.",
     "verify": "Inspect changed records and the model after re-entry. Only the removed attachment should become empty and its neighbour should remain visible.",
     "files": [
@@ -7533,15 +7533,15 @@
     "test": "CosmeticLooksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.Taking_one_of_two_attachments_off_empties_only_its_own_slot passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-18",
     "title": "Recompute a shared cosmetic stat after one source leaves",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Taking_an_attachment_off_empties_its_slot_and_its_stat.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Taking_an_attachment_off_empties_its_slot_and_its_stat. CosmeticLooksPoe2Tests.A_stat_two_attachments_give_follows_the_ones_still_worn plays the scene of the check.",
     "task": "Use two attachments granting the same visual stat, remove each in turn and repeat in reverse order.",
     "verify": "Compare the aggregate value after each removal with the remaining sources. The final update must not retain a stale stat.",
     "files": [
@@ -7554,15 +7554,15 @@
     "needs": [
       "CLIENT-17"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.A_stat_two_attachments_give_follows_the_ones_still_worn passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-19",
     "title": "Recover cosmetic selections after a missing look table",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Without_the_table_entering_draws_nothing_more.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Without_the_table_entering_draws_nothing_more. CosmeticLooksPoe2Tests.Without_the_table_the_choice_stays_saved_and_is_drawn_again_with_it plays the scene of the check.",
     "task": "Load a dressed character without the look table, change unrelated equipment and reopen with the complete synthetic table.",
     "verify": "Record saved cosmetic IDs and visual records. Distinguish omission during rendering from deletion of a saved selection.",
     "files": [
@@ -7573,15 +7573,15 @@
     "test": "CosmeticLooksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.Without_the_table_the_choice_stays_saved_and_is_drawn_again_with_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The choice stays saved; without the table only the drawing is left out."
   },
   {
     "id": "CLIENT-20",
     "title": "Keep pet ownership separate for matching appearances",
     "priority": "P2",
     "kind": "Regression",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_worn_pet_is_created_beside_the_player_and_owned_by_it.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_worn_pet_is_created_beside_the_player_and_owned_by_it. CosmeticLooksPoe2Tests.Two_players_pets_of_one_kind_have_each_their_own_owner_and_follow_only_it plays the scene of the check.",
     "task": "Create two local player sessions with the same pet type and distinct player IDs. Move just one owner.",
     "verify": "Check owner references in both pet records and compare movement updates. No pet may follow the other character.",
     "files": [
@@ -7592,15 +7592,15 @@
     "test": "CosmeticLooksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.Two_players_pets_of_one_kind_have_each_their_own_owner_and_follow_only_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-21",
     "title": "Replace a pet while it is catching up",
     "priority": "P2",
     "kind": "Regression",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_left_46_cells_behind_is_put_beside_its_owner_and_follows_again.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_left_46_cells_behind_is_put_beside_its_owner_and_follows_again. CosmeticLooksPoe2Tests.A_pet_replaced_right_before_its_catch_up_is_gone_and_only_the_new_one_moves plays the scene of the check.",
     "task": "Replace a trailing pet immediately before its catch-up step, then advance beyond the previous movement deadline.",
     "verify": "Check removal of the former entity, creation of its replacement and absence of later moves for the removed ID.",
     "files": [
@@ -7612,15 +7612,15 @@
     "needs": [
       "CLIENT-20"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.A_pet_replaced_right_before_its_catch_up_is_gone_and_only_the_new_one_moves passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-22",
     "title": "Compare pet catch-up under uneven movement updates",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_follows_a_faster_player_at_the_speed_the_client_walks_it.",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_follows_a_faster_player_at_the_speed_the_client_walks_it. CosmeticLooksPoe2Tests.A_pet_is_put_beside_its_owner_once_whether_the_time_comes_in_one_step_or_in_many plays the scene of the check.",
     "task": "Move the owner along a fixed path just below the teleport threshold, then cross it during one long update and several shorter ones.",
     "verify": "Record catch-up timing, destination and the next ordinary step. Identify any repeated teleport while the owner stands still.",
     "files": [
@@ -7630,15 +7630,15 @@
     "test": "CosmeticLooksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CosmeticLooksPoe2Tests.A_pet_is_put_beside_its_owner_once_whether_the_time_comes_in_one_step_or_in_many passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. One long step and many short ones put the pet beside its owner once each, and not again while the owner stands."
   },
   {
     "id": "CLIENT-23",
     "title": "Preserve class and experience after a variable-length character name",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_player_component_starts_with_the_name_the_class_row_and_the_experience.",
+    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_player_component_starts_with_the_name_the_class_row_and_the_experience. PlayerObjectPoe2Tests.The_names_length_moves_what_follows_it_and_changes_nothing_of_it plays the scene of the check.",
     "task": "Serialize synthetic short and long supported names with distinct class and experience values under each profile.",
     "verify": "Read the fields back at independently calculated offsets. Name length must not change the decoded class, experience or following component.",
     "files": [
@@ -7648,15 +7648,15 @@
     "test": "PlayerObjectPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PlayerObjectPoe2Tests.The_names_length_moves_what_follows_it_and_changes_nothing_of_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-24",
     "title": "Check player stat pairs across a compact count boundary",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_stats_follow_positioned_as_compact_pairs.",
+    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_stats_follow_positioned_as_compact_pairs. PlayerObjectPoe2Tests.The_stat_pairs_are_whole_on_both_sides_of_a_longer_count plays the scene of the check.",
     "task": "Build player records just below and above a compact count width change with known first and last stat pairs.",
     "verify": "Decode the count and every pair and check the first field after the list. Compare the empty-list case under both profiles.",
     "files": [
@@ -7666,15 +7666,15 @@
     "test": "PlayerObjectPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PlayerObjectPoe2Tests.The_stat_pairs_are_whole_on_both_sides_of_a_longer_count passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-25",
     "title": "Recompute NPC state when an overriding flag clears",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ServerObjectPoe2Tests.States_follow_the_players_flags_and_a_later_rule_wins.",
+    "evidence": "Baseline test: ServerObjectPoe2Tests.States_follow_the_players_flags_and_a_later_rule_wins. ServerObjectPoe2Tests.A_state_comes_back_when_the_flag_that_overrode_it_is_cleared plays the scene of the check.",
     "task": "Set two flags whose rules target the same visibility state, clear the later override and retain an unrelated animation flag.",
     "verify": "Compare the updated state list with a fresh object built from the remaining flags. Visibility must recover without changing the unrelated animation.",
     "files": [
@@ -7685,15 +7685,15 @@
     "test": "ServerObjectPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ServerObjectPoe2Tests.A_state_comes_back_when_the_flag_that_overrode_it_is_cleared passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-26",
     "title": "Refresh a visible buff into a withheld buff and back",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BuffMessagesPoe2Tests.A_refresh_removes_the_shown_instance_and_a_withheld_one_is_never_removed.",
+    "evidence": "Baseline test: BuffMessagesPoe2Tests.A_refresh_removes_the_shown_instance_and_a_withheld_one_is_never_removed. BuffMessagesPoe2Tests.A_buff_shown_then_withheld_then_shown_again_is_removed_once_for_each_time_it_was_shown plays the scene of the check.",
     "task": "Alternate a known visible implementation with an unsupported one on the same target, then restore visibility before expiry.",
     "verify": "Match every removal to an earlier visible addition. The hidden interval must not leave a stale visible instance or cause an unmatched removal.",
     "files": [
@@ -7706,15 +7706,15 @@
     "needs": [
       "CLIENT-02"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BuffMessagesPoe2Tests.A_buff_shown_then_withheld_then_shown_again_is_removed_once_for_each_time_it_was_shown passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-27",
     "title": "Separate buff cleanup for two corpses consumed at different times",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BuffsOfRemovedObjectsPoe2Tests.A_corpse_taken_by_unearth_gets_no_buff_removal.",
+    "evidence": "Baseline test: BuffsOfRemovedObjectsPoe2Tests.A_corpse_taken_by_unearth_gets_no_buff_removal. BuffMessagesPoe2Tests.A_consumed_corpse_gets_no_removal_and_the_other_one_gets_its_own plays the scene of the check.",
     "task": "Apply matching timed effects to two targets, consume the first corpse and leave the second until its effect ends.",
     "verify": "Inspect per-entity removals and cleanup. Suppressing a removal for the consumed corpse must not suppress another entity’s update.",
     "files": [
@@ -7727,15 +7727,15 @@
     "needs": [
       "CLIENT-26"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BuffMessagesPoe2Tests.A_consumed_corpse_gets_no_removal_and_the_other_one_gets_its_own passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-28",
     "title": "Preserve gamepad defaults after filling one empty action slot",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GamepadSkillBarPoe2Tests.A_new_character_can_attack_dodge_and_interact_with_a_gamepad.",
+    "evidence": "Baseline test: GamepadSkillBarPoe2Tests.A_new_character_can_attack_dodge_and_interact_with_a_gamepad. GamepadSkillBarPoe2Tests.One_action_on_an_empty_pad_slot_is_kept_once_and_leaves_the_defaults plays the scene of the check.",
     "task": "Assign a single action on a fresh gamepad layout, enter another area and reopen the character.",
     "verify": "Compare untouched attack, dodge and interact actions with their initial values. The edited action must persist exactly once.",
     "files": [
@@ -7745,15 +7745,15 @@
     "test": "GamepadSkillBarPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GamepadSkillBarPoe2Tests.One_action_on_an_empty_pad_slot_is_kept_once_and_leaves_the_defaults passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-29",
     "title": "Compare absolute and relative re-aim after player movement",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ClientMessagesPoe2Tests.An_absolute_re_aim_is_the_relative_one_from_the_player.",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.An_absolute_re_aim_is_the_relative_one_from_the_player. ClientMessagesPoe2Tests.After_the_player_moved_an_absolute_and_a_relative_re_aim_swing_at_the_same_cell plays the scene of the check.",
     "task": "Move the player between a held action and its re-aim. Use equivalent absolute and relative targets calculated from the new position.",
     "verify": "Compare the next action’s aim and selected target in both runs. Neither path may use the old player origin.",
     "files": [
@@ -7764,15 +7764,15 @@
     "test": "ClientMessagesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ClientMessagesPoe2Tests.After_the_player_moved_an_absolute_and_a_relative_re_aim_swing_at_the_same_cell passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-30",
     "title": "Re-aim a held action after the target disappears",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ClientMessagesPoe2Tests.A_re_aim_onto_an_object_that_is_not_a_live_monster_changes_nothing.",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.A_re_aim_onto_an_object_that_is_not_a_live_monster_changes_nothing. ClientMessagesPoe2Tests.A_re_aim_onto_a_monster_that_is_dead_does_not_pull_the_next_swing_and_the_next_live_one_does plays the scene of the check.",
     "task": "Remove the intended target between selection and re-aim, then aim at a different live monster before the next repeat.",
     "verify": "Check that a stale target cannot attract the next hit and a subsequent valid aim still updates the held action.",
     "files": [
@@ -7785,15 +7785,15 @@
     "needs": [
       "CLIENT-29"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ClientMessagesPoe2Tests.A_re_aim_onto_a_monster_that_is_dead_does_not_pull_the_next_swing_and_the_next_live_one_does passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-31",
     "title": "Trace a sprint preference change during a held roll",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_the_sprint_option_on_letting_the_dodge_key_go_keeps_the_sprint_while_walking.",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_the_sprint_option_on_letting_the_dodge_key_go_keeps_the_sprint_while_walking. ClientMessagesPoe2Tests.The_sprint_option_changed_during_a_roll_counts_as_if_it_had_been_set_before plays the scene of the check.",
     "task": "Switch the keep-sprinting preference while the roll key is held, release and repeat with the preference fixed before the press.",
     "verify": "Record when the preference takes effect and compare final speed, active sprint state and the next fresh roll.",
     "files": [
@@ -7804,15 +7804,15 @@
     "test": "ClientMessagesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ClientMessagesPoe2Tests.The_sprint_option_changed_during_a_roll_counts_as_if_it_had_been_set_before passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The option counts at the moment the key is let go, so a change during the roll already applies to it."
   },
   {
     "id": "CLIENT-32",
     "title": "Apply town flask refill without changing field behavior",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_town_refill_on_a_used_flask_gets_its_charges_back_in_town.",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_town_refill_on_a_used_flask_gets_its_charges_back_in_town. ClientMessagesPoe2Tests.Town_refill_gives_a_flask_back_in_town_only_and_the_well_once plays the scene of the check.",
     "task": "Use the same flask in a town and a field with town refill enabled, then disable it and repeat in town before visiting a well.",
     "verify": "Check charge totals after each use and after the well. The preference must not refill field uses or produce two refills.",
     "files": [
@@ -7824,7 +7824,7 @@
     "test": "ClientMessagesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ClientMessagesPoe2Tests.Town_refill_gives_a_flask_back_in_town_only_and_the_well_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   }
 ]
