@@ -6439,7 +6439,7 @@
     "title": "Recover guild stash contents after tab capacity returns",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept. An item of a guild tab that is missing on one visit is moved into the first free cell of a visible tab and saved there, so it does not return to its own tab when that comes back; no unit is lost, and with a full visible tab it is kept aside and does return. Expected: it returns to its original tab once.",
+    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept. GuildPoe2Tests.An_item_of_a_guild_tab_that_is_away_is_back_in_it_when_the_tab_is plays the scene of the check. An item of a tab the guild does not have is kept aside with its tab and cell and saved again.",
     "task": "Load an account with an occupied guild tab temporarily outside the available range. Edit a visible tab and restore the missing capacity.",
     "verify": "Confirm the hidden item returns to its original guild tab once and the visible edit survives. Check the personal stash is unchanged.",
     "files": [
@@ -6450,8 +6450,8 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GuildPoe2Tests.An_item_of_a_guild_tab_that_is_away_is_back_in_it_when_the_tab_is passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. The hidden item is back in its cell once, the change of the visible tab stays, and the personal stash is empty as before."
   },
   {
     "id": "TRADE-29",

@@ -61,11 +61,13 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             int tabs = Math.Max(_guild?.Tabs ?? 1, 1);
             for (int i = 0; i < tabs; i++) _guildTabs.Add(NewGuildTab(i));
             // As the personal stash: an item whose cell is taken goes to the first free cell of its tab, then of any tab;
-            // one that fits nowhere (a tab the guild no longer has) is kept aside and saved again, never dropped.
+            // one that fits nowhere is kept aside and saved again, never dropped. So is one of a tab the guild does not have now:
+            // it is back in its cell when the tab is.
             bool Placed(Poe2Items.ItemType type, SavedItem s)
             {
                 var item = Restored(type, s);
                 var tab = GuildTabOf(s.InventoryId, any: true);
+                if (tab is null && InstanceGuildPoe2.TabIndex(s.InventoryId) is not null) return false;
                 byte[]? change = tab?.Restore(item, type.Width, type.Height, s.X, s.Y) ?? tab?.Add(item, type.Width, type.Height, 1)
                     ?? _guildTabs.Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
                 if (change is not null) _guildChanges.Add(change);
