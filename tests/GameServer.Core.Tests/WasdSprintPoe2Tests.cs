@@ -142,6 +142,51 @@ public class WasdSprintPoe2Tests
 
     static readonly byte[] RollReleased = Convert.FromHexString("01AD000000010300");
 
+    // The key still down: the client asks for the roll again, without the press flag.
+    static readonly byte[] RollRepeated = Convert.FromHexString("01A500000001030000FF100000001000000000");
+
+    static double? FirstWith(List<(double At, byte[] Message)> sent, uint stat, int value) =>
+        sent.Where(m => Is(m.Message, 0x1d3) && Has(m.Message, stat, value)).Select(m => (double?)m.At).FirstOrDefault();
+
+    // A roll tapped, and the key pressed again and held while it still plays: the second press starts no roll, so there is nothing yet
+    // that the client could turn into a sprint. The roll its repeated use starts after the first one has it.
+    [Theory]
+    [InlineData(0.55)]
+    [InlineData(0.8)]
+    public void A_key_pressed_late_in_a_roll_sprints_out_of_the_next_roll_only(double pressed)
+    {
+        var session = InWorld();
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        session.Handle(KeyUp, 0.1);
+        Run(session, 0.1, pressed);
+        session.Handle(KeyDown, pressed);
+        Assert.DoesNotContain(session.Handle(Roll, pressed), m => Is(m, 0x1c8));
+        var sent = Run(session, pressed, 1);
+        Assert.False(session.Sprinting);
+        Assert.Contains(session.Handle(RollRepeated, 1), m => Is(m, 0x1c8));
+        sent.AddRange(Run(session, 1, 2.3));
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.IsSprintingStat, 1)!.Value, 1.42, 1.44);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)!.Value, 2.0, 2.02);
+        Assert.True(session.Sprinting);
+    }
+
+    [Fact]
+    public void A_key_pressed_again_early_in_a_roll_sprints_out_of_that_roll()
+    {
+        var session = InWorld();
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        session.Handle(KeyUp, 0.1);
+        session.Handle(KeyDown, 0.3);
+        session.Handle(Roll, 0.3);
+        var sent = Run(session, 0.3, 1.3);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.IsSprintingStat, 1)!.Value, 0.42, 0.44);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)!.Value, 1.0, 1.02);
+    }
+
     // Whether a stats update has the key with the value: a pair follows the 15 bytes of its header, list and count.
     static bool Has(byte[] update, uint key, int value) =>
         update.AsSpan(15).IndexOf(InstanceCombatPoe2.StatsUpdate(1, [(key, value)]).AsSpan(15)) >= 0;
