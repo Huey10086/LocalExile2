@@ -245,7 +245,9 @@ public sealed partial class InstanceSessionPoe2
         bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel) || key == RunicTemperingSkill;
         bool bypasses = BypassesCooldown(cast, now);
         if (key == UnleashEffect && UnleashWaits(now)) return [];
-        if (!((channel || behaviour.OneChannel) && goesOn) && (GloryRefused(skillId) || UnboundRefused(skillId) || ChargesRefused(skillId, now) || !bypasses && !CooldownReady(cast, now))) return [];
+        bool staffOnly = key == UnleashEffect && !behaviour.Instant && !repeat && StaffEmpowerOnly(skillId);
+        if (!((channel || behaviour.OneChannel) && goesOn) && (GloryRefused(skillId) || UnboundRefused(skillId)
+            || (staffOnly ? MissingCharges(skillId, now) : ChargesRefused(skillId, now)) || !bypasses && !CooldownReady(cast, now))) return [];
         bool startsFuel = StartsFuelChannel(skillId);   // Incinerate (InstanceSessionPoe2.Fuel.cs)
         if ((!repeat || startsFuel) && LacksFuel(skillId))
         {
@@ -293,7 +295,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = sacrificed;
         cast = SpendTribute(cast, now, sent);
         var charges = ConsumeSkillCharges(cast, now);   // wave 83: before the behaviour, which reads ConsumedCharges
-        if (behaviour.Echo)
+        if (behaviour.Echo && !staffOnly)
         {
             var at = cast.AimCell;
             sent.Add(StartPlayerAction(cast.From.X, cast.From.Y, at.X, at.Y, skillId, cast.Monster is not null || marked is not null ? flags : GroundFlags(flags),
@@ -301,6 +303,8 @@ public sealed partial class InstanceSessionPoe2
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
         sent.AddRange(behaviour.Use(this, cast));
+        if (staffOnly && _unleash is { Repeats: > 0 } ready)
+            sent.Add(InstanceShopPoe2.ChatLine($"Unleash ready. The next eligible spell repeats {ready.Repeats} more times."));
         sent.AddRange(spent);
         sent.AddRange(charges);
         sent.AddRange(Counted());

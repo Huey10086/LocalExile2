@@ -48,6 +48,74 @@ public class MinionPlacesPoe2Tests
         Assert.InRange(far, 0, minion.Size + Poe2ClientReach.Player.Size + 2);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_stranded_follower_retries_then_returns_to_free_ground_without_a_respawn(bool temporary, bool crowded)
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        var s = World("SummonSkeletalArsonistsPlayer");
+        Run(s, 0.1, 1);
+        var m = Assert.Single(((IList)Of(s, "_minions")).Cast<object>());
+        var p = Player(s, 1);
+        var stranded = (X: p.X + 60, Y: p.Y);
+        var walk = (MonsterWalk)Of(m, "Walk");
+        walk.Place(stranded, 1);
+        if (temporary) m.GetType().GetField("Persistent", Any)!.SetValue(m, false);
+        int calls = 0;
+        bool Ground(int x, int y)
+        {
+            calls++;
+            return (x, y) == stranded || (crowded ? (x, y) == p : Math.Abs(x - p.X) <= 20 && Math.Abs(y - p.Y) <= 20);
+        }
+        typeof(InstanceSessionPoe2).GetField("_walkable", Any)!.SetValue(s, (Func<int, int, bool>)Ground);
+        Run(s, 1, 2.5);
+        Assert.Equal(stranded, walk.Cell(2.5));
+        Assert.True(calls > 0);
+        Run(s, 2.5, 4.5);
+        Assert.Same(m, Assert.Single(((IList)Of(s, "_minions")).Cast<object>()));
+        var cell = walk.Cell(4.5);
+        if (temporary || crowded) Assert.Equal(stranded, cell);
+        else
+        {
+            Assert.NotEqual(stranded, cell);
+            Assert.NotEqual(p, cell);
+            Assert.True(Ground(cell.X, cell.Y));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void A_nearby_wall_does_not_count_as_caught_up(bool door, bool temporary)
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        var s = World("SummonSkeletalArsonistsPlayer");
+        Run(s, 0.1, 1);
+        var m = Assert.Single(((IList)Of(s, "_minions")).Cast<object>());
+        var p = Player(s, 1);
+        var stuck = (X: p.X + 5, Y: p.Y);
+        var walk = (MonsterWalk)Of(m, "Walk");
+        walk.Place(stuck, 1);
+        if (temporary) m.GetType().GetField("Persistent", Any)!.SetValue(m, false);
+        bool Ground(int x, int y) => Math.Abs(x - p.X) <= 16 && Math.Abs(y - p.Y) <= 16 &&
+            (x != p.X + 2 || (door && Math.Abs(y - p.Y) >= 6));
+        typeof(InstanceSessionPoe2).GetField("_walkable", Any)!.SetValue(s, (Func<int, int, bool>)Ground);
+        Run(s, 1, 2.5);
+        if (door) Assert.NotEqual(stuck, walk.Cell(2.5)); // walked before rescue was allowed
+        else Assert.True(walk.Cell(2.5).X > p.X + 2); // may approach the wall, but never cross before the timeout
+        Run(s, 2.5, 5);
+        var cell = walk.Cell(5);
+        if (temporary) Assert.Equal(stuck, cell);
+        else
+        {
+            Assert.NotEqual(p, cell);
+            Assert.True(GridPath.Clear(Ground, p, cell), cell.ToString());
+        }
+    }
+
     [Fact]
     public void Minions_that_come_together_do_not_overlap()
     {

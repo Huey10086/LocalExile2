@@ -150,6 +150,8 @@ public static class Poe2Equipment
         "keystone_lord_of_the_wilds", "keystone_arcane_archery" }.ToDictionary(id => id, _ => 1);
 
     // The item's class name, or its folder's for an item-types.json from before every piece had its class.
+    internal static bool IsSceptre(Poe2Items.ItemType? type) => type is not null && ClassOf(type) == "Sceptre";
+
     static string ClassOf(Poe2Items.ItemType type) =>
         type.ClassName ?? (type.Id.Split('/') is { Length: >= 2 } parts ? ByFolder.GetValueOrDefault(parts[^2]) : null) ?? "";
 

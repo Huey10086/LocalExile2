@@ -46,6 +46,8 @@ public sealed partial class InstanceSessionPoe2
             auras.Add((own, Walk.Cell(now), AreaCells(curse.Stat("active_skill_base_area_of_effect_radius", 15) + meta.GetValueOrDefault("active_skill_base_area_of_effect_radius"),
                 modifiers.RadiusMultiplier), LevelLimit(curse)));
         if (_banner is { } banner && SocketedCurse(EzomyteStandard) is var (planted, inner, _, _)) auras.Add((planted, banner.Cell, banner.Radius, LevelLimit(inner)));
+        foreach (var m in _minions)
+            if (m is { Life: > 0, SpectreAura: { } aura }) auras.Add((aura.Curse, MinionCell(m, now), aura.Radius, int.MaxValue));
         return auras;
     }
 

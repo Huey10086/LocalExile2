@@ -61,7 +61,7 @@ public sealed class BeastCastsPoe2Tests : IDisposable
 
     static Poe2Monster Foe(int x, int y = 220) => Still(x, y, Big, level: 1);
     static int Lost(InstanceSessionPoe2 s, int i) => Big - s.MonsterLife(i);
-    static void Uses(InstanceSessionPoe2 s, MonsterMove move) => Call(s, "BeastUses", Beast(s), move, 0, (200, 220), Began);
+    static void Uses(InstanceSessionPoe2 s, MonsterMove move) => Call(s, "BeastUses", Beast(s), move, 0, (200, 220), Began, null);
 
     [Theory]
     [InlineData("HyenaCentaurSpearBossMinion_", "HyenaCentaurSpearThrow", MonsterMoveKind.Projectile)]

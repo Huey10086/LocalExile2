@@ -15,7 +15,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// hit, to that many other targets within 60 cells of the one struck, drawn at random (0x141cd65e0, 0x141cdcd00); the copies do not split.</para>
 /// <para>Ours: the storm stands where the player is at the release; mana_tempest_effects_linger_X_ms is the time the storm and what it
 /// does go on after the player has left, who may come back; what is spent and cast then counts as inside; its cooldown runs from the
-/// storm's end (the client's mana_tempest_cooldown_paused_buff); the split spark flies straight.</para>
+/// storm's end (the client's mana_tempest_cooldown_paused_buff); the split spark aims first at its chosen target.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> TempestTick(double now)
     {
         if (_tempest is not { } storm) return [];
-        if (_playerLife <= 0 || SocketedSkill(TempestEffect) is null) return EndTempest(now);
+        if (_playerLife <= 0 || _playerMana <= 0 || SocketedSkill(TempestEffect) is null) return EndTempest(now);
         var sent = new List<byte[]>();
         bool inside = Distance(Walk.Cell(now), storm.Centre) <= storm.Radius;
         if (inside == storm.LeftAt is not null)
@@ -139,27 +139,37 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The first hit of an empowered projectile: its copies fly from the monster struck to others near it.
-    private void TempestSplit(SpellCast c, SpellPayload part, ProjectileContinuationPoe2 state, int monster, double speed, double range, double t)
+    private void TempestSplit(SpellCast c, SpellPayload part, ProjectileContinuationPoe2 state, int monster, double speed, double range, double t, RedirectSpark? redirect = null)
     {
         if (c.Cast.TempestSplits <= 0 || state.Split) return;
         state.Split = true;
         var from = MonsterCell(monster, t);
-        foreach (var way in TempestWays(c.Cast.TempestSplits, monster, from, t))
-            SpellFlyFrom(c, part, (from.X, from.Y), way, speed, range, t, state.SplitCopy(monster));
+        foreach (var (way, length) in TempestTargets(c.Cast.TempestSplits, monster, from, t, state.Struck))
+        {
+            var child = state.SplitCopy(monster);
+            if (redirect is not null) redirect(way, child, length, made: true);
+            else SpellFlyFrom(c, part, (from.X, from.Y), way, speed, range, t, child);
+        }
     }
 
     // The ways from the monster struck to up to so many others near it, drawn at random.
-    private List<(double X, double Y)> TempestWays(int splits, int monster, (int X, int Y) from, double t)
+    private IEnumerable<(double X, double Y)> TempestWays(int splits, int monster, (int X, int Y) from, double t) =>
+        TempestTargets(splits, monster, from, t, null).Select(target => target.Way);
+
+    private List<((double X, double Y) Way, double Length)> TempestTargets(int splits, int monster, (int X, int Y) from,
+        double t, HashSet<int>? struck)
     {
-        var ways = new List<(double X, double Y)>();
-        var near = Enumerable.Range(0, _monsters.Count).Where(i => i != monster && MonsterAlive(i) && Distance(MonsterCell(i, t), from) <= TempestSplitCells).ToList();
+        var ways = new List<((double, double), double)>();
+        // Copies inherit the hit list. Do not spend a slot on a target the copy cannot touch.
+        var near = Enumerable.Range(0, _monsters.Count).Where(i => i != monster && MeetsShots(i)
+            && struck?.Contains(i) != true && Distance(MonsterCell(i, t), from) is > 0 and <= TempestSplitCells).ToList();
         for (int n = 0; n < splits && near.Count > 0; n++)
         {
             int k = _random.Next(near.Count);
             var to = MonsterPosition(near[k], t);
             near.RemoveAt(k);
             double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
-            if (length >= 1e-9) ways.Add((dx / length, dy / length));
+            if (length >= 1e-9) ways.Add(((dx / length, dy / length), length));
         }
         return ways;
     }

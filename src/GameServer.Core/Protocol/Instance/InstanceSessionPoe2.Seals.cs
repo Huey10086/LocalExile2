@@ -140,13 +140,24 @@ public sealed partial class InstanceSessionPoe2
         return [InstanceBuffsPoe2.RemoveBuff(PlayerId, instance)];
     }
 
+    internal const string ExtraSpellRepeat = "ascendancy_spell_deja_vu_spell_%_chance_to_reoccur_an_additional_time";
+
+    // Now and Again rolls once for the action, separate from the echo roll and from the number of seals.
+    // Reuse the server's attack-repeat seed until a separate seed for spells is established.
+    private int ExtraSpellRepeats(SkillCastPoe2 cast)
+    {
+        if (cast.Triggered || cast.Effect is not { } effect || !effect.Is("Spell") || !effect.Is("Unleashable")
+            || NotUnleashed.Any(effect.Is) || SkillStatBag(cast.SkillId).GetValueOrDefault("skill_not_used_yourself") != 0) return 0;
+        return Poe2ProjectileCount.Rolled(Math.Clamp(BagStat(ExtraSpellRepeat), 0, 100), cast.Sequence, PlayerId, RepeatChanceSalt);
+    }
+
     // When a spell whose use broke seals or that Unleash readied leaves: once, and again for each repeat; `longer` is how much longer its action takes.
     // `own` are the repeats the skill has by itself (active_skill_base_number_of_rapid_fire_repeats: Soulrend's two) with those that Unleash
     // readied; the client adds both (0x141d8305b).
     private double[] SpellReleases(SkillCastPoe2 cast, string effectId, double release, int broken, int own, out double longer)
     {
         longer = 0;
-        int repeats = own + broken * SkillStatBag(cast.SkillId).GetValueOrDefault("skill_rapid_fire_repeats_per_broken_seal");
+        int repeats = own + ExtraSpellRepeats(cast) + broken * SkillStatBag(cast.SkillId).GetValueOrDefault("skill_rapid_fire_repeats_per_broken_seal");
         if (repeats <= 0) return [release];
         // The clip's unleashed_slow_zone, slowed for the repeats (the rapid-fire action's +0x3a8, on unless its class takes it away).
         var (timing, gap) = PlayerClips.Repeats(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, cast.Seconds, repeats, slowed: true);

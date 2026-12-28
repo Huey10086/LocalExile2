@@ -47,7 +47,8 @@ public sealed partial class InstanceSessionPoe2
     internal static bool PlaysGranted(Poe2Gems.Gem gem) =>
         !gem.Is("Triggered") && !ItemSkillWithheld(gem.Effect.Id) && !HangRefused(gem.Effect.Id, UntriedDefault, Poe2FurtherSetStats.Enabled) && !(UntriedSkills.Contains(gem.Effect.Id) && !UntriedDefault.Contains(gem.Effect.Id))
         && (gem.Is("Persistent") ? Poe2SkillKinds.Of(gem.Effect.Id) is { Kind: Poe2SkillKinds.Kind.PersistentMinion, Variety: not null } or { Kind: Poe2SkillKinds.Kind.Persistent } && (!gem.Is("Meta") || gem.Effect.Id == EnduringLegacyEffect) : Skills.Find(gem.Effect.ActiveSkill) is not null || Skills.Find(gem.Effect.Id) is not null || GemCoveragePoe2.PlaysAsSpell(gem, gem.Levels[0].GemLevel)
-            || ItemAttacks.Contains(gem.Effect.Id) && UntriedDefault.Contains(gem.Effect.Id)
+            || (gem.Effect.Id == Holyflame && gem.Is("Link"))
+            || ItemAttacks.Contains(gem.Effect.Id)
             || ArmourAttacks.Contains(gem.Effect.Id));
 
     private Item WithInherentSkill(Item item) => Poe2ModSkills.Current.Nest(Poe2Uniques.WithReflection(item, _itemTypes, _gemTable), _itemTypes);
@@ -57,9 +58,23 @@ public sealed partial class InstanceSessionPoe2
     {
         byte row = RowOf(place);
         if (Poe2Equipment.SetOf(row) is byte set && set != _weaponSet) return null;
-        return Equipment[row].Items.FirstOrDefault()?.Item is { Identified: true } item && item.InherentSkills.ElementAtOrDefault(place >> 4) is { } nested && !Poe2Uniques.IsReflectionWeapon(item)
-            && !UnmetRows().Contains(row) && _gemTable.FindHash(nested.TypeHash) is { } gem
-            ? (gem, EquippedLevel(gem, UsableLevel(gem, gem.ItemLevel(nested.GemExperience))), nested) : null;
+        if (Equipment[row].Items.FirstOrDefault()?.Item is not { Identified: true } item || Poe2Uniques.IsReflectionWeapon(item)) return null;
+        var nested = item.InherentSkills.ElementAtOrDefault(place >> 4);
+        // Before the first support is inserted the Mods payload already carries
+        // the sceptre's gem via SentSkills. Use its actual off-hand item slot,
+        // exactly as when SocketInherentSupport materialises the same gem.
+        bool fromBase = nested is null || Poe2GrantedSkillItems.Current?.IsBaseSkill(item, nested) == true;
+        // Materialising supports must not also grant the main-hand weapon skill as a modifier skill.
+        // Only the off-hand sceptre uses a modifier slot to host its base skill.
+        if (fromBase)
+        {
+            if (place != row || row != Poe2Equipment.OffRow(_weaponSet) || !Poe2Equipment.IsSceptre(WornType(row))) return null;
+            nested ??= Poe2GrantedSkillItems.Current?.For(item);
+        }
+        if (nested is null || UnmetRows().Contains(row) || _gemTable.FindHash(nested.TypeHash) is not { } gem) return null;
+        if (fromBase && (!PlaysGranted(gem) || Poe2SkillKinds.Of(gem.Effect.Id)?.Kind is not
+            (Poe2SkillKinds.Kind.PersistentMinion or Poe2SkillKinds.Kind.Persistent))) return null;
+        return (gem, EquippedLevel(gem, UsableLevel(gem, gem.ItemLevel(nested.GemExperience))), nested);
     }
 
     private (Poe2Gems.Gem Gem, int Level, byte Slot)? ModSkillGem(uint skillId) =>

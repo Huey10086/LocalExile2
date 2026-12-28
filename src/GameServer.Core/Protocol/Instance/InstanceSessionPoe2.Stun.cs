@@ -161,7 +161,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1)
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool critical = false)
     {
         if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0 || BossBeaten(i)) yield break;
         foreach (var m in BreakPinned(i, PinOf(i, now), now)) yield return m;
@@ -195,7 +195,7 @@ public sealed partial class InstanceSessionPoe2
             SandOfTheDunes(i, now);
             foreach (var m in SkillsOnImmobilising(i, now)) yield return m;
         }
-        foreach (var m in PinMonster(i, damage, pinMore, now)) yield return m;
+        foreach (var m in PinMonster(i, damage, pinMore, now, critical)) yield return m;
         if (outcome == StunPoe2.Outcome.None) yield break;
         _stunnedBy[i] = HitSource(i);
         if (supports is not null && !_allysStun) foreach (var m in GuardOnStun(i, outcome, supports, now)) yield return m;

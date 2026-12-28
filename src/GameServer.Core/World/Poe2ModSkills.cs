@@ -79,6 +79,10 @@ public sealed class Poe2ModSkills
         if (Poe2Uniques.IsReflectionWeapon(item) || _byHash.Count == 0) return item;
         var gems = item.Mods.Select(m => Of(m.Hash)).Where(g => g is { Plays: true }).Select(g => g!.Row!).DistinctBy(g => g.Hash).ToList();
         gems = [.. gems.Take(Several || SeenTogether.Any(s => s.SequenceEqual(gems.Select(g => g.Effect.Id))) ? InstanceSessionPoe2.MaximumItemSkills : 1)];
+        // A socketed base grant is stored in the same list. Rebuilding a wand, staff or sceptre
+        // after a craft must not erase its gem and supports just because no modifier grants them.
+        if (gems.Count == 0 && item.InherentSkills is [var based]
+            && Poe2GrantedSkillItems.Current?.IsBaseSkill(item, based) == true) return item;
         if (item.InherentSkills.Select(s => s.TypeHash).SequenceEqual(gems.Select(g => g.Hash))) return item;
         int level = InstanceSessionPoe2.GrantedGemLevel(item.ItemLevel);
         return item with { InherentSkills = [.. gems.Select(g => item.InherentSkills.FirstOrDefault(s => s.TypeHash == g.Hash) ?? Nested(g))] };

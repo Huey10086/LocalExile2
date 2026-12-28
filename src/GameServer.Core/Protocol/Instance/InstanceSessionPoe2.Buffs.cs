@@ -483,6 +483,7 @@ public sealed partial class InstanceSessionPoe2
     // is inferred: neither the client nor a source says it. It waits for the next check, which first weighs the skill's new cost.
     private void GemChanged(byte slot)
     {
+        if (_spiritVessel?.Skills.Any(copy => copy.Slot == slot) == true) _spiritVessel = null;
         _changedGems.Add(slot);
         _nextPersistentCheck = 0;
     }

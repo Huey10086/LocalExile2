@@ -206,6 +206,7 @@ public sealed partial class InstanceSessionPoe2
     // "When you kill a Rare monster, you gain its Modifiers for 60 seconds": each modifier once, begun anew by another monster with it.
     private void GainModsOfRare(int i, double now)
     {
+        HolyRare(i, now);
         if (Keystone("gain_rare_monster_mods_on_kill_ms")) GiveRareMods(i, now, "headhunter", RareModSeconds);
         // The Bond rune of Cadigan's Masterwork.
         if (_monsters[i].Object.Rarity == MonsterRarity.Rare && DebuffRolled(S(PassiveStatBag(), "gain_1_rare_monster_mods_on_kill_for_20_seconds_%"))) GiveRareMods(i, now, "cadigan", 20, 1);

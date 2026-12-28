@@ -77,7 +77,7 @@ public sealed partial class InstanceSessionPoe2
         "AbyssalLivingBomb", "ArcticTombPlayer", "BastionOfLightPlayer",
         "CandlemakersIncineratePlayer", "CracklingPalmPlayer", "EnduringLegacyReservationPlayer", "FlamewalkerPlayer", "FrostflameReservationPlayer", "HeartOfIcePlayer", "IdleHandsPlayer",
         "ImpurityPlayer", "LifeRemnantsPlayer", "PurityOfFirePlayer", "PurityOfIcePlayer", "PurityOfLightningPlayer", "RadiancePlayer", "SerpentBearerPlayer",
-        "SirensScalesPlayer", "StoneWardPlayer", "SummonMistRavenPlayer", "UniqueAtziriHeraldPlayer", "UniqueHeraldOfAshPlayer", "UniqueHeraldOfIcePlayer",
+        "SirensScalesPlayer", "StoneWardPlayer", "SummonMistRavenPlayer", Holyflame, "UniqueAtziriHeraldPlayer", "UniqueHeraldOfAshPlayer", "UniqueHeraldOfIcePlayer",
         "UniqueHeraldOfThunderPlayer", "UniqueWitheringPresencePlayer", "WerewolfPackPlayer", "WitheringPresencePlayer",
         MountainsWakeEffect, ThunderousImpactEffect, ValakosChargeEffect, DecomposeEffect,
         CurtainCallEffect, "TriggeredIceFragmentsOnHitPlayer", "TriggeredFleshChunksOnKillPlayer", "TriggeredImpalingBladeOnStunPlayer", "TriggeredElementalDischargeOnConsumeIgnitePlayer",
@@ -107,7 +107,9 @@ public sealed partial class InstanceSessionPoe2
         "SirensScalesPlayer", "UniqueAtziriHeraldPlayer",
     ];
 
-    private static bool ItemSkillWithheld(string effect) => (ItemSkillsUnseen.Contains(effect) || ArmourAttacks.Contains(effect)) && !UntriedDefault.Contains(effect);
+    // Check item attacks before the generic spell/skill lookup, which can acquire new matches as more skills are implemented.
+    internal static bool ItemSkillWithheld(string effect) =>
+        (ItemSkillsUnseen.Contains(effect) || ArmourAttacks.Contains(effect) || ItemAttacks.Contains(effect)) && !UntriedDefault.Contains(effect);
 
     /// <summary>What <c>all</c> opens.</summary>
     public static IEnumerable<string> UntriedNames => [.. UntriedSkills, .. UntriedBuffs, .. UntriedMessages, .. ItemAttacks, .. ArmourAttacks, .. ItemSkillsUnseen];

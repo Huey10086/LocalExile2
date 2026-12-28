@@ -472,6 +472,7 @@ partial class Program
                     // Contagion's debuff with its implementation data (off: the server keeps it unseen; the empty list
                     // crashed the client, PORTING-POE2.md "Contagion crash").
                     ContagionDebuffVisual = Environment.GetEnvironmentVariable("Game_POE2_CONTAGION_DEBUFF") == "1",
+                    ServerOnlyStaffUnleash = Environment.GetEnvironmentVariable("Game_POE2_STAFF_EMPOWER") != "0",
                     // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
                     BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty, LootPlaces = Poe2Bosses.LootPlaces(objects, exits),
                     ArenaTests = Poe2ArenaTests.In(Poe2AreaId(area), objects),

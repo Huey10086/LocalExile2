@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Tame Beast from its real gem: which monsters it takes, the gem it becomes, what that saves, and the companion.</summary>
 [Collection(SharedState.Name)]
-public sealed class TameBeastPoe2Tests : IDisposable
+public sealed partial class TameBeastPoe2Tests : IDisposable
 {
     readonly bool _extras = MonsterObjectPoe2.AllowNoDataExtras;
     public TameBeastPoe2Tests() => MonsterObjectPoe2.AllowNoDataExtras = true;
@@ -168,6 +168,186 @@ public sealed class TameBeastPoe2Tests : IDisposable
         }
         var quick = Mods.Value.Affixes.First(m => m.Stats.Any(x => x.Stat == "attack_and_cast_speed_+%"));
         Assert.True(Speed(new ItemMod(ModSection.Explicit, quick.Hash, [.. quick.Stats.Select(x => x.Max)])) > Speed());
+    }
+
+    // Catch a real modifier, reload its gem, and give the companion a purely physical hit far from its target.
+    static (InstanceSessionPoe2 World, object Beast) Reloaded(params ItemMod[] mods)
+    {
+        var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
+            new MonsterObjectPoe2(400, 200, 10_000_000, MonsterObjectPoe2.BaseComponents))
+        {
+            LevelStats = new(60, 1000, 0, 0, 0, 0, 100),
+            Rolled = new(MonsterRarity.Magic, [], [], new Dictionary<string, int> { ["base_fire_damage_resistance_%"] = 50 }),
+        };
+        var s = World([Caught(mods)], target);
+        s.CombatRules = s.MonsterHitModifiers = true;
+        s.CombatRandom = s.AilmentRandom = new ItemWorldPoe2.Always(0.9999);
+        SkillsWestWorldPoe2.Run(s, 1, 2);
+        var m = Companion(s);
+        m.GetType().GetField("Casting")!.SetValue(m, new DamagePoe2(1000, 0, 0, 0, 0));
+        return (s, m);
+    }
+
+    [Theory]
+    [InlineData("fire", DamageType.Fire)]
+    [InlineData("cold", DamageType.Cold)]
+    [InlineData("lightning", DamageType.Lightning)]
+    [InlineData("chaos", DamageType.Chaos)]
+    public void Extra_damage_keeps_its_type_after_capture(string stat, DamageType type)
+    {
+        if (!Ready) return;
+        var (s, m) = Reloaded(Mod("non_skill_base_all_damage_%_to_gain_as_" + stat, 40));
+        var parts = (DamagePoe2)WornStats.Call(s, "MinionParts", m, 1000d, 2.1)!;
+        Assert.Equal(1000, parts.Physical, 6);
+        Assert.Equal(400, parts[type], 6);
+        Assert.Equal(1400, parts.Total, 6);
+    }
+
+    [Fact]
+    public void A_beasts_extra_fire_is_mitigated_once_as_fire()
+    {
+        if (!Ready) return;
+        (int Damage, double Multiplier) Dealt(params ItemMod[] mods)
+        {
+            var (s, m) = Reloaded(mods);
+            int before = s.MonsterLife(0);
+            var multiplier = (double)WornStats.Call(s, "MinionDamageMoreOn", m, 0, 2.1)!;
+            WornStats.Call(s, "MinionHitDamage", m, 0, 1000, 2.1);
+            return (before - s.MonsterLife(0), multiplier);
+        }
+        var plain = Dealt();
+        var extra = Dealt(Mod("non_skill_base_all_damage_%_to_gain_as_fire", 40));
+        Assert.Equal(plain.Multiplier, extra.Multiplier);
+        // 40% of the companion's scaled hit, then 50% fire resistance. Its physical hit sees the same armour.
+        Assert.Equal(1000 * plain.Multiplier * 0.4 * 0.5, extra.Damage - plain.Damage, 1.0);
+    }
+
+    [Theory]
+    [InlineData("global_poison_on_hit", "poison")]
+    [InlineData("global_bleed_on_hit", "bleeding")]
+    [InlineData("always_ignite", "ignited")]
+    [InlineData("always_shock", "shocked")]
+    [InlineData("all_damage_can_chill", "chilled")]
+    [InlineData("armour_break_physical_damage_%_dealt_as_armour_break", "broken")]
+    public void A_kept_modifier_reaches_a_physical_hit_and_only_while_enabled(string stat, string effect)
+    {
+        if (!Ready) return;
+        var row = Mods.Value.Affixes.First(a => a.Stats.Any(v => v.Stat == stat));
+        var mod = new ItemMod(ModSection.Explicit, row.Hash, [.. row.Stats.Select(v => v.Max)]);
+        foreach (bool enabled in new[] { false, true })
+        {
+            var (s, m) = Reloaded(mod);
+            s.MonsterHitModifiers = enabled;
+            var hit = new DamagePoe2(100, 0, 0, 0, 0);
+            WornStats.Call(s, "AllyAilments", m, 0, hit, hit, 2.1);
+            Assert.Equal(enabled, effect switch
+            {
+                "shocked" => s.MonsterShockFactor(0, 2.2) > 1,
+                "chilled" => s.MonsterChillSlow(0, 2.2) >= 0.1,
+                "broken" => s.MonsterArmourFullyBroken(0, 2.2),
+                _ => s.HasBuff(s.MonsterId(0), effect, 2.2),
+            });
+        }
+    }
+
+    [Fact]
+    public void The_fifth_modifier_does_not_affect_the_beasts_hits()
+    {
+        if (!Ready) return;
+        var (s, m) = Reloaded(Mod("base_fire_damage_resistance_%", 30), Mod("base_cold_damage_resistance_%", 30),
+            Mod("critical_strike_chance_+%", 100), Mod("accuracy_rating_+%", 50), Mod("global_bleed_on_hit", 1));
+        var hit = new DamagePoe2(100, 0, 0, 0, 0);
+        WornStats.Call(s, "AllyAilments", m, 0, hit, hit, 2.1);
+        Assert.False(s.HasBuff(s.MonsterId(0), "bleeding", 2.2));
+    }
+
+    [Fact]
+    public void A_captured_beast_keeps_its_projectiles_and_area_without_increasing_a_fixed_volley()
+    {
+        if (!Ready) return;
+        var (s, beast) = Reloaded(Mod("number_of_additional_projectiles", 4), Mod("rare_monster_mod_area_of_effect_+%_final", 100));
+        var (plain, other) = Reloaded();
+        double Reach(InstanceSessionPoe2 world, object m) => (double)WornStats.Call(world, "MinionReach", m)!;
+        Assert.Equal(1.41, Reach(s, beast) / Reach(plain, other), 6);
+
+        int Count(object m, params string[] flags)
+        {
+            var volley = Poe2MonsterVolley.Of(new Dictionary<string, int> { ["base_number_of_projectiles"] = 1 },
+                flags, ["Attack", "Projectile"], 2250, 2, useTarget: false)!;
+            return ((Poe2MonsterVolley)typeof(InstanceSessionPoe2).GetMethod("TamedVolley",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, [m, volley])!).Count;
+        }
+        Assert.Equal(1, Count(other, "base_is_projectile"));
+        Assert.Equal(5, Count(beast, "base_is_projectile"));
+        Assert.Equal(1, Count(beast, "base_is_projectile", "number_of_projectiles_cannot_be_modified"));
+
+        var retained = (Poe2MonsterRarity.Rolled)beast.GetType().GetField("Tamed")!.GetValue(beast)!;
+        uint Key(string id) => Poe2SkillStatKeys.ByName[id];
+        var stats = Poe2MonsterRarity.WithSkillModifiers([new(0x103, 1, 1,
+            SkillStats: [(Key("skill_fires_projectiles"), 1), (Key("virtual_base_number_of_projectiles"), 1)])], retained)![0].SkillStats!;
+        Assert.Contains((Key("unscaled_number_of_additional_projectiles"), 4), stats);
+        Assert.Contains((Key("total_skill_area_of_effect_radius_+%_including_final"), 41), stats);
+    }
+
+    static ItemMod Affix(string id)
+    {
+        var row = Mods.Value.Affixes.First(a => a.Id == id);
+        return new(ModSection.Explicit, row.Hash, [.. row.Stats.Select(v => v.Max)]);
+    }
+
+    [Theory]
+    [InlineData("MonsterPhysicalDamageAura1", "physical_damage_+%", 40)]
+    [InlineData("MonsterResistanceAura1", "base_resist_all_elements_%", 35)]
+    [InlineData("MonsterEnergyShieldAura1", "base_maximum_life_%_to_gain_as_total_energy_shield", 30)]
+    [InlineData("MonsterIncreasedSpeedAura1", "attack_and_cast_speed_+%", 25)]
+    [InlineData("MonsterIncreasedSpeedAura1", "base_movement_velocity_+%", 25)]
+    public void Retained_auras_reach_nearby_minions_without_counting_twice(string mod, string stat, int expected)
+    {
+        if (!Ready) return;
+        var (s, owner) = Reloaded(Affix(mod));
+        var source = (InstanceSessionPoe2.Minion)owner;
+        var ally = (InstanceSessionPoe2.Minion)Reloaded().Beast;
+        int Bonus(object target) => (int)WornStats.Call(s, "AllyStat", target, stat, 2.1)!;
+        source.Walk.Place((200, 200), 2.1);
+        ally.Walk.Place((400, 200), 2.1);
+        var original = ally.Tamed;
+        int baseline = Bonus(ally);   // e.g. the rare beast's innate movement speed, before the aura
+        ally.Walk.Place((201, 200), 2.1);
+        Assert.Equal(expected, Bonus(source) - baseline);
+        Assert.Equal(expected, Bonus(ally) - baseline);
+        ally.Tamed = source.Tamed;
+        Assert.Equal(expected, Bonus(ally) - baseline);
+        ally.Tamed = original;
+        ally.Walk.Place((400, 200), 2.1);
+        Assert.Equal(baseline, Bonus(ally));
+        ally.Walk.Place((201, 200), 2.1);
+        source.Life = 0;
+        Assert.Equal(baseline, Bonus(ally));
+    }
+
+    [Theory]
+    [InlineData("Burning", "IgnitedGround")]
+    [InlineData("Chilled", "ChilledGround")]
+    [InlineData("Shocked", "ShockedGround")]
+    public void Tamed_trails_and_death_grounds_are_friendly(string name, string ground)
+    {
+        if (!Ready) return;
+        var (s, owner) = Reloaded(Affix($"Monster{name}GroundOnDeath1"), Affix($"Monster{name}GroundTrail1"));
+        var m = (InstanceSessionPoe2.Minion)owner;
+        s.GroundEffectsEnabled = true;
+        m.TamedTrail = null;
+        m.Walk.Place((200, 200), 2.1);
+        SkillsEastWorldPoe2.Call(s, "TamedGrounds", m, false, 2.1);
+        m.Walk.Place((210, 200), 2.2);
+        SkillsEastWorldPoe2.Call(s, "TamedGrounds", m, false, 2.2);
+        Assert.Empty(s.GroundEffectsNow);
+        SkillsEastWorldPoe2.Call(s, "TamedGrounds", m, false, 2.7);
+        Assert.Equal((200d, 200d), Assert.Single(s.GroundEffectsNow).Centre);
+        m.Life = 0;
+        SkillsEastWorldPoe2.Call(s, "Unsummon", 0, 3d);
+        Assert.Equal(2, s.GroundEffectsNow.Count);
+        Assert.All(s.GroundEffectsNow, g => { Assert.Equal(ground, g.Type); Assert.False(g.Hostile); });
+        Assert.Equal(9d, Assert.Single(s.GroundEffectsNow, g => g.Centre.X == 210).Ends);
     }
 
     // ---- The Natural Order ----

@@ -79,8 +79,8 @@ time neither converts nor gains (`SkillModifiers.OverTimeFactor`). An attack's h
 to the client has them on the unconverted weapon, so the server keeps the hand's own stats beside it
 (`GrantedSkillPoe2.HandStats`). A "more" with a
 condition the server does not judge is parsed and never applied; the matrix shows it as computed (bucket
-`MoreConditional`). Spark's own paths take the pierces (Pierce I on Spark); their forks and chains are not ported (the
-client's spark path after a fork or chain is not traced), so a spark stops there. The skill record carries the budgets the client reads
+`MoreConditional`). Spark handles piercing, splitting, forking and chaining on its own path. A redirected projectile keeps the original launch
+clock and radial limit, then checks its new terrain and corridor from the point of contact. The skill record carries the budgets the client reads
 (`ProjectileContinuationPoe2.RecordStats`: `0x16ee`, `0x16f4`, `0x269c`, `0x42ea`) beside the projectile count, so the
 client's own projectiles should continue the same way.
 
@@ -309,6 +309,13 @@ A nova (`virtual_projectiles_nova`, stat 0x4e91; action method 0x141d08996 to 0x
 spells. Not built: Burst Nova's cooldown (its text names one, supports.json has no value). Wildshards rolls once per cast with the
 action's sequence and the player's id (`0x141d17a60`): 8 projectiles more and the whole volley all round (`0x141cf3390`, `0x141d0b1b0`).
 
+Infinite Incantation counts actual echoes for four seconds and caps the speed increase at 30%. Side cascades
+and rapid-fire repeats do not count. Mystic Avalanche creates two side cascades on the last eligible echo.
+Now and Again has a separate chance for one extra release on repeatable self-cast spells with a repeat zone.
+The server uses the attack repeat seed for this roll. The exact client seed remains unconfirmed.
+A manually cast, repeatable curse uses the same staff and seal rules when its animation has a repeat zone.
+A dodge cancels any unreleased contacts. Copies of a released curse retain their own delays. Marks do not spend staff charges.
+
 Seals (`InstanceSessionPoe2.Seals.cs`; Unleash, Expand, Salvo, Freezing Salvo's own): a sealed skill gains one per interval
 up to its most; the interval is the skill's own plus the support's percent of the base cast time, over the seal gain frequency
 (0x1427ca350). The next use breaks them all (0x141d81b90; the client takes the count from the player's buff `skill_seals` with
@@ -506,6 +513,14 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   Drain's debuff is `siphon_damage` (goes along with Contagion), Bone Offering's shield `bone_offering_hit_absorption` (bone_armour.epk; it
   goes with the hit it takes). Soul Extraction's row is taken to be the hidden `blight_degen`, which draws nothing.
 - **Bind Spectre** (`.BindSpectre.cs`): the corpse's monster is kept in the gem as a tamed beast's is, also when the character is saved.
+  The bound minion uses recorded melee, projectile, area, mortar and selected curse or damage-over-time skills.
+  It checks range and sight, rotates eligible actions and respects cooldowns. This is local behaviour.
+  Trigger-only actions, unverified animations, movement chains and monster summons still have gaps.
+  A row with a binding ID alone is insufficient evidence for a usable skill.
+- **Tamed auras**. Recorded beast auras can affect physical damage, resistances, energy shield and speed.
+  The strongest source of the same effect wins. Enemy debuffs use the bearer's position.
+- **Following**. A persistent walker that stays blocked outside its leash for two seconds may move to a clear cell
+  near the owner. A successful step clears the timer. Temporary summons and totems keep their normal positions.
 - **Defiler** (`.Defiler.cs`, buff `bones_buff`): at most 10, each 10 % more physical spell damage; Crypt Keeper, Bone Armour, Bone Spike.
 - **Archon of Undeath** (`.Archon.cs`, `.MinionHits.cs`): 25 % more damage of undead minions, their Commands twice as often, twice as many
   temporary minions, and every fallen undead one is back when it is gained. Lord of the Squall gives revived casters Elemental Archon.
@@ -521,8 +536,13 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   80 %, 4 seconds) that poisons as though Hitting with 10 % of its maximum life as Chaos; a Detonator burns it. Inferred: it rises where the
   minion fell. Its cloud, and the Sniper's, goes to the client as a ground effect of the kind `PoisonCloud` (GroundEffectTypes 43,
   `toxic_cloud.ao`) with its radius, time and growth. Inferred: art variation 0, which no stat names. Not seen in the client yet.
-- **Open decisions**, nothing in the data or the client's code settles them: how fast a reviving minion heals, and whether an offering used
-  without a skeleton does anything (now it does not).
+- **Last Gasp**. A delayed killing blow grants on-death effects once at the end of the delay.
+  Dismissal and an earlier expiry grant none. A hit fully blocked by Bone Offering does not interrupt rapid recovery.
+- **Recovery**. Reviving minions begin rapid recovery after eight seconds without damage. The rate is a local default of
+  10% maximum life per second. Set `Game_POE2_REVIVING_HEAL_PERCENT` from 0 to 100 to tune it. Zero turns off only this recovery.
+  Local rule for Skeletal Reavers: rapid recovery pauses during Enrage to preserve its escalating life cost.
+  Ordinary regeneration, recoup and leech still work.
+- **Offerings**. An offering without a skeleton has no effect here. The original behaviour is uncertain.
 - **Deatheater** (`.Deatheater.cs`): the corpses nearest the player go first (ours). Stealth's EnterStealth has to call `DeatheaterOnStealth`; the
   support stays open in the coverage until it does.
 - **A type may be registered during play**: the client's handler of the monster types (`0x14250b0eb`) appends to its list.
@@ -685,7 +705,7 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
       from before that rule (the old `main`) loses what finds no room. Keep a copy of the save before going back to one.
     - The client's panel reads his life and attributes from the minion entry of the skill's record (count, then stats lists; reader
       `0x142573e20`) and finds him by the object variable `mercenary` of the player; he has `mercenary_owner`. Not seen in the client yet.
-  - Not built: riding the Rhoa, the mercenary, Spirit Vessel, Demon
+  - Not built: riding the Rhoa, the mercenary, native Spirit Vessel sockets and actor, Demon
     Magus, Keeper of the Flame, Dead Ringer; Lunar Blessing,
     Strength of companions (`companions_gain_your_strength`: the +2 life for each is only told of the player).
   - Companions with the player's Strength (`companions_gain_your_strength`): it gives 2 life a point, as Path of Building has it; the client only sums it.
@@ -3114,6 +3134,8 @@ infusion's size and speed. Open: remnants are not shown (the client draws them a
   second its explosion then deals 80 % less. The smaller ones have the crystals as bodies in their way. A hit that knocks back breaks it
   as well; that the crystal would have to go a whole cell is ours, and no code of the client was found that knocks one back. A skill of
   the type SkillConsumesFreeze shatters it whatever its life (KeywordPopups IceCrystals).
+  Spark and Ball Lightning can damage crystals. Spark uses the path of the projectile. Its fork and chain
+  continuations use straight segments. A large monster overlapping a new crystal can also break it at rest.
 - **Lightning Warp**: the target in culling range dies and explodes, and the player is put where it stood by the message of the game's own
   teleports; the client's action (vtable `0x1436addb0`) has no methods of its own. The infusion it leaves is then at the player's feet.
   With no enemy clicked, a Ball Lightning within 15 cells of the aim is the target when it is nearer to it than any enemy (ours).
@@ -3427,6 +3449,8 @@ Roaring Staff). Values are the granted level's in gems.json.
   it too (its share is ours).
 - Wither: a channel; each time its cast time is over everything in the area gets one Withered (one per cast time is inferred). The area
   goes to the aim at `wither_channeled_move_targeting_area_X_units_per_second`, cells a second (0x141dc3ac0).
+- The 1.0.1 Gateway can ready the Roaring Staff on the server when its native action is blocked. It sends
+  a notice and keeps the action disabled on the client. Set `Game_POE2_STAFF_EMPOWER=0` to disable this fallback.
 - Unleash: the next Unleashable spell repeats by `staff_unleash_number_of_seals_for_next_skill`, at full damage (0x141eb1200, 0x141d83036);
   the 50% less belongs to the support alone. Not for a channel, a skill of the type Cooldown, a triggered, brand, Vaal, reserving or ongoing
   one (0x141eb1240, 0x141c2afb0): those leave it waiting. It waits `base_osm_duration` from the end of its own action. Its cooldown begins
@@ -3509,8 +3533,9 @@ server alone drops is not in the client. By what speaks against them:
 **Cast on Minion Death** (`GainMinionDeathEnergy`): the energy of a dead Persistent Minion is its LifeMultiplier in MonsterVarieties over 2
 (`cast_on_minion_death_gain_1_energy_per_X_minion_relative_defensiveness_%`; a Skeletal Warrior 88 gives 44, a Sniper 55 gives 27.5), raised by
 `energy_generated_+%`. The client writes the stat `monster_base_relative_defensiveness` from that column (`0x1421f584b`) and reads it in the life
-formula (`0x14282ac62`). Inferred: the spells go off where the minion fell. Not built: "Very underlevelled Minions" give less, for no table
-says how much; not seen in the real client.
+formula (`0x14282ac62`). The spells go off where the minion fell. Very underlevelled minions give less energy.
+The server compares the summoning skill level to the regular gem tier for the area, allows two tiers of grace and
+scales the gain linearly below that cutoff. This curve is local. Level 20 or higher and unknown levels keep full gain.
 
 `InstanceSessionPoe2.TriggerGems.cs` plays Cast on Critical, Cast on Elemental Ailment and the Elemental, Barrier and Reaper's
 Invocations (`TriggerGemsPoe2Tests`). The rules, from the client's texts (KeywordPopups Energy, Trigger, Invocation;
@@ -3546,3 +3571,10 @@ for Gale Force. That it draws a socketed spell by it has not been seen in the re
 
 Not done, with what is missing: Cast on Dodge (2 energy per metre rolled; at what its spells go without a cause is not known), Cast
 on Minion Death (50 by the minion's Power, which is not in the known data), the item skills (Cast on Block, on Charm Use).
+
+## Caster and minion regression checks
+
+* `CasterGearDotsPoe2Tests` checks that effects explicitly scaling damage over time with spell damage inherit their matching multipliers once. `MinionGearTypesPoe2Tests` checks the damage types granted to allies before mitigation.
+* `SparkRedirectPoe2Tests` and `ManaTempestInteractionsPoe2Tests` cover the remaining lifetime, turn schedule, split target and mana exhaustion. Each release uses its own remaining repeat count. A child inherits the random generator state at contact as a local approximation until the client seed is known. It can continue past a wall that would have stopped the parent. `FrostboltLinksPoe2Tests` covers the active flight window and cancellation of scheduled effects after consumption.
+* A nearby idle permanent follower separated by a wall tries a detour before the existing delayed return. An occupied landing or a temporary summon cannot use this recovery. See `MinionPlacesPoe2Tests`.
+* `SpectreSkillsPoe2Tests` checks recorded leap impacts, ground effects, cooldown and obstacles. Bone Cultist Necromancers use the skeleton recovery queue and recheck the reserved corpse at contact. Spectres with recorded detonation actions consume eligible corpses. Harvest spider laceration uses separate timed geometry for each swing. On 1.0.1, the recorded beam, jade rain and root cascade triggers place hits in waves. The parent action has no additional radial hit. Missing actor clips are never inferred from another monster. Areas without a recorded base radius retain server defaults.

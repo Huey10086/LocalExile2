@@ -32,7 +32,8 @@ public sealed partial class InstanceSessionPoe2
                     DealtRates(a.Dots, now));
     }
 
-    private static double MinionChill(Minion m, double now) => m.Ailments is { } a && now < a.ChillUntil ? a.Chill : 0;
+    private double MinionChill(Minion m, double now) => m.Ailments is { } a && now < a.ChillUntil
+        ? a.Chill * Math.Max(0, 1 + HolyRareStat(m, now, "monster_slow_potency_+%_final") / 100.0) : 0;
     private static double MinionShock(Minion m, double now) => m.Ailments is { } a && now < a.ShockUntil ? a.Shock : 0;
     private static bool MinionFrozen(Minion m, double now) => m.Ailments is { } a && now < a.FrozenUntil;
 
@@ -55,8 +56,8 @@ public sealed partial class InstanceSessionPoe2
                 * (1 + hit.Stat("active_skill_chill_effect_+%_final") / 100.0));
             if (effect >= Poe2AilmentConstants.ChillMinimumEffect - 1e-9)
             {
-                (a.Chill, a.ChillUntil) = (Math.Max(MinionChill(m, now), effect / 100), now + Poe2AilmentConstants.ChillSeconds);
-                sent.AddRange(ApplyBuff(m.Id, "chilled", Poe2AilmentConstants.ChillSeconds, now, values: [-(int)Math.Round(a.Chill * 100)]));
+                (a.Chill, a.ChillUntil) = (Math.Max(now < a.ChillUntil ? a.Chill : 0, effect / 100), now + Poe2AilmentConstants.ChillSeconds);
+                sent.AddRange(ApplyBuff(m.Id, "chilled", Poe2AilmentConstants.ChillSeconds, now, values: [-(int)Math.Round(MinionChill(m, now) * 100)]));
             }
         }
         if (landed.Cold > 0 && !MinionFrozen(m, now) && !hit.Has("never_freeze") && !hit.Has("never_freeze_or_chill"))
