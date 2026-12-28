@@ -4992,14 +4992,14 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Agents/docs/poe2-act1-bosses.md, \"Live client\": 21 charges of rows 8209, 8211 and 3280 on a live client, Steam build 27491293, Riverbank seed 1, with start, stop and cells beside the server's hit times; clear, blocked and stunned routes, and 12 more with the skill's stats in the record. The body starts at about 0.8 s, stops 10 to 11 cells from the player and needs cells as clear as its object size. BossBodyMovesPoe2.ChargeStop holds the stop rule, checked against the measured cells in BossBodyMovesPoe2Tests and, with a private stage, on the generated Riverbank. The server's fixed hit time and unmoved boss differ from the client and are unchanged. Missing samples are listed there, among them a live client on build 27643583 and any official session."
+    "proof": "Agents/docs/poe2-act1-bosses.md, \"Live client\": 21 charges of rows 8209, 8211 and 3280 on a live client, Steam build 27491293, Riverbank seed 1, with start, stop and cells beside the server's hit times; clear, blocked and stunned routes, and 12 more with the skill's stats in the record. The body starts at about 0.8 s, stops 10 to 11 cells from the player and needs cells as clear as its object size. BossBodyMovesPoe2.ChargeStop holds the stop rule, checked against the measured cells in BossBodyMovesPoe2Tests and, with a private stage, on the generated Riverbank. Since 86a5dab48 the server moves the boss during the charge and hits on arrival (BossBodyMovesPoe2Tests.The_Millers_charge_runs_from_its_start_to_the_player_hits_nothing_and_swipes_after). Missing samples are listed there, among them a live client on build 27643583 and any official session."
   },
   {
     "id": "BOSS-04",
     "title": "Verify Geonor’s transformation and final kill credit",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf, through a death in the wolf phase and to a single kill credit. RealWorldPoe2Tests places him and Candlemass in their own rooms. The encounter has been run on 1.0.",
+    "evidence": "Seen on Steam build 27491293 under the old rule: Geonor turned at a third of his life, one form and one boss bar at a time, no kill credit for the change, a playable retry after a death in the wolf phase and one completion for the wolf's death. Since 86a5dab48 he turns at half of his life and his moves changed. BossesAct1Poe2Tests covers the change at half, the retry and the single credit offline. No record from a real client shows the change of form or the wolf's death since. Look at: the change at half life, one attackable form and bar, no credit for it, a death in the wolf phase and the credit and reward of the wolf's death.",
     "task": "Run the Ogham Manor fight with scripted bosses enabled and quest kill shortcuts disabled. Record the transition, active target, boss bar, kill flags and reward events. Repeat with a death during the wolf phase.",
     "verify": "Only one form is attackable at a time, the transition grants no final credit, the retry restores a playable encounter and the wolf’s death grants completion once. Record any divergence with a short reproduction.",
     "files": [
@@ -5011,8 +5011,8 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": true,
-    "proof": "Live client, Steam build 27491293, scripted bosses on, kill shortcuts and packs off, boss life lowered in a private copy of the data, the player placed in the arena (the boss elevator is not served). Geonor turned at a third of his life; his object left 3.4 s later and all later attacks named the wolf. One boss bar at a time. The change set no kill flag. After a death in the wolf phase Geonor was back at full life; the second fight was won. The wolf's death set G1_15BaronBossKilled and IronCountKilled once, dropped loot and moved the quest on, and entering the instance again placed neither form. Found and fixed on the way: wrong rooms, Geonor coming back after the win, a second bar, and the client aiming at the hidden Geonor. Regressions in BossesAct1Poe2Tests and BossBodyMovesPoe2Tests."
+    "done": false,
+    "proof": ""
   },
   {
     "id": "BOSS-05",
@@ -5070,7 +5070,7 @@
     "suite": "Gateway",
     "needs": [],
     "done": true,
-    "proof": "Pack members with a Preload component are skipped unless Game_POE2_BOSSES=1, which leaves 12 of 40 Clearfell packs empty at seed 1. Agents/docs/poe2-1.0.md has the counts, varieties and component positions for the six Act 1 areas concerned. RealWorldPoe2TestsPacks reproduces the skip on made-up varieties, keeps unknown layouts out and repeats the measurement with a private stage. A live check of such a monster is still needed before changing the default."
+    "proof": "On 86a5dab48 pack members with a Preload component are served without Game_POE2_BOSSES (RealWorldPoe2TestsPacks.Members_with_a_preload_are_served_without_the_switch). A_pack_member_with_a_boss_component_needs_the_boss_switch_and_an_unknown_layout_stays_out keeps the other components out. Agents/docs/poe2-1.0.md has the first measurement: 12 of 40 Clearfell packs were empty at seed 1 before this change."
   },
   {
     "id": "BOSS-08",
@@ -5110,7 +5110,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once passed with one survivor after re-entry and one save across duplicate kills. Killing_the_map_boss_completes_the_node_and_saves_the_atlas passed with another rare still alive."
+    "proof": "EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once passed on 86a5dab48: normal and rare kills complete nothing, one survivor is left after re-entry and duplicate kills give one save. Killing_the_map_boss_completes_the_node_and_saves_the_atlas passed too. Map entries are no longer counted."
   },
   {
     "id": "BOSS-10",
@@ -5137,7 +5137,7 @@
     "title": "Trace aggro after a distant hit and retreat",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in MonsterAiPoe2Tests.A_monster_out_of_its_aggro_range_stays_put.",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.A_monster_out_of_its_aggro_range_stays_put. A_hit_from_the_player_provokes_a_monster_beyond_its_aggro_range covers the start of the pursuit. Missing: what ends it.",
     "task": "Provoke a monster outside its normal range, break contact and return without attacking again.",
     "verify": "Record acquisition and release positions and compare with an untouched monster. Identify the actual condition that ends pursuit.",
     "files": [
@@ -5155,7 +5155,7 @@
     "title": "Pause a melee swing before contact",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterAiPoe2Tests.Monsters_wait_for_the_client_to_load_and_while_it_is_paused.",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.Monsters_wait_for_the_client_to_load_and_while_it_is_paused. BossResetPoe2Tests.An_announced_hit_and_the_adds_wait_for_the_end_of_a_pause_and_come_once covers a boss. Missing: an ordinary monster's swing compared with a run without the pause.",
     "task": "Pause between windup and impact, advance several ticks and resume. Compare with a run without the pause.",
     "verify": "Check that paused time deals no damage and the pending swing produces at most one contact on resume.",
     "files": [
@@ -5210,7 +5210,7 @@
     "title": "Resume pursuit when a blocking body leaves",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterBodiesPoe2Tests.A_walk_stands_on_the_cell_before_the_first_refused_step.",
+    "evidence": "Existing coverage in MonsterBodiesPoe2Tests.A_walk_stands_on_the_cell_before_the_first_refused_step. A_pack_held_in_a_doorway_goes_on_when_the_way_is_free and Monsters_behind_a_full_front_stand_and_come_on_when_there_is_room cover a pack held up by others. Missing: one blocking body removed, with the occupied cells.",
     "task": "Place a blocking body in a narrow route, let the pursuer stop and then move the blocker away.",
     "verify": "Trace occupied cells and resumed travel. No step may cross the blocker while present or be held by its old position afterward.",
     "files": [
@@ -5344,7 +5344,7 @@
     "title": "Remove an allied aura when its owner dies",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Session.An_aura_covers_the_allies_in_its_radius_and_makes_them_hit_harder.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Session.An_aura_covers_the_allies_in_its_radius_and_makes_them_hit_harder. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it covers an aura on the player. Missing: an ally whose damage drops when the source dies.",
     "task": "Keep an ally inside the aura, kill the source and compare the next fixed attack with an unaided control.",
     "verify": "Check the ally’s damage and buff removal. Repeated ticks must not subtract the aura twice.",
     "files": [
@@ -5362,7 +5362,7 @@
     "title": "Trace an ally between two aura sources",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.An_aura_adds_to_the_monsters_own_increases.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.An_aura_adds_to_the_monsters_own_increases. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it shows two equal auras on the player counted once. Missing: an ally between two damage auras.",
     "task": "Move one ally from a single radius into an overlap and out through the second radius. Reverse source creation order.",
     "verify": "Record active sources and damage at all four positions. Identify the stacking rule and check for a residual bonus outside both.",
     "files": [
@@ -5594,7 +5594,7 @@
     "title": "Check a retreat teleport against an enclosed arena edge",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossBodyMovesPoe2Tests.The_King_in_the_Mists_teleports_away_by_the_skills_additional_distance.",
+    "evidence": "Baseline test: BossBodyMovesPoe2Tests.A_late_boss_s_teleport_ends_where_the_client_puts_it. A_teleport_goes_behind_the_way_she_faces_and_stays_when_nothing_is_free covers no legal cell. Missing: the retreat beside an enclosed arena edge compared with open ground.",
     "task": "Place the King in the Mists near a blocked boundary with the intended retreat point beyond it.",
     "verify": "Report the accepted destination and separation from the player. Compare with the same retreat on open ground and with no legal destination.",
     "files": [
