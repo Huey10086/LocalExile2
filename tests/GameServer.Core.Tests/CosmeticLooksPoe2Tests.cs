@@ -34,7 +34,7 @@ public class CosmeticLooksPoe2Tests : SharedState
     static readonly Poe2CosmeticLooks.PetType Bracketed = Kiwi with { Type = "Metadata/Pet/Odd/One", Components = [.. Kiwi.Components, "Sector"] };
 
     const uint ArmourSkin = 0x11111111, MaceSkin = 0x22222222, Flames = 0x33333333, Wings = 0x44444444, Horns = 725186138,
-        Steps = 0x55555555, OtterHash = 1386726148, KiwiHash = 0x66666666, OddHash = 0x77777777, Fireball = 0x88888888;
+        Steps = 0x55555555, OtterHash = 1386726148, KiwiHash = 0x66666666, OddHash = 0x77777777, Fireball = 0x88888888, OldArmour = 0x99999999;
 
     static readonly Poe2CosmeticLooks Table = new(
         [WeaponSkin, WeaponEffect, HelmetAttachment, BodySkin, BackAttachment, Footprints, Pet1, Pet2, SkillEffect],
@@ -46,6 +46,7 @@ public class CosmeticLooksPoe2Tests : SharedState
             new(Horns, 0x0e05, 0, [5], []),
             new(Steps, 0, 0x0f06, [10], [(4000, 3)]),
             new(Fireball, 0, 0, [28], [(4100, 7)]),
+            new(OldArmour, 0x0a09, 0, [6], [], Unsupported: true),
             new(OtterHash, 0, 0, [], [], Otter),
             new(KiwiHash, 0, 0, [], [], Kiwi),
             new(OddHash, 0, 0, [], [], Bracketed),
@@ -206,7 +207,7 @@ public class CosmeticLooksPoe2Tests : SharedState
     static readonly Poe2Microtransactions Shop = new([
         new("ClubSkin", 10, MaceSkin, ""), new("Flames", 11, Flames, ""), new("Wings", 12, Wings, ""),
         new("Steps", 13, Steps, ""), new("BanditOtterPet", 6215, OtterHash, ""), new("Kiwi", 14, KiwiHash, ""),
-        new("Odd", 15, OddHash, ""), new("Horns", 16, Horns, "")]);
+        new("Odd", 15, OddHash, ""), new("Horns", 16, Horns, ""), new("OldArmour", 17, OldArmour, "")]);
 
     static (InstanceSessionPoe2 Session, IReadOnlyList<byte[]> Entered) Enter(IEnumerable<SavedCosmeticPoe2> worn, bool draw = true, double walkSpeed = DirectionWalk.DefaultSpeed,
         Poe2CosmeticLooks? table = null, uint playerId = InstanceSessionPoe2.DefaultPlayerId, Action<IReadOnlyList<SavedCosmeticPoe2>>? onWorn = null)
@@ -216,7 +217,7 @@ public class CosmeticLooksPoe2Tests : SharedState
             Skills: Poe2StartingSkills.For(classRow, WoodenClub), Visible: [Poe2Items.Visible(WoodenClub)]);
         var session = new InstanceSessionPoe2(player, itemTypes: new Dictionary<string, Poe2Items.ItemType> { [WoodenClub.Id] = WoodenClub },
             weapon: WoodenClub, walkSpeed: walkSpeed, playerId: playerId) { SendEquipmentLook = true, SendHandLooks = true };
-        session.SetUpShop(0, [MaceSkin, Flames, Wings, Steps, OtterHash, KiwiHash, OddHash, Horns], Shop, null);
+        session.SetUpShop(0, [MaceSkin, Flames, Wings, Steps, OtterHash, KiwiHash, OddHash, Horns, OldArmour], Shop, null);
         session.SetUpCosmetics(worn, onWorn);
         if (draw) session.CosmeticLooks = table ?? Table;
         return (session, session.Handle(AreaGenerated, 0));
@@ -423,6 +424,32 @@ public class CosmeticLooksPoe2Tests : SharedState
         Assert.Equal((0u, Flames), (one.SkinHash, one.EffectHash));     // the other one stays
         var none = Looks(session.Handle(Pick(2, 0), 4).Single(IsLook)).Single(l => l.Slot == 0);
         Assert.Equal((0u, 0u, (ushort)52869), (none.SkinHash, none.EffectHash, none.Art));
+    }
+
+    [Fact]
+    public void A_cosmetic_still_in_poe1s_shape_is_greyed_and_not_worn_or_drawn()
+    {
+        var dressed = Table.Dress([Cuirass], [(9, OldArmour)]);
+        Assert.Equal([Cuirass], dressed);
+
+        var (session, entered) = Enter([new(9, OldArmour)]);     // worn before the server knew
+        Assert.DoesNotContain(entered, m => Id(m) == InstanceShopPoe2.WornId);
+        var picked = session.Handle(Pick(9, 18), 1);
+        Assert.Equal(InstanceShopPoe2.Worn([], []), Assert.Single(picked));
+
+        // Its owned record carries the client's "not supported in this game version" bits; the others none.
+        var lists = session.Handle(new LoginWriter().U16(InstanceShopPoe2.ListsRequestId).U8(0).U8(1).ToArray(), 2);
+        var owned = lists.First(m => Id(m) == InstanceShopPoe2.OwnedId);
+        Assert.Equal(InstanceMicrotransactions.NotSupported, FlagsOf(owned, OldArmour));
+        Assert.Equal(0, FlagsOf(owned, MaceSkin));
+    }
+
+    // The flags byte in front of a record's MtxTypes HASH32.
+    static byte FlagsOf(byte[] m, uint hash)
+    {
+        var key = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(key, hash);
+        return m[m.AsSpan().IndexOf(key) - 1];
     }
 
     [Fact]

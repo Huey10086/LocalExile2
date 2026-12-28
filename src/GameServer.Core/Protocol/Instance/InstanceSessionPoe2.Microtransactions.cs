@@ -196,10 +196,14 @@ public sealed partial class InstanceSessionPoe2
 
     // The worn slots the client can be told of: an owned microtransaction the table knows (its record id is its row + 1).
     private List<InstanceShopPoe2.WornCosmetic> WornEntries() =>
-        [.. _worn.Where(w => _ownedMtx.Contains(w.Value.Hash))
+        [.. _worn.Where(w => _ownedMtx.Contains(w.Value.Hash) && !Unsupported(w.Value.Hash))
             .Select(w => (w.Key, w.Value.Option, Mtx: _mtxTable.ByHash(w.Value.Hash)))
             .Where(w => w.Mtx is not null)
             .Select(w => new InstanceShopPoe2.WornCosmetic(w.Key, (uint)w.Mtx!.Row + 1, w.Mtx.Hash, w.Option))];
+
+    // A cosmetic PoE2 cannot show (Poe2CosmeticLooks.Look.Unsupported): offered greyed, never worn or drawn. None without the
+    // table: then no cosmetic is drawn.
+    private bool Unsupported(uint hash) => CosmeticLooks?.Of(hash) is { Unsupported: true };
 
     // The worn table with the worn items' own records (upserted by id into the records list, so they are known even if
     // the shop's 0x227 never came; the whole owned list goes by 0x227, whose count is a u32, not this message's u8).
@@ -234,7 +238,7 @@ public sealed partial class InstanceSessionPoe2
             changed = _worn.Remove(slot);
             ShopLog?.Invoke($"cosmetic slot {slot} emptied");
         }
-        else if (_ownedMtx.Select(h => _mtxTable.ByHash(h)).FirstOrDefault(m => m is not null && (uint)m.Row + 1 == recordId) is { } mtx)
+        else if (_ownedMtx.Select(h => _mtxTable.ByHash(h)).FirstOrDefault(m => m is not null && (uint)m.Row + 1 == recordId) is { } mtx && !Unsupported(mtx.Hash))
         {
             changed = !_worn.TryGetValue(slot, out var was) || was != (mtx.Hash, option);
             _worn[slot] = (mtx.Hash, option);
@@ -242,7 +246,7 @@ public sealed partial class InstanceSessionPoe2
         }
         else
         {
-            ShopLog?.Invoke($"cosmetic pick refused: record {recordId} is not an owned microtransaction (slot {slot})");
+            ShopLog?.Invoke($"cosmetic pick refused: record {recordId} is not an owned microtransaction this game version can show (slot {slot})");
             return SendOwnedLists ? [WornMessage()] : [];
         }
         if (changed) _onWorn?.Invoke(SavedWorn());
@@ -255,7 +259,8 @@ public sealed partial class InstanceSessionPoe2
             .OrderBy(m => m.Row).Select(Poe2Microtransactions.Record)];
 
     private IReadOnlyList<InstanceMicrotransactions.Record> OwnedRecords() =>
-        [.. _ownedMtx.Select(h => _mtxTable.ByHash(h)).OfType<Poe2Microtransactions.Mtx>().OrderBy(m => m.Row).Select(Poe2Microtransactions.Record), .. MysteryBoxRecords()];
+        [.. _ownedMtx.Select(h => _mtxTable.ByHash(h)).OfType<Poe2Microtransactions.Mtx>().OrderBy(m => m.Row).Select(m => Poe2Microtransactions.Record(m) with
+            { Flags8 = Unsupported(m.Hash) ? InstanceMicrotransactions.NotSupported : (byte)0 }), .. MysteryBoxRecords()];
 
     // These personal offers in the 1.0.1 catalogue share their hash with a Guild-named row.
     // Require both identifiers. Never infer aliases for unrelated guild offers.

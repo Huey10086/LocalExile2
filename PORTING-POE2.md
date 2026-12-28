@@ -6011,6 +6011,11 @@ the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is P
   07:27:35.052–35.448, (−127,−127) at (335, 238) and (127, 127) at (333, 236) round the goal (334, 237); 07:27:37.988–
   39.077, 33 alternating moves round (266, 266)): the shaking. Walking at the player's speed it also reached its spot
   (6, 3) cells from the player, 6.7 cells, which reads as "under" the player; the original pet never got there.
+- *Cosmetics still in PoE1's shape* (2026-12-25, seen live on the Abyssal Lich Body Armour: it sits inside the body).
+  `mtx_looks.py` marks a look `unsupported` when every body's mesh is a "DOLm" version 2, the version fitted to PoE1's bodies;
+  meshes fitted to PoE2's are version 5 or later. While cosmetics are drawn, such a one is neither worn nor drawn, and its owned record has the
+  bits 0x48 at `+0x08`, for which the client greys Equip and says "This microtransaction is not supported in this game
+  version." (`0x140a76bb0`, `0x140a7d1a0`). A `mtx-looks.json` made before has no marks and works as it did.
 - `Game_POE2_MTX_LISTS=0` still turns off the worn table and the drawing with it; `Game_POE2_EQUIP_LOOK=0` turns off the
   look updates (the stats and pets still go). Logs: `cosmetics: look: …`, `… stats: …`, `… pet 0x… <type> …`.
 
