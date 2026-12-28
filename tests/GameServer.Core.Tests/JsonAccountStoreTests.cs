@@ -59,4 +59,18 @@ public class JsonAccountStoreTests : IDisposable
             Assert.Equal(content, File.ReadAllText(_path));
         }
     }
+
+    [Fact]
+    public void A_change_that_could_not_be_written_does_not_come_back_with_the_next_save()
+    {
+        var account = NewAccount("first");
+        var store = new JsonAccountStore(_path);
+        store.AddAccount(account);
+        using (new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.ThrowsAny<Exception>(() => store.UpdateAccount(account with { PasswordHash = "rejected" }));
+        Assert.Equal("hash", new JsonAccountStore(_path).FindAccount("first")!.PasswordHash);
+        store.AddAccount(NewAccount("second"));
+        Assert.Equal("hash", new JsonAccountStore(_path).FindAccount("first")!.PasswordHash);
+        Assert.Equal("hash", store.FindAccount("first")!.PasswordHash);
+    }
 }

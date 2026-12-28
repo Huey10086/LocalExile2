@@ -21,9 +21,13 @@ public sealed class JsonAccountStore : IAccountStore
         if (path is not null) _s = SaveFiles.Load<State>(path, Opts) ?? _s;
     }
 
-    private void Save()
+    // Changes a copy and takes it over once it is on the disk: a change whose write fails is gone, and no later save writes it.
+    private void Change(Action<State> change)
     {
-        if (_path is not null) SaveFiles.Write(_path, JsonSerializer.Serialize(_s, Opts));
+        var next = new State([.. _s.Accounts], [.. _s.Characters]);
+        change(next);
+        if (_path is not null) SaveFiles.Write(_path, JsonSerializer.Serialize(next, Opts));
+        _s = next;
     }
 
     /// <summary>Every account and character (the import into the save database, <see cref="SqliteAccountStore.ImportJson"/>).</summary>
@@ -31,12 +35,12 @@ public sealed class JsonAccountStore : IAccountStore
 
     public Account? FindAccount(string name) { lock (_gate) return _s.Accounts.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); }
     public Account? GetAccount(Guid id) { lock (_gate) return _s.Accounts.FirstOrDefault(a => a.Id == id); }
-    public void AddAccount(Account a) { lock (_gate) { _s.Accounts.Add(a); Save(); } }
-    public void UpdateAccount(Account a) { lock (_gate) { var i = _s.Accounts.FindIndex(x => x.Id == a.Id); if (i >= 0) { _s.Accounts[i] = a; Save(); } } }
+    public void AddAccount(Account a) { lock (_gate) Change(s => s.Accounts.Add(a)); }
+    public void UpdateAccount(Account a) { lock (_gate) { var i = _s.Accounts.FindIndex(x => x.Id == a.Id); if (i >= 0) Change(s => s.Accounts[i] = a); } }
     public IReadOnlyList<Character> CharactersOf(Guid id) { lock (_gate) return _s.Characters.Where(c => c.AccountId == id).OrderBy(c => c.CreatedUtc).ToList(); }
     public Character? FindCharacter(string n) { lock (_gate) return _s.Characters.FirstOrDefault(c => c.Name.Equals(n, StringComparison.OrdinalIgnoreCase)); }
     public Character? GetCharacter(Guid id) { lock (_gate) return _s.Characters.FirstOrDefault(c => c.Id == id); }
-    public void AddCharacter(Character c) { lock (_gate) { _s.Characters.Add(c); Save(); } }
-    public void UpdateCharacter(Character c) { lock (_gate) { var i = _s.Characters.FindIndex(x => x.Id == c.Id); if (i >= 0) { _s.Characters[i] = HardcoreDeathRules.PreserveCommittedDeath(c, _s.Characters[i]); Save(); } } }
-    public void DeleteCharacter(Guid id) { lock (_gate) { _s.Characters.RemoveAll(c => c.Id == id); Save(); } }
+    public void AddCharacter(Character c) { lock (_gate) Change(s => s.Characters.Add(c)); }
+    public void UpdateCharacter(Character c) { lock (_gate) { var i = _s.Characters.FindIndex(x => x.Id == c.Id); if (i >= 0) { var kept = HardcoreDeathRules.PreserveCommittedDeath(c, _s.Characters[i]); Change(s => s.Characters[i] = kept); } } }
+    public void DeleteCharacter(Guid id) { lock (_gate) Change(s => s.Characters.RemoveAll(c => c.Id == id)); }
 }

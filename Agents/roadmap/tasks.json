@@ -328,7 +328,7 @@
     "title": "Inspect account state after a failed file replacement",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: JsonAccountStoreTests.A_change_while_the_account_store_is_briefly_held_is_saved. JsonAccountStore changes its memory before it writes. When the write fails the caller gets the error, but the rejected value stays in the store and the next unrelated save writes it. Expected: a rejected change is gone. The server itself uses the SQLite store; this one is for tools, tests and the import.",
+    "evidence": "Baseline test: JsonAccountStoreTests.A_change_while_the_account_store_is_briefly_held_is_saved. JsonAccountStoreTests.A_change_that_could_not_be_written_does_not_come_back_with_the_next_save plays the scene of the check. The store writes a changed copy and takes it over only once it is on the disk. The server itself uses the SQLite store; this one is for tools, tests and the import.",
     "task": "Make a disposable account store unwritable for one update, then compare its in-memory lookup, reopened file and next unrelated save.",
     "verify": "Identify whether a rejected edit can reappear later. Record old and new field values and the error returned to the caller.",
     "files": [
@@ -338,8 +338,8 @@
     "test": "JsonAccountStoreTests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "JsonAccountStoreTests.A_change_that_could_not_be_written_does_not_come_back_with_the_next_save passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. A change whose write fails is gone from the memory too: the caller gets the error, and the next save writes the old value."
   },
   {
     "id": "SAVE-18",
