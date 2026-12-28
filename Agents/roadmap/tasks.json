@@ -185,7 +185,7 @@
     "title": "Keep an earlier session from undoing a vendor payment",
     "priority": "P0",
     "kind": "Regression",
-    "evidence": "Auth checks the load number for set_items but accepts set_progress from an older session. In a disposable SQLite test the purchased item remained while experience and gold reverted from 120 and 40 to 100 and 90.",
+    "evidence": "Fixed on 86a5dab48, the test is not complete. Auth now refuses every save, set_progress included, from a session that no longer holds the character, and Nothing_an_earlier_session_saves_reaches_a_character_entered_again keeps the newer experience and gold. Another_character_of_the_account_keeps_saving_its_own_but_no_longer_the_accounts covers the other character. Missing: a trade and the late progress save in one test that reloads item, experience and gold together, and the same for one ticket used twice.",
     "task": "Hold a progress save, load the same character again and commit a trade. Reject the delayed progress write when it reaches Auth after the trade.",
     "verify": "Reload and check the item, experience and gold together. Cover a reused ticket, a new login and a different character on the same account. The other character must not block a valid save.",
     "files": [
@@ -207,7 +207,7 @@
     "title": "Protect quest, waypoint and build saves across overlapping sessions",
     "priority": "P0",
     "kind": "Regression",
-    "evidence": "The Gateway sends quest flags, waypoints, passives, gems and skill slots separately. With two login tickets, Auth accepted an older snapshot of each field after the newer one and returned the older value on reload.",
+    "evidence": "Fixed on 86a5dab48, the test is not complete. Quest flags, waypoints, passives, gems and skill slots carry the session's number, and Nothing_an_earlier_session_saves_reaches_a_character_entered_again checks that all five older snapshots are refused after the newer ones, with two logins. Another character's save is covered for progress. Missing: the same with two loads of one ticket (Two_connections_on_one_ticket_are_two_sessions covers items only).",
     "task": "Carry the character load number through these five save paths and check it with the write. Preserve saves from the current session.",
     "verify": "Delay each old write until the newer one succeeds. Reload and verify all five newer snapshots. Repeat with two loads of one ticket and check that another character can still save.",
     "files": [
@@ -230,7 +230,7 @@
     "title": "Keep the latest weapon set across overlapping sessions",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "The save queue orders swaps within one session. In an overlap test a delayed set_weapon_set from the first session restored set 0 after the second had saved set 1.",
+    "evidence": "Auth checks the session's number for weapon set saves as for every other save. The queue keeps swaps in order, and a lost one is only reported.",
     "task": "Apply the character load check to weapon set saves. Keep the existing error handling for an unsuccessful swap.",
     "verify": "Reload with set 1 after releasing the older save. Check that current swaps still save in order and a refused swap does not stop later inventory writes.",
     "files": [
@@ -245,8 +245,8 @@
       "SAVE-07",
       "SAVE-10"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 and 1.0, 86a5dab48 · Poe2InventorySavesTestsOverlap.Nothing_an_earlier_session_saves_reaches_a_character_entered_again keeps set 1 when the earlier session's set 0 arrives after it; Poe2InventorySavesTests.The_last_weapon_set_is_stored_after_a_delayed_earlier_one_and_before_the_area_transfer and A_lost_weapon_set_is_reported_and_the_later_writes_go_on cover the order and a refused swap. All passed in the Gateway suite."
   },
   {
     "id": "SAVE-13",
@@ -309,7 +309,7 @@
     "title": "Distinguish empty, null and missing account stores",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: JsonAccountStoreTests.An_unreadable_account_store_is_refused_and_left_as_it_is.",
+    "evidence": "Baseline test: JsonAccountStoreTests.An_unreadable_account_store_is_refused_and_left_as_it_is. Only malformed JSON is covered; zero-length, JSON null and valid empty stores are not.",
     "task": "Compare missing, zero-length, JSON null and valid empty stores in separate temporary directories.",
     "verify": "Record initialization and diagnostic behavior. Refused input must remain byte-identical and a valid empty store must accept its first save.",
     "files": [
@@ -404,7 +404,7 @@
     "title": "Restore both character records after a cancelled deletion",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: SqliteAccountStoreTests.Deleting_a_character_sets_its_save_aside_in_the_same_transaction.",
+    "evidence": "Baseline test: SqliteAccountStoreTests.Deleting_a_character_sets_its_save_aside_in_the_same_transaction. It also throws inside an outer transaction and finds the character and its save again. Missing: the check after reopening the database and the account’s membership list.",
     "task": "Delete a character inside an outer transaction and throw before commit. Reopen the database and perform a successful deletion as a control.",
     "verify": "Verify account membership and the active character save survive rollback together. Only the successful deletion should set the save aside.",
     "files": [
@@ -481,7 +481,7 @@
     "title": "Reverse nested in-memory changes on outer rollback",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: SaveDatabaseTests.A_transaction_inside_another_joins_it.",
+    "evidence": "Baseline test: SaveDatabaseTests.A_transaction_inside_another_joins_it. It covers one nested success with a failing outer transaction. Missing: undo actions before, inside and after the nested one, and their order.",
     "task": "Register an undo action before, inside and after a nested successful transaction. Fail the outer transaction.",
     "verify": "Record reverse callback order and compare in-memory and persisted state. Repeat successfully to detect callbacks retained across transactions.",
     "files": [
@@ -613,7 +613,7 @@
     "title": "Freeze queued inventory snapshots before the caller edits its lists",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Poe2InventorySavesTests.Every_queued_snapshot_is_saved_in_order_before_the_area_transfer.",
+    "evidence": "Baseline test: Poe2InventorySavesTests.Every_queued_snapshot_is_saved_in_order_before_the_area_transfer. Its lists are not changed by the caller while a save waits, so the copy is not proven for items and stashes.",
     "task": "Hold an earlier acknowledgement, enqueue item and stash lists and mutate the original collections before the send begins.",
     "verify": "Inspect the emitted request and compare it with the original lists. A later explicit save must contain only the subsequent changes.",
     "files": [
@@ -684,7 +684,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "An Orb of Chance now puts the base's item level on the unique it makes; the Gateway had made every one at level 1. The client's text says the orb upgrades the item, as the orbs of Transmutation and Alchemy do, so keeping the level is inferred and was not seen live. CraftingPoe2TestsChance uses one base at levels 1, 15, 82 and 100: the message, the save and the reloaded item have that level, and the level requirement stays the unique's own. A destroyed item, the omen and every refusal are as before."
+    "proof": "The Orb of Chance puts the base's item level on the unique it makes. The client's text says the orb upgrades the item, so keeping the level is inferred and was not seen live. CraftingPoe2TestsChance on 86a5dab48: levels 1, 15, 82 and 100 in message, save and reload, with the unique's own level requirement (The_unique_has_the_bases_item_level_and_its_own_requirement_also_after_a_reload). A worn base and a base without a unique are now refused, with orb and omen kept (A_worn_base_takes_no_orb, A_base_without_a_unique_takes_no_orb_and_neither_the_orb_nor_the_omen_is_spent)."
   },
   {
     "id": "ITEM-04",
@@ -853,7 +853,7 @@
     "title": "Fill the backpack while walking to a drop",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in LootPoe2Tests.A_click_on_the_item_walks_to_it_then_puts_it_in_the_main_inventory.",
+    "evidence": "Existing coverage in LootPoe2Tests.A_click_on_the_item_walks_to_it_then_puts_it_in_the_main_inventory. An_item_without_room_stays_and_the_character_says_so now covers the refusal of an item that never fits. Missing: a bag filled during the walk, and the retry.",
     "task": "Occupy the last available footprint after requesting a pickup and before reaching the item. Free it and retry.",
     "verify": "Verify the original ground item remains after refusal and enters the bag exactly once on retry.",
     "files": [
@@ -874,7 +874,7 @@
     "title": "Round-trip a split stack through the ground",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in DropHeldPoe2Tests.The_dropped_item_is_picked_up_again.",
+    "evidence": "Existing coverage in DropHeldPoe2Tests.The_dropped_item_is_picked_up_again. SubStashesPoe2Tests.A_split_takes_the_count_chosen covers the split alone. Missing: one run from split to drop, pickup and reload, and a second pickup of the old ground ID.",
     "task": "Split a nontrivial quantity onto the cursor, drop it, pick it back up and reload the saved inventory.",
     "verify": "Reconcile the original total across ground, cursor and bag at each step. Check no second pickup can reclaim the old ground ID.",
     "files": [
@@ -950,7 +950,7 @@
     "title": "Trace an annulment omen with one removable modifier",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in CraftingPoe2Tests.Annulment_removes_one_mod_or_two_with_its_omen_and_spares_fractured_mods.",
+    "evidence": "Existing coverage in CraftingPoe2Tests.Annulment_removes_one_mod_or_two_with_its_omen_and_spares_fractured_mods. A sole fractured modifier refuses the orb. Missing: the two-removal omen with only one removable modifier.",
     "task": "Leave one removable mod beside a fractured mod and request the two-removal effect. Compare with two removable mods.",
     "verify": "Record the outcome, surviving mods, orb cost and omen consumption. Establish eligibility before changing the handler.",
     "files": [
@@ -988,7 +988,7 @@
     "title": "Restore overflow only into an adequate free footprint",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in ItemSafetyPoe2Tests.An_overflow_stack_returns_when_a_stash_cell_becomes_free.",
+    "evidence": "Existing coverage in ItemSafetyPoe2Tests.An_overflow_stack_returns_when_a_stash_cell_becomes_free. That test uses single cells of a stash. Missing: a multi-cell item with scattered free cells.",
     "task": "Save a multi-cell item outside a full grid. Free scattered cells first, then one contiguous footprint and reload after each step.",
     "verify": "Check the item stays recoverable while it cannot fit and is placed once when it can. Preserve all occupied neighbors.",
     "files": [
@@ -1028,7 +1028,7 @@
     "title": "Swap differently sized armour with a crowded backpack",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EquipmentPoe2Tests.A_body_armour_moved_onto_its_slot_is_worn_and_saved.",
+    "evidence": "Existing coverage in EquipmentPoe2Tests.A_body_armour_moved_onto_its_slot_is_worn_and_saved. A_gamepad_equip_is_refused_when_the_worn_item_has_no_room keeps both items for a bow. Missing: armour, the stats and a reconnect.",
     "task": "Equip armour from a footprint that cannot hold the displaced piece and leave no other adequate rectangle.",
     "verify": "Verify refusal or a legal cursor return with both items accounted for. Compare equipment stats and stored positions after reconnect.",
     "files": [
@@ -1047,7 +1047,7 @@
     "title": "Keep fractional salvage payouts consistent on refusal",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in BenchesPoe2Tests.The_quality_between_steps_is_a_chance_of_one_more.",
+    "evidence": "Existing coverage in BenchesPoe2Tests.The_quality_between_steps_is_a_chance_of_one_more. It fixes the roll at both sides of the step. Missing: a refused payout with a fraction and the retry.",
     "task": "Use a fixed roll for quality between payout steps and vary space for the last shard or currency unit.",
     "verify": "Compare planned and delivered quantities. Record whether a retry rerolls the fraction and ensure a rejected attempt preserves the gear.",
     "files": [
@@ -1103,7 +1103,7 @@
     "title": "Release a blocked modifier family after its blocking affix is removed",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ModsPoe2Tests.Tags_a_mod_adds_block_the_other_elements.",
+    "evidence": "Baseline test: ModsPoe2Tests.Tags_a_mod_adds_block_the_other_elements. It covers the block, not its end when the affix is removed.",
     "task": "Remove the sole source of an exclusion tag and recompute eligible modifiers. Repeat with another source still present.",
     "verify": "Eligibility must recover only after the last source is gone. Compare with a fresh candidate list built from the resulting item.",
     "files": [
@@ -1178,7 +1178,7 @@
     "title": "Intersect kind and family restrictions on a Regal upgrade",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: CraftingPoe2Tests.Regal_makes_a_magic_item_rare_keeping_its_mod_and_coronation_omens_pick_the_kind.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Regal_makes_a_magic_item_rare_keeping_its_mod_and_coronation_omens_pick_the_kind. CraftingEffectsPoe2Tests.A_homogenising_omen_adds_a_modifier_of_a_type_the_item_has covers the homogenising omen alone. Missing: both omens together.",
     "task": "Combine a coronation kind restriction with a homogenising restriction. Provide candidates that match just one filter and one matching both.",
     "verify": "Record the chosen affix and consumed omens. Repeat without an intersection and establish whether the craft is refused or a filter is relaxed.",
     "files": [
@@ -1197,7 +1197,7 @@
     "title": "Rebuild the Exalted candidate pool between two additions",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.Exalted_adds_one_mod_to_a_rare_and_greater_exaltation_two.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Exalted_adds_one_mod_to_a_rare_and_greater_exaltation_two. CurrencyEffectsPoe2Tests.Two_homogenised_modifiers_or_none covers two additions of a set type. Missing: a first affix that blocks a second family.",
     "task": "Use the two-addition omen with a first affix that blocks an otherwise eligible second family. Leave an alternative legal roll.",
     "verify": "Check the second choice uses the updated tags and open slots. Compare both chosen families with two consecutive legal additions.",
     "files": [
@@ -1218,7 +1218,7 @@
     "title": "Retain a fracture when scouring removes the remaining modifiers",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.Scouring_makes_the_item_normal_unless_a_fractured_mod_stays.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Scouring_makes_the_item_normal_unless_a_fractured_mod_stays. It covers one fractured prefix. Missing: a fractured suffix behind removable prefixes, the reload and the next craft.",
     "task": "Scour a rare with a fractured suffix and removable prefixes. Save, reload and try another eligible modification.",
     "verify": "Check the surviving roll and fracture index after compaction. A later craft cannot mistake the protected suffix for a free slot.",
     "files": [
@@ -1237,7 +1237,7 @@
     "title": "Skip a fractured roll inside a multi-stat Divine reroll",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits. It keeps the fractured first modifier and holds single-stat values in range. Missing: a fracture between two modifiers of different length, and fixed draws.",
     "task": "Use a fractured modifier between two mutable explicit modifiers with different stat counts. Supply fixed draws for all mutable values.",
     "verify": "Check every value against its own range and verify the locked row consumes no draws and retains its values.",
     "files": [
@@ -1257,7 +1257,7 @@
     "title": "Trace a Divine Orb redirected to implicit values",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits. A_blessed_divine_orb_rolls_the_implicits_alone_and_over_their_whole_range (CraftingEffectsPoe2Tests) shows that the omen is used and only the implicit changes. Missing: a base without a rollable implicit.",
     "task": "Activate the blessing omen on gear with both explicit and implicit ranges. Repeat on a base lacking any eligible implicit.",
     "verify": "Record modified sections and the orb and omen counts. Compare with a plain Divine and a Blessed Orb to establish the redirect rule.",
     "files": [
@@ -1296,7 +1296,7 @@
     "title": "Trace which corruption outcomes the corruption omen excludes",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: CraftingPoe2Tests.Vaal_always_corrupts_and_picks_among_its_outcomes.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Vaal_always_corrupts_and_picks_among_its_outcomes. It finds all four outcomes without the omen and never the unchanged one with it; CraftingRulesPoe2Tests.With_the_omen_of_corruption_something_always_changes adds that the result always differs. Missing: the full list of outcomes with the omen on the same item, and the costs.",
     "task": "Enumerate outcome branches with fixed draws on identical eligible items, with and without the omen.",
     "verify": "List reachable results and their costs. Distinguish an explicit no-change branch from a reroll that happens to reproduce the previous values.",
     "files": [
@@ -1314,7 +1314,7 @@
     "title": "Preserve a corruption enchantment beside native implicits",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.The_corruption_implicit_goes_in_the_enchant_list_on_the_wire.",
+    "evidence": "Baseline test: CraftingPoe2Tests.The_corruption_implicit_goes_in_the_enchant_list_on_the_wire. Corruption_replaces_three_modifiers_and_adds_its_enchantment_as_one covers one enchantment beside regular affixes. Missing: a rolled native implicit and the reload.",
     "task": "Apply an enchantment-producing corruption to an item with a rolled native implicit and a regular affix. Re-enter with the saved item.",
     "verify": "Verify section membership, values and counts on both sides of the save. Do not convert the enchantment into another implicit.",
     "files": [
@@ -1333,7 +1333,7 @@
     "title": "Refuse a mirror copy when the freed currency cell is too small",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_puts_a_mirrored_copy_in_the_main_inventory.",
+    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_puts_a_mirrored_copy_in_the_main_inventory. CraftingEffectsPoe2Tests.With_a_full_bag_the_Mirror_of_Kalandra_refuses_and_stays covers the refusal. Missing: the retry in the same bag and the spent mirror.",
     "task": "Fill a bag around a multi-cell original and the last mirror. Leave no footprint large enough for a copy, then free a valid rectangle.",
     "verify": "Check the failed attempt preserves the mirror and original. The retry should consume one mirror and place one copy.",
     "files": [
@@ -1352,7 +1352,7 @@
     "title": "Keep mirrored socket contents independent of later changes to the original",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_copy_is_mirrored_and_nothing_changes_it.",
+    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_copy_is_mirrored_and_nothing_changes_it. JewelSocketsPoe2Tests.A_mirrored_swords_jewels_never_leave_it keeps the copy’s jewels over a reload. Missing: the copy compared after the original has changed.",
     "task": "Copy an eligible socketed item, then modify only the original and reload both items.",
     "verify": "Compare nested socket data by value before and after. The copy must retain its original contents and mirrored restriction.",
     "files": [
@@ -1373,7 +1373,7 @@
     "title": "Add the final augment socket without displacing occupied sockets",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CraftingPoe2Tests.Artificers_orb_adds_augment_sockets_up_to_the_bases_limit.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Artificers_orb_adds_augment_sockets_up_to_the_bases_limit. Missing: an occupied socket, the kept index, the debit and the reload.",
     "task": "Start one below the base socket cap with an occupied socket. Add the final socket, retry at the cap and reload.",
     "verify": "Check existing indices and contents, one new empty slot and no extra debit on the rejected attempt.",
     "files": [
@@ -1392,7 +1392,7 @@
     "title": "Trace Jeweller’s Orb progression on a gem with existing supports",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: CraftingPoe2Tests.Jewellers_orbs_set_a_skill_gems_support_sockets.",
+    "evidence": "Baseline test: CraftingPoe2Tests.Jewellers_orbs_set_a_skill_gems_support_sockets. The orbs reach three, four and five sockets and refuse a gem that has them already; SlottedGemCurrencyPoe2Tests.A_jewellers_orb_adds_sockets_and_the_gem_keeps_its_level_supports_and_place covers the support, the cost and the reload. Missing: a lower orb on a gem of a higher tier.",
     "task": "Advance an eligible gem through socket tiers, then try a lower tier and an already reached tier.",
     "verify": "Record accepted transitions, slot count, support identities and currency cost. Verify stored links survive a valid expansion.",
     "files": [
@@ -1430,7 +1430,7 @@
     "title": "Advance gamepad currency selection after the first stack empties",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CurrencyPoe2Tests.A_gamepad_uses_the_first_orb_of_a_type_on_an_item.",
+    "evidence": "Baseline test: CurrencyPoe2Tests.A_gamepad_uses_the_first_orb_of_a_type_on_an_item. It uses one stack only.",
     "task": "Put two stacks of one currency in distinct cells. Consume the first on an eligible target, then act on another target without reopening the panel.",
     "verify": "Check the second action selects a live stack. Compare total debit and both target changes after re-entry.",
     "files": [
