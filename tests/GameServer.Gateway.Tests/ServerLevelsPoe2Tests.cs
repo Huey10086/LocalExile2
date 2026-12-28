@@ -54,6 +54,34 @@ public class ServerLevelsPoe2Tests : IDisposable
     }
 
     [Fact]
+    public async Task A_client_level_that_differs_from_the_generated_one_is_logged()
+    {
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback);
+        await levels.Load("G1_5", 1);                            // MadeUp's tile hash is 7
+
+        Assert.False(await levels.CheckClient("G1_5", 1, 7));
+        Assert.DoesNotContain(_log, l => l.StartsWith("WARNING"));
+        Assert.True(await levels.CheckClient("G1_5", 1, 8));
+        Assert.Equal("WARNING G1_5 seed 1: the client's level differs from the generated one (tile hash 8, ours 7)", _log[^1]);
+    }
+
+    [Fact]
+    public async Task A_level_that_was_not_generated_is_not_compared()
+    {
+        Capture("G1_2", 1, [1, 1, 1, 1], 2, 2);
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback);
+        await levels.Load("G1_2", 1);
+        Assert.False(await levels.CheckClient("G1_2", 1, 8));     // served from its capture
+        Assert.False(await levels.CheckClient("G1_5", 1, 8));     // never loaded
+        Assert.Empty(_generated);
+
+        var failing = Levels(ServerLevelsPoe2.Mode.Fallback, (_, _) => throw new InvalidDataException("no level"));
+        await failing.Load("G1_5", 1);
+        Assert.False(await failing.CheckClient("G1_5", 1, 8));
+        Assert.DoesNotContain(_log, l => l.StartsWith("WARNING"));
+    }
+
+    [Fact]
     public async Task A_capture_wins_by_default_and_the_generator_when_preferred()
     {
         Capture("G1_2", 1, [1, 1, 1, 1], 2, 2);
