@@ -250,7 +250,7 @@ public sealed partial class InstanceSessionPoe2
             (Poe2CharacterStats.MovementVelocityPermyriad, permyriad),
             .. _agilityLeft > 0 ? [(SprintBenefitsStat, 1), (MoveSpeedFromAgilityStat, SprintMovementPercent)] : _agilityShown ? [(SprintBenefitsStat, 0), (MoveSpeedFromAgilityStat, 0)] : Array.Empty<(uint, int)>(),
             // The client's getter (0x142b74a70) takes the player's own value over Character.ot's: 150, not 300.
-            .. Poe2Build.Is100 ? [(SprintTurnRateStat, SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
+            .. Poe2Build.Is100 ? [(SprintTurnRateStat, _wasd ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
         ];
     }
 }

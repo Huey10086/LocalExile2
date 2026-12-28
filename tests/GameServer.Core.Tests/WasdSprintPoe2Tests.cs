@@ -79,6 +79,23 @@ public class WasdSprintPoe2Tests
         Assert.InRange(speed!.Value, 1.0, 1.02);
     }
 
+    // On recordings the client turned a WASD sprint at half the rate it was sent; the real game's turns at 150 degrees a second.
+    [Theory]
+    [InlineData(true, 300)]
+    [InlineData(false, 150)]
+    public void The_client_is_sent_twice_the_turn_rate_with_wasd_and_the_server_turns_by_the_games(bool wasd, int sent)
+    {
+        var session = InWorld(wasd);
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        Assert.Contains(Run(session, 0, 1.3), m => Is(m.Message, 0x1d3) && Has(m.Message, InstanceSessionPoe2.SprintTurnRateStat, sent));
+        var from = session.Walk.Cell(1.3);
+        session.Handle(Move(0, 180), 1.3);
+        Assert.InRange(session.Walk.Cell(1.9).X - from.X, 19, 22);      // a quarter circle in 0.6 s, as without WASD
+        Assert.InRange(session.Walk.Cell(1.9).Y - from.Y, 19, 22);
+    }
+
     // Whether a stats update has the key with the value: a pair follows the 15 bytes of its header, list and count.
     static bool Has(byte[] update, uint key, int value) =>
         update.AsSpan(15).IndexOf(InstanceCombatPoe2.StatsUpdate(1, [(key, value)]).AsSpan(15)) >= 0;

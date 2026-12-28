@@ -27,6 +27,11 @@ public sealed partial class InstanceSessionPoe2
     /// </summary>
     public const double WasdSprintLead = 0.075, WasdSprintTurnLead = 0.012, WasdSprintLeastAfterRoll = 0.125;
 
+    /// <summary>The turn rate the client is sent with WASD: twice <see cref="SprintTurnRate"/>. Sent 150, it turned at some 75 degrees
+    /// a second, where the real game's turns at 150 (the ground's movement on a recording of each, 2026-12-28). Why it halves the rate
+    /// was not found; sent 300, it turns as the real game does by eye.</summary>
+    public const int WasdSprintTurnRateSent = 2 * SprintTurnRate;
+
     /// <summary>How long the run-out lasts and how far it goes, from the walking speed to a stop: 1.1 s and 23 to 25 cells on two
     /// recordings of the real 1.0.1 game (2026-12-25).</summary>
     public const double SprintCoastSeconds = 1.1, SprintCoastCells = 23;
