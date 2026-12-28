@@ -41,6 +41,7 @@ public sealed partial class InstanceSessionPoe2
     {
         byte before = PlayerInputPoe2.Mode(_clientDevice), mode = PlayerInputPoe2.Mode(device);
         _clientDevice = device;
+        if (_wasdNamed && mode != before) _modeToAnswer = true;   // the stance goes and comes with it (InstanceSessionPoe2.WasdAim.cs)
         return InWorld && mode != before && Poe2Build.Is101 ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
     }
 

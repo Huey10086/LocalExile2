@@ -20,7 +20,9 @@ public sealed partial class InstanceSessionPoe2
     public const ushort HasCombatStance = 0x0400, HasInputMode = 0x1000;
 
     // The input mode in use: with WASD the client is in combat stance, where an attack never walks the player.
-    private bool _wasd;
+    // A gamepad has no cursor to face, whatever input mode the client named last.
+    private bool _wasd => _wasdNamed && PlayerInputPoe2.Mode(_clientDevice) == 0;
+    private bool _wasdNamed;
 
     // The mode and the cursor's cell still to be answered.
     private bool? _modeToAnswer;
@@ -31,7 +33,7 @@ public sealed partial class InstanceSessionPoe2
         new LoginWriter().U16(SetAimTargetId).U32(objectId).U32(0).U8(0).U16(0).U8(0).U32((uint)x).U32((uint)y).ToArray();
 
     /// <summary>The turn time (S→C 0x2a6: header, f32, u8), then the Player update with the stance and the input mode.</summary>
-    public static byte[][] StanceChange(uint objectId, bool wasd)
+    public static byte[][] StanceChange(uint objectId, bool wasd, byte device = 0)
     {
         const ushort flags = HasCombatStance | HasInputMode;
         return
@@ -39,7 +41,7 @@ public sealed partial class InstanceSessionPoe2
             new LoginWriter().U16(OrientationLerpId).U32(objectId).U32(0).U8(0).U16(0)
                 .U32(BitConverter.SingleToUInt32Bits(wasd ? 0.05f : 0.2f)).U8(0).ToArray(),
             InstanceProgressionPoe2.ComponentUpdate(objectId, InstanceProgressionPoe2.PlayerComponent,
-                [flags & 0xff, flags >> 8, wasd ? (byte)1 : (byte)0, wasd ? (byte)4 : (byte)1]),
+                [flags & 0xff, flags >> 8, wasd ? (byte)1 : (byte)0, device != 0 ? device : wasd ? (byte)4 : (byte)1]),
         ];
     }
 
@@ -50,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         switch (message[3])
         {
             case 0 or 1:
-                _modeToAnswer = _wasd = message[3] == 1;
+                _modeToAnswer = _wasdNamed = message[3] == 1;
                 _aimToAnswer = null;
                 break;
             case 2 when message.Length >= 12:
@@ -67,15 +69,15 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> AimTick(double now)
     {
         var sent = new List<byte[]>();
-        if (_modeToAnswer is bool wasd)
+        if (_modeToAnswer is not null)
         {
             _modeToAnswer = null;
-            sent.AddRange(StanceChange(PlayerId, wasd));
+            sent.AddRange(StanceChange(PlayerId, _wasd, Poe2Build.Is101 ? PlayerInputPoe2.Mode(_clientDevice) : (byte)0));
         }
         if (_aimToAnswer is { } aim)
         {
             _aimToAnswer = null;
-            if (_playerLife > 0 && !_sprinting && !RollKeepsMove(now)) sent.Add(SetAimTarget(PlayerId, aim.X, aim.Y));
+            if (PlayerInputPoe2.Mode(_clientDevice) == 0 && _playerLife > 0 && !_sprinting && !RollKeepsMove(now)) sent.Add(SetAimTarget(PlayerId, aim.X, aim.Y));
         }
         return sent;
     }

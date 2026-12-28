@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -42,6 +43,31 @@ public class WasdAimPoe2Tests
 
         Assert.All(InstanceSessionPoe2.StanceChange(session.PlayerId, true), m => Assert.Contains(m, sent));
         Assert.DoesNotContain(session.Tick(0.2), m => m[0] == 0x02 && m[1] == 0xa6);
+    }
+
+    static byte[] Device(byte device) => [0x02, 0x00, 0, device];
+    static byte ModeOf(IEnumerable<byte[]> sent) => sent.Last(m => m.Length == 19 && m[0] == 0x02 && m[1] == 0xf9)[^1];
+
+    [Fact]
+    public void A_gamepad_keeps_its_mode_whatever_the_input_mode_says_and_WASD_comes_back_after_it()
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd);
+        Assert.Equal(4, ModeOf(session.Tick(0.1)));
+        session.Handle(Device(2), 0.2);
+        session.Handle(Mouse, 0.21);
+        Assert.Equal(2, ModeOf(session.Tick(0.3)));
+        session.Handle(Wasd, 0.31);
+        var sent = session.Tick(0.4);
+        Assert.Equal((0, 2), (sent.Last(m => m.Length == 19 && m[0] == 0x02 && m[1] == 0xf9)[^2], ModeOf(sent)));     // no combat stance of the cursor
+        session.Handle(CursorAt(210, 190), 0.41);
+        Assert.Empty(Aims(session.Tick(0.45)));
+        session.Handle(Device(4), 0.5);
+        Assert.Equal(4, ModeOf(session.Tick(0.6)));
+        session.Handle(Mouse, 0.7);             // the other order: the input mode first, then the device
+        session.Handle(Wasd, 0.7);
+        session.Handle(Device(2), 0.7);
+        Assert.Equal(2, ModeOf(session.Tick(0.8)));
     }
 
     [Fact]
