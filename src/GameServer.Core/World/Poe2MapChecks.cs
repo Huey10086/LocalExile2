@@ -11,7 +11,7 @@ namespace GameServer.Core.World;
 /// goes by the character alone: it stays explored for it, as the client's own key for towns intends.
 /// <para>The number also seeds the act's world map, which decides an area's exits. Only the numbers that give the same
 /// pins and exits as 0 are used (<see cref="Pool"/>), so the layouts stay the ones the server has always sent.
-/// All were compared with 0 on the 1.0.1 files. The client's map screen draws every act by the current area's number, so pins of
+/// RealWorldPoe2TestsMapNumbers compares all with 0 on the 1.0.1 files. The client's map screen draws every act by the current area's number, so pins of
 /// another act can sit elsewhere there.</para>
 /// <para>The client's file outlives the servers, so what was handed out is kept on disk.</para>
 /// </summary>
