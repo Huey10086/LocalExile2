@@ -33,8 +33,12 @@ public sealed class InherentSpellPoe2Tests
         if (flags.Length == 0) Assert.Equal(48, s.PlayerMana);
     }
 
-    [Fact]
-    public void The_staff_grants_two_extra_releases_for_exactly_one_spell_without_extra_costs()
+    [Theory]
+    [InlineData(null, false, 30)] // socketed
+    [InlineData(8000, false, 30)] // exact staff grant
+    [InlineData(8001, false, 10)] // wrong stat-set row
+    [InlineData(8000, true, 10)]  // switching away and back cancels the grant
+    public void Unleash_repeats_only_the_next_eligible_spell_without_extra_costs(int? row, bool swap, int firstHit)
     {
         var enchant = SpellsPoe2Tests.SpellGem("UnleashPlayer", ["Spell", "Buff", "Cooldown"], 100,
             [new("UnleashPlayer", [], new() { ["base_osm_duration"] = 4000, ["staff_unleash_number_of_seals_for_next_skill"] = 2,
@@ -43,21 +47,30 @@ public sealed class InherentSpellPoe2Tests
             [new("IceNovaPlayer", ["is_area_damage"], new() { ["active_skill_base_area_of_effect_radius"] = 30 },
                 new() { ["spell_minimum_base_cold_damage"] = 10, ["spell_maximum_base_cold_damage"] = 10 })]) with { Row = 901, Hash = 901 };
         var table = new Poe2Gems([enchant, attack], []);
-        int[] gems = [Poe2Gems.Encode(enchant.Row, 1, 0), Poe2Gems.Encode(attack.Row, 1, 1)];
-        var innate = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+        var staff = row is int statSet ? new Poe2Items.ItemType("Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff1",
+            2200, "Staff", 2, 1, 4, 1, 0, ["Base"], ItemClass: 8, Wieldable: 2, StartingClasses: [1],
+            Grants: new(28, enchant.Effect.Id, enchant.Name, 100, [[1, 7000, statSet, 0, 0]])) : null;
+        int[] gems = staff is null ? [Poe2Gems.Encode(enchant.Row, 1, 0), Poe2Gems.Encode(attack.Row, 1, 1)]
+            : [Poe2Gems.Encode(attack.Row, 1, 1)];
+        var innate = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch), staff);
         var p = new PlayerObjectPoe2(200, 200, Life: 58, Mana: 48,
             Skills: [.. innate, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(innate))]);
-        var s = new InstanceSessionPoe2(p, monsters:
+        var s = new InstanceSessionPoe2(p, weapon: staff, monsters:
             [new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2, new(205, 200, 500, MonsterObjectPoe2.BaseComponents))],
             random: new Random(1), gems: gems, gemTable: table);
         s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
-        Cast(s, .1);
+        Cast(s, .1, staff is null ? Slot : Poe2StartingSkills.WeaponGrantedSkillId);
+        if (swap)
+        {
+            Assert.NotEmpty(s.Handle([0x00, 0xfe, 0x00, 1], 1.05));
+            Assert.NotEmpty(s.Handle([0x00, 0xfe, 0x00, 0], 1.1));
+        }
         Assert.Equal(500, s.MonsterLife(0));
         Cast(s, 1.2, Slot + 1);
-        Assert.Equal(470, s.MonsterLife(0));
+        Assert.Equal(500 - firstHit, s.MonsterLife(0));
         Assert.True(s.PlayerMana >= 43);
         Cast(s, 2.3, Slot + 1);
-        Assert.Equal(460, s.MonsterLife(0));
+        Assert.Equal(490 - firstHit, s.MonsterLife(0));
     }
 
     [Fact]

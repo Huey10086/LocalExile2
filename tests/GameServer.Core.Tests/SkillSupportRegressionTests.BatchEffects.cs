@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -94,6 +95,34 @@ public partial class SkillSupportRegressionTests
         if (charged) s.GainCharges(ChargeTypePoe2.Power, 1, 0);
         Cast(s);
         Assert.Equal(0, s.Charges(ChargeTypePoe2.Power, .9));
+        Assert.Equal(damage, 2000 - s.MonsterLife(0));
+    }
+
+    [Theory]
+    [InlineData(99, false, 100)]
+    [InlineData(100, false, 200)]
+    [InlineData(100, true, 100)]
+    public void Spell_critical_from_maximum_life_counts_whole_hundreds_and_excludes_channels(int life, bool channel, int damage)
+    {
+        var gem = Nova("physical");
+        var level = gem.Levels[0];
+        var combat = level.Combat!;
+        var part = combat.Sets![0] with { SpellCrit = 500 };
+        gem = gem with { Levels = [level with { Combat = combat with { Sets = [part] } }] };
+        if (channel) gem = gem with { SkillTypes = [.. gem.SkillTypes ?? [], "Channel"] };
+        var nodes = new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+        {
+            [101] = new(101, "test", "test", [("spell_critical_strike_chance_+%_per_100_max_life_with_non_channelling_skills", 0, 100)])
+        });
+        var table = new Poe2Gems([gem], []);
+        int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
+        var witch = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+        var player = new PlayerObjectPoe2(200, 200, Life: (uint)life, Mana: 400, ClassRow: 1,
+            Skills: [.. witch, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(witch))]);
+        var s = new InstanceSessionPoe2(player, gems: gems, gemTable: table, monsters: [Target(life: 2000)],
+            passives: [101], passiveNodes: nodes) { CombatRules = true, CombatRandom = new Fraction(.06) };
+        s.Handle(Ready, 0);
+        Cast(s);
         Assert.Equal(damage, 2000 - s.MonsterLife(0));
     }
 

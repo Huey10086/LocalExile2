@@ -6,7 +6,7 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 
 ## Per-use effects
 
-- Culmination and Vruun's Inevitability build on other melee strikes. The next paid use spends the stack count for damage or area. These bonuses can be used at zero stacks. They are independent of Combo Finisher.
+- Culmination and Vruun's Inevitability build on other melee strikes. The next paid use spends the stack count for damage or area. Both can be used at zero stacks unless the same skill also requires a minimum combo. The gate and bonuses use one counter per skill.
 - Shifting Rapid Casting counts distinct previously paid spell effects over eight seconds. Hit and Run checks walked distance before payment. An initial use is allowed. Relocation alone does not reset the distance gate.
 - Ammo Conservation rolls once per fired bolt use, independently of projectile count. Short Fuse scales detonation times on grenades, delayed attack sets and area spells. The second tier also reduces damage. Ordinary duration and comet fall time are separate.
 - On the registered skill path Perpetual Charge rolls separately for each eligible charge. Heightened Charges doubles the effective count for behaviours such as Barrage. Charge Profusion applies to skill gains on kills, stun and armour break. Passive and charm gains do not recursively trigger it. Individual skills still need their own charge payoff or generation code.
@@ -33,7 +33,7 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 
 ## Paid effects, attached pulses and persistent supports
 
-- Garukhan's Resolve checks the combo minimum before charging for an attack. Strike hits build the receiving skill's counter, including an extra stack on a successful Practiced Combo roll. The counter expires after six seconds and is consumed on use. When integrating a general finisher implementation, keep one counter per skill.
+- Garukhan's Resolve checks the combo minimum before charging for an attack. Strike hits build the receiving skill's counter, including an extra stack on a successful Practiced Combo roll. The counter uses a base timeout of six seconds, adjusted by combo decay. Spending combo rolls the power charge reward once per use.
 
 - Mana Burst tests full mana before payment and requires an actual mana debit. Mana Flare uses the critical hit position. Both spend one quarter of current mana for the fire pulse. Blood Nova uses current life on an attack hit. Its blood ground is still missing.
 - Bone Shrapnel checks the pin at death, including culls, and models a physical burst based on 25% of maximum life. Eonyr's Thunder belongs to the electrocution that applied it. Secondary damage goes through mitigation and cannot recursively proc the same support.
@@ -43,12 +43,26 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 - Presentation is tracked separately. Pin art, terrain attachments, overload range and movement penalties go into the granted skill record using one-based keys from the selected build. Movement penalties are combined multiplicatively. Client rendering, movement prediction and walking latency are unverified. The generic spell chain and native attack projectile paths do not cover every bespoke skill behaviour.
 - Other approximations include the shared flare cooldown, projectile speed as a separate damage multiplier, trigger targeting, the 20-second culling window, and a single-player simulation. Consult the [Bone Shrapnel description](https://poe2dat.com/en/gems/bone-shrapnel), [Eonyr's Thunder change history](https://poecaddy.com/patch-notes/changes/skill/eonyrs-thunder), [Sevira's Devotion](https://poe2db.tw/us/Seviras_Devotion) and [Primed for Electrocution](https://poe2db.tw/us/Primed_for_Electrocution) alongside the build's own descriptions.
 
+## Readied skills and weapon grants
+
+- Charged Staff, Slicing Winds, Echoing Strikes, Ice-Tipped Arrows and Mantra of Destruction check their weapon and resource requirements before payment. An empowered attack captures its bonuses for delayed hits. Ferocious Roar counts nearby monster power and Lunar Blessing can extend its duration with rage. These handlers model combat effects. Full form changes and client presentation still need verification.
+- Mana Tempest tracks ongoing mana use and a linger interval. Toxic Domain checks the caster’s position when calculating costs. Shock and Awe and Walking Calamity track Glory separately from support gems.
+- Dark Pact can take life from the caster when the data permits. Abyssal Pact requires a minion. A prepared Galvanic Field needs a shock to start its beams. Staff Unleash arms the next eligible spell. Switching away from the granting weapon clears pending charges and fields.
+- Hand of Chayula can take the strike path. A missing capture, linked action, trap or shade can still prevent other skills from working. The affected actions reject generic fallback hits before payment. This guard does not implement their missing mechanics.
+
+## Support interactions
+
+- Meginord and Zerphi track fractional Glory per skill and spend it on a paid action. Sunder checks for existing armour break. Crackling Barrier returns damage only during a channel.
+- A freeze can fund temporary guard and thorns. Guard absorbs a hit before energy shield. An eligible Combustion ignite kill grants flat fire damage on subsequent attacks. Non-channelled spells can gain critical chance for each whole hundred of maximum life.
+- Charged Shots counts paid uses. Tremors rolls separately for a slam. Echoes, seals and cascades schedule secondary releases. Projected novas move the centre of the area and Wildshards can add a radial volley. Timing and targeting are server approximations.
+
 ## Local data
 
 - Regenerate the local gem table to populate the optional per-level, per-set `spellCrit` field from `SpellCritChance` in hundredths of a percent. Older tables load with zero for missing bases. The simulator never substitutes an attack chance for a missing spell chance.
 
 Run the existing private [data generation steps](poe2-1.0.md#generate-a-private-trial-dataset) for the selected build. Refresh the gems file with `python -B scripts/re/poe2/gems.py` in the private staging checkout. Keep generated files outside Git.
 
+- The optional `activePart` record carries the matching child action or support. A missing primary row for that level leaves the child absent. Mana Tempest requires `manaPercentPerMinute` to start.
 - The optional `triggerDamage` section maps a child effect ID and gem level to attack basis points or a resolved spell damage range. Regenerate it for Dismember, Concussive Runes, Bone Spire, Static Shocks, Shocking Rift and Lightning Burst. Missing levels produce no child hit. The primary skill still uses its original data.
 - The optional `supportRecordKeys` map comes from the same build as the skills. Old tables remain readable. Missing keys leave diagnostics visible and emit no extra field.
 - Shockwave Totem, Siege Ballista, Artillery Ballista and Dark Effigy read the child combat record under `totem` at the corresponding level. Placement also needs a matching monster variety and level. Older files without these entries cannot supply those attacks.
@@ -66,6 +80,6 @@ The simulator uses a shared visited set for ignites and samples contact periodic
 - Behead samples transferable explicit affixes from the defeated rare. It preserves their rolled numbers, groups stats by affix and refreshes a repeated hash. The player receives supported resistances, accuracy, critical chance, regeneration or extra elemental and chaos damage. Monster-only effects, auras and summons do not transfer. The low-life restriction checks the target before damage.
 - Gambleshot rolls one extra pierce, chain or fork per moving attack projectile, respecting restrictions. A fork child does not reroll. Other delivery paths stay in the audit. Lightning endpoint rolls apply to lightning spell hits and the lightning portion of the weapon roll including native physical conversion.
 - Minion supports cover elemental resistance, splash, periodic burning, low-life explosions, damage immunity and distinct persistent undead types. The explosion uses a local two-metre radius. This radius and client visuals are unverified.
-- Blood Rage needs an exported positive life cost and current rage. Rebuild the private gem table to supply the cost for each level. Missing cost data rejects the use. The three ground skills affect the player inside the circle. Sigils start with one stage. A staff grant requires the matching level-one effect and stat-set rows. Switching weapons before release cancels placement. Ally effects and the energy shield increase are pending.
+- Blood Rage needs an exported positive life cost and current rage. Rebuild the private gem table to supply the cost for each level. Missing cost data rejects the use. The three ground skills affect the player inside the circle. Sigils start with one stage. A staff grant requires the matching level-one effect and stat-set rows. Switching weapons before release cancels placement. Restoration updates the player’s maximum energy shield without refilling it on entry. Ally effects remain unverified.
 
-Run the SkillSupportRegressionTests, AttackSkillsPoe2TestsPierceChain, MinionLegionSupportTests, PlayerGroundSpellTests and BloodRageSpellTests together with the ordinary suites. Check the active skill paths separately from the support mapping counts.
+Run the ReadySkillPoe2Tests, InherentSpellPoe2Tests, SkillSupportRegressionTests, AttackSkillsPoe2TestsPierceChain, MinionLegionSupportTests, PlayerGroundSpellTests and BloodRageSpellTests together with the ordinary suites. Check the active skill paths separately from the support mapping counts.

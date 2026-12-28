@@ -34,6 +34,17 @@ class ReadiedSkillTest(unittest.TestCase):
         self.assertEqual(7, gems.level_sets([], [key], [row], [1], [0])[0]["stats"][key])
         self.assertEqual(60, gems.active_costs("ManaTempestPlayer", ["ManaPercentPerMinute"], [0], [60])["manaPercentPerMinute"])
 
+    def test_active_child_uses_the_matching_effect_level_and_its_own_stats(self):
+        key = "active_skill_base_area_of_effect_radius"
+        child = dict(Id="ChargedStaffShockwavePlayer", StatSet=0, AdditionalStatSets=[], CastTime=300)
+        main = dict(ConstantStats=[0], ConstantStatsValues=[15], ImplicitStats=[])
+        row = dict(AdditionalStats=[0], AdditionalStatsValues=[23], FloatStats=[], BaseResolvedValues=[], BaseMultiplier=7500)
+        result = gems.active_child("ChargedStaffPlayer", [None, 0, 1], [dict(Id="Other"), child], 2,
+                                   {1: {1: 10, 2: 11}}, [main], [key], [row], {(0, 2): 0}, {0: 7500}, {0: {key: 23}})
+        self.assertEqual((1, 11, [0]), (result["effect"], result["gepl"], result["rows"]))
+        self.assertEqual(23, result["stats"][key])
+        self.assertEqual([7500, 23], result["hits"][0][:2])
+
     def test_a_missing_child_does_not_copy_the_lower_level(self):
         child = dict(Id="ChargedStaffShockwavePlayer", StatSet=5, AdditionalStatSets=[])
         result = gems.active_child("ChargedStaffPlayer", [0], [child], 2, {0: {1: 10}}, [], [], [], {(5, 1): 7}, {}, {})

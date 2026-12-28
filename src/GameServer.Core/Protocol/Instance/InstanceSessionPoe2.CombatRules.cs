@@ -256,6 +256,8 @@ public sealed partial class InstanceSessionPoe2
         int increased = S(stats, "critical_strike_chance_+%")
             + S(stats, spell ? "spell_critical_strike_chance_+%" : "attack_critical_strike_chance_+%")
             + (m?.CriticalChanceIncrease ?? 0);
+        if (spell && GemOf(skill) is { } gem && !gem.Gem.Is("Channel") && !gem.Gem.Effect.Is("Channel"))
+            increased += _maximumLife / 100 * S(stats, "spell_critical_strike_chance_+%_per_100_max_life_with_non_channelling_skills");
         double more = m?.CriticalChanceMore ?? 1;
         if (m != null)
         {
