@@ -32,7 +32,8 @@ public static class Poe2ClientMessages
     public sealed record Entry(ushort Id, string Name, string Layout, Handling Handling);
 
     /// <summary>C→S 0x62 (writer 0x141f48d70, builders 0x14016fa60 / 0x14016fb10, the "user_input_mode" setting): u8 route,
-    /// u8 mode, then two u32 BE for mode 2 or one for mode 3 (the writer's switch). Live: modes 0 and 1, 4 bytes.</summary>
+    /// u8 mode, then two u32 BE for mode 2 or one for mode 3 (the writer's switch). Live: modes 0 and 1, 4 bytes.
+    /// Answered in InstanceSessionPoe2.WasdAim.cs.</summary>
     public const ushort InputModeId = 0x62;
 
     /// <summary>C→S 0xec (builder 0x142102db0 from the stash panel 0x140b31830, writer 0x141f4caf0): the stash tabs'
@@ -141,7 +142,7 @@ public static class Poe2ClientMessages
     /// Agents/docs/poe2-client-messages.md).</summary>
     public static readonly IReadOnlyList<Entry> Framed =
     [
-        new(InputModeId, "InputMode", "u8 route, u8 mode, [u32, u32 for mode 2 | u32 for mode 3]", Handling.Ignored),
+        new(InputModeId, "InputMode", "u8 route, u8 mode, [u32, u32 for mode 2 | u32 for mode 3]", Handling.Handled),
         new(StashTabOrderId, "StashTabOrder", "u8 route, u8 stash kind, u8 n, n × (u16 tab, u16 position)", Handling.Recorded),
         new(JoinChannelId, "JoinChatChannel", "u8 route, u16 channel, u8 kind, u8, u8", Handling.Ignored),
         new(PointPackagesId, "ShopPointPackages", "u8 route", Handling.Ignored),

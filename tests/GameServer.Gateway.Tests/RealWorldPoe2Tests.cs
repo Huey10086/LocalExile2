@@ -41,6 +41,8 @@ public sealed class LocalBundles : IDisposable
 
     public bool Exists(string path) => opened.Value.Terrain.Exists(path);
 
+    internal TerrainCache Terrain => opened.Value.Terrain;
+
     public Poe2Level Generate(string area, uint seed) => Poe2Level.Generate(opened.Value.Terrain, Read, area, seed);
 
     public void Dispose()

@@ -93,11 +93,13 @@ partial class Program
 
     /// <summary>S→C 0x1e: the area the client generates, in the scene the character's flags call for
     /// (<see cref="Poe2Travel.EntryScene"/>: the caravan with its side ramp lowered), at the level of <paramref name="row"/>
-    /// (<see cref="AreaInstancePoe2.For"/>; null: WorldAreas').</summary>
+    /// (<see cref="AreaInstancePoe2.For"/>; null: WorldAreas'). <paramref name="worldMapSeed"/> is what the client keeps the
+    /// explored map by (<see cref="Poe2MapChecks"/>).</summary>
     internal static AreaInstancePoe2 Poe2AreaInstance(ushort hash, uint seed, ulong instance, IEnumerable<string> flags,
-        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types, Poe2Areas.Area? row = null) =>
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types, Poe2Areas.Area? row = null, uint worldMapSeed = 0) =>
         AreaInstancePoe2.For((uint)instance, hash, seed, row) with
         {
+            U24 = worldMapSeed,
             MiniQuestState = Poe2TownSceneOn ? Poe2Travel.EntryScene(row ?? Poe2Areas.ByHash(hash), Poe2QuestBlocking.WithClientMade(types), flags.ToHashSet(StringComparer.Ordinal)) : (byte)0,
         };
 

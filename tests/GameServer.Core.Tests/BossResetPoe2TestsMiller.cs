@@ -5,8 +5,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>The Bloated Miller's fight reset in the middle of his roar, by the player's death and by the arena's timeout: the
-/// Drowned already risen go, those still due do not rise, and the next roar raises all ten again, killed ones too.</summary>
+/// <summary>The Bloated Miller's fight reset in the middle of his roar, by the player's death and by the timeout of an arena (his
+/// own script has none: he follows the player): the Drowned already risen go, those still due do not rise, and the next roar raises all ten again, killed ones too.</summary>
 public class BossResetPoe2TestsMiller
 {
     const string Miller = Act1BossScripts.Miller, Drowned = Act1BossScripts.MillerDrowned, Roar = "GTSwollenMillerZombieSummon";
@@ -47,8 +47,8 @@ public class BossResetPoe2TestsMiller
         public double Now;
         public readonly List<double> Hurt = [];
 
-        // The Miller at (215, 200) with his own arena and Drowned, and the roar as his only move.
-        public Fight(double? resetAfter = null, bool bossAdds = false)
+        // The Miller at (215, 200) with his own Drowned, the arena given, and the roar as his only move.
+        public Fight(BossArenaPoe2? arena = null, bool bossAdds = false)
         {
             var script = Act1BossScripts.MillerScript;
             var roar = script.Phases[0].Moves.Single(m => m.Effect == Roar);
@@ -70,7 +70,7 @@ public class BossResetPoe2TestsMiller
                 monsters: [Monster(Miller, 1, 100_000, false), .. Enumerable.Range(0, Count).Select(_ => Monster(Drowned, 2, 50, true))],
                 random: new Random(3)) { BossTable = table, AnimationClips = Clips };
             Session.OverrideBoss(Miller, new BossScriptPoe2 { Intro = script.Intro, Phases = [new BossPhasePoe2("one") { Moves = [roar] }],
-                Arena = new() { RadiusCells = script.Arena!.RadiusCells, ResetAfterSeconds = resetAfter ?? script.Arena.ResetAfterSeconds } });
+                Arena = arena });
             if (bossAdds) Session.OverrideBoss(Drowned, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one")] });
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         }
@@ -157,6 +157,22 @@ public class BossResetPoe2TestsMiller
         WholeRoar(fight);
     }
 
+    // Seen in the real game (2026-12-28): he chased the player across the bridge without starting again.
+    [Fact]
+    public void The_fight_goes_on_when_the_player_leads_him_far_from_his_place()
+    {
+        var fight = new Fight(Act1BossScripts.MillerScript.Arena);
+        var session = fight.Session;
+        fight.Until(() => session.BossFighting(0), 5);
+        session.DamageMonsterQuietly(0, 1000, fight.Now).ToList();
+        session.Walk.SetCell(200, 400, fight.Now);
+        var sent = new List<byte[]>();
+        for (int i = 0; i < 3000; i++) sent.AddRange(fight.Step());
+        Assert.True(session.BossFighting(0));
+        Assert.Equal(99_000, session.MonsterLife(0));
+        Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(BossId)));
+    }
+
     // Not an add but a boss of its own (a second stage): what the player has defeated does not come back.
     [Fact]
     public void A_defeated_boss_the_fight_woke_stays_defeated()
@@ -199,8 +215,8 @@ public class BossResetPoe2TestsMiller
     [InlineData(3)]
     public void Leaving_the_arena_during_the_roar_ends_it_and_the_next_one_raises_all(int killed)
     {
-        // One second for his eight, so that it runs out during the roar he starts at the same decision.
-        var fight = new Fight(resetAfter: 1);
+        // One second, so that it runs out during the roar he starts at the same decision.
+        var fight = new Fight(new() { RadiusCells = 80, ResetAfterSeconds = 1 });
         var session = fight.Session;
         fight.Until(() => session.BossFighting(0), 5);
         session.Walk.SetCell(200, 400, fight.Now);

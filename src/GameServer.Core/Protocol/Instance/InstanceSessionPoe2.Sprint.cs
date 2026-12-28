@@ -75,8 +75,12 @@ public sealed partial class InstanceSessionPoe2
     {
         var sent = new List<byte[]>();
         if (!InWorld) return sent;
+        // Told before the roll's own answer (.WasdSprint.cs). A sprint the option below keeps after the release keeps the key too.
+        if (_wasd && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(ShowSprintKey(down));
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
+            sent.AddRange(EndCoast(now));
+            _sprintLetGo = false;   // the key is down again: this roll decides
             if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0)
                 _rollHeldSince = PlayerStunBlocks(now) ? null : now;   // a stunned player does not roll, so nothing starts a sprint
             else { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
@@ -86,19 +90,19 @@ public sealed partial class InstanceSessionPoe2
         {
             _rollHeldSince = null;
             // The option "sprint continues with move input" (C→S 0x2e8, wave 87) keeps a sprint while the player walks.
-            if (!SprintKeepsOnRelease) sent.AddRange(EndSprint(now));
+            if (!SprintKeepsOnRelease) sent.AddRange(ReleaseSprint(now));
         }
         // 0x1ac (a held use let go) also follows a plain click (live 2026-11-29), so it ends a sprint under way but does
         // not take back a roll's hold before the sprint starts.
         else if (_sprinting && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
         {
             _rollHeldSince = null;
-            if (!SprintKeepsOnRelease) sent.AddRange(EndSprint(now));
+            if (!SprintKeepsOnRelease) sent.AddRange(ReleaseSprint(now));
         }
         else if (InstanceMovementPoe2.ReadDirectionMove(message, out _) is { IsStop: true })
         {
             _rollHeldSince = null;
-            sent.AddRange(EndSprint(now));
+            sent.AddRange(ReleaseSprint(now));
         }
         return sent;
     }
@@ -157,13 +161,16 @@ public sealed partial class InstanceSessionPoe2
             _rollHeldSince = null;
             return EndSprint(now);
         }
-        if (_sprinting && _rollHeldSince is not null) RollIntoSprint(now);   // a roll while sprinting
-        if (_sprinting || _rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds || !Walk.Walking || PlayerStunBlocks(now)) return [];
+        if (_sprinting && (_rollHeldSince is not null || _sprintHeldOn)) RollIntoSprint(now);   // a roll while sprinting
+        if (_sprinting) return WasdSprintStep(now);
+        if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (_wasd ? WasdSprintLead : 0) || !Walk.Walking || PlayerStunBlocks(now)) return [];
         if (World.Poe2PassiveStats.RefusesDodgeAndSprint(PassiveStatBag()) || PassiveStatBag().GetValueOrDefault("cannot_sprint") != 0) return [];   // "Cannot ... Sprint", before 1.0
+        double rollSeconds = RollSeconds();
         (_sprinting, _sprintingSince) = (true, now);
         _sprintMinions = ActiveMinions(now).Count(m => m.Persistent);
         List<byte[]> wolf = [.. WolfSprintChanged(now)];
         (_sprintStunFrom, _sprintStunUntil) = (now + SprintMinimumSeconds, double.PositiveInfinity);
+        BeginWasdSprint(since, rollSeconds);
         RollIntoSprint(now);   // the roll goes on to its end (InstanceSessionPoe2.Dodge.cs)
         Walk.SetSpeed(SprintSpeed(), now);
         Walk.LimitTurn(SprintTurnRate, now);
@@ -177,12 +184,12 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EndSprint(double now)
     {
         if (!_sprinting) return [];
-        _sprinting = false;
+        _sprinting = _sprintHeldOn = _sprintLetGo = false;
         List<byte[]> wolf = [.. WolfSprintChanged(now)];
         _sprintStunUntil = now >= _sprintStunFrom ? now + SprintStunLingerSeconds : double.NegativeInfinity;   // not out of its first moments
         Walk.SetSpeed(_walkSpeed, now);
         Walk.LimitTurn(null, now);
-        return [.. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now)];
+        return [.. ShowSprintKey(false), .. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now)];
     }
 
     // The final movement_velocity_+permyriad the player has without the sprint (its stat list's, as last sent).
@@ -232,18 +239,18 @@ public sealed partial class InstanceSessionPoe2
     // the final movement_velocity_+permyriad with or without the sprint's increase, and with what slows the player.
     private IReadOnlyList<(uint Key, int Value)> SprintStats(bool on)
     {
-        int permyriad = on || _agilityLeft > 0 ? SprintPermyriad() : MovementPermyriad;
+        int permyriad = on && _sprintFast || _agilityLeft > 0 ? SprintPermyriad() : MovementPermyriad;
         uint[] keys = [IsSprintingStat, MoveSpeedFromSprintStat, Poe2CharacterStats.MovementVelocityPermyriad,
             .. Poe2Build.Is100 ? [SprintTurnRateStat, SprintTurnLimitStat, SprintBenefitsStat, MoveSpeedFromAgilityStat] : Array.Empty<uint>()];
         return
         [
             .. (_player.Stats ?? []).Where(s => !keys.Contains(s.Key)),
             (IsSprintingStat, on ? 1 : 0),
-            (MoveSpeedFromSprintStat, on ? SprintMovementPercent : 0),
+            (MoveSpeedFromSprintStat, on && _sprintFast ? SprintMovementPercent : 0),
             (Poe2CharacterStats.MovementVelocityPermyriad, permyriad),
             .. _agilityLeft > 0 ? [(SprintBenefitsStat, 1), (MoveSpeedFromAgilityStat, SprintMovementPercent)] : _agilityShown ? [(SprintBenefitsStat, 0), (MoveSpeedFromAgilityStat, 0)] : Array.Empty<(uint, int)>(),
             // The client's getter (0x142b74a70) takes the player's own value over Character.ot's: 150, not 300.
-            .. Poe2Build.Is100 ? [(SprintTurnRateStat, SprintTurnRate), (SprintTurnLimitStat, on ? 1 : 0)] : Array.Empty<(uint, int)>(),
+            .. Poe2Build.Is100 ? [(SprintTurnRateStat, _wasd ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
         ];
     }
 }

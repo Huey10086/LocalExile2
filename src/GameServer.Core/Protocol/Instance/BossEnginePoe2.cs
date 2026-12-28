@@ -316,7 +316,8 @@ public sealed record BossIntroPoe2
 /// resets the fight; <see cref="DoorType"/> is BossBase's <c>door_type</c> shared state set at aggro (1: the force field
 /// door, 2: the prisoner door; the door object itself is the level's).
 /// OUR CHOICE, not the game's: the radius (70-80 cells for most of Act 1's bosses), the time (8 s there) and that the boss
-/// heals when the player walks away have no recorded source; a tester does not remember what the real Lachlann does.</summary>
+/// heals when the player walks away have no recorded source; a tester does not remember what the real Lachlann does. The
+/// Bloated Miller has none: the real one follows the player across the bridge without his fight starting again (seen 2026-12-28).</summary>
 public sealed record BossArenaPoe2
 {
     public double RadiusCells { get; init; } = 80;

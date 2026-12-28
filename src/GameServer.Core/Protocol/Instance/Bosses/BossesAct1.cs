@@ -29,7 +29,7 @@ public static partial class Act1BossScripts
     public static BossScriptPoe2 MillerScript => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
-        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        // No arena: in the real game he chased a player across the bridge without his fight starting again (seen 2026-12-28).
         // GTSwollenMillerZombieSummon raises ten a use (GeometryTrigger 492: ten waves of one point).
         Adds = [(MillerDrowned, 10)],
         Phases =
