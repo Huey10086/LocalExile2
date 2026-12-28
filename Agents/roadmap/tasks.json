@@ -4603,7 +4603,7 @@
     "title": "Refund a bridge after opening a second passive route",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_node_must_reach_the_class_start_and_a_weapon_set_node_through_its_own_set.",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_node_must_reach_the_class_start_and_a_weapon_set_node_through_its_own_set. PassiveRulesPoe2TestsRefundBudget.A_refund_that_cuts_a_node_off_is_still_refused_with_points_to_spare covers the refusal. Missing: a node with two routes, and gold and points after the refusal.",
     "task": "Construct two paths to one allocated node. Remove the first bridge while the second path remains, then try to remove the last bridge.",
     "verify": "Check the first refund against connectivity and cost. Reject the disconnecting refund without changing points, gold or saved nodes.",
     "files": [
