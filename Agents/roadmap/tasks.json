@@ -7826,5 +7826,1110 @@
     "needs": [],
     "done": true,
     "proof": "ClientMessagesPoe2Tests.Town_refill_gives_a_flask_back_in_town_only_and_the_well_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
+  },
+  {
+    "id": "PARTY-01",
+    "title": "Find the server messages that show a party invite",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2ClientLayouts100 frames PartyInvite, PartyInviteAccept, PartyLeave and PartyKick, and the message table marks each as ignored without a handler. No server message for a party is named anywhere in src.",
+    "task": "Find in the 1.0.1 client the readers that open the invite and fill the party panel. Write down each message id, its fields and the address it was read at.",
+    "verify": "The message table lists at least the invite and the member list with id, field order and reader address. A test encodes one of each and reads the same fields back.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts100.g.cs",
+      "Agents/docs/poe2-client-messages.md"
+    ],
+    "test": "ClientMessageCatalogPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-02",
+    "title": "Refuse a party invite to a name that is not online",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "A PartyInvite is framed and dropped, so the player who sends one gets no answer. Poe2LiveSessions already knows which characters are in the world.",
+    "task": "Look up the invited name among the live sessions and answer an unknown, offline or own name with a chat line. Create no party.",
+    "verify": "A Gateway test invites an unknown name, an offline character and the sender. Each gets exactly one refusal, the connection stays open and no other session receives a message.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs",
+      "src/GameServer.Gateway/Poe2LiveSessions.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-03",
+    "title": "Keep party membership correct through accept, leave and kick",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "No type in src holds a party. The guild code answers an invite with the line that this server has no other players.",
+    "task": "Add an in-memory party model with a leader, members and open invites. It sends nothing; it only decides whether an invite, accept, leave or kick is allowed. Read the size limit from the client data.",
+    "verify": "Unit tests cover a second accept of one invite, a kick by a member who is not the leader, the leader leaving and the last member leaving. No character is ever in two parties.",
+    "files": [
+      "src/GameServer.Core/World/InstanceRegistry.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Guild.cs"
+    ],
+    "test": "InstanceRegistryTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-04",
+    "title": "Give two characters of one league the same town",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "InstanceRegistry shares one town instance per league, while the Gateway builds a separate session and world for each connection. The registry rule is tested alone; no Gateway test enters one town with two characters.",
+    "task": "Enter the same town with two characters on two local connections and compare the instance number, seed and area each client is told. Repeat with characters of two leagues.",
+    "verify": "Two characters of one league get equal instance numbers and seeds. Characters of different leagues get different instances. Closing one connection leaves the other one open.",
+    "files": [
+      "src/GameServer.Core/World/InstanceRegistry.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-05",
+    "title": "List the area state that belongs to one session",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2InstanceMonsters and Poe2InstanceItems carry monsters and ground items from one visit to the next. During a visit InstanceSessionPoe2 owns life, positions, chests, doors and bosses for itself.",
+    "task": "List the fields of the session that describe the area and not the player, with the file of each. Propose an order in which they can move to a shared owner, one step at a time.",
+    "verify": "The table covers monsters, ground items, chests, doors, bosses, ground effects and object ids. For each it names the owner, the writer and what a second player would see wrong today.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/World/Poe2InstanceMonsters.cs",
+      "src/GameServer.Core/World/Poe2InstanceItems.cs"
+    ],
+    "test": "InstanceWorldPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-06",
+    "title": "Show a second player standing in the same town",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "A session creates only its own player. Reflection already sends a remote actor with the class and visible gear of its owner, so the client accepts such an object beside the local player.",
+    "task": "When a second character enters a shared town, create its player object in the first session and the first one in the second. Remove it when that player leaves or disconnects.",
+    "verify": "Each of two sessions gets one create with the name, class and gear of the other, under an object id it does not use yet. Leaving sends exactly one removal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/PlayerObjectPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Reflection.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [
+      "PARTY-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-07",
+    "title": "Relay one player’s walk to the other session",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "InstanceSessionPoe2 answers its own player’s walk messages. With PARTY-06 the second player would stand still where they entered.",
+    "task": "Forward each accepted walk leg and stop of a player as a movement of the remote player object in the other sessions of that town.",
+    "verify": "After a walk of three legs and a stop, the other session places the remote player on the cell where the walking session has its own. A refused leg is not forwarded.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/PlayerObjectPoe2.cs"
+    ],
+    "test": "InstanceMovementPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "PARTY-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-08",
+    "title": "Tell a second session about a killed monster",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Poe2InstanceMonsters records the dead when a visit ends. Two sessions in one area therefore roll the same list and each fights its own copies.",
+    "task": "Report a kill to the shared monster list when it happens and remove that monster in every other session of the instance. Leave shared life totals and shared loot for later tasks.",
+    "verify": "Two sessions in one instance start with equal monster lists. After a kill in one the monster is dead in both, and only the killer’s session rolls drops.",
+    "files": [
+      "src/GameServer.Core/World/Poe2InstanceMonsters.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs"
+    ],
+    "test": "InstanceWorldPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "PARTY-04",
+      "PARTY-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-09",
+    "title": "Trace a trade request between two players",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "TradeRequest is framed and ignored. The trade window itself is known: vendor sales use its open and close messages and read TradeOffer, TradeMove, TradeAccept and TradeUnaccept.",
+    "task": "Find how the client shows a request from another player and how the window names a partner who is not a vendor. Compare the fields with the ones the vendor sale sends.",
+    "verify": "The document lists request, answer, open, offer, accept and cancel with id and fields for both directions, and marks which ones the sale code can reuse unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceNpcsPoe2.cs",
+      "Agents/docs/poe2-client-messages.md"
+    ],
+    "test": "SalePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "PARTY-10",
+    "title": "Exchange two trade offers in one saved step",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Inventory saves are ordered per character. No operation in AccountService changes the inventories of two characters together.",
+    "task": "Add an account operation that swaps two sets of items between two characters, or refuses and changes nothing. It needs no trade window.",
+    "verify": "Tests cover a full backpack on either side, an item that is gone, a repeated request and a failed store write. After each, every item exists exactly once.",
+    "files": [
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs"
+    ],
+    "test": "JsonAccountStoreTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-01",
+    "title": "Name the fields of the Conquerors mission tables",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "PORTING-POE2.md counts 32 conquerors tables: missions, enemy troops, commanders, castles, resources and currencies. No script or source file reads any of them.",
+    "task": "Decode the mission, enemy troop and battlefield tables: row size, references and the columns whose meaning can be shown. Leave unknown columns unnamed.",
+    "verify": "Every reference points to an existing row of its target table on build 27643583. One mission is printed with its area, enemy troops and rewards, and a test checks the row sizes.",
+    "files": [
+      "PORTING-POE2.md",
+      "scripts/re/poe2/dat.py"
+    ],
+    "test": "Poe2EndgameDataTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-02",
+    "title": "List what a Conquerors supply site contains",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The level generator knows the site features ConquerorsSuppliesNoMonsters and ConquerorsSuppliesEzomyte. The objects, chests and monsters of their rooms are not listed, and the Gateway never asks for a site.",
+    "task": "Generate a map with each feature and list the site’s room lines by type. For each, say whether it is drawn, opened or server-only, and which data names its monsters.",
+    "verify": "The list comes from generated levels on three seeds and gives the same types on each. Every monster in it has a record in the variety data or is marked as missing.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
+      "Agents/docs/re/011-level-generation.md"
+    ],
+    "test": "Poe2LeagueFeatureTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-03",
+    "title": "Guard one Act 1 supply camp and lock its chest",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Supply camps with guards, a pack of the area’s own monsters and a chest were seen once on the official server, 27 Dec 2026, 1.0.1, in Act 1 areas. The server places no camp guard and no supply chest.",
+    "task": "For the Red Vale, place the camp’s guards and its chest from the list of LEAGUE-02. Keep the chest locked until the guards are dead.",
+    "verify": "With a level that has the camp, the chest refuses a click while one guard lives and opens once after the last one dies. An area without the camp gets no guard and no chest.",
+    "files": [
+      "src/GameServer.Core/World/Poe2RoomMonsters.cs",
+      "src/GameServer.Core/World/Poe2Chests.cs"
+    ],
+    "test": "RoomMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "LEAGUE-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-04",
+    "title": "Trace the prisoners at Clearfell’s bridge",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Guards with prisoners and an NPC stood at the bridge in Clearfell when it was recorded once on the official server, 27 Dec 2026, 1.0.1. No server code places the prisoners or that NPC.",
+    "task": "Find the room, the object types and the NPC’s conditions in the client’s files. Say what frees the prisoners and what is left when it is over.",
+    "verify": "The notes name the room and every type with its source, and list the open steps. A generated Clearfell on two seeds contains the room lines the notes name.",
+    "files": [
+      "Agents/docs/poe2-npcs.md",
+      "Agents/docs/poe2-tile-objects.md"
+    ],
+    "test": "Poe2LevelTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-05",
+    "title": "Generate one Conquerors battlefield offline",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "About 20 battlefields and bases lie under the league’s terrain folder. PORTING-POE2.md says that none has been generated or compared.",
+    "task": "Pick one battlefield area, generate it on seeds 1 to 10 with the level tool and record where the generator stops. Fix nothing outside that area.",
+    "verify": "A table gives per seed the size, the walkable cells and the objects, or the exact stop. The arrival is on walkable ground on every seed that has a level.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/LevelGenerator.cs",
+      "Agents/docs/re/011-level-generation.md"
+    ],
+    "test": "LevelGenerationPoe2Tests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-06",
+    "title": "Decode the message behind the Conquerors mission list",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "PORTING-POE2.md calls the messages of the mission, troop, town and castle panels undecoded and the largest unknown of the league.",
+    "task": "Find the reader that fills the mission list, starting from the panel’s texts. Record its message id and fields, and what the client sends when a mission is picked.",
+    "verify": "The message table has both directions with field order and reader address. A test encodes a list of two missions and checks every length field.",
+    "files": [
+      "Agents/docs/poe2-client-messages.md",
+      "src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts100.g.cs"
+    ],
+    "test": "ClientMessageCatalogPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "LEAGUE-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "LEAGUE-07",
+    "title": "Link Sigbert and Godwin when one of them dies",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "A boss script can already react to the death of a partner, and the two Sentinels of the Sekhemas use it. Sigbert and Godwin, the pair of a Conquerors battlefield, have no such rule and end as two separate fights.",
+    "task": "Read from their skills and states what the survivor gains. Give each the other as partner in the offline script; the battlefield itself is not needed.",
+    "verify": "Killing either one first starts the survivor’s change once. Both dead in one tick starts none, a reset brings both back, and the two Sentinels behave as before.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs",
+      "src/GameServer.Core/Protocol/Instance/BossEnginePoe2.cs"
+    ],
+    "test": "BossPhaseChangesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-41",
+    "title": "Bring monsters out of the tomb walls",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Generated levels of G1_9 contain TombWallSpawner beside TombWallCoffin. poe2-tile-objects.md lists it among the tile objects, and no code in src reads it. The coffins are part of the picture.",
+    "task": "Read from the client’s types which monster the spawner stands for and which clip brings it out. Place it at the spawner’s own cell, waiting, and wake it by distance. If the data names no monster, record that and stop.",
+    "verify": "A level with three spawners gets three waiting monsters at their cells, each woken once. A killed one stays dead after a re-entry, and a level without spawners is unchanged.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2RoomMonsters.cs",
+      "src/GameServer.Core/World/Poe2MonsterEmerge.cs"
+    ],
+    "test": "RoomMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-42",
+    "title": "Place the exploding pigs of Ogham Village",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Generated levels of G1_13_2 contain ExplodingPigSpawner. poe2-tile-objects.md lists it among the tile objects, and no code in src reads it. ",
+    "task": "Read from the client’s types which monster the spawner stands for and which clip brings it out. Place it at the spawner’s own cell, waiting, and wake it by distance. If the data names no monster, record that and stop.",
+    "verify": "A level with three spawners gets three waiting monsters at their cells, each woken once. A killed one stays dead after a re-entry, and a level without spawners is unchanged.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2RoomMonsters.cs",
+      "src/GameServer.Core/World/Poe2MonsterEmerge.cs"
+    ],
+    "test": "RoomMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-43",
+    "title": "Release the small scarabs from their spawners",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Generated levels of G2_4_1, G2_4_2 and G2_4_3 contain SmallScarabSpawner. poe2-tile-objects.md lists it among the tile objects, and no code in src reads it. ",
+    "task": "Read from the client’s types which monster the spawner stands for and which clip brings it out. Place it at the spawner’s own cell, waiting, and wake it by distance. If the data names no monster, record that and stop.",
+    "verify": "A level with three spawners gets three waiting monsters at their cells, each woken once. A killed one stays dead after a re-entry, and a level without spawners is unchanged.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2RoomMonsters.cs",
+      "src/GameServer.Core/World/Poe2MonsterEmerge.cs"
+    ],
+    "test": "RoomMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-44",
+    "title": "Tell the four prison spawners apart",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Generated levels of G4_5_1 contain PrisonSpawnerGround, PrisonSpawnerProwler, PrisonSpawnerProx and PrisonSpawnerUpper, beside doors that react to someone near. No code in src reads any of them.",
+    "task": "Compare the four types, their rooms and the prison’s monster packs. State for each which monster it brings, what starts it and whether a door belongs to it.",
+    "verify": "A table gives type, room, monster, trigger and source, with inferred cells marked. The number of each type on seeds 1 to 3 is part of it.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2RoomMonsters.cs"
+    ],
+    "test": "RoomMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-45",
+    "title": "Open the secret door in the mausoleum",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Generated levels of G1_8 contain CryptSecretDoor with CryptSecretDoorSwitch, and MausoleumSecretDoorSwitch with MausoleumSecretEntrance. No code in src names them.",
+    "task": "Pair each switch with its door, let a click on the switch open the door once and keep the way closed on the server until then.",
+    "verify": "Before the click a path through the door is refused, afterwards it is found. A second click does nothing, and the door is still open after leaving and returning to the instance.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2ServerObjects.cs",
+      "src/GameServer.Core/World/Poe2QuestBlocking.cs"
+    ],
+    "test": "ServerObjectPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-46",
+    "title": "Trigger the totem walls below the Eye of Hinekora",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Generated levels of G4_4_1 and G4_4_2 contain TotemWall with TotemWall_Trigger, and G4_4_3 contains TotemWall. No code in src names them.",
+    "task": "Read the wall’s states and the trigger’s size from the client’s types. Raise or lower the wall when the player enters the trigger, and hold the walk grid to the same state.",
+    "verify": "Entering the trigger changes its own wall once and no other. The server’s path agrees with the wall’s state before and after, also on a re-entry.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/World/Poe2ServerObjects.cs"
+    ],
+    "test": "ServerObjectPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-47",
+    "title": "Make the waypoint on Makoru’s ship clickable from the pier",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Makoru’s ship is drawn at the Kingsmarch pier, and Poe2Ghosts places a clickable second object there for the crew. The NPC notes say that the boat’s waypoint has the same state and no such object yet.",
+    "task": "Create the second object for WaypointBoat as for the crew, and let a click on it open the same waypoint as the drawn one.",
+    "verify": "The area gets one hidden waypoint on the pier, linked to the drawn one. A click from the pier opens the world panel once, and a click from too far away walks there first.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Ghosts.cs",
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "Agents/docs/poe2-npcs.md"
+    ],
+    "test": "LaterActsPoe2TestsIslands",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-48",
+    "title": "Return to the ship from an island’s shore",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The island travel notes describe the talk option “Return to Ship” and its ruleset event returntoboat. They list the way back as unsupported, so an island is left by its waypoint.",
+    "task": "Serve the option at the landed row boat for one island, the Isle of Kin. Send the player where the panel for the next island opens.",
+    "verify": "A character without the needed flag is refused and stays. With it, one use leaves the island once, and the return keeps the quest flags and inventory.",
+    "files": [
+      "Agents/docs/poe2-island-travel.md",
+      "src/GameServer.Core/World/Poe2Travel.cs"
+    ],
+    "test": "LaterActsPoe2TestsIslands",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-49",
+    "title": "Put coffins and tile chests at their own height",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "NPCs that a tile places are sent at the height of their record. The tile object notes say that chests and quest objects of tiles are still sent on the terrain, and name coffins of G5_14 and MapMezzanine among those that are off it.",
+    "task": "Use the record’s height for chests and quest objects as for NPCs. Leave an object without a height in its record on the terrain.",
+    "verify": "On a generated G5_14 every listed coffin is sent at its record’s height, and a chest without one keeps the old value. A click on a raised chest still opens it.",
+    "files": [
+      "Agents/docs/poe2-tile-objects.md",
+      "src/GameServer.Core/Protocol/Instance/ChestObjectPoe2.cs"
+    ],
+    "test": "TileChestsPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-50",
+    "title": "Find why some seeds of the Grelwood stop",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Twelve of the seeds 1 to 240 of G1_4 stop the generator, eleven with “Mismatching ground types”. The notes say that the routing of the edge paths was never compared with the client, and that the merged generator was not counted again.",
+    "task": "Count the stops again, then compare the edge path of one stopping seed with the client’s code. Say whether the client can build that seed.",
+    "verify": "The new count and the first differing step are recorded. If a fix follows, the level generator gate loses nothing and at least one of the seeds has a level.",
+    "files": [
+      "Agents/docs/re/011-level-generation.md",
+      "src/GameServer.Data/Terrain/Generation/LevelGenerator.cs"
+    ],
+    "test": "Poe2LevelGenStopsTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-51",
+    "title": "Compare Act 1 layouts with the client beyond three seeds",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "Game_POE2_RANDOM_SEEDS stays off because few areas were compared beyond the first seeds, and a wrong layout does not stop the generator. The client logs a tile hash for every area it builds.",
+    "task": "Visit each Act 1 area on five seeds above 100 in a local session and compare the client’s tile hashes with the generator’s through the clientlog command.",
+    "verify": "A table lists area, seed and both hashes. Every difference gets the area named by the which command or stays marked open. The random seed default does not change here.",
+    "files": [
+      "Agents/docs/re/011-level-generation.md",
+      "src/GameServer.Core/World/InstanceRegistry.cs"
+    ],
+    "test": "LevelGenerationPoe2Tests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-51",
+    "title": "Hold the player behind a boss’s force field",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The arena doors raise the force field when a boss notices the player, but only as a picture. The code says that message 0x1f1 blocks the ground under it and that the server’s walk grid must close the same cells.",
+    "task": "Send 0x1f1 with the raised field and close those cells for the player and monsters. Open both together when the boss dies or resets.",
+    "verify": "During the fight no path crosses the field from either side. After the death and after a reset it does. A player standing in the doorway when it closes can still leave.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ArenaDoors.cs",
+      "src/GameServer.Core/Protocol/Instance/ChestObjectPoe2.cs"
+    ],
+    "test": "BossEndsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-52",
+    "title": "Turn a player to stone who looks at Diamora",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "PORTING-POE2.md lists Diamora’s gaze among the Act 4 arena mechanics the server lacks. Her stance with the stone gaze is known and no move leads into it.",
+    "task": "Read the gaze skill, its buff and its angle from her data. Start it as a move with an end, and build it up only on a player who faces her.",
+    "verify": "A player facing her through the gaze gets the effect at the time the data gives, one who turns away does not. The stance ends every time, also on her death and on a reset.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs",
+      "src/GameServer.Core/World/Poe2BossesLate.cs"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-53",
+    "title": "Let Torvian’s mages charge his holy beam",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Torvian’s phase note says that his beam comes at a quarter of his life or when the three mages’ buffs are up. PORTING-POE2.md lists the mages as missing.",
+    "task": "Place the three mages from the arena’s data, give each its buff and start the beam when all three are up. Killing a mage before that removes its share.",
+    "verify": "The beam starts early with three living mages and not with two. With all of them dead it starts at the life threshold, once.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-54",
+    "title": "Raise the totems of Tavakai’s second arena",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Tavakai changes form at half of his life and the fight moves to a second arena. PORTING-POE2.md lists the totems of that fight as objects the server lacks.",
+    "task": "List the totem objects of the arena’s rooms, their states and the skills that belong to them. Say which of his moves needs which totem.",
+    "verify": "Each totem has its cell on two generated seeds, its type and its skill, or is marked unknown. The notes name the smallest part that can be built alone.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "PORTING-POE2.md"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-55",
+    "title": "Send Caelus’s tracking sword after the player",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Triggers gives Caelus’s tracking sword no hit, because a daemon carries it. The move plays its clip and strikes nobody.",
+    "task": "Read the daemon’s speed, life span and hit from the data. Create the sword, let it follow the player and strike by its own skill.",
+    "verify": "The sword follows a walking player, hits no more often than its data allows and is gone at its end, at his death and on a reset.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLateAct5.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct5.cs"
+    ],
+    "test": "BossesAct5FightsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-56",
+    "title": "Offer the shield against Paulius’s Mace of the Gods",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Paulius’s Mace of the Gods is left out: it hits for ten times his damage in a circle of 180 cells, and the shield to hide behind is not served.",
+    "task": "Serve the shield object at the clip’s make_shield event, then let the move be picked. A player behind the shield is spared.",
+    "verify": "At the strike a player in the open is hit once and one behind the shield is not. The move is never picked when the shield could not be placed.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLateAct5.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct5.cs"
+    ],
+    "test": "BossesAct5FightsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-57",
+    "title": "Play Magnus’s performance with his bells",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Magnus’s performance is left out because it makes him immortal and the bells that would end it are not served.",
+    "task": "Place the bells of his arena, start the performance and end it when the bells’ own states say so. If the end cannot be shown from the data, record what is missing and leave it out.",
+    "verify": "He takes no damage during the performance and takes it again afterwards. No order of bells, player death or reset leaves him immortal.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLateAct5.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct5.cs"
+    ],
+    "test": "BossesAct5FightsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-58",
+    "title": "Give Lumerius’s donuts their cover and their end",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Lumerius’s fire and lightning donuts are left out: they are stances with an exit of their own, and the arena objects that give cover from them are not served.",
+    "task": "Build one of the two. Place its cover objects, start the stance and leave it by its exit skill.",
+    "verify": "A player behind cover takes no damage from it and one in the open does. The stance ends by itself, and his next move comes from the stance before it.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLateAct5.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct5.cs"
+    ],
+    "test": "BossesAct5FightsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-59",
+    "title": "Swing Ekbab’s attacks along his own heading",
+    "priority": "P2",
+    "kind": "Regression",
+    "evidence": "KeepsHeading is set for the Vermin Lord only. PORTING-POE2.md says that Ekbab, the Titan and others have skills with action_do_not_face_target and still strike at the player.",
+    "task": "Check which of Ekbab’s moves have the stat and strike along his heading for those only. His other moves keep facing the player.",
+    "verify": "A player who steps to his side during such a move is missed, one who stays in front is hit. A move without the stat gives the same result as before.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "src/GameServer.Core/Protocol/Instance/BossEnginePoe2.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-60",
+    "title": "Read boss arena sizes from their rooms",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Nearly every Act 1 boss script resets the fight at a radius of 70 to 80 cells. These numbers were chosen by this server and do not come from the arena rooms.",
+    "task": "Measure each Act 1 arena’s walkable room on three seeds and compare it with the script’s radius. Look for a leash or arena size in the client’s data.",
+    "verify": "The table gives boss, room size, farthest walkable cell and current radius. It marks every arena in which a player inside the room could reset the fight.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs",
+      "Agents/docs/poe2-act1-bosses.md"
+    ],
+    "test": "Act1BossPlacesPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-61",
+    "title": "Reach every Act 4 and Act 5 boss with a melee character",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Act1BossPlacesPoe2Tests checks the first act. RealWorldPoe2TestsLateBosses creates only a few samples of the later ones, and no test asks whether a player can walk up to them.",
+    "task": "For each served boss of Acts 4 and 5 look for a way from the arrival or the last in-area door to within melee reach of the boss’s cell.",
+    "verify": "The result lists area, seed, distance and reach for seeds 1 and 2. A boss that is not placed or not reachable fails the check by name unless it is listed with a reason.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Bosses.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs"
+    ],
+    "test": "RealWorldPoe2TestsLateBosses",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-32",
+    "title": "List the hazards in the Trial of Chaos rooms",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The Trial of Chaos is not served. The level tool builds its start, and the quest notes list only the entrance objects of its area.",
+    "task": "List the turrets, statues and other server-side objects of the trial’s rooms by type. Give each its skill or state from the client’s data.",
+    "verify": "Every type found on three seeds has a room, a component list and either a skill or the word unknown. The notes separate room hazards from boss parts.",
+    "files": [
+      "Agents/docs/poe2-quests-act3-4.md",
+      "src/GameServer.Data/Terrain/Generation/LevelGenerator.cs"
+    ],
+    "test": "Poe2DungeonStageTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-33",
+    "title": "Take an Inscribed Ultimatum at the trial’s entrance",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The Trialmaster’s Gift already gives an Inscribed Ultimatum. The pedestal UltimatumEntrancePedestal of the airlock is listed in the notes, and no code reads it.",
+    "task": "Let the pedestal take one key from the backpack and open the way. Refuse without a key and change nothing.",
+    "verify": "One use takes one key and opens the entrance once. Without a key, with a full cursor or on a repeated click no item is lost, and a failed save keeps the key.",
+    "files": [
+      "src/GameServer.Core/World/Poe2GemRewards.cs",
+      "src/GameServer.Core/World/Poe2QuestObjects.cs",
+      "Agents/docs/poe2-quests-act3-4.md"
+    ],
+    "test": "QuestsLatePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-34",
+    "title": "Name the choices the Trialmaster offers",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "No script or source file reads the table of the trial’s modifiers, and the message that opens the choice between two rooms is not in the message table.",
+    "task": "Find the modifier table and the panel’s reader. Record tiers, texts and the stat or object behind each modifier.",
+    "verify": "Every modifier row has its text and tier. The panel’s message and its answer are recorded with field order, or the notes say how far the search came.",
+    "files": [
+      "scripts/re/poe2/dat.py",
+      "Agents/docs/poe2-client-messages.md"
+    ],
+    "test": "ClientMessageCatalogPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-32"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-35",
+    "title": "Write the right boss into a ten-room trial key",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "InstanceItems always writes 0 for the trial key’s boss, which the client shows at the end of a ten-trial key.",
+    "task": "Find which table the byte indexes and which keys have it. Keep 0 for a key without a chosen boss.",
+    "verify": "A test encodes a key for each valid value and reads it back. An unknown value is refused before it reaches the client, and saved keys still load.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceItems.cs"
+    ],
+    "test": "InstanceItemsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-50",
+    "title": "Let shielded monsters block hits",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The session rolls block for the player and never for a monster. Poe2MonsterWeapons already reads the item class in a monster’s off hand.",
+    "task": "Find the block chance of a monster with a shield in the client’s data, and roll it before damage. A monster without a shield keeps today’s result.",
+    "verify": "A seeded run of 10,000 hits is within one percentage point of the data’s chance. Blocked hits deal no damage, leech nothing and show as blocked.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/World/Poe2MonsterWeapons.cs"
+    ],
+    "test": "MonsterWeaponsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-51",
+    "title": "Scale monster accuracy by monster type",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Poe2Monsters gives accuracy by level only, so before their modifiers all monsters of one level hit equally often. Whether MonsterTypes holds a ratio for it is not recorded.",
+    "task": "Look for an accuracy ratio in the monster type data and for the client code that uses it. Compare an agile and a heavy monster of one level.",
+    "verify": "The notes give column, reader and both values, or show that no such column is read. If the ratio exists, a test covers both monsters at equal player evasion.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Monsters.cs",
+      "scripts/re/poe2/monster_varieties.py"
+    ],
+    "test": "CombatRulesPoe2TestsAccuracy",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-52",
+    "title": "Land arrow damage when the drawn arrow arrives",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The server times a projectile’s hit from its own release and speed. ArrowArrivalPoe2Tests checks that time against the server’s own numbers, not against the arrow the client draws.",
+    "task": "Record in a local session when life falls and when the drawn arrow touches the target, at three distances. Find which part of the difference depends on distance.",
+    "verify": "At least 20 shots per distance are listed with median and spread. The notes name the cause or rule out release, speed and target size one by one.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FrameSync.cs",
+      "tests/GameServer.Core.Tests/ArrowArrivalPoe2Tests.cs",
+      "Agents/docs/poe2-hit-latency.md"
+    ],
+    "test": "ArrowArrivalPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-53",
+    "title": "Count position corrections during a fight",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The server corrects a client whose position differs. The repository has position_drift.py, and no fixed test reports how often a normal fight is corrected.",
+    "task": "Replay one fight with walking, dodge rolls and body blocking on the server’s walk and the client path. Count the corrections and group them by their cause.",
+    "verify": "The same recording gives the same count twice. Each correction has time, distance and cause, and the test fails when the total rises above the recorded one.",
+    "files": [
+      "scripts/re/poe2/position_drift.py",
+      "src/GameServer.Core/World/ClientPathfinder.cs"
+    ],
+    "test": "InstanceMovementPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-43",
+    "title": "Choose chest kinds by area",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2Chests scatters one pool of mossy chests over five Act 1 areas, with a chest per 100,000 cells and a cluster of breakables per 40,000. Pools and densities are this server’s own.",
+    "task": "Look for the chest kinds and counts of an area in the client’s tables and in the generated rooms. Compare them with the pools for all of Act 1.",
+    "verify": "The table gives per area the kinds, their source and today’s count on three seeds. Any density without a source stays marked as chosen.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Chests.cs",
+      "scripts/re/poe2/chests.py"
+    ],
+    "test": "ChestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-33",
+    "title": "Hear every drop sound in a local session",
+    "priority": "P2",
+    "kind": "Live check",
+    "evidence": "The item notes explain from the client’s code which sounds a falling item plays. Only a Divine Orb’s filter alert has been measured in the real client.",
+    "task": "Drop a currency item, a ring, a weapon, gold and a unique, first alone and then together. Record which sounds play and when, with the filter off and on.",
+    "verify": "Each item has a result for start, landing and alert over five drops. Missing sounds are listed with the flag or filter rule that explains them, or as open.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.DropFlight.cs",
+      "Agents/docs/poe2-items-crafting.md"
+    ],
+    "test": "DropFlightPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-34",
+    "title": "Change the loot filter while items lie on the ground",
+    "priority": "P2",
+    "kind": "Live check",
+    "evidence": "The filter works in the client alone. The server creates and removes ground items by distance, and no local check records what a filter change does to items it has already sent.",
+    "task": "Drop ten items, switch between two filters, walk out of sight and return. Pick up one item that the first filter hid.",
+    "verify": "Names, beams and alerts match the active filter after the switch and after the return. No item is lost or doubled, and the server’s ground list agrees with the picture.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ItemSight.cs",
+      "Agents/docs/poe2-items-crafting.md"
+    ],
+    "test": "ItemSightPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-35",
+    "title": "Apply the gamepad targeting setting",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "The client sends GamepadTargetingSetting as a 16-bit value. The server frames it and drops it.",
+    "task": "Find the values the options menu sends and what the client expects back. Say whether the server’s target choice depends on it or the client decides alone.",
+    "verify": "Every option has its value and meaning. A test sends each one and checks the stored value, or shows that ignoring it changes no result.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "Agents/docs/poe2-client-messages.md"
+    ],
+    "test": "GamepadSkillBarPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-36",
+    "title": "Stand still for a gamepad attack without a target",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The server marks a gamepad attack at the ground as done in place. The client’s own rule for this depends on a mode of the Player component that the server does not send.",
+    "task": "Find the field that carries the mode when the player is created or updated, and send the gamepad value after the first gamepad use. Return to the other one with the mouse.",
+    "verify": "A gamepad attack without an enemy moves the server’s player by no cell. The mode is sent once per change of device, and mouse attacks stay as they are.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "src/GameServer.Core/Protocol/Instance/PlayerObjectPoe2.cs"
+    ],
+    "test": "GamepadSkillBarPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-33",
+    "title": "Play a Hardcore death from the last hit to the character list",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The session’s death call, the league rule and the save operation each have their own test. The move to the parent league is off unless Game_POE2_HARDCORE_DEATHS is 1, and no test joins the three.",
+    "task": "Kill a Hardcore character through a session, return to character selection and enter again. Repeat with a disconnect right after the death.",
+    "verify": "In both runs the character is listed once, in the parent league, with its items. It cannot enter its old Hardcore instance, and the account’s Hardcore stash is unchanged.",
+    "files": [
+      "src/GameServer.Core/Accounts/HardcoreDeathRules.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-35",
+    "title": "See the spears of Spearfield in a local session",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "The server places and times the hazards of Spearfield and Bonespear Field by the client’s rolls. The source says that they have not been seen in a real client.",
+    "task": "Use both skills in a local session on open ground and beside a wall. Compare the drawn spears with the server’s list of places.",
+    "verify": "Pictures show the spears or their absence for both skills. If they are missing, the notes name the message or stat the client’s action lacks.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HazardFields.cs",
+      "src/GameServer.Core/World/Poe2ActionStatReads100.cs"
+    ],
+    "test": "HazardFieldsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-36",
+    "title": "Let a spectre use one skill of its monster",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "BindSpectre says that a spectre has its basic attack and shot, and that the monster’s own skills are not built.",
+    "task": "Let a spectre use one kind of monster skill, a projectile spell with a cooldown, against the nearest enemy. Leave the other kinds as they are.",
+    "verify": "The spectre casts at its data’s cooldown and hits monsters, never the player. A monster without such a skill behaves as before, and removing the gem ends a cast in progress.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BindSpectre.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs"
+    ],
+    "test": "BindSpectrePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-37",
+    "title": "Give Manifest Weapon its attack by weapon type",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "ManifestWeapon says that the additional attack by the weapon’s type is not built. The companion only swings its basic attack.",
+    "task": "Read which skill belongs to each weapon class and build it for one class, two-handed maces.",
+    "verify": "With a two-handed mace the companion uses the extra attack at its own cooldown and timing. With another class it keeps the basic attack, and a weapon swap changes the choice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ManifestWeapon.cs"
+    ],
+    "test": "CompanionsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-38",
+    "title": "Overgrow plants that enter the player’s Presence",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Idol of Yeena grants a chance for plants to overgrow when they enter your Presence. Thunderstorm names that stat as not built, and nothing else in src reads it.",
+    "task": "Roll the stat once when a plant of the player comes into the Presence, and overgrow it by the existing rule.",
+    "verify": "At 100 percent a plant laid outside overgrows as the player walks up, once. At 0 nothing changes, and leaving and returning does not roll again for the same plant.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Thunderstorm.cs"
+    ],
+    "test": "OvergrownPlantsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-39",
+    "title": "Enter Blood Stance from a consumed Parry",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Ready Stance becomes Blood or Sand Stance when the attack used a Frenzy Charge. The mechanics notes list Blood Stance by a consumed Parry and Sand Stance by a Heavy Stun of a primed enemy as open.",
+    "task": "Add the Parry condition for the skills whose data names it, and keep the Frenzy Charge rule as it is.",
+    "verify": "An attack that uses up a parried enemy’s debuff leads to Blood Stance without a charge. One without the debuff leads to the plain stance, and no charge is spent.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ReadyStance.cs",
+      "Agents/docs/poe2-gem-mechanics.md"
+    ],
+    "test": "ReadyStancePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-31",
+    "title": "List what each Abyssal waystone modifier needs",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Desecration can put 17 Abyss modifiers on a waystone. Poe2Waystones applies the drop, rarity and pack rewards among their stats, and no code in src reads their own effects.",
+    "task": "For each of the 17 rows list the effect’s stats and what they need: a monster stat, a ground effect, a player debuff or the Abyss encounter itself.",
+    "verify": "The table has all 17 rows with served and missing parts. A test fails when a row’s stat is neither served nor listed as missing.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "Agents/docs/poe2-crafting-systems.md"
+    ],
+    "test": "CurrencyMatrixPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-32",
+    "title": "Give rare monsters the Abyssal modifiers of a waystone",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "One Abyssal waystone modifier gives natural rare monsters additional Abyssal modifiers. No code in src reads its stat, and the generated monster-mods.json names no Abyssal modifier.",
+    "task": "Add the Abyssal monster modifiers to the monster data, then roll the number the waystone asks for on each natural rare monster. List every modifier whose effect is not served yet.",
+    "verify": "With the waystone each natural rare has that many Abyssal modifiers on top of its own, without a repeat. Magic monsters, bosses and maps without the modifier roll as before.",
+    "files": [
+      "src/GameServer.Core/World/Poe2MonsterRarity.cs",
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "scripts/re/poe2/monster_mods.py"
+    ],
+    "test": "MonsterRarityPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-31"
+    ],
+    "done": false,
+    "proof": ""
   }
 ]

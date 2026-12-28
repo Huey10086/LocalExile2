@@ -61,6 +61,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SAVE-30](https://ehco.github.io/LocalExile2/#SAVE-30) | P1 | Regression | Count only pending handlers in a shutdown timeout | SAVE-28 |
 | [SAVE-31](https://ehco.github.io/LocalExile2/#SAVE-31) | P1 | Regression | Keep a failed save isolated from another character’s queue | SAVE-02 |
 | [SAVE-32](https://ehco.github.io/LocalExile2/#SAVE-32) | P1 | Regression | Freeze queued inventory snapshots before the caller edits its lists | SAVE-09 |
+| [SAVE-33](https://ehco.github.io/LocalExile2/#SAVE-33) | P1 | Regression | Play a Hardcore death from the last hit to the character list | — |
 
 ### [Items & crafting](https://ehco.github.io/LocalExile2/#ITEM)
 
@@ -108,6 +109,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ITEM-40](https://ehco.github.io/LocalExile2/#ITEM-40) | P1 | Investigation | Trace Jeweller’s Orb progression on a gem with existing supports | — |
 | [ITEM-41](https://ehco.github.io/LocalExile2/#ITEM-41) | P1 | Investigation | Refresh equipped bonuses when an item is identified in place | — |
 | [ITEM-42](https://ehco.github.io/LocalExile2/#ITEM-42) | P1 | Regression | Advance gamepad currency selection after the first stack empties | — |
+| [ITEM-43](https://ehco.github.io/LocalExile2/#ITEM-43) | P1 | Investigation | Choose chest kinds by area | — |
 
 ### [World & travel](https://ehco.github.io/LocalExile2/#WORLD)
 
@@ -153,6 +155,17 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-38](https://ehco.github.io/LocalExile2/#WORLD-38) | P1 | Regression | Keep strict world map matching separate from wildcard fallback | — |
 | [WORLD-39](https://ehco.github.io/LocalExile2/#WORLD-39) | P1 | Regression | Check feature draw counts at chance and placement boundaries | — |
 | [WORLD-40](https://ehco.github.io/LocalExile2/#WORLD-40) | P2 | Investigation | Trace extra feature chance after a capped repeat sequence | WORLD-39 |
+| [WORLD-41](https://ehco.github.io/LocalExile2/#WORLD-41) | P2 | Implementation | Bring monsters out of the tomb walls | — |
+| [WORLD-42](https://ehco.github.io/LocalExile2/#WORLD-42) | P2 | Implementation | Place the exploding pigs of Ogham Village | — |
+| [WORLD-43](https://ehco.github.io/LocalExile2/#WORLD-43) | P2 | Implementation | Release the small scarabs from their spawners | — |
+| [WORLD-44](https://ehco.github.io/LocalExile2/#WORLD-44) | P2 | Investigation | Tell the four prison spawners apart | — |
+| [WORLD-45](https://ehco.github.io/LocalExile2/#WORLD-45) | P1 | Implementation | Open the secret door in the mausoleum | — |
+| [WORLD-46](https://ehco.github.io/LocalExile2/#WORLD-46) | P2 | Implementation | Trigger the totem walls below the Eye of Hinekora | — |
+| [WORLD-47](https://ehco.github.io/LocalExile2/#WORLD-47) | P1 | Implementation | Make the waypoint on Makoru’s ship clickable from the pier | — |
+| [WORLD-48](https://ehco.github.io/LocalExile2/#WORLD-48) | P1 | Implementation | Return to the ship from an island’s shore | — |
+| [WORLD-49](https://ehco.github.io/LocalExile2/#WORLD-49) | P2 | Implementation | Put coffins and tile chests at their own height | — |
+| [WORLD-50](https://ehco.github.io/LocalExile2/#WORLD-50) | P1 | Investigation | Find why some seeds of the Grelwood stop | — |
+| [WORLD-51](https://ehco.github.io/LocalExile2/#WORLD-51) | P1 | Live check | Compare Act 1 layouts with the client beyond three seeds | — |
 
 ### [Campaign & quests](https://ehco.github.io/LocalExile2/#QUEST)
 
@@ -189,6 +202,10 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [QUEST-29](https://ehco.github.io/LocalExile2/#QUEST-29) | P1 | Regression | Separate meeting Oswald from handing over the hammer | — |
 | [QUEST-30](https://ehco.github.io/LocalExile2/#QUEST-30) | P1 | Investigation | Reconstruct implied quest flags from sparse hand-in saves | — |
 | [QUEST-31](https://ehco.github.io/LocalExile2/#QUEST-31) | P1 | Regression | Separate caravan boarding from visiting a gated stop | — |
+| [QUEST-32](https://ehco.github.io/LocalExile2/#QUEST-32) | P1 | Investigation | List the hazards in the Trial of Chaos rooms | — |
+| [QUEST-33](https://ehco.github.io/LocalExile2/#QUEST-33) | P1 | Implementation | Take an Inscribed Ultimatum at the trial’s entrance | — |
+| [QUEST-34](https://ehco.github.io/LocalExile2/#QUEST-34) | P1 | Investigation | Name the choices the Trialmaster offers | QUEST-32 |
+| [QUEST-35](https://ehco.github.io/LocalExile2/#QUEST-35) | P2 | Investigation | Write the right boss into a ten-room trial key | — |
 
 ### [Skills & supports](https://ehco.github.io/LocalExile2/#SKILL)
 
@@ -228,6 +245,11 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SKILL-32](https://ehco.github.io/LocalExile2/#SKILL-32) | P1 | Investigation | Trace Bone Offering when the chosen skeleton disappears | — |
 | [SKILL-33](https://ehco.github.io/LocalExile2/#SKILL-33) | P1 | Investigation | Measure Herald of Ash at the overkill threshold | — |
 | [SKILL-34](https://ehco.github.io/LocalExile2/#SKILL-34) | P1 | Regression | Trace Infernal Cry through a refused attack | — |
+| [SKILL-35](https://ehco.github.io/LocalExile2/#SKILL-35) | P1 | Live check | See the spears of Spearfield in a local session | — |
+| [SKILL-36](https://ehco.github.io/LocalExile2/#SKILL-36) | P2 | Implementation | Let a spectre use one skill of its monster | — |
+| [SKILL-37](https://ehco.github.io/LocalExile2/#SKILL-37) | P2 | Implementation | Give Manifest Weapon its attack by weapon type | — |
+| [SKILL-38](https://ehco.github.io/LocalExile2/#SKILL-38) | P2 | Implementation | Overgrow plants that enter the player’s Presence | — |
+| [SKILL-39](https://ehco.github.io/LocalExile2/#SKILL-39) | P2 | Implementation | Enter Blood Stance from a consumed Parry | — |
 
 ### [Combat & movement](https://ehco.github.io/LocalExile2/#COMBAT)
 
@@ -282,6 +304,10 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [COMBAT-47](https://ehco.github.io/LocalExile2/#COMBAT-47) | P1 | Investigation | Trace contact selection across a chained animation with a silent part | — |
 | [COMBAT-48](https://ehco.github.io/LocalExile2/#COMBAT-48) | P1 | Investigation | Order contacts sharing an animation timestamp | — |
 | [COMBAT-49](https://ehco.github.io/LocalExile2/#COMBAT-49) | P1 | Regression | Separate facing rotation from sweep rotation for offset contacts | — |
+| [COMBAT-50](https://ehco.github.io/LocalExile2/#COMBAT-50) | P1 | Implementation | Let shielded monsters block hits | — |
+| [COMBAT-51](https://ehco.github.io/LocalExile2/#COMBAT-51) | P2 | Investigation | Scale monster accuracy by monster type | — |
+| [COMBAT-52](https://ehco.github.io/LocalExile2/#COMBAT-52) | P1 | Investigation | Land arrow damage when the drawn arrow arrives | — |
+| [COMBAT-53](https://ehco.github.io/LocalExile2/#COMBAT-53) | P1 | Investigation | Count position corrections during a fight | — |
 
 ### [Passives & ascendancy](https://ehco.github.io/LocalExile2/#BUILD)
 
@@ -367,6 +393,17 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [BOSS-48](https://ehco.github.io/LocalExile2/#BOSS-48) | P1 | Regression | Count triggered damage once when the payload has no action | BOSS-47 |
 | [BOSS-49](https://ehco.github.io/LocalExile2/#BOSS-49) | P2 | Regression | Keep map-specific boss scaling out of campaign copies | — |
 | [BOSS-50](https://ehco.github.io/LocalExile2/#BOSS-50) | P1 | Regression | Register a formerly trigger-only boss once it gains a selectable action | — |
+| [BOSS-51](https://ehco.github.io/LocalExile2/#BOSS-51) | P1 | Implementation | Hold the player behind a boss’s force field | — |
+| [BOSS-52](https://ehco.github.io/LocalExile2/#BOSS-52) | P1 | Implementation | Turn a player to stone who looks at Diamora | — |
+| [BOSS-53](https://ehco.github.io/LocalExile2/#BOSS-53) | P2 | Implementation | Let Torvian’s mages charge his holy beam | — |
+| [BOSS-54](https://ehco.github.io/LocalExile2/#BOSS-54) | P2 | Investigation | Raise the totems of Tavakai’s second arena | — |
+| [BOSS-55](https://ehco.github.io/LocalExile2/#BOSS-55) | P2 | Implementation | Send Caelus’s tracking sword after the player | — |
+| [BOSS-56](https://ehco.github.io/LocalExile2/#BOSS-56) | P2 | Implementation | Offer the shield against Paulius’s Mace of the Gods | — |
+| [BOSS-57](https://ehco.github.io/LocalExile2/#BOSS-57) | P2 | Implementation | Play Magnus’s performance with his bells | — |
+| [BOSS-58](https://ehco.github.io/LocalExile2/#BOSS-58) | P2 | Implementation | Give Lumerius’s donuts their cover and their end | — |
+| [BOSS-59](https://ehco.github.io/LocalExile2/#BOSS-59) | P2 | Regression | Swing Ekbab’s attacks along his own heading | — |
+| [BOSS-60](https://ehco.github.io/LocalExile2/#BOSS-60) | P1 | Investigation | Read boss arena sizes from their rooms | — |
+| [BOSS-61](https://ehco.github.io/LocalExile2/#BOSS-61) | P1 | Regression | Reach every Act 4 and Act 5 boss with a melee character | — |
 
 ### [Vendors & stash](https://ehco.github.io/LocalExile2/#TRADE)
 
@@ -443,6 +480,8 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ATLAS-28](https://ehco.github.io/LocalExile2/#ATLAS-28) | P1 | Investigation | Resolve objective eligibility when rolled and displayed rarities disagree | — |
 | [ATLAS-29](https://ehco.github.io/LocalExile2/#ATLAS-29) | P1 | Regression | Validate Atlas save replies against owner and submitted nodes | ATLAS-04 |
 | [ATLAS-30](https://ehco.github.io/LocalExile2/#ATLAS-30) | P1 | Regression | Release the map transfer queue after the first assignment throws | ATLAS-03 |
+| [ATLAS-31](https://ehco.github.io/LocalExile2/#ATLAS-31) | P1 | Investigation | List what each Abyssal waystone modifier needs | — |
+| [ATLAS-32](https://ehco.github.io/LocalExile2/#ATLAS-32) | P1 | Implementation | Give rare monsters the Abyssal modifiers of a waystone | ATLAS-31 |
 
 ### [Client & compatibility](https://ehco.github.io/LocalExile2/#CLIENT)
 
@@ -480,6 +519,37 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [CLIENT-30](https://ehco.github.io/LocalExile2/#CLIENT-30) | P1 | Regression | Re-aim a held action after the target disappears | CLIENT-29 |
 | [CLIENT-31](https://ehco.github.io/LocalExile2/#CLIENT-31) | P1 | Investigation | Trace a sprint preference change during a held roll | — |
 | [CLIENT-32](https://ehco.github.io/LocalExile2/#CLIENT-32) | P1 | Regression | Apply town flask refill without changing field behavior | — |
+| [CLIENT-33](https://ehco.github.io/LocalExile2/#CLIENT-33) | P2 | Live check | Hear every drop sound in a local session | — |
+| [CLIENT-34](https://ehco.github.io/LocalExile2/#CLIENT-34) | P2 | Live check | Change the loot filter while items lie on the ground | — |
+| [CLIENT-35](https://ehco.github.io/LocalExile2/#CLIENT-35) | P2 | Investigation | Apply the gamepad targeting setting | — |
+| [CLIENT-36](https://ehco.github.io/LocalExile2/#CLIENT-36) | P1 | Implementation | Stand still for a gamepad attack without a target | — |
+
+### [Parties & shared areas](https://ehco.github.io/LocalExile2/#PARTY)
+
+| Task | Priority | Type | Goal | Requires |
+|---|---|---|---|---|
+| [PARTY-01](https://ehco.github.io/LocalExile2/#PARTY-01) | P1 | Investigation | Find the server messages that show a party invite | — |
+| [PARTY-02](https://ehco.github.io/LocalExile2/#PARTY-02) | P1 | Implementation | Refuse a party invite to a name that is not online | — |
+| [PARTY-03](https://ehco.github.io/LocalExile2/#PARTY-03) | P1 | Implementation | Keep party membership correct through accept, leave and kick | — |
+| [PARTY-04](https://ehco.github.io/LocalExile2/#PARTY-04) | P1 | Regression | Give two characters of one league the same town | — |
+| [PARTY-05](https://ehco.github.io/LocalExile2/#PARTY-05) | P1 | Investigation | List the area state that belongs to one session | — |
+| [PARTY-06](https://ehco.github.io/LocalExile2/#PARTY-06) | P1 | Implementation | Show a second player standing in the same town | PARTY-04 |
+| [PARTY-07](https://ehco.github.io/LocalExile2/#PARTY-07) | P2 | Implementation | Relay one player’s walk to the other session | PARTY-06 |
+| [PARTY-08](https://ehco.github.io/LocalExile2/#PARTY-08) | P2 | Implementation | Tell a second session about a killed monster | PARTY-04, PARTY-05 |
+| [PARTY-09](https://ehco.github.io/LocalExile2/#PARTY-09) | P2 | Investigation | Trace a trade request between two players | — |
+| [PARTY-10](https://ehco.github.io/LocalExile2/#PARTY-10) | P2 | Implementation | Exchange two trade offers in one saved step | — |
+
+### [Conquerors league](https://ehco.github.io/LocalExile2/#LEAGUE)
+
+| Task | Priority | Type | Goal | Requires |
+|---|---|---|---|---|
+| [LEAGUE-01](https://ehco.github.io/LocalExile2/#LEAGUE-01) | P1 | Investigation | Name the fields of the Conquerors mission tables | — |
+| [LEAGUE-02](https://ehco.github.io/LocalExile2/#LEAGUE-02) | P1 | Investigation | List what a Conquerors supply site contains | — |
+| [LEAGUE-03](https://ehco.github.io/LocalExile2/#LEAGUE-03) | P1 | Implementation | Guard one Act 1 supply camp and lock its chest | LEAGUE-02 |
+| [LEAGUE-04](https://ehco.github.io/LocalExile2/#LEAGUE-04) | P2 | Investigation | Trace the prisoners at Clearfell’s bridge | — |
+| [LEAGUE-05](https://ehco.github.io/LocalExile2/#LEAGUE-05) | P1 | Investigation | Generate one Conquerors battlefield offline | — |
+| [LEAGUE-06](https://ehco.github.io/LocalExile2/#LEAGUE-06) | P1 | Investigation | Decode the message behind the Conquerors mission list | LEAGUE-01 |
+| [LEAGUE-07](https://ehco.github.io/LocalExile2/#LEAGUE-07) | P2 | Implementation | Link Sigbert and Godwin when one of them dies | — |
 
 ## Open points from the 0.5.5 work
 

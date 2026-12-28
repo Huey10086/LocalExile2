@@ -143,7 +143,7 @@ const $ = id => document.getElementById(id);
 const repo='https://github.com/Ehco/LocalExile2', api='https://api.github.com/repos/Ehco/LocalExile2';
 const dir=repo+'/blob/main/Agents/roadmap/', guide=dir+'START.md', board='https://ehco.github.io/LocalExile2/';
 const labels={all:'All tasks',available:'Available',claimed:'Claimed',review:'In review',blocked:'Blocked',done:'Verified',unknown:'Unconfirmed'};
-const groups={SAVE:'Saves & recovery',ITEM:'Items & crafting',WORLD:'World & travel',QUEST:'Campaign & quests',SKILL:'Skills & supports',COMBAT:'Combat & movement',BUILD:'Passives & ascendancy',BOSS:'Monsters & bosses',TRADE:'Vendors & stash',ATLAS:'Atlas & waystones',CLIENT:'Client & compatibility'};
+const groups={SAVE:'Saves & recovery',ITEM:'Items & crafting',WORLD:'World & travel',QUEST:'Campaign & quests',SKILL:'Skills & supports',COMBAT:'Combat & movement',BUILD:'Passives & ascendancy',BOSS:'Monsters & bosses',TRADE:'Vendors & stash',ATLAS:'Atlas & waystones',CLIENT:'Client & compatibility',PARTY:'Parties & shared areas',LEAGUE:'Conquerors league'};
 const area=t=>t.id.split('-')[0], idPattern=/^[A-Z]+-\d{2,}$/;
 let tasks=[], active=new Map(), state='all', live=false, busy=false, synced=0, timer;
 function el(tag,text,cls){
