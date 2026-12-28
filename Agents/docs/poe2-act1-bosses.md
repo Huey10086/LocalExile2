@@ -508,6 +508,33 @@ function gave an empty result" once and the fight goes on.
 | Blood Moonbeam at 25 % (web:poe2wiki: once on reaching 25 %, then in waves; the pale Moonbeam only above 25 %; was 50 %) | `moonlight`, EASBaronCorruptWolfMoonbeamsRed | state + action | sent; the red beams open the phase, the pale ones stop | built |
 | Wolf form at 75 % (web:poe2wiki: he plants Agnar and shapeshifts periodically) | MonsterShapeShift / Transform | — | not used (the Putrid Wolf's fog circle is built: `FogCircle`) | gap: Transform not decoded; what recordings show of both (times, the cooldown match): [poe2-boss-fights-web.md](poe2-boss-fights-web.md), "Footage" |
 
+### Geonor's change and the wolf's death on the frozen client
+
+Live test on Steam build 27643583, 28 December 2026, with the server code of `1b5ccd15` (main up to `b64c75ca` changes only roadmap tools). G1_15, seed 1,
+`Game_POE2_BOSSES=1`, `Game_POE2_QUEST_KILLS=0`. The bosses' life and damage were the server's own, and the player rode the lift both times.
+
+Aids: `Game_POE2_PACKS=0`, a login at the checkpoint nearest to the lift (`Game_POE2_CAMPAIGN_START=1`, `Game_POE2_SPAWN`), and a disposable save with a level 50
+character, 35 levels above the area. The combat recorder (`Game_POE2_MEASURE_DIR`) gave the lives.
+
+| Point | What happened |
+|---|---|
+| The change | In both fights at 4597 of 9193: half of his life, rounded up, where the server stops the blow that would go past it (`FloorOf`). At once his bar went and the wolf's object came. His object was removed 3.5 s later and the wolf's bar came after 6.8 s. The two bars were never on together. |
+| Active target | During the first change the client sent four more attacks at Geonor's object; none hit and he lost no life. The first hit after each change named the wolf. |
+| Credit for the change | None: no kill, no drop, no quest flag. `IronCountSeen` and `IronCountArenaEntered` come at the start of the fight. |
+| Death in the wolf phase | The wolf was at 9349 of 11832 and in his fog. One of the wolves he summons gave the last blow. |
+| Retry | Resurrect at Checkpoint removed the wolf and created Geonor. After the second ride down he stood there as a man with one bar, and his first loss started from 9193. That fight ran to the end. |
+| The wolf's death | `G1_15BaronBossKilled` and `IronCountKilled` were saved once and the loot dropped once (four rare items, two piles of gold). The log names both forms as killed in the same tick: `FightWon` finishes Geonor with the wolf. The quest went on to "Return to Clearfell Encampment and speak to the Hooded One". |
+| Afterwards | Back through the town portal into the same instance: neither form was placed and the arena was empty. |
+
+In the camp the first click on the Hooded One played "Death of the Count" at once and saved `HoodedOneEndOfActGossipSeen`, so the option was already grey when
+his list opened.
+
+Limits:
+- The quest gave no reward item. The client's data has an offer for it (TheIronCount), but no known NPC option gives it (see [the quest notes](poe2-quests-act1-2.md)).
+- The killing blow of the death test came from a summoned wolf, not from the wolf himself.
+- After the wolf's death the player saw the Hooded One appear and touch him. The server created only the loot then, so this is probably the client's own scene (inferred).
+- A fight at the level and gear a player normally has here was not tried.
+
 ## Body moves
 
 The client moves a boss for these action classes itself, from the server's `0x1c8` (lockstep); the server only follows
