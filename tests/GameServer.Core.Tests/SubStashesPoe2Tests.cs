@@ -547,4 +547,22 @@ public partial class SubStashesPoe2Tests : SharedState
         Assert.Equal(["00DE", "00DE"], Ids(session.Handle(StackPickUp(Main, ids[1], 12), 1)));
         Assert.Equal(40, session.Held!.Item.StackSize);                          // 0x99 takes the whole stack, as before
     }
+
+    [Theory]
+    [InlineData(39)]
+    [InlineData(40)]
+    [InlineData(41)]
+    [InlineData(120)]
+    public void A_split_of_a_big_stack_never_makes_a_backpack_stack_above_the_items_own_size(int asked)
+    {
+        var session = InWorld(Layouts(), bought: [new(3, "Currency")], stash: [new(Tab4, 14, 0, Wisdom.Hash, 120)]);
+        var slot = Assert.Single(session.StashTab(4));
+        session.Handle(StackPickUp(Tab4, slot.Id, (uint)asked), 1);
+        int held = session.Held?.Item.StackSize ?? 0;
+        Assert.Equal(120, held + session.StashTab(4).Sum(e => e.Item.StackSize));
+        if (held > 0) session.Handle(GridPlace(Main, 0, 0), 1);
+        Assert.All(session.MainInventory, e => Assert.InRange((int)e.Item.StackSize, 1, 40));
+        Assert.Equal(120, session.MainInventory.Sum(e => e.Item.StackSize) + (session.Held?.Item.StackSize ?? 0) + session.StashTab(4).Sum(e => e.Item.StackSize));
+        Assert.Equal((Math.Min(asked, 40), 120 - Math.Min(asked, 40)), (held, session.StashTab(4).Sum(e => (int)e.Item.StackSize)));
+    }
 }

@@ -6068,7 +6068,7 @@
     "title": "Refresh vendor stock while an old window is open",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in ShopPoe2Tests.A_stock_seen_levels_ago_is_refreshed_once_per_level_and_sent_whole.",
+    "evidence": "Existing coverage in ShopPoe2Tests.A_stock_seen_levels_ago_is_refreshed_once_per_level_and_sent_whole. ShopPoe2Tests.A_line_picked_before_a_level_up_is_still_the_item_shown_and_a_new_window_has_new_ids plays the scene of the check.",
     "task": "Gain a level after viewing an offer and attempt the original purchase before reopening the shop.",
     "verify": "Record the stock revision, selected line and final debit. Check that an old selection cannot silently buy a different item.",
     "files": [
@@ -6078,15 +6078,15 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2Tests.A_line_picked_before_a_level_up_is_still_the_item_shown_and_a_new_window_has_new_ids passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The window keeps the stock it showed: a pick made after the level up gives and costs the line shown. The new stock comes with the next opening under new ids, and an old id buys nothing."
   },
   {
     "id": "TRADE-10",
     "title": "Replay a purchase after the last stock line sells",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in ShopPoe2Tests.A_rolled_line_is_sold_once.",
+    "evidence": "Existing coverage in ShopPoe2Tests.A_rolled_line_is_sold_once. ShopPoe2Tests.A_sold_line_is_not_sold_again_by_a_repeated_message_and_the_others_stay_on_sale plays the scene of the check.",
     "task": "Repeat an accepted request for a single-quantity stock line before closing the window and again after reopening.",
     "verify": "Check a single item grant and debit across all attempts. A different line must remain available at its own price.",
     "files": [
@@ -6098,15 +6098,15 @@
     "needs": [
       "SAVE-03"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2Tests.A_sold_line_is_not_sold_again_by_a_repeated_message_and_the_others_stay_on_sale passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-11",
     "title": "Cancel a sale after moving another item into its return cell",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in SalePoe2Tests.Cancel_puts_the_offered_item_back.",
+    "evidence": "Existing coverage in SalePoe2Tests.Cancel_puts_the_offered_item_back. SalePoe2Tests.Cancel_finds_another_place_for_offered_items_whose_cells_were_taken plays the scene of the check.",
     "task": "Offer two different items, occupy their old cells in reverse order and cancel with spare room elsewhere.",
     "verify": "Match each item to a legal position or cursor state and check total gold and item identity after re-entry.",
     "files": [
@@ -6117,15 +6117,15 @@
     "test": "SalePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SalePoe2Tests.Cancel_finds_another_place_for_offered_items_whose_cells_were_taken passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-12",
     "title": "Disenchant into a nearly full shard stack",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in SalePoe2Tests.Accept_on_the_disenchant_gives_the_shards_and_ends_the_dialogue.",
+    "evidence": "Existing coverage in SalePoe2Tests.Accept_on_the_disenchant_gives_the_shards_and_ends_the_dialogue. SalePoe2Tests.Shards_that_overflow_their_stack_need_a_cell_or_the_disenchant_changes_nothing plays the scene of the check.",
     "task": "Offer enough gear to cross the shard stack limit with exactly one extra cell, then repeat without that cell.",
     "verify": "Reconcile every output with the offer and existing stacks. Record the overflow policy and verify refusal cannot leave a partial debit.",
     "files": [
@@ -6137,15 +6137,15 @@
     "needs": [
       "TRADE-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SalePoe2Tests.Shards_that_overflow_their_stack_need_a_cell_or_the_disenchant_changes_nothing passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The shards top up the stack and need a cell for the rest; without one the accept is refused and nothing is taken or given, and at the end an offered item without a cell goes to the cursor."
   },
   {
     "id": "TRADE-13",
     "title": "Trace affinity fallback when the preferred tab is full",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in StashPoe2Tests.A_ctrl_click_to_an_affinity_tab_uses_the_first_tab_named.",
+    "evidence": "Existing coverage in StashPoe2Tests.A_ctrl_click_to_an_affinity_tab_uses_the_first_tab_named. StashPoe2Tests.A_full_affinity_tab_refuses_the_item_and_no_other_tab_takes_it plays the scene of the check.",
     "task": "Give two tabs the same affinity, fill the first and transfer a matching item with a free second tab.",
     "verify": "Record the selected tab or refusal and compare with a manual deposit. Check item conservation on both paths.",
     "files": [
@@ -6156,15 +6156,15 @@
     "test": "StashPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashPoe2Tests.A_full_affinity_tab_refuses_the_item_and_no_other_tab_takes_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The first tab named is the only one asked: when it is full the deposit is refused and the item stays in the backpack; by hand it goes into the free tab."
   },
   {
     "id": "TRADE-14",
     "title": "Resolve affinity after moving a tab into a folder",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in StashPoe2Tests.Create_new_folder_answers_the_list_with_the_folder_and_saves_it.",
+    "evidence": "Existing coverage in StashPoe2Tests.Create_new_folder_answers_the_list_with_the_folder_and_saves_it. StashPoe2Tests.An_affinity_names_its_tab_also_from_inside_a_folder plays the scene of the check.",
     "task": "Move the preferred affinity tab into a folder, change its display order and reload before another transfer.",
     "verify": "Identify the destination by stored tab ID. Compare with the active ordering rule and ensure a folder never receives inventory data.",
     "files": [
@@ -6177,15 +6177,15 @@
     "needs": [
       "TRADE-13"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashPoe2Tests.An_affinity_names_its_tab_also_from_inside_a_folder passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-15",
     "title": "Switch between guild and personal stash during a transfer",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in GuildPoe2Tests.Ctrl_click_with_the_guild_stash_open_uses_the_guild_tabs.",
+    "evidence": "Existing coverage in GuildPoe2Tests.Ctrl_click_with_the_guild_stash_open_uses_the_guild_tabs. GuildPoe2Tests.After_the_guild_stash_a_transfer_goes_to_the_personal_tab_of_the_same_place plays the scene of the check.",
     "task": "Open the guild stash, change to personal stash and transfer an item with matching tab positions in each manager.",
     "verify": "Check that exactly one destination changes and both stashes retain their distinct contents after re-entry.",
     "files": [
@@ -6196,15 +6196,15 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GuildPoe2Tests.After_the_guild_stash_a_transfer_goes_to_the_personal_tab_of_the_same_place passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-16",
     "title": "Check tab bundles at the account limit",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in StashTabsPoe2Tests.The_stash_stops_at_its_most_tabs.",
+    "evidence": "Existing coverage in StashTabsPoe2Tests.The_stash_stops_at_its_most_tabs. StashTabsPoe2Tests.A_bundle_of_six_tabs_is_sold_whole_or_not_at_all_at_the_limit plays the scene of the check.",
     "task": "Attempt a multi-tab bundle with room for only part of it. Compare with exactly enough capacity and reload the account.",
     "verify": "Record the quoted cost, points, created tabs and result message. Reconcile the entire grant with the debit and flag any partial charge.",
     "files": [
@@ -6215,15 +6215,15 @@
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashTabsPoe2Tests.A_bundle_of_six_tabs_is_sold_whole_or_not_at_all_at_the_limit passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. With room for five of six tabs the bundle is refused and nothing is charged."
   },
   {
     "id": "TRADE-17",
     "title": "Retry a buyback after clearing backpack space",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ShopPoe2Tests.Buying_back_pays_the_sale_price_and_returns_the_same_item.",
+    "evidence": "Baseline test: ShopPoe2Tests.Buying_back_pays_the_sale_price_and_returns_the_same_item. ShopPoe2Tests.A_buyback_refused_for_want_of_room_stays_at_its_price_until_there_is_room plays the scene of the check.",
     "task": "Sell a multi-cell item, fill the available rectangles and request buyback. Free a valid footprint and retry the original offer.",
     "verify": "The refused request must preserve the price, balance and entry. The successful request must return the original item once.",
     "files": [
@@ -6236,15 +6236,15 @@
     "needs": [
       "TRADE-05"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2Tests.A_buyback_refused_for_want_of_room_stays_at_its_price_until_there_is_room passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-18",
     "title": "Evict the oldest remaining buyback after a middle purchase",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ShopPoe2Tests.The_buyback_list_keeps_the_latest_sales.",
+    "evidence": "Baseline test: ShopPoe2Tests.The_buyback_list_keeps_the_latest_sales. ShopPoe2Tests.A_buyback_out_of_the_middle_makes_room_for_one_sale_before_the_oldest_goes plays the scene of the check.",
     "task": "Fill the buyback list, repurchase a middle entry and sell two new items with distinguishable rolls.",
     "verify": "Compare the resulting order against the remaining sales chronologically. No purchased entry should reappear or evict another item twice.",
     "files": [
@@ -6257,15 +6257,15 @@
     "needs": [
       "TRADE-05"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2Tests.A_buyback_out_of_the_middle_makes_room_for_one_sale_before_the_oldest_goes passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-19",
     "title": "Check bulk buying when a currency stack has only partial room",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: ShopPoe2Tests.A_ctrl_buy_stacks_currency_in_the_main_inventory. A_1_0_quantity_is_bought_whole_or_not_at_all covers refusal of a quantity that does not stack. Missing: a stack with room for only a part.",
+    "evidence": "Baseline test: ShopPoe2Tests.A_ctrl_buy_stacks_currency_in_the_main_inventory. A_1_0_quantity_is_bought_whole_or_not_at_all covers refusal of a quantity that does not stack. ShopPoe2Tests.A_stack_with_room_for_a_part_only_is_bought_whole_or_not_at_all plays the scene of the check.",
     "task": "Leave one free unit in a matching stack and no open cells. Request a multi-unit purchase and repeat with one extra cell.",
     "verify": "Record requested, delivered and charged quantities. Distinguish full refusal from partial fulfilment and reconcile the final balance.",
     "files": [
@@ -6276,15 +6276,15 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2Tests.A_stack_with_room_for_a_part_only_is_bought_whole_or_not_at_all passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A purchase is whole or refused: with one free unit in the stack and no free cell nothing is delivered or charged."
   },
   {
     "id": "TRADE-20",
     "title": "Route a shared pick action after a reward window closes",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: ShopPoe2Tests.The_1_0_buy_message_buys_when_no_reward_window_is_open. Missing: a quest choice opened and closed during a vendor interaction.",
+    "evidence": "Baseline test: ShopPoe2Tests.The_1_0_buy_message_buys_when_no_reward_window_is_open. RewardPickPoe2Tests.Of_a_vendor_and_a_reward_window_the_open_one_alone_answers_a_pick plays the scene of the check.",
     "task": "Open a quest choice during a vendor interaction, close the reward panel and select a priced item using the shared pick action.",
     "verify": "Record which window owns each selection. Verify a selection cannot both grant a reward and debit a purchase.",
     "files": [
@@ -6295,15 +6295,15 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "RewardPickPoe2Tests.Of_a_vendor_and_a_reward_window_the_open_one_alone_answers_a_pick passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Only the open window answers a pick; closing the reward panel ends the vendor's window too."
   },
   {
     "id": "TRADE-21",
     "title": "Keep a gamble outcome tied to its displayed equipment class",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_gives_a_magic_or_rare_item_of_its_class_at_the_level.",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_gives_a_magic_or_rare_item_of_its_class_at_the_level. VendorsPoe2Tests.A_gamble_gives_the_class_and_costs_the_gold_of_its_own_line_whichever_tab plays the scene of the check.",
     "task": "Prepare two gamble tabs with similar prices but disjoint class pools. Alternate purchases across tabs using fixed draws.",
     "verify": "Verify every delivered item belongs to the chosen class and level. Compare the debit with the displayed line regardless of rolled rarity.",
     "files": [
@@ -6314,15 +6314,15 @@
     "test": "VendorsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VendorsPoe2Tests.A_gamble_gives_the_class_and_costs_the_gold_of_its_own_line_whichever_tab passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-22",
     "title": "Trace a gamble with no eligible unique after filtering",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_can_give_a_unique_of_the_base_from_the_pool.",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_can_give_a_unique_of_the_base_from_the_pool. VendorsPoe2Tests.A_gamble_whose_unique_pool_has_no_unique_of_the_base_gives_a_rare_of_the_base plays the scene of the check.",
     "task": "Supply a unique pool containing only incompatible bases and force the unique branch. Compare with an eligible base and an empty pool.",
     "verify": "Record fallback rarity, delivered base and payment. A foreign unique must never be substituted or paid for without delivery.",
     "files": [
@@ -6335,15 +6335,15 @@
     "needs": [
       "TRADE-21"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VendorsPoe2Tests.A_gamble_whose_unique_pool_has_no_unique_of_the_base_gives_a_rare_of_the_base passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A pool without a unique of the rolled base falls back to a rare item of that base at the same price."
   },
   {
     "id": "TRADE-23",
     "title": "Trace vendor refresh after an item definition disappears",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock.",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock. A stock line whose item type is no longer in the item table stops the whole vendor window: opening it ends in an exception (key not found) instead of a window without that line. Expected: the line is left out or refused, its neighbors keep their ids and prices, and nothing missing is charged.",
     "task": "Keep a stock line across a level refresh with its item type omitted from the refreshed catalogue. Restore the type for a later visit.",
     "verify": "Record how the retired line is listed, priced and selected. Verify adjacent offers retain their own item IDs and no missing item is charged.",
     "files": [
@@ -6362,7 +6362,7 @@
     "title": "Keep renamed premium tab metadata attached to its contents",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: StashTabsPoe2Tests.A_premium_tab_is_renamed_and_recoloured_and_a_normal_one_is_not.",
+    "evidence": "Baseline test: StashTabsPoe2Tests.A_premium_tab_is_renamed_and_recoloured_and_a_normal_one_is_not. StashTabsPoe2Tests.Two_premium_tabs_of_one_name_keep_their_own_colour_and_items_through_a_folder_and_a_reload plays the scene of the check.",
     "task": "Give two premium tabs the same visible name and different colours, move one into a folder and reload.",
     "verify": "Match stored tab identity, colour and a distinctive inventory item after reordering. The second tab must retain its original settings.",
     "files": [
@@ -6373,15 +6373,15 @@
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashTabsPoe2Tests.Two_premium_tabs_of_one_name_keep_their_own_colour_and_items_through_a_folder_and_a_reload passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-25",
     "title": "Remove one empty folder without disturbing a second folder",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: StashPoe2Tests.A_tab_goes_into_a_folder_and_out_and_the_empty_folder_goes.",
+    "evidence": "Baseline test: StashPoe2Tests.A_tab_goes_into_a_folder_and_out_and_the_empty_folder_goes. StashPoe2Tests.An_emptied_folder_goes_and_the_other_keeps_its_tabs_and_takes_a_new_one plays the scene of the check.",
     "task": "Create two populated folders and move the last tab out of the first. Reopen the stash and move another tab into the surviving folder.",
     "verify": "Check surviving membership, labels and item identities. No tab may retain a reference to the removed folder.",
     "files": [
@@ -6392,15 +6392,15 @@
     "test": "StashPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashPoe2Tests.An_emptied_folder_goes_and_the_other_keeps_its_tabs_and_takes_a_new_one passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-26",
     "title": "Resolve a currency deposit with room in both dedicated and spare cells",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one.",
+    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one. A Ctrl + click deposit into a currency tab moves a stack whole or not at all: 12 units are refused when the own slot has room for 5 and the spare stack for 10, and nothing moves. Expected: the own slot is filled first and the rest goes onto the spare stack. Stacks of an ordinary tab are already topped up that way.",
     "task": "Partially fill the dedicated slot and a matching spare stack. Deposit a quantity larger than the dedicated capacity but within the combined space.",
     "verify": "Check priority and remainder placement against the slot limits. Reconcile the bag and both cells after reopening.",
     "files": [
@@ -6420,7 +6420,7 @@
     "title": "Split a large specialized stash stack at the backpack limit",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: SubStashesPoe2Tests.A_split_takes_the_count_chosen.",
+    "evidence": "Baseline test: SubStashesPoe2Tests.A_split_takes_the_count_chosen. SubStashesPoe2Tests.A_split_of_a_big_stack_never_makes_a_backpack_stack_above_the_items_own_size plays the scene of the check.",
     "task": "Withdraw quantities just below and above the normal inventory stack limit from one larger specialized stack.",
     "verify": "Record the accepted split, cursor amount and remainder. Verify no backpack stack exceeds its own maximum and total units are conserved.",
     "files": [
@@ -6431,15 +6431,15 @@
     "test": "SubStashesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SubStashesPoe2Tests.A_split_of_a_big_stack_never_makes_a_backpack_stack_above_the_items_own_size passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A plain split takes at most one stack of the item's own size, 40 here, whatever is asked."
   },
   {
     "id": "TRADE-28",
     "title": "Recover guild stash contents after tab capacity returns",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept.",
+    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept. An item of a guild tab that is missing on one visit is moved into the first free cell of a visible tab and saved there, so it does not return to its own tab when that comes back; no unit is lost, and with a full visible tab it is kept aside and does return. Expected: it returns to its original tab once.",
     "task": "Load an account with an occupied guild tab temporarily outside the available range. Edit a visible tab and restore the missing capacity.",
     "verify": "Confirm the hidden item returns to its original guild tab once and the visible edit survives. Check the personal stash is unchanged.",
     "files": [
@@ -6458,7 +6458,7 @@
     "title": "Use a newly bought character slot at the old account limit",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ShopServicesPoe2Tests.Bought_slots_raise_the_accounts_limit_and_the_character_lists_slot_count.",
+    "evidence": "Baseline test: ShopServicesPoe2Tests.Bought_slots_raise_the_accounts_limit_and_the_character_lists_slot_count. ShopServicesPoe2Tests.A_bought_slot_lets_one_more_character_be_made_and_is_kept_once plays the scene of the check.",
     "task": "Fill the simulated account to its former limit, grant one slot through the local service and return to character selection.",
     "verify": "Compare advertised and enforced capacity. Exactly one extra creation must succeed and reopening the account cannot repeat the grant.",
     "files": [
@@ -6469,15 +6469,15 @@
     "test": "ShopServicesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopServicesPoe2Tests.A_bought_slot_lets_one_more_character_be_made_and_is_kept_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-30",
     "title": "Preserve a character save through a rename chain and old-name reuse",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: ShopServicesPoe2Tests.The_sqlite_store_moves_the_gateways_save_with_the_name.",
+    "evidence": "Baseline test: ShopServicesPoe2Tests.The_sqlite_store_moves_the_gateways_save_with_the_name. ShopServicesPoe2Tests.A_save_follows_two_renames_and_a_new_character_of_the_old_name_starts_empty plays the scene of the check.",
     "task": "Rename a disposable character twice, reuse its first name for a new character and reopen the database.",
     "verify": "Check the original save follows the original character through both changes. The replacement must start with its own empty state.",
     "files": [
@@ -6488,15 +6488,15 @@
     "test": "ShopServicesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopServicesPoe2Tests.A_save_follows_two_renames_and_a_new_character_of_the_old_name_starts_empty passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-31",
     "title": "Resolve duplicate bundle parts that identify the same cosmetic",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: MtxBundlesPoe2Tests.A_part_is_found_by_its_hash_when_its_id_is_not_the_mtx_id.",
+    "evidence": "Baseline test: MtxBundlesPoe2Tests.A_part_is_found_by_its_hash_when_its_id_is_not_the_mtx_id. MtxBundlesPoe2Tests.A_cosmetic_named_twice_in_a_bundle_is_owned_and_told_once plays the scene of the check.",
     "task": "List a cosmetic by its normal ID and a second reference to the same hash in one synthetic bundle.",
     "verify": "Count ownership entries and grant notifications before and after re-entry. Establish whether duplicate parts are rejected or consolidated.",
     "files": [
@@ -6507,15 +6507,15 @@
     "test": "MtxBundlesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MtxBundlesPoe2Tests.A_cosmetic_named_twice_in_a_bundle_is_owned_and_told_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Parts of one cosmetic are consolidated: one ownership entry, one notification, one price."
   },
   {
     "id": "TRADE-32",
     "title": "Cancel a mixed bundle before any grant when the final part is unavailable",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: MtxBundlesPoe2Tests.The_part_grants_are_asked_first_and_granted_after_the_points_are_paid. It also covers a refused grant with nothing paid. Missing: a cosmetic beside a last part that is refused, then a retry.",
+    "evidence": "Baseline test: MtxBundlesPoe2Tests.The_part_grants_are_asked_first_and_granted_after_the_points_are_paid. It also covers a refused grant with nothing paid. MtxBundlesPoe2Tests.A_last_part_that_is_refused_leaves_nothing_of_the_parts_before_it plays the scene of the check.",
     "task": "Provide an eligible cosmetic first and a final part refused by the local grant provider. Retry once all parts are eligible.",
     "verify": "No partial ownership, tab grant or balance change may survive the refused check. The successful retry must debit the bundle price once.",
     "files": [
@@ -6526,15 +6526,15 @@
     "test": "MtxBundlesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MtxBundlesPoe2Tests.A_last_part_that_is_refused_leaves_nothing_of_the_parts_before_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-33",
     "title": "Keep personal and guild balances separate for paired products",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: MtxShopPoe2Tests.The_table_finds_a_guild_item_by_its_personal_id_and_loads_from_its_file.",
+    "evidence": "Baseline test: MtxShopPoe2Tests.The_table_finds_a_guild_item_by_its_personal_id_and_loads_from_its_file. GuildPoe2Tests.The_personal_and_the_guild_copy_of_a_product_are_paid_and_owned_apart plays the scene of the check.",
     "task": "Use a synthetic product with personal and guild variants. Buy each in turn, then try a guild purchase with only personal points remaining.",
     "verify": "Check the variant, owning record and both balances after every request. The rejected purchase cannot fall back to personal funds.",
     "files": [
@@ -6546,15 +6546,15 @@
     "test": "MtxShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GuildPoe2Tests.The_personal_and_the_guild_copy_of_a_product_are_paid_and_owned_apart passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-34",
     "title": "Open the middle record of a multi-box grant across re-entry",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: MysteryBoxesPoe2Tests.A_bundle_adds_its_count_of_boxes_each_its_own_record.",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.A_bundle_adds_its_count_of_boxes_each_its_own_record. MysteryBoxesPoe2Tests.Opening_the_middle_box_of_a_grant_leaves_the_others_also_after_a_reconnect plays the scene of the check.",
     "task": "Grant several identical unopened boxes, open one in the middle and reconnect before opening the remainder.",
     "verify": "Count unopened records by type and distinct active IDs per session. One opening must remove only its selected record.",
     "files": [
@@ -6565,15 +6565,15 @@
     "test": "MysteryBoxesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MysteryBoxesPoe2Tests.Opening_the_middle_box_of_a_grant_leaves_the_others_also_after_a_reconnect passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-35",
     "title": "Recompute the remaining prize pool between consecutive openings",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: MysteryBoxesPoe2Tests.An_owned_prize_is_not_rolled_while_another_is_left.",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.An_owned_prize_is_not_rolled_while_another_is_left. MysteryBoxesPoe2Tests.A_prize_won_is_out_of_the_next_draw_with_or_without_a_reload_between plays the scene of the check.",
     "task": "Start with all but two eligible prizes owned and open two boxes without leaving the area. Use a fixed draw that would repeat the first prize.",
     "verify": "Check the second roll excludes the first newly owned prize. Compare ownership with reopening the account between draws.",
     "files": [
@@ -6586,15 +6586,15 @@
     "needs": [
       "TRADE-34"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MysteryBoxesPoe2Tests.A_prize_won_is_out_of_the_next_draw_with_or_without_a_reload_between passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "TRADE-36",
     "title": "Trace an unopened box with no positive prize weight",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: MysteryBoxesPoe2Tests.The_roll_follows_the_weights.",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.The_roll_follows_the_weights. MysteryBoxesPoe2Tests.A_box_without_a_prize_of_any_weight_is_neither_sold_nor_opened plays the scene of the check.",
     "task": "Construct a local box whose eligible prizes all have zero weight. Compare with a box containing one positive eligible prize.",
     "verify": "Report whether the empty distribution refuses or consumes the box and whether any reveal occurs. Preserve unrelated ownership and balances.",
     "files": [
@@ -6605,8 +6605,8 @@
     "test": "MysteryBoxesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MysteryBoxesPoe2Tests.A_box_without_a_prize_of_any_weight_is_neither_sold_nor_opened passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A box without any positive prize weight is not in the table: it is not sold, a saved one is not listed, and nothing is revealed."
   },
   {
     "id": "ATLAS-01",

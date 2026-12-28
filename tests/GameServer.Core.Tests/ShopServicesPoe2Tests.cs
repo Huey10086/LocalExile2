@@ -261,4 +261,73 @@ public class ShopServicesPoe2Tests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Fact]
+    public void A_bought_slot_lets_one_more_character_be_made_and_is_kept_once()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"svc-slots-{Guid.NewGuid():N}");
+        var db = new SaveDatabase(Path.Combine(folder, "saves.db"));
+        try
+        {
+            var accounts = new AccountService(new SqliteAccountStore(db), maxCharacters: 2);
+            var session = new LoginServerSession(accounts) { SteamAccount = "steam", SteamCharacter = "Wanderer" };
+            RoundTrip(session, SteamLogin);
+            var id = session.Account!.Id;
+            Assert.True(accounts.CreateCharacter(id, "Second", CharacterClass.Ranger).Ok);
+            Assert.False(accounts.CreateCharacter(id, "Third", CharacterClass.Ranger).Ok);
+
+            // The purchase in the game, saved as the Gateway saves it, then back at the character selection.
+            var game = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10);
+            game.SetUpShop(100, null, Poe2Microtransactions.Empty, null);
+            game.SetUpAccountServices(2, 0, (slots, points) => Assert.True(accounts.SetCharacterSlots("Wanderer", slots, points).Ok));
+            game.Handle(AreaGenerated, 0);
+            Assert.Equal(InstanceShopPoe2.Success, ResultOf(game.Handle(Purchase("CharacterSlot", 30), 1)[^1]));
+            int Shown() => Assert.IsType<CharacterListPoe2>(Assert.Single(RoundTrip(session, new U32Message(0x18, 0)))).B29;
+            Assert.Equal((3, 3), (Shown(), accounts.MaxCharactersOf(id)));
+            Assert.True(accounts.CreateCharacter(id, "Third", CharacterClass.Ranger).Ok);
+            Assert.False(accounts.CreateCharacter(id, "Fourth", CharacterClass.Ranger).Ok);
+
+            for (int reopen = 0; reopen < 2; reopen++)
+            {
+                db.Dispose();
+                db = new SaveDatabase(Path.Combine(folder, "saves.db"));
+                accounts = new AccountService(new SqliteAccountStore(db), maxCharacters: 2);
+                Assert.Equal((3, 1, 70u), (accounts.MaxCharactersOf(id), accounts.GetAccount(id)!.Poe2CharacterSlots, accounts.GetAccount(id)!.Poe2ShopPoints));
+                Assert.False(accounts.CreateCharacter(id, "Fourth", CharacterClass.Ranger).Ok);
+            }
+        }
+        finally { db.Dispose(); Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void A_save_follows_two_renames_and_a_new_character_of_the_old_name_starts_empty()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"svc-chain-{Guid.NewGuid():N}");
+        var db = new SaveDatabase(Path.Combine(folder, "saves.db"));
+        try
+        {
+            var accounts = new AccountService(new SqliteAccountStore(db));
+            var account = accounts.Register("RenameAccount", "pw1234").Value!;
+            var c = accounts.CreateCharacter(account.Id, "Before", CharacterClass.Witch).Value!;
+            Assert.True(accounts.SetItems("Before", [new SavedItem(1, 2, 3, 77, 5)]).Ok);
+            db.Put(SaveDatabase.Table.Characters, "Before", "{\"save\":1}");
+            Assert.True(accounts.RenameCharacter(account.Id, "Before", "Between").Ok);
+            Assert.True(accounts.RenameCharacter(account.Id, "Between", "After").Ok);
+            var fresh = accounts.CreateCharacter(account.Id, "Before", CharacterClass.Ranger).Value!;
+
+            for (int look = 0; look < 2; look++)
+            {
+                Assert.Equal((c.Id, fresh.Id), (accounts.FindCharacter("After")!.Id, accounts.FindCharacter("Before")!.Id));
+                Assert.Null(accounts.FindCharacter("Between"));
+                Assert.Equal([new SavedItem(1, 2, 3, 77, 5)], accounts.FindCharacter("After")!.Items);
+                Assert.True(accounts.FindCharacter("Before")!.Items is not { Count: > 0 } own || own.All(i => i.TypeHash != 77));
+                Assert.Equal("{\"save\":1}", db.Get(SaveDatabase.Table.Characters, "After"));
+                foreach (string none in new[] { "Before", "Between" }) Assert.Null(db.Get(SaveDatabase.Table.Characters, none));
+                db.Dispose();
+                db = new SaveDatabase(Path.Combine(folder, "saves.db"));
+                accounts = new AccountService(new SqliteAccountStore(db));
+            }
+        }
+        finally { db.Dispose(); Directory.Delete(folder, recursive: true); }
+    }
 }

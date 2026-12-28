@@ -282,4 +282,84 @@ public class SalePoe2Tests
     [InlineData("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", "Una")]
     [InlineData("Metadata/NPC/Four_Act1/Renly", "Renly")]
     public void The_window_names_the_npc_by_its_type(string type, string name) => Assert.Equal(name, InstanceSessionPoe2.NpcName(type));
+
+    static readonly Poe2Items.ItemType Stone = new("Metadata/Items/Test/Stone", 50, "Stone", 0x66660001, 1, 1, 1, 9, ["Base"]);
+    static readonly Poe2Items.ItemType Band = new("Metadata/Items/Rings/FourRing1", 51, "Iron Ring", 0x66660002, 1, 1, 1, 10, ["Base", "Mods"], ClassName: "Ring", Gold: 100);
+    static readonly Poe2Items.ItemType RegalShard = new("Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard", 52, "Regal Shard", 0x66660003, 1, 1, 1, 11, ["Base", "Stack"], MaxStack: 10);
+
+    static InstanceSessionPoe2 SellingThese(int option, Action<IReadOnlyList<SavedItem>>? onItems, params SavedItem[] items)
+    {
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [Stone.Id] = Stone, [Band.Id] = Band, [RegalShard.Id] = RegalShard };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            itemTypes: types, serverObjects: [Una()], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: 85, items: items, onItems: onItems,
+            mods: new Poe2ModTable([.. Enumerable.Range(1, 6).Select(n => new Poe2ModTable.Mod("X" + n, (ushort)n, "x", n <= 3 ? "Prefix" : "Suffix", 1, (ushort)n, ["g" + n], [], [("default", 1)]))])) { SaleWithShop = true };
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        session.Handle(Option(option), 2);
+        return session;
+    }
+
+    static void MoveTo(InstanceSessionPoe2 session, uint from, Poe2Items.ItemType type, int x, int y, double at)
+    {
+        uint id = (from == 1 ? session.MainInventory : session.Worn.Values.SelectMany(w => w)).First(e => e.Item.TypeHash == type.Hash).Id;
+        session.Handle(Convert.FromHexString($"002A00{from:X8}{id:X8}000000"), at);
+        session.Handle(Convert.FromHexString($"002C0000000001{x:X8}{y:X8}000000"), at);
+        Assert.Null(session.Held);
+    }
+
+    [Fact]
+    public void Cancel_finds_another_place_for_offered_items_whose_cells_were_taken()
+    {
+        IReadOnlyList<SavedItem> saved = [];
+        var session = SellingThese(21, i => saved = i, new(1, 0, 0, LifeFlask.Hash, 1), new(1, 5, 0, Wisdom.Hash, 7), new(1, 8, 0, Stone.Hash, 1), new(1, 9, 0, Band.Hash, 1));
+        foreach (var type in new[] { LifeFlask, Wisdom }) session.Handle(Offer(1, session.MainInventory.Single(e => e.Item.TypeHash == type.Hash).Id), 3);
+        Assert.Equal(2, session.SaleOffer.Count);
+        MoveTo(session, 1, Stone, 5, 0, 4);
+        MoveTo(session, 1, Band, 0, 0, 5);
+
+        session.Handle(Answer(0), 6);
+
+        Assert.Empty(session.SaleOffer);
+        Assert.Equal(85u, session.Gold);
+        void Whole(InstanceSessionPoe2 s)
+        {
+            var at = s.MainInventory.ToDictionary(e => e.Item.TypeHash);
+            Assert.Equal(4, at.Count);
+            Assert.Equal(((5, 0), (0, 0), 7), ((at[Stone.Hash].X, at[Stone.Hash].Y), (at[Band.Hash].X, at[Band.Hash].Y), (int)at[Wisdom.Hash].Item.StackSize));
+            var cells = s.MainInventory.SelectMany(e => Enumerable.Range(0, e.Height).Select(n => (e.X, e.Y + n))).ToList();
+            Assert.Equal(5, cells.Distinct().Count());
+        }
+        Whole(session);
+        Whole(SellingThese(21, null, [.. saved]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shards_that_overflow_their_stack_need_a_cell_or_the_disenchant_changes_nothing(bool full)
+    {
+        // A rare ring of six modifiers for two shards, onto a stack of nine of ten: the second needs the ring's old cell.
+        SavedMod[] mods = [.. Enumerable.Range(1, 6).Select(n => new SavedMod((ushort)n, []))];
+        var session = SellingThese(22, null, [new(1, 0, 0, Band.Hash, 1, Rarity: 2, Mods: mods), new(1, 1, 0, RegalShard.Hash, 9), new(7, 0, 0, Band.Hash, 1),
+            .. Enumerable.Range(2, 58).Select(n => new SavedItem(1, (byte)(n % 12), (byte)(n / 12), Stone.Hash, 1))]);
+        session.Handle(Offer(1, session.MainInventory.Single(e => e.Item.TypeHash == Band.Hash).Id), 3);
+        Assert.Single(session.SaleOffer);
+        if (full) MoveTo(session, 7, Band, 0, 0, 4);
+        int[] Shards() => [.. session.MainInventory.Where(e => e.Item.TypeHash == RegalShard.Hash).Select(e => (int)e.Item.StackSize).OrderDescending()];
+
+        session.Handle(Accept(1), 5);
+
+        if (full)
+        {
+            Assert.Equal([9], Shards());
+            Assert.Single(session.SaleOffer);                          // refused: nothing taken, nothing given
+            session.Handle(Goodbye, 6);
+            Assert.Equal([9], Shards());
+            Assert.Equal((Band.Hash, ItemRarity.Rare), (session.Held!.Item.TypeHash, session.Held.Item.Rarity));   // no cell to go back to: the cursor
+        }
+        else Assert.Equal([10, 1], Shards());
+        Assert.Equal((85u, 60), (session.Gold, session.MainInventory.Count));
+    }
 }

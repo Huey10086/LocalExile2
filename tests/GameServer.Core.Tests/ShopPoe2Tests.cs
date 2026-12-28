@@ -680,4 +680,138 @@ public class ShopPoe2Tests
         Assert.Empty(session.Handle(CtrlBuy(0x10001), 3));
         Assert.Equal(100u, session.Gold);
     }
+
+    [Fact]
+    public void A_line_picked_before_a_level_up_is_still_the_item_shown_and_a_new_window_has_new_ids()
+    {
+        var stocks = new Poe2VendorStocks();
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, stocks: stocks, gold: 1000);
+        var shown = stocks.Get(12)!.Tabs[0].Offers[0];
+        uint[] old = [.. session.ShopItems];
+
+        // Level 50 with the window still open: the stock is the one shown, so the old pick gives and costs what it says.
+        WornStats.Set(session, "_level", 50);
+        Assert.NotEmpty(session.Handle(CtrlBuy(old[0]), 2));
+        Assert.Equal(1000u - (uint)shown.Gold, session.Gold);
+        Assert.Equal(shown.TypeId, ShopType(Assert.Single(session.MainInventory)).Id);
+        Assert.Equal(1, stocks.Get(12)!.Level);
+
+        // Opened again the stock is of the level, every line has an id of its own, and an old id buys nothing.
+        session.Handle(Goodbye, 3);
+        Assert.Empty(session.Handle(CtrlBuy(old[1]), 3));
+        session.Handle(Click(0x1001), 4);
+        session.Handle(InstanceCombatPoe2Tests.Release, 4);
+        session.Tick(5);
+        session.Handle(Option(21), 6);
+        Assert.Equal(50, stocks.Get(12)!.Level);
+        Assert.NotEmpty(session.ShopItems);
+        Assert.Empty(session.ShopItems.Intersect(old));
+        foreach (uint id in old) Assert.Empty(session.Handle(CtrlBuy(id), 7));
+        Assert.Equal(1000u - (uint)shown.Gold, session.Gold);
+        Assert.Single(session.MainInventory);
+    }
+
+    [Fact]
+    public void A_sold_line_is_not_sold_again_by_a_repeated_message_and_the_others_stay_on_sale()
+    {
+        var stocks = new Poe2VendorStocks();
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, stocks: stocks, gold: 1000);
+        session.Handle(Buy(0x10000, 0, 0), 2);
+        Assert.Equal(960u, session.Gold);
+        for (int again = 0; again < 3; again++) Assert.Empty(session.Handle(Buy(0x10000, 4, 0), 3 + again));
+        session.Handle(Goodbye, 7);
+        Assert.Empty(session.Handle(Buy(0x10000, 4, 0), 7));
+        session.Handle(Click(0x1001), 8);
+        session.Handle(InstanceCombatPoe2Tests.Release, 8);
+        session.Tick(9);
+        session.Handle(Option(21), 10);
+        Assert.Empty(session.Handle(Buy(0x10000, 4, 0), 11));
+        Assert.Equal((960u, 1), (session.Gold, session.MainInventory.Count));
+
+        var other = stocks.Get(12)!.Tabs.Single().Offers[0];
+        uint id = session.ShopItems.First();
+        session.Handle(Buy(id, 4, 0), 12);
+        Assert.Equal(960u - (uint)other.Gold, session.Gold);
+        Assert.Equal([Mace.Hash, Types[other.TypeId].Hash], session.MainInventory.Select(e => e.Item.TypeHash));
+    }
+
+    [Fact]
+    public void A_buyback_refused_for_want_of_room_stays_at_its_price_until_there_is_room()
+    {
+        // The mace has the only 2 x 4 cells; a flask moved into them once it is sold leaves no place for it.
+        SavedItem At(int x, int y, Poe2Items.ItemType type) => new(1, (byte)x, (byte)y, type.Hash, 1);
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, items: [At(0, 0, Mace), .. from x in Enumerable.Range(2, 10) from y in new[] { 0, 2 } select At(x, y, LifeFlask),
+            .. Enumerable.Range(0, 12).Select(x => At(x, 4, Wisdom))]);
+        void Flask(int fromX, int toX, double at)
+        {
+            uint id = session.MainInventory.Single(e => (e.X, e.Y) == (fromX, 0)).Id;
+            session.Handle(Convert.FromHexString($"002A0000000001{id:X8}000000"), at);
+            session.Handle(Convert.FromHexString($"002C0000000001{toX:X8}00000000000000"), at);
+            Assert.Null(session.Held);
+        }
+        var club = session.MainInventory.Single(e => e.Item.TypeHash == Mace.Hash);
+        session.Handle(CtrlBuy(club.Id), 2);
+        var sold = Assert.Single(session.Buyback);
+        uint gold = session.Gold, line = session.ShopItems.Max();
+        Flask(2, 0, 3);
+
+        for (int again = 0; again < 2; again++) Assert.Equal([InstancePassivesPoe2.Gold(gold)], session.Handle(CtrlBuy(line), 4));
+        Assert.Equal((gold, 32), (session.Gold, session.MainInventory.Count));
+        Assert.Equal(sold, Assert.Single(session.Buyback));
+
+        Flask(0, 2, 5);
+        session.Handle(CtrlBuy(line), 6);
+        Assert.Equal(gold - (uint)sold.Gold, session.Gold);
+        Assert.Equal(club.Item.Payload(), session.MainInventory.Single(e => e.Item.TypeHash == Mace.Hash).Item.Payload());
+        Assert.Empty(session.Buyback);
+        Assert.Empty(session.Handle(CtrlBuy(line), 7));
+        Assert.Equal(33, session.MainInventory.Count);
+    }
+
+    [Fact]
+    public void A_buyback_out_of_the_middle_makes_room_for_one_sale_before_the_oldest_goes()
+    {
+        const int limit = InstanceSessionPoe2.BuybackLimit;
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 50000,
+            items: [.. Enumerable.Range(1, limit + 2).Select(n => new SavedItem(1, (byte)(n % 12), (byte)(n / 12), Wisdom.Hash, (ushort)n))]);
+        void Sell(int stack) => session.Handle(CtrlBuy(session.MainInventory.Single(e => e.Item.StackSize == stack).Id), 2 + stack);
+        IEnumerable<int> Listed() => session.Buyback.Select(b => (int)b.Item.StackSize);
+        for (int n = 1; n <= limit; n++) Sell(n);
+        Assert.Equal(Enumerable.Range(1, limit), Listed());
+
+        uint line = session.ShopItems.OrderDescending().ElementAt(9);     // the tenth oldest: the newest line has the lowest id
+        session.Handle(Buy(line, 11, 4), 50);
+        Assert.Equal(10, session.MainInventory.Single(e => (e.X, e.Y) == (11, 4)).Item.StackSize);
+        Assert.Equal(Enumerable.Range(1, limit).Where(n => n != 10), Listed());
+
+        Sell(limit + 1);
+        Assert.Equal(Enumerable.Range(1, limit + 1).Where(n => n != 10), Listed());
+        Sell(limit + 2);
+        Assert.Equal(Enumerable.Range(2, limit + 1).Where(n => n != 10), Listed());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_stack_with_room_for_a_part_only_is_bought_whole_or_not_at_all(int freeCells)
+    {
+        // Five scrolls for 125 gold, one free unit in the only stack of them, and none or one free cell.
+        var stocks = new Poe2VendorStocks();
+        const string una = "Metadata/NPC/Four_Act1/Una";
+        stocks.Set(Poe2Shops.ShopRow(una), new(una, 1, [new("Supplies", [new(Wisdom.Id, 5, 125)])]));
+        var session = AtVendor(una, out _, gold: 1000, stocks: stocks, items: [new(1, 0, 0, Wisdom.Hash, 39),
+            .. Enumerable.Range(1, 59 - freeCells).Select(n => new SavedItem(1, (byte)(n % 12), (byte)(n / 12), SkillGem.Hash, 1))]);
+        uint line = Assert.Single(session.ShopItems);
+
+        foreach (byte[] ask in new[] { CtrlBuy(line), Buy(line, 0, 0) })
+        {
+            uint before = session.Gold;
+            int had = session.MainInventory.Where(e => e.Item.TypeHash == Wisdom.Hash).Sum(e => e.Item.StackSize);
+            session.Handle(ask, 2);
+            int got = session.MainInventory.Where(e => e.Item.TypeHash == Wisdom.Hash).Sum(e => e.Item.StackSize) - had;
+            Assert.Equal(freeCells * 5, got);
+            Assert.Equal(before - (uint)(freeCells * 125), session.Gold);
+            Assert.All(session.MainInventory, e => Assert.InRange((int)e.Item.StackSize, 1, 40));
+        }
+    }
 }

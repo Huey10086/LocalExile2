@@ -478,4 +478,48 @@ public class GuildPoe2Tests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Fact]
+    public void After_the_guild_stash_a_transfer_goes_to_the_personal_tab_of_the_same_place()
+    {
+        var saves = new Saves();
+        var session = InWorld(saves, new SavedGuild("Exiles", "EXL"), items: [new(Main, 0, 0, Wisdom.Hash, 5), new(Main, 1, 0, Wisdom.Hash, 7)],
+            objects: [GuildStash(220, 200), new(ServerObjectPoe2.StashPath, 180, 200, ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction"])]);
+        byte[] Deposit(int stack, byte kind) => Convert.FromHexString("010100" + "0000" + session.MainInventory.Single(e => e.Item.StackSize == stack).Id.ToString("X8") + kind.ToString("X2") + "0000" + "0000000000000000");
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        session.Tick(3);
+        session.Handle(Deposit(5, 1), 3);
+        Assert.Equal((1, 0), (session.GuildStashTab(0).Count, session.SavedStash.Count));
+        session.Handle(Click(session.ServerObjectId(1)), 4);
+        for (double t = 4; t < 12; t += 0.1) session.Tick(t);
+        session.Handle(Deposit(7, 0), 12);
+        Assert.Equal((5, 7), ((int)Assert.Single(session.GuildStashTab(0)).Item.StackSize, Assert.Single(session.SavedStash).Stack));
+        Assert.Empty(session.MainInventory);
+
+        var next = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), itemTypes: Types, stash: session.SavedStash);
+        next.SetUpGuild(true, "Probe", new SavedGuild("Exiles", "EXL"), session.SavedGuildStash, null, null);
+        next.Handle(AreaGenerated, 0);
+        Assert.Equal([new SavedItem(0x800, 0, 0, Wisdom.Hash, 7)], next.SavedStash);
+        Assert.Equal([new SavedItem(GuildTab0, 0, 0, Wisdom.Hash, 5)], next.SavedGuildStash);
+    }
+
+    [Fact]
+    public void The_personal_and_the_guild_copy_of_a_product_are_paid_and_owned_apart()
+    {
+        var saves = new Saves();
+        var session = InWorld(saves, new SavedGuild("Exiles", "EXL", Points: 120), shopPoints: 500, objects: [GuildStash(220, 200)]);
+        (uint, uint, int, int) State() => (session.ShopPoints, session.GuildPoints, session.OwnedMicrotransactions.Count, session.GuildMicrotransactions.Count);
+
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(session.Handle(Purchase("KaruiWellDecoration", 70, false), 0)[^1]));
+        Assert.Equal((430u, 120u, 1, 0), State());
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(session.Handle(Purchase("GuildKaruiWellDecoration", 70, true), 1)[^1]));
+        Assert.Equal((430u, 50u, 1, 1), State());
+        Assert.Equal((Well.Hash, Well.Hash), (session.OwnedMicrotransactions.Single(), session.GuildMicrotransactions.Single()));
+
+        // 50 guild points left and 430 of the player's own: a guild tab for 60 is not paid out of those.
+        int guilds = saves.Guilds.Count;
+        Assert.Equal(InstanceShopPoe2.NotEnoughPoints, ResultOf(Assert.Single(session.Handle(Purchase(InstanceGuildPoe2.GuildStashTabItem, 60, true), 2))));
+        Assert.Equal((430u, 50u, 1, 1), State());
+        Assert.Equal((guilds, 50u, 1), (saves.Guilds.Count, saves.Guilds[^1]!.Points, saves.Guilds[^1]!.Tabs));
+    }
 }
