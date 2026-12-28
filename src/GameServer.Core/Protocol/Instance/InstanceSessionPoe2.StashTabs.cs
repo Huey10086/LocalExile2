@@ -157,7 +157,7 @@ public sealed partial class InstanceSessionPoe2
         SetStashSettings(storage, upgraded);
         _shopPoints = next;
         ShopLog?.Invoke($"upgraded personal stash {storage} for {purchase.Price} points, balance {next}");
-        List<byte[]> sent = [StashList(InstanceStash.Personal)];
+        List<byte[]> sent = [InstanceStashPoe2.TabList(StashTabs())];
         if (ExplainOfflineShopFailures)
             sent.Add(PanelNotice($"Upgraded personal tab {upgraded.Name}. Its contents stayed in place.",
                 $"已将首个普通仓库页「{upgraded.Name}」升级为高级页，物品位置不变。"));
@@ -200,7 +200,9 @@ public sealed partial class InstanceSessionPoe2
             if (_stashFolders.Count > 0)
                 messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)],
                     subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)],
-                    upgradedFree: _upgradedFree)));
+                    upgradedFree: _upgradedFree,
+                    // The order and affinities stay on this passing list too; its numbers are not kept (TakeNumbering).
+                    settings: KeptTabSettings())));
             messages.Add(InstanceStashPoe2.TabList(StashTabs()));
         }
         if (added.Any(t => t.Type == InstanceStashPoe2.TradeStash))
@@ -211,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
     // C→S 0xed: a premium tab's name (a bought tab but a normal one), or a folder's; kind 2 a Merchant's tab's. The client
     // renamed its record already; the list (0x14e) of that kind answers every rename, which puts a refused one back and
     // closes the settings (PoE1, 18 §5). With a sub-stash key it names a page of a Map tab, never the tab (SetPage).
-    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, ulong sub, string name)
+    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, ulong sub, string name, double now)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         name = name.Trim();
@@ -233,25 +235,29 @@ public sealed partial class InstanceSessionPoe2
             else if (folder >= 0 && folder < _stashFolders.Count && _stashFolders[folder].Name != name)
             {
                 _stashFolders[folder] = _stashFolders[folder] with { Name = name };
-                _onStashFolders?.Invoke([.. _stashFolders]);
+                SaveStashLayout();
             }
         }
-        return [StashList(kind)];
+        return [StashList(kind, now)];
     }
 
     /// <summary>The list of a kind (0x14e): the personal tabs, or the Merchant's (kind 2).</summary>
-    private byte[] StashList(byte kind) => kind == InstanceStashPoe2.TradeKind
-        ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
+    private byte[] StashList(byte kind, double now)
+    {
+        _stashListSentAt = now;
+        return kind == InstanceStashPoe2.TradeKind
+            ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
+    }
 
-    // C→S 0xee: a premium tab's colour, the u32 the client keeps at the record's +0x2c and is sent back there; with a
+    // C→S 0xee: a premium tab's or a folder's colour, the u32 the client keeps at the record's +0x2c and is sent back there; with a
     // sub-stash key, a Map tab's page's (SetPage).
-    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, ulong sub, uint colour)
+    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, ulong sub, uint colour, double now)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         if (sub != 0)
         {
             SetPage(kind, tab, sub, colour: colour);
-            return [StashList(kind)];
+            return [StashList(kind, now)];
         }
         if (StorageOf(kind, tab) is int storage && StashSettings(storage) is { } old
             && InstanceStashTabsPoe2.IsPremium(old.Type) && old.Colour != colour)
@@ -259,7 +265,12 @@ public sealed partial class InstanceSessionPoe2
             SetStashSettings(storage, old with { Colour = colour });
             SaveStashSettings();
         }
-        return [StashList(kind)];
+        else if (FolderOf(kind, tab) is int folder && _stashFolders[folder].Colour != colour)
+        {
+            _stashFolders[folder] = _stashFolders[folder] with { Colour = colour };
+            SaveStashLayout();
+        }
+        return [StashList(kind, now)];
     }
 
     /// <summary>S→C 0x98 kind 0x49: the async trade stash panel (local player listeners +0x1050 → 0x140ff1820), what

@@ -252,7 +252,8 @@ public class StashPoe2Tests
         Assert.False(service.SetItemsAndStash("Nobody", [], []).Ok);
     }
 
-    // Folders (wave 53): C→S 0xf1, answered with the whole list (S→C 0x14e).
+    // Folders (wave 53): C→S 0xf1. A new folder and a refused move are answered with the whole list (S→C 0x14e); a move the
+    // client made itself is not (the list would undo the rest of a drag), but for one that may have crossed a list.
 
     static byte[] MoveTab(ushort tab, ushort folder) => Convert.FromHexString("00F1" + "00" + "00" + tab.ToString("X4") + folder.ToString("X4"));
 
@@ -320,15 +321,16 @@ public class StashPoe2Tests
         session.Handle(AreaGenerated, 0);
         ushort folder = InstanceStashPoe2.FolderIndex(0);
 
-        var into = ReadTabList(Assert.Single(session.Handle(MoveTab(1, folder), 0)));
-        Assert.Equal(folder, into[1].Parent);
+        Assert.Empty(session.Handle(MoveTab(1, folder), 0));
         Assert.Equal([0, 1], saved[^1][0].Tabs);
 
-        session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0);
-        var last = ReadTabList(Assert.Single(session.Handle(MoveTab(1, InstanceStashPoe2.NoFolder), 0)));
+        Assert.Empty(session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0));
+        Assert.Empty(session.Handle(MoveTab(1, InstanceStashPoe2.NoFolder), 0));
+        Assert.Empty(saved[^1]);
+        Assert.Empty(session.StashFolders);
+        var last = ReadTabList(Assert.Single(session.Handle(MoveTab(1, InstanceStashPoe2.NoFolder), 0)));   // nothing to do: the list
         Assert.Equal(InstanceStashPoe2.TabCount, last.Count);                 // the empty folder is gone
         Assert.All(last, t => Assert.Equal(InstanceStashPoe2.NoFolder, t.Parent));
-        Assert.Empty(saved[^1]);
     }
 
     [Fact]
@@ -467,12 +469,14 @@ public class StashPoe2Tests
             return s;
         }
         var session = Enter([new("One", [0]), new("Two", [1, 2])]);
-        var tabs = ReadTabList(Assert.Single(session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0)));
+        Assert.Empty(session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0));   // the client has made it itself
+        var tabs = ReadTabList(Assert.Single(session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0)));   // nothing to do: the list
         Assert.Equal(("Two", InstanceStashPoe2.TabCount + 1), (tabs[^1].Name, tabs.Count));
         ushort two = InstanceStashPoe2.FolderIndex(0);                       // it moved up into the first one's index
         Assert.Equal([InstanceStashPoe2.NoFolder, two, two, InstanceStashPoe2.NoFolder], tabs.Take(4).Select(t => t.Parent));
 
         var next = Enter(saved[^1]);
+        Assert.Empty(next.Handle(MoveTab(3, two), 0));
         tabs = ReadTabList(Assert.Single(next.Handle(MoveTab(3, two), 0)));
         Assert.Equal([InstanceStashPoe2.NoFolder, two, two, two], tabs.Take(4).Select(t => t.Parent));
         Assert.Equal(("Two", 3), (Assert.Single(saved[^1]).Name, saved[^1][0].Tabs.Count));

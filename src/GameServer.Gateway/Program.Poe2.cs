@@ -28,6 +28,8 @@ partial class Program
         public string MemoryKey => CharacterId?.ToString("N") ?? Character;
         public SavedGuild? Guild { get; init; }
         public IReadOnlyList<SavedItem>? GuildStash { get; init; }
+        /// <summary>The account's stash tab settings: order, affinities, public.</summary>
+        public IReadOnlyList<SavedStashTabSettings>? StashSettings { get; init; }
         /// <summary>The account's Earnings and Sales History (null: none saved).</summary>
         public SavedMerchant? Merchant { get; init; }
         /// <summary>The character's endgame Atlas (wave 105; null: none saved).</summary>
@@ -427,6 +429,7 @@ partial class Program
                     stash: ticket.Stash, onStashMove: (items, stash) => inventorySaves.Save(items, stash),
                     stashFolders: ticket.StashFolders, onStashFolders: folders => SavePoe2StashFolders(remote, inventorySaves, folders),
                     stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => SavePoe2StashTabs(remote, inventorySaves, tabs, points),
+                    stashSettings: ticket.StashSettings, onStashSettings: settings => SavePoe2StashSettings(remote, inventorySaves, settings),
                     chests: chests, openedChests: Poe2OpenedOf(instanceKey, chests),
                     onChests: list =>
                     {
@@ -816,6 +819,7 @@ partial class Program
                 resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
                 resolved.MysteryBoxes ?? [], resolved.CharacterSlots, resolved.CharacterSlotBase)
             { Account = resolved.Account, CharacterId = resolved.CharacterId, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Merchant = resolved.Merchant,
+              StashSettings = resolved.StashSettings ?? [],
               Atlas = resolved.Atlas,
               SavedGems = resolved.SkillGems, SkillSwitches = resolved.SkillSwitches, Session = resolved.Session, Hardcore = resolved.Hardcore,
               CaravanStop = resolved.CaravanStop, AreaFlags = resolved.AreaFlags, Created = resolved.Created, Lifetime = TimeSpan.FromSeconds(resolved.Lifetime) };
@@ -950,6 +954,16 @@ partial class Program
         {
             Console.WriteLine(saved.Ok ? $"[gateway] {remote} {folders.Count} stash folders saved"
                 : $"[gateway] {remote} stash folders not saved: {saved.Error ?? "no answer"}");
+        });
+    }
+
+    // The stash tabs' order, affinities and public flags go to Auth ("set_stash_settings") at each change.
+    static void SavePoe2StashSettings(string remote, Poe2InventorySaves saves, IReadOnlyList<SavedStashTabSettings> settings)
+    {
+        saves.Report(new ControlRequest { Op = "set_stash_settings", StashSettings = [.. settings] }, saved =>
+        {
+            Console.WriteLine(saved.Ok ? $"[gateway] {remote} settings of {settings.Count} stash tabs saved"
+                : $"[gateway] {remote} stash tab settings not saved: {saved.Error ?? "no answer"}");
         });
     }
 

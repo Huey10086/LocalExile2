@@ -166,10 +166,10 @@ public class ClientLayoutsPoe2Tests : SharedState
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         var lines = new List<string>();
         session.CataloguedLog = lines.Add;
-        // 0x0f4 with no pairs: framed and ignored.
-        Assert.Empty(session.Handle(Message(0xf4, 0, 1, 0, 7, 0), 0));
+        // 0x0f9 (u8 route, u8): framed and ignored.
+        Assert.Empty(session.Handle(Message(0xf9, 0, 1), 0));
         Assert.Single(lines);
-        Assert.Equal(1, session.CataloguedIgnored[0xf4]);
+        Assert.Equal(1, session.CataloguedIgnored[0xf9]);
     }
 
     [Fact]
@@ -179,12 +179,12 @@ public class ClientLayoutsPoe2Tests : SharedState
         try
         {
             InstanceSessionPoe2.CatalogueFramingOn = false;
-            Assert.False(InstanceSessionPoe2.CanFrame(0xf4));
-            Assert.Empty(InstanceSessionPoe2.Split([0x00, 0xf4, 0, 1, 0, 7, 0], out int rest));
+            Assert.False(InstanceSessionPoe2.CanFrame(0xf9));
+            Assert.Empty(InstanceSessionPoe2.Split([0x00, 0xf9, 0, 1], out int rest));
             Assert.Equal(0, rest);
         }
         finally { InstanceSessionPoe2.CatalogueFramingOn = before; }
-        Assert.True(InstanceSessionPoe2.CanFrame(0xf4));
+        Assert.True(InstanceSessionPoe2.CanFrame(0xf9));
     }
 
     // A price message cut off between two reads waits for its rest, as the split measures both by itself.

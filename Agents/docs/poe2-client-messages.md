@@ -270,14 +270,14 @@ code ID because its wire ID already means something else on the older client.
 | `0xdb` | `0xdb` | TradeRequest | u8 route, u32 player object; sent by command 28 InitiateTrade | `0x142124ce0` |  | Ignored (framed from the catalogue; no handler); no other player; answer: none |
 | `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
 | `0xea` | `0xea` | SetStatus | u8 route, wstr; sent by command 21 SetStatus, the status box `0x140b0c340` | `0x140ae0a10` |  | Ignored (framed from the catalogue; no handler); answer: none |
-| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
+| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Handled (saved with the account) |
 | `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), wstr | `0x142103490` | 8 | Handled (wave 57) |
 | `0xee` | `0xee` | ColourStashTab | u8 route, u8 kind, u16 tab, u64 sub-stash (0, or a Map tab's page), u32 colour | `0x1402ab8e0` |  | Handled (wave 57) |
-| `0xef` | `0xef` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Ignored (framed from the catalogue; no handler) |
+| `0xef` | `0xef` | StashTabSetting | u8 route, u8 kind, u16 tab, u64 sub-stash key, u8; sent by `0x142103890` (caller `0x1402ab8e0`); the same override store as 0xed / 0xee | `0x142103890` |  | Handled (saved with the account) |
 | `0xf1` | `0xf1` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
-| `0xf2` | `0xf2` | StashTabFlag | u8 route, u8 kind, u16 tab; sent by `0x1402ac600` | `0x1402ac600` |  | Ignored (framed from the catalogue; no handler) |
-| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Ignored (framed from the catalogue; no handler) |
-| `0xf4` | `0xf4` | Cs0F4 | route:u8 u8 u16 n8(u8 u8) | `0x1402a0750` (+1) |  | Ignored (framed from the catalogue; no handler) |
+| `0xf2` | `0xf2` | StashFolderDelete | u8 route, u8 kind, u16 folder; sent by `0x1402ac600` | `0x1402ac600` |  | Handled (saved with the account) |
+| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8, wstr, u16 n, n × u16; sent by `0x142103110` (caller `0x140b341c0`); name not settled | `0x142103110` |  | Handled (saved with the account) |
+| `0xf4` | `0xf4` | StashTabAffinities | u8 route, u8 kind, u16 tab, u8 n, n × (u8 affinity, u8 on) | `0x1402a0750` (+1) |  | Handled (saved with the account) |
 | `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y (a node's Location; the Traverse button of its popup on the Atlas panel, 1.0 `0x140dc9dc0`) | `0x140c07300` (+1) |  | Handled with `Game_POE2_ENDGAME=1`: refused with a chat line, nothing opened or spent (WORLD-10, not seen live) |
 | `0xf9` | `0xf9` | Cs0F9 | u8 route, u8 | `0x1404ef5b0` |  | Ignored (framed from the catalogue; no handler) |
 | `0xfa` | `0xfa` | Cs0FA | u8 route, u32, u32 | `0x140642760` |  | Ignored (framed from the catalogue; no handler) |
