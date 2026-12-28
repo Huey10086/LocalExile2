@@ -5,8 +5,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Which options an NPC has and what they do (Agents/docs/poe2-npcs.md): the options' source (the NPCs row's own
-/// NPCTalk rows, else its column _10 base, else none), NPCs Ids built from their Metadata .ot (the Tree of Souls'
+/// <summary>Which options an NPC has and what they do (Agents/docs/poe2-npcs.md): the options' source (the NPCTalk rows of
+/// the NPCs row's column _10 base, else its own, else none), NPCs Ids built from their Metadata .ot (the Tree of Souls'
 /// kneeling Una), NEVER_SET never set, and the Hooded One's "Identify Items".</summary>
 public class NpcDialoguePoe2Tests
 {
@@ -86,6 +86,57 @@ public class NpcDialoguePoe2Tests
             var types = Poe2ServerObjects.Load(path);
             Assert.False(Poe2ServerObjects.HasTalkSources([.. types.Values]));
             Assert.Single(types["Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount"].Talks);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // The camp's Finn while the Hooded One is injured (build 27643583, NPCs row 292, base 289) has NPCTalk rows of his own, in
+    // another order: his 7 is "Home", his 17 the shop, his 18 the Currency Exchange. The client lists Finn's rows and sends their
+    // indices (live 2026-12-28). A file written before that day has his own rows in it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_injured_finn_offers_finns_options_also_from_an_older_file(bool older)
+    {
+        const string Finn = "Metadata/NPC/Four_Act1/Finn", Injured = "Metadata/NPC/Four_Act1/FinnHoodedMentorInjured";
+        const string Base = """
+            "talk":[{"index":7,"category":"Gossip","requires":["Visited-G1_6"],"excludes":[],"start":[],"finish":"FinnOnCountGossipSeen","script":"","voiced":true},
+                    {"index":18,"category":"BuyItems","requires":[],"excludes":[],"start":[],"finish":null,"script":""},
+                    {"index":19,"category":"CurrencyExchange","requires":["Visited-G4_Town"],"excludes":[],"start":[],"finish":null,"script":"triggerer.FinishNPCChat();"}]
+            """, Own = """
+            "talk":[{"index":7,"category":"Gossip","requires":[],"excludes":[],"start":[],"finish":"FinnCanopyGossipSeen","script":"","voiced":true},
+                    {"index":17,"category":"BuyItems","requires":[],"excludes":[],"start":[],"finish":null,"script":""},
+                    {"index":18,"category":"CurrencyExchange","requires":["Visited-G4_Town"],"excludes":[],"start":[],"finish":null,"script":"triggerer.FinishNPCChat();"}]
+            """;
+        string path = Write($$"""
+            [
+             {"id":"{{Injured}}",{{Npc}},{{(older ? Own : Base)}},"npcRow":292,"talkFrom":"{{(older ? Injured : Finn)}}"},
+             {"id":"{{Finn}}",{{Npc}},{{Base}},"npcRow":289,"talkFrom":"{{Finn}}"}
+            ]
+            """);
+        try
+        {
+            var types = Poe2ServerObjects.Load(path);
+            Assert.Equal(Finn, types[Injured].TalkFrom);
+            Assert.Equal([7, 18, 19], types[Injured].Talks.Keys.Order());
+
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
+                serverObjects: [Poe2ServerObjects.Of(types[Injured], 210, 200)], questFlags: ["Visited-G1_6"]);
+            session.Handle(AreaGenerated, 0);
+            uint npc = session.ServerObjectId(0);
+            session.Handle(Click(npc), 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            session.Tick(1);
+            Assert.Equal(npc, session.TalkingTo);
+
+            // "Count Geonor", heard to its end: its own flag, so the client no longer marks the topic as new.
+            Assert.Equal([InstanceNpcsPoe2.Talk(npc, 7)], session.Handle(Option(7), 1));
+            session.Handle(Convert.FromHexString("00A400"), 2);
+            Assert.Contains("FinnOnCountGossipSeen", session.QuestFlags);
+            Assert.DoesNotContain("FinnCanopyGossipSeen", session.QuestFlags);
+            // "Buy Obscurities": the gamble window of the camp's Finn.
+            Assert.Contains("00AF", session.Handle(Option(18), 3).Select(m => Convert.ToHexString(m, 0, 2)));
+            Assert.Equal(Poe2Shops.ShopRow(Finn), Poe2Shops.ShopRow(Injured));
         }
         finally { File.Delete(path); }
     }
