@@ -806,6 +806,7 @@ public sealed partial class InstanceSessionPoe2
     {
         CancelAttack(now);
         flags = GroundFlags(flags);
+        aim = GamepadSwingAim(skillId, attack, aim);
         var (x, y) = Walk.Cell(now);
         BeginAtGround(skillId, attack, (x, y), aim, now, inPlace: (flags & (InstanceSkillsPoe2.InPlaceFlag | InstanceSkillsPoe2.StandFlag)) != 0);
         return StartPlayerAction(x, y, x + aim.X, y + aim.Y, skillId, flags);

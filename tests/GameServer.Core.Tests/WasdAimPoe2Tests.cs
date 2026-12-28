@@ -161,6 +161,29 @@ public class WasdAimPoe2Tests
         Assert.Equal(100, session.MonsterLife(0));
     }
 
+    // With the stick at rest a gamepad aims a few cells away or at the player itself: within the weapon's reach the client leaves the
+    // step out, so the action is aimed farther along the same way.
+    [Theory]
+    [InlineData(4, 0, 230, 200)]
+    [InlineData(-3, 4, 182, 224)]
+    [InlineData(60, 0, 260, 200)]
+    [InlineData(0, 0, 200, 230)]        // the way it faces
+    public void A_gamepad_swing_at_nothing_is_aimed_beyond_the_weapons_reach(int x, int y, int toX, int toY)
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd, x: 400);
+        session.Handle(Device(2), 0);
+        session.Handle(Pad(PunchAt(0, 50)), 0);         // it faces +y
+        session.Handle(Release, 0);
+        for (int i = 1; i <= 30; i++) session.Tick(i * 0.05);
+
+        var swing = Assert.Single(session.Handle(Pad(PunchAt(x, y)), 2), m => m[0] == 0x01 && m[1] == 0xc8);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, toX, toY, 0x102, 0x0440, sequence: 0x8001)[..^3], swing[..^3]);
+        // The mouse and WASD aim where they aim.
+        var wasd = InWorld(Wasd, x: 400);
+        if ((x, y) != (0, 0)) Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 200 + x, 200 + y, 0x102, 0x0400, sequence: 0x8001), Assert.Single(wasd.Handle(PunchAt(x, y), 0), m => m[0] == 0x01 && m[1] == 0xc8));
+    }
+
     [Fact]
     public void A_gamepad_hits_a_targeted_monster_in_reach()
     {

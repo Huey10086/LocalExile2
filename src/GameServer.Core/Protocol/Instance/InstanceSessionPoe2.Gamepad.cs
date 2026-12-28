@@ -64,6 +64,23 @@ public sealed partial class InstanceSessionPoe2
     // (without it the player stood frozen, live 2026-12-28).
     private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | StandsFlag) : flags;
 
+    /// <summary>How far (cells) a gamepad's swing at the ground is aimed at least: beyond every weapon's reach. Ours; the client itself
+    /// aims 30 to 80 cells away with the stick pushed.</summary>
+    public const int GamepadSwingCells = 30;
+
+    // With the stick at rest a gamepad aims next to the player. The client gives a swing its step when the player was walking, or when
+    // its place is out of the weapon's reach (0x142220f60, 0x141c20aa0), so one from standing had none; in the real game it has (seen
+    // there 2026-12-28). It goes the same way, only farther: a strike hits by its direction. A slam or a gem's area lands at its place.
+    private (int X, int Y) GamepadSwingAim(uint skillId, AttackPoe2 attack, (int X, int Y) aim)
+    {
+        if (!_gamepadUse || !Poe2Build.Is101 || attack.Projectile) return aim;
+        if (GemAttackOf(skillId) is { } g ? AttacksPoe2.ShapeOf(g.Gem, g.Combat) != AttackShapePoe2.Strike : GemCombat(skillId) is not null) return aim;
+        (double X, double Y) way = aim != (0, 0) ? aim : _walkedSince ?? _actionFacing;
+        double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
+        if (length == 0 || aim != (0, 0) && length >= GamepadSwingCells) return aim;
+        return ((int)Math.Round(way.X / length * GamepadSwingCells), (int)Math.Round(way.Y / length * GamepadSwingCells));
+    }
+
     private static ushort StandsFlag => Poe2Build.Is101 ? InstanceSkillsPoe2.StandFlag : InstanceSkillsPoe2.InPlaceFlag;
 
     // Whether the player attacks from where it stands, as with WASD: nothing walks it into reach.
