@@ -3507,7 +3507,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PlayerAttackRoll now only rolls the hit and the crit. MitigateAttack then takes armour off the physical part and each converted part's own resistance with penetration off the rest, once, and leech, ailments, their damage over time and culling use the parts left. AttackEffectsPoe2Tests compares physical, mixed and fully converted hits against armour and resistance, crits, leech, a miss, and unconverted damage at 161 support values. Not checked with a live client."
+    "proof": "PlayerAttackRoll only rolls the hit and the crit. MitigateAttack takes armour off the physical part and each converted part's own resistance with penetration off the rest, once. Leech uses the parts left and ailments those before the target's defences (AttackEffectsPoe2Tests.Leech_takes_the_parts_the_monster_took_and_ailments_those_before_its_defences). AttackEffectsPoe2Tests compares physical, mixed and converted hits, crits, leech and a miss. Not checked with a live client."
   },
   {
     "id": "COMBAT-02",
@@ -3673,7 +3673,7 @@
     "title": "Compare life recovery across uneven ticks",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in InstanceFlasksPoe2Tests.A_flask_use_spends_charges_and_recovers_life_over_its_time.",
+    "evidence": "Existing coverage in InstanceFlasksPoe2Tests.A_flask_use_spends_charges_and_recovers_life_over_its_time. FlaskQueuePoe2Tests.Two_life_flasks_recover_one_after_the_other checks life at several times. Missing: one long tick against many ticks and a second tick at the end time.",
     "task": "Spend one flask charge cost and advance to the same end time in one tick, many ticks and a final partial tick.",
     "verify": "Compare total healing and remaining charges. A second tick at the end time must add nothing.",
     "files": [
@@ -3712,7 +3712,7 @@
     "title": "Check charm reactivation at the expiry boundary",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in FlaskRulesPoe2Tests.A_charm_triggers_on_its_ailment_once_while_its_effect_lasts.",
+    "evidence": "Existing coverage in FlaskRulesPoe2Tests.A_charm_triggers_on_its_ailment_once_while_its_effect_lasts. A_running_charm_stands_while_the_client_is_paused_and_is_not_used_twice covers a trigger 0.1 s before and 0.1 s after expiry with charges for two uses. Missing: a trigger exactly at expiry.",
     "task": "Trigger the same ailment just before, at and just after charm expiry with enough charges for two uses.",
     "verify": "Count paid activations and buff intervals. A single trigger must never pay twice and the active interval must suppress a second debit.",
     "files": [
@@ -3956,7 +3956,7 @@
     "title": "Bound poison spread when two bursts share a victim",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in AttackEffectsPoe2Tests.A_poison_burst_poisons_the_monsters_round_the_one_struck.",
+    "evidence": "Existing coverage in AttackEffectsPoe2Tests.A_poison_burst_poisons_the_monsters_round_the_one_struck. It covers one burst only. Missing: two bursts in one tick beside one survivor.",
     "task": "Arrange two poisoned enemies beside one survivor and resolve both bursts in the same tick in reversed order.",
     "verify": "Trace source and victim IDs, stack count and expiry. Explain whether each stack comes from a distinct eligible burst.",
     "files": [
@@ -4125,7 +4125,7 @@
     "title": "Check armour at the physical reduction ceiling",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CombatRulesPoe2Tests.Armour_reduces_a_hit_by_armour_over_armour_plus_ten_times_the_damage.",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Armour_reduces_a_hit_by_armour_over_armour_plus_ten_times_the_damage. GearDefencePoe2Tests.Additional_reduction_adds_to_the_armours_and_the_cap_holds covers the cap of 90 % with armour and added reduction. Missing: armour alone just below, at and above the cap, and a changed cap.",
     "task": "Fix a physical hit and vary armour just below, at and well above the reduction cap. Repeat with a changed cap.",
     "verify": "Compare mitigated damage to independently computed capped values. Extra armour beyond the cap cannot raise reduction.",
     "files": [
@@ -4144,7 +4144,7 @@
     "title": "Restart shield recharge after damage during recovery",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: CombatRulesPoe2Tests.Recovery_constants_come_from_the_character_and_GameConstants.",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Recovery_constants_come_from_the_character_and_GameConstants. MonsterShieldPoe2Tests.It_recharges_four_seconds_after_its_last_loss covers a monster's shield hit again while it recharges. Missing: the same for the player and one tick across the new deadline.",
     "task": "Drain part of the shield, allow one recharge tick and land another damaging hit before full recovery.",
     "verify": "Check no further recharge until the new delay ends. Compare a tick spanning that deadline with an explicitly split tick.",
     "files": [
@@ -4200,7 +4200,7 @@
     "title": "Resolve a large target straddling the inner edge of a ring",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: GeometryAttackPoe2Tests.A_ring_spares_what_is_inside_its_inner_radius.",
+    "evidence": "Baseline test: GeometryAttackPoe2Tests.A_ring_spares_what_is_inside_its_inner_radius. With a body of 3 it hits from 3 cells inside the inner radius on, so the exclusion goes by the nearest body edge; a target fully inside and one outside are missed. Missing: other body radii at the same centre.",
     "task": "Place the target centre inside the hole with its body touching the ring. Vary body radius while holding the centre still.",
     "verify": "Identify whether the inner exclusion uses the centre or the nearest body edge. Include targets fully inside and outside the ring.",
     "files": [
@@ -4362,7 +4362,7 @@
     "title": "Trace contact selection across a chained animation with a silent part",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: Poe2AnimationFallbackTests.A_then_chain_is_timed_only_when_its_parts_agree.",
+    "evidence": "Baseline test: Poe2AnimationFallbackTests.A_then_chain_is_timed_only_when_its_parts_agree. Since 86a5dab48 a chain is timed by its first part (A_then_chain_is_timed_by_its_first_part); the baseline test runs only with that switched off. Missing: a silent part before one with a contact.",
     "task": "Combine a windup without contact events and a strike with one event. Reverse the clip order and compare with a fully timed chain.",
     "verify": "Record selected timing source, cumulative offset and fallback decision. Locate any invented contact on the silent part.",
     "files": [
