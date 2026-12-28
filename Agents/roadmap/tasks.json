@@ -2423,7 +2423,7 @@
     "title": "Save the quest reward and its claim flag together",
     "priority": "P0",
     "kind": "Regression",
-    "evidence": "ClaimReward saves items, gold and flags separately. Simulating a lost MillerRewardTaken write in RewardPickPoe2Tests allowed a second claim after re-entry, leaving two gems and 200 gold instead of one gem and 150.",
+    "evidence": "ClaimReward saved items, gold and flags separately, so a lost flag write allowed a second claim. Since 86a5dab48 InstanceSessionPoe2.OneSave.cs gathers them into one set_items write.",
     "task": "Reproduce partial writes through the Gateway and Auth. Commit the reward, gold and claim flag together so a failed claim can be retried safely.",
     "verify": "Test refusal before commit and loss of the reply after commit. Rejoin and retry. The character must receive exactly one payout. A full bag must leave the offer available.",
     "files": [
@@ -2442,8 +2442,8 @@
       "SAVE-10",
       "SAVE-11"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "On 86a5dab48 the item, gold and claim flag go out in one write. Poe2InventorySavesTestsOverlap.What_an_action_changes_is_saved_whole_or_not_at_all covers a reward save that is stored, refused, or stored with its reply lost. RewardPickPoe2Tests.A_refused_reward_survives_a_new_login_and_a_paid_one_does_not_come_back and A_full_backpack_refuses_the_reward_until_a_cell_is_free cover rejoin, retry, one payout and a full bag. Its prerequisites SAVE-10 and SAVE-11 are still open for one test each."
   },
   {
     "id": "QUEST-12",
@@ -2585,7 +2585,7 @@
     "title": "Track the lute after opening the box without picking it up",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_lute_box_gives_the_lute_once_and_is_created_open_afterwards.",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_lute_box_gives_the_lute_once_and_is_created_open_afterwards. A_lute_left_on_the_ground_is_in_the_box_again_and_a_held_one_is_not covers both visits: a lute left behind is in the closed box again, a held or delivered one is not. Missing: the lute really picked up before the second visit, with the carried item checked.",
     "task": "Open the lute box, leave the item behind and revisit the area before speaking to Una. Repeat after collecting it.",
     "verify": "Record box state, ground item and carried item on each visit. Identify the recovery path before delivery and exclude a second retained lute.",
     "files": [
@@ -2644,7 +2644,7 @@
     "title": "Invalidate a closed reward choice across different speakers",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: QuestRewardWindowPoe2Tests.Closing_the_window_leaves_the_reward_to_take_later.",
+    "evidence": "Baseline test: QuestRewardWindowPoe2Tests.Closing_the_window_leaves_the_reward_to_take_later. RewardPickPoe2Tests.A_reopened_dialogue_offers_the_refused_reward_again_and_drops_the_old_choice covers an old choice at the same speaker. Missing: another speaker's offer.",
     "task": "Close one reward window, open another speaker’s offer and try the previous selection before taking a current choice.",
     "verify": "Trace inventory and choice IDs and verify only a currently offered item can be granted. Document ID reuse if selections coincide.",
     "files": [
@@ -2739,7 +2739,7 @@
     "title": "Repeat Una’s song request while the roots are opening",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_grim_tangle_una_sings_in_place_when_her_option_says_dirty_state_machine.",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_grim_tangle_una_sings_in_place_when_her_option_says_dirty_state_machine. QuestWalkthroughPoe2Tests.Asking_again_neither_restarts_nor_hurries_the_cue covers repeated requests during the song with one opening. Missing: a request after the roots have opened and the count of summoned actors.",
     "task": "Request the song twice during the same transition and repeat after the roots have opened.",
     "verify": "Check one opening transition, a stable walkable path and no repeated closure or duplicate summoned actor.",
     "files": [
@@ -2817,7 +2817,7 @@
     "title": "Separate caravan boarding from visiting a gated stop",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Boarding_the_caravan_grants_neither_a_gated_stops_visit_nor_never_set.",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Boarding_the_caravan_grants_neither_a_gated_stops_visit_nor_never_set. Coming_back_keeps_the_stop_the_caravan_is_parked_at and The_caravans_stop_is_saved_with_the_character cover the saved stop. Missing: the visit flags after boarding, a reconnect and an eligible stop.",
     "task": "Board, reconnect before choosing a stop and then choose an eligible stop while a second remains gated.",
     "verify": "Check saved visit flags at all three boundaries. No blocked stop should become visited merely by boarding or reconnecting.",
     "files": [
