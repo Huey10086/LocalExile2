@@ -393,6 +393,10 @@ checked: that needs the tile hash of a real client.
 
 ### The client's own hashes
 
+The client sends its tile hash on entering an area (C→S `0x9a`). When it is not that of the generated level, the Gateway logs
+`WARNING <area> seed <seed>: the client's level differs from the generated one` with both hashes: walls, objects and monsters
+are then not where the player sees them. An area served from a capture is not compared.
+
 The client logs "Generating level … area … with seed …", "Tile hash" and "Doodad hash" for each area. `poe2 clientlog
 <Client.txt> .` generates each pair and compares the tile hash (the generator has no doodad hash). A generator change
 must not lose a pair that agreed. A difference says something only on the generator's own build (27491293, revision 334594

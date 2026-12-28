@@ -672,6 +672,7 @@ partial class Program
                         if (!wasInWorld && session.InWorld)
                         {
                             Poe2RestCollection.Server.Enter();
+                            if (session.ClientAreaHashes is { } hashes) _ = ServerLevelsPoe2.Shared.CheckClient(Poe2AreaId(area), seed, hashes.Tile);
                             frameLoop = InstanceSessionPoe2.PreciseFramesDefault
                                 ? RunPoe2PreciseFrames(SendBatch, session, clock, frames, playing.Token)
                                 : RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), playing.Token);

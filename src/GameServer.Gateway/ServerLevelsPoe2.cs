@@ -207,6 +207,18 @@ sealed class ServerLevelsPoe2
         }
     }
 
+    /// <summary>Logs a warning when the client laid (area, seed) out differently, by the tile hash of its 0x9a: the server's walls,
+    /// objects and monsters are then not where the player sees them. Only against a generated level that is still kept: a
+    /// capture has no hash. True when the two differ.</summary>
+    public async Task<bool> CheckClient(string area, uint seed, uint clientTileHash)
+    {
+        Task<Poe2Level?>? known;
+        lock (_order) _levels.TryGetValue((area, seed), out known);
+        if (known is null || await known is not { } level || level.TileHash == clientTileHash) return false;
+        _log($"WARNING {area} seed {seed}: the client's level differs from the generated one (tile hash {clientTileHash}, ours {level.TileHash})");
+        return true;
+    }
+
     /// <summary>Whether <see cref="Load"/> finds a level for (area, seed): a capture, or a generation that ends. Always with
     /// the generation off. Waits for the generation; the entry that follows finds it kept.</summary>
     public bool Serves(string area, uint seed) => Policy == Mode.Off || Has(area, seed).GetAwaiter().GetResult();
