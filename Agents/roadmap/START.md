@@ -1,18 +1,18 @@
 # Work on the PoE2 roadmap with an AI
 
-[Tracker](https://ehco.github.io/LocalExile2/) · [Milestones](../Roadmap.md) · [Setup](../GettingStarted.md) · [Task data](tasks.json)
+[Tracker](https://ehco.github.io/ExileX2/) · [Milestones](../Roadmap.md) · [Setup](../GettingStarted.md) · [Task data](tasks.json)
 
 ## Copy this prompt for the queue
 
 This prompt allows a coding agent to create public claims and PRs under your signed-in GitHub account. For a read-only preview, ask for `next` alone. To work on a single task, use the task’s **Copy AI prompt** button.
 
 ```text
-Work through the LocalExile2 PoE2 roadmap at https://github.com/Ehco/LocalExile2/blob/main/Agents/roadmap/START.md. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available task at a time, update only my own claim issues, and open focused, tested pull requests against Ehco/LocalExile2 main. Check for conflicts before editing. Follow the handoff and verification rules in the guide before taking another task. Skip live client work. Never merge, push to main or publish private data. Stop on conflicting claims, incomplete checks, unresolved blockers or an empty queue. Report IDs, evidence and links.
+Work through the ExileX2 PoE2 roadmap at https://github.com/Ehco/ExileX2/blob/main/Agents/roadmap/START.md. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available task at a time, update only my own claim issues, and open focused, tested pull requests against Ehco/ExileX2 main. Check for conflicts before editing. Follow the handoff and verification rules in the guide before taking another task. Skip live client work. Never merge, push to main or publish private data. Stop on conflicting claims, incomplete checks, unresolved blockers or an empty queue. Report IDs, evidence and links.
 ```
 
 ## Select and reserve work
 
-Use a checkout of [Ehco/LocalExile2](https://github.com/Ehco/LocalExile2), Python 3.11+, GitHub CLI signed into github.com, Git and .NET 10. Start on a clean branch from current upstream main. Check the returned `main` SHA against the upstream revision you fetched. Preserve any unrelated work.
+Use a checkout of [Ehco/ExileX2](https://github.com/Ehco/ExileX2), Python 3.11+, GitHub CLI signed into github.com, Git and .NET 10. Start on a clean branch from current upstream main. Check the returned `main` SHA against the upstream revision you fetched. Preserve any unrelated work.
 
 ```powershell
 python -B scripts/dev/poe2_work.py next
@@ -44,7 +44,7 @@ A manual claim uses the exact title `[PoE2 claim] SKILL-01`. Submit the prefille
 2. Work on a separate branch. Use the focused `test_command` to establish a baseline and add a regression or provide the requested investigation evidence. Confirm the filter actually ran a relevant test. For a live check, record the build, scenario and sanitized observations. A simulated session alone cannot satisfy a live check.
 3. Run [all three suites](../GettingStarted.md#offline-checks) and the relevant Python checks. Recheck against current main before submission. If an essential test is unavailable, record the blocker, leave the task open and stop. Include exact base, head, commands, test counts and remaining limitations in the PR.
 4. Only after satisfying the task, set its `done` to `true` and `proof` to a specific test name and result, or an evidence link with a concise verified outcome in [tasks.json](tasks.json). Keep ID and dependencies stable. All open tasks use `false` and an empty proof. Update relevant notes in the same change.
-5. Submit one PR against `Ehco/LocalExile2:main`, including the exact ID in its title, such as `[SKILL-01] Schedule copied strike contacts`. Link your claim issue. A PR title reserves the ID during review. The tracker only shows verification once the change reaches main.
+5. Submit one PR against `Ehco/ExileX2:main`, including the exact ID in its title, such as `[SKILL-01] Schedule copied strike contacts`. Link your claim issue. A PR title reserves the ID during review. The tracker only shows verification once the change reaches main.
 6. Confirm the PR is open on GitHub and the ID shows **In review** before closing your own claim with the PR link. For a queue assignment, return to current upstream main and run `next` again. A PR closed without merging frees the ID unless a claim remains. Stop after one task if that was the scope. Never auto-merge or push directly to main.
 
 ## Maintaining the board

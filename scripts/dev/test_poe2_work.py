@@ -10,8 +10,8 @@ import poe2_work
 
 
 SHA = "a" * 40
-API = "repos/Ehco/LocalExile2"
-WEB = "https://github.com/Ehco/LocalExile2"
+API = "repos/Ehco/ExileX2"
+WEB = "https://github.com/Ehco/ExileX2"
 
 
 def row(ident, priority="P0", kind="Implementation", done=False, suite="Core", needs=()):
@@ -90,7 +90,7 @@ class Poe2WorkTests(unittest.TestCase):
         self.assertEqual(data["id"], "SKILL-02")
         self.assertEqual(data["task"], self.rows[5])
         self.assertEqual(data["main"], SHA)
-        self.assertEqual(data["url"], "https://ehco.github.io/LocalExile2/#SKILL-02")
+        self.assertEqual(data["url"], "https://ehco.github.io/ExileX2/#SKILL-02")
         self.assertEqual(data["test_command"],
                          "dotnet test tests/GameServer.Core.Tests --filter FullyQualifiedName~ExampleTests")
 

@@ -9,10 +9,10 @@ import sys
 from typing import NamedTuple
 
 
-REPO = "Ehco/LocalExile2"
+REPO = "Ehco/ExileX2"
 API = "repos/" + REPO
 WEB = "https://github.com/" + REPO
-BOARD = "https://ehco.github.io/LocalExile2/#"
+BOARD = "https://ehco.github.io/ExileX2/#"
 DOC = WEB + "/blob/main/Agents/Roadmap.md"
 TASKS = "Agents/roadmap/tasks.json"
 ID = re.compile(r"\b[A-Z]+-[0-9]{2,}\b")

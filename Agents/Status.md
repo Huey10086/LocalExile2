@@ -1,6 +1,6 @@
 # PoE2 1.0.1 status
 
-[Build compatibility](docs/poe2-compatibility.md) · [v1.0.6 test report](releases/v1.0.6.md#verification) · [Roadmap](Roadmap.md) · [Shared task status](https://ehco.github.io/LocalExile2/) · [Reproduce the checks](GettingStarted.md)
+[Build compatibility](docs/poe2-compatibility.md) · [v1.0.6 test report](releases/v1.0.6.md#verification) · [Roadmap](Roadmap.md) · [Shared task status](https://ehco.github.io/ExileX2/) · [Reproduce the checks](GettingStarted.md)
 
 Everybody works on [client 1.0.1, Steam build 27643583](ClientBuild.md), the default profile, with a [dataset made from it](docs/poe2-1.0.md#generate-a-private-trial-dataset). The 1.0.1 offline tests cover gamepad controls, inventory layout and attack timing. Rows that name build 27491293 are observations on 1.0.
 
@@ -35,6 +35,6 @@ still need a check against build 27491293. The switches are listed in [HANDOFF-P
 | Quests | Markers that set the "seen" flags, and quest consumables that grant their permanent reward: [Acts 1 and 2](docs/poe2-quests-act1-2.md), [Acts 3 and 4](docs/poe2-quests-act3-4.md). | Some marker radii are the server's own. Several "seen" flags have no marker. |
 | Tools | The [message catalogue](docs/poe2-client-messages.md), and the [update check](docs/poe2-update-check.md), which compares a new client with a stored build; a recorder in the Gateway writes the client's messages for it. | The catalogue uses the 0.5.5 numbering. The update check has only been run between 26744644 and 27491293, and its live half only on synthetic recordings. |
 
-The original 1,617 failures came from the inherited PoE1 suite without its private extract. They were never 1,617 confirmed PoE2 defects. [The comparison remains in Git history](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/gateway-failures/README.md). The active test projects retain the shared paths used by PoE2. Run each suite without a class-name filter. A verified tracker item names the specific scenario tested, and does not certify the entire feature.
+The original 1,617 failures came from the inherited PoE1 suite without its private extract. They were never 1,617 confirmed PoE2 defects. [The comparison remains in Git history](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/gateway-failures/README.md). The active test projects retain the shared paths used by PoE2. Run each suite without a class-name filter. A verified tracker item names the specific scenario tested, and does not certify the entire feature.
 
 Record the build and test method or sanitized observation for new results. Preserve a distinction between a synthetic test, the private staged route and a human playing through a local client.

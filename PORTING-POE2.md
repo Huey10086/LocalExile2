@@ -1,8 +1,8 @@
-# LocalExile2 · PoE2 development history
+# ExileX2 · PoE2 development history
 
 These numbered notes document the development of the PoE2 port. They include historical observations and references to tools and builds that have since changed. For active instructions, use [1.0 development](Agents/docs/poe2-1.0.md), [current status](Agents/Status.md) and the [feature roadmap](Agents/Roadmap.md).
 
-The [original project notes](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/PORTING-POE2.md) remain in Git history. The current build runs only the PoE2 server.
+The [original project notes](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/PORTING-POE2.md) remain in Git history. The current build runs only the PoE2 server.
 
 ## Wave 1.5 — live capture against the real client (2026-10-31)
 
@@ -401,7 +401,7 @@ Code: `InstanceProtocolPoe2.ReadAreaGenerated`, `SetLocalPlayer`, `EnterArea`,
 
 Next: the PoE2 player entity. Send `0x2f7` with the character's object type
 before `0x23`, and map PoE2's component blob for a character. PoE1's order
-was traced live with Frida ([04](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/04-player-entity.md));
+was traced live with Frida ([04](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/04-player-entity.md));
 PoE2's components and order will differ.
 
 ## Wave 10 — player entity, inventories and the in-game HUD (2026-11-03)
@@ -3419,7 +3419,7 @@ Pack, 568 at level 2, is DefaultMonsterStats' 20 × LifeMultiplier 98 % × (1 + 
 
 **MonsterPacks** (`+0x39` `_8` and `+0xa6` `_18` unnamed, the rest named):
 - `_8`: one weight per WorldAreas entry (Grelwood: werewolf pack 15, prowler 10, sling urchins 5, fungus zombies 5;
-  Clearfell's three 1 each), as PoE1's `__col9` ([14](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/14-monster-packs.md)). High confidence.
+  Clearfell's three 1 each), as PoE1's `__col9` ([14](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/14-monster-packs.md)). High confidence.
 - `BossMonsterSpawnChance` / `BossCount` / `BossMonsters`: the pack's leader (Clearfell's imps: a Vile Hag at 75 %).
 - `AdditionalMonsters` / `AdditionalCounts`: members every pack of the row has (the imps' second Hag, the werewolves'
   Prowler, the fungus zombies' two swordsmen and two Fungalmancers). Medium: it could also be what only an upgraded

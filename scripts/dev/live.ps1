@@ -11,7 +11,7 @@ function Get-LocalServer($role) {
     Get-Process -Name "GameServer.$role" -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root "GameServer.$role.exe") }
 }
 function Stop-LocalServer($process) {
-    $signal = [Threading.EventWaitHandle]::OpenExisting("Local\LocalExile2.Stop.$($process.Id)")
+    $signal = [Threading.EventWaitHandle]::OpenExisting("Local\ExileX2.Stop.$($process.Id)")
     try { [void]$signal.Set() } finally { $signal.Dispose() }
     if (!$process.WaitForExit(10000)) { throw "Timeout $($process.Id)" }
 }

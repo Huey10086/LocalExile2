@@ -4,7 +4,7 @@ The client is frozen at [1.0.1, Steam build 27643583](Agents/ClientBuild.md). St
 
 ## Historical PoE2 switches
 
-The tables and check ideas below describe earlier PoE2 builds. Verify the default in the current source before using any optional feature. For the historical installation record see the [former handoff](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/HANDOFF-POE2.md).
+The tables and check ideas below describe earlier PoE2 builds. Verify the default in the current source before using any optional feature. For the historical installation record see the [former handoff](https://github.com/Ehco/ExileX2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/HANDOFF-POE2.md).
 
 ## Switches of waves 80–107
 

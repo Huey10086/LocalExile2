@@ -891,7 +891,7 @@ components Base, Stack, Toggleable and Usable. The older `/Omens/` path matches 
   the server sets none of them until that was seen live.
 - **The quest reward window's pick (wave 102).** On 1.0, Renly's window opens with server wire `0xb5` (code `0xa8`), and the
   client answers with the buy, wire `0xb6` (code `0xa9`): the server checks the open offer first and ignores a stale pick.
-  See [PR #8](https://github.com/Ehco/LocalExile2/pull/8). Confirm the `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
+  See [PR #8](https://github.com/Ehco/ExileX2/pull/8). Confirm the `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
 - **The Atlas panel (wave 105, WORLD-10).** `0xa0`, `0x18d`, `0x2f0`, `0x303`, `0x35b` and `0x365` (code ids, as `0x93` and `0x107`) are decoded
   statically, framed from the catalogue and dropped, which costs no waystone (`EndgamePoe2Tests`). Their wire ids on 1.0 (build
   27491293): `0xac`, `0x19f`, `0x311`, `0x38b`, `0x395`, `0x9f` and `0x115`. `0xf8` (1.0 wire `0x106`) runs a node's map and is refused: the
