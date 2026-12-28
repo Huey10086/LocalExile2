@@ -6664,7 +6664,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.An_older_run_of_the_same_area_neither_takes_over_the_open_one_nor_completes_it, A_maps_town_portal_leads_back_into_its_run_and_closes_when_another_map_opens and Gateway EndgamePoe2Tests.An_older_map_of_the_same_area_has_no_run_and_leaves_the_open_ones_instance passed offline. Not seen live. Core EndgamePoe2Tests.Portal_reservations_overlapping_first_entry_and_completion_keep_one_instance_and_six_uses and A_late_boss_kill_cannot_complete_a_replacement_run_in_the_same_area passed. Gateway An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards passed."
+    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.An_older_run_of_the_same_area_neither_takes_over_the_open_one_nor_completes_it, A_maps_town_portal_leads_back_into_its_run_and_closes_when_another_map_opens and Gateway EndgamePoe2Tests.An_older_map_of_the_same_area_has_no_run_and_leaves_the_open_ones_instance passed offline. Not seen live. Core EndgamePoe2Tests.Portal_reservations_overlapping_first_entry_and_completion_keep_one_instance and A_late_boss_kill_cannot_complete_a_replacement_run_in_the_same_area passed. Gateway An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards passed. On 86a5dab48 entries are no longer counted, so the tests check the instance only."
   },
   {
     "id": "ATLAS-04",
@@ -6711,7 +6711,7 @@
     "title": "Verify the first waystone run in a local session",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "The build 27643583 server replay earned Doryani's unlock and used /atlas commands. A level 65 Ranger defeated the full 16,388-life Crypt objective with bow attacks against regular melee AI. One waystone was spent. Portals went from 6 to 5 to 4. Node 5 and revealed nodes 13–15 survived SQLite reload. A graphical client run on the same build then completed a second map.",
+    "evidence": "Seen on client 1.0.1 (build 27643583) under the old rule: Doryani's dialogue, the hub, one waystone spent, a map with six counted portals re-entered twice into the same instance, the Seven Waters boss killed, node 1 completed, nodes 7, 8 and 17 revealed and kept over a restart that closed the open map. Travel used chat commands. Since 86a5dab48 entries are not counted and an open map outlives a restart (EndgamePoe2Tests, offline). Look at: a waystone run, leaving and re-entering more than six times, a server restart with the map still open, and completion with the revealed nodes afterwards.",
     "task": "Use a disposable character with a legitimately unlocked hub. Record the build and local options, open a supported node, complete the objective and re-enter the hub.",
     "verify": "Compare the waystone count, remaining portals, newly revealed nodes and completion after reconnect. Distinguish command-driven travel from native UI input.",
     "files": [
@@ -6729,8 +6729,8 @@
       "QUEST-10",
       "ATLAS-03"
     ],
-    "done": true,
-    "proof": "On client 1.0.1 (build 27643583) a prepared level 92 Witch placed in the Nexus of Nightmare heard Doryani's native dialogue and then used /atlas hub; an earlier level 65 character was refused before that dialogue. /atlas run 1 took waystones from 3 to 2 and left 5 portals. The full 475,252-life Seven Waters boss was defeated with native movement and skill input, which completed node 1 and revealed nodes 7, 8 and 17. /atlas enter returned to the same instance with 4 portals, and with 3 after a reconnect. Completion and the revealed nodes survived a restart of both servers, which closed the open map. Packs were off and monster damage was 10%. All hub and map travel in this run used chat commands; the native Atlas panel remains unavailable. In a separate check the World panel showed the hub pin only after the first visit, and it traveled to the hub."
+    "done": false,
+    "proof": ""
   },
   {
     "id": "ATLAS-07",
@@ -6798,7 +6798,7 @@
     "title": "Complete mixed objectives in opposite kill orders",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once. Missing: both kill orders in one comparison.",
     "task": "Kill the unique objective first and the rare objective last, then reverse the order on another run. Leave a normal monster alive.",
     "verify": "Check objective counters after each kill and a single completion save when the final required monster dies.",
     "files": [
@@ -6819,7 +6819,7 @@
     "title": "Check a stale return portal after the last use",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.Clicking_the_hub_return_uses_a_portal_only_for_the_current_map_and_instance.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Clicking_the_hub_return_works_only_for_the_current_map_and_instance. It covers a replaced map. Maps no longer have a portal budget, so its exhaustion cannot be tested as written.",
     "task": "Keep the old return interaction across exhaustion of a map’s portal budget and open a replacement run.",
     "verify": "Replaying the former interaction must leave the new run’s portal count and instance intact. Verify a current portal still works.",
     "files": [
@@ -6988,7 +6988,7 @@
     "title": "Match the charged waystone to the activated tier when several are carried",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_and_a_portal_into_the_node.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_into_the_node. It covers a single waystone. Missing: two different stones in one bag and the one left over.",
     "task": "Place two waystones with different tiers and modifiers in a shuffled inventory alongside ordinary items. Open a node and reload the bag.",
     "verify": "Match the removed item’s tier and rolled stats to the active run. The other stone must retain its original values and position.",
     "files": [
@@ -7045,7 +7045,7 @@
     "title": "Report the current map’s modifiers after returning to the hub",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_and_a_portal_into_the_node.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_into_the_node. Entries are no longer counted, so there are no remaining portals to report. Missing: the status asked twice with another stone in the bag.",
     "task": "Open a modified map, return through a portal and move another stone into the first inventory slot. Request the Atlas status twice.",
     "verify": "Compare the reported node, run modifiers and remaining portals with the existing map. Reading status must neither quote the unused stone nor consume a portal.",
     "files": [
@@ -7066,7 +7066,7 @@
     "title": "Keep independent portal budgets for identical map rolls",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_map_opens_with_six_portals_and_its_instance_is_kept.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_map_stays_open_however_often_its_player_leaves_and_its_instance_is_kept. Maps no longer have a portal budget. Missing: two characters with the same seed and stone.",
     "task": "Activate matching nodes for two characters with equal Atlas seeds and identical waystone stats. Enter one run and close it.",
     "verify": "Compare run identity, assigned instance and portals. Closing one character’s map cannot remove or spend another character’s portals.",
     "files": [
@@ -7103,7 +7103,7 @@
     "title": "Match map activation and kill credit to the live named boss count",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.Killing_the_map_boss_completes_the_node_and_saves_the_atlas. Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "evidence": "Baseline test: EndgamePoe2Tests.Killing_the_map_boss_completes_the_node_and_saves_the_atlas. Baseline test: EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once. Rule changed: rares count only where the game lists no boss (Rare_monsters_do_not_complete_a_map_without_its_boss, An_area_the_game_lists_no_boss_for_can_be_completed), so the asked fallback to a rare does not apply elsewhere. Missing: two different named bosses alive at once.",
     "task": "Place two named boss varieties and a live rare. Kill one boss, the rare and then the other boss. Repeat with one live boss and with both named entries inactive (dormant or at zero life).",
     "verify": "Compare activation targets and kill credit. When any named bosses are alive, only those bosses count and the last one completes the map. Otherwise the rare completes it. Check exactly one completion save per run.",
     "files": [
@@ -7143,7 +7143,7 @@
     "title": "Resolve objective eligibility when rolled and displayed rarities disagree",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once.",
     "task": "Use synthetic monsters with different rolled and object rarity values, plus a control with no rolled rarity.",
     "verify": "Record the effective targets selected at activation and credited at death. Identify which data source takes precedence and when fallback applies.",
     "files": [
