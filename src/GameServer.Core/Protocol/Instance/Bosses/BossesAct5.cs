@@ -71,6 +71,10 @@ public sealed partial class InstanceSessionPoe2
         new("EASLumeriusBossP2LaserBeam", "laser_pulse_3", "GSLumeriusBossP2LaserBeamImpact3", "stance3", "create_laser"),
         new("EASLumeriusBossP2CombinedBeamNuke", "shoot_beam", "GSLumeriusBossP2CombinedBeamNukeImpact", "stance3"),
         new("EASLumeriusBossP2DescryClap", "clap", "GALumeriusBossP2DescryClapImpactCenter", "stance3", "spawn_clappers"),
+        // The Arbiter of Divinity on his feet (his spear combo's clip is another while he still lies there): three cuts and a stab between the first two.
+        // Open: which of ...Slam1 and ...Slam2 the event final_slam sets off, the bolts and the beams.
+        new("EAAAoDP1_ExtendoSpearCombo", "lacerate1", "GAAoDP1_ExtendoSpearComboLacerate1", Drawn: true), new("EAAAoDP1_ExtendoSpearCombo", "dash_stab", "GAAoDP1_ExtendoSpearComboDashStab", Drawn: true),
+        new("EAAAoDP1_ExtendoSpearCombo", "lacerate2", "GAAoDP1_ExtendoSpearComboLacerate2", Drawn: true), new("EAAAoDP1_ExtendoSpearCombo", "lacerate3", "GAAoDP1_ExtendoSpearComboLacerate3", Drawn: true),
         // Jamanra in the maps: his beam ends in its blast, as in the act (RisenKingBeam).
         new("TBPerennialKingBall", "contact", "GSPerennialKingCorruptionBallExplode", Drawn: true),
     ];
@@ -163,7 +167,7 @@ public sealed partial class InstanceSessionPoe2
         double radius = AreaCells(BossGroundRadiusUnits) * Math.Max(0.1, 1 + (b.SkillData(ground)?.Stat("active_skill_area_of_effect_radius_+%_final") ?? 0) / 100.0);
         (int X, int Y)? last = null;
         var way = (X: (double)(cast.At.X - cast.From.X), Y: (double)(cast.At.Y - cast.From.Y));
-        double length = Math.Max(1, Math.Sqrt(way.X * way.X + way.Y * way.Y)), rate = b.Session.MonsterActionSpeed(b.Index, cast.Start) * b.Session.MonsterAttackSpeed(b.Index);
+        double length = Math.Max(1, Math.Sqrt(way.X * way.X + way.Y * way.Y)), rate = b.Session.MonsterActionSpeed(b.Index, cast.Start) * b.Session.MonsterAttackSpeed(b.Index, effect: cast.Move.Effect);
         Look(cast.Start);
         return [];
 
@@ -304,7 +308,7 @@ public sealed partial class InstanceSessionPoe2
                     var own = hits.Use!(ctx, cast).ToList();
                     if (ctx.SkillData(spray.Effect) is not { GeometryShape: { } shape }) return own;
                     double scale = ctx.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
-                    double rate = ctx.Session.MonsterActionSpeed(ctx.Index, cast.Start) * ctx.Session.MonsterAttackSpeed(ctx.Index);
+                    double rate = ctx.Session.MonsterActionSpeed(ctx.Index, cast.Start) * ctx.Session.MonsterAttackSpeed(ctx.Index, effect: cast.Move.Effect);
                     var goesOn = ctx.Session.StillActs(ctx.Index, cast.Start);
                     ctx.Schedule(cast.Start + spray.Seconds![0] / (rate > 0 ? rate : 1), t =>
                     {

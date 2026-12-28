@@ -85,14 +85,21 @@ public sealed partial class InstanceSessionPoe2
     private RollSums _rollSent = PlainRoll;
 
     // In ascending order of the keys: the client looks a stat up by halves.
-    private static IReadOnlyList<(uint Key, int Value)> RollRecordStats(RollSums sums) =>
+    private static IReadOnlyList<(uint Key, int Value)> RollRecordStats(RollSums sums) => [.. ((IEnumerable<(uint Key, int Value)>)
     [
         .. Poe2Build.Is100 ? [(UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
         (DodgeRollBaseTravelDistanceStat, sums.Base), .. sums.Steers ? [(RollFollowsKeysStat, 1)] : Array.Empty<(uint, int)>(),
         (DodgeRollTravelDistanceStat, sums.Distance),
         .. Poe2Build.Is100 ? [(VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
         .. sums.Speed != 0 ? [(DodgeRollSpeedStat, sums.Speed)] : Array.Empty<(uint, int)>(),
-    ];
+        .. Poe2Build.Is100 ? [(RollPushinessStat, 5)] : Array.Empty<(uint, int)>(),
+    ]).OrderBy(s => s.Key)];
+
+    /// <summary>dodge_roll_additional_pathfinder_pushiness_modifier, which the client's roll reads: 5 in every roll the official server sent.</summary>
+    public static uint RollPushinessStat => Poe2Build.Stat(0x5010u);
+
+    /// <summary>The stun threshold's increase while she rolls (recorded on the official server: from the start of each of 43 rolls to its end or to the sprint).</summary>
+    public const int RollStunThreshold = 100;
 
     // The client's sums (1.0: 0x142822e80 and 0x142643060) for a roll beginning now, before it counts as one itself.
     private RollSums RollSumsAt(double now) => TravelSumsAt(now) with { Steers = _wasd && Poe2Build.Is100 };

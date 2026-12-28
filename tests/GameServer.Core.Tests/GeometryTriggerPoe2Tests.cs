@@ -154,7 +154,7 @@ public class GeometryTriggerPoe2Tests : SharedState
             Skills: Poe2Bosses.SkillsFor(table.Find(Act1BossScripts.Beira)!, 2, attack)), v, Level2, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [beira], random: new Random(1)) { BossTable = table };
-        var move = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "GTCarrionCroneIceSpikeFieldEnemyTargeted");
+        var move = Act1BossScripts.BeiraByGuides.Phases[0].Moves.Single(m => m.Effect == "GTCarrionCroneIceSpikeFieldEnemyTargeted");
         session.OverrideBoss(Act1BossScripts.Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         Act1BossScripts.SpawnedObjects = spawned;
@@ -178,16 +178,21 @@ public class GeometryTriggerPoe2Tests : SharedState
         try
         {
             var session = Beira(Poe2Bosses.Parse(Json));
-            var sent = Run(session, 0, 4);
+            var sent = Run(session, 0, 2);
             var spikes = sent.Where(CreatesSpike).ToList();
-            Assert.Equal(6, spikes.Count);                           // six waves of one spike (no walk map: every cell)
+            Assert.Equal(6, spikes.Count);                           // six waves of one spike (no walk map: every cell): the signs, their clip held
+            Assert.All(spikes, m => Assert.Contains("08" + "03000000" + "00000000" + "00000000", Convert.ToHexString(m)));
+            Assert.DoesNotContain(sent, m => m[0] == 0x01 && m[1] == 0xcd);
+            sent.AddRange(Run(session, 2.05, 7));
+            Assert.Equal(18, sent.Count(CreatesSpike));              // the sign, the spike, its withering
+            Assert.Equal(6, sent.Count(m => CreatesSpike(m) && Convert.ToHexString(m).Contains("08" + "01000000" + "00000000" + "0000803F")));
             // The first spike stands on the player's cell: Positioned's x, y follow the type and the blob's length.
             var first = spikes[0];
             int blob = 17 + 1;                                       // after the type: the compact blob length
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 2)));   // the blob is little-endian
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 6)));
             Assert.Contains(sent, m => m[0] == 0x01 && m[1] == 0xcd);  // its hit at the clip's contact
-            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // removed when offering_start_01 (2 s) ends
+            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // each stage goes
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }

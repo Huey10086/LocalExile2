@@ -45,7 +45,7 @@ public class DodgeRollPoe2TestsDistance
 
     static byte[] Record(int start, int travel) => InstanceGemsPoe2.ActorSkills(0x1000, [Poe2StartingSkills.For(Warrior).Single(s => s.Id == Poe2StartingSkills.DodgeRollId) with
         { Stats = [.. Poe2Build.Is100 ? [(InstanceSessionPoe2.UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
-            (InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel),
+            (InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), .. Poe2Build.Is100 ? [(InstanceSessionPoe2.RollPushinessStat, 5)] : Array.Empty<(uint, int)>(), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel),
             .. Poe2Build.Is100 ? [(InstanceSessionPoe2.VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>()] }]);
 
     // Rolls east: the cells it goes, and what goes to the client before the roll's own action.

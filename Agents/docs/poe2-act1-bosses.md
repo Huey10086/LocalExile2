@@ -40,6 +40,9 @@ clip plays; what the skill triggers is not delivered), **gap**.
 
 ## The Bloated Miller (G1_1, level 1)
 
+Since 2026-12-27 the fight follows one recording of the official server (PORTING-POE2.md, "The Miller as recorded"): the table charges instead of the shield charges, the enraged one from 60 % life, no
+stance change. `Game_POE2_MILLER_RECORDED=0` brings back the script this table describes.
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him) | built |
@@ -179,7 +182,10 @@ The third stat raises the loop to about 27 cells/s; `base_movement_velocity_+%` 
 there. The Far row's extra distance is 50, so 8 of the 58 cells are unexplained. These stats
 change nothing for Enraged's stop. **No capture shows whether an official server sends them.**
 
-**The server differs from this client**: it deals the hit at a fixed 0.8 or 1.0 s at any
+**Since 27 December 2026 the server follows this** (`Poe2TableCharge`): all three run from their start clip at 16 cells/s (Enraged
+26.4: the table row's haste, 65 %), stop at the player's body or a wall and hit on the way in; a heavy stun ends the run. The test
+`The_Millers_charges_stop_when_and_where_the_client_stops_them` holds five of the clear rows within 0.12 s and two cells. Not
+followed: the side step of a blocked Enraged. Not yet seen again in the client. Before that the server did not follow it: it dealt the hit at a fixed 0.8 or 1.0 s at any
 distance (1.6 s before contact for Far at 40 cells), also where the client's body cannot
 reach the player, and leaves the boss at his starting cell. This investigation did not change that.
 
@@ -189,6 +195,9 @@ event; any official server session. The Far landing without the speed stat at 40
 cut off by the next sample.
 
 ## Beira of the Rotten Pack (G1_2, level 2)
+
+Since 2026-12-27 the fight follows one recording of the official server (PORTING-POE2.md, "Beira as recorded"): the corpses from the start, wolves from 87 %, spike field and frost waves from 81 %, wider
+reaches. `Game_POE2_BEIRA_RECORDED=0` brings back the script from the guides (`BeiraByGuides`).
 
 Her skills are bosses.json's UrchinHagBoss row (Actor ids `0x102` + the skill's place); her clips are
 Carrion_Crone.act / .ao (animation-clips.json). Code: `Act1BossScripts.BeiraScript` and the helpers below it;
@@ -218,12 +227,16 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 
 ## The Devourer (G1_3, level 3) and its tail
 
+Since 2026-12-27 the fight follows one recording of the official server (PORTING-POE2.md, "The Devourer as recorded"); the script this table describes comes back with
+`Game_POE2_DEVOURER_RECORDED=0`. New there: burrows end on the room's points, BurrowSpam travels, the Eruption hits at 3.0 s with four grubs, the spray, and a tail that comes for one slam and goes.
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | MeleeMudBurrowerBite / Left / RightCleave | `melee` | action | melee | built |
 | MPAMudBurrowerBloodProj | `monster_projectile_weapon` | projectile | the shot | built (drawing: projectile agent) |
 | MudBurrowerEpicBurrowNoRetarget | `teleport` (Teleport, no `skill_behaviour_variation`), Teleport = submerge_emerge_01 (contact 1200 ms) | body move | `0x1c8` aimed at the player's cell at the cast, no target object; the estimate on that cell from the contact; a 16-cell circle there | built (circle ours; its 2.2 s ours: the clip's `geotrigger` is at 3000 ms) |
-| MudBurrowerBurrowSpam | `minotaur_burrow` (MinotaurBurrow) | body move | a circle at the player | gap: MinotaurBurrow not decoded; no untargetable time (the clip's `stop_collidable` / `start_collidable`) |
+| MudBurrowerBurrowSpam | `minotaur_burrow` (MinotaurBurrow) | body move | a circle at the player | built as recorded (dive 0.65 s over 20 cells, 60 cells a second, up in 1.0 s); MinotaurBurrow is not decoded, no untargetable time |
+| GAMudBurrowerDivePush | `geometry_spell`, row 1688 (a strip 18 wide from him to the target, grown in 400 ms), `global_knockback`, distance +20 %, `base_deal_no_damage` | part | at the dive's `dive_push` (150 ms), towards the player; the action hit with the push alone, only with `Game_POE2_PLAYER_KNOCKBACK=1` | built, not seen in the client; that the event sets it off is inferred from the names. `base_knockback_speed_+%` 50 is not modeled |
 | GAMudBurrowerHeadSlam | `geometry_attack`, GroundSlam | action | a cone | built, ours (shape) |
 | MudBurrowerGoopGT | `geometry_trigger` 355 → MPAMudBurrowerGoopSmallBall (14 waves, one per contact of spit_epic_01) | triggered projectiles | a 45-cell cone | gap: origin 6 (ahead by row +0x40) is not decoded |
 | Start of the fight | `create_untransitioned` hides him; boss.arm's `mapboss` is at the arena's edge, 76 cells from its middle | Emerge3, then Transitionable 2 | at 85 cells (so by the middle), arena 155 cells; he does not walk (`immobile`), the NoRetarget burrow reaches any cell of it | built, ours (distances) |
@@ -347,9 +360,29 @@ him. QuestStates 26 says which obelisk calls him: "Destroy the Rust King guardin
 the one beside it, and opens and gives its rune when he dies (`InstanceSessionPoe2.QuestObjects.cs`). A character with
 TreeOfSoulsRedValeBossSlain that left the rune behind gets it without another fight (our choice).
 
-Not served: the inert object itself (he appears without its emerge clip and line), and the fights the first two obelisks
-start (`ControllerSpawner`, the control zone of radius 120, `quest_drop` after them): which monsters come, and when, is
-server code that is not shipped. Not seen live.
+Not served: the inert object itself (he appears without its emerge clip and line).
+
+**The first two obelisks' fights** (`InstanceSessionPoe2.ObeliskFights.cs`, Game_POE2_OBELISK_FIGHTS, on). Recorded twice on the
+official server on 27 Dec 2026 (1.0.1). The click makes the obelisk glow (activate 1, unclickable 1, changed in place: its `.ot`
+plays a change, not a creation) and creates `Daemon/RustKingQuestChestDaemon_` (MonsterVarieties 438) there. The daemon's skills
+GeometryTriggerRustKingDaemonSummon1 to 5 (GeometryTrigger rows 346-350, RustKingSummonSkeleton) start together 1.02 s after it:
+
+| Call | Soldiers | One every | Ring round the obelisk |
+|---|---|---|---|
+| 1 | 1 | – | 25-35 cells |
+| 2 | 2 | 0.75 s | 36-45 |
+| 3 | 3 | 0.83 s | 46-55 |
+| 4 | 4 | 0.88 s | 56-65 |
+| 5 | 5 | 0.80 s | 66-75 |
+
+So five at once and all fifteen within 3.2 s; both recordings fit within 0.05 s. The kinds are the three `RustedSoldier*Quest`
+(of thirty 11 with a sword, 9 with sword and shield, 10 with a bow: a third each is inferred; no table links them to the daemon).
+Each emerges as the Rust King's soldiers do. About 0.1 s after the last one's death the obelisk opens and drops its Runed Artifact.
+We place no daemon (nothing of it is seen) and not the `ServerEffect` object recorded at each soldier's cell, whose look is unknown.
+
+The journal as filmed: "Investigate the Obelisks of Rust" (…ObeliskSeen) about 65 cells from the first obelisk, "Defeat the Monsters"
+(…RunesSeen with …FightActive) at the click, "Collect Runes of Power" (…FightActive off) as the last one dies, the same for "Defeat
+the Rust King" (…BossActive). …RunesSeen is off outside the vale: in Clearfell with two runes it read "Investigate …" again.
 
 ## The Rotten Druid (G1_6 / G1_10)
 
@@ -389,10 +422,11 @@ server code that is not shipped. Not seen live.
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | Melee swipes, slashes, combos (and the bell's) | `melee` | action | melee | built |
-| CrowbellDoubleSlamEAA / BellSlamEAA / SlamWaveEAA / BellWhirlEAA | `empty_action_attack*` (their TriggerGA parts have no GeometryTrigger row) | action | circles / lines | built, ours |
+| CrowbellDoubleSlamEAA / BellSlamEAA / SlamWaveEAA / BellWhirlEAA | `empty_action_attack*` (their TriggerGA parts have no GeometryTrigger row) | action | the ground slams strike at groundslam_01's `geotrigger1` and `geotrigger2` (803, 1267 ms) and, in stance2, at enraged_groundslam_01's five (1734 to 3600 ms), each where its event is; the others circles / lines | built; the others ours |
 | DTTCrowbellLeapSlam | `dash_to_target`, LeapSlam = leapslam_01 (leave_ground 736, hit_ground 1306 ms), `walk_emerge_extra_distance` −7 | body move | the leap followed; a 12-cell circle where he lands, at hit_ground | built (radius ours) |
 | CrowbellBellCharge | `shield_charge`, `shield_charge_extra_distance` 30, `base_movement_velocity_+%` 45, `base_deal_no_damage` | body move | the run to the player's cell + 30 at MovementSpeed × 1.45; the hit when it passes the player is CrowbellBellChargeTriggerGA's (× 1.4) | built, off by default as the Miller's (ShieldCharge) |
 | The bell at 50 % | ChangeToStance3 (CrowBell.act stance3 "no enrage, with bell", `grabbing_bell_01`), `with_bell` | stance + states | sent; the bell's moves (stance3's keys) | built, threshold web:poe2wiki ("At about half health"). Stance2 ("enrage, no bell": `enrage_01`, the *Enraged moves) is not used: when the real fight enters it is server AI. |
+| Clips of a stance | A `stance` block replaces keys of the ACT, not only adds some: with the bell Flurry is bell_combo_01 (4000 ms, `geotrigger` 1804), OffMelee bell_attack_02 (`contact` 827), GroundSlam bell_attack_01 (`smash` 850, `geotrigger` 900, 256 units ahead); enraged he has clips of his own too | animation-clips.json `stanceActs`, `Poe2AnimationClips.InStance` | every lookup of a clip, its length and its events goes by the stance the last ChangeToStance action named (`InstanceSessionPoe2.Stances.cs`), for every monster | built; off with `Game_POE2_STANCE_CLIPS=0`; a file made before has no `stanceActs`: run `animation_clips.py` and then `voice_lines.py` again |
 
 ## The King in the Mists (G1_12, level 11) and the treant
 
@@ -416,7 +450,7 @@ server code that is not shipped. Not seen live.
 | GAExecutionerMegaSlam, EASExecutionerGuillotineDrop, EAAExecutionerLeapSlam | `geometry_attack` / empty actions | action | circles | built, ours |
 | ExecutionerChannelledSlam | `supercharged_slam` (class ChannelledSlam), no Animation | channel | never used | crashes the client: the class's start reads the position of the `contact` event of the clip that ends the channel (0x1417b01a0 → 0x1420fe9af), and a skill without an Animation has no such clip, whatever his ACT or stance. Inferred: a leftover of the data. His charged slam is GAExecutionerMegaSlam (`1h_charge_up_slam_01`) |
 | EAAExecutionerSummonTaunt | `empty_action_spell`, Taunt | summon | minions woken | built |
-| "I grow impatient!" at 50 % | EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01, 2033 ms; GuillotineExecutioner.act has no two-handed stance: stance2 is his pre-emerge stance, stance3 the leap's end) | action | the action, no stance change | built, threshold ours |
+| "I grow impatient!" at 50 % | GuillotineExecutioner.act has no two-handed stance: stance2 is his pre-emerge stance, stance3 the leap's end. EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01, 2033 ms) and EASExectionerReturnTo1h (5985) are not used | script | no clip and no message of its own; he calls one helper more. The change to two hands is a leftover (inferred): the ACT names none of the rig's 2h clips and no clip for GAExecutioner2H, his line for the change is on the clip 1h_to_2h, which the ACT does not name, and the axe hung 1 to 3 m beside him while 1h_to_2h_taunt_01 ran (our client) | built, threshold ours |
 
 ## Candlemass, the Living Rite (G1_15, level 15)
 

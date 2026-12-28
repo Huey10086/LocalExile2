@@ -99,7 +99,7 @@ public sealed partial class InstanceSessionPoe2
                 case MonsterMoveKind.Projectile: return toPlayer <= (kit.ClosesIn ? Math.Max(m.MaxCells, reach) : m.MaxCells) && clear && sees;      // (also one that needs no line: its shot would stop there)
                 case MonsterMoveKind.Mortar or MonsterMoveKind.Area or MonsterMoveKind.Curse:
                     return toPlayer >= m.MinCells && toPlayer <= KitFarthest(i, m, reach) && Open(m) && KitReaches(i, m, at, player, reach);
-                case MonsterMoveKind.Dash: return !immobile && toPlayer >= m.MinCells && toPlayer <= m.MaxCells && clear;
+                case MonsterMoveKind.Dash: return !immobile && toPlayer >= m.MinCells && toPlayer <= m.MaxCells && clear && sees;
                 case MonsterMoveKind.Teleport: return !immobile && toPlayer <= m.MaxCells && (!MonsterStartLine || KitTeleport(i, m, at, player) is not null);
                 case MonsterMoveKind.Summon: return toPlayer <= m.MaxCells && DormantOf(m.SummonVariety).Count > 0 && Open(m);
                 case MonsterMoveKind.DetonateDead: return m.Corpses is { } blast && toPlayer <= m.MaxCells + blast.RadiusCells && CorpseNear(player, at, m.MaxCells, blast, now) is int corpse && (m.NeedsNoLine || Line(CorpseCell(corpse, now)));
@@ -203,8 +203,8 @@ public sealed partial class InstanceSessionPoe2
                 target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
             }
             s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
-            if (TooShortALeg(s, target, now)) target = at;
-            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
+            if (TooShortALeg(s, target, now)) target = RunsAlong(s, at, player, now) ?? at;
+            if (s.Walk.Go(target, now, MonsterCorrectionSeconds, onlyWithAWay: OnlyWithAWay) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
         if (s.Walk.Stop(now) is { } hold) sent.Add(SendWalk(MonsterId(i), s.Walk, hold, now));
@@ -223,6 +223,12 @@ public sealed partial class InstanceSessionPoe2
     // gives up only when it finds no path).
     private const double StepSeconds = 1.5, StepPauseSeconds = 3;
 
+    // The bounds one cell narrower where a slam's shape misses the target from the last cell of them (whole cells: it may take one there from one side
+    // and not from the other), so that the monster comes that cell on instead of standing there without ever using it.
+    private (int Near, int Far)? KitInside(int i, MonsterMove m, (int X, int Y) at, (int X, int Y) foe, double reach) =>
+        KitGround(i, m) && KitStarts(i, m, reach) is var (near, far) && far > near && Distance(at, foe) is var d && d > far - 1 && d <= far
+        && far - 1 >= TouchCells(i) && !KitReaches(i, m, at, foe, reach) ? (near, far - 1) : null;
+
     // The cell from which a ready slam starts that does not from here; null: none, or none to be reached.
     private (int X, int Y)? KitStep(int i, MonsterKit kit, KitState k, bool swings, (int X, int Y) at, (int X, int Y) foe, double reach, double now)
     {
@@ -232,7 +238,7 @@ public sealed partial class InstanceSessionPoe2
         {
             // (One it uses without a cooldown beside a plain swing takes its turn with that: only the one it has rolled.)
             if (m.Generic || m.Basic && swings && m != k.Wants || k.Ready.TryGetValue(m, out double ready) && now < ready) continue;
-            if (KitStepBounds(i, m, reach, d) is not { } from) continue;
+            if ((KitStepBounds(i, m, reach, d) ?? KitInside(i, m, at, foe, reach)) is not { } from) continue;
             // (Nearer than its shape takes anyone, though the client would start it: with a swing it swings instead of stepping back.)
             if (swings && d < from.Near && d >= KitMinimum(i)) continue;
             if (StepInto(i, at, foe, from, now) is not { } leg) continue;
@@ -337,8 +343,8 @@ public sealed partial class InstanceSessionPoe2
     private bool KitBlowSeen(int i, MonsterMove m, double reach, bool swings)
     {
         if (m.Kind != MonsterMoveKind.Melee || !Poe2AnimationClips.Enabled || _monsters[i].Variety is not { } v || NextChainPart(i, KeyOfMove(i, m)) is not { } key) return true;
-        return !(swings && AnimationClips.PlaysNothing(v.Id, key))
-            && AnimationClips.StrikesAhead(v.Id, key, UpcomingSequence(MonsterId(i)), _monsters[i].Object.Model, (int)Math.Ceiling(KitFarthest(i, m, reach)), m.ActionSeconds, SweepReach(v));
+        return !(swings && AnimationClips.PlaysNothing(Stanced(i, key), key))
+            && AnimationClips.StrikesAhead(Stanced(i, key), key, UpcomingSequence(MonsterId(i)), _monsters[i].Object.Model, (int)Math.Ceiling(KitFarthest(i, m, reach)), m.ActionSeconds, SweepReach(v));
     }
 
     // Whether a move started now takes what stands at `aim` (a move without a shape of its own, or with the rule off: yes).
@@ -418,7 +424,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
         sent.AddRange(ResyncIfDrifted(i, now));
-        double slow = MonsterActionSpeed(i, now) * MonsterAttackSpeed(i, move.Spell);
+        double slow = MonsterActionSpeed(i, now) * MonsterAttackSpeed(i, move.Spell, move.Effect);
         double seconds = move.ActionSeconds / slow, delay = move.DelaySeconds / slow;
         // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length; the
         // action's own sequence seeds the clip the client picks.
@@ -871,11 +877,10 @@ public sealed partial class InstanceSessionPoe2
     public const string ReleasedEffectType = "Metadata/Effects/PermanentServerEffect";
 
     // The released effect's object at the target, removed when its clip ends (S→C 0x2f7, then 0x2fa).
-    private byte[] ReleasedEffectObject(Poe2MonsterSkills.ReleasedData r, (int X, int Y) at, double now)
-    {
-        var o = new ServerObjectPoe2(ReleasedEffectType, at.X, at.Y, ["Positioned", "BaseEvents", "Animated"], Model: r.Ao);
-        return SpawnObject(ReleasedEffectType, o.Blob(), now, r.LengthMs / 1000.0).Create;
-    }
+    private byte[] ReleasedEffectObject(Poe2MonsterSkills.ReleasedData r, (int X, int Y) at, double now) => ShowEffect(r.Ao, at, now, r.LengthMs / 1000.0);
+
+    internal byte[] ShowEffect(string ao, (int X, int Y) at, double now, double seconds) =>
+        SpawnObject(ReleasedEffectType, new ServerObjectPoe2(ReleasedEffectType, at.X, at.Y, ["Positioned", "BaseEvents", "Animated"], Model: ao).Blob(), now, seconds).Create;
 
     // Where a teleport goes: a cell the client starts it to (StartLineClear), null without one.
     private (int X, int Y)? KitTeleport(int i, MonsterMove m, (int X, int Y) at, (int X, int Y) player) =>

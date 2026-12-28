@@ -204,14 +204,17 @@ keeps wave 104's rule (a positive resistance down to 0 at most). Not changed her
   times as much (Count Geonor's longest 3.6, Jade Warrior's 3.8; 95 of 133 clips land every sweep at any distance). A clip with a sweep of a shape that is
   not ported (a crescent or an hourglass) still hits once. A melee whose sweeps miss who stands before it is timed by where they come nearest (ours);
   a kit's attack that only goes behind the monster is not started (ours). Off, a swing hits once with the whole hit. Not shown: that the official server deals each of them.
-- **`Game_POE2_LIGHT_STUN_SCALE`** (off; =1 on): two pieces of client evidence contradict each other. The help text (KeywordPopups rows 57 and
-  58) gives a hit of the target's whole life a 100 % light stun chance, and chances under 15 % none: the server's rule. GameConstants
-  has `LightStunRatioScale` 58 and `LightStunRatioScalePlayer` 44 beside the same minimum of 15; the client loads them and never reads
-  them (all 327 callers of the constants' getter `0x142b19330`, build 27491293). On, the chance is 58 % of the hit's share of a monster's
-  threshold and 44 % of a player's, so a hit needs 25.9 % and 34.1 % of it to stun at all (the minimum is for the finished chance, by the
-  text). The same switch has the monsters' `inherent_light_stun_damage_+%_final` (`0x142828f00`: DefaultMonsterStats +0x38, which the
-  schema calls `AltLife2`; 0 % at level 1, 29 % at 65, 59 % at 80): the client works it out and applies it nowhere, so that it multiplies
-  the stun damage is by its name. The heavy stun's build-up uses neither: its own scales only (`0x14221b2bd`), no minimum.
+- **`Game_POE2_LIGHT_STUN_SCALE`** (on; =0 off): the light stun chance is 58 % of the hit's share of a monster's threshold and 44 % of a
+  player's (GameConstants `LightStunRatioScale` 58, `LightStunRatioScalePlayer` 44), none under the minimum of 15, so a hit needs 25.9 % and 34.1 % of
+  it to stun at all. The client loads both and never reads them (all 327 callers of the constants' getter `0x142b19330`, build 27491293), and
+  its help text (KeywordPopups rows 57 and 58) speaks of 100 % for the whole life, but the official server uses them (recorded once, 2026-12-27,
+  1.0.1): 283 of 1472 hits with a bow made a monster flinch, best fit 0.60 to 0.66 times the share of life, 1 is ruled out; 17 of 286 hits on the
+  player, best fit 1.02 to 1.08 (0.44 with the monsters' more for physical and melee hits is 0.88 to 1.17). The same switch has the monsters'
+  `inherent_light_stun_damage_+%_final` (`0x142828f00`: DefaultMonsterStats +0x38, which the schema calls `AltLife2`; 0 % at level 1, 29 % at 65,
+  59 % at 80): the client works it out and applies it nowhere, so that it multiplies the stun damage is by its name. The heavy stun's
+  build-up uses neither: its own scales only (`0x14221b2bd`), no minimum.
+- **`Game_POE2_STUN_KEEPS_WAY`** (on; =0 off): a light stun halts a monster's walk and the walk goes on when it ends (same recording: 164 of 190 walked
+  on in the very frame, 0.53 s after the flinch began; one hit in its attack begins a new one then, not the rest of the old).
 
 - `monster_base_accuracy_rating` (0x1423c50b0) and the elemental / chaos "more from monster level"
   (0x1423c4510 / 0x1423c4690) read DefaultMonsterStats `Accuracy`, `MoreElementalDamage` (+0x40) and `MoreChaosDamage`

@@ -16,7 +16,7 @@ public sealed partial class InstanceSessionPoe2
     // The key a skill without one of its own plays; null when not known or its class moves the monster itself.
     private string? AskedKeyOf(int i, int effect, bool carries) =>
         AskedClips && !carries && Poe2AnimationClips.Enabled && _monsters[i].Variety is { } v && AnimationClips.AskedKey(v.Id, effect) is { } key
-            && AnimationClips.PlayedKey(v.Id, key) is not null ? key : null;
+            && AnimationClips.PlayedKey(Stanced(i, key), key) is not null ? key : null;
 
     private string? KeyOfMove(int i, MonsterMove move) => move.Animation ?? AskedKeyOf(i, move.Row, move.CarriesItself);
 
@@ -31,19 +31,19 @@ public sealed partial class InstanceSessionPoe2
     // ChainEnds says when it is over.
     private string? TakeChainPart(int i, string? key, double now)
     {
-        if (key is null || !Poe2AnimationClips.Enabled || _monsters[i].Variety is not { } v || AnimationClips.ChainParts(v.Id, key) is not (> 1 and var parts)) return key;
+        if (key is null || !Poe2AnimationClips.Enabled || _monsters[i].Variety is not { } v || AnimationClips.ChainParts(Stanced(i, key), key) is not (> 1 and var parts)) return key;
         var s = _monsterStates[i];
         int part = s.Chain.Parts == parts && now < s.Chain.Until ? s.Chain.Next : 0;
         s.Chain = new(parts, (part + 1) % parts, double.PositiveInfinity, s.SwingSequence);
-        return AnimationClips.ChainKey(v.Id, key, part);
+        return AnimationClips.ChainKey(Stanced(i, key), key, part);
     }
 
     // The key of the part it would play if it started now.
     private string? NextChainPart(int i, string? key)
     {
         if (key is null || !Poe2AnimationClips.Enabled || _monsters[i].Variety is not { } v || i >= _monsterStates.Length
-            || _monsterStates[i].Chain is not { Parts: > 1, Next: > 0 } chain || observationTime >= chain.Until || AnimationClips.ChainParts(v.Id, key) != chain.Parts) return key;
-        return AnimationClips.ChainKey(v.Id, key, chain.Next);
+            || _monsterStates[i].Chain is not { Parts: > 1, Next: > 0 } chain || observationTime >= chain.Until || AnimationClips.ChainParts(Stanced(i, key), key) != chain.Parts) return key;
+        return AnimationClips.ChainKey(Stanced(i, key), key, chain.Next);
     }
 
     // A stun's own animation takes over from the i-th monster's action.

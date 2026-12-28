@@ -26,7 +26,10 @@ public static partial class Act1BossScripts
     /// <summary>The Drowned the Miller raises (SSMMillerZombieHoardSpawn's alternate_minion 1046, a register of these).</summary>
     public const string MillerDrowned = "Metadata/Monsters/Zombies/Lumberjack/LumberingDrownedUnarmedHighAggroRangeMiller";
 
-    public static BossScriptPoe2 MillerScript => new()
+    /// <summary>As recorded on the official server (BossesAct1.Miller.cs), or the script from the guides.</summary>
+    public static BossScriptPoe2 MillerScript => MillerRecordedPoe2.Enabled ? MillerRecorded : MillerByGuides;
+
+    internal static BossScriptPoe2 MillerByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
         // No arena: in the real game he chased a player across the bridge without his fight starting again (seen 2026-12-28).
@@ -106,7 +109,17 @@ public static partial class Act1BossScripts
     // first contact (Puncture, 1210 ms), the expanding cone from ice_nova_01's (641 ms). She is created in stance2
     // (MonsterVarieties Stance; its ACT block is her pre-emerge Idle) and starts the fight with ChangeToStance1 (the
     // framework's intro, BossBase.ot introsequence): stance2 is no phase form, so phase 2 plays no stance change.
-    public static BossScriptPoe2 BeiraScript => new()
+    /// <summary>As recorded on the official server (BossesAct1.Beira.cs), or the script from the guides.</summary>
+    public static BossScriptPoe2 BeiraScript => BeiraRecordedPoe2.Enabled ? BeiraRecorded : BeiraByGuides;
+
+    // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
+    // circles that explode after the delay, dodged side to side. Where: "Small icicles will spawn from the
+    // ground around her" (web:poe2wiki.net/wiki/Beira_of_the_Rotten_Pack, its "Creeping Frost"; before:
+    // round the player, ours). Their creeping forward in a line afterwards is not built.
+    static BossMovePoe2 BeiraCorpses => BossMovePoe2.Custom("EGCarrionCroneCorpseDetonate", (b, cast) => ScatterCircles(b, cast, b.Cell(cast.Start), count: 3,
+        spreadCells: 14, radiusCells: 9, delaySeconds: 2.0, onTarget: false, damage: SpellDamage(b, 12.5)), weight: 1, cooldown: 10, maxCells: 40);
+
+    internal static BossScriptPoe2 BeiraByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
         Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
@@ -149,12 +162,7 @@ public static partial class Act1BossScripts
                     // at the row's points round her, each rising from the ground and revived by her revive wave (RaiseWolf,
                     // BeiraReviveWave). The burst deals no damage.
                     BeiraWolfSummon,
-                    // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
-                    // circles that explode after the delay, dodged side to side. Where: "Small icicles will spawn from the
-                    // ground around her" (web:poe2wiki.net/wiki/Beira_of_the_Rotten_Pack, its "Creeping Frost"; before:
-                    // round the player, ours). Their creeping forward in a line afterwards is not built.
-                    BossMovePoe2.Custom("EGCarrionCroneCorpseDetonate", (b, cast) => ScatterCircles(b, cast, b.Cell(cast.Start), count: 3,
-                        spreadCells: 14, radiusCells: 9, delaySeconds: 2.0, onTarget: false, damage: SpellDamage(b, 12.5)), weight: 1, cooldown: 10, maxCells: 40),
+                    BeiraCorpses,
                 ],
             },
         ],
@@ -440,6 +448,17 @@ public static partial class Act1BossScripts
     /// <paramref name="radiusCells"/> of it takes <paramref name="damage"/> at the clip's first contact. Null when the
     /// data lacks the rows, a row uses what <see cref="GeometryTriggerData.Supported"/> excludes, or the switch is off.
     /// </summary>
+    const string IceSpikeType = "Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarrionCrone/IceSpike";
+
+    /// <summary>Beira's ice spikes in their three stages: the sign on the ground, the spike, its withering (env <c>Game_POE2_SPIKE_STAGES=0</c>: the spike at once,
+    /// and no sign). The type (IceSpike.ot) shows the sign from the start of offering_start_01 to its contact and has a timer "thrust". Recorded on the official
+    /// server (23 spikes): each is there for 5.1 s; the film has it come out of the ground 2.2 to 2.4 s after its sign and shrink in the last second. So the timer
+    /// holds the clip for 2 s (ours, from those two), then come its 2 s and offering_end_01's 1 s. How the official server tells the client to go on is
+    /// not known: ours makes the object anew for each stage.</summary>
+    public static bool SpikeStages { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPIKE_STAGES") != "0";
+    public const double SpikeSignSeconds = 2.0, SpikeEndSeconds = 1.0;
+    const int SpikeStartClip = 3, SpikeEndClip = 1;   // rig.ast: impale_01, offering_end_01, offering_idle_01, offering_start_01
+
     // One use of the spawn part at a point: the object (0x2f7, removed after its default clip), the hit at its contact and,
     // with a variety, one dormant monster of it woken there when the clip ends.
     // With `explosion` (a geometry skill of the boss's, the object's own hit), the hit is that skill's shape with the
@@ -448,7 +467,7 @@ public static partial class Act1BossScripts
         (int Min, int Max)? damage, double now, string? variety = null, string? explosion = null)
     {
         var o = spawn.Objects[spawn.Objects.Length == 1 ? 0 : b.Random.Next(spawn.Objects.Length)];
-        double hitAt = now + (o.ContactMs is [var ms, ..] ? ms / 1000.0 : 0);
+        double hitAt = now + (o.ContactMs is [var ms, ..] ? ms / 1000.0 : 0) + (o.Type == IceSpikeType && SpikeStages ? SpikeSignSeconds : 0);
         if (damage is { } hit && (explosion is null || !b.HitGeometry(b.SkillData(explosion), at, at, hit, hitAt)))
             b.HitAs(explosion, () => { b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, hit, t)); return []; });
         double length = o.ClipMs is int clipMs ? clipMs / 1000.0 : double.PositiveInfinity;
@@ -461,7 +480,10 @@ public static partial class Act1BossScripts
         {
             SharedTimers = o.SharedTimers,
         };
-        return [b.CreateObject(o.Type, obj.Blob(), now, length)];
+        if (o.Type != IceSpikeType || !SpikeStages) return [b.CreateObject(o.Type, obj.Blob(), now, length)];
+        b.Schedule(now + SpikeSignSeconds, t => b.MonsterAlive(b.Index) ? [b.CreateOwnObject(o.Type, obj.Blob(), t, length)] : []);
+        b.Schedule(now + SpikeSignSeconds + length, t => b.MonsterAlive(b.Index) ? [b.CreateOwnObject(o.Type, (obj with { Clip = (SpikeEndClip, 0, 1) }).Blob(), t, SpikeEndSeconds)] : []);
+        return [b.CreateOwnObject(o.Type, (obj with { Clip = (SpikeStartClip, 0, 0) }).Blob(), now, SpikeSignSeconds)];
     }
 
     public static IEnumerable<byte[]>? TriggeredSpawns(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
@@ -521,7 +543,7 @@ public static partial class Act1BossScripts
         else if (part.Active.StartsWith("summon", StringComparison.Ordinal))
         {
             if (variety is null) return null;
-            use = (point, t) => b.Summon(variety, 1, NearestWalkable(b, point), 0, t,
+            use = (point, t) => b.Summon(RustKingSoldierOf(b, variety), 1, NearestWalkable(b, point), 0, t,
                 onSummoned is null ? null : (k, wt) => onSummoned(b, cast, k, wt), again, part);
         }
         else
@@ -695,7 +717,10 @@ public static partial class Act1BossScripts
     public const string DevourerTail = "Metadata/Monsters/MudBurrower/MudBurrowerTailBoss_";
     public const string DevourerGrub = "Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeEmergeSummoned1_";
 
-    public static BossScriptPoe2 DevourerScript => new()
+    /// <summary>As recorded on the official server (BossesAct1.Devourer.cs), or the script from the guides.</summary>
+    public static BossScriptPoe2 DevourerScript => DevourerRecordedPoe2.Enabled ? DevourerRecorded : DevourerByGuides;
+
+    internal static BossScriptPoe2 DevourerByGuides => new()
     {
         // boss.arm puts him at the arena's far edge: its middle (BossRoomMinimapIcon) is 76 cells away, its far side 137,
         // its entrance (the "telepad" point) 148. He waits invisible, so the fight starts by the middle of the arena, and
@@ -726,8 +751,10 @@ public static partial class Act1BossScripts
         BossMovePoe2.Melee("MeleeMudBurrowerLeftCleave", weight: 2),
         BossMovePoe2.Melee("MeleeMudBurrowerRightCleave", weight: 2),
         BossMovePoe2.Projectile("MPAMudBurrowerBloodProj", weight: 3),
-        // Submerge: dives and resurfaces (a ring on emerge, −50 %).
-        BossMovePoe2.Circle("MudBurrowerBurrowSpam", radiusCells: 10, delaySeconds: 1.4, weight: 1, cooldown: 3, at: BossAim.Target),
+        // Submerge: dives and resurfaces (a ring on emerge, −50 %). As he dives he pushes her away: GAMudBurrowerDivePush, a strip 18 cells wide from him to
+        // her that grows for 0.4 s, no damage, at the clip's dive_push (150 ms). That the event sets it off is inferred from the two names, and that it goes to her.
+        BossMovePoe2.Circle("MudBurrowerBurrowSpam", radiusCells: 10, delaySeconds: 1.4, weight: 1, cooldown: 3, at: BossAim.Target)
+            .Striking(besides: true, new BossPartPoe2("GAMudBurrowerDivePush", "dive_push") { Damage = _ => InstanceSessionPoe2.PlayerKnockback ? (0, 0) : null }),
         // Eruption: under the player, a big emerge slam (×3), insects. ActiveSkills teleport (ActionTypes Teleport, no
         // skill_behaviour_variation): Teleport = submerge_emerge_01 (4500 ms) puts him on the 0x1c8's target cell, the
         // player's at the cast ("NoRetarget"), at its first contact (1200 ms); the slam where he comes up.
@@ -741,7 +768,9 @@ public static partial class Act1BossScripts
             .Triggered(radiusCells: 8, explosion: "GAMudBurrowerGoopSmallImpact"),
     ];
 
-    public static BossScriptPoe2 DevourerTailScript => new()
+    public static BossScriptPoe2 DevourerTailScript => DevourerRecordedPoe2.Enabled ? DevourerTailRecorded : DevourerTailByGuides;
+
+    internal static BossScriptPoe2 DevourerTailByGuides => new()
     {
         ShowBar = false,
         Immobile = true,
@@ -811,7 +840,9 @@ public static partial class Act1BossScripts
     public const string RustKingSoldier = "Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierOneHandSwordBoss";
     public const string RustKingShield = "Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierOneHandSwordShieldBoss_";
 
-    public static BossScriptPoe2 RustKingScript => new()
+    public static BossScriptPoe2 RustKingScript => RustKingRecordedPoe2.Enabled ? RustKingRecorded : RustKingByGuides;
+
+    internal static BossScriptPoe2 RustKingByGuides => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 2, StartStates = [("pre_emerge_hidden", 1)] },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
@@ -1032,10 +1063,15 @@ public static partial class Act1BossScripts
                     BossMovePoe2.Melee("CrowbellMeleeSwipe", weight: 3),
                     BossMovePoe2.Melee("CrowbellMeleeSlash", weight: 2),
                     BossMovePoe2.Melee("CrowbellMeleeCombo", weight: 1),
-                    BossMovePoe2.Circle("CrowbellDoubleSlamEAA", radiusCells: 12, delaySeconds: 1.0, weight: 2, cooldown: 7.5, at: BossAim.Ahead).Tune(hits: 2, every: 0.6),
+                    // Two slams at the events of groundslam_01 (0.803 and 1.267 s; recorded 2026-12-27 with the old 1.0 and 1.6 s: hits 0.2 and 0.3 s
+                    // after the fists). Which part belongs to which event is inferred from the names.
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAA", radiusCells: 12, delaySeconds: 0.803, weight: 2, cooldown: 7.5, at: BossAim.Ahead)
+                        .Striking(false,
+                            new BossPartPoe2("CrowbellDoubleSlamTriggerGA1", "geotrigger1") { Drawn = true },
+                            new BossPartPoe2("CrowbellDoubleSlamTriggerGA2", "geotrigger2") { Drawn = true }),
                     // dash_to_target, LeapSlam = leapslam_01 (leave_ground 736, hit_ground 1306 ms), 7 cells short of the
                     // player (walk_emerge_extra_distance −7): the hit where he lands.
-                    BossMovePoe2.Circle("DTTCrowbellLeapSlam", radiusCells: 12, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 1.5 /* GACrowbellLeapSlamImpact; 3.0 is the leap_slam's CrowbellLeapSlamTriggerGA */).Tune(min: 15).Body(),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlam", radiusCells: 12, delaySeconds: 1.367 /* the clip's "impact" */, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 1.5 /* GACrowbellLeapSlamImpact; 3.0 is the leap_slam's CrowbellLeapSlamTriggerGA */).Tune(min: 15).Body(),
                     BossMovePoe2.Line("CrowbellSlamWaveEAA", lengthCells: 35, widthCells: 5, delaySeconds: 1.0, weight: 1, cooldown: 7.5, damageMore: 1.3 /* CrowbellSlamWave */),
                 ],
             },
@@ -1052,9 +1088,13 @@ public static partial class Act1BossScripts
                     BossMovePoe2.Melee("CrowbellMeleeSwipeEnraged", weight: 3),
                     BossMovePoe2.Melee("CrowbellMeleeSlashEnraged", weight: 2),
                     BossMovePoe2.Melee("CrowbellMeleeComboEnraged", weight: 1),
-                    // "Repeatedly hits the ground in front" (maxroll): one hit at each contact of enraged_groundslam_01.
-                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 12, delaySeconds: 1.0, weight: 2, cooldown: 15, at: BossAim.Ahead, damageMore: 1.25 /* CrowbellDoubleSlamTriggerGA1Enraged */).Tune(hits: 2, every: 0.6).PerContact(),
-                    BossMovePoe2.Circle("DTTCrowbellLeapSlamEnraged", radiusCells: 18, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 2.35 /* GACrowbellLeapSlamImpactEnraged */).Tune(min: 15).Body(),
+                    // "Repeatedly hits the ground in front" (maxroll): five slams at the events of enraged_groundslam_01 (1.734, 2.216, 2.674, 3.121 and
+                    // 3.6 s; the clip GroundSlam plays in stance2). It has no contact, so two hits came at 1.0 and 1.6 s, before the first slam was seen (recorded 2026-12-27).
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 12, delaySeconds: 1.734, weight: 2, cooldown: 15, at: BossAim.Ahead)
+                        .Striking(false,
+                            new BossPartPoe2("CrowbellDoubleSlamTriggerGA1Enraged", "geotrigger1") { Drawn = true },
+                            new BossPartPoe2("CrowbellDoubleSlamTriggerGA2Enraged", "geotrigger2") { Drawn = true }),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlamEnraged", radiusCells: 18, delaySeconds: 1.367 /* the clip's "impact" */, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 2.35 /* GACrowbellLeapSlamImpactEnraged */).Tune(min: 15).Body(),
                     BossMovePoe2.Line("CrowbellSlamWaveEAA", lengthCells: 35, widthCells: 5, delaySeconds: 1.0, weight: 1, cooldown: 7.5, damageMore: 1.3 /* CrowbellSlamWave */),
                 ],
             },
@@ -1073,8 +1113,8 @@ public static partial class Act1BossScripts
                     // Overhead sunder with the bell, in a line.
                     BossMovePoe2.Line("CrowbellBellSlamEAA", lengthCells: 30, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 6, damageMore: 1.8 /* TriggerGA1 1.5, GA2 2.1: their mean */).Tune(hits: 2, every: 0.5),
                     BossMovePoe2.Line("CrowbellBellCharge", lengthCells: 80, widthCells: 6, delaySeconds: 0, weight: 1, cooldown: 8, damageMore: 1.4 /* CrowbellBellChargeTriggerGA */).Tune(min: 15).Body(),
-                    // Bell swing: twice around him.
-                    BossMovePoe2.Circle("CrowbellBellWhirlEAA", radiusCells: 16, delaySeconds: 1.2, weight: 1, cooldown: 14, at: BossAim.Self).Tune(hits: 2, every: 0.8),
+                    // Bell swing: twice around him, at the contacts of bell_ultimate_01 (1.602 and 2.601 s).
+                    BossMovePoe2.Circle("CrowbellBellWhirlEAA", radiusCells: 16, delaySeconds: 1.602, weight: 1, cooldown: 14, at: BossAim.Self).Tune(hits: 2, every: 0.999),
                 ],
             },
         ],
@@ -1207,12 +1247,13 @@ public static partial class Act1BossScripts
             new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = ExecutionerMoves(false) },
             // "I grow impatient!": no source gives the number; ours 50 %. GuillotineExecutioner.act has no two-handed stance:
             // its stance2 is the pre-emerge stance he is created in (emerge_idle_01, ChangeToStance1 = emerge_01) and stance3
-            // the leap slam's end; the switch to two hands is EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01, the
-            // ACT's own comment; 2033 ms), which the phase starts with.
+            // the leap slam's end. EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01) is left out, as a leftover of a phase with two hands that
+            // the fight no longer has (inferred): his ACT names none of the rig's 2h clips, so he would go on with one hand, and none for GAExecutioner2H
+            // (WeaponAreaOfEffect); his phase line is on another clip (.ot on_1h_to_2h, which the ACT does not name either); and in the client the axe
+            // hung 1 to 3 m beside him for as long as this clip ran (our client, 2026-12-27).
             new BossPhasePoe2("impatient", EnterBelow: 0.5)
             {
                 EnterBasicAction = BossPhasePoe2.NoBasicAction,
-                EnterEffect = "EASExecutionerChangeTo2h", EnterSeconds = 2.033,
                 Moves = ExecutionerMoves(true),
             },
         ],

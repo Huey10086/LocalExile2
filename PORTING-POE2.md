@@ -5187,7 +5187,7 @@ obelisk and the summon point with ControlZone, the stakes, Leitis, Una): no cras
 4. Leitis after the Executioner, and her options giving ReturnToClearfell (camp Leitis appears, her reward is
 reachable). 5. The Lute Box at Una's home drops the Lute. 6. The stakes' `interaction_requires_exact_position` walk;
 three clicks release the Hooded One. The reward pick is inferred from PoE1, the positions are exact only for captured
-areas, and the obelisks skip their skeleton fights (the last one calls the Rust King).
+areas. (The obelisks' fights: Agents/docs/poe2-act1-bosses.md, "The first two obelisks' fights".)
 
 ## Wave 103 — the Act 2 and Act 3 quest audit: boss flags, hand-overs, forced dialogues, caravan stops (2026-11-30)
 
@@ -8107,7 +8107,7 @@ An action without a target is tested against the aimed cell (`0x1421feeb0`: maxi
 Now the server counts the bonus only when the record has it (`Poe2SkillRecordStats.KnownDistanceBonus`), and
 `Game_POE2_MONSTER_DISTANCE_BONUS=1` puts it in the record (off: ten monsters then never begin a slam at a player who stands still), and with it a skill's own `melee_range_+` (79
 skills) as `main_hand_maximum_attack_distance` = the variety's + it: the action reads the sum, never the `+` stat. *Not affected:* spells and dashes, whose base is 120
-cells (`0x1415ddf90`, `0x141d2ab20`) times `spell_maximum_action_distance_+%`. *Open:* the bosses' own range table (`Poe2BossesLate.RangeCells`).
+cells (`0x1415ddf90`, `0x141d2ab20`) times `spell_maximum_action_distance_+%`. The bosses have both since 2026-12-27 ("How far a boss's attack reaches"). *Open:* the bosses' own range table (`Poe2BossesLate.RangeCells`).
 
 **A slam starts at the client's distance, both ways** (2026-12-26; `KitGround`, `KitStep`; `Game_POE2_START_DISTANCE=0`: as before). The test of an
 attack at the ground (`0x1421feeb0`) has a lower bound too, its first comparison: from minimum - 1 to maximum - 1 cells of the aimed cell. Outside of
@@ -9109,7 +9109,7 @@ Tests: `HeldDirectionPoe2Tests`, and `HeldDirectionFilmPoe2Tests` with the recor
 **Bodies in the player's way** (1.0). The step rule is the monsters' ("Monster bodies on the client"), d² < (mover + body)² refused,
 with the player's size 4 while he walks. A held direction goes round them on the client's path ("A held direction"), so he goes round
 a monster or along a crowd's edge and stands where they close him in. Nothing is pushed: the area message `0x1e` would have to set the pushing bit (bit 23, world `+0xd8`),
-and ours does not; whether the official server's does is open. In a roll his size is 0 (the clip's motion hands Positioned no
+and ours does unless `Game_POE2_AREA_PUSHING=0` ("A monster shoves the player along"); that the official server's does is inferred from what its client showed. In a roll his size is 0 (the clip's motion hands Positioned no
 size) and a monster counts with its object_size alone, for the path and for the step: d² < object_size². That is measured, not read in the client: 285 rolls
 of the real client (1.0.1, 2026-12-27; 93 in boss fights, 192 beside packs) played again over the same ground and bodies. With the larger of the two sizes
 and his 4 cells for the path, as before, 45 of them ended or went more than 5 cells beside the client's, up to 46; by object_size 10, and none of the 93. A roll
@@ -9209,7 +9209,7 @@ server puts the skill's distance into the hit's percent (15 cells: +275 %), for 
 *Shove* (`Poe2Shove`; `0x1420f8500`, `0x1420f7e60`, `0x1420f7550`): a body the way touches steps aside cell by cell, across the way, or straight away from
 its start when the way is shorter than two cells (`0x1420f9b27`), and is there when the push is over, however far it had to go (`0x1420fa84a`), if its pushiness is not 0 and more than 9
 below the pushed one's (the player's is 30), on open ground only, and shoves on what it steps into; otherwise the push stops before it.
-*Recorded* 2026-12-27 (look-join-mid12-hitsrath): her Wind Dancer pushes Rathbreaker, who overlaps her, one cell; the client put her 7.8 and 8.5 cells straight
+*Recorded* 2026-12-27 (our client): her Wind Dancer pushes Rathbreaker, who overlaps her, one cell; the client put her 7.8 and 8.5 cells straight
 away from him in 0.107 s. The server put her across his way 0.86 s later, 14 to 22 cells from the client's place, and as she stood there, he set out for his next two
 charges from a cell too near for the client, which walked him farther first: 55 and 63 cells apart.
 *An action that refuses it*: the client asks the target's action before a push (`0x142223f80`, slot `+0x2c0`: `skill_cannot_be_knocked_back`). A boss's record does not carry the stat,
@@ -9865,7 +9865,7 @@ draws nothing (`0x14225d11c`). `0x142451f30` picks the feature: the ConquerorsTe
 
 ### The Conquerors league
 
-Not served, and left out on purpose. By the client's files (build 27491293) it is a game of its own beside the maps, and would need:
+Only its camps in the campaign areas are served (next section); the rest is left out on purpose. By the client's files (build 27491293) it is a game of its own beside the maps, and would need:
 
 - **The site in maps:** the area message 0x1e with the stat `map_conquerors_league` (this server sends its stat lists empty) and
   the same feature in the server's own level, or the two levels differ. Then the site's objects, monsters and supplies
@@ -9879,6 +9879,32 @@ Not served, and left out on purpose. By the client's files (build 27491293) it i
 - **Messages:** those of its panels (missions, troops, town, castles) are not decoded. This is the largest unknown.
 
 A first step that stands alone is the site in maps; without the rest it gives supplies that nothing uses.
+
+#### The camps in the campaign areas
+
+`Poe2SupplyCamps` (`Game_POE2_SUPPLY_CAMPS`, on; only with `Game_POE2_MAP_WORLD=57:<seed>`), compared with one recording of the
+official server (2026-12-27, build 1.0.1: the Mud Burrow, the Grelwood and the Red Vale).
+
+- **Place.** A room line `GenericGuardWerewolfSpawner` (server_only, `league_category` "Conquerors", so it is not among the level's objects
+  but in `Poe2Level.Camps`). The room links it to a `StandardCrate.ao` line by the name "main_chest" (the links after the object lines,
+  as the world map's): there stands the chest `Metadata/Chests/Conquerors/SuppliesChestCampaign`. For the three recorded seeds the
+  generated spawners and crates are on the recorded cells. The Red Vale's `campsite_landmark.arm` has the
+  `G1_5SkeletonCountGuardCamp` besides, also on its cell, without a linked chest.
+- **Monsters.** `ConquerorsHumanPacksPerArea` names two MonsterPacks rows for an area: guards (`_1`) and natives (`_2`), either can be
+  missing (`supply_camps.py` writes `supply-camps.json`). The recorded camps have the kinds and numbers of their rows: no guards in the Mud Burrow, whose row
+  has none; three Court Guards and five wolves with the red Tendril Prowler in the Grelwood; three guards and four Rusted Soldiers with a
+  Risen Arbalest in the Red Vale. The prowler and the arbalest are the rows' additional monsters and the rares of their packs. The
+  skeleton camp's rows are taken by their names (`conq-skeletonguardcamp-*`; inferred, no table links them).
+- **Rarity.** The wolves and soldiers beside a rare are of normal rarity with RareMonsterPack, as in any rare's pack. The guards were
+  magic once and normal once; they and the skeleton camp's packs roll as the area's packs do, never rare (ours). The life of all normal
+  ones is the recorded one. Both recorded rares had 1.30 times the life they have here (406 to 312, 458 to 352): open. MonsterRare12
+  gives 30 % per additional player, but RareMonsterPack's 20 % of the same kind were not on their packs.
+- **The chest** (SuppliesChestBase.ot: states `unlocked` and `opened`) takes no click while `unlocked` is 0. It was opened within three
+  seconds of the last death in all three; that it unlocks with the camp's last monster is ours. It was magic once and rare once.
+- **Not built.** On the official server guards and natives fight each other from the moment the camp wakes. Varek (`VarekSupplies`) comes
+  to the Mud Burrow's camp right after its last monster dies; what he says and gives is not known. The rooms' two "small_chest"
+  crates had no chest in the recording. The league's supplies are not counted. Only the four camps above were seen; the other areas follow from
+  the table. The Prisoners at Clearfell's bridge are not served.
 
 ## Hit timing from animation data (2026-11-30)
 
@@ -13372,8 +13398,10 @@ last. Worked out from the code read before, no recording of an official slip.
   with the object (`0x142332cc0` → `0x142333080`); the third 1: up to the target (its distance is not decoded).
 - Terrain and Everything are cut by the walk map before the first cell with a value below object_size + 1 (`0x142336950` →
   `0x142339130`; nibble 5 is no limit), Everything and ObjectsOnly by bodies (`0x142336a30`).
+- A basic action and a phase's effect end the boss's walk, as a move does (`HaltsWalk`). *Recorded* 2026-12-27 (our client, 19:18:00): the
+  Miller stood in his ChangeToStance2 for 2.48 s while the server's went on walking, 31 cells apart at its end.
 - A push takes the place of the clip's way while it lasts (0.107 s; the clip goes on and turns him); what is left of the way then starts from the cell of
-  the push, and a move event that begins during the push takes it over. *Recorded* 2026-12-27 (look-join-mid11-hits1, Count Geonor and her Wind Dancer; the
+  the push, and a move event that begins during the push takes it over. *Recorded* 2026-12-27 (our client, Count Geonor and her Wind Dancer; the
   client's cells): the server had let the clip go on from its own cell, so after one push in his thrust (18:16:30.18) he stood 9.4 cells ahead of the client's.
   The walk along a root motion alone does the same (inferred).
 - Where bodies stop him the client still *draws* him up to 6 cells into her and puts him back every 0.2 s: in the same record his cell stayed on the
@@ -13499,8 +13527,16 @@ walking, that the spawn's rotation is the facing until it turns, and that a wall
 taken where they stand at the death.
 *Measured against the server* (2026-12-27, the comparer beside a bow fight in MapUberBoss_IronCitadel, 75 deaths): the client played Death (6) or DeathWhileMoving
 (160), never a row by the side of the blow; of over 1000 bodies in all parts none did, among them 48 that stood in this fight. The server had picked by the blow and laid bodies up to 23 cells off, turned by
-90 or 180 degrees (of 22 compared 9 agreed). It now takes Death for all that do not walk, also in a heavy stun, whose rows hang on the same hit angle. Why the angle is not set
-at the death, though our hit goes out right before the life at 0, is not found; with it the client would fall by the side of the blow.
+90 or 180 degrees (of 22 compared 9 agreed). It now takes Death for all that do not walk, also in a heavy stun, whose rows hang on the same hit angle. The angle was missing
+because the client plays our hit about 0.1 ms after the death, though it comes first on the wire (watched in its memory, 2026-12-28, build 27643583: life 0, then the
+row and the dead flag, then angle and valid flag, cleared in the same frame). Why it takes the two in that order is not read.
+*By the side of the blow* (env `Game_POE2_DEATHS_BY_SIDE`, on unless `0`): with the life at 0 before the hit the angle is there, and a standing body falls by
+DeathForward to DeathRight, as on the official server (recorded once, 2026-12-27: 260 of about 760 deaths by the side, 122 DeathWhileMoving; the rest Death, by kinds
+without a clip for the side or for moving). In the lab 92 of 108 fell by the side, the other 16 walked and have no DeathWhileMoving; before, none of 149.
+The server's own corpse follows the same row; in a heavy stun (rows 254 to 256) it stays where it died.
+*A message's place in the frame* (read, 1.0.0 `0x142519b80`, `0x142520b6f`, `0x1425196e0`): the three fields behind the object id (u32, u8, u16) say when the client
+plays it: 0 before it updates its objects, an object's id and a component's index (and a step) right before that component's update, `0xffffffff` after the
+last object. The server sends 0. In the lab the fields change what the client plays (a killing hit marked `0xffffffff` had its angle in time in 10 of 11).
 *A boss* dies by the same rule, without an exception in that handler; of 330 boss types with clips, 113 have a Death
 clip that carries the body 1 to 42 cells. The server does not follow it: no skill of the player or his minions can use a unique's corpse; a
 monster that explodes corpses can, and looks for a boss's where it died.
@@ -13638,6 +13674,58 @@ her; one who never walks stands. A follow-up with a line waits its turn, a silen
 - Only a line stops a line. In the bank of Jamanra's effects four events carry a command on his voice, all of them his death cries. His beam's charge (5.1 to 5.3 s) outlasts the clip too, but
   has `dialogue_sfx`, so it is silent while he speaks; his lightning runs on for up to 1.4 s, four at once. Effects are not waited for.
 - *Not covered:* the lines of parts that a skill triggers, of a knockdown, and those started by a state of the boss. Not seen in the client.
+
+**The Devourer as recorded** (2026-12-27; `Bosses/BossesAct1.Devourer.cs`; env `Game_POE2_DEVOURER_RECORDED`, on unless `0`: the script from the guides). Every number here is
+*recorded once on the official server, 27 Dec, 1.0.1*: one fight, one player, who kept away from him. It shows what he did, not what he never does.
+- *His order.* Clip after clip, the next within 0.04 s, 52 of 57 times; else he stood for 0.56 to 0.76 s (`Rest`, in place of our random 0 to 0.4 s). The blood shot is his main attack (33 of 57,
+  runs of 1 to 6, from 39 to 93 cells). Each of his 16 burrows ended on one of the 31 points the room's file places (28 on the edge, three in the middle; `BossMarkers`), 54 to 118 cells away:
+  from the edge the Eruption takes him to the middle or BurrowSpam to another edge point; from the middle he goes back to the edge. The goop follows his arrival in the middle, BurrowSpam his return to the edge.
+- *BurrowSpam:* a dive of 0.65 s over 20 cells, 60 cells a second, 1.0 s to come up, contact 0.218 s into that. *The Eruption* (MudBurrowerEpicBurrowNoRetarget): his place changes at 1.22 s of the
+  clip, the hit falls at 3.0 s (`geotrigger`; ours was 2.2 s) with four grubs at once. From `stop_collidable` (0.762 s) to `start_collidable` (3.027 s) he blocks nobody (`MonsterState.NoBody`).
+- *He puts her out:* with the hit she slides straight away from his middle, from 4.7 to 12.2 cells in 0.11 s, no jump, no clip of hers. 12 is his object size and 0.107 s a knockback's time, but his skill's
+  data has no knockback and his pushiness is 0. *Not known:* what the official server sends. Ours is the push of a hit (`BossPutsPlayerOut`), so not with `Game_POE2_PLAYER_KNOCKBACK=0`.
+- *The spray* (MPAMudBurrowerSprayProj, numbers from the game data): first seen at 31 % life. *Open* whether it needs low life; ours opens it at 32 %, the latest the fight allows.
+- *The tail* comes and goes, six visits: first 25 s after his first burrow left a body, then 10 to 31 s apart, at the oldest of those bodies; one slam a visit (within 46 cells the round one, up to 76
+  the long one), four grubs with it, gone again 5.6 to 9.3 s after it rose; farther off it waits. No sweep. It is no lasting add and does not come at 75 % life. *Open:* what brings it, and how long it waits (ours 12 s).
+- *Ours:* the weights (set to the recorded shares), that the point is a plain draw among those far enough, the cooldowns the data does not name. As before, for the fight does not show them: bite, left cleave, head slam.
+- Not seen in the client yet. Tests: `DevourerRecordedPoe2Tests` (made-up arena, fixed seeds).
+
+**Beira as recorded** (2026-12-27; `Bosses/BossesAct1.Beira.cs`; env `Game_POE2_BEIRA_RECORDED`, on unless `0`: the script from the guides). *Recorded once on the official server, 27 Dec, 1.0.1*: one fight of
+66 s against a player 10 to 86 cells off. She never walked and one spell followed the other at once (18 of 19 times). The ice spears are her main attack (8 of 20, from 10 to 79 cells), then the shards (four, 22 to 56); the bursting
+corpses came first of all, at full life, and again at 80 %; the wolves at 87 and 17 %, the spike field from 81 %, the frost waves once (51 %, from 49 cells), the runes round the player once (from 86 cells). A life share is only
+"at the latest from": her data names no threshold. Never seen, and as before: her staff and the cone (HagExpandingConeTest). *Ours:* the weights, by those counts; that the arena reaches 95 cells. The 5.33 s clip at 32 % was her
+heavy stun. Not seen in the client. Tests: `BossesRecordedPoe2Tests`.
+*A general rule?* In all three recorded fights the next action followed within about 0.04 s (Devourer 52 of 57, Beira 18 of 19, the Miller always but for walks): no random rest. Ours for every other boss (0 to 0.4 s, "A boss lets his
+line end") is ours and open.
+
+**The Miller as recorded** (2026-12-27; `Bosses/BossesAct1.Miller.cs`; env `Game_POE2_MILLER_RECORDED`, on unless `0`: the script from the guides). *Recorded once on the official server, 27 Dec, 1.0.1*: one
+fight of 77 s. He begins with SwollenMillerEmptyActionEngage (2.03 s), goes from clip to clip with no pause but walks of 0.15 to 1.52 s, and uses the table charges alone: the plain one once at 95 % life, the enraged one five times,
+first at 60 % (at the latest from there: the threshold is not known, ours was 50 %), from 12 to 56 cells. The slam came five times from 25 to 53 cells (his data allows 58), the trample four times at 15 to 16, the slap three, the
+backhand two, the Drowned twice, at 77 and 37 % life (`MillerCalm`, `MillerEnraged`; the call comes once for each mark). The first call begins with
+`ChangeToStance2Immediate` (`BossMovePoe2.Before`: sent directly before it; as a triggered part it does nothing), and from there he runs with `run_01` instead of walking. His charge goes at base speed x (movement
+factors + the row's haste): 57.3 cells/s officially, 56 to 61 with us. He went on with her 80 cells off (`Arena` 155). Never seen: MeleeCombo2 (nine close actions; it stays as his rarest, 1 of 10 by weight), his three shield charges (eleven far ones; left out), and ChangeToStance2 (left out; the 2.6 s clip at 40 % was his
+heavy stun, `heavy_stun_01`). *Ours:* the weights, by those counts. Seen in the client (28 Dec, her official way replayed on the same map): 72 and 73 s against 72,
+her distance to him 13/27/56 cells (10/50/90 %) against 14/36/59. Tests: `BossesRecordedPoe2Tests`.
+
+**A walk goes over into the blow** (2026-12-28; env `Game_POE2_BOSS_STRAIGHT_ON`, `Game_POE2_WALKS_TO_MOVES`, `Game_POE2_LEG_END_DECIDES`, all on unless `0`). *Recorded*: of 463 actions after a walk 97 % began
+within 0.05 s of its end, for every kind; the object goes to its cell's middle with them (at most a cell). Miller and Rust King chose their next blow first and walked to it, from up to 67 and 48 cells, the Miller's slam from
+up to 82; Beira never walked for hers. *Ours:* those two walk to the move they chose (`BossScriptPoe2.WalksToMoves`, `ChosenCells`); no boss is brought to a stop and settled first; and any monster whose leg ends decides then,
+where it used to stop and wait for its next decision, up to a quarter of a second. That stop was also the wolves' flicker: 3.9 short stops a walked minute before, none in the first fight after it (395 s walked).
+
+**A monster shoves the player along** (2026-12-27; `InstanceSessionPoe2.AreaPushing.cs`; env `Game_POE2_AREA_PUSHING`, on unless `0`). *Client* (1.0.1, build 27643583): a mover's
+step check (`0x142103880`), of a walk and of a clip that moves alike, does not stop at a body it may push (`0x14210a2c0`) but shoves it on, a step at a time at the mover's speed (`0x142108510`): the other's pushiness is
+not 0, more than 9 below the mover's, and nobody owns it. Only in an area whose `0x1e` sets bit 7 of its third flag byte (+0x2f; `0x14251e2ad` keeps it at the area's +0xdc); ours wrote 0. The client moves its own player so by
+itself; the server only has to go along. The path search takes such bodies as passable too (`0x1421cb53d`, `0x1421cd520`). *Recorded once on the official server, 27 Dec, 1.0.1* (a wolf's lunge, pushiness 60, the player's is 30): the
+distance stayed at 10 = 6 + 4, the edge of both sizes, while she slid at its speed; no damage on the way, the hit at its own time, no throwing back. The same recording has more of it (`hershoved.py`: she stood while a body touched hers): two more werewolf lunges (6 and 11 cells in 0.12 and 0.24 s), an urchin's
+leap (11 cells in 0.17 s) and the Devourer coming up (8 cells in 0.11 s). Not among them: the Rust King, who stands still in his blows; she only slid round him, 11.4 cells off. *Inferred* from those: that the official
+server sets the bit. Our client with it (ten boss fights, 28 Dec): no crash, and the client reads the bit as set. With the
+switch the message has it and the server shoves her and lighter monsters (`Poe2Shove`); walls stop her and then the mover. *Not built:* that the player shoves bodies of pushiness 10 to 20 on his own walk (the
+server still leads him round them), and how a roll meets it (ours: not shoved in a roll or a leap). The Devourer's own push is another thing: his pushiness is 0. Tests: `AreaPushingPoe2Tests`.
+
+**How far a boss's attack reaches** (2026-12-27; env `Game_POE2_BOSS_DISTANCE_BONUS`, on unless `0`; "A skill's own distance"). The same recording: the Miller's slam began at up to 53 cells (hand 14 + 45 of
+the skill, less 1: 58), the Devourer's tail slammed at up to 76 (46 + 50 - 1 = 95), though our records told the client neither. So a boss's record now carries its skill's `attack_maximum_action_distance_+`, the
+hand's distance its `melee_range_+`, and the server counts both (`Skill.KnownDistance`). *Ours:* nearer than the plain hand's distance the shapes lie as without it. The other monsters stay as they were
+(`Game_POE2_MONSTER_DISTANCE_BONUS`). The client has not been seen with it.
 
 *A boss's aim follows while his clip turns him* (2026-12-27; env `Game_POE2_BOSS_AIM_FOLLOWS`, on unless `0`). *Recorded* (build 27491293, the action's
 target cell while she circles the bosses): during a `start_target_update` whose third word is 1 the cell goes along with her. At the contact it was
@@ -14161,7 +14249,7 @@ when they are near that place. How far behind her they start and stop (10 and 5 
 way kept 2 cells at most from a wall, so its next corner at a door or a wall's edge was a cell that the client finds no way to, and a monster of size 3 or more stood there, on
 both sides, until the player went elsewhere. The way is looked for on those cells now; where there is none, by the old rule.
 
-**A search that ends before its aim** (monster 4098, `earth-look-join-mid4-titan`, 10:08:16.8): the aim lay on ground of value 2 at a wall's corner, too narrow for its size of 3, so
+**A search that ends before its aim** (monster 4098, `earth-our client`, 10:08:16.8): the aim lay on ground of value 2 at a wall's corner, too narrow for its size of 3, so
 the way could end only beside it; two neighbours' bodies (one in the middle of its dash) ended it two cells sooner still. The client's object stood one cell further on; the aim is counted from the object's own
 cell, so there it was another cell, of value 4, and was reached. No fault of the search. Where the client had the dashing neighbour at that moment is not recorded.
 
@@ -14177,7 +14265,13 @@ its buff alone. Now both stats are sent when they change:
 | Auras, Tailwind, Onslaught, the minions' own increases | `0xed` | `0xed` | `0xed`, in the sheet (as before) |
 
 The two give the server's own factor together, the 25 % floor of a monster included. A leg already begun goes on at the new speed (`MonsterWalk.Pace`). *Inferred, not seen in the game:*
-that `0xc1b` also slows the swings the client shows. *Ours:* looked at every 0.1 s; a slow that grows is told in steps of 1 %. A boss's servant without a body (`_daemons`) is left out.
+that `0xc1b` also slows the swings the client shows. *Recorded* (the Executioner, `our client`, chilled): his combo lasted 4.04 s for 3.25 and his change to two hands 2.70 s for
+2.03; the server ended both by the speed at their start, sent the next too early, and by the time the client began his slam she had run off and it walked him 37 cells after her. So the rest
+of a boss's action is stretched when his speed is told (`RepaceBoss`); hits already due keep their times (*not repaired*), and ordinary monsters are left as they were. The client
+never cut a monster's action for a new `0x1c8`: it played it when the action was over, or never (the Miller's charge 1.03 s into his 2.51 s
+stance change, `our client`; the Executioner's helpers' stance told with their Emerge, `our client`). So a stance change and a phase's own effect keep a boss
+busy for their clip, at his action speed; a phase that begins with a clip waits for the end of what he does (`MayCut`); a helper's stance goes out when it has risen, and its first
+action 0.1 s after (*ours*). The way back to stance 1 out of another keeps its old time: its clip is not in animation-clips.json. *Ours:* looked at every 0.1 s; a slow that grows is told in steps of 1 %. A boss's servant without a body (`_daemons`) is left out.
 Test: `SpeedToldPoe2Tests`.
 
 **A strike out of a walk** is told only within reach of the place the monster has then, not at the edge of where it would come to. **A chase leg ends beside a body** (`FreeLeg`): one

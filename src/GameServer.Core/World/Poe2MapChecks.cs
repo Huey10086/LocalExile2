@@ -4,7 +4,7 @@ using GameServer.Core.Protocol;
 namespace GameServer.Core.World;
 
 /// <summary>
-/// The world-map seed the area message carries (S→C 0x1e, <c>AreaInstancePoe2.U24</c>), one per character and instance.
+/// The world-map seed the area message carries (S→C 0x1e, <c>AreaInstancePoe2.WorldMapSeed</c>), one per character and instance.
 /// The 1.0.1 client keeps one explored map file per area and area seed, with no character or instance in it, and takes it
 /// back only when this number is the one it was saved with (<c>0x141404bf0</c>). So a new
 /// instance or another character gets another number (unexplored) and a rejoin gets the same one (still explored). A town

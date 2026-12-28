@@ -126,7 +126,7 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var point in run.Wave(wave, q => ctx.StraightWay(run.Origin, q)))
                 {
                     var skill = BossShownPartsPoe2.Wave(b.Data!, part, wave == trigger.Waves - 1);
-                    ctx.HitGeometry(skill, cast.From, point, damage, t, takes: Once);
+                    ctx.HitGeometry(skill, cast.From, point, damage, t, takes: cast.Move.EachPointStrikes ? null : Once);
                     sent.Add(BossTriggeredPart(i, skill.Id, point));
                 }
                 return sent;

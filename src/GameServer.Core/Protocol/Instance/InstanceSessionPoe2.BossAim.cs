@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!BossAimFollows || !Poe2AnimationClips.Enabled || key is null || cast.Move.Aim != BossAim.Target || cast.Body is not null
             || _monsters[i].Variety is not { } v
-            || AnimationClips.PlayedClip(v.Id, key, cast.Sequence, _monsters[i].Object.Model, attackSeconds) is not ({ Aims: { Length: > 0 } aims } clip, var seconds)) return;
+            || AnimationClips.PlayedClip(Stanced(i, key), key, cast.Sequence, _monsters[i].Object.Model, attackSeconds) is not ({ Aims: { Length: > 0 } aims } clip, var seconds)) return;
         double rate = slow * (seconds > 0 ? clip.Length / 1000.0 / seconds : 1);
         if (rate <= 0) return;
         cast.AimFollows = true;

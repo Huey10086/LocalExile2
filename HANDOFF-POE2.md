@@ -15,6 +15,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_EMERGE` | on | `0` leaves emerge monsters as before (created risen, no aggro step) | 80 |
 | `Game_POE2_EMERGE_CELLS` | 24 | the distance (cells) at which a waiting monster rises | 80 |
 | `Game_POE2_ROOM_MONSTERS` | on | `0` leaves out the monsters the rooms place by plain points | 80 |
+| `Game_POE2_SUPPLY_CAMPS` | on | `0` leaves out the Conquerors league's camps, which only a world with `Game_POE2_MAP_WORLD=57:<seed>` has | – |
 | `Game_POE2_ROOM_SLEEPERS` | the seen ones | without a value the statues that stand in sight; `1` or `all` also places those that wait in a pose or hidden (not seen in the client); `0` none | 80 |
 | `Game_POE2_GROUND_EFFECTS` | off | `1` turns the server-side ground effects on (damage, ailments, buffs) | 81 |
 | `Game_POE2_GROUND_OBJECTS` | off | `1` also sends the `VisibleServerGroundEffect` object to the client | 81 |

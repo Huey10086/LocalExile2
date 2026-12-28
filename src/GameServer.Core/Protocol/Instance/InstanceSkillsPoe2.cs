@@ -171,6 +171,30 @@ public static class InstanceSkillsPoe2
         return w.ToArray();
     }
 
+    // Where an action hit's target begins: behind what its kind byte announces.
+    private static int TargetAt(byte[] hit)
+    {
+        byte kind = hit[HitBuildupPoe2.KindAt];
+        return HitBuildupPoe2.KindAt + 1 + ((kind & 0x10) != 0 ? 2 : 0) + ((kind & 0x20) != 0 ? 1 : 0) + ((kind & 0x40) != 0 ? 1 : 0)
+            + ((kind & 0x80) != 0 ? 4 : 0) + ((kind & 0x02) != 0 ? 1 : 0);
+    }
+
+    private static int CompactLength(byte first) => first < 0x80 ? 1 : first < 0xc0 ? 2 : first < 0xe0 ? 3 : first < 0xf0 ? 4 : 5;
+
+    /// <summary>The object an action hit strikes when it arrives; null for any other message and for a hit that waits for its swing's contact.</summary>
+    internal static uint? PlayedNowOn(byte[] message)
+    {
+        if (message.Length <= HitBuildupPoe2.KindAt + 1 || (message[0] << 8 | message[1]) != ActionHitId || (message[HitBuildupPoe2.KindAt] & 1) == 0) return null;
+        int at = TargetAt(message), length = CompactLength(message[at]);
+        uint value = length switch { 1 => message[at], 2 => message[at] & 0x3fu, 3 => message[at] & 0x1fu, 4 => message[at] & 0x0fu, _ => 0 };
+        for (int i = 1; i < length; i++) value = value << 8 | message[at + i];
+        return value;
+    }
+
+    /// <summary>An action hit's angle byte (<see cref="HitAngle"/>).</summary>
+    internal static byte? AngleOf(byte[] hit) =>
+        hit.Length > HitBuildupPoe2.KindAt + 4 && TargetAt(hit) is var at && at + CompactLength(hit[at]) + 2 is var angle && angle < hit.Length ? hit[angle] : null;
+
     /// <summary>The action hit made to knock back by this distance percent (<see cref="ActionHit"/>'s knockback), before a light stun is added.</summary>
     public static byte[] WithKnockback(byte[] actionHit, short percent)
     {

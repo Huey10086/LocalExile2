@@ -48,7 +48,7 @@ public class SpeedToldPoe2Tests
         return made;
     }
 
-    static void Slow(InstanceSessionPoe2 s, string slow, double now)
+    internal static void Slow(InstanceSessionPoe2 s, string slow, double now)
     {
         const double seconds = 2;
         T Held<T>(string field) => (T)WornStats.Get(s, field)!;

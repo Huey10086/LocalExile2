@@ -98,8 +98,6 @@ public class BossesAct1Poe2Tests
     }
 
     [Theory]
-    [InlineData(Act1BossScripts.Beira, 0.8)]           // maxroll: phase 2 at about 80 %
-    [InlineData(Act1BossScripts.Devourer, 0.75)]       // the tail joins at about 75 %
     [InlineData(Act1BossScripts.Draven, 0.9)]          // poe-vault: the souls at 90 % (maxroll: about 75 %)
     [InlineData(Act1BossScripts.Asinia, 0.9)]
     [InlineData(Act1BossScripts.KingInTheMists, 0.25)] // the treant at 25 %
@@ -107,6 +105,15 @@ public class BossesAct1Poe2Tests
     [InlineData(Act1BossScripts.PutridWolf, 0.25)]     // web:poe2wiki.net/wiki/Count_Geonor: the Blood Moonbeam at 25 %
     public void Phase_thresholds_follow_the_guides(string boss, double threshold) =>
         Assert.Equal(threshold, Scripts()[boss].Phases[1].EnterBelow);
+
+    // The tail joins at about 75 %. (Recorded on the official server it comes and goes by the clock: DevourerRecordedPoe2Tests.)
+    [Fact]
+    public void The_Devourer_by_the_guides_calls_his_tail_at_three_quarters() =>
+        Assert.Equal(0.75, Act1BossScripts.DevourerByGuides.Phases[1].EnterBelow);
+
+    // maxroll: phase 2 at about 80 %. (As recorded: BossesRecordedPoe2Tests.)
+    [Fact]
+    public void Beira_by_the_guides_changes_at_four_fifths() => Assert.Equal(0.8, Act1BossScripts.BeiraByGuides.Phases[1].EnterBelow);
 
     [Fact]
     public void Summons_name_adds_the_Gateway_places_and_multi_form_fights_their_next_form()
@@ -812,12 +819,12 @@ public class BossesAct1Poe2Tests
         Assert.Equal(((int)Math.Round(hit * 0.8), (int)Math.Round(hit * 1.2)), Act1BossScripts.SpellDamage(2, 4.25));
         // The spears are the barrage's (HagBossIceSpearBarrage has the Animation; HagBossIceSpear is its part): one per
         // contact of its clip, at her own projectile's speed.
-        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpearBarrage");
+        var spear = Act1BossScripts.BeiraByGuides.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpearBarrage");
         Assert.Equal(BossShape.Nothing, spear.Shape);                        // resolved by its own Use, with the spell's damage
         Assert.NotNull(spear.Use);
         Assert.True(spear.HitPerContact);
         Assert.Equal(0, spear.SpeedCells);
-        Assert.DoesNotContain(Act1BossScripts.BeiraScript.Phases.SelectMany(p => p.Moves), m => m.Effect == "HagBossIceSpear");
+        Assert.DoesNotContain(Act1BossScripts.BeiraByGuides.Phases.SelectMany(p => p.Moves), m => m.Effect == "HagBossIceSpear");
     }
 
     [Fact]
@@ -825,7 +832,7 @@ public class BossesAct1Poe2Tests
     {
         // Its summon is its own (the GeometryTrigger row's points, else one wolf per contact) and it hits nothing: no
         // shape the framework resolves, the wolves as its variety (the pick waits for one kept back).
-        var feed = Act1BossScripts.BeiraScript.Phases[1].Moves.Single(m => m.Effect == "GTCarrionCroneWolfSummon");
+        var feed = Act1BossScripts.BeiraByGuides.Phases[1].Moves.Single(m => m.Effect == "GTCarrionCroneWolfSummon");
         Assert.Equal(BossShape.Nothing, feed.Shape);
         Assert.Equal(Act1BossScripts.BeiraWolf, feed.Variety);
         Assert.NotNull(feed.Use);
@@ -838,7 +845,7 @@ public class BossesAct1Poe2Tests
         string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [Monster(Act1BossScripts.Beira, 237, states, 205, 1000)], random: new Random(1)) { BossTable = Table };
-        session.OverrideBoss(Act1BossScripts.Beira, Act1BossScripts.BeiraScript);
+        session.OverrideBoss(Act1BossScripts.Beira, Act1BossScripts.BeiraByGuides);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Run(session, 0, 0.3);
         Damage(session, 0, 500, 0.4);

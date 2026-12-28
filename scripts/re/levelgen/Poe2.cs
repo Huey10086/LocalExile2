@@ -1,3 +1,4 @@
+﻿using GameServer.Core.Protocol.Instance;
 using System.Text.Json;
 using GameServer.Data.Ggpk;
 using GameServer.Data.Terrain;
@@ -244,7 +245,8 @@ static class Poe2
                 }
                 {
                     uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
-                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true);
+                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true, league: Poe2MapWorld.League,
+                        worldMapSeed: Poe2MapWorld.Seed, leagueSite: Poe2MapWorld.SiteOf(args[1]).Feature);   // Game_POE2_MAP_WORLD, as the Gateway
                     foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
                     // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
@@ -357,6 +359,8 @@ static class Poe2
                 return Poe2Census.ClientLog(args.Skip(1).ToArray());
             case "which":
                 return Poe2Census.Which(args.Skip(1).ToArray());
+            case "worldseeds":
+                return Poe2Census.WorldSeeds(args.Skip(1).ToArray());
             case "tdtscan":
                 return Poe2Census.TdtScan(args.Skip(1).ToArray());
             case "all":

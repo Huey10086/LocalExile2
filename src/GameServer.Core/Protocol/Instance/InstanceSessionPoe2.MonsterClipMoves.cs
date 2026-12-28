@@ -39,7 +39,7 @@ public sealed partial class InstanceSessionPoe2
         }
         double dx = aim.X - at.X, dy = aim.Y - at.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (!MonsterClipMovesOn || !Poe2AnimationClips.Enabled || key is null || length == 0 || _bosses.ContainsKey(i) || s.ClipMove?.Sequence == sequence || _monsters[i].Variety is not { } v
-            || AnimationClips.PlayedClip(v.Id, key, sequence, _monsters[i].Object.Model, attackSeconds) is not { Seconds: > 0 } played
+            || AnimationClips.PlayedClip(Stanced(i, key), key, sequence, _monsters[i].Object.Model, attackSeconds) is not { Seconds: > 0 } played
             || FollowedMoves(played.Clip) is not { Count: > 0 } moves) return false;
         double rate = played.Clip.Length / played.Seconds;
         // Not while a leap has it in the air.
@@ -52,6 +52,7 @@ public sealed partial class InstanceSessionPoe2
             Rate = t => IsMonsterFrozen(i, t) ? 0 : rate * speed(t),
             Going = t => s.MovesIn == sequence && MonsterAlive(i) && !MonsterStunned(i, t),
             Bodies = (_, t) => BodiesRound(i, t), Lands = MonsterLands(i), Aim = aim,
+            Shoves = (from, to, t) => ShovesTo(i, from, to, t),
         }, now);
         return true;
     }
@@ -74,7 +75,7 @@ public sealed partial class InstanceSessionPoe2
     private (double Leave, double Land)? AirOf(int i, MonsterMove move, double slow, ushort sequence)
     {
         if (!MonsterClipMovesOn || !Poe2AnimationClips.Enabled || move.Animation is not { } key || _monsters[i].Variety is not { } v
-            || AnimationClips.PlayedClip(v.Id, key, sequence, _monsters[i].Object.Model, move.ActionSeconds) is not { Clip: { Events: { } events, Length: > 0 } clip } played
+            || AnimationClips.PlayedClip(Stanced(i, key), key, sequence, _monsters[i].Object.Model, move.ActionSeconds) is not { Clip: { Events: { } events, Length: > 0 } clip } played
             || events.GetValueOrDefault(BossBodyMovesPoe2.LeaveGround) is not [var up, ..]
             || events.GetValueOrDefault(BossBodyMovesPoe2.HitGround)?.FirstOrDefault(e => e >= up) is not (> 0 and var down)) return null;
         double each = played.Seconds / clip.Length / slow;

@@ -77,7 +77,21 @@ public sealed partial class InstanceSessionPoe2
 
     // The chests' creations, after the server objects'.
     private IEnumerable<byte[]> ChestMessages() =>
-        _chests.Select((c, i) => (c, i)).Where(p => p.c.Buried is null).Select(p => InstanceProtocolPoe2.CreateObject(ChestId(p.i), InstanceEntities.ObjectTypeHash(p.c.TypePath), (_chests[p.i] = WithStrongboxState(p.c, StrongboxStates)).Blob()));
+        _chests.Select((c, i) => (c, i)).Where(p => p.c.Buried is null).Select(p => InstanceProtocolPoe2.CreateObject(ChestId(p.i), InstanceEntities.ObjectTypeHash(p.c.TypePath), (_chests[p.i] = CampCleared(p.c) ? p.c.Unlock() : WithStrongboxState(p.c, StrongboxStates)).Blob()));
+
+    // Whether a camp's locked chest (Poe2SupplyCamps) has none of the camp's monsters left.
+    private bool CampCleared(ChestObjectPoe2 chest) =>
+        chest.Locked && !Enumerable.Range(0, _monsters.Count).Any(k => _monsters[k].Camp == chest.Camp && !MonsterBeaten(k));
+
+    private IEnumerable<byte[]> UnlockCampChests()
+    {
+        for (int i = 0; i < _chests.Length; i++)
+        {
+            if (!CampCleared(_chests[i])) continue;
+            _chests[i] = _chests[i].Unlock();
+            yield return InstanceProgressionPoe2.ComponentUpdate(ChestId(i), (byte)_chests[i].ComponentIndex("StateMachine"), _chests[i].StateMachineData());
+        }
+    }
 
     private int? ChestIndex(uint objectId)
     {
@@ -90,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? UseOnChest(UseSkillPoe2 use, double now)
     {
         if (use.TargetId is not uint id || ChestIndex(id) is not int i) return null;
-        if (_chests[i].Opened || _chests[i].Started || StillBuried(_chests[i])) return [];
+        if (_chests[i].Opened || _chests[i].Started || _chests[i].Locked || StillBuried(_chests[i])) return [];
         if (_chests[i].Breakable && GemUnusable(use.SkillId, now)) return [];
         CancelAttack(now);
         EndObjectWalks(now);
@@ -126,6 +140,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> ChestTick(double now)
     {
+        foreach (var m in UnlockCampChests()) yield return m;
         if (_chestAction is not { } p) yield break;
         PlaceOn(p.Way, now);
         if (now < p.At) yield break;

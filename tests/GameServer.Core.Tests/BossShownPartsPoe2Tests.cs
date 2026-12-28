@@ -70,7 +70,7 @@ public class BossShownPartsPoe2Tests : IDisposable
     sealed record Seen(double At, string Kind, string Skill, (int X, int Y) Cell);
 
     // One use of a move of a boss's script against a player so many cells away who stands still: the actions sent and when he was hit.
-    static (List<Seen> Sent, List<double> Hits)? Use(string id, string effect, int cells, bool mayWait = false)
+    static (List<Seen> Sent, List<double> Hits)? Use(string id, string effect, int cells, bool mayWait = false, string? stance = null)
     {
         if (Root() is not { } data) return null;
         string In(string file) => Path.Combine(data, file);
@@ -87,12 +87,13 @@ public class BossShownPartsPoe2Tests : IDisposable
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 10, attack)),
             kind with { MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, levels[9], attack);
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400 - cells, GridY: 400, Life: 5_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [monster], random: new Low()) { AnimationClips = Poe2AnimationClips.Load(In("animation-clips.json")), BossTable = table };
+            monsters: [monster], random: new Low()) { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(In("animation-clips.json")), BossTable = table };
         s.OverrideBoss(id, script with { Phases = [new BossPhasePoe2("one") { Moves = [move with { OpensBelow = 1 }] }], OnAggro = null, Intro = null });
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         var (sent, hits, life, start) = (new List<Seen>(), new List<double>(), s.PlayerLife, -1.0);
         for (double t = 0; t < (start < 0 ? 60 : start + 8); t += 0.02)
         {
+            if (stance is not null && start < 0) s.NoteStance(0, stance);
             foreach (var m in s.Tick(t))
             {
                 ushort type = BinaryPrimitives.ReadUInt16BigEndian(m);
@@ -225,15 +226,17 @@ public class BossShownPartsPoe2Tests : IDisposable
         }
     }
 
-    /// <summary>His dash cuts twice, at the clip's slash (697 ms) and slash2 (1310 ms); the parts grow over 132 ms.</summary>
+    /// <summary>His dash cuts twice, at the clip's slash (697 ms) and slash2 (1310 ms); the parts grow over 132 ms. Each is a half circle before the
+    /// place of its event, slash2's 65 units ahead of him: who stands nearer than that is behind it.</summary>
     [Theory]
-    [InlineData(6)]
-    [InlineData(10)]
-    public void Jamanra_s_dash_cuts_twice(int cells)
+    [InlineData(6, 1)]
+    [InlineData(10, 2)]
+    public void Jamanra_s_dash_cuts_twice(int cells, int cuts)
     {
         if (Use(RisenKing, "DTTPerennialKingDash", cells) is not var (sent, hits)) return;
-        Assert.True(hits.Count == 2, $"hits {string.Join(" ", hits)}");
+        Assert.True(hits.Count == cuts, $"hits {string.Join(" ", hits)}");
         Assert.InRange(hits[0], 0.68, 0.86);
+        if (cuts == 1) return;
         Assert.InRange(hits[1], 1.29, 1.47);
         Assert.Empty(sent);
     }
@@ -262,6 +265,18 @@ public class BossShownPartsPoe2Tests : IDisposable
         Assert.InRange(hits[0], 2.45, 2.8);
         Assert.InRange(hits[1], 3.2, 3.55);
         Assert.InRange(hits[2], 5.45, 5.9);
+    }
+
+    /// <summary>The Crowbell's ground slams strike at the events of their clips: groundslam_01 at 0.803 and 1.267 s, enraged_groundslam_01 five times from
+    /// 1.734 to 3.6 s (recorded 2026-12-27: two hits at 1.0 and 1.6 s in both, enraged before the first slam was seen).</summary>
+    [Theory]
+    [InlineData("CrowbellDoubleSlamEAA", null, new[] { 0.803, 1.267 })]
+    [InlineData("CrowbellDoubleSlamEAAEnraged", "ChangeToStance2", new[] { 1.734, 2.216, 2.674, 3.121, 3.6 })]
+    public void The_Crowbell_s_slams_strike_with_their_clips(string effect, string? stance, double[] slams)
+    {
+        if (Use("Metadata/Monsters/CrowBell/CrowBellBoss_", effect, 6, mayWait: true, stance: stance) is not var (_, hits)) return;
+        Assert.True(hits.Count == slams.Length, $"hits {string.Join(" ", hits)}");
+        for (int n = 0; n < slams.Length; n++) Assert.InRange(hits[n], slams[n] - 0.05, slams[n] + 0.3);
     }
 
     /// <summary>The combos of the campaign's bosses strike with each blow their clips give them, by when those begin (ms). Not shown here, and open: of a
@@ -369,7 +384,7 @@ public class BossShownPartsPoe2Tests : IDisposable
                     SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead", "emerge"], Skills: Poe2Bosses.SkillsFor(boss, 10, attack)),
                     kind with { MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, levels[9], attack);
                 var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400 - cells, GridY: 400, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-                    monsters: [monster], random: new Random(1)) { AnimationClips = clips, BossTable = table, MonsterSkillsEnabled = true };
+                    monsters: [monster], random: new Random(1)) { AreaPushes = false, AnimationClips = clips, BossTable = table, MonsterSkillsEnabled = true };
                 s.OverrideBoss(king, script);
                 s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
                 var did = new List<string>();

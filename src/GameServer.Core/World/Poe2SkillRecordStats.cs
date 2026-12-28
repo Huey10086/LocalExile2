@@ -88,6 +88,11 @@ public static class Poe2SkillRecordStats
     /// distance first, and the server counts the bonus of none but those (<see cref="KnownDistanceBonus"/>).</summary>
     public static bool SendsDistanceBonus { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_DISTANCE_BONUS") == "1";
 
+    /// <summary>The same for the bosses alone, with an attack's own <c>melee_range_+</c> in the hand's distance (env <c>Game_POE2_BOSS_DISTANCE_BONUS</c>, on unless "0").
+    /// Recorded once on the official server (27 Dec 2026, 1.0.1): the Miller's slam from 53 cells (his hand 14, the slam 45 more), the Devourer's tail from
+    /// up to 76 (46, 50 more). How the client starts them with it was not seen yet.</summary>
+    public static bool BossDistance { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_DISTANCE_BONUS") != "0";
+
     /// <summary>The <see cref="DistanceBonus"/> of a skill as the client has it from the record; 0 when it is not in there.</summary>
     public static int KnownDistanceBonus(IReadOnlyList<(uint Key, int Value)> record) =>
         Poe2SkillStatKeys.ByName.TryGetValue(DistanceBonus, out uint key) ? record.FirstOrDefault(s => s.Key == key).Value : 0;

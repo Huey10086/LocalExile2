@@ -85,7 +85,7 @@ public class BossPhaseChangesPoe2Tests
             monsters.AddRange(forms.SelectMany(f => f.Script.Adds).Where(a => Kinds.ContainsKey(a.Variety) && forms.All(f => f.Boss.Id != a.Variety))
                 .SelectMany(a => Enumerable.Repeat(a.Variety, Math.Min(a.Count, 6))).Select(a => Made(a, X, true)));
             var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 10, GridY: Y, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-                monsters: monsters, random: new Random(seed)) { AnimationClips = Clips, MonsterSkillsEnabled = true, BossTable = Table, GroundEffectsEnabled = true };
+                monsters: monsters, random: new Random(seed)) { AreaPushes = false, AnimationClips = Clips, MonsterSkillsEnabled = true, BossTable = Table, GroundEffectsEnabled = true };
             foreach (var (boss, script) in forms) s.OverrideBoss(boss.Id, script);
             s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
             return s;
@@ -163,8 +163,12 @@ public class BossPhaseChangesPoe2Tests
                 bool entered = s.BossPhase(i) == p;
                 if (!entered) { failures.Add($"{who}: does not enter {phase.Name} ({phase.EnterBelow}) in 60 s"); }
                 double begun = t - Step;
-                // (A leap or a charge ends first: the Rathbreaker's, 2.7 s, is the longest.)
-                if (phase.IsChange && begun - at > 4) failures.Add($"{who}: is held {begun - at:0.0} s at {phase.Name} by {held}");
+                // (A leap or a charge ends first: the Rathbreaker's, 2.7 s, is the longest. Before a change with a clip of its own every action does, as
+                // long as its clip in the client: the Beast's slam, 6.7 s, is the longest.)
+                bool ownClip = phase.EnterEffect is not null || BossBasicActionsPoe2.ForPhase(boss.Id, phase, world.Clips.VarietyOf(boss.Id)?.Stance) is not null;
+                double most = ownClip && boss.Skills.FirstOrDefault(k => k.Id == held) is { Animation: { } key } played
+                    ? Math.Max(4, Math.Max(world.Clips.KeyLengthMs(boss.Id, key) ?? 0, played.CastMs) / 1000.0 + 0.5) : 4;
+                if (phase.IsChange && begun - at > most) failures.Add($"{who}: is held {begun - at:0.0} s at {phase.Name} by {held}");
                 var (actions, old, hits, messages) = (new List<Did>(), new List<string>(), new List<double>(), new List<string>());
                 bool over = script.NextVariety is not null && p == script.Phases.Count - 1 && !script.FightsBesideNext;
                 double? unhurt = null;
@@ -487,6 +491,65 @@ public class BossPhaseChangesPoe2Tests
         Assert.True(after.Count > 1 && after.Skip(1).All(a => a != InstanceSessionPoe2.BeastCocoon), string.Join(", ", after));
     }
 
+    // One action after the other, as long as each one's clip. Recorded 2026-12-27 (our client): the Miller's change ran 2.51 s, his charge was sent 1.03 s after it, and the client never began it. Every
+    // boss whose stance change has a clip (but the change to stance 1, which is his entrance): nothing else of his is sent before that clip is over (but what is told together with it).
+    // (By the Miller's script from the guides: as recorded he changes no stance.)
+    [Fact]
+    public void No_action_is_sent_before_the_clip_of_a_stance_change_is_over()
+    {
+        bool recorded = MillerRecordedPoe2.Enabled;
+        MillerRecordedPoe2.Enabled = false;
+        InstanceSessionPoe2.RebuildBossScripts();
+        try { NoActionBeforeTheEndOfAChange(); }
+        finally
+        {
+            MillerRecordedPoe2.Enabled = recorded;
+            InstanceSessionPoe2.RebuildBossScripts();
+        }
+    }
+
+    static void NoActionBeforeTheEndOfAChange()
+    {
+        if (Root() is not { } data) return;
+        var world = new World(data);
+        var failures = new List<string>();
+        var timed = new HashSet<string>();
+        foreach (var first in world.Table.All)
+        {
+            var forms = world.Forms(first);
+            if (forms.Count == 0 || !forms.Any(f => f.Script.Phases.Skip(1).Any(p => p.EnterEffect is not null || BossBasicActionsPoe2.ForPhase(f.Boss.Id, p, null) is not null))) continue;
+            var s = world.Session([forms[0]], 1);
+            var (boss, script) = forms[0];
+            double t = 0;
+            (string Name, double At, double Over)? change = null;
+            void Tick()
+            {
+                foreach (var m in s.Tick(t).ToList())
+                {
+                    if (Action(m, 0, boss) is not { } name) continue;
+                    if (change is { } c && t > c.At && t < c.Over - 1e-6) failures.Add($"{boss.Id}: {name} {t - c.At:0.00} s after {c.Name}, which takes {c.Over - c.At:0.00} s");
+                    string? key = name.StartsWith("ChangeToStance", StringComparison.Ordinal) ? name
+                        : boss.Skills.FirstOrDefault(k => k.Id == name)?.Active is { } active && active.StartsWith("change_to_stance", StringComparison.Ordinal) ? "ChangeToStance" + active[16..] : null;
+                    if (key is null && boss.Skills.FirstOrDefault(k => k.Id == name) is { Animation: { } plays } used && used.Flags.Contains("action_attack_or_cast_time_uses_animation_length")) key = plays;
+                    if (key is null or "ChangeToStance1" || world.Clips.KeyLengthMs(s.Stanced(0, key), key) is not { } ms) continue;
+                    change = (name, t, t + ms / 1000.0);
+                    timed.Add(boss.Id);
+                }
+                t += Step;
+            }
+            for (; t < 40 && !s.BossFighting(0);) Tick();
+            for (double to = t + 40; t < to && s.BossUnhurt(0, t);) Tick();
+            for (int p = 1; p < script.Phases.Count && s.BossFighting(0); p++)
+            {
+                Hit(s, 0, Deadly, t);
+                change = null;      // the next phase cuts what he does (Viper's rain of 18 s; A_change_cuts_his_action_short)
+                for (double to = t + 12; t < to;) Tick();
+            }
+        }
+        Assert.True(failures.Count == 0, string.Join('\n', failures.Distinct()));
+        Assert.Contains(Act1BossScripts.Miller, timed);
+    }
+
     const string Beast = "Metadata/Monsters/Test/PhaseBeast";
 
     // The change comes while he strikes: his swing is cut, its blow does not land, and he changes at once. With the switch off he strikes first.
@@ -502,7 +565,7 @@ public class BossPhaseChangesPoe2Tests
             var attack = new Poe2Monsters.Attack(1000, 1000, 1000, 9, 1, 1);
             var beast = new Poe2Monster(Beast, 1, 10, new MonsterObjectPoe2(X, Y, Life, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
                 SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"]), kind, new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10), attack);
-            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 5, GridY: Y, Life: 1_000_000), monsters: [beast], random: new Random(1)) { PhaseFlow = flow };
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 5, GridY: Y, Life: 1_000_000), monsters: [beast], random: new Random(1)) { AreaPushes = false, PhaseFlow = flow };
             s.OverrideBoss(Beast, new BossScriptPoe2
             {
                 Phases = [new("one") { Moves = [strike] }, new("two", 0.5) { OnEnter = change ? (b, now) => { b.Busy(now + 1); return []; } : null }],

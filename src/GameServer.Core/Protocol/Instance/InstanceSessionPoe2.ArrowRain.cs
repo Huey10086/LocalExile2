@@ -17,8 +17,10 @@ public static class Poe2RainFall
     /// rain's times grow (0x141f1f150).</summary>
     public const double FirstSeconds = 0.7, LeastShareOfAttack = 0.4, Slowest = 2.4;
 
-    /// <summary>What an arrow of Rain of Arrows needs to come down (0x141f0a1cc), and one of Lightning Rod's (0x14179e3be): over the arrow speed alone.</summary>
-    public const double DropSeconds = 0.22, RodDropSeconds = 0.3;
+    /// <summary>What an arrow of Rain of Arrows needs to come down (0x141f0a1cc), over the arrow speed alone; and what one of Lightning Rod's is in the air:
+    /// 0.3 s up (0x14179e3be) and as long down again (0x14179e600 plays the same time), over the arrow speed. Recorded on the official server: 0.63 to 0.66 s
+    /// after the contact, 0.55 to 0.57 with 10 % arrow speed.</summary>
+    public const double DropSeconds = 0.22, RodDropSeconds = 0.6;
 
     /// <summary>Whether the skill's action reads the speed (0x141c119a0): RainOfArrowsNew, SwordRain, PoisonVineArrow.</summary>
     public static bool Reads(string effect) => effect is "RainOfArrowsPlayer" or RainOfSteelPoe2.Effect or "VineArrowPlayer";

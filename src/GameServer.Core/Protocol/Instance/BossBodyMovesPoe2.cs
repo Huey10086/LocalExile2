@@ -15,6 +15,9 @@ public enum BossBodyMoveKind
     /// <summary>ActionTypes ShieldCharge: a run from the action's start along the line to the target, past it by
     /// <c>shield_charge_extra_distance</c>, at the action's movement speed.</summary>
     ShieldCharge,
+    /// <summary>ActionTypes MinotaurBurrow (not decoded): he dives, goes to the action's target cell under the ground and comes up. Followed only for
+    /// a move that says where (<see cref="BossMovePoe2.Goes"/>), by times recorded on the official server.</summary>
+    Burrow,
 }
 
 /// <summary>
@@ -84,6 +87,8 @@ public static class BossBodyMovesPoe2
         [BossBodyMoveKind.DashToTarget] = ["leap_slam_minimum_distance", "skill_maximum_travel_distance", "walk_emerge_extra_distance"],
         [BossBodyMoveKind.Teleport] = ["teleport_additional_distance_between_self_and_target", "leap_slam_minimum_distance"],
         [BossBodyMoveKind.ShieldCharge] = ["shield_charge_extra_distance", "virtual_action_speed_+%", "movement_velocity_cap"],
+        // Its speed under the ground: his run's, more by this (1.0.1: 0x141d6e373); without it the Devourer came up after twice the time.
+        [BossBodyMoveKind.Burrow] = ["emerge_speed_+%"],
     };
 
     /// <summary>The record stat a ShieldCharge's speed reads for its skill's own movement bonus: the action's stats are the
@@ -96,7 +101,7 @@ public static class BossBodyMovesPoe2
     /// action reads), empty for none or when <see cref="Enabled"/> is off.</summary>
     public static IReadOnlyList<(uint Key, int Value)> RecordStats(string active, IReadOnlyDictionary<string, int>? stats)
     {
-        if (!Enabled || stats is null || !StatsRead.TryGetValue(KindOf(active), out var read)) return [];
+        if (!Enabled || stats is null || !StatsRead.TryGetValue(active == "minotaur_burrow" ? BossBodyMoveKind.Burrow : KindOf(active), out var read)) return [];
         var list = new List<(uint Key, int Value)>();
         foreach (string name in read)
             if (stats.TryGetValue(name, out int v) && v != 0 && Poe2SkillStatKeys.ByName.TryGetValue(name, out uint key)) list.Add((key, v));

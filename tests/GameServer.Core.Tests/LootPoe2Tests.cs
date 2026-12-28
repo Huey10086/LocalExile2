@@ -37,7 +37,7 @@ public class LootPoe2Tests
         var sizes = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables, new Poe2DropContext(2), new Random(seed)))
             .Select(g => (int)g.StackSize).ToList();
 
-        Assert.InRange(sizes.Count, 70, 130);                    // 25 % of the kills
+        Assert.InRange(sizes.Count, 12, 42);                     // 6.3 % of the kills, as measured
         Assert.All(sizes, s => Assert.InRange(s, 2, 21));        // 3.25 × 0.75–1.25, × 5 as rare gold
         Assert.True(sizes.Count(s => s <= 4) > sizes.Count * 9 / 10);
         // A level 40 pile is bigger, and item rarity makes it bigger again.

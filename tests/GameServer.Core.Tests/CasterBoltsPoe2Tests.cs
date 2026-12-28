@@ -110,6 +110,6 @@ public sealed class CasterBoltsPoe2Tests(ITestOutputHelper output) : IDisposable
         Assert.Contains(Fire, changed.Keys);
         foreach (string left in (string[])["RisenArbalest__", "RustedSoldierBow", "RustedSoldierCrossbow", "GraveSkeletonBow", "GraveSkeletonUnarmed", "BrambleBurrower"])
             Assert.DoesNotContain(changed.Keys, id => id.EndsWith("/" + left, StringComparison.Ordinal));
-        Assert.True(changed.Count == 30, $"{changed.Count} kinds change");
+        Assert.True(changed.Count == 31, $"{changed.Count} kinds change");
     }
 }

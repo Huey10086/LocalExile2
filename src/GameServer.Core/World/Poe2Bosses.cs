@@ -66,9 +66,15 @@ public sealed class Poe2Bosses
         public IReadOnlyList<(uint Key, int Value)> RecordStats()
         {
             var own = Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect, shape: Geometry);
+            if (Poe2SkillRecordStats.BossDistance && Stat(Poe2SkillRecordStats.DistanceBonus) is var more and not 0
+                && Poe2SkillStatKeys.ByName.TryGetValue(Poe2SkillRecordStats.DistanceBonus, out uint bonus) && own.All(o => o.Key != bonus))
+                own = [.. own.Append((Key: bonus, Value: more)).OrderBy(s => s.Key)];
             var body = Protocol.Instance.BossBodyMovesPoe2.RecordStats(Active, Stats);
             return body.Count == 0 ? own : [.. own.Concat(body.Where(b => own.All(o => o.Key != b.Key))).OrderBy(s => s.Key)];
         }
+
+        /// <summary>What the client adds to the hand's distance for this attack, as far as it is told (<see cref="Poe2SkillRecordStats.BossDistance"/>).</summary>
+        public int KnownDistance() => Poe2SkillRecordStats.KnownDistanceBonus(RecordStats()) + (Poe2SkillRecordStats.BossDistance ? Stat("melee_range_+") : 0);
 
         /// <summary>The animation key the client plays for it (<see cref="Poe2SkillRecordStats.PlayedKey"/>).</summary>
         public string? Played => Poe2SkillRecordStats.PlayedKey(Active, Animation);
@@ -390,23 +396,41 @@ public sealed class Poe2Bosses
     public static IReadOnlyList<GrantedSkillPoe2> SkillsFor(Boss boss, int level, Poe2Monsters.Attack? attack)
     {
         var skills = new List<GrantedSkillPoe2>();
+        var ranges = new Dictionary<int, int>();
         for (int k = 0; k < boss.Skills.Count; k++)
         {
             if (boss.Skills[k].RowAt(level) is not { } row) continue;
             var stats = attack is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null;
+            if (attack is { } hand && Poe2SkillRecordStats.BossDistance && boss.Skills[k].Stat("melee_range_+") is var more and not 0)
+                ranges[skills.Count] = hand.Reach + more;
             skills.Add(Poe2FurtherSetStats.ForMonster(new GrantedSkillPoe2(ActorSkillsPoe2.FirstSkillId + (uint)k, (uint)row[1], (uint)Math.Max(0, row[2]),
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(r => (uint)Math.Max(0, r))] : null,
                 Minion: boss.Skills[k].Minion, Stats: skills.Count == 0 ? stats : null,
-                SkillStats: Poe2SkillClipLength.WithLength(boss.Id, boss.Skills[k].Flags, SentStats(boss.Skills[k])) is { Count: > 0 } own ? own : null)));
+                SkillStats: Poe2SkillClipLength.WithLength(boss.Id, boss.Skills[k].Flags, [.. SentStats(boss.Skills[k]).Concat(Poe2MonsterSpeeds.Default.Record(boss.Id, boss.Skills[k].Id)).OrderBy(s => s.Key)]) is { Count: > 0 } own ? own : null)));
         }
+        // The action reads the hand's distance as one sum, never the + stat (as Poe2MonsterSkills.WithRange).
+        foreach (var (k, cells) in ranges)
+            skills[k] = skills[k] with { Stats = [.. (skills[k].Stats ?? []).Where(s => s.Key != Poe2StartingSkills.MainHandMaximumAttackDistance)
+                .Append((Poe2StartingSkills.MainHandMaximumAttackDistance, cells)).OrderBy(s => s.Item1)] };
         return skills;
     }
+
+    /// <summary>Whether a table charge's record carries its skill's own movement speed (env <c>Game_POE2_CHARGE_MOVE</c>, on unless "0").</summary>
+    public static bool ChargeMoves { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHARGE_MOVE") != "0";
+
+    /// <summary>What a table_charge adds to its actor's movement speed, permyriad: the skill's base_movement_velocity_+%. Recorded on the official server
+    /// (27 Dec 2026, six charges of the Bloated Miller): 57.3 cells a second = 16 x (1.16 + 2.42), enraged 51.3 = 16 x (1.16 x 2.2 + 0.65), 2.2 being his
+    /// second stance. The increase counts before the stance's share, which is final; the enraged charge is only ever run in that stance.</summary>
+    public static int ChargeMove(Skill skill) => !ChargeMoves || skill.Active != "table_charge" ? 0
+        : (int)Math.Round(skill.Stat(Protocol.Instance.BossBodyMovesPoe2.BaseMovementPercent) * 100 * (skill.Id == "TCSwollenMillerChargeEnraged" ? 2.2 : 1));
 
     // A ShieldCharge's own stats only with Game_POE2_SHIELD_CHARGE=1: with them the client's run goes on to the player's cell and
     // up to 58 cells past it, without them it stops before him (measured on build 27491293, Agents/docs/poe2-act1-bosses.md).
     static IReadOnlyList<(uint Key, int Value)> SentStats(Skill skill)
     {
         var stats = skill.RecordStats();
+        if (ChargeMove(skill) is var more and not 0 && Poe2SkillStatKeys.ByName.TryGetValue(Protocol.Instance.BossBodyMovesPoe2.MovementPermyriad, out uint moves)
+            && stats.All(s => s.Key != moves)) stats = [.. stats.Append((Key: moves, Value: more)).OrderBy(s => s.Key)];
         if (Protocol.Instance.BossBodyMovesPoe2.ShieldChargeStarts
             || Protocol.Instance.BossBodyMovesPoe2.KindOf(skill.Active) != Protocol.Instance.BossBodyMoveKind.ShieldCharge) return stats;
         var body = Protocol.Instance.BossBodyMovesPoe2.RecordStats(skill.Active, skill.Stats);

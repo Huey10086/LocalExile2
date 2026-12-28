@@ -91,6 +91,21 @@ public class MonsterAnchorPoe2Tests
         Assert.Equal((230, 200), off.MonsterCell(0, 0.1));
     }
 
+    /// <summary>The lab, 2026-12-28, 01:53:26: the Devourer was put 59 cells on while her click on him was on its way, and it took the server's back.</summary>
+    [Fact]
+    public void A_click_from_before_a_jump_does_not_take_the_monster_back()
+    {
+        var session = InWorld(null, (279, 200));
+        session.MonsterWalkOf(0).Place((223, 200), 0.1);
+
+        session.Handle(UseOn(WitchSkills[0].Id, session.MonsterId(0), 279, 200), 0.12);
+        Assert.Equal((223, 200), session.MonsterCell(0, 0.12));
+        session.Handle(UseOn(WitchSkills[0].Id, session.MonsterId(0), 225, 201), 0.2);      // the client has him there now
+        Assert.Equal((225, 201), session.MonsterCell(0, 0.2));
+        session.Handle(UseOn(WitchSkills[0].Id, session.MonsterId(0), 279, 200), 1);        // long after, it is the client's word again
+        Assert.Equal((279, 200), session.MonsterCell(0, 1));
+    }
+
     [Fact]
     public void An_action_lasts_its_clip_when_the_variety_times_actions_by_the_animation()
     {

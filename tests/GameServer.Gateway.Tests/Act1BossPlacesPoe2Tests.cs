@@ -38,6 +38,35 @@ public sealed class Act1BossPlacesPoe2Tests(LocalBundles bundles) : IClassFixtur
         }
     }
 
+    // The Mud Burrow's wall golems hang on its tiles: no room line places them.
+    [LocalWorldFact]
+    public void A_golem_waits_at_each_spawner_of_the_mud_burrows_walls()
+    {
+        for (uint seed = 1; seed <= 5; seed++)
+        {
+            var layout = ServerLevelsPoe2.From(bundles.Generate("G1_3", seed));
+            Assert.NotEmpty(layout.TileSpawners);
+            var golems = Program.Poe2WithSpawned("test", "G1_3", [], layout.TileSpawners, 4);
+            Assert.Equal(layout.TileSpawners.Select(s => (s.X, s.Y)), golems.Select(m => (m.Object.GridX, m.Object.GridY)));
+            Assert.All(golems, m => Assert.Equal(Poe2RoomSpawners.MudGolem, m.VarietyId));
+        }
+    }
+
+    // Fifteen of the three kinds recorded for each obelisk, kept back.
+    [LocalWorldFact]
+    public void Each_obelisk_has_its_soldiers()
+    {
+        var layout = ServerLevelsPoe2.From(bundles.Generate("G1_5", 1));
+        var notes = new List<string>();
+        var soldiers = Program.Poe2ObeliskSoldiers("test", [.. layout.Objects!.Where(o => o.Type == Poe2QuestObjects.Obelisk).Select(o => (o.X, o.Y))], 5, new Random(1), notes);
+        Assert.Empty(notes);
+        var obelisks = layout.Objects!.Where(o => o.Type == Poe2QuestObjects.Obelisk).ToList();
+        Assert.All(obelisks, o => Assert.Equal(GameServer.Core.Protocol.Instance.InstanceSessionPoe2.ObeliskSoldiers, soldiers.Count(s => s.ObeliskSoldier == (o.X, o.Y))));
+        Assert.All(soldiers, s => Assert.True(s.Dormant && s.VarietyId.EndsWith("Quest", StringComparison.Ordinal)));
+        Assert.Equal(3, soldiers.Select(s => s.VarietyId).Distinct().Count());
+        Assert.Equal(45, soldiers.Count);
+    }
+
     [LocalWorldFact]
     public void The_rotten_druid_stands_in_the_grim_tangle_and_not_in_the_unused_root_hollow()
     {

@@ -34,6 +34,10 @@ public static class Poe2MonsterPacks
     /// stand from its centre (cells).</summary>
     public const int ClearOfArrival = 60, ClearOfPacks = 35, PackRadius = 6;
 
+    /// <summary>Whether an area has as many monsters as its row says (<see cref="Poe2MonsterRarity.AreaRules.Monsters"/>; env
+    /// <c>Game_POE2_PACK_NUMBER</c>, on unless "0": by its size alone).</summary>
+    public static bool ByAreaNumber { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PACK_NUMBER") != "0";
+
     /// <summary>Whether packs get their leaders and additional members (<c>Game_POE2_PACK_EXTRAS=0</c>: only the
     /// MinCount–MaxCount entries, as before wave 66).</summary>
     public static bool Extras { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PACK_EXTRAS") != "0";
@@ -41,7 +45,8 @@ public static class Poe2MonsterPacks
     /// <summary>What a row's AdditionalMonsters and AdditionalCounts mean (<c>Game_POE2_PACK_EXTRAS</c> = all, one or none). The table
     /// speaks against All: 352 of the 375 rows with a leader chance of 1-99 % name that leader here again, whole rosters stand
     /// here with 10 at one kind and 1 at the others, and 36 rows name a monster twice with other numbers, as weights would
-    /// (PORTING-POE2.md, wave 66). When the draw is made is in no table: One (the default since 2026-12-27) and None are inferred.</summary>
+    /// (PORTING-POE2.md, wave 66). When the draw is made is in no table. None is what the official server showed
+    /// (recorded once, 27 Dec 2026): in 73 ordinary packs whose rows have some there was never one, and both rares of such rows were one.</summary>
     public enum AdditionalRule
     {
         /// <summary>Every pack has all of them, each as often as its number says.</summary>
@@ -58,7 +63,8 @@ public static class Poe2MonsterPacks
     {
         "all" => AdditionalRule.All,
         "none" => AdditionalRule.None,
-        _ => AdditionalRule.One,
+        "one" or "1" => AdditionalRule.One,
+        _ => AdditionalRule.None,
     };
 
     /// <summary>The packs by WorldAreas id; empty without the file.</summary>
@@ -89,7 +95,7 @@ public static class Poe2MonsterPacks
         return merged;
     }
 
-    static Pack Read(JsonElement p)
+    internal static Pack Read(JsonElement p)
     {
         static string MemberId(JsonElement value)
         {
@@ -123,19 +129,21 @@ public static class Poe2MonsterPacks
     /// <param name="companions">Filled, when given, with whether each placed member is the additional one drawn for its pack
     /// (never with <see cref="AdditionalRule.All"/>). With <see cref="AdditionalRule.None"/> the caller then keeps it only in a
     /// pack with a rare (<see cref="Poe2MonsterRarity.Companions"/>); without the list it is left out here.</param>
+    /// <param name="monsters">How many monsters the packs have together (<see cref="Poe2MonsterRarity.AreaRules.Monsters"/>): packs are added until
+    /// there are as many; 0: by the walkable cells.</param>
     /// <remarks>Every rule draws the same dice: what One and None leave out is placed like the rest and then taken away, so a
     /// fixed seed has the same packs, rows, members and places under each.</remarks>
     public static List<Poe2Areas.PlacedObject> Place(IReadOnlyList<Pack> packs, Func<int, int, bool> walkable, int width,
         int height, int walkableCells, IReadOnlyList<(int X, int Y)> clear, Random random, List<int>? packOf = null,
         List<Pack>? rows = null, Func<int, int, bool>? keepOut = null, Func<string, int>? sizeOf = null,
-        List<bool>? companions = null)
+        List<bool>? companions = null, int monsters = 0)
     {
         var placed = new List<Poe2Areas.PlacedObject>();
         if (packs.Count == 0 || width <= 0 || height <= 0) return placed;
-        int count = Math.Clamp(walkableCells / CellsPerPack, MinimumPacks, MaximumPacks);
+        int count = monsters > 0 ? Math.Max(monsters, MinimumPacks) : Math.Clamp(walkableCells / CellsPerPack, MinimumPacks, MaximumPacks), there = 0;
         var centres = new List<(int X, int Y)>();
         var stays = new List<(int Pack, bool Stays, bool Companion)>();
-        for (int tries = 0; centres.Count < count && tries < count * 400; tries++)
+        for (int tries = 0; (monsters > 0 ? there < monsters : centres.Count < count) && tries < count * 400; tries++)
         {
             var c = (X: random.Next(width), Y: random.Next(height));
             if (!Open(walkable, c, 3) || clear.Any(p => Near(p, c, ClearOfArrival)) || centres.Any(p => Near(p, c, ClearOfPacks))
@@ -156,6 +164,7 @@ public static class Poe2MonsterPacks
                 bool companion = Additions != AdditionalRule.All && m == drawn;
                 stays.Add((centres.Count - 1, Additions == AdditionalRule.All || m < own || companion && (Additions == AdditionalRule.One || own == 0 || companions is not null), companion));
                 m++;
+                if (stays[^1].Stays && !(companion && Additions == AdditionalRule.None && own > 0)) there++;
             }
         }
         packOf?.AddRange(stays.Where(s => s.Stays).Select(s => s.Pack));
@@ -253,7 +262,7 @@ public static class Poe2MonsterPacks
     }
 
     // Walkable around the cell (radius r): not against a wall, where the client would push the monster out.
-    static bool Open(Func<int, int, bool> walkable, (int X, int Y) c, int r)
+    internal static bool Open(Func<int, int, bool> walkable, (int X, int Y) c, int r)
     {
         for (int dy = -r; dy <= r; dy++)
             for (int dx = -r; dx <= r; dx++)

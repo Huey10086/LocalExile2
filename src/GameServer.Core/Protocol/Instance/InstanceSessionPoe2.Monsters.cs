@@ -25,6 +25,9 @@ public sealed partial class InstanceSessionPoe2
         public required MonsterWalk Walk;
         public bool Aggro;
         public double NextDecision, FreeAt;
+        // Under the ground meanwhile: its body is in nobody's way (BossMovePoe2.Submerges).
+        public (double From, double Until) NoBody = (double.PositiveInfinity, double.NegativeInfinity);
+        public bool HasBody(double t) => t < NoBody.From || t >= NoBody.Until;
         // The end (MonsterWalk.Arrive) of the last leg at which it was asked for the next one (InstanceSessionPoe2.ChaseLegs.cs).
         public double LegAsked = double.NaN;
         public int NarrowSteps;     // legs still to come before a way wide enough is looked for again (InstanceSessionPoe2.MonsterSync.cs)
@@ -398,9 +401,18 @@ public sealed partial class InstanceSessionPoe2
             var foe = MonsterTarget(i, at, player, now);
             if (_stealthUntil is not null && s.Target is null) continue;
             double d = Distance(at, foe), toPlayer = Distance(at, player);
-            if (!s.Aggro && d > variety.MaxAgroRange) continue;
+            if (!s.Aggro && StillWaits(i))
+            {
+                if (!WaitEnds(i, d, now)) continue;
+            }
+            else if (!s.Aggro && d > NoticeRange(variety))
+            {
+                foreach (var m in Wander(i, s, at, toPlayer, now)) yield return m;
+                continue;
+            }
             if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
             s.Aggro = true;
+            foreach (var m in WanderEnds(i, now)) yield return m;
             s.Barred = BarredBy(i, at, foe, now);
             if (s.Barred is { } stone) foe = stone.Cell;
             foreach (var m in ModHelpersFollow(i, toPlayer, now)) yield return m;
@@ -421,7 +433,7 @@ public sealed partial class InstanceSessionPoe2
                 // At the swing's contact (its melee trail; live 2026-11-29 the half-way point was ~0.6 s late), else half-way.
                 // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
                 double slow = MonsterActionSpeed(i, now);
-                s.SwingSpeed = MonsterAttackSpeed(i);
+                s.SwingSpeed = MonsterAttackSpeed(i, variety.AttackEffect);
                 s.SwingSequence = NextActionSequence(MonsterId(i));
                 s.Trace = measure?.Emit("monster_action", now, MonsterId(i), s.Target ?? PlayerId,
                     new { sequence = s.SwingSequence }, attack.SkillId, action: true);
@@ -469,7 +481,7 @@ public sealed partial class InstanceSessionPoe2
                 (s.SwingFrom, s.AimAt, s.Throw, s.HitQueued) = (at, player, true, false);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
-                s.SwingSpeed = MonsterAttackSpeed(i);
+                s.SwingSpeed = MonsterAttackSpeed(i, variety.Ranged?.Effect ?? -1);
                 s.SwingSequence = NextActionSequence(MonsterId(i));
                 s.Trace = measure?.Emit("monster_action", now, MonsterId(i), PlayerId,
                     new { sequence = s.SwingSequence }, ranged.SkillId, action: true);
@@ -539,10 +551,11 @@ public sealed partial class InstanceSessionPoe2
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
                 continue;
             }
-            if (TooShortALeg(s, target, now)) target = at;
-            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+            if (TooShortALeg(s, target, now)) target = RunsAlong(s, at, player, now) ?? at;
+            if (s.Walk.Go(target, now, MonsterCorrectionSeconds, onlyWithAWay: OnlyWithAWay) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
         foreach (var m in AggroStepTick()) yield return m;
+        foreach (var m in LeaveWaits(now)) yield return m;
     }
 
     // Whether the i-th monster stands and waits behind others: its chase brought it nowhere for a while (from one cell the client's search
@@ -690,7 +703,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A killed monster that comes back: not a boss (its kill flag, reward and quest stand), a boss's add or a unique one,
     // and not one that only waits hidden.
-    private bool Respawns(int i) => MonsterDead(i) && !_monsters[i].Dormant && !_bosses.ContainsKey(i)
+    private bool Respawns(int i) => MonsterDead(i) && !_monsters[i].Dormant && !_monsters[i].Object.Dead && !_bosses.ContainsKey(i)
         && _monsters[i].Object.Rarity != MonsterRarity.Unique;
 
     // The i-th monster as the area was entered: its corpse removed (0x2fa), its object created again (0x2f7) at its place

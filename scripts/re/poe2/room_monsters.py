@@ -31,8 +31,10 @@ mv = emerge.mv
 OUT = os.environ.get("POE2_ROOM_MONSTERS_OUT") or os.path.join(mv.REPO, "data", "poe2", "room-monsters.json")
 M = "Metadata/Monsters/"
 
+# Corpses from the start (eleven in the Hag's arena; recorded on the official server with no life).
+DEAD = {"Wolves/RottenWolfDead"}
+
 LEFT_OUT = {
-    "Wolves/RottenWolfDead": "a dead wolf of the Hag's arena",
     "HyenaMonster/HyenaCentaurSpearBossMinion_": "waits on the cliffs of Rathbreaker's arena for the fight",
     "BoneCultists/BoneCultist_Zealots/BoneCultistZealotSummoner_01": "the summoning ritual is not served",
     "BoneCultists/BoneCultist_Zealots/BoneCultistZealotSummoner_02": "part of a boss's arena",
@@ -43,7 +45,6 @@ LEFT_OUT_PARTS = {
     "TreasureHunters/": "its camp places it",
     "BaronMinerPleb": "part of a boss's arena",
     "ChurchAmbush": "its ambush places it",
-    "CourtGuardsClearfell": "the encounter at the bridge is not served",
     "ClericSquareLandmark": "stands behind the barrier of a scene that is not served",
     "ClericRainSquareLandmark": "stands behind the barrier of a scene that is not served",
 }
@@ -107,6 +108,9 @@ def main():
         row = columns[table[name][0]]
         merged = mv.ot_components.merge(name, files, {})
         texts = [mv.read_text(p + ".ot") or "" for p in merged["chain"]]
+        if name[len(M):] in DEAD:
+            out[name] = {"dead": True}
+            continue
         reason = left_out(name, merged["chain"], texts)
         if reason:
             out[name] = {"leftOut": reason}

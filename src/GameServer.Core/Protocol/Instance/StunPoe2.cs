@@ -279,6 +279,18 @@ public static class StunPoe2
 
         private double _decayedTo = double.NegativeInfinity;
 
+        /// <summary>What the client's own bar has, in its whole numbers, by the bytes it was sent.</summary>
+        public double Shown;
+        private double _shownAt = double.NegativeInfinity;
+
+        /// <summary>Brings <see cref="Shown"/> to a hit's time: the client drains a whole number a second, floor(bar x share) (1.0: 0x1422155c0), from the
+        /// delay after the last hit on.</summary>
+        public void ShownAt(double bar, double now)
+        {
+            if (Shown > 0 && now > _shownAt + DecayDelay) Shown = Math.Max(0, Shown - Math.Floor(bar * DecayShare) * (now - _shownAt - DecayDelay));
+            _shownAt = now;
+        }
+
         public bool Stunned(double now) => now < StunnedUntil;
 
         public bool HeavyStunned(double now) => Heavy && now < StunnedUntil;

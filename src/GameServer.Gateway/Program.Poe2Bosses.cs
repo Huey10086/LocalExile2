@@ -86,12 +86,13 @@ partial class Program
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         // An add that is the form the fight goes on with is that form, once and unique.
         static IEnumerable<(string Variety, int Count)> AddsOf(BossScriptPoe2 s) => s.Adds.Where(a => s.NextVariety is not { } form || !Same(a.Variety, form));
-        var kept = AddsOf(script).Select(a => (a.Variety, a.Count, Unique: false)).ToList();
+        static bool Unique(BossScriptPoe2 s, string add) => s.UniqueAdds.Any(u => Same(u, add));
+        var kept = AddsOf(script).Select(a => (a.Variety, a.Count, Unique: Unique(script, a.Variety))).ToList();
         while (script.NextVariety is { } next && !kept.Any(e => Same(e.Variety, next)))
         {
             kept.Add((next, 1, true));
             script = find(next) ?? new BossScriptPoe2();
-            kept.AddRange(AddsOf(script).Where(a => !kept.Any(e => Same(e.Variety, a.Variety))).Select(a => (a.Variety, a.Count, false)).ToList());
+            kept.AddRange(AddsOf(script).Where(a => !kept.Any(e => Same(e.Variety, a.Variety))).Select(a => (a.Variety, a.Count, Unique(script, a.Variety))).ToList());
         }
         return kept;
     }

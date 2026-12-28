@@ -180,15 +180,19 @@ public sealed partial class InstanceSessionPoe2
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's poise threshold (the client
         // applies the threshold modifiers itself, so not the mods' factor here).
         bool never = NeverImmobilises;
-        if (!poise.HeavyStunned(now) && !pinsInstead && !never && !_hitBuildsNoStun) StampBuildup(i, HitBuildupPoe2.HeavyStun, _hitOpens ? 1 : stunDamage / MonsterBarThreshold(i), now);
+        bool builds = !poise.HeavyStunned(now) && !pinsInstead && !never && !_hitBuildsNoStun;
+        double barShare = _hitOpens ? 1 : stunDamage / MonsterBarThreshold(i);
         double longer = _hitOfWeapon ? Math.Max(0, 1 + StrikingHandLocal("local_base_stun_duration_+%") / 100.0) : 1;   // "{0}% increased Stun Duration"
+        double scale = (MonsterDazed(i, now) ? 1 + DazeStun(i) / 100.0 : 1) * (StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1) / ThresholdModifiersOf(i).Factor(now);
         var outcome = poise.Hit(stunDamage, threshold * ImmobilisesAt, _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
             crushing: !pinsInstead && (_hitBy is { } minion ? minion == _bonebreaker : _hitCrushes || Keystone(CrushingBlow) || MarkedBy(i, AssassinsMark, now)),
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
-            buildupScale: (MonsterDazed(i, now) ? 1 + DazeStun(i) / 100.0 : 1) * (StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1) / ThresholdModifiersOf(i).Factor(now),
+            buildupScale: scale,
             canHeavyStun: !pinsInstead && !never && !_hitBuildsNoStun, lightThreshold: MonsterLightStunThreshold(i, now), fillsBar: supports is null || !OnlyBuildsStun(supports), fills: _hitOpens ? 1 : 0, alwaysLight: _hitLightStuns && _hitBy is null,
-            heavySeconds: StunPoe2.HeavyStunSeconds * longer, lightSeconds: StunPoe2.LightStunSeconds * longer,
+            heavySeconds: HeavyStunLength(i) * longer, lightSeconds: StunPoe2.LightStunSeconds * longer,
             lightScale: LightStunScale ? Poe2AilmentConstants.LightStunRatioScale : 1);
+        if ((builds || outcome == StunPoe2.Outcome.Heavy) && !StampStun(i, poise, barShare, scale, outcome == StunPoe2.Outcome.Heavy, now) && builds)
+            StampBuildup(i, HitBuildupPoe2.HeavyStun, barShare, now);
         _hitStunnedHeavily |= outcome == StunPoe2.Outcome.Heavy;
         if (outcome == StunPoe2.Outcome.Heavy && _hitBy is null)
         {
@@ -212,21 +216,27 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in CrushMonster(i, double.PositiveInfinity, now)) yield return m;
         if (outcome == StunPoe2.Outcome.Heavy) foreach (var m in OnImmobilised(i, now)) yield return m;
         if (outcome == StunPoe2.Outcome.Heavy) foreach (var m in LosesRocks(i)) yield return m;
-        // Unlike a regular swing, a scripted charge has its contact queued in the boss scheduler.
-        if (outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) && boss.Current?.Move.ChargeLine == true)
-            boss.Current = null;
+        // Unlike a regular swing's, a boss's contacts and places are queued in his scheduler. The client drops the action (our client: a burrow a stun
+        // met as it began never showed, and the server still moved him 67 cells). The facing below comes from it first.
+        var cut = outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) ? boss : null;
         double until = PoiseOf(i).StunnedUntil;
         if (i < _monsterStates.Length)
         {
             var s = _monsterStates[i];
+            var facing = outcome == StunPoe2.Outcome.Heavy && StunCarries ? FacingOf(i, now) : null;
+            if (cut is not null) (cut.Current, cut.HeavyStunAt) = (null, now);
             (s.Hit, s.Curse) = (null, null);
+            // A heavy stun ends a boss's charge where he is (measured for the Miller's: before its run and during it).
+            if (outcome == StunPoe2.Outcome.Heavy && s.ClipMove is { Move: Poe2TableCharge }) s.ClipMove = null;
             ChainCut(i, now);
             s.FreeAt = Math.Max(s.FreeAt, until);
             s.NextDecision = Math.Max(s.NextDecision, until);
-            if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+            if (outcome == StunPoe2.Outcome.Light && StunKeepsWay) s.Walk.Pause(now, until);
+            else if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+            if (facing is { } way && StunMessages) CarriedByStun(i, way, until - now, now);
         }
-        if (!StunMessages) yield break;
-        foreach (var m in ShowStun(MonsterId(i), outcome, until - now, now)) yield return m;
+        if (!StunMessages || outcome == StunPoe2.Outcome.Light && StunsByHit(i, until - now, now)) yield break;
+        foreach (var m in ShowStun(MonsterId(i), outcome, until - now, now, byHit: outcome == StunPoe2.Outcome.Heavy && FallsByHit(i, now))) yield return m;
     }
 
     /// <summary>Whether the player can be heavy-stunned at <paramref name="now"/> (<see cref="PlayerHeavyStunnableOverride"/>,
@@ -307,17 +317,24 @@ public sealed partial class InstanceSessionPoe2
         // "Stun Threshold is based on {0}% of your Energy Shield instead of Life" (0x1427df4d0).
         int ofShield = S(stats, "stun_threshold_based_on_%_energy_shield_instead_of_life");
         return Poe2PassiveStats.StunThreshold(stats, Math.Max(1, ofShield > 0 ? _maximumEnergyShield * ofShield / 100.0 : LifeForThresholds(sheet)), sheet.Strength, sheet.Dexterity,
-            Poe2PassiveStats.ThresholdPool(stats, _maximumEnergyShield, _maximumMana), PerformingStunThreshold(now)) * SteadfastMore("stun")
+            Poe2PassiveStats.ThresholdPool(stats, _maximumEnergyShield, _maximumMana), PerformingStunThreshold(now) + (Rolling(now) && !_sprinting ? RollStunThreshold : 0)) * SteadfastMore("stun")
             * (Refuting(now) ? Math.Max(0.01, 1 + _refutation!.Value.Threshold / 100.0) : 1)
             * MountainThresholdMore(now)
             * (S(stats, "stun_threshold_is_doubled") != 0 || _block is not null && OffHandLocal("local_shield_double_stun_threshold_while_active_blocking") != 0 ? 2 : 1);   // 0x1427e07b0
     }
 
+    /// <summary>Whether a light stun only halts a monster's walk, which goes on at its end (env <c>Game_POE2_STUN_KEEPS_WAY</c>, on unless "0": the walk
+    /// is stopped, and the monster stands until its next decision). Recorded on the official server (2026-12-27, 1.0.1): of 190 monsters that flinched as they walked
+    /// 164 walked on in the frame the flinch ended, 0.53 s after its begin and at most a cell from there.</summary>
+    public static bool StunKeepsWay { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STUN_KEEPS_WAY") != "0";
+
     /// <summary>The table's scales of the light stun chance (58 % on a monster, 44 % on a player) and the monsters' inherent light stun
-    /// damage by level. Off by default (Game_POE2_LIGHT_STUN_SCALE=1): two pieces of client evidence contradict each other. The table has
-    /// the scales, but the client never reads them, and the text players read (KeywordPopups rows 57 and 58) gives a hit of the whole
-    /// life 100 %. The client works the level's stat out and applies it nowhere either.</summary>
-    public bool LightStunScale { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_LIGHT_STUN_SCALE") == "1";
+    /// damage by level (env <c>Game_POE2_LIGHT_STUN_SCALE</c>, on unless "0"). The client never reads the scales, and the text players read
+    /// (KeywordPopups rows 57 and 58) gives a hit of the whole life 100 %, but the official server uses them (recorded 2026-12-27, 1.0.1): of 1472
+    /// hits on monsters 283 made one flinch, which fits a chance of 0.60 to 0.66 times the hit's share of the life with none under 15 %; over
+    /// 30 % of the life 0.58 fits as well, and 1 is out of the question (e^-100). Her own 17 of 286 hits fit 1.02 to 1.08: 44 % with the
+    /// monsters' more for physical (2) and melee (1.33) lies between 0.88 and 1.17, 100 % would be 2 to 2.7.</summary>
+    public bool LightStunScale { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_LIGHT_STUN_SCALE") != "0";
 
     // A monster's inherent_light_stun_damage_+%_final (1.0 client, 0x142828f00: DefaultMonsterStats of its level, +0x38): by its name the
     // light stun's alone. The client leaves out one with disable_default_attacker_monster_stats, which the server does not know.
@@ -464,6 +481,58 @@ public sealed partial class InstanceSessionPoe2
         return dealt;
     }
 
+    /// <summary>Whether the clip of a heavy stun carries the monster here too, as it does on the client (env <c>Game_POE2_STUN_CARRIES</c>, on unless "0").</summary>
+    public static bool StunCarries { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STUN_CARRIES") != "0";
+
+    // Which way the i-th monster faces: where it walks, where its clip has turned it, where its action aims, else at the player.
+    // Alive, and not heavy stunned since then.
+    internal bool StillStands(int i, double since) => MonsterAlive(i) && !(_bosses.TryGetValue(i, out var b) && b.HeavyStunAt >= since);
+
+    private (double X, double Y)? FacingOf(int i, double now)
+    {
+        var s = _monsterStates[i];
+        var at = MonsterCell(i, now);
+        if (WalksTo(s) is { } walks) return walks;
+        if (s.ClipMove is { } run) return (Math.Cos(run.Move.Facing), Math.Sin(run.Move.Facing));
+        if (_bosses.TryGetValue(i, out var b) && b.Current is { } cast && Unit(cast.AimNow.X - at.X, cast.AimNow.Y - at.Y) is { } aims) return aims;
+        var her = Walk.Cell(now);
+        return Unit(her.X - at.X, her.Y - at.Y);
+    }
+
+    // Recorded on the official server (27 Dec 2026, 1.0.1; six of seven heavy stuns): the clip's own root moves the monster along its facing, most backwards: the Miller 8.0
+    // cells (he faced away from the player, and came nearer), Beira 18.4, a guard 17.2, a banshee 12.2, an arbalest 7.1. The client falls backwards when hit from
+    // the front, else forwards (StunPoe2.WithHeavyStun); the hit is taken to come from the player.
+    private void CarriedByStun(int i, (double X, double Y) facing, double seconds, double now)
+    {
+        if (seconds <= 0 || _monsters[i].VarietyId is not { } variety) return;
+        var (at, her) = (MonsterCell(i, now), Walk.Cell(now));
+        bool front = (her.X - at.X) * facing.X + (her.Y - at.Y) * facing.Y >= 0;
+        string? key = new[] { front ? "HeavyStunBack" : "HeavyStunForward", "HeavyStun" }.FirstOrDefault(k => AnimationClips.PlayedKey(variety, k) is not null);
+        (int X, int Y) aim = ((int)Math.Round(at.X + facing.X * 100), (int)Math.Round(at.Y + facing.Y * 100));
+        if (ClipMoveFor(i, key, at, aim, (int)Math.Round(seconds * 1000), NoActionSequence, false, always: true) is not { } made) return;
+        _monsterStates[i].ClipMove = new()
+        {
+            Move = made.Move, Aim = aim, Sequence = NoActionSequence, From = at, Started = made.Move.Facing, Follows = false, Rate = made.Own, Last = now,
+            Settles = false, Stun = true,
+        };
+        if (_bosses.TryGetValue(i, out var b)) b.MayDiffer = true;
+    }
+
+    /// <summary>Whether a monster's heavy stun lasts as long as its own heavy stun clip (env <c>Game_POE2_HEAVY_STUN_CLIP</c>, on unless "0": two seconds for all).</summary>
+    public static bool HeavyStunByClip { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HEAVY_STUN_CLIP") != "0";
+
+    // Recorded on the official server (27 Dec 2026, 1.0.1), all seven that were seen: the Miller 2.60 s (clip 2.6), Beira 5.33 (5.333), the Rust King 5.17 (5.133), a banshee 2.63,
+    // an arbalest 2.45 (2.433), at the clip's own speed. (With two seconds the client played Beira's in 4.0 s, a third too fast, and the server had her act in the middle of it.)
+    // A kind without such a clip keeps the two seconds.
+    private double HeavyStunLength(int i)
+    {
+        if (!HeavyStunByClip || _monsters[i].VarietyId is not { } variety || !Poe2AnimationClips.Enabled) return StunPoe2.HeavyStunSeconds;
+        foreach (string key in new[] { "HeavyStun", "HeavyStunForward", "HeavyStunBack" })
+            if (AnimationClips.PlayedKey(variety, key) is { } own && AnimationClips.PlayedClip(variety, own, 0, _monsters[i].Object.Model, 0) is { Clip.Length: > 0 } played)
+                return played.Clip.Length / 1000.0;
+        return StunPoe2.HeavyStunSeconds;
+    }
+
     // The animation row a stun plays on a monster or minion: the client looks the row up in the Actor's own animations, drops what the
     // Actor does and, when it lacks the row, logs an error and shows nothing. So one without it gets the next it has: HeavyStun, TakeHit
     // (the order of the client's own stun, 0x141e60a18), and Idle, which is ours: it holds the Actor still for the time. A variety the
@@ -479,10 +548,10 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The client's side of a monster's stun: the animation for its time, and is_heavy_stunned for a heavy one.
-    private IEnumerable<byte[]> ShowStun(uint id, StunPoe2.Outcome outcome, double seconds, double now)
+    private IEnumerable<byte[]> ShowStun(uint id, StunPoe2.Outcome outcome, double seconds, double now, bool byHit = false)
     {
         bool heavy = outcome == StunPoe2.Outcome.Heavy;
-        yield return StunPoe2.ActorAnimation(id, (float)seconds, StunAnimation(id, heavy),
+        if (!byHit) yield return StunPoe2.ActorAnimation(id, (float)seconds, StunAnimation(id, heavy),
             heavy ? StunPoe2.Interruption.HeavyStun : StunPoe2.Interruption.LightStun);
         if (!heavy) yield break;
         if (!_heavyStunShown.ContainsKey(id)) yield return InstanceCombatPoe2.StatsUpdate(id, [(StunPoe2.IsHeavyStunnedKey, 1)]);

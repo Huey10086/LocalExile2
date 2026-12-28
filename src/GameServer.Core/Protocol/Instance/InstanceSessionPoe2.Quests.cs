@@ -80,6 +80,9 @@ public sealed partial class InstanceSessionPoe2
             foreach (string flag in Poe2QuestTriggers.Outdated(_questFlags)) if (_questFlags.Remove(flag)) entered++;
             // A save from before the runes' own flags (Poe2QuestTriggers.Implied), or from before the weapon pieces'.
             foreach (string flag in Poe2QuestTriggers.Implied(_questFlags).Concat(Poe2LaterQuests.Counted(_questFlags))) if (_questFlags.Add(flag)) entered++;
+            var (on, off) = Poe2QuestTriggers.RedValeEntered(_questFlags, area.Id);
+            foreach (string flag in on) if (_questFlags.Add(flag)) entered++;
+            foreach (string flag in off) if (_questFlags.Remove(flag)) entered++;
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
             if (stays && area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }
@@ -103,6 +106,14 @@ public sealed partial class InstanceSessionPoe2
 
     private byte[] WaypointsMessage() =>
         InstanceWaypointsPoe2.Waypoints(_waypoints.Select(_quests.WaypointBit).Where(b => b is not null).Select(b => b!.Value));
+
+    // Takes quest flags back: a journal line that holds for a fight only.
+    private IEnumerable<byte[]> ClearQuestFlags(params string[] flags)
+    {
+        if (flags.Count(_questFlags.Remove) == 0) yield break;
+        _onQuestFlags?.Invoke([.. _questFlags]);
+        if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
+    }
 
     // Sets quest flags: the character's list (saved through the callback), the client's set (0x2f9), and the server
     // objects whose states the flags change, created again (0x2fa, 0x2f7). Nothing for flags already set.

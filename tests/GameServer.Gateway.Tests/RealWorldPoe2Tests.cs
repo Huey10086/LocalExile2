@@ -45,6 +45,10 @@ public sealed class LocalBundles : IDisposable
 
     public Poe2Level Generate(string area, uint seed) => Poe2Level.Generate(opened.Value.Terrain, Read, area, seed);
 
+    /// <summary>As the official server made it for a character of the Conquerors league (Poe2MapWorld 57:1).</summary>
+    public Poe2Level GenerateConquerors(string area, uint seed) =>
+        Poe2Level.Generate(opened.Value.Terrain, Read, area, seed, league: 57, worldMapSeed: 1, leagueSite: area == "G1_5" ? "ConquerorsSuppliesEzomyte" : null);   // Poe2MapWorld.SiteOf
+
     public void Dispose()
     {
         if (!opened.IsValueCreated) return;

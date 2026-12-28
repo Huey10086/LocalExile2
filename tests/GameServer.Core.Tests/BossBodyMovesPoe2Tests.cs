@@ -129,18 +129,23 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             ["attack_maximum_action_distance_+"] = 40,
         };
         var skill = new Poe2Bosses.Skill(6672, "DTTBaronBossCorruptWolfJump", "dash_to_target", 1000, [[1, 0, 0]], "DodgeForward", Stats: stats);
-        var record = skill.RecordStats();
+        bool told = Poe2SkillRecordStats.BossDistance;
+        Poe2SkillRecordStats.BossDistance = false;
+        IReadOnlyList<(uint, int)> record, swing;
+        try { (record, swing) = (skill.RecordStats(), new Poe2Bosses.Skill(1, "Melee", "melee", 1000, [[1, 0, 0]], Stats: stats).RecordStats()); }
+        finally { Poe2SkillRecordStats.BossDistance = told; }
         (uint walk, uint leap) = Poe2Build.Is101 ? (0x179au, 0x29bau)
             : Poe2Build.Is100 ? (0x1799u, 0x29b9u) : (0x17e5u, 0x2a81u);
         Assert.Equal([(walk, -15), (leap, 25)], record);   // sorted by key; a 0 is not sent
-        var melee = new Poe2Bosses.Skill(1, "Melee", "melee", 1000, [[1, 0, 0]], Stats: stats);
-        Assert.Empty(melee.RecordStats());
+        Assert.Empty(swing);
         try
         {
             BossBodyMovesPoe2.Enabled = false;
+            Assert.Equal([(Poe2SkillStatKeys.ByName["attack_maximum_action_distance_+"], 40)], skill.RecordStats());    // (BossDistance: of every class)
+            Poe2SkillRecordStats.BossDistance = false;
             Assert.Empty(skill.RecordStats());
         }
-        finally { BossBodyMovesPoe2.Enabled = true; }
+        finally { (BossBodyMovesPoe2.Enabled, Poe2SkillRecordStats.BossDistance) = (true, told); }
     }
 
     // ---- The fights ----------------------------------------------------------------------------------------------------
@@ -191,7 +196,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     public void Sample_Miller_charge_windup_and_contact(string effect, int row, string active, int distance, int delayMs)
     {
         const string id = Act1BossScripts.Miller;
-        var move = Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
+        var move = Act1BossScripts.MillerByGuides.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
         var skill = $$$"""
             {"effect":{{{row}}},"id":"{{{effect}}}","active":"{{{active}}}","castMs":1000,"levels":[[1,500,600]]}
             """;
@@ -307,7 +312,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         const string effect = "SwollenMillerChargeNear";
         const string skill = """{"effect":8209,"id":"SwollenMillerChargeNear","active":"shield_charge","castMs":1000,"levels":[[1,500,600]]}""";
         var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1, skill) + "]}");
-        var move = Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
+        var move = Act1BossScripts.MillerByGuides.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
         var session = ChargeSession(table, move, 18, wall);
         var dir = Directory.CreateTempSubdirectory("charge-");
         try
@@ -371,7 +376,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             + "\"flags\":[\"base_deal_no_damage\",\"shield_charge_continue_past_target\"]}") + "]}");
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
             monsters: [Monster(table, Miller, 1, 240, 100000)], random: new Random(3), walkable: walkable) { BossTable = table };
-        var phase = Act1BossScripts.MillerScript.Phases[0];
+        var phase = Act1BossScripts.MillerByGuides.Phases[0];
         var move = phase.Moves.First(m => m.Effect == charge) with { CooldownSeconds = 1000, MinCells = 0 };
         var melee = phase.Moves.First(m => m.Effect == "SwollenMillerMeleeCombo2");   // out of reach before the charge
         session.OverrideBoss(Miller, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move, melee] }] });
@@ -525,7 +530,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             []);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
             monsters: [Monster(table, devourer, 1, 225, 100000)], random: new Random(3)) { BossTable = table, AnimationClips = clips };
-        var burrow = Act1BossScripts.DevourerScript.Phases[0].Moves.First(m => m.Effect == "MudBurrowerEpicBurrowNoRetarget");
+        var burrow = Act1BossScripts.DevourerByGuides.Phases[0].Moves.First(m => m.Effect == "MudBurrowerEpicBurrowNoRetarget");    // (as recorded: DevourerRecordedPoe2Tests)
         session.OverrideBoss(devourer, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [burrow with { CooldownSeconds = 1000 }] }] });
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
 

@@ -79,7 +79,8 @@ public class MonsterPacksPoe2Tests : SharedState
         int led = 0;
         for (int seed = 0; seed < 1000; seed++)
         {
-            var m = Poe2MonsterPacks.Members(Imps, new Random(seed));
+            List<string> m = [];
+            Under(Poe2MonsterPacks.AdditionalRule.One, () => m = Poe2MonsterPacks.Members(Imps, new Random(seed)));
             Assert.InRange(m.Count(v => v == Imp), 1, 4);
             int hags = m.Count(v => v == Hag);
             Assert.InRange(hags, 1, 2);
@@ -102,13 +103,24 @@ public class MonsterPacksPoe2Tests : SharedState
     // G2-marakethskeleton (The Halani Gates): 3-6 skeletons, Arbalest 5 and Golemancer 1 in AdditionalCounts.
     static readonly Poe2MonsterPacks.Pack Skeletons = new("G2-marakethskeleton", 3, 6, [("skeleton", 1)], 1, null, [("arbalest", 5), ("golemancer", 1)]);
 
+    // The area's own number (WorldAreas +_44 / 100): packs are added until there are as many.
     [Theory]
-    [InlineData(null, Poe2MonsterPacks.AdditionalRule.One)]
+    [InlineData(80)]
+    [InlineData(235)]
+    public void An_area_gets_as_many_monsters_as_its_row_says(int monsters)
+    {
+        var pack = new Poe2MonsterPacks.Pack("test", 3, 6, [("wolf", 1)]);
+        int placed = Poe2MonsterPacks.Place([pack], (x, y) => x >= 0 && y >= 0 && x < 1500 && y < 1500, 1500, 1500, 1500 * 1500, [], new Random(3), monsters: monsters).Count;
+        Assert.InRange(placed, monsters, monsters + 5);
+    }
+
+    [Theory]
+    [InlineData(null, Poe2MonsterPacks.AdditionalRule.None)]
     [InlineData("1", Poe2MonsterPacks.AdditionalRule.One)]
     [InlineData("all", Poe2MonsterPacks.AdditionalRule.All)]
     [InlineData(" One ", Poe2MonsterPacks.AdditionalRule.One)]
     [InlineData("none", Poe2MonsterPacks.AdditionalRule.None)]
-    public void The_setting_names_the_rule_and_one_is_the_default(string? setting, Poe2MonsterPacks.AdditionalRule rule) =>
+    public void The_setting_names_the_rule_and_none_is_the_default(string? setting, Poe2MonsterPacks.AdditionalRule rule) =>
         Assert.Equal(rule, Poe2MonsterPacks.RuleOf(setting));
 
     [Fact]
@@ -124,7 +136,8 @@ public class MonsterPacksPoe2Tests : SharedState
         int arbalests = 0, golemancers = 0;
         for (int seed = 0; seed < 120; seed++)
         {
-            var all = Run(seed);
+            List<(int Pack, string Type, int X, int Y)> all = [];
+            Under(Poe2MonsterPacks.AdditionalRule.All, () => all = Run(seed));
             Under(Poe2MonsterPacks.AdditionalRule.One, () =>
             {
                 var one = Run(seed);

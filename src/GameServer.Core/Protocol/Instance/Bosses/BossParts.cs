@@ -15,7 +15,8 @@ public sealed record BossPartPoe2(string Effect, string? Event = null)
     /// <see cref="Event"/>'s in the clip of the boss's creation stance.</summary>
     public IReadOnlyList<double>? Seconds { get; init; }
 
-    /// <summary>Where on the boss each of the times is, for a shape that starts at the event (origin 3); null: the boss's own cell.</summary>
+    /// <summary>Where on the boss each of the times is, for a shape that starts at the event (origin 3); null: where the clip has
+    /// <see cref="Event"/> (with <see cref="BossPartsPoe2.EventPlaces"/>), else the boss's own cell.</summary>
     public IReadOnlyList<StrikePlace?>? Places { get; init; }
 
     /// <summary>What it deals; null: the boss's attack hit times the part's own BaseMultiplier.</summary>
@@ -48,6 +49,16 @@ public static class BossPartsPoe2
 {
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_PARTS") == "1";
 
+    /// <summary>Whether a part whose shape starts at its event does so where the clip has that (env <c>Game_POE2_PART_PLACES</c>, on unless "0").</summary>
+    public static bool EventPlaces { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PART_PLACES") != "0";
+
+    /// <summary>Whether such a part's 0x1f9 names that place as the action's start (flag 0x2000; env <c>Game_POE2_PART_START=1</c>). Off: the client
+    /// has not been seen with it.</summary>
+    public static bool SendsStart { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PART_START") == "1";
+
+    // A shape with a point at the event of its action.
+    static bool StartsAtEvent(Poe2Bosses.Skill skill) => skill is { Trigger: null, GeometryShape.Data: { } g } && (g.Origin == 3 || g.From == 3 || g.To == 3);
+
     /// <summary>The move with its parts; the move as it was with the switch off, and in a fight whose data has none of them.</summary>
     public static BossMovePoe2 WithParts(this BossMovePoe2 m, params IReadOnlyList<BossPartPoe2> parts) => !Enabled || parts.Count == 0 ? m : m with
     {
@@ -72,7 +83,7 @@ public static class BossPartsPoe2
     // Schedules every part there is data for; false when there is none.
     static bool Play(BossContextPoe2 b, BossMoveCastPoe2 cast, IReadOnlyList<BossPartPoe2> parts)
     {
-        double rate = b.Session.MonsterActionSpeed(b.Index, cast.Start) * b.Session.MonsterAttackSpeed(b.Index);
+        double rate = b.Session.MonsterActionSpeed(b.Index, cast.Start) * b.Session.MonsterAttackSpeed(b.Index, effect: cast.Move.Effect);
         var goesOn = b.Session.StillActs(b.Index, cast.Start);
         bool any = false;
         foreach (var part in parts)
@@ -88,12 +99,13 @@ public static class BossPartsPoe2
             double last = double.NegativeInfinity;
             Func<double, bool>? takes = part.GapSeconds > 0 ? t => { if (t - last < part.GapSeconds) return false; last = t; return true; } : null;
             var times = part.Seconds ?? (part.Event is { } name && cast.Move.Effect is { } own ? b.SkillEventSeconds(own, name) : null);
+            var spots = part.Places ?? (EventPlaces && StartsAtEvent(skill) && part.Event is { } at && cast.Move.Effect is { } from ? b.SkillEventPlaces(from, at)?.Select(p => b.Session.PartStrikesAt(b.Index, cast.Move, skill, p)).ToList() : null);
             for (int n = 0; n < (times?.Count ?? 0); n++)
             {
                 any = true;
                 int occurrence = n;
                 b.Schedule(cast.Start + times![n] / (rate > 0 ? rate : 1), t => goesOn(t)
-                    ? Fire(b, part, skill, occurrence, part.Places is { } places && occurrence < places.Count ? places[occurrence] : null, t, made, takes) : []);
+                    ? Fire(b, part, skill, occurrence, spots is not null && occurrence < spots.Count ? spots[occurrence] : null, t, made, takes) : []);
             }
         }
         return any;
@@ -135,7 +147,7 @@ public static class BossPartsPoe2
     }
 
     // The cell of a place on the boss's model, as it stands there and faces.
-    static (int X, int Y) OnBoss(BossContextPoe2 b, (int X, int Y) from, (int X, int Y) to, StrikePlace spot) => Poe2GeometryAttack.ContactCell(from, (to.X - from.X, to.Y - from.Y), spot,
+    internal static (int X, int Y) OnBoss(BossContextPoe2 b, (int X, int Y) from, (int X, int Y) to, StrikePlace spot) => Poe2GeometryAttack.ContactCell(from, (to.X - from.X, to.Y - from.Y), spot,
         b.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1);
 
     static List<byte[]> Strike(BossContextPoe2 b, BossPartPoe2 part, Poe2Bosses.Skill skill, (int X, int Y) from, (int X, int Y) at,
@@ -157,7 +169,7 @@ public static class BossPartsPoe2
             }
             else b.HitGeometry(skill, from, at, hit, now, contactAt: Poe2GeometryAttack.AtOwnCell(skill.Id) ? null : place, rule: part.Rule, takes: takes);
         }
-        return Enabled || part.Drawn && BossShownPartsPoe2.Enabled ? [b.TriggeredPart(skill.Id, at)] : [];
+        return Enabled || part.Drawn && BossShownPartsPoe2.Enabled ? [b.TriggeredPart(skill.Id, at, SendsStart && place is { } start && StartsAtEvent(skill) ? OnBoss(b, from, at, start) : null)] : [];
     }
 
     static (int Min, int Max)? AttackHit(BossContextPoe2 b, Poe2Bosses.Skill skill)

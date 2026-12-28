@@ -249,7 +249,8 @@ public static class Poe2QuestTriggers
     /// the same 33 of 98 rows as SamuelZombieAttackSeen, the flag of his talk, and in no other.</summary>
     public const string FirstNpcTutorial = "CompletedFirstNPCTutorial";
 
-    const string RunesSeen = "TreeOfSoulsRedValeRunesSeen";
+    /// <summary>The journal counts the runes: from the first obelisk's click on, in the vale.</summary>
+    public const string RunesSeen = "TreeOfSoulsRedValeRunesSeen";
     static readonly string[] RunesHeld = ["TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesPickedUp3"];
 
     /// <summary>The counting flags of <see cref="Implied"/> that hold no longer, one of the Runed Artifacts having been left on the
@@ -263,6 +264,20 @@ public static class Poe2QuestTriggers
         return [.. counts.Where(flags.Contains)];
     }
 
+    /// <summary>"Destroy the monsters guarding the Rune of Power." and "Destroy the Rust King ..." (QuestStates 27 and 26), each together with
+    /// <see cref="RunesSeen"/>: on during that fight.</summary>
+    public const string ObeliskFightActive = "TreeOfSoulsRedValeFightActive", RustKingActive = "TreeOfSoulsRedValeBossActive";
+
+    /// <summary>What entering an area does to the Red Vale's flags: no fight goes on, and <see cref="RunesSeen"/> is on in the vale only, from the first
+    /// artifact picked up. Recorded (27 Dec 2026): with two of them back in Clearfell the journal read "Investigate the Obelisks of Rust" (needs the flag
+    /// off) and in the vale again "Collect Runes of Power" (needs it on).</summary>
+    public static (IReadOnlyList<string> On, IReadOnlyList<string> Off) RedValeEntered(IReadOnlySet<string> flags, string area)
+    {
+        bool seen = area == "G1_5" && RunesHeld.Any(flags.Contains);
+        string[] off = seen ? [ObeliskFightActive, RustKingActive] : [ObeliskFightActive, RustKingActive, RunesSeen];
+        return (seen && !flags.Contains(RunesSeen) ? [RunesSeen] : [], [.. off.Where(flags.Contains)]);
+    }
+
     /// <summary>The flags that follow from the ones a character has: with one Runed Artifact picked up
     /// TreeOfSoulsRedValeRunesPickedUp (Una's "Gather more Runes", NPCTalk 144/154: UnaTreePlayerHasSomeRunes), with all
     /// three TreeOfSoulsRedValeAllRunesPickedUp (her "Forge the Runes", 145/155: UnaTreePlayerHasAllRunes, in place of
@@ -271,8 +286,8 @@ public static class Poe2QuestTriggers
     public static IReadOnlyList<string> Implied(IReadOnlySet<string> flags)
     {
         int held = RunesHeld.Count(flags.Contains);
-        string[] follow = held == 0 ? [] : held < RunesHeld.Length ? [RunesSeen, "TreeOfSoulsRedValeRunesPickedUp"]
-            : [RunesSeen, "TreeOfSoulsRedValeRunesPickedUp", "TreeOfSoulsRedValeAllRunesPickedUp"];
+        string[] follow = held == 0 ? [] : held < RunesHeld.Length ? ["TreeOfSoulsRedValeRunesPickedUp"]
+            : ["TreeOfSoulsRedValeRunesPickedUp", "TreeOfSoulsRedValeAllRunesPickedUp"];
         // Act 6's three sleepers, counted: A6NightmareNPCsRescued1 to 3, and with all three "Return to the Hooded One"
         // (QuestStates 1590, his option 1).
         int rescued = Poe2QuestObjects.Dreams.Count(d => flags.Contains(d.RescuedFlag));

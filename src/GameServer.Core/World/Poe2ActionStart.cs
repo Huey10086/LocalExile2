@@ -87,7 +87,8 @@ public static class Poe2ActionStart
             && s.Animation is null && clips.AskedKey(varietyId, s.Effect) is null ? $"its animation is not known and it has {ReadsContacts}" : null);
 
     /// <summary>
-    /// The stance a boss is in during its n-th phase: the default one it is created in (every refusal of the real client
+    /// The stance a boss is in during its n-th phase: its creation stance where nothing of the fight's start leads out of it, else the default one (before
+    /// its creation told the client the stance every refusal of the real client
     /// names "stance: default", also for varieties with a MonsterVarieties Stance; the client reads that column where it
     /// transforms an object into another variety, 0x142370530), then what the phases' basic actions change it to. <see cref="AnyStance"/> when a
     /// skill of the script changes it, whose time the script alone knows.
@@ -97,7 +98,9 @@ public static class Poe2ActionStart
         bool Changes(string? effect) => effect is not null && data.Skills.Any(s => s.Id == effect
             && s.Active.StartsWith("change_to_stance", StringComparison.Ordinal) && s.Active != "change_to_stance1");
         if (script.Phases.Any(p => Changes(p.EnterEffect) || p.Moves.Any(m => Changes(m.Effect)))) return AnyStance;
-        string? created = clips.VarietyOf(data.Id)?.Stance, now = null;
+        var variety = clips.VarietyOf(data.Id);
+        string? created = variety?.Stance, now = InstanceSessionPoe2.CreationStanceTold && variety?.StanceNumber is not null && !variety.Acts.ContainsKey("ChangeToStance1")
+            && data.SkillId(InstanceSessionPoe2.IntroStanceEffect) is null && BossBasicActionsPoe2.ForIntro(data.Id, created) is null ? created : null;
         for (int k = 0; k <= phase && k < script.Phases.Count; k++)
             if (BossBasicActionsPoe2.ForPhase(data.Id, script.Phases[k], created) is { } action
                 && action.StartsWith("ChangeToStance", StringComparison.Ordinal))
@@ -118,13 +121,15 @@ public static class Poe2ActionStart
         {
             var phase = script.Phases[n];
             string? stance = StanceIn(clips, data, script, n);
+            // (What the stance plays otherwise: a key it deletes, another clip without a contact.)
+            string id = stance is null or AnyStance || !InstanceSessionPoe2.StanceClips ? data.Id : clips.InStance(data.Id, stance);
             var kept = new List<BossMovePoe2>();
             foreach (var move in phase.Moves)
             {
                 // (A move without a known effect starts the boss's first skill.)
                 var skill = data.Skills.FirstOrDefault(s => s.Id == move.Effect) ?? data.Skills.FirstOrDefault();
-                if (skill is not null && (known ? Refusal(clips, data.Id, skill, stance)
-                    : NoContact(clips, data.Id, skill.Active, skill.Effect, skill.Animation)) is { } why) dropped.Add((phase.Name, skill.Id, why));
+                if (skill is not null && (known ? Refusal(clips, id, skill, stance)
+                    : NoContact(clips, id, skill.Active, skill.Effect, skill.Animation)) is { } why) dropped.Add((phase.Name, skill.Id, why));
                 else kept.Add(move);
             }
             phases.Add(kept.Count == phase.Moves.Count ? phase : phase with { Moves = kept });

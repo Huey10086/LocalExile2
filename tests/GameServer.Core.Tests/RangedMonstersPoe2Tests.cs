@@ -256,7 +256,7 @@ public class RangedMonstersPoe2Tests : SharedState
         var imp = new Poe2Monster(SlingImp.Id, SlingImp.Row, 1, new MonsterObjectPoe2(220, 200, 20, MonsterObjectPoe2.BaseComponents),
             SlingImp, Level1, Poe2Monsters.AttackOf(SlingImp, Level1), Poe2Monsters.RangedOf(SlingImp, Level1));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 24, Skills: WarriorSkills),
-            monsters: [imp], random: new Random(1)) { StunMessages = true };
+            monsters: [imp], random: new Random(1)) { StunMessages = true, LightStunScale = false };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         session.Tick(0);
         session.Tick(0.95);

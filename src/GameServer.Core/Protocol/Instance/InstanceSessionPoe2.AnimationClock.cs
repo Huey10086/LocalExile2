@@ -345,7 +345,7 @@ public sealed partial class InstanceSessionPoe2
         // monster's, scaled to its attack distance and rounded) and reaches by its melee range (MeleeRange: the actor's
         // scale, its size and the player's body).
         var facing = Poe2AnimationClock.SwingFacing((aim.X - at.X, aim.Y - at.Y), v.MaximumAttackDistance);
-        return AnimationClips.Swing(v.Id, key, sequence, monster.Object.Model, facing, (struck.X - at.X, struck.Y - at.Y),
+        return AnimationClips.Swing(Stanced(monster, v.Id, key), key, sequence, monster.Object.Model, facing, (struck.X - at.X, struck.Y - at.Y),
             attackMs / 1000.0, melee, SweepReach(v), near);
     }
 
@@ -355,7 +355,7 @@ public sealed partial class InstanceSessionPoe2
     // timed or not (Poe2AnimationClips.ActionSeconds); 0 when the clock is off or the clips do not know it.
     private double ClipSecondsOf(int i, string? key, double seconds, ushort sequence) =>
         Poe2AnimationClips.Enabled && key is not null && _monsters[i].Variety is { } v
-            && AnimationClips.ActionSeconds(v.Id, key, sequence, _monsters[i].Object.Model, seconds) is double s ? s : 0;
+            && AnimationClips.ActionSeconds(Stanced(i, key), key, sequence, _monsters[i].Object.Model, seconds) is double s ? s : 0;
 
     // The ACT key of a variety's GrantedEffects row (its melee: Melee; the sling: Snipe).
     private string? AnimationKeyOf(Poe2Monster monster, int effect) =>

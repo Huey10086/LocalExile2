@@ -51,7 +51,7 @@ public class BossResetPoe2TestsMiller
         public Fight(BossArenaPoe2? arena = null, bool bossAdds = false)
         {
             var script = Act1BossScripts.MillerScript;
-            var roar = script.Phases[0].Moves.Single(m => m.Effect == Roar);
+            var roar = script.Phases.SelectMany(p => p.Moves).First(m => m.Effect == Roar);
             Assert.Equal((Drowned, Count), Assert.Single(script.Adds));
             var table = Poe2Bosses.Parse(Json);
             Poe2Monster Monster(string id, ushort row, uint life, bool dormant)

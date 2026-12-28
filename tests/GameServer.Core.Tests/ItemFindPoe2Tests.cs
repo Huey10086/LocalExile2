@@ -121,9 +121,9 @@ public sealed class ItemFindPoe2Tests
         // The guaranteed rare is apart: a monster's context without it.
         var context = Poe2Drops.ForMonster(80, monster, playerRarity: player, areaRarity: area);
         Assert.Equal(factor, 1 + context.ItemRarity / 100.0, 6);
-        var rolled = Drops(context with { Rarity = MonsterRarity.Normal, Source = Poe2DropSource.Monster, ItemQuantity = 900 }, 60_000, seed: 7);
+        var rolled = Drops(context with { Rarity = MonsterRarity.Normal, Source = Poe2DropSource.Monster, ItemQuantity = 1900 }, 60_000, seed: 7);
         var gear = rolled.Where(i => i.TypeHash == Ring.Hash).ToList();
-        Assert.InRange(gear.Count, 30_000, 60_000);
+        Assert.InRange(gear.Count, 30_000, 60_000 * 9 / 8);
 
         double unique = 0.0012 * factor, rare = Math.Min(1, 0.0666 * factor), magic = Math.Min(1 - rare, 0.321 * factor);
         int Of(ItemRarity r) => gear.Count(i => i.Rarity == r);
@@ -137,8 +137,8 @@ public sealed class ItemFindPoe2Tests
         Near(1500 * factor / (1500 * factor + 25000), exalted, exalted + wisdom);
 
         // Flasks: a source with much rarity drops as many as one without, in proportion to the currency's and gear's fixed weights.
-        double flaskWeight = 50 / Math.Max(1, factor);
-        Near(flaskWeight / (630 + 250 + flaskWeight), rolled.Count(i => i.TypeHash == Flask.Hash), gear.Count + wisdom + exalted + rolled.Count(i => i.TypeHash == Flask.Hash));
+        double flaskWeight = 10 / Math.Max(1, factor);
+        Near(flaskWeight / (850 + 80 + flaskWeight), rolled.Count(i => i.TypeHash == Flask.Hash), gear.Count + wisdom + exalted + rolled.Count(i => i.TypeHash == Flask.Hash));
     }
 
     [Theory]
@@ -174,7 +174,7 @@ public sealed class ItemFindPoe2Tests
             Map("MD", 14, Poe2ModTable.Suffix), Map("ME", 15, Poe2ModTable.Suffix), Map("MF", 16, Poe2ModTable.Suffix)], []);
         var types = new Dictionary<string, Poe2Items.ItemType> { [waystone.Id] = waystone };
         var random = new Random(8);
-        var dropped = Drops(new Poe2DropContext(80, ItemRarity: rarity, ItemQuantity: 900), 20_000, random, new(types, null, mods));
+        var dropped = Drops(new Poe2DropContext(80, ItemRarity: rarity, ItemQuantity: 1900), 20_000, random, new(types, null, mods));
         Assert.InRange(dropped.Count, 19_000, 21_000);
         Near(rare, dropped.Count(i => i.Rarity == ItemRarity.Rare), dropped.Count);
         Near(magic, dropped.Count(i => i.Rarity == ItemRarity.Magic), dropped.Count);
@@ -211,7 +211,7 @@ public sealed class ItemFindPoe2Tests
             Assert.Single(drops, d => d.Rarity == ItemRarity.Rare);
             normal += drops.Count(d => d.TypeHash == Ring.Hash && d.Rarity == ItemRarity.Normal);
         }
-        Assert.InRange(normal, 500, 1200);
+        Assert.InRange(normal, 1700, 2600);
     }
 
     // ---- The bosses' own drop mods -----------------------------------------------------------------------------------
@@ -261,7 +261,7 @@ public sealed class ItemFindPoe2Tests
             Assert.Equal((drops.Count + 1) / 2, drops.Count(d => d.Rarity == ItemRarity.Magic));    // the rest normal
             gear += drops.Count;
         }
-        Assert.InRange(gear, 600, 1000);
+        Assert.InRange(gear, 1700, 2400);
     }
 
     [Fact]

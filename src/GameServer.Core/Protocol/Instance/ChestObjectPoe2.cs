@@ -104,6 +104,15 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The strongbox it is (<see cref="GameServer.Core.World.Poe2Strongboxes"/>); null for any other chest.</summary>
     public GameServer.Core.World.Poe2Strongboxes.Placed? Strongbox { get; init; }
 
+    /// <summary>The supply camp it belongs to (<see cref="World.Poe2SupplyCamps"/>), by its number in the level; null for any other chest.</summary>
+    public int? Camp { get; init; }
+
+    /// <summary>A camp's chest that takes no click yet (SuppliesChestBase.ot: <c>on_or_create_state_unlocked_0</c>).</summary>
+    public bool Locked => Camp is not null && !Opened && States.Any(s => s is ("unlocked", 0));
+
+    /// <summary>The camp's chest with <c>unlocked</c> at 1.</summary>
+    public ChestObjectPoe2 Unlock() => this with { States = [.. States.Select(s => s.Name == "unlocked" ? (s.Name, 1) : s)] };
+
     /// <summary>The modifiers its ObjectMagicProperties carry (a strongbox's), in a monster's layout.</summary>
     public IReadOnlyList<ItemMod> Mods { get; init; } = [];
 
@@ -134,7 +143,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     public ChestObjectPoe2 Open() => this with
     {
         Opened = true,
-        States = [.. States.Select(s => Strongbox is not null && s.Name is "started" or "opened" ? (s.Name, 1) : s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
+        States = [.. States.Select(s => Camp is not null && s.Name is "unlocked" or "opened" ? (s.Name, 1) : Strongbox is not null && s.Name is "started" or "opened" ? (s.Name, 1) : s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
     };
 
     /// <summary>The StateMachine's .ot defaults, by state name (the type's sharedStates).</summary>

@@ -205,7 +205,7 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Equal(2, session.ServerObjects[0].TransitionState);
         Assert.Equal(1, session.ServerObjects[0].State("quest_drop"));
         Assert.Single(session.GroundItems);
-        Assert.Contains(InstanceProtocolPoe2.RemoveObject(0x1001), first);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1001), first);      // changed in place: its .ot plays the change, not a creation
 
         Use(session, 0x1001, 5);                     // used already: nothing more
         Assert.Single(session.GroundItems);
@@ -213,6 +213,103 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Contains("TreeOfSoulsRedValeObeliskSeenTwo", session.QuestFlags);
         Assert.Equal(2, session.ServerObjects[1].State("quest_drop"));
         Assert.Equal(2, session.GroundItems.Count);
+    }
+
+    // An obelisk with its fifteen soldiers kept back (monsters 0 to 14), a second one with fifteen more, and the third.
+    static InstanceSessionPoe2 GuardedObelisks()
+    {
+        var level = new Poe2Monsters.LevelStats(5, 158, 29.93, 100, 0, 0, 0);
+        var v = new Poe2Monsters.Variety("Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierOneHandSwordQuest", 386, MonsterObjectPoe2.BaseComponents,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 11, ObjectSize: 2, MaxAgroRange: 105, AttackEffect: 7, AttackLevels: [[1, 1, 2]]);
+        var attack = Poe2Monsters.AttackOf(v, level);
+        Poe2Monster Soldier(int y) => new(v.Id, 386, 5, new MonsterObjectPoe2(210, y, 33, v.Components, SharedStates: v.SharedStates), v, level, attack)
+            { Dormant = true, ObeliskSoldier = (210, y) };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Mana: 30, ClassRow: 6), walkSpeed: 100,
+            itemTypes: Types, serverObjects: [.. new[] { 200, 204, 208 }.Select(y => Poe2ServerObjects.Of(ObeliskType, 210, y))], questFlags: [], quests: Quests,
+            area: Poe2Areas.ById("G1_5"),
+            monsters: [.. new[] { 200, 204 }.SelectMany(y => Enumerable.Range(0, InstanceSessionPoe2.ObeliskSoldiers).Select(_ => Soldier(y)))], random: new Random(3));
+        session.Handle(AreaGenerated, 0);
+        return session;
+    }
+
+    static void KillAwake(InstanceSessionPoe2 session, int from, int to, double now)
+    {
+        for (int k = from; k < to; k++)
+            if (!session.IsDormant(k) && session.MonsterLife(k) > 0)
+                _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("DamageMonsterQuietly",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(session, [k, 5000, now])!).ToList();
+    }
+
+    // Both recorded fights (27 Dec 2026): five at 1.02 s, fifteen by 4.2 s, the artifact after the last death.
+    [Fact]
+    public void An_obelisk_calls_fifteen_soldiers_in_five_rings_and_opens_once_they_are_dead()
+    {
+        var session = GuardedObelisks();
+        Use(session, session.ServerObjectId(0), 10);
+        Assert.Contains(Poe2QuestObjects.ObeliskFlags[0], session.QuestFlags);
+        Assert.Superset(new HashSet<string> { Poe2QuestTriggers.RunesSeen, Poe2QuestTriggers.ObeliskFightActive }, session.QuestFlags.ToHashSet());   // "Defeat the Monsters"
+        Assert.Equal(1, session.ServerObjects[0].State("activate"));
+        Assert.Equal(1, session.ServerObjects[0].State("unclickable"));
+        Assert.Empty(session.GroundItems);
+        int Awake() => Enumerable.Range(0, 15).Count(k => !session.IsDormant(k));
+
+        double clicked = 10, first = 0, last = 0;
+        for (double t = clicked; t < clicked + 12 && Awake() < 15; t += .02)
+        {
+            session.Tick(t);
+            if (first == 0 && Awake() > 0) { first = t; Assert.Equal(5, Awake()); }
+            if (Awake() == 15) last = t;
+        }
+        Assert.Equal(15, Awake());
+        // The last of a call of k over d seconds comes at d * (k - 1) / k: 3.2 s in the fifth.
+        Assert.InRange(last - first, 3.1, 3.3);
+        Assert.All(Enumerable.Range(15, 15), k => Assert.True(session.IsDormant(k)));   // the other obelisk's stay back
+        Assert.Empty(session.GroundItems);
+
+        Use(session, session.ServerObjectId(0), last + 1);       // another click: nothing
+        Assert.Equal(15, Awake());
+        KillAwake(session, 0, 14, last + 2);
+        session.Tick(last + 3);
+        Assert.Empty(session.GroundItems);                       // one is left
+        KillAwake(session, 14, 15, last + 4);
+        session.Tick(last + 4.02);
+        session.Tick(last + 4.3);
+        Assert.Equal(2, session.ServerObjects[0].TransitionState);
+        Assert.DoesNotContain(Poe2QuestTriggers.ObeliskFightActive, session.QuestFlags);            // "Collect Runes of Power"
+        Assert.Equal(1, session.ServerObjects[0].State("quest_drop"));
+        Assert.Equal(Types[Poe2QuestObjects.Runes[0]].Hash, Assert.Single(session.GroundItems).Value.Item.TypeHash);
+    }
+
+    // The journal of the recorded visit: seen on the way to the first one, the runes counted in the vale only.
+    [Fact]
+    public void An_obelisk_is_seen_from_near_and_the_runes_count_in_the_vale_only()
+    {
+        var session = GuardedObelisks();
+        Assert.DoesNotContain(Poe2QuestObjects.ObeliskFlags[0], session.QuestFlags);
+        session.Tick(1);
+        Assert.Contains(Poe2QuestObjects.ObeliskFlags[0], session.QuestFlags);
+        Assert.DoesNotContain(Poe2QuestTriggers.RunesSeen, session.QuestFlags);
+
+        string[] two = [Poe2QuestTriggers.RunesSeen, Poe2QuestTriggers.ObeliskFightActive, "TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2"];
+        Assert.Equal([Poe2QuestTriggers.ObeliskFightActive, Poe2QuestTriggers.RunesSeen], Poe2QuestTriggers.RedValeEntered(two.ToHashSet(), "G1_town").Off);
+        Assert.Equal([Poe2QuestTriggers.ObeliskFightActive], Poe2QuestTriggers.RedValeEntered(two.ToHashSet(), "G1_5").Off);
+        Assert.Equal([Poe2QuestTriggers.RunesSeen], Poe2QuestTriggers.RedValeEntered(two.Skip(1).ToHashSet(), "G1_5").On);
+        Assert.Empty(Poe2QuestTriggers.RedValeEntered(new HashSet<string>(), "G1_5").On);
+    }
+
+    [Fact]
+    public void Two_obelisks_fought_at_once_give_different_runes()
+    {
+        var session = GuardedObelisks();
+        Use(session, session.ServerObjectId(0), 10);
+        Use(session, session.ServerObjectId(1), 11);
+        Assert.Contains(Poe2QuestObjects.ObeliskFlags[1], session.QuestFlags);
+        Use(session, session.ServerObjectId(2), 14.5);           // the last waits for them: it is the Rust King's
+        Assert.Equal(0, session.ServerObjects[2].State("activate"));
+        for (double t = 18; t < 28; t += .05) { session.Tick(t); KillAwake(session, 0, 30, t); }
+        Assert.All(session.ServerObjects.Take(2), o => Assert.Equal(2, o.TransitionState));
+        Assert.Equal(Poe2QuestObjects.Runes.Take(2).Select(r => Types[r].Hash).Order(),
+            session.GroundItems.Values.Select(g => g.Item.TypeHash).Where(h => Poe2QuestObjects.Runes.Any(r => Types[r].Hash == h)).Order());     // (and what the soldiers dropped)
     }
 
     static readonly Poe2Bosses RustKingTable = Poe2Bosses.Parse($$"""
@@ -300,7 +397,7 @@ public class Act1QuestObjectsPoe2Tests
         }
         // A save from before these flags.
         var saved = Session(["TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesPickedUp3"], []);
-        Assert.Superset(new HashSet<string> { Seen, Some, All }, saved.QuestFlags.ToHashSet());
+        Assert.Superset(new HashSet<string> { Some, All }, saved.QuestFlags.ToHashSet());
     }
 
     // The stash is the account's: another character of it left the artifact there.

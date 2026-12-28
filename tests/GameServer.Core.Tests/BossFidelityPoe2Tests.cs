@@ -116,17 +116,17 @@ public class BossFidelityPoe2Tests
     public void The_Act_1_phases_name_their_stance_change()
     {
         // Beira is created in stance2 (her pre-emerge Idle, Carrion_Crone.act): her phase 2 is no stance change.
-        Assert.Null(Act1BossScripts.BeiraScript.Phases[1].EnterBasicAction);
-        Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Beira, Act1BossScripts.BeiraScript.Phases[1], "stance2"));
+        Assert.Null(Act1BossScripts.BeiraByGuides.Phases[1].EnterBasicAction);
+        Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Beira, Act1BossScripts.BeiraByGuides.Phases[1], "stance2"));
         Assert.Equal("ChangeToStance1", BossBasicActionsPoe2.ForIntro(Act1BossScripts.Beira, "stance2"));
         Assert.Null(BossBasicActionsPoe2.ForIntro(Act1BossScripts.Beira, null));
         Assert.Equal("ChangeToStance2", BossBasicActionsPoe2.ToStance(Act1BossScripts.Beira, "stance2"));
-        Assert.Equal("ChangeToStance2", Act1BossScripts.MillerScript.Phases[1].EnterBasicAction);
-        // The Executioner's stance2 is his pre-emerge stance (GuillotineExecutioner.act): "impatient" plays his
-        // EASExecutionerChangeTo2h and no stance change. The Crowbell's bell is stance3 (CrowBell.act "with bell").
+        Assert.Equal("ChangeToStance2", Act1BossScripts.MillerByGuides.Phases[1].EnterBasicAction);
+        // The Executioner's stance2 is his pre-emerge stance (GuillotineExecutioner.act): "impatient" is no stance change,
+        // nor his EASExecutionerChangeTo2h, whose clip lets the axe hang beside him. The Crowbell's bell is stance3 (CrowBell.act "with bell").
         Assert.Equal(BossPhasePoe2.NoBasicAction, Act1BossScripts.ExecutionerScript.Phases[1].EnterBasicAction);
         Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Executioner, Act1BossScripts.ExecutionerScript.Phases[1]));
-        Assert.Equal("EASExecutionerChangeTo2h", Act1BossScripts.ExecutionerScript.Phases[1].EnterEffect);
+        Assert.Null(Act1BossScripts.ExecutionerScript.Phases[1].EnterEffect);
         Assert.Equal(["ChangeToStance2", "ChangeToStance3"], Act1BossScripts.CrowbellScript.Phases.Skip(1).Select(p => p.EnterBasicAction!));   // the rage, the bell
         foreach (var (keys, script) in Act1BossScripts.All)
             foreach (var p in script.Phases.Where(p => !string.IsNullOrEmpty(p.EnterBasicAction)))
@@ -176,7 +176,7 @@ public class BossFidelityPoe2Tests
     public void The_audit_fixes_hold()
     {
         // Act 1 (GrantedEffectsPerLevel / GESSPL BaseMultiplier of the hit the move fires).
-        Assert.Equal(3, MoveOf(Act1BossScripts.RustKing, "RustKingBossSummonSkeletonsGT").CooldownSeconds);
+        Assert.Equal(3, MoveOf(Act1BossScripts.RustKing, "RustKingBossSummonSkeletonsGT", RustKingRecordedPoe2.Enabled ? 1 : 0).CooldownSeconds);
         Assert.Equal(1.5, MoveOf(Act1BossScripts.Crowbell, "DTTCrowbellLeapSlam").DamageMore);
         // The enraged leap is stance2's (CrowBell.act "enrage, no bell"); the bell phase is stance3: not among its moves.
         Assert.DoesNotContain(Act1BossScripts.CrowbellScript.Phases[2].Moves, m => m.Effect == "DTTCrowbellLeapSlamEnraged");

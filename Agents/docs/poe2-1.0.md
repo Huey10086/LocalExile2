@@ -274,6 +274,8 @@ With `--later-acts --client-tables`, the generator now produces 209 files in 32 
 `monster-weapons.json`, `bosses-late.json`, `mtx.json`, `mtx-bundles.json`, `mtx-looks.json` and `mystery-boxes.json`.
 Later steps are not in those counts: `side_stream` adds `side-stream.json` (for the answer to the client's heartbeat), `timeless_jewels` adds `timeless-jewels.json`, `arrow_looks` adds `arrow-looks.json` (the arrow the model holds beside a bow), and
 `monster_resistances` adds `monster-resistances.json` (what each monster type resists of itself).
+An `animation-clips.json` without `stanceActs` (what a monster's clips are after a change of stance) or `at` (where a clip's events are)
+works as before; for bosses that change stance run `animation_clips` and `voice_lines` again.
 The bundles and mystery boxes need the shop catalogue the client caches in
 `%LOCALAPPDATA%\Path of Exile 2\ShopData`, which is only read; without it the stage skips both files.
 Stages made before the monster projectile fix lack most ranged attacks. In 1.0 the projectile's table Id is only in

@@ -296,7 +296,7 @@ public sealed class Poe2MonsterSkills
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(x => (uint)Math.Max(0, x))] : null,
                 Minion: s.Minion,
                 Stats: WithRange(s, numbers is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null, v),
-                SkillStats: (IReadOnlyList<(uint, int)>)[.. (held is { Shoots: true } && s.FiresArrows ? s.ArrowRecordStats(held.Bow) : s.RecordStats()).Concat(Times(s)).DistinctBy(x => x.Key).OrderBy(x => x.Key)] is { Count: > 0 } own ? own : null)));
+                SkillStats: (IReadOnlyList<(uint, int)>)[.. (held is { Shoots: true } && s.FiresArrows ? s.ArrowRecordStats(held.Bow) : s.RecordStats()).Concat(Times(s)).Concat(minion ? [] : Poe2MonsterSpeeds.Default.Record(v.Id, s.Id)).DistinctBy(x => x.Key).OrderBy(x => x.Key)] is { Count: > 0 } own ? own : null)));
         }
         var hit = m.Attack ?? m.Ranged;
         // The rarity's share of the attack, which the spells take too.

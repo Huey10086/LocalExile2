@@ -122,6 +122,7 @@ public class MonsterHitModifiersPoe2Tests
     public void Increased_stun_buildup_doubles_its_stun(int increased, bool stuns)
     {
         var s = World(true, 0, ("hit_damage_stun_multiplier_+%", increased));
+        s.LightStunScale = false;      // (the chance as it is counted here, without the game's 44 %)
         Hit(s);
         Assert.Equal(stuns, WornStats.Call(s, "PlayerStunBlocks", 1.1));
     }

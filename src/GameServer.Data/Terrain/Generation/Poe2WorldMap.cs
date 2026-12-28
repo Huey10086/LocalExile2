@@ -298,7 +298,11 @@ public sealed class Poe2WorldMap
 
     /// <summary>A room's object links (<c>0x142a0f3a0</c>, room +0x88, 0x28 bytes each): after the object lines and their
     /// "-1", lines "a b "name"" (object indexes); the pre-pass takes those named "" or "next".</summary>
-    static IEnumerable<(int A, int B)> ObjectLinks(string text)
+    static IEnumerable<(int A, int B)> ObjectLinks(string text) =>
+        RoomLinks(text).Where(l => l.Name is "" or "next").Select(l => (l.A, l.B));
+
+    /// <summary>All of a room's object links, with their names.</summary>
+    internal static IEnumerable<(int A, int B, string Name)> RoomLinks(string text)
     {
         var lines = TerrainText.Lines(text).ToList();
         int objects = lines.FindIndex(l => l.Contains(".ao\"", StringComparison.OrdinalIgnoreCase));
@@ -309,7 +313,7 @@ public sealed class Poe2WorldMap
         {
             var t = TerrainText.Tokenize(lines[i]);
             if (t.Count != 3 || !t[0].IsNumber || !t[1].IsNumber || !t[2].Quoted) break;
-            if (t[2].Text is "" or "next") yield return (t[0].Int, t[1].Int);
+            yield return (t[0].Int, t[1].Int, t[2].Text);
         }
     }
 

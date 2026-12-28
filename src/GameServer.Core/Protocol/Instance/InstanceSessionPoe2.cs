@@ -171,11 +171,12 @@ public sealed partial class InstanceSessionPoe2
         };
         _baseWalkSpeed = walkSpeed * 10000 / Math.Max(1000, 10000 + MovementPermyriad);
         _walkable = WithIceWalls(walkable);
-        _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
+        _monsterLife = [.. _monsters.Select(m => m.Object.Dead ? 0 : (int)m.Object.Life)];
         _random = random ?? ServerRandom.Create();
         // Live sessions must not restart the same entropy, block and crit stream on each transfer.
         // Preserve deterministic replays that inject a world RNG, without consuming a world roll.
         Random SessionRolls(int replaySeed) => random is null ? ServerRandom.Create() : new Random(replaySeed);
+        _wanderRandom = SessionRolls(1228);
         CombatRandom = SessionRolls(104);
         AilmentRandom = SessionRolls(92);
         StunRandom = SessionRolls(82);
@@ -1355,6 +1356,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(ReachedRefillTick(now));
         sent.AddRange(ChestTick(now));
         sent.AddRange(StrongboxTick(now));
+        sent.AddRange(ObeliskFightTick(now));
         sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
         sent.AddRange(QuestTriggerTick(now));   // wave 102
         sent.AddRange(ArenaTestTick(now));      // the ancestors' tests
@@ -1513,7 +1515,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MonsterCreated(int i)
     {
         yield return InstanceProtocolPoe2.CreateObject(MonsterId(i), InstanceEntities.ObjectTypeHash(_monsters[i].TypePath),
-            CurrentObject(i).Blob());
+            CreationBlob(i, CurrentObject(i)));
         // The Actor's hands: left as the blob's empty records, no skill passes the client's weapon check, and the
         // client builds no action for the monster's swings (0x141e97870 refuses an unusable skill; live 2026-11-29).
         // The types are those of what it holds (MonsterHeld.MainType: a bow's makes its default attack a shot),

@@ -72,6 +72,10 @@ public static class Poe2MonsterRarity
         IReadOnlyList<int> MagicMods, IReadOnlyList<int> RareMods, IReadOnlySet<string> Bosses)
     {
         public static readonly AreaRules None = new(0, 0, 0, 0, [], [], new HashSet<string>());
+
+        /// <summary>How many monsters the area's packs have together (WorldAreas +_44 / 100; 0: not known). What the column is, is inferred: in
+        /// the five areas recorded on the official server it says 60, 120, 80, 250 and 200, and there were 37, 115, 86, 235 and 216.</summary>
+        public int Monsters { get; init; }
     }
 
     /// <summary>An area with this many packs or more has at least one with a rare (ours).</summary>
@@ -128,7 +132,10 @@ public static class Poe2MonsterRarity
         public static readonly Table Empty = new(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>>(), [], [], [],
             new Dictionary<string, IReadOnlyList<string>>());
 
-        public Mod? ByHash(ushort hash) => Affixes.FirstOrDefault(m => m.Hash == hash);
+        public Mod? ByHash(ushort hash) => Affixes.FirstOrDefault(m => m.Hash == hash) ?? (RarePack?.Hash == hash ? RarePack : null);
+
+        /// <summary>RareMonsterPack: what every other member of a rare monster's pack carries.</summary>
+        public Mod? RarePack { get; init; }
     }
 
     /// <summary>A monster's rarity, its affixes (the explicit list it is sent with), its name and what its mods sum to.</summary>
@@ -158,7 +165,7 @@ public static class Poe2MonsterRarity
             if (root.GetProperty("innate").TryGetProperty(name, out var rows))
                 innate[rarity] = [.. rows.EnumerateArray().SelectMany(r => r.GetProperty("stats").EnumerateArray())
                     .Select(s => (s[0].GetString()!, s[1].GetInt32()))];
-        var affixes = root.GetProperty("affixes").EnumerateArray().Select(m =>
+        static Mod ReadMod(JsonElement m)
         {
             IReadOnlyList<(string, int, int)> stats = [.. m.GetProperty("stats").EnumerateArray()
                 .Select(s => (s[0].GetString()!, s[1].GetInt32(), s[2].GetInt32()))];
@@ -176,7 +183,8 @@ public static class Poe2MonsterRarity
                 AuraRadius = aura?.GetProperty("radius").GetInt32() ?? 0,
                 AuraAllies = aura is not { } x || !x.TryGetProperty("allies", out var al) || al.GetBoolean(),
             };
-        }).ToList();
+        }
+        var affixes = root.GetProperty("affixes").EnumerateArray().Select(ReadMod).ToList();
         IReadOnlyList<Word> Words(string kind) => [.. root.GetProperty("words").GetProperty(kind).EnumerateArray()
             .Select(w => new Word(w[0].GetUInt32(), w[1].GetString() ?? "", Weights(w[2])))];
         var tags = root.GetProperty("tags").EnumerateObject().ToDictionary(p => p.Name,
@@ -190,14 +198,17 @@ public static class Poe2MonsterRarity
                 areas[p.Name] = new(r.GetProperty("magicPacks").GetDouble(), r.GetProperty("rareMonsters").GetDouble(),
                     r.GetProperty("magicChance").GetInt32(), r.GetProperty("rareChance").GetInt32(),
                     Ints(r.GetProperty("magicMods")), Ints(r.GetProperty("rareMods")),
-                    r.GetProperty("bosses").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase));
+                    r.GetProperty("bosses").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase)) { Monsters = r.TryGetProperty("monsters", out var most) ? most.GetInt32() : 0 };
             }
         // Absent in a file written before it was read: then only the rarity's own.
         var drops = root.TryGetProperty("drops", out var d)
             ? d.EnumerateObject().ToDictionary(p => p.Name, p => (IReadOnlyDictionary<string, int>)p.Value.EnumerateObject()
                 .ToDictionary(s => s.Name, s => s.Value.GetInt32()), StringComparer.OrdinalIgnoreCase)
             : null;
-        return new(innate, affixes, Words("prefix"), Words("suffix"), tags, areas, drops);
+        return new(innate, affixes, Words("prefix"), Words("suffix"), tags, areas, drops)
+        {
+            RarePack = root.TryGetProperty("rarePack", out var pack) && pack.ValueKind == JsonValueKind.Object ? ReadMod(pack) : null,
+        };
     }
 
     /// <summary>Whether an affix can roll: it has stats, needs no aura, skill or on-death monster, and none of its stats
@@ -317,13 +328,13 @@ public static class Poe2MonsterRarity
     }
 
     /// <summary>
-    /// The rarity of each pack (by index) by the area's rules: each pack that can be upgraded (<paramref name="upgrade"/>,
+    /// The rarity of each pack (by index) by the area's rules (<see cref="Minimums"/>: whether an area is filled up to its numbers): each pack that can be upgraded (<paramref name="upgrade"/>,
     /// the row's <see cref="Poe2MonsterPacks.Pack.Upgrade"/>) has a rare at <see cref="AreaRules.RareChance"/> / 10000,
     /// else is magic at <see cref="AreaRules.MagicChance"/> / 10000; then normal packs are made rare until the area has
     /// <see cref="AreaRules.RareMonsters"/>, and magic until it has <see cref="AreaRules.MagicPacks"/> (a fraction is
     /// the chance of one more). Packs that cannot be upgraded stay normal; there are never more than the packs.
     /// </summary>
-    public static MonsterRarity[] PackRarities(IReadOnlyList<bool> upgrade, AreaRules rules, Random random)
+    public static MonsterRarity[] PackRarities(IReadOnlyList<bool> upgrade, AreaRules rules, Random random, bool? minimums = null)
     {
         int packs = upgrade.Count;
         var r = new MonsterRarity[packs];
@@ -335,10 +346,20 @@ public static class Poe2MonsterRarity
             int roll = random.Next(10000);
             r[i] = roll < rareChance ? MonsterRarity.Rare : roll < rareChance + magicChance ? MonsterRarity.Magic : MonsterRarity.Normal;
         }
+        if (!(minimums ?? Minimums)) return r;
         TopUp(r, upgrade, MonsterRarity.Rare, Least(rules.RareMonsters, random), random);
         TopUp(r, upgrade, MonsterRarity.Magic, Least(rules.MagicPacks, random), random);
         return r;
     }
+
+    /// <summary>Whether an area has at least <see cref="AreaRules.MagicPacks"/> and <see cref="AreaRules.RareMonsters"/> (env
+    /// <c>Game_POE2_RARITY_MINIMUMS</c>, off unless "1"): the official server's have not (recorded once: G1_2, which would have two and one, had no magic pack
+    /// among some 106 in three instances). What the two columns are is open.</summary>
+    public static bool Minimums { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RARITY_MINIMUMS") == "1";
+
+    /// <summary>Whether the other members of a rare's pack carry RareMonsterPack and the rare's suffixes (recorded: 16 of 16 in three packs; env
+    /// <c>Game_POE2_RARE_PACK_MOD</c>, on unless "0").</summary>
+    public static bool RarePackMod { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RARE_PACK_MOD") != "0";
 
     // At least n packs of the rarity: normal, upgradable packs picked at random become it.
     static void TopUp(MonsterRarity[] r, IReadOnlyList<bool> upgrade, MonsterRarity rarity, int n, Random random)
@@ -410,6 +431,11 @@ public static class Poe2MonsterRarity
             }
             result.Add(With(m, Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules, full: full), full));
         }
+        if (RarePackMod && table.RarePack is { } own)
+            for (int i = 0; i < result.Count; i++)
+                if (packs[i] is >= 0 and var p && rare.TryGetValue(p, out int leader) && leader != i && result[i].Rolled is null && result[leader].Rolled is { } his)
+                    result[i] = With(result[i], Create(table, MonsterRarity.Normal, [new(ModSection.Explicit, own.Hash, [.. own.Stats.Select(s => s.Min)]),
+                        .. his.Mods.Where(m => table.ByHash(m.Hash) is { Prefix: false })], []), full);
         return result;
     }
 
@@ -455,6 +481,8 @@ public static class Poe2MonsterRarity
         if (SkillModifiers && skills is not null && (rolled["number_of_additional_projectiles"] != 0 || rolled["rare_monster_mod_area_of_effect_+%_final"] != 0))
             skills = [.. skills.Select(s => s with { SkillStats = Poe2SkillRecordStats.WithMonsterModifiers(s.SkillStats,
                 rolled["number_of_additional_projectiles"], rolled["rare_monster_mod_area_of_effect_+%_final"]) })];
+        if (skills is not null && rolled["attack_and_cast_speed_+%"] + rolled["attack_speed_+%"] is int faster and not 0)
+            skills = [.. skills.Select(s => s with { SkillStats = Poe2MonsterSpeeds.Faster(s.SkillStats, faster) })];
         var variety = m.Variety is { } v
             ? v with
             {
@@ -472,7 +500,7 @@ public static class Poe2MonsterRarity
             Rarity = rolled.Rarity,
             Mods = rolled.Mods,
             NameWords = rolled.NameWords,
-            ExtraStats = ClientStats(rolled, visuals ?? ModsOn),
+            ExtraStats = ClientStats(rolled, visuals ?? ModsOn, Poe2MonsterSpeeds.Default.Attack(m.VarietyId, null)),
         };
         return m with { Object = o, Attack = attack, Variety = variety, Rolled = rolled };
     }
@@ -494,20 +522,21 @@ public static class Poe2MonsterRarity
     /// cast speed (<see cref="SpeedStats"/>) and, with <paramref name="visuals"/>
     /// (<c>Game_POE2_MONSTER_MODS=1</c>), its size: MonsterRare9's <c>base_actor_scale_+%</c> 10 as
     /// <c>actor_scale_+%</c>.</summary>
-    public static IReadOnlyList<(uint Key, int Value)> ClientStats(Rolled rolled, bool visuals)
+    public static IReadOnlyList<(uint Key, int Value)> ClientStats(Rolled rolled, bool visuals, int final = 0)
     {
         var stats = new List<(uint, int)>();
-        stats.AddRange(SpeedStats(s => rolled[s]));
+        stats.AddRange(SpeedStats(s => rolled[s], final: final));
         if (visuals && rolled["base_actor_scale_+%"] is int scale and not 0) stats.Add((ActorScaleKey, scale));
         return stats;
     }
 
     /// <summary>A monster's attack, cast and movement speed as the client reads them (virtual stats, which it does not work
     /// out from attack_and_cast_speed_+% itself): the actions' clip lengths (PORTING-POE2.md, "Monster attack speed on the
-    /// client") and the walk. <paramref name="all"/>: the zeros too, which take an ended aura's back.</summary>
-    public static IReadOnlyList<(uint Key, int Value)> SpeedStats(Func<string, int> stat, bool all = false)
+    /// client") and the walk. <paramref name="all"/>: the zeros too, which take an ended aura's back.
+    /// <paramref name="final"/>: the variety's own attack speed (<see cref="Poe2MonsterSpeeds"/>).</summary>
+    public static IReadOnlyList<(uint Key, int Value)> SpeedStats(Func<string, int> stat, bool all = false, int final = 0)
     {
-        int both = stat("attack_and_cast_speed_+%"), attack = both + stat("attack_speed_+%");
+        int both = stat("attack_and_cast_speed_+%"), attack = Poe2MonsterSpeeds.Told(both + stat("attack_speed_+%"), final);
         return [.. new (uint Key, int Value)[]
         {
             (Poe2CharacterStats.MovementVelocityPermyriad, stat("base_movement_velocity_+%") * 100),

@@ -6,7 +6,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 monsters that wait hidden and emerge near the player, and the aggro step of the Transitionable
 /// (PORTING-POE2.md, wave 80).</summary>
-public class MonsterEmergePoe2Tests
+[Collection(SharedState.Name)]
+public class MonsterEmergePoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -160,6 +161,21 @@ public class MonsterEmergePoe2Tests
         Assert.Contains(first, m => m[0] == 0x00 && m[1] == 0x64);   // and chases
         Assert.False(session.IsWaitingToEmerge(0));
         Assert.DoesNotContain(session.Tick(1), m => m[0] == 0x02 && m[1] == 0xf9);   // once
+    }
+
+    // In the client its object is there with all its life and only not drawn: it stops whoever walks into it.
+    [Fact]
+    public void A_waiting_monster_is_in_the_way_of_the_others_and_of_her()
+    {
+        var session = InWorld(Monster(Larva, 260, WithTransitionable, LarvaEntry), Monster(Drowned, 280, WithTransitionable, null));
+        Assert.True(session.IsWaitingToEmerge(0));
+        bool Round() => ((List<Poe2Pathfinder.Body>)WornStats.Call(session, "BodiesRound", 1, 3.0)!).Any(b => b.X == 260);
+        bool Hers() => ((List<Poe2Pathfinder.Body>)WornStats.Call(session, "BodiesNear", (255, 200), 3.0, false, true, true, false)!).Any(b => b.X == 260);
+        Assert.True(Round());
+        Assert.True(Hers());
+        InstanceSessionPoe2.HiddenBodies = false;
+        try { Assert.False(Round()); Assert.False(Hers()); }
+        finally { InstanceSessionPoe2.HiddenBodies = true; }
     }
 
     [Fact]

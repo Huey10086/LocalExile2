@@ -708,6 +708,8 @@ contact (Spark's `impact_01`, `spark_projectile.ao`). Spark's own action class (
 clone per spark (indices 2, 3, … from the cast's counter) and flies each on a path seeded from the sequence, the index,
 the repeats and the caster's id (PORTING-POE2.md, "Spark's sparks"); no message carries a seed.
 
+**A killing `0x1cd` goes behind the `0x1cf` that sets the life to 0**, else its angle comes too late for the fall (PORTING-POE2.md, "By the side of the blow").
+
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
 (or a full bar on the client) marks the hit heavy (`+0x55` bit 0, lambda `0x141e58090`), with `+0x50` the target's

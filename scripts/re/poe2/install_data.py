@@ -35,10 +35,10 @@ SCHEMA = REPO / "data/schema/schema.min.json"
 BOSSES = REPO / "src/GameServer.Core/Protocol/Instance/Bosses"
 # Dependencies run first. server_objects uses the same private cache and extractor.
 STEPS = ["experience_levels", "passives", "mods", "mod_skills", "buffs", "quests", "chests", "stash_layouts", "item_types", "arrow_looks", "side_stream", "gems",
-         "bosses", "monster_tags", "monster_varieties", "monster_mods", "monster_skills", "monster_heals", "monster_weapons", "monster_resistances",
+         "bosses", "monster_tags", "monster_varieties", "monster_mods", "monster_skills", "monster_heals", "monster_weapons", "monster_resistances", "monster_speeds",
          "animation_clips",
          "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "room_monsters", "quest_objects",
-         "passive_tree", "jewel_sockets", "crafting", "strongboxes", "essence_prisons", "shrines", "bosses_late", "voice_lines", "monster_hit_types", "mtx", "mtx_looks", "mystery_boxes", "timeless_jewels", "unique_jewels",
+         "passive_tree", "jewel_sockets", "crafting", "strongboxes", "essence_prisons", "shrines", "supply_camps", "bosses_late", "voice_lines", "monster_hit_types", "mtx", "mtx_looks", "mystery_boxes", "timeless_jewels", "unique_jewels",
          "client_constants"]
 LATER_STEPS = {
     "monster_varieties_later": ("monster_varieties", {"POE2_LATER_ACTS": "1"}),

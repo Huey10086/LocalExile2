@@ -37,6 +37,22 @@ public sealed partial class InstanceSessionPoe2
 
     private bool WaitingToEmerge(int i) => i < _emerge.Length && _emerge[i] == EmergePhase.Waiting;
 
+    /// <summary>A monster that waits to emerge is in the way of all who walk, as in the client (env <c>Game_POE2_HIDDEN_BODIES</c>, on unless "0"): its
+    /// object is there from the start with all its life (read from the client: animation 1376, WeaversTrap), its .ot only stops drawing it, and
+    /// Monster.ot is blocking. Before, the server led monsters through the Mud Burrow's buried grubs; the client stopped them at 36 cells squared from one
+    /// (our client: two at 221,1077) and the two went apart up to 35 cells.</summary>
+    public static bool HiddenBodies { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HIDDEN_BODIES") != "0";
+
+    // Of the 477 kinds that wait, those whose .ot has blocking = false.
+    private static readonly string[] WaitWithoutBody = ["Metadata/Monsters/MineBat/MineBatDesertCave", "Metadata/Monsters/HyenaMonster/HyenaCentaurSpear",
+        "Metadata/Monsters/LeagueAbyss/Pit/CorpseStrider/CorpseStrider"];
+
+    private readonly HashSet<int> _waitsWithoutBody = [];
+
+    // Whether the j-th monster stands in the way at `t`: a living one, or one that waits to emerge.
+    private bool InTheWay(int j, double t) => !_dormant[j] && _monsterStates[j].HasBody(t)
+        && (WaitingToEmerge(j) ? HiddenBodies && !_waitsWithoutBody.Contains(j) : _monsterLife[j] > 0);
+
     // On entering the world, after the bosses are known: every emerge monster that is not a boss or a boss's kept-back
     // add waits; a hidden one counts as dead (and as a used corpse) until it rises.
     private void ArriveEmerge()
@@ -50,7 +66,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_monsters[i].Emerge is not { Emerges: true } e || _bosses.ContainsKey(i) || _dormant[i] || _monsterLife[i] <= 0) return;
         _emerge[i] = EmergePhase.Waiting;
+        if (WaitWithoutBody.Any(k => _monsters[i].VarietyId.StartsWith(k, StringComparison.OrdinalIgnoreCase))) _waitsWithoutBody.Add(i);
         if (e.Hidden) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
+        if (_monsters[i].WaitStance is { } wait) _stances[_monsters[i]] = (wait.Name, null);
     }
 
     // Each tick, before the monsters decide: the waiting monsters the player has come near (or a lurking one that was hit)
@@ -62,10 +80,14 @@ public sealed partial class InstanceSessionPoe2
             if (_emerge[i] != EmergePhase.Waiting) continue;
             var e = _monsters[i].Emerge!;
             var s = _monsterStates[i];
-            bool near = _playerLife > 0 && Distance(MonsterCell(i, now), player) <= Poe2MonsterEmerge.RiseCells;
-            bool provoked = !e.Hidden && s.Aggro;
+            // A pose ends when it notices her (InstanceSessionPoe2.Stances.cs: WaitEnds); one of a spawner at its own distance.
+            int? within = _monsters[i].RisesAt ?? (e.Via == Poe2MonsterEmerge.ViaPose ? null : Poe2MonsterEmerge.RiseCells);
+            double far = Distance(MonsterCell(i, now), player);
+            bool begun = now >= s.NextDecision - Stagger(i);
+            bool near = begun && _playerLife > 0 && (within is int cells ? far <= cells : WaitEnds(i, far, now));
+            bool provoked = !e.Hidden && (_monsters[i].RisesAt is null ? s.Aggro : _monsterLife[i] < _monsters[i].Object.Life);
             // Not before the monsters act (ArrivalSeconds after entering, moved on by pauses: its first decision).
-            if (now < s.NextDecision - Stagger(i) || !near && !provoked) continue;
+            if (!begun || !near && !provoked) continue;
             foreach (var m in Rise(i, e, now)) yield return m;
         }
     }
@@ -95,14 +117,48 @@ public sealed partial class InstanceSessionPoe2
         }
         var s = _monsterStates[i];
         s.Aggro = true;
-        s.FreeAt = s.NextDecision = now + e.RiseSeconds;
-        foreach (var m in RiseMessages(i, e, now)) yield return m;
+        var (sequence, seconds) = RiseRoll(i, e) ?? (0xffff, e.RiseSeconds);
+        s.FreeAt = s.NextDecision = now + seconds;
+        foreach (var m in RiseMessages(i, e, now, sequence)) yield return m;
     }
 
-    private IEnumerable<byte[]> RiseMessages(int i, Poe2MonsterEmerge.Entry e, double now)
+    /// <summary>Which of its emerge clips a monster rises with is drawn with its action's sequence, as in the client, and it is busy as long as that one
+    /// lasts (env <c>Game_POE2_EMERGE_CLIPS</c>, on unless "0"): recorded on the official server (2026-12-27, build 1.0.1), 30 of the Devourer's 59 grubs
+    /// rose in 0.6 s and 29 in 1.0 s. Before, each carried 0xffff, which draws the same one always.</summary>
+    public static bool EmergeClips { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EMERGE_CLIPS") != "0";
+
+    // Recorded there: a summoned grub lies hidden from 0.12 to 0.61 s before it rises, evenly spread, each of a wave on its own.
+    private const string BuriedFirst = "Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeEmergeSummoned";
+    private const double BuriedAtLeast = 0.1, BuriedAtMost = 0.6;
+
+    // Null: its clips are not known.
+    private (ushort Sequence, double Seconds)? RiseRoll(int i, Poe2MonsterEmerge.Entry e)
+    {
+        if (!EmergeClips || e.Action is not { } action || AnimationClips.ActionSeconds(Stanced(i, action), action, 0, _monsters[i].Object.Model, 0) is null) return null;
+        uint id = MonsterId(i);
+        // A new monster's first is always the same number, so it is moved on by a drawn one.
+        _actionSequences[id] = (ushort)((_actionSequences.GetValueOrDefault(id) + _random.Next(1024)) % 0x7ffe);
+        ushort sequence = NextActionSequence(id);
+        return AnimationClips.ActionSeconds(Stanced(i, action), action, sequence, _monsters[i].Object.Model, 0) is double s and > 0 ? (sequence, s) : null;
+    }
+
+    // A summoned one rises: at once, or (the grubs) after a moment under the ground.
+    private IEnumerable<byte[]> SummonedRises(int k, Poe2MonsterEmerge.Entry e, double now)
+    {
+        var (sequence, seconds) = RiseRoll(k, e) ?? (0xffff, RiseLength(k, e));
+        double up = now;
+        if (EmergeClips && _monsters[k].VarietyId.StartsWith(BuriedFirst, StringComparison.OrdinalIgnoreCase)) up += BuriedAtLeast + _random.NextDouble() * (BuriedAtMost - BuriedAtLeast);
+        BossBusy(k, up + seconds);
+        if (up <= now) return RiseMessages(k, e, now, sequence);
+        Schedule(up, t => _dormant[k] || _monsterLife[k] <= 0 ? [] : RiseMessages(k, e, t, sequence));
+        return [];
+    }
+
+    private IEnumerable<byte[]> RiseMessages(int i, Poe2MonsterEmerge.Entry e, double now, ushort sequence = 0xffff)
     {
         var at = MonsterCell(i, now);
-        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags);
+        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags, sequence: sequence);
+        NoteStance(i, e.Action);
         if (e.Via == Poe2MonsterEmerge.ViaState && StateUpdate(i, e.State) is { } state) yield return state;
         // A pose's change is the action's own; its Transitionable plays the aggro sound.
         if ((e.Via == Poe2MonsterEmerge.ViaTransitionable || e.Via == Poe2MonsterEmerge.ViaPose && e.OnTransition) && TransitionUpdate(i) is { } step) yield return step;
@@ -110,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
 
     // How long a boss or its add is busy rising: the ACT's clip of the action, else the entry's own estimate.
     private double RiseLength(int i, Poe2MonsterEmerge.Entry e) =>
-        e.Action is { } action && AnimationClips.KeyLengthMs(_monsters[i].VarietyId, action) is int ms and > 0 ? ms / 1000.0 : e.RiseSeconds;
+        e.Action is { } action && AnimationClips.KeyLengthMs(Stanced(i, action), action) is int ms and > 0 ? ms / 1000.0 : e.RiseSeconds;
 
     // At the start of a fight: a boss its type creates hidden (the Devourer: create_untransitioned DisableRendering) rises.
     // Its Transitionable stays transitioned over a reset; a waiting state goes back to 0 with the others, so it rises again.

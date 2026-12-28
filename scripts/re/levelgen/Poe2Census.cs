@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
@@ -117,13 +117,24 @@ static class Poe2Census
             var features = Poe2Area.Table(Poe2.Open().Read, "ExtraTerrainFeatures");
             supplies.AddRange(Enumerable.Range(0, features.Count).Select(r => features.String(r, 0)).Where(id => id.StartsWith("Conquerors", StringComparison.Ordinal)));
         }
+        // --league=<n>: the topologies of that league (Topologies +8: 57 Conquerors), else the default ones.
+        int variant = args.Where(a => a.StartsWith("--league=", StringComparison.Ordinal)).Select(a => int.Parse(a[9..])).FirstOrDefault(Poe2Level.DefaultVariant);
+        var worlds = args.Where(a => a.StartsWith("--worldseed=", StringComparison.Ordinal)).SelectMany(a => a[12..].Split(',')).Select(uint.Parse).ToList();
         string? With(string id, uint seed, uint hash)
         {
-            var area = supplies.Count == 0 ? null : Poe2Area.Load(Poe2.Open().Read, id, 1);
+            var area = supplies.Count == 0 && worlds.Count == 0 ? null : Poe2Area.Load(Poe2.Open().Read, id, 1);
             bool Fits(AreaInfo tried)
             {
-                try { return LevelGenerator.Generate(Poe2.Files(), tried, seed, Poe2Level.DefaultVariant, notes: []).Grid.Hash() == hash; }
+                try { return LevelGenerator.Generate(Poe2.Files(), tried, seed, variant, notes: []).Grid.Hash() == hash; }
                 catch (Exception e) when (e is InvalidOperationException or InvalidDataException or NotSupportedException or FileNotFoundException) { return false; }
+            }
+            // --worldseed=<n>[,<n>]: the world map of another seed, without and with each site.
+            foreach (uint world in worlds)
+            {
+                if (Fits(area! with { WorldMapSeed = world })) return $"world map seed {world}";
+                foreach (string feature in supplies)
+                    if (Fits(area! with { WorldMapSeed = world, Conquerors = feature, LeagueChance = at => at == 0x74 ? 100 : area.LeagueChance?.Invoke(at) ?? 0 }))
+                        return $"world map seed {world} and {feature}";
             }
             foreach (string feature in supplies)
                 if (Fits(area! with { Conquerors = feature })) return feature;
@@ -158,6 +169,31 @@ static class Poe2Census
         return 0;
     }
 
+    /// <summary>`poe2 worldseeds &lt;from&gt; &lt;to&gt; &lt;area&gt;:&lt;part of the graph's name&gt;:&lt;orientation&gt; ...`: the world map
+    /// seeds whose map leaves every named area the named topology in the named orientation (what `poe2 which` found for a client).</summary>
+    public static int WorldSeeds(string[] args)
+    {
+        var files = Poe2.Files();
+        var wanted = args[2..].Select(a => a.Split(':')).Select(a => (Area: Poe2Area.Load(Poe2.Open().Read, a[0], 1), Graph: a[1], Orientation: int.Parse(a[2]))).ToList();
+        int fit = 0;
+        for (uint seed = uint.Parse(args[0]); seed <= uint.Parse(args[1]); seed++)
+        {
+            var counts = new List<string>();
+            foreach (var (area, graph, orientation) in wanted)
+            {
+                if (Poe2WorldMap.Build(files, area.Act, seed, Poe2Level.DefaultVariant) is not { } map) return 1;
+                var pairs = map.Pairs(area.Row, map.AreaSlots(area.Row, Poe2Level.DefaultVariant), Poe2Level.DefaultVariant, 8);
+                bool has = pairs.Any(p => p.Orientation == orientation && p.Topology.Graph.Contains(graph, StringComparison.OrdinalIgnoreCase));
+                counts.Add($"{area.Id}:{(has ? "yes" : "no")}/{pairs.Count}");
+            }
+            bool all = counts.All(c => c.Contains(":yes"));
+            if (all) fit++;
+            if (all || seed < 3) Console.WriteLine($"{seed}{(all ? " FITS" : "")}: {string.Join(" ", counts)}");
+        }
+        Console.WriteLine($"{fit} seeds fit");
+        return 0;
+    }
+
     /// <summary>`poe2 which &lt;area&gt; &lt;seed&gt; &lt;tile hash&gt;`: the area generated with each of its topologies in each orientation, the
     /// world map's choice left out, to find which of them the client logged that hash for.</summary>
     public static int Which(string[] args)
@@ -165,12 +201,17 @@ static class Poe2Census
         var (id, seed, wanted) = (args[0], uint.Parse(args[1]), uint.Parse(args[2]));
         var files = Poe2.Files();
         var area = Poe2Area.Load(Poe2.Open().Read, id, 1);
+        // further arguments: ExtraTerrainFeatures rows of the Conquerors league, each tried as the area's site too
+        string?[] tries = args.Length > 3 ? args[3..] : new string?[] { null };
         int tried = 0, found = 0;
         foreach (var t in area.Topologies.DistinctBy(t => (t.Graph, t.Variant)))
             for (int o = 0; o < 8; o++)
             {
                 // Act 99 has no world map, so the one topology and orientation left is what the pick takes.
-                var one = area with { Act = 99, Topologies = [t with { Orientations = [o] }] };
+                foreach (var feature in tries)
+                {
+                var one = area with { Act = 99, Topologies = [t with { Orientations = [o] }], Conquerors = feature,
+                    LeagueChance = feature is null ? area.LeagueChance : at => at == 0x74 ? 100 : area.LeagueChance?.Invoke(at) ?? 0 };
                 string result;
                 try
                 {
@@ -180,7 +221,8 @@ static class Poe2Census
                 }
                 catch (Exception e) { result = e.Message.Split('\n')[0]; }
                 tried++;
-                Console.WriteLine($"{Path.GetFileName(t.Graph)} v{t.Variant} o{o}: {result}");
+                Console.WriteLine($"{Path.GetFileName(t.Graph)} v{t.Variant} o{o}{(feature is null ? "" : " with " + feature)}: {result}");
+                }
             }
         Console.WriteLine($"{tried} tried, {found} match");
         return 0;

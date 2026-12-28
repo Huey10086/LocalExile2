@@ -323,6 +323,7 @@ public class RaiseShieldPoe2Tests
         if (!Checked) return;
         var s = World(Shield, damage: 15);
         s.StunMessages = true;
+        s.LightStunScale = false;      // (the chance as it is counted here, without the game's 44 %)
         s.Handle(Use(-20, 0), 0.01);                                                                    // facing away: the hit lands
         double t = 0.033;
         for (; t < 3 && !s.PlayerStunned(t); t += 0.033)

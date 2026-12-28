@@ -245,6 +245,14 @@ public sealed class DirectionWalk
         Remember(now);
     }
 
+    /// <summary>Puts the walker in a cell without an end to its walk: another body shoved it there.</summary>
+    public void Shift(int x, int y, double now)
+    {
+        Advance(now);
+        MoveTo(x + 0.5, y + 0.5);
+        Remember(now);
+    }
+
     // A delayed tick must never carry a click past its waypoint. Keyboard turns stay unbounded.
     public void WalkTo(int x, int y, double now)
     {

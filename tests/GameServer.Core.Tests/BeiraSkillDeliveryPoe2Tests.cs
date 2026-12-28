@@ -101,7 +101,7 @@ public class BeiraSkillDeliveryPoe2Tests
     }
 
     static BossMovePoe2 MoveOf(int phase, string effect) =>
-        Act1BossScripts.BeiraScript.Phases[phase].Moves.First(m => m.Effect == effect);
+        Act1BossScripts.BeiraByGuides.Phases[phase].Moves.First(m => m.Effect == effect);
 
     static bool Is(byte[] m, ushort id) => BinaryPrimitives.ReadUInt16BigEndian(m) == id;
     static uint ObjectOf(byte[] m) => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));

@@ -369,6 +369,9 @@ public class Act1BossDeliveryPoe2Tests : SharedState
     [Fact]
     public void The_Rust_King_raises_a_soldier_at_each_contact_of_his_summon_on_a_ring_round_him()
     {
+        bool recorded = RustKingRecordedPoe2.Enabled;      // the guides' script: one army of soldiers only (the recorded one: BossesRecordedPoe2Tests)
+        RustKingRecordedPoe2.Enabled = false;
+        using var back = new After(() => RustKingRecordedPoe2.Enabled = recorded);
         const string king = Act1BossScripts.RustKing;
         string json = "{\"bosses\":[" + Boss(king, 1, "The Rust King", Melee
             + ",{\"effect\":1920,\"id\":\"RustKingBossSummonSkeleton\",\"active\":\"summon_specific_monsters_on_target\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
@@ -575,4 +578,5 @@ public class Act1BossDeliveryPoe2Tests : SharedState
             Assert.True(under.Hurt.Count <= stays.Sent.Count(o => Distance((o.X, o.Y), (c.X, c.Y)) <= 25), $"{c} {under.Hurt.Count}");
         }
     }
+    sealed class After(Action act) : IDisposable { public void Dispose() => act(); }
 }

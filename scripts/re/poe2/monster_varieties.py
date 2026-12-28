@@ -187,7 +187,7 @@ TOTEMS = {"Metadata/Monsters/Totems/ShockwaveTotem": "ShockwaveTotemQuakePlayer"
 # A demon Shade's likewise (skill_used_by_demon_shade), but with its own damage; the multiplier is in gems.json "triggered".
 DEMONS = {"Metadata/Monsters/DemonShade/NightmareDemonShadePlayerSummoned": "NightmareStrikePlayer"}
 COMBAT = ["Name", "LifeMultiplier", "DamageMultiplier", "ExperienceMultiplier", "AttackSpeed", "MinimumAttackDistance",
-          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange", "ModelSizeMultiplier"]
+          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MinAgroRange", "MaxAgroRange", "ModelSizeMultiplier"]
 LEVEL_FIELDS = {"MonsterLife": "life", "Damage": "damage", "Experience": "experience", "Accuracy": "accuracy",
                 "Evasion": "evasion", "Armour": "armour", "LeechResistance": "leechResistance",
                 "RareUniqueLeechResistance": "rareLeechResistance",
@@ -503,6 +503,11 @@ def bosses(areas):
     return out
 
 
+# What the Red Vale's obelisks call (RustKingQuestChestDaemon_'s five GeometryTriggerRustKingDaemonSummon rows, effect RustKingSummonSkeleton; the kinds as
+# recorded on the official server on 27 Dec 2026, the data has no link to them).
+OBELISK_SOLDIERS = ["Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldier" + kind for kind in ("OneHandSwordQuest", "OneHandSwordShieldQuest", "BowQuest")]
+
+
 def boss_varieties():
     """The bosses of every area that is not a map (WorldAreas Bosses_MonsterVarietiesKeys) and the varieties their
     fights hand over to (bosses.py's EXTRA_VARIETIES), so the boss framework can create them (wave 75). A type the
@@ -510,7 +515,7 @@ def boss_varieties():
     import bosses
     columns = dat.table("MonsterVarieties")
     out = {columns[b]["Id"] for a in dat.table("WorldAreas") if not a["IsMapArea"] for b in a["Bosses_MonsterVarietiesKeys"] or []}
-    return sorted(out | set(bosses.EXTRA_VARIETIES))
+    return sorted(out | set(bosses.EXTRA_VARIETIES) | set(OBELISK_SOLDIERS))
 
 
 def boss_adds():
@@ -581,6 +586,17 @@ def mod_helpers():
     return helpers | clones | {m for t in texts for m in re.findall(r'preload_monster_variety\s*=\s*"([^"]+)"', t)}
 
 
+# What Act 1's rooms place besides: the three dead guards of Clearfell's campsite, the guards of the Conquerors league at its bridge and at the supply
+# camps, and what comes out of the Mud Burrow's walls (Poe2RoomSpawners.cs; all recorded on the official server on 27 Dec 2026).
+ROOMS_ACT1 = {"Metadata/Monsters/" + n for n in ("Zombies/CourtGuardZombieAxe", "Zombies/CourtGuardZombieUnarmed",
+    "Conquerors/Encounters/CourtGuardsClearfell", "Conquerors/Encounters/CourtGuards", "MudGolem/MudGolemWetEncased1",
+    # supply_camps.py's: the rare of the Grelwood's supply camp, and the archers of the Red Vale's skeleton camp.
+    "Werewolves/WerewolfProwlerRedConquerors", "Conquerors/Encounters/CourtGuardArcher")}
+
+# Dead monsters a room places (room_monsters.py's DEAD).
+ROOM_CORPSES = {"Metadata/Monsters/Wolves/RottenWolfDead"}
+
+
 def main():
     captures = glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
     placed = {o["type"] for f in captures for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")}
@@ -609,7 +625,7 @@ def main():
         areas = sorted(set(areas) | later_campaign_areas() | set(SUB_AREAS))
     area_packs = strongbox_packs() if strongbox else packs(areas, links)
     in_areas = {variety for rows in area_packs.values() for r in rows for variety in members(r)} | (set() if strongbox else bosses(areas))
-    placed = sorted(in_areas if strongbox else in_areas | set(NAMED_RARES_MAPS) if endgame else placed | in_areas | set(MINIONS) | set(boss_varieties()) | boss_adds() | mod_helpers()
+    placed = sorted(in_areas if strongbox else in_areas | set(NAMED_RARES_MAPS) if endgame else placed | in_areas | ROOM_CORPSES | ROOMS_ACT1 | set(MINIONS) | set(boss_varieties()) | boss_adds() | mod_helpers()
                     | set(NAMED_RARES_ACT1) | set(TRIALS + NAMED_RARES_LATER if later else ())
                     | ({"Metadata/Monsters/" + n for n in FIGHTERS} if later else set()))
     table = varieties()

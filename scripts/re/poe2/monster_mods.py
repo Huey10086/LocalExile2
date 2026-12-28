@@ -84,6 +84,14 @@ def main():
         r = templates[t]
         return {"buff": buffs[r["BuffDefinition"]], "radius": r["AuraRadius"], "allies": 3 not in (r["_4"] or [])}
 
+    def affix(m, weights):
+        return {"id": m["Id"], "hash": m["HASH16"], "name": m["Name"], "kind": KINDS.get(m["GenerationType"], "suffix"),
+                "level": m["Level"], "families": [families[f] for f in m["Families"]],
+                "stats": stats_of(m, stats), "spawnWeights": weights,
+                "buff": m["BuffTemplate"] is not None or bool(m["BuffTemplate2"]),
+                "skill": bool(m["GrantedEffectsPerLevel"]), "onDeath": bool(m["MonsterOnDeath"]),
+                "monster": m["MonsterMetadata"] or None, "aura": aura_of(m)}
+
     affixes = []
     for m in mods:
         if m["Domain"] != MONSTER_DOMAIN or m["GenerationType"] not in KINDS:
@@ -91,12 +99,7 @@ def main():
         weights = [[tags[t], w] for t, w in zip(m["SpawnWeight_Tags"], m["SpawnWeight_Values"])]
         if not any(w > 0 for _, w in weights):
             continue
-        affixes.append({"id": m["Id"], "hash": m["HASH16"], "name": m["Name"], "kind": KINDS[m["GenerationType"]],
-                        "level": m["Level"], "families": [families[f] for f in m["Families"]],
-                        "stats": stats_of(m, stats), "spawnWeights": weights,
-                        "buff": m["BuffTemplate"] is not None or bool(m["BuffTemplate2"]),
-                        "skill": bool(m["GrantedEffectsPerLevel"]), "onDeath": bool(m["MonsterOnDeath"]),
-                        "monster": m["MonsterMetadata"] or None, "aura": aura_of(m)})
+        affixes.append(affix(m, weights))
     words = {"prefix": [], "suffix": []}
     for w in dat.table("Words"):
         kind = {3: "prefix", 4: "suffix"}.get(w["Wordlist"])
@@ -119,12 +122,14 @@ def main():
     areas = {}
     for a in dat.table("WorldAreas"):
         rules = {"magicPacks": a["_51"] / 1000, "rareMonsters": a["_52"] / 1000, "magicChance": a["_70"],
-                 "rareChance": a["_71"], "magicMods": a["_63"] if any(a["_63"]) else [],
+                 "rareChance": a["_71"], "monsters": a["_44"] // 100, "magicMods": a["_63"] if any(a["_63"]) else [],
                  "rareMods": a["_62"] if any(a["_62"]) else [],
                  "bosses": unique_bosses(a, varieties)}
         if any(rules.values()):
             areas[a["Id"]] = rules
-    out = {"innate": innate, "affixes": affixes, "words": words, "tags": variety_tags, "drops": drops, "areas": areas}
+    # What every other member of a rare monster's pack carries.
+    pack = affix(by_id["RareMonsterPack"], [])
+    out = {"innate": innate, "affixes": affixes, "rarePack": pack, "words": words, "tags": variety_tags, "drops": drops, "areas": areas}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))

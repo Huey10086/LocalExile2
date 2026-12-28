@@ -262,6 +262,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     World.Poe2ServerObjects.InteractionKeys KindInteraction =>
         IsCheckpoint ? new(2, 10) : IsWaypoint ? new(5, 10) : IsStash || IsGuildStash ? new(3) : IsHealingWell ? new(8) : new(4, 15);
 
+    /// <summary>The clip the object is in when the client gets it: its place in the rig's .ast, how far it is and its speed (1.0 client: written at
+    /// 0x1421d1a2b, read at 0x1421d1fd9; Animated's flag 0x08, which serialise_animation_progress is for). Null: the .ao's default clip from its start.</summary>
+    public (int Row, float Progress, float Speed)? Clip { get; init; }
+
+    /// <summary>With <see cref="Clip"/>: the clip that follows it, and a float whose meaning is not known (Animated's flag 0x20, read at 0x1421d20fe,
+    /// handed to the client's own queue of clips, 0x14208a830; 1 here).</summary>
+    public int? ClipThen { get; init; }
+
     /// <summary>The type's define_shared_timer count (quest-objects.json "sharedTimers").</summary>
     public int SharedTimers { get; init; }
 
@@ -356,7 +364,12 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                     w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
                     if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
                     break;
-                case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
+                case "Animated":
+                    w.U8((byte)((Model is null ? 0 : 1) | (Clip is null ? 0 : ClipThen is null ? 8 : 0x28)));
+                    if (Model is not null) w.WStr32(Model);
+                    if (Clip is { } clip) w.I32(clip.Row).F32(clip.Progress).F32(clip.Speed);
+                    if (Clip is not null && ClipThen is { } then) w.I32(then).F32(1);
+                    break;
                 // The checkpoints' type reads no byte (no_dynamic_serialisation): it stands for the tasks' then.
                 case "InteractionAction":
                     w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);

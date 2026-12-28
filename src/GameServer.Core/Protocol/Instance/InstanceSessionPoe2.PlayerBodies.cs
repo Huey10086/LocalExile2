@@ -50,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
         if (standing) bodies.AddRange(OwnWall(t).Where(b => Math.Abs(b.X - at.X) <= FarGoal && Math.Abs(b.Y - at.Y) <= FarGoal));
         for (int j = 0; living && j < _monsters.Count; j++)
         {
-            if (_monsterLife[j] <= 0 || _dormant[j] || WaitingToEmerge(j)) continue;
+            if (!InTheWay(j, t)) continue;
             var c = pushed && _pushedTo.TryGetValue(j, out var push) && t < push.Until ? push.End : _monsterStates[j].Walk.KnownCell(t);
             if (Math.Abs(c.X - at.X) <= FarGoal && Math.Abs(c.Y - at.Y) <= FarGoal) bodies.Add(new(c.X, c.Y, own ? MonsterBody(j).ObjectSize : MonsterBody(j).Size));
         }

@@ -49,17 +49,18 @@ public sealed partial class InstanceSessionPoe2
         if (string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase))
         {
             int k = Poe2QuestObjects.NextRune(HadQuestItem);
-            if (o.TransitionState == 2 || k < 0 || i == _guardedObelisk) yield break;
+            if (o.TransitionState == 2 || k < 0 || i == _guardedObelisk || ObeliskFightsAt(i) || ObeliskWaits(i)) yield break;
             if (RustKingOf(i) is var king and >= 0)
             {
                 (_guardedObelisk, _guardingKing) = (i, king);
                 _objects[i] = Poe2QuestObjects.ObeliskGuarded(o);
-                foreach (var m in ObjectAgain(i)) yield return m;
-                foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+                // In place: created again it would not play "activate" and not glow (on_state_activate_1 only comes with a change); it glows until he is dead.
+                foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+                foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k], Poe2QuestTriggers.RunesSeen])) yield return m;
                 foreach (var m in WakeDormant(king, (_monsters[king].Object.GridX, _monsters[king].Object.GridY), now)) yield return m;
                 yield break;
             }
-            foreach (var m in OpenObelisk(i, k)) yield return m;
+            foreach (var m in StartObeliskFight(i, k, now) ?? OpenObelisk(i, k)) yield return m;
             yield break;
         }
         if (Poe2QuestObjects.Summons.GetValueOrDefault(o.TypePath) is { } summon)
@@ -261,9 +262,10 @@ public sealed partial class InstanceSessionPoe2
     {
         var o = _objects[i];
         _objects[i] = Poe2QuestObjects.ObeliskUsed(o, k);
-        foreach (var m in ObjectAgain(i)) yield return m;
+        foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;      // (it opens, on_transition; created again it stood there opened)
         foreach (var m in DropQuestItemAt(o.GridX, o.GridY, Poe2QuestObjects.Runes[k])) yield return m;
         foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+        foreach (var m in ClearQuestFlags(_obeliskFights.Count > 0 ? [Poe2QuestTriggers.RustKingActive] : [Poe2QuestTriggers.RustKingActive, Poe2QuestTriggers.ObeliskFightActive])) yield return m;
     }
 
     // The Rust King the i-th obelisk calls (the nearest one kept back), or -1: only the area's last closed one does, and

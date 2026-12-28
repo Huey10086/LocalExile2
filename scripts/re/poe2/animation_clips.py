@@ -18,6 +18,10 @@ For every variety:
   action class (asked_keys): what decides whether the client can play the entry as an action of its own;
 - "stances": for every `stance` block of the ACT and its parents, the keys it adds to the top-level ones (an actor in that
   stance finds them, one in another stance does not); absent without one that adds any;
+- "stanceNumber": that stance's place among its ACT's stances (0: the top level), as the creation data names it;
+- "stanceActs": for every other stance than the one of "acts", the keys it plays otherwise, as "acts" has them (null: it has none):
+  what a ChangeToStanceN changes (the Crowbell's stance3 plays bell_combo_01 for the Flurry that is attack_combo_01 before).
+  "stance1" is the top level once a creation stance is left. The clips of all of them are in "rigs";
 - "acts": the ACT's top-level keys, with the keys of the variety's stance block over them (other stance blocks are
   skipped), as pools of entries {"clip", options...}. The options are the
   ACT modifiers the client's ACT parser 0x142934d90 reads: weight, speed, attack_time, min_speed, max_speed,
@@ -31,6 +35,9 @@ an ACT pool names, its length (ms) and:
 - "contactAt": the "position" (x, y: model space, world units) of each "contact" of "events", in the same order; null for
   one without a position or from the .amd; absent when none has one. It is where a geometry skill of origin 3 is centred
   (Poe2GeometryAttack.ContactCell);
+- "at": the "position" of the other named events in the same way, {name: [place, ...]}, for each that has one (not of "footstep"), with its
+  "contact_ref" behind it as [x, y, x2, y2] when it has that: where a triggered part of origin 3 is centred (the Crowbell's bell_attack_01:
+  "geotrigger" 256 units ahead);
 - "contactRef": the "contact_ref" of the same events in the same way (the event's +0x54: point 10 of a geometry skill, client
   0x14207fc30; null for one without, or all zero, which the client takes for none);
 - "trail": the MeleeTrailEventType [time, end_time] in ms (the visual swing trail);
@@ -416,6 +423,56 @@ def act_stance_names(path, seen=None):
     return names
 
 
+def act_stance_order(path, seen=None):
+    """The names of the `stance` blocks of an ACT in the order the client numbers them (0 is the ACT's top level): its parent's, then its own new ones."""
+    seen = set() if seen is None else seen
+    if path in seen:
+        return []
+    seen.add(path)
+    fetch([path])
+    text = read_text(path)
+    if text is None:
+        return []
+    names = act_stance_order(m.group(1), seen) if (m := re.search(r'^\s*parent\s+"([^"]+)"', text, re.M)) else []
+    toks = tokens(text)
+    for i, t in enumerate(toks[:-2]):
+        if t == "stance" and (toks[i + 2] == "{" or toks[i + 2].startswith('"')) and toks[i + 1] not in names:
+            names.append(toks[i + 1])
+    return names
+
+
+def stance_number(paths, stance):
+    """The number of a stance in the first ACT, as the Actor's creation data names it (0x14254467f); None when that has no such stance."""
+    names = [n.lower() for n in act_stance_order(paths[0])] if paths else []
+    return names.index(stance.lower()) + 1 if stance and stance.lower() in names else None
+
+
+def act_all(paths, stance=None):
+    """act_keys of a variety's ACTFiles together: the first file's of a name, as the server takes them."""
+    out = {}
+    for p in paths:
+        for k, e in act_keys(p, stance=stance).items():
+            out.setdefault(k, e)
+    return out
+
+
+def stance_acts(paths, stance, acts):
+    """{stance: {key: its entry there, null when it has none}} where another stance than `stance`, whose keys `acts` are, plays a key
+    otherwise ("stanceActs" above). "stance1" is the way back out of a creation stance: the top level's keys, with a block of that name."""
+    names = {n for p in paths for n in act_stance_names(p)} | ({"stance1"} if stance else set())
+    out = {}
+    for n in sorted(names - {stance}):
+        there = act_all(paths, n)
+        if other := {k: there.get(k) for k in sorted(acts.keys() | there.keys()) if there.get(k) != acts.get(k)}:
+            out[n] = other
+    return out
+
+
+def clips_of(acts):
+    """The clips the keys' pools and `then` parts name."""
+    return {x["clip"] for e in acts.values() if e for p in [e.get("pool", [])] + e.get("then", []) for x in p}
+
+
 def act_stance_keys(paths):
     """{stance: [the keys it adds to the ACTs' top-level ones]} ("stances" above)."""
     def keys(stance):
@@ -743,7 +800,7 @@ def rig(ao):
             for e, t in amd_events:
                 events.setdefault(e, []).append(t)
         contact_at = [(t, None, None) for t in events.get("contact", [])]
-        trail, slow, moves, glides, turns = None, None, [], [], []
+        trail, slow, moves, glides, turns, placed = None, None, [], [], [], {}
         for e in own:
             if not isinstance(e.get("time"), (int, float)):
                 continue
@@ -755,6 +812,10 @@ def rig(ao):
                     ref = e.get("contact_ref")
                     contact_at.append((ms, [float(at[0]), float(at[1])] if isinstance(at, list) and len(at) == 3 else None,
                                        [float(ref[0]), float(ref[1])] if isinstance(ref, list) and len(ref) == 3 and any(ref) else None))
+                elif e["name"] != "footstep" and isinstance(at := e.get("position"), list) and len(at) == 3:
+                    ref = e.get("contact_ref")
+                    second = ref[:2] if isinstance(ref, list) and len(ref) == 3 and any(ref) else []
+                    placed.setdefault(e["name"], []).append((ms, [round(float(x), 2) for x in at[:2] + second]))
             elif e.get("type") in TURNS and isinstance(e.get("end_time"), (int, float)) and e["end_time"] > e["time"]:
                 # How the object turns to its target meanwhile (client 0x141c1bff0, 0x141c16110), degrees a second:
                 # target update "rate change _" (from rate to rate + change over the event), face "left range right" (right
@@ -778,6 +839,10 @@ def rig(ao):
         for k in events:
             events[k].sort()
         contact_at.sort(key=lambda c: c[0])
+        at_of = {}
+        for k, places in placed.items():     # one for each of the event's times, null for one without a place
+            left = sorted(places, key=lambda c: c[0])
+            at_of[k] = [left.pop(0)[1] if left and left[0][0] == ms else None for ms in events[k]]
         contact_ref, contact_at = [ref for _, _, ref in contact_at], [at for _, at, _ in contact_at]
         if "slow_begin" in events and "slow_end" in events:
             slow = [events["slow_begin"][0], events["slow_end"][0]]
@@ -799,7 +864,7 @@ def rig(ao):
                 **({"set": p["damage_statset_index"]} if isinstance(p.get("damage_statset_index"), int) else {}),
                 **({"stays": True} if p.get("move_with_initiator") is False or p.get("is_detached") else {})})
         clips[name] = {"length": clip_len, **({"events": events} if events else {}),
-                       **({"contactAt": contact_at} if any(contact_at) else {}),
+                       **({"contactAt": contact_at} if any(contact_at) else {}), **({"at": at_of} if at_of else {}),
                        **({"contactRef": contact_ref} if any(contact_ref) else {}), **({"trail": trail} if trail else {}),
                        **({"slow": slow} if slow else {}), **({"moves": sorted(moves, key=lambda m: m["from"])} if moves else {}),
                        **({"glides": sorted(glides, key=lambda g: g["from"])} if glides else {}),
@@ -985,7 +1050,8 @@ def main():
             if act_speed is None and (text := read_text(act)) is not None:
                 act_speed = act_movement_speed(text, stance)
         aos = list(row["AOFiles"] or [])
-        wanted = {x["clip"] for e in acts.values() for p in [e.get("pool", [])] + e.get("then", []) for x in p}
+        others = stance_acts(row["ACTFiles"] or [], stance, acts)
+        wanted = clips_of(acts).union(*map(clips_of, others.values()))
         for ao in aos:
             if ao not in rigs:
                 clips, amd, notes = rig(ao)
@@ -1018,6 +1084,7 @@ def main():
             "aos": aos,
             **({"emergeMs": emerge} if emerge else {}),
             **({"stance": stance} if stance else {}),
+            **({"stanceNumber": number} if (number := stance_number(row["ACTFiles"] or [], stance)) else {}),
             **({"stances": stances} if (stances := act_stance_keys(row["ACTFiles"] or [])) else {}),
             "skills": skills,
             **({"asks": asks} if asks else {}),
@@ -1025,6 +1092,7 @@ def main():
             "usesAnimationLength": ot_stat(chain, "action_attack_or_cast_time_uses_animation_length") == 1,
             **({"actMovementSpeed": act_speed} if act_speed is not None else {}),
             "acts": acts,
+            **({"stanceActs": others} if others else {}),
         }
         print(f"{vid}: {len(acts)} keys, {len(aos)} ao", file=sys.stderr)
     for ao, r in rigs.items():

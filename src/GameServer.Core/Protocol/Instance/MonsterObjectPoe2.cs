@@ -23,6 +23,21 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
         ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated",
          "Inventories", "Actor", "Monster", "Functions"];
 
+    /// <summary>It lies there dead from the start: created with no life, which the client's Life takes as on_spawned_dead (Wolf.ot).
+    /// Its Actor then reads the death it plays: see <see cref="DeathRow"/>.</summary>
+    public bool Dead { get; init; }
+
+    /// <summary>The number of the ACT stance it stands in (its place among the ACT's stances, animation-clips.json stanceNumber); 0: the top level.</summary>
+    public byte Stance { get; init; }
+
+    // The weapon state sent with a creation stance (Actor +0x1c8: 0 at rest, 1 aiming, 2 ranged, 3 lowering; read as a signed byte): -1, none of them.
+    // With 0 the client never starts an attack of a monster in a stance: it drops the message without a word (seen 2026-12-28, 0 of 24 places with 0 or 3
+    // showed a swing, 11 of 12 with -1 or 1 did). The first attack takes the state back to 0 (0x142349f10), which also does what the reading leaves out (slot +0x4e8).
+    private const byte NoWeaponState = 0xff;
+
+    // The row Death of Animation.dat: what a body lies in.
+    private const ushort DeathRow = 6;
+
     /// <summary>The object that rides it, which the client must have already (else it drops the ride, 0x142530b40); null for none.</summary>
     public uint? Rider { get; init; }
 
@@ -215,7 +230,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
                 case "ObjectMagicProperties": WriteMagicProperties(w); break;
                 case "Buffs": w.U16(0); break;
                 case "Life":
-                    Pool(w, Life); w.Zeros(14);
+                    Pool(w, Dead ? 0 : Life); w.Zeros(14);
                     Pool(w, 0); w.Zeros(14);
                     Pool(w, EnergyShield);
                     w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).Zeros(WeaponSets ? 3 * 6 : 0).U8(0);
@@ -225,8 +240,15 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
                 case "Inventories": if (Held is { } held) held.Write(w); else w.U8(0).U8(0); break;
                 // As the player's: three empty entries, the flags byte, the skill list, 14 bytes (40 with no skills).
                 case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, Skills ?? []);
-                    // Of the 14 bytes the second is flags; its bit 8 is a ridden mount's, whose rider's object id follows (1.0: 0x142530af6).
-                    if (Rider is { } rider) w.U8(0).U8(0x08).Zeros(12).U32(rider); else w.Zeros(14);
+                    // Of the 14 bytes the first is flags; its bit 4 is the stance it stands in (1.0.1: 0x14254465f), as four values: the stance's number
+                    // in its ACT, its weapon state and that state's two timers (Actor +0x1c8 to +0x1d0).
+                    // The second is flags too; its bit 8 is a ridden mount's, whose rider's object id follows (1.0: 0x142530af6).
+                    w.U8((byte)(Stance == 0 ? 0 : 0x04)).U8((byte)(Rider is null ? 0 : 0x08)).Zeros(12);
+                    if (Stance != 0) w.U8(Stance).U8(NoWeaponState).F32(0).F32(0);
+                    // Without life (1.0: 0x14253019a): the death's row, which of its clips, and how far it is; infinite is over. (Before, the seven bytes
+                    // were missing and the client ended on entering Beira's area, our client.)
+                    if (Dead) w.U16(DeathRow).U8(0).F32(float.PositiveInfinity);
+                    if (Rider is { } rider) w.U32(rider);
                     break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
                 // 0x141dfa4a0 (as PoE1): u8 shared-state count, u8 shared-timer count, then per shared state a compact
@@ -279,6 +301,12 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// (<see cref="BossContextPoe2.Summon"/>); until then it neither acts nor counts as alive.</summary>
     public bool Dormant { get; init; }
 
+    /// <summary>The ACT stance it waits in when its spawner names one (<see cref="World.Poe2RoomSpawners"/>): its name and its place among the ACT's.</summary>
+    public (string Name, byte Number)? WaitStance { get; init; }
+
+    /// <summary>From how many cells one that waits comes out, where that is known of its spawner; null: the rule of its kind.</summary>
+    public int? RisesAt { get; init; }
+
     /// <summary>Of an arena test (<see cref="World.Poe2ArenaTests"/>), kept back until its wave: the test's controller cell and the wave.</summary>
     public ((int X, int Y) Controller, int Wave)? ArenaWave { get; init; }
 
@@ -289,8 +317,14 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// its own number in the box.</summary>
     public (int Box, int Pack, int Number)? StrongboxGuard { get; init; }
 
+    /// <summary>One of those an obelisk of the Red Vale calls, kept back until it is clicked: the obelisk's cell.</summary>
+    public (int X, int Y)? ObeliskSoldier { get; init; }
+
     /// <summary>Of an essence prison (<see cref="World.Poe2EssencePrisons"/>), kept back until it is broken: the prison's number.</summary>
     public int? EssencePrison { get; init; }
+
+    /// <summary>Of a camp of the Conquerors league (<see cref="World.Poe2SupplyCamps"/>): the camp's number in the level.</summary>
+    public int? Camp { get; init; }
 
     /// <summary>Its MonsterVarieties HASH16, by which a crystal names it; 0: not known.</summary>
     public ushort VarietyHash { get; init; }

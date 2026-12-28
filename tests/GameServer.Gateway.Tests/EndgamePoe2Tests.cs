@@ -468,12 +468,21 @@ public class EndgamePoe2Tests : SharedState
         var cells = Enumerable.Range(0, 8).ToDictionary(p => (X: 200 + 10 * p, Y: 200), p => p);
         Poe2Monster[] made = [.. Enumerable.Range(4, 4).Select(p => Monster(200 + 10 * p))];
 
-        for (int seed = 0; seed < 20; seed++)
+        bool minimums = Poe2MonsterRarity.Minimums;
+        try
         {
-            var rolled = Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(seed), mods: table);
-            Assert.Single(rolled, m => m.Rolled?.Rarity == MonsterRarity.Rare);
-            Assert.Equal(rules ? 1 : 0, rolled.Count(m => m.Rolled?.Rarity == MonsterRarity.Magic));
+            Poe2MonsterRarity.Minimums = true;
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var rolled = Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(seed), mods: table);
+                Assert.Single(rolled, m => m.Rolled?.Rarity == MonsterRarity.Rare);
+                Assert.Equal(rules ? 1 : 0, rolled.Count(m => m.Rolled?.Rarity == MonsterRarity.Magic));
+            }
+            // As the official server's: an area with rules has no such least number.
+            Poe2MonsterRarity.Minimums = false;
+            if (rules) Assert.DoesNotContain(Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(1), mods: table), m => m.Rolled?.Rarity is not (null or MonsterRarity.Normal));
         }
+        finally { Poe2MonsterRarity.Minimums = minimums; }
     }
 
     // The King in the Mists stands in no WorldAreas row's bosses (G1_12 names none): he is unique all the same, as much life as his treant.

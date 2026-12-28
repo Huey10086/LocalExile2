@@ -52,7 +52,7 @@ public static class Poe2Monsters
         int SpeedRollMin = 0, int SpeedRollMax = 0, bool SpeedRollWalk = true, int SharedTimers = 0, TotemSkill? Totem = null,
         int SecondarySize = 0, int TargetingSize = 0, int Pushiness = 0, int? EvasionRatio = null,
         int? ArmourRatio = null, int EnergyShieldRatio = 0, int[]? Resistances = null, int Critical = 0, ushort Beast = 0, string? TamedAs = null,
-        ushort Spectre = 0, bool WeaponSets = false)
+        ushort Spectre = 0, bool WeaponSets = false, int MinAgroRange = 0)
     {
         /// <summary>Its Positioned body on the client.</summary>
         [System.Text.Json.Serialization.JsonIgnore]
@@ -413,7 +413,7 @@ public static class Poe2Monsters
             uint shield = minion ? 0 : MonsterEnergyShield(v, stats);
             bool byState = v.SharedStates?.Contains("height") == true;
             monsters.Add(new(v.Id, v.Row, level, new MonsterObjectPoe2(o.X, o.Y, minion ? MinionLife(v, stats) : Life(v, stats) - shield, v.Components, o.Rotation,
-                o.Model, SharedStates: v.SharedStates, Skills: skills) { EnergyShield = shield, Held = v.HeldAt(o.X, o.Y), SharedTimers = v.SharedTimers, WeaponSets = v.WeaponSets, Height = byState ? null : o.Height, StateHeight = byState ? o.Height : null }, v, stats, attack, ranged) { Placement = o.Placement });
+                o.Model, SharedStates: v.SharedStates, Skills: skills) { ExtraStats = minion ? [] : Poe2MonsterRarity.SpeedStats(_ => 0, final: Poe2MonsterSpeeds.Default.Attack(v.Id, null)), EnergyShield = shield, Held = v.HeldAt(o.X, o.Y), SharedTimers = v.SharedTimers, WeaponSets = v.WeaponSets, Height = byState ? null : o.Height, StateHeight = byState ? o.Height : null }, v, stats, attack, ranged) { Placement = o.Placement });
         }
         return monsters;
     }

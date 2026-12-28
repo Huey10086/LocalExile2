@@ -768,7 +768,7 @@ public sealed partial class InstanceSessionPoe2
         // A totem's type has parent_pays_for_me: the client needs to know whose it is (read on 1.0 only).
         var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = MinionTeam, Owner = totem && Poe2Build.Is100 ? PlayerId : null };
         if (GiganticFactor(supports, totem, skillId) != 1) obj = obj with { ExtraStats = [.. obj.ExtraStats, GiganticSize] };
-        sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), WithRider(obj, minion).Blob()));
+        sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), (WithRider(obj, minion) with { Stance = CreatedStance(type.VarietyId) }).Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, obj.MainHandType, obj.OffHandType));
         sent.AddRange(DeployMinion(minion));
         sent.AddRange(LineageOnSpawn(minion, now));

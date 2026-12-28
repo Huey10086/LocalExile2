@@ -105,11 +105,22 @@ sealed class ServerLevelsPoe2
         /// with the points (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2Areas.PlacedObject> TileChests { get; init; } = [];
 
+        /// <summary>The monster spawners the generated level's tiles place (Poe2Level.TileSpawners); a capture takes its
+        /// generation's with the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> TileSpawners { get; init; } = [];
+
+        /// <summary>The Conquerors league's camps in the generated level's rooms (Poe2Level.Camps); a capture takes its generation's with
+        /// the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2SupplyCamps.Place> Camps { get; init; } = [];
+
         /// <summary>The generated level's quest markers (Poe2QuestMarkers, 2026-12-05): server-only, mostly no_serialise
         /// room lines, so a capture (the objects the client was sent) has none; a capture takes its generation's with the
         /// points (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2Areas.PlacedObject> QuestMarkers { get; init; } = [];
     }
+
+    static IReadOnlyList<Poe2SupplyCamps.Place> CampsOf(Poe2Level level) =>
+        [.. level.Camps.Select(c => new Poe2SupplyCamps.Place(ToArea(c.Spawner), c.Chest is { } chest ? ToArea(chest) : null))];
 
     // A room has a marker as an object line or, the third Halani gate's, as a named point.
     static IReadOnlyList<Poe2Areas.PlacedObject> MarkersOf(Poe2Level level) =>
@@ -124,7 +135,7 @@ sealed class ServerLevelsPoe2
         if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
         if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
         return data with { ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)],
-            TileChests = [.. level.TileChests.Select(ToArea)], QuestMarkers = MarkersOf(level) };
+            TileChests = [.. level.TileChests.Select(ToArea)], TileSpawners = [.. level.TileSpawners.Select(ToArea)], QuestMarkers = MarkersOf(level), Camps = CampsOf(level) };
     }
 
     /// <summary>A captured area's objects with their room lines' fixed heights, from its generation at the same seed
@@ -163,7 +174,8 @@ sealed class ServerLevelsPoe2
     public static ServerLevelsPoe2 Shared => SharedLevels.Value;
 
     static readonly Lazy<ServerLevelsPoe2> SharedLevels = new(() =>
-        new(ModeOf(Environment.GetEnvironmentVariable("Game_POE2_SERVER_LEVELS")), "data/walkability", GenerateFromGameFiles));
+        // The captures were made without a league and with world map seed 0: another choice of either is always generated.
+        new(Poe2MapWorld.Set ? Mode.Prefer : ModeOf(Environment.GetEnvironmentVariable("Game_POE2_SERVER_LEVELS")), "data/walkability", GenerateFromGameFiles));
 
     internal static Mode ModeOf(string? value) => value switch { "1" => Mode.Prefer, "0" => Mode.Off, _ => Mode.Fallback };
 
@@ -177,7 +189,8 @@ sealed class ServerLevelsPoe2
         return (new TerrainCache(Read), Read, path => fs.Index.TryGetFile(path, out _));
     });
 
-    static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
+    static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed,
+        league: Poe2MapWorld.League, worldMapSeed: Poe2MapWorld.Seed, leagueSite: Poe2MapWorld.SiteOf(area).Feature);
 
     /// <summary>The generated level of (area, seed), or null when the generation is off or fails (logged once).</summary>
     public Task<Poe2Level?> Generated(string area, uint seed)
@@ -292,7 +305,7 @@ sealed class ServerLevelsPoe2
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
         {
             ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Hulls = level.Hulls, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
-            TileNpcs = [.. level.TileNpcs.Select(ToArea)], TileChests = [.. level.TileChests.Select(ToArea)], Teleports = level.Teleports, QuestMarkers = MarkersOf(level),
+            TileNpcs = [.. level.TileNpcs.Select(ToArea)], TileChests = [.. level.TileChests.Select(ToArea)], TileSpawners = [.. level.TileSpawners.Select(ToArea)], Teleports = level.Teleports, QuestMarkers = MarkersOf(level), Camps = CampsOf(level),
         };
 
     /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the

@@ -66,6 +66,14 @@ public static class InstanceCombatPoe2
         return w.U32(BitConverter.SingleToUInt32Bits(fraction)).U32(0).U16(0).ToArray();
     }
 
+    /// <summary>Whether a message sets an object's life to 0 (<see cref="LifeUpdate(uint, int, byte, byte)"/>).</summary>
+    internal static bool IsDeath(byte[] message, out uint objectId)
+    {
+        bool death = message.Length > 15 && (message[0] << 8 | message[1]) == LifeUpdateId && (message[13] & 7) == LifePool && (message[13] & HasCurrent) != 0 && message[15] == 0;
+        objectId = death ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(message.AsSpan(2)) : 0;
+        return death;
+    }
+
     public const ushort StatsUpdateId = 0x1d3;
 
     /// <summary>Stats keys (Stats.datc64 row + 1): hide_mini_life_bar.</summary>

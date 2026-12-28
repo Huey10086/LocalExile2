@@ -165,7 +165,7 @@ public class ArrowRainSpeedPoe2Tests
                 s.Tick(t);
                 if (s.VinePlants.Count + s.LightningRods.Count > 0) landed = t;
             }
-            double falls = id == Rod ? 0.3 / (1 + arrow / 100.0) : Math.Max(0.7 * Math.Min(2.4, 1 / Factor(id, attack, arrow)), 0.4 * Seconds(id, attack));
+            double falls = id == Rod ? 0.6 / (1 + arrow / 100.0) : Math.Max(0.7 * Math.Min(2.4, 1 / Factor(id, attack, arrow)), 0.4 * Seconds(id, attack));
             Assert.InRange(landed, contact + falls - 1e-6, contact + falls + 2 * Step);
         }
     }

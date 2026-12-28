@@ -135,7 +135,7 @@ public class BeiraFullSkillsPoe2Tests : SharedState
     }
 
     static BossMovePoe2 MoveOf(int phase, string effect) =>
-        Act1BossScripts.BeiraScript.Phases[phase].Moves.First(m => m.Effect == effect);
+        Act1BossScripts.BeiraByGuides.Phases[phase].Moves.First(m => m.Effect == effect);
 
     static bool Is(byte[] m, ushort id) => BinaryPrimitives.ReadUInt16BigEndian(m) == id;
     static uint ObjectOf(byte[] m) => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
@@ -303,7 +303,7 @@ public class BeiraFullSkillsPoe2Tests : SharedState
         Assert.NotNull(daemon);
         Assert.Equal(38, daemon.Row);
         Assert.Equal(Daemon, daemon.Variety);
-        Assert.Contains(Act1BossScripts.BeiraScript.Adds, a => a.Variety == Daemon && a.Count == 8);
+        Assert.Contains(Act1BossScripts.BeiraByGuides.Adds, a => a.Variety == Daemon && a.Count == 8);
     }
 
     [Fact]

@@ -8,10 +8,11 @@ namespace GameServer.Core.World;
 /// (<c>past</c> cells beyond the target);</item>
 /// <item>ChargeEnd with its own move. The facing stays that of the start.</item>
 /// </list>
+/// <paramref name="moves"/>: the actor's movement speed as a factor of its own (stance, slows, the skill's own share); the haste is added to it.
 /// With <paramref name="through"/> bodies do not stop the run and it ends on the aim itself (a drive_by_charge).
 /// </summary>
 public sealed class Poe2TableCharge(Poe2AnimationClips.Clip? start, Poe2AnimationClips.Clip end, (int X, int Y) at, (int X, int Y) aim,
-    double scale, Poe2AnimationClips.TableCharge row, bool through = false, double own = 0) : Poe2ClipMove(start ?? end, at, aim, scale)
+    double scale, Poe2AnimationClips.TableCharge row, bool through = false, double own = 0, Func<double>? moves = null) : Poe2ClipMove(start ?? end, at, aim, scale)
 {
     private const double StepSeconds = 1 / 120.0;
     private const int Far = 200;
@@ -34,7 +35,7 @@ public sealed class Poe2TableCharge(Poe2AnimationClips.Clip? start, Poe2Animatio
     {
         if (row.Haste is null) return row.Speed * MonsterWalk.UnitsToCells;
         if (row.HasteASecond != 0) _haste = Math.Min(row.HasteMost, _haste + row.HasteASecond * step);
-        return own * (1 + _haste / 100);
+        return own * ((moves?.Invoke() ?? 1) + _haste / 100);
     }
 
     public override (int X, int Y) Cell => _ends?.Cell ?? (_running is { } r ? ((int)Math.Round(r.X), (int)Math.Round(r.Y)) : _begins?.Cell ?? _from);

@@ -203,7 +203,7 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         Assert.Equal(new AreaInstancePoe2(5, Hash("G2_1"), 1, 0), Program.Poe2AreaInstance(Hash("G2_1"), 1, 5, flags, _types));
         Assert.Equal(new AreaInstancePoe2(5, Hash("G1_town"), 1, 0), Program.Poe2AreaInstance(Hash("G1_town"), 1, 5, flags, _types));
         // The number the client keeps the explored map by is sent as given.
-        Assert.Equal(7u, Program.Poe2AreaInstance(Hash("G2_1"), 1, 5, flags, _types, worldMapSeed: 7).U24);
+        Assert.Equal(7u, Program.Poe2AreaInstance(Hash("G2_1"), 1, 5, flags, _types, worldMapSeed: 7).WorldMapSeed);
         // Both messages name the same scene.
         Assert.Equal(SceneOf("G2_town", flags) == Poe2Travel.RevealScene, RampLowered(Enter(null, flags).Entry));
     }

@@ -95,8 +95,19 @@ public sealed partial class InstanceSessionPoe2
     /// animation request (1.0: 0x141d7b0a0) divides the clip's length by the action's speed (0x141d860a0: 1 +
     /// main_hand_attack_speed_+% / 100 for an attack, combined_cast_speed_+% for a spell), read from the skill's stats and
     /// then the monster's, once at the action's start: a swing under way keeps it.</summary>
-    public double MonsterAttackSpeed(int i, bool spell = false) =>
-        Math.Max(0.01, 1 + (ModAndAuraStat(i, "attack_and_cast_speed_+%") + (spell ? 0 : ModAndAuraStat(i, "attack_speed_+%"))) / 100.0);
+    public double MonsterAttackSpeed(int i, bool spell = false, string? effect = null) => AttackSpeedWith(i, spell, spell ? 0 : MonsterSpeeds.Attack(_monsters[i].VarietyId, effect));
+
+    // The same for its plain attack or its shot, by the GrantedEffects row.
+    private double MonsterAttackSpeed(int i, int row) => AttackSpeedWith(i, false, MonsterSpeeds.Attack(_monsters[i].VarietyId, row));
+
+    private double AttackSpeedWith(int i, bool spell, int final) =>
+        Math.Max(0.01, (1 + (ModAndAuraStat(i, "attack_and_cast_speed_+%") + (spell ? 0 : ModAndAuraStat(i, "attack_speed_+%"))) / 100.0) * (1 + final / 100.0));
+
+    /// <summary>The attacks' and the walks' own speeds (<see cref="Poe2MonsterSpeeds"/>).</summary>
+    public Poe2MonsterSpeeds MonsterSpeeds { get; set; } = Poe2MonsterSpeeds.Default;
+
+    // Its walk's share for the stance it is in: the one it changed to, else the one it is created in.
+    private double StanceWalk(int i) => 1 + MonsterSpeeds.Walk(_monsters[i].VarietyId, StanceOf(i) ?? CreationStance(i)) / 100.0;
 
     // The monster's speed stats for the client, its own with the auras'. They are virtual stats the client does not work
     // out itself, and the aura's buff alone carries no value: without them it swings and walks at the plain speed.
@@ -105,7 +116,7 @@ public sealed partial class InstanceSessionPoe2
     {
         int action = _speedTold.GetValueOrDefault(i).Action;
         var speed = _speedTold[i] = MonsterSpeedNow(i, observationTime);
-        return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [.. Poe2MonsterRarity.SpeedStats(s => ModAndAuraStat(i, s), all: true)
+        return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [.. Poe2MonsterRarity.SpeedStats(s => ModAndAuraStat(i, s), all: true, MonsterSpeeds.Attack(_monsters[i].VarietyId, null))
             .Select(s => s.Key == Poe2CharacterStats.MovementVelocityPermyriad ? (s.Key, speed.Move) : s),
             .. action != speed.Action ? new[] { (ActionSpeedStat, speed.Action) } : []]);
     }
