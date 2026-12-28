@@ -1469,7 +1469,7 @@
     "title": "Verify Clearfell travel in a live 1.0 session",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "The documented server walkthrough simulates input. Live coverage includes the camp, movement and sword combat but leaves the full loop and reconnect open.",
+    "evidence": "The loop was seen live on Steam build 27491293 with main d48fa20f, seed 1: Renly, Clearfell, kills, gold and the way back, then reconnects with a held stack, bag empty and full, without loss (Agents/docs/poe2-1.0.md, 'Live Clearfell route'). Since 86a5dab48 an exit is taken by a click only and gold is picked up by walking near it. RealWorldPoe2Tests passes on a stage, but no record from a real client shows the route under the new rules. Look at: both exits by click, no transfer when walking past, drops, gold and a held stack before and after a reconnect.",
     "task": "On an authorized local 1.0 test setup, speak to Renly, travel from camp to Clearfell, defeat a monster, collect its drop and return. Reconnect with a held stack and repeat with a full backpack.",
     "verify": "Record the build, seed and outcome of each transition. Verify the return point, carried items, gold and experience before and after reconnect. Capture a minimal reproduction of any duplication, loss or blocked exit.",
     "files": [
@@ -1481,8 +1481,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": true,
-    "proof": "Live on Steam build 27491293 with main d48fa20f, seed 1: Renly, Clearfell, kills, gold and the way back, then reconnects with a held stack, bag empty and full. Items, gold and experience stay, both exits lead to their gate. Results and one client crash (Contagion, see CLIENT-02): 'Live Clearfell route' in Agents/docs/poe2-1.0.md. RealWorldPoe2Tests passes on the private stage."
+    "done": false,
+    "proof": ""
   },
   {
     "id": "WORLD-03",
@@ -1529,7 +1529,7 @@
     "title": "Check both directions of the Ogham Manor stairs",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "The server routes an interaction targeted by stair entity ID through the walk trigger and stops the client's walk (0x64) before the position set (0x1dd). Offline tests cover both directions, chest cancellation, a blocked target and an unreachable landing, and all eight seed-1 round trips on generated manor stairs pass.",
+    "evidence": "Seen on client 1.0.0c (build 27491293) under the old rule: all four manor stairs by click and by walking, each with one arrival and no automatic return. Since 86a5dab48 stairs are taken by a click only. InAreaStairsPoe2Tests covers both directions and re-arming offline. The stop sent before the arrival was added after that live run and has not been seen in a client. Look at: one arrival per click in both directions, no transfer when walking over the stairs, no walking on after the arrival, a blocked landing cell and a stair click during a walk to something else.",
     "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
     "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
     "files": [
@@ -1543,8 +1543,8 @@
     "test": "InAreaStairsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": true,
-    "proof": "On client 1.0.0c (build 27491293) in the seed-1 manor, all four stairs were taken by click and by the held move key, there and back after walking away. Each action gave one arrival on the matching landing in the same instance, with no automatic return. A blocked landing cell led to the walkable cell beside it, and a stair click during a walk to a checkpoint took the stair without opening the checkpoint map. The first click showed the character walking on after the arrival; the server now sends a stop first, also for checkpoint travel, and InAreaStairsPoe2Tests and CheckpointTravelPoe2Tests fail without it."
+    "done": false,
+    "proof": ""
   },
   {
     "id": "WORLD-06",
@@ -1709,7 +1709,7 @@
     "title": "Distinguish waypoint zero from the first lit checkpoint",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.A_pick_of_number_0_travels_to_the_activated_waypoint.",
+    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.A_pick_of_number_0_travels_to_the_activated_waypoint. That test also refuses number 0 without an activated waypoint. Missing: the first numbered checkpoint requested after it in the same area.",
     "task": "Travel to the activated waypoint from a lit checkpoint, then request the first numbered checkpoint in the same area.",
     "verify": "Check both landing cells and destination numbers. Repeat without waypoint activation and verify that zero cannot alias a checkpoint.",
     "files": [
@@ -1770,7 +1770,7 @@
     "title": "Resolve two exits reached during one movement update",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in AreaTransitionPoe2Tests.Walking_into_an_exit_changes_area_once_and_waits_for_the_client.",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.A_click_on_an_exit_changes_area_once_and_waits_for_the_client. Exits are taken by a click only (Walking_past_exits_takes_none_of_them), so two exits crossed in one step take none. Missing: two clicked exits side by side in both object orders.",
     "task": "Place adjacent exits within one long movement step. Reverse their object order and compare with a sequence of shorter steps.",
     "verify": "Report which crossing determines the destination and count area changes. Require at most one transfer per accepted exit.",
     "files": [
@@ -1789,7 +1789,7 @@
     "title": "Separate return gate arming from a blocked move",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in AreaTransitionPoe2Tests.A_deliberate_first_walk_after_waiting_can_use_the_nearby_return_exit.",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.A_deliberate_first_click_after_waiting_can_use_the_nearby_return_exit. Exits are taken by a click only, so walking arms or takes no gate. Missing: a direction into blocked ground before the click.",
     "task": "Wait beside a return gate, issue a direction into blocked terrain and then deliberately walk through the gate.",
     "verify": "Trace accepted displacement and gate arming. Compare with a stationary control and ensure one deliberate crossing still works.",
     "files": [
@@ -1808,7 +1808,7 @@
     "title": "Use the last portal scroll through competing inputs",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in TownPortalPoe2Tests.A_portal_scroll_used_from_the_inventory_is_spent_and_opens_the_portal.",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.A_portal_scroll_used_from_the_inventory_is_spent_and_opens_the_portal. The HUD button now costs nothing (The_button_costs_nothing_and_no_monster_drops_a_scroll); only a scroll used from the bag is spent. Missing: both inputs in one cast window, in both orders.",
     "task": "Enable scroll cost, use the HUD and inventory routes in the same cast window and reverse their order.",
     "verify": "Reconcile the stack and active portal. One scroll can pay for at most one cast and a refused input must not replace its portal.",
     "files": [
@@ -1829,7 +1829,7 @@
     "title": "Trace death between portal payment and cast contact",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in TownPortalPoe2Tests.Presses_during_the_cast_are_ignored_until_its_lock_ends.",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.Presses_during_the_cast_are_ignored_until_its_lock_ends. Only a scroll used from the bag is paid for. Missing: a death between payment and the portal.",
     "task": "Kill the caster between scroll use and portal creation, then revive and try again.",
     "verify": "Record inventory snapshots, portal registration and outstanding cast state. Establish when payment becomes final and check for late duplicate portals.",
     "files": [
