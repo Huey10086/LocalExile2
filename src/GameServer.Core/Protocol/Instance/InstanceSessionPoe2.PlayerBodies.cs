@@ -34,10 +34,14 @@ public sealed partial class InstanceSessionPoe2
     private int LargestStandingBody => _objects.Select(o => o.StandingBody?.Size ?? 0).Concat(_heldBlockers.Select(b => b.Keys.Size))
         .Concat(_chests.Select(c => c.BodySize)).DefaultIfEmpty(0).Max();
 
+    // The player's own body for a walk: Poe2ClientReach.Player.Size, as a constant.
+    private const int PlayerSize = 4;
+
     // The bodies near a cell: the living monsters where their walks have them at `t`, and what stands. The player's own minions are none to him
     // (the path search's filter leaves out what the mover owns).
+    // `own`: a monster with its object_size alone (a roll's rule), else with the larger of its two sizes.
     // `pushed`: one on its way after a knockback counts where the push ends (a clip's movement is slower than any push).
-    private List<Poe2Pathfinder.Body> BodiesNear((int X, int Y) at, double t, bool pushed = false, bool living = true, bool standing = true)
+    private List<Poe2Pathfinder.Body> BodiesNear((int X, int Y) at, double t, bool pushed = false, bool living = true, bool standing = true, bool own = false)
     {
         var bodies = new List<Poe2Pathfinder.Body>();
         if (!PlayerBodiesEnabled) return bodies;
@@ -48,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_monsterLife[j] <= 0 || _dormant[j] || WaitingToEmerge(j)) continue;
             var c = pushed && _pushedTo.TryGetValue(j, out var push) && t < push.Until ? push.End : _monsterStates[j].Walk.KnownCell(t);
-            if (Math.Abs(c.X - at.X) <= FarGoal && Math.Abs(c.Y - at.Y) <= FarGoal) bodies.Add(new(c.X, c.Y, MonsterBody(j).Size));
+            if (Math.Abs(c.X - at.X) <= FarGoal && Math.Abs(c.Y - at.Y) <= FarGoal) bodies.Add(new(c.X, c.Y, own ? MonsterBody(j).ObjectSize : MonsterBody(j).Size));
         }
         return bodies;
     }
@@ -56,8 +60,8 @@ public sealed partial class InstanceSessionPoe2
     // Of these, the ones a path from a cell goes round: not one the player stands in already. The client has no way out of a
     // body, but its monster stands where its own walk put it, a cell or more from the server's: there the player may be free.
     // His own Shield Wall stands on the same cells in both and stays: he raises it so near that he is inside its middle segment.
-    private List<Poe2Pathfinder.Body> Outside((int X, int Y) from, IReadOnlyList<Poe2Pathfinder.Body> bodies) =>
-        [.. bodies.Where(b => !Poe2Bodies.Blocks(from, Poe2ClientReach.Player.Size, b) || _shieldWall.Any(o => o.Cell == (b.X, b.Y)))];
+    private List<Poe2Pathfinder.Body> Outside((int X, int Y) from, IReadOnlyList<Poe2Pathfinder.Body> bodies, int size = PlayerSize) =>
+        [.. bodies.Where(b => !Poe2Bodies.Blocks(from, size, b) || _shieldWall.Any(o => o.Cell == (b.X, b.Y)))];
 
     // What stands round the held walk, as its last search had it.
     private Poe2Pathfinder.Body[] _standingHere = [];

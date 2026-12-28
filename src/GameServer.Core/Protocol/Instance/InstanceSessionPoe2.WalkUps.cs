@@ -81,8 +81,8 @@ public sealed partial class InstanceSessionPoe2
 
     // The client's path for the player to a cell, his own first (0x1421c1fc0). The walk estimate's own obstacles (closed
     // quest gates, checkpoints) are walls here too, and it goes round the bodies.
-    private IReadOnlyList<(int X, int Y)> PlayerPath((int X, int Y) from, (int X, int Y) goal, IReadOnlyList<Poe2Pathfinder.Body> bodies) =>
-        Poe2HeldWay.Path(_walkArea!, _playerWalkable, from, goal, Outside(from, bodies)).Waypoints;
+    private IReadOnlyList<(int X, int Y)> PlayerPath((int X, int Y) from, (int X, int Y) goal, IReadOnlyList<Poe2Pathfinder.Body> bodies, int size = PlayerSize) =>
+        Poe2HeldWay.Path(_walkArea!, _playerWalkable, from, goal, Outside(from, bodies, size), size: size).Waypoints;
 
     // Whether the interaction with an object starts from a cell: the client's range test with the interaction's range.
     private bool InInteractionRange((int X, int Y) from, (int X, int Y) target, int objectSize, int distanceOverride = 0) =>

@@ -4471,6 +4471,7 @@ belongs to a skill is *inferred* from the two names.
 | Nero | lasers: the staff's slam 1.02; the lasers themselves are daemons (open) |
 | Lumerius | dunk slam 2.43; back swing with the wave 2.59; winged: hover slam 2.18, 2.30, 3.01; three laser pulses 2.50, 3.40, 4.30 where the beam was made; the great beam 3.34; clap 2.54 where the clappers came |
 | Magnus | none: his clips name one blow a move |
+| The Arbiter of Divinity | spear combo, once he stands: cut 2.19, stab 3.13, cuts 9.93 and 10.44; open: the final slam 11.90 (which of two parts), the bolts, the beams |
 
 After a change to stance3 (Lumerius, Ursea) a move with a clip there lasts as long as that clip and lands at its contact
 (`BossMovePoe2.OwnClock`); one without a contact lands in the middle (ours). Moves without a key of their own keep the first stance's swing.
@@ -9095,7 +9096,11 @@ Tests: `HeldDirectionPoe2Tests`, and `HeldDirectionFilmPoe2Tests` with the recor
 with the player's size 4 while he walks. A held direction goes round them on the client's path ("A held direction"), so he goes round
 a monster or along a crowd's edge and stands where they close him in. Nothing is pushed: the area message `0x1e` would have to set the pushing bit (bit 23, world `+0xd8`),
 and ours does not; whether the official server's does is open. In a roll his size is 0 (the clip's motion hands Positioned no
-size): the path is searched with the full size, but only a body's own disc, d² < body², stops the step. An attack's last step
+size) and a monster counts with its object_size alone, for the path and for the step: d² < object_size². That is measured, not read in the client: 285 rolls
+of the real client (1.0.1, 2026-12-27; 93 in boss fights, 192 beside packs) played again over the same ground and bodies. With the larger of the two sizes
+and his 4 cells for the path, as before, 45 of them ended or went more than 5 cells beside the client's, up to 46; by object_size 10, and none of the 93. A roll
+from standing sends no cells, so the server stayed wrong until the next walk (the Miller, sizes 5 and 8: 27 and 32 cells). Open: why the other 10 differ; what
+stands (one size, not measured); whether attack clips carry him by the same rule (they keep the larger size). `Game_POE2_ROLL_BODIES=0`: the old rule. An attack's last step
 (`0x1421ff090`, `0x1422031e0`) is refused only for bodies of the player's own team, so a crowd of monsters does not.
 Server: `InstanceSessionPoe2.PlayerBodies.cs`, `DirectionWalk.Steer`, `PlayerPath`, the roll's `Tracked`; `Game_POE2_PLAYER_BODIES=0` turns
 it off. A held walk begun inside a body leaves it on the client's older search. *Ours:* a click's walk begun there goes on without that

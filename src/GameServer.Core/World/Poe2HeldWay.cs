@@ -9,14 +9,14 @@ public static class Poe2HeldWay
 {
     /// <summary>The client's path for the player, his own first (0x1421c1fc0): the older search has no limit for him.
     /// <paramref name="open"/> closes more of the ground (quest gates, checkpoints), <paramref name="within"/> is where he is inside his
-    /// cell while he walks.</summary>
+    /// cell while he walks, <paramref name="size"/> his body where it is not a walk's (a roll).</summary>
     public static Poe2Pathfinder.Result Path(Poe2Pathfinder.Area area, Func<int, int, bool>? open, (int X, int Y) from, (int X, int Y) goal,
-        IReadOnlyList<Poe2Pathfinder.Body> bodies, (double X, double Y)? within = null)
+        IReadOnlyList<Poe2Pathfinder.Body> bodies, (double X, double Y)? within = null, int? size = null)
     {
         var ground = open is null ? area
             : new Poe2Pathfinder.Area(area.Width, area.Height, (x, y) => open(x, y) ? area.Walk(x, y) : 0, area.LargestBody);
-        return Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, bodies, monster: false,
-            fallback: (a, s, g, size, bodySize, b, coarse) => Poe2Pathfinder.Older(a, s, g, size, bodySize, b, coarse, -1),
+        return Poe2Pathfinder.Find(ground, from, goal, 0, size ?? Poe2ClientReach.Player.Size, bodies, monster: false,
+            fallback: (a, s, g, own, bodySize, b, coarse) => Poe2Pathfinder.Older(a, s, g, own, bodySize, b, coarse, -1),
             within: within, player: true);
     }
 

@@ -311,6 +311,13 @@ public sealed partial class InstanceSessionPoe2
     // moves the end by a cell at most.
     private const int RollFrames = 30;
 
+    /// <summary>Whether a roll goes by the monsters' object_size alone, the player having no size: past a body nearer than a walk may come.
+    /// Measured on 285 rolls of the real client (2026-12-27; PORTING-POE2.md, "Bodies in the player's way"), not read in its code. On by
+    /// default; env Game_POE2_ROLL_BODIES=0 turns it off: the larger of a body's two sizes and the player's 4, as for a walk.</summary>
+    public bool RollBodiesByObjectSize { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROLL_BODIES") != "0";
+
+    private int RollerSize => RollBodiesByObjectSize ? Poe2ClientReach.Player.ObjectSize : Poe2ClientReach.Player.Size;
+
     // The roll's track from a place at a time on, by the clip's root motion.
     private DodgeRollMove Tracked(DodgeRollMove roll, (double X, double Y) at, double from)
     {
@@ -318,21 +325,21 @@ public sealed partial class InstanceSessionPoe2
         if (roll.Stands) return roll with { Track = [at, at] };
         // The monsters stay where they are at the track's start: where they go during the roll is not known yet (RollRoundWhatMoved).
         // "Dodge Roll passes through Enemies": none of them is in its way, what stands is (inferred: an object is no enemy).
-        var bodies = _walkArea is null ? [] : BodiesNear(CellOf(at), from, living: !RollsThroughEnemies);
-        return roll with { Bodies = bodies, Track = CarriedTrack(at, roll.Way, roll.Gone, from, roll.End, moving: from > roll.Began, bodies) };
+        var bodies = _walkArea is null ? [] : BodiesNear(CellOf(at), from, living: !RollsThroughEnemies, own: RollBodiesByObjectSize);
+        return roll with { Bodies = bodies, Track = CarriedTrack(at, roll.Way, roll.Gone, from, roll.End, moving: from > roll.Began, bodies, RollerSize) };
     }
 
     // How the client carries a body by its PathfindActionComponent (a roll's, and the one an attack's clip starts: GlideByClip), frame by
     // frame (0x141ed5850 at its start, 0x141ed61c0 → 0x141ed62b0 each frame): towards the target, `gone` cells by a time, and while more
     // than a cell is left, on to a new target, always the rest of the way along the direction of the start and round the bodies.
     private (double X, double Y)[] CarriedTrack((double X, double Y) at, (double X, double Y) way, Func<double, double> goneBy, double from, double end,
-        bool moving, List<Poe2Pathfinder.Body> bodies)
+        bool moving, List<Poe2Pathfinder.Body> bodies, int size = PlayerSize)
     {
         double whole = goneBy(end), gone = goneBy(from);
         int frames = Math.Max(1, (int)Math.Round((end - from) * RollFrames));
         var track = new (double X, double Y)[frames + 1];
         track[0] = at;
-        var target = way == (0, 0) ? null : RollTarget(CellOf(at), way, whole - gone, moving, bodies);
+        var target = way == (0, 0) ? null : RollTarget(CellOf(at), way, whole - gone, moving, bodies, size);
         for (int i = 1; i <= frames; i++)
         {
             double now = goneBy(from + (end - from) * i / frames), step = now - gone, left = whole - gone;
@@ -346,7 +353,7 @@ public sealed partial class InstanceSessionPoe2
                 var next = far <= step ? (x, y) : (at.X + dx * step / far, at.Y + dy * step / far);
                 // A carried player has no size of his own: only a body's own disc stops him (0x1420f4710).
                 if (!StepsInto(bodies, CellOf(at), CellOf(next))) at = next;
-                if (whole - gone > 1) target = RollTarget(CellOf(at), way, whole - gone, moving: true, bodies) ?? target;
+                if (whole - gone > 1) target = RollTarget(CellOf(at), way, whole - gone, moving: true, bodies, size) ?? target;
             }
             track[i] = at;
         }
@@ -378,10 +385,10 @@ public sealed partial class InstanceSessionPoe2
     // goal moves on with it each frame. Null: it does not move (its start, with no path) or keeps its target (the first two
     // cells of the new line are not open, 0x141edfbf0).
     private (int X, int Y)? RollTarget((int X, int Y) from, (double X, double Y) way, double left, bool moving,
-        List<Poe2Pathfinder.Body> bodies)
+        List<Poe2Pathfinder.Body> bodies, int size)
     {
         double ahead = Math.Max(left, DodgeRollMinimumDistance);
-        var node = RollNode(from, (from.X + RoundUp(way.X * ahead), from.Y + RoundUp(way.Y * ahead)), bodies);
+        var node = RollNode(from, (from.X + RoundUp(way.X * ahead), from.Y + RoundUp(way.Y * ahead)), bodies, size);
         if (node == from && !moving) return null;
         double dx = node.X - from.X, dy = node.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         // Without a path while moving the client's angle is atan2(0, 0): east.
@@ -395,11 +402,11 @@ public sealed partial class InstanceSessionPoe2
     // stores the path's end first and the player's cell last (0x1421bdcb9, 0x1421bdfbb) and takes the entry before the
     // last (0x141ed71cf). Without the
     // area's walk values: the cell itself.
-    private (int X, int Y) RollNode((int X, int Y) from, (int X, int Y) goal, List<Poe2Pathfinder.Body> bodies)
+    private (int X, int Y) RollNode((int X, int Y) from, (int X, int Y) goal, List<Poe2Pathfinder.Body> bodies, int size)
     {
         if (_walkArea is null || TraceRoll(from, goal, out _) == goal
-            && LineCells(from, goal).All(c => !bodies.Any(b => Poe2Bodies.Blocks(c, Poe2ClientReach.Player.Size, b)))) return goal;
-        var path = PlayerPath(from, goal, bodies);
+            && LineCells(from, goal).All(c => !bodies.Any(b => Poe2Bodies.Blocks(c, size, b)))) return goal;
+        var path = PlayerPath(from, goal, bodies, size);
         return path.Count > 1 ? path[1] : from;
     }
 
@@ -454,7 +461,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_roll is not { Motion: null, Stands: false } r || now >= r.End || now - r.Start < RollLooksEvery || _walkArea is null || RollsThroughEnemies) return;
         var at = RollPlace(r, now);
-        if (BodiesNear(CellOf(at), now).ToHashSet().SetEquals(r.Bodies)) return;
+        if (BodiesNear(CellOf(at), now, own: RollBodiesByObjectSize).ToHashSet().SetEquals(r.Bodies)) return;
         RollTravelled(r, now);
         _roll = Tracked(r, at, now);
     }
