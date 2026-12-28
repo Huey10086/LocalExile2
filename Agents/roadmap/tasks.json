@@ -6265,7 +6265,7 @@
     "title": "Check bulk buying when a currency stack has only partial room",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: ShopPoe2Tests.A_ctrl_buy_stacks_currency_in_the_main_inventory.",
+    "evidence": "Baseline test: ShopPoe2Tests.A_ctrl_buy_stacks_currency_in_the_main_inventory. A_1_0_quantity_is_bought_whole_or_not_at_all covers refusal of a quantity that does not stack. Missing: a stack with room for only a part.",
     "task": "Leave one free unit in a matching stack and no open cells. Request a multi-unit purchase and repeat with one extra cell.",
     "verify": "Record requested, delivered and charged quantities. Distinguish full refusal from partial fulfilment and reconcile the final balance.",
     "files": [
@@ -6284,7 +6284,7 @@
     "title": "Route a shared pick action after a reward window closes",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: ShopPoe2Tests.The_1_0_pick_message_buys_when_no_reward_window_is_open.",
+    "evidence": "Baseline test: ShopPoe2Tests.The_1_0_buy_message_buys_when_no_reward_window_is_open. Missing: a quest choice opened and closed during a vendor interaction.",
     "task": "Open a quest choice during a vendor interaction, close the reward panel and select a priced item using the shared pick action.",
     "verify": "Record which window owns each selection. Verify a selection cannot both grant a reward and debit a purchase.",
     "files": [
@@ -6515,7 +6515,7 @@
     "title": "Cancel a mixed bundle before any grant when the final part is unavailable",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: MtxBundlesPoe2Tests.The_part_grants_are_asked_first_and_granted_after_the_points_are_paid.",
+    "evidence": "Baseline test: MtxBundlesPoe2Tests.The_part_grants_are_asked_first_and_granted_after_the_points_are_paid. It also covers a refused grant with nothing paid. Missing: a cosmetic beside a last part that is refused, then a retry.",
     "task": "Provide an eligible cosmetic first and a final part refused by the local grant provider. Retry once all parts are eligible.",
     "verify": "No partial ownership, tab grant or balance change may survive the refused check. The successful retry must debit the bundle price once.",
     "files": [
