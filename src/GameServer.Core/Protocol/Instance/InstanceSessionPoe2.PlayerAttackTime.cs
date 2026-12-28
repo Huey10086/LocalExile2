@@ -317,7 +317,7 @@ public sealed partial class InstanceSessionPoe2
     // attack time, for along a wall each cell of his own walk opens another one. A way into reach starts at once.
     private bool HeldHasNoWay(HeldUse held, AttackPoe2 weapon, double now)
     {
-        if (weapon.Projectile || _wasd) return false;     // with WASD nothing walks into reach
+        if (weapon.Projectile || AttacksWhereItStands) return false;     // with WASD and a gamepad nothing walks into reach
         var from = Walk.Cell(now);
         int? monster = held.Target is uint id ? MonsterIndex(id) : null;
         int dash = 0;

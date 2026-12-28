@@ -54,8 +54,14 @@ public sealed partial class InstanceSessionPoe2
     // The 0x1c8 flags of an action at the ground. A gamepad has no cursor: it aims 30 to 80 cells away along the stick, and
     // the client ran there before it attacked (live 2026-12-24: 66 cells at walking speed, the stick turning all the
     // while). Its own rule for a gamepad is to stand without an enemy as the target, once its Player component says that a gamepad
-    // is used (PlayerInputPoe2). The flag stays: it says the same, and the server's own walk goes by it.
-    private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | InstanceSkillsPoe2.InPlaceFlag) : flags;
+    // is used (PlayerInputPoe2). The flag stays, for the server's own walk goes by it: the one that leaves a melee swing its step
+    // (without it the player stood frozen, live 2026-12-28).
+    private ushort GroundFlags(ushort flags) => _gamepadUse ? (ushort)(flags | StandsFlag) : flags;
+
+    private static ushort StandsFlag => Poe2Build.Is101 ? InstanceSkillsPoe2.StandFlag : InstanceSkillsPoe2.InPlaceFlag;
+
+    // Whether the player attacks from where it stands, as with WASD: nothing walks it into reach.
+    private bool AttacksWhereItStands => _wasd || _gamepadUse && Poe2Build.Is101;
 
     /// <summary>C→S 0x5d (wire 0x68, built at 0x140338ce4): u8 route, u8 the button to interact with (0-23). The client
     /// waits for the answer <see cref="SetInteractButtonId"/>.</summary>

@@ -87,7 +87,8 @@ public class PlayerInputPoe2Tests
         byte[] use = [0x01, 0xa5, 0, 0, 0, 1, 2, 4, 0, button, 0, 0, 0, 0, 66, 0, 0, 0, 0];
         var started = Assert.Single(session.Handle(use, 1), m => m[0] == 0x01 && m[1] == 0xc8);
         int flags = started[13] << 8 | started[14];
-        Assert.Equal(button != 0xff, (flags & InstanceSkillsPoe2.InPlaceFlag) != 0);
+        // Bit 6 on 1.0.1: bit 0 would take the step out of the swing.
+        Assert.Equal(button == 0xff ? 0x0400 : Poe2Build.Is101 ? 0x0440 : 0x0401, flags);
         if (button == 0xff) return;
         for (double t = 1; t < 5; t += 0.1) { session.Tick(t); Assert.Equal((200, 200), session.PlayerCellAt(t)); }
     }

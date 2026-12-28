@@ -82,11 +82,11 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    // WASD: whether a melee attack on a monster is out of its reach, a strike's dash included, so that it goes at the ground
+    // WASD and a gamepad: whether a melee attack on a monster is out of its reach, a strike's dash included, so that it goes at the ground
     // towards it from where the player stands. With the monster as the action's target the client walks up to it.
     private bool SwingsShortOf(int monster, uint skillId, AttackPoe2 attack, double now)
     {
-        if (!_wasd || attack.Projectile) return false;
+        if (!AttacksWhereItStands || attack.Projectile) return false;
         int dash = 0;
         if (GemAttackOf(skillId) is { } g)
         {

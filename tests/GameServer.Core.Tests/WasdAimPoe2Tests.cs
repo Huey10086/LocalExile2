@@ -139,6 +139,42 @@ public class WasdAimPoe2Tests
         Assert.Equal(100, session.MonsterLife(0));
     }
 
+    // The same uses from the gamepad's button 1.
+    static byte[] Pad(byte[] use) { use[9] = 1; return use; }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_gamepad_swings_towards_a_targeted_monster_out_of_reach_without_walking_to_it(bool held)
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd, x: 240);
+        session.Handle(Device(2), 0);
+        var sent = session.Handle(Pad(PunchMonster(240, 200)), 0).ToList();
+        if (!held) session.Handle(Release, 0);
+        for (int i = 1; i <= 30; i++) sent.AddRange(session.Tick(i * 0.05));
+
+        var swings = sent.Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
+        Assert.Equal(held ? 3 : 1, swings.Count);
+        Assert.All(swings, m => Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x0440, sequence: 0x8001)[..^3], m[..^3]));
+        Assert.Equal((200, 200), session.Walk.Cell(1.5));
+        Assert.Equal(100, session.MonsterLife(0));
+    }
+
+    [Fact]
+    public void A_gamepad_hits_a_targeted_monster_in_reach()
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd);
+        session.Handle(Device(2), 0);
+        session.Handle(Pad(PunchMonster(206, 200)), 0);
+        session.Handle(Release, 0);
+        for (int i = 1; i <= 20; i++) session.Tick(i * 0.05);
+
+        Assert.True(session.MonsterLife(0) < 100);
+        Assert.Equal((200, 200), session.Walk.Cell(1));
+    }
+
     [Fact]
     public void Wasd_hits_a_clicked_monster_in_reach()
     {
