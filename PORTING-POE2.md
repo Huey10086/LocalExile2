@@ -3933,6 +3933,11 @@ step-back rate (ours).
 lost life with no projectile to see. The server now starts the part with the projectile at each contact as an action of its own
 (`0x1f9`, `MonsterMove.TriggeredSkillId`), as for Beira's ice spears, and the shot's hit names that action. The same holds for every
 kit move that is an `empty_action_*` with a projectile part (the Arbalest's multishot); only the crab's has been seen in the game.
+*Where it starts:* first the spikes left from above the crabs' heads. A triggered action has no contact event; the client makes one at the
+actor's own place, 138 units up (`0x141c27b90`, build 27643583), where the crab's own contact is 30 up. `0x20` of the first byte of flag
+0x200's block is an i32 height (reader `0x141d98f30`, block +0x2c → action +0x18c) that replaces it in the release (`0x141d06470`) in steps
+of 7.8125 units, scaled by the actor's size with `use_scaled_contact_offset` only. The server sends the clip's (`contactUp` of
+`animation-clips.json`, from `animation_clips.py`; a file without it leaves the 138). Seen in the game for the crab.
 
 **Not done; ours.** Use rates, the kite rule, the default radius (12 units), the summon, dash and teleport ranges and
 the on-death delay are ours. Not modelled: multi-projectile spreads, cones and lasers (circles), curses on the player

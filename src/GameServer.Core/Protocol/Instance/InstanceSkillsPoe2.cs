@@ -94,14 +94,18 @@ public static class InstanceSkillsPoe2
     /// (0x141fe1250). The block's other fields are not sent.</param>
     /// <param name="start">Flag 0x2000: where the action starts, which the .geal scripts' GetOriginLocation gives (0x14239dc30: action
     /// +0x180 with the flag, else the place of its actor).</param>
+    /// <param name="height">How high its projectiles start (<see cref="ProjectileHeight"/>): 0x20 of flag 0x200's first byte, an i32 before
+    /// the list (+0x2c of the block, reader 0x141d98f30 of build 27643583, → action +0x18c). A triggered action has no contact event, so the
+    /// client makes one at the actor's own place, 138 units up (0x141c27b90), which this height replaces (0x141d06470).</param>
     public static byte[] TriggeredAction(uint objectId, uint skillId, ushort sequence, int x, int y, ushort flags = 0,
-        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null)
+        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null, int? height = null)
     {
         flags = (ushort)(flags & ~(0x20 | 0x200 | 0x2000));
         if (start is not null) flags |= 0x2000;
         if (targetObjectId is not null) flags |= 0x20;
         if (!Poe2Build.Is100 || data is { Count: 0 or > 0x7f }) data = null;
-        if (data is not null) flags |= 0x200;
+        if (!Poe2Build.Is100) height = null;
+        if (data is not null || height is not null) flags |= 0x200;
         var w = new LoginWriter().U16(TriggeredActionId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence).U16(flags);
         // 1.0.0 (reader 0x142462da0): a u32 (+0x28) before the target object; not known, 0 works.
         if (Poe2Build.Is100) w.U32(0);
@@ -110,14 +114,19 @@ public static class InstanceSkillsPoe2
         {
             InstanceProtocol.CompactInt(w, s.X); InstanceProtocol.CompactInt(w, s.Y);
         }
-        if (data is not null)
+        if (data is not null || height is not null)
         {
-            w.U8(0x80).U8(0).U8((byte)data.Count);
-            foreach (int v in data) w.RawU32(unchecked((uint)v));
+            w.U8((byte)((data is null ? 0 : 0x80) | (height is null ? 0 : 0x20))).U8(0);
+            if (height is { } up) w.U32(unchecked((uint)up));
+            if (data is not null) w.U8((byte)data.Count);
+            foreach (int v in data ?? []) w.RawU32(unchecked((uint)v));
         }
         InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
         return w.ToArray();
     }
+
+    /// <summary>World units above the ground as the client's height steps (7.8125 units each, its constant 0x143bf2adc).</summary>
+    public static int ProjectileHeight(double units) => (int)Math.Round(units / 7.8125);
 
     public const ushort ActionDataId = 0x30e;
 

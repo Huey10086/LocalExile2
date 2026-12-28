@@ -596,6 +596,37 @@ public partial class MonsterSkillsPoe2Tests
             && IsProjectileHit(h.Message, First, sequence, InstanceSkillsPoe2.FirstDetachedClone)));
     }
 
+    // Without a height the client starts a triggered projectile 138 units up; the clip's contact is 30 units up.
+    [Theory]
+    [InlineData(true, 100, 4)]
+    [InlineData(true, 200, 4)]      // the client scales it itself (use_scaled_contact_offset)
+    [InlineData(false, 200, 8)]
+    public void The_triggered_projectile_is_told_the_height_of_the_clips_contact(bool scales, int size, int height)
+    {
+        const string Ao = "Metadata/Monsters/QuillCrab/QuillCrab.ao";
+        var clips = Poe2AnimationClips.Parse("""
+        {"animations":{"Snipe":{"row":63,"second":false}},
+         "rigs":{"AO":{"amd":"rig.amd","clips":{"attack_02":{"length":1666,"events":{"contact":[968,1043]},"contactAt":[[0,-18.6],[0,-10]],"contactUp":[30,30]}}}},
+         "varieties":{"CRAB":{"aos":["AO"],"usesAnimationLength":true,"acts":{"Snipe":{"pool":[{"clip":"attack_02"}]}}}}}
+        """.Replace("AO\"", Ao + "\"").Replace("CRAB", CrabId));
+        var monster = Monster(CrabId, 220, maxAttack: 40, speed: 0, attackEffect: 0, attackLevels: [],
+            ranged: new Poe2Monsters.RangedSkill(2131, [[1, 34907, 43030]], "Metadata/Projectiles/QuillCrabSpike", 1750, 1, 0));
+        monster = monster with { Variety = monster.Variety! with { ModelSizeMultiplier = size } };
+        string json = scales ? CrabJson.Replace("\"multiplier\":-3000", "\"multiplier\":-3000,\"flags\":[\"use_scaled_contact_offset\"]") : CrabJson;
+        var session = InWorld(true, monster with { Kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Parse(json).Find(CrabId), monster)! });
+        session.AnimationClips = clips;
+
+        var spikes = Run(session, 6).Where(m => IsTriggered(m.Message, 0x103, out _)).ToList();
+
+        Assert.True(spikes.Count >= 2);     // one for each contact
+        Assert.All(spikes, s =>
+        {
+            Assert.NotEqual(0, BinaryPrimitives.ReadUInt16BigEndian(s.Message.AsSpan(19)) & 0x200);
+            // After the flags and the u32: the block's two flag bytes and the height.
+            Assert.Equal(new byte[] { 0x20, 0, 0, 0, 0, (byte)height }, s.Message[25..31]);
+        });
+    }
+
     [Fact]
     public void A_projectile_of_the_moves_own_starts_no_second_action()
     {
