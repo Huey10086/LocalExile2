@@ -316,6 +316,11 @@ Transitionable to 2 (S→C 0x2f9) for the fight of the nearest boss and back to 
   outside are brought to him, as after a checkpoint's travel (ours too).
 - The radius that resets a fight (`BossArenaPoe2`, ours) does not count for a player whom the raised field holds in: Draven's is 75 cells and
   his door stands 105 from him, so a player at the field for 8 s started the fight again and opened it (seen live on 2026-12-28).
+- Live on build 27643583 (2026-12-28, Draven, seed 1): the client takes 0x1f1 "on" and "off". At the field the player stops at y 854 to 855 along its width
+  (the door stands at 860), walking and rolling, for a minute in one go without a reset; Explosive Spear ends at it, as seen on the screen. After death
+  and checkpoint it is down and comes up again behind him; after the kill he walks out. Not seen live: a body in the doorway as it rises, other bosses.
+- In G1_8 the crypt's secret door (`Poe2SwitchDoors`) and the field write into the same grids of the session's: `Poe2ArenaFields` takes the copy
+  that `Poe2ClosedByDoors` made.
 - The bosses' own `door_type` values are not in the client; the nearest boss of the area is the server's rule.
 - `BossForceFieldDoorVisuals` (G4_11_2) has no known trigger and is not served.
 
