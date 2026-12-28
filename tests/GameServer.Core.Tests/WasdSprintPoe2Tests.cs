@@ -187,6 +187,48 @@ public class WasdSprintPoe2Tests
         Assert.InRange(FirstWith(sent, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)!.Value, 1.0, 1.02);
     }
 
+    // The key let go before the sprint's least time was over, and pressed again for a new roll: the sprint that was still held on ends, and the new
+    // roll has its own, with every step of it. It went on as one sprint, whose stats never came again (live 2026-12-28).
+    [Theory]
+    [InlineData(PlayerInputPoe2.Wasd)]
+    [InlineData(PlayerInputPoe2.Gamepad)]
+    public void A_second_sprint_right_after_the_first_starts_anew(byte device)
+    {
+        if (device == PlayerInputPoe2.Gamepad && !Poe2Build.Is101) return;
+        var session = InWorld();
+        session.Handle([0x02, 0x00, 0, device], 0);
+        session.Tick(0);
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        Run(session, 0, 0.8);
+        Assert.True(session.Sprinting);
+        session.Handle(KeyUp, 0.8);
+        Run(session, 0.8, 1);
+        Assert.True(session.Sprinting);              // its least time
+        var sent = session.Handle(KeyDown, 1).Concat(session.Handle(Roll, 1)).Select(m => (At: 1.0, Message: m)).ToList();
+        Assert.False(session.Sprinting);
+        Assert.Contains(sent, m => Is(m.Message, 0x1d3) && Has(m.Message, InstanceSessionPoe2.IsSprintingStat, 0));
+        Assert.Contains(sent, m => Is(m.Message, 0x1c8));
+        Assert.Equal(InstanceSessionPoe2.SprintState(session.PlayerId, true), Assert.Single(sent, m => Is(m.Message, InstanceSessionPoe2.SprintStateId)).Message);
+        sent = Run(session, 1, 2.3);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.IsSprintingStat, 1)!.Value, 1.42, 1.44);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.SprintTurnLimitStat, 1)!.Value, 1.48, 1.50);
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)!.Value, 2.0, 2.02);
+        Assert.True(session.Sprinting);
+    }
+
+    [Fact]
+    public void A_key_let_go_and_pressed_again_while_the_roll_still_plays_keeps_the_sprint()
+    {
+        var session = Sprint(0.6);
+        session.Handle(KeyUp, 0.6);
+        session.Handle(KeyDown, 0.7);
+        Assert.DoesNotContain(session.Handle(Roll, 0.7), m => Is(m, 0x1c8));
+        Run(session, 0.7, 2);
+        Assert.True(session.Sprinting);
+    }
+
     // Whether a stats update has the key with the value: a pair follows the 15 bytes of its header, list and count.
     static bool Has(byte[] update, uint key, int value) =>
         update.AsSpan(15).IndexOf(InstanceCombatPoe2.StatsUpdate(1, [(key, value)]).AsSpan(15)) >= 0;

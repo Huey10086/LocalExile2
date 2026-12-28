@@ -80,6 +80,9 @@ public sealed partial class InstanceSessionPoe2
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
             sent.AddRange(EndCoast(now));
+            // The key was let go and only its least time held the sprint on: a new press is a new sprint, which the client starts by its stats
+            // coming anew at the new roll's sprint_start. Not when the press starts no roll: the sprint then goes on.
+            if (_sprintLetGo && !RollsOn(now) && use.SkillId == Poe2StartingSkills.DodgeRollId && (use.Flags & InstanceHeldPoe2.PressFlag) != 0) sent.AddRange(EndSprint(now, keyDown: true));
             _sprintLetGo = false;   // the key is down again: this roll decides
             if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0)
             {
@@ -155,12 +158,16 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SprintTick(double now) => [.. SprintStep(now), .. SprintStunFlag(now), .. AgilityTick(now)];
 
+    // Whether a roll plays that a press now does not replace.
+    private bool RollsOn(double now) => _roll is { Motion: null } r && now < r.End - DodgeRollQueueSeconds;
+
     // When the roll that a press now can sprint out of began. A press during a roll starts none (InstanceSessionPoe2.Dodge.cs), and the
     // client sprints only at a roll's sprint_start: before that it is the roll in progress, after it none, until the key still held starts
     // the next one. Counted from the press, the sprint began without a roll: the stats alone, the old faster walk (live 2026-12-28).
     private double? RollOfThePress(double now)
     {
-        if (!MovesByDirection || _sprinting || _roll is not { Motion: null } r || now >= r.End - DodgeRollQueueSeconds) return now;
+        if (!MovesByDirection || _sprinting || !RollsOn(now)) return now;
+        var r = _roll!;
         return now < r.Began + (r.End - r.Began) * SprintStartDelay / DodgeRollSeconds ? r.Began : null;
     }
 
@@ -198,7 +205,7 @@ public sealed partial class InstanceSessionPoe2
             .. _questFlags.Contains(SprintTutorialFlag) ? [] : SetQuestFlags([SprintTutorialFlag])];
     }
 
-    private IEnumerable<byte[]> EndSprint(double now)
+    private IEnumerable<byte[]> EndSprint(double now, bool keyDown = false)
     {
         if (!_sprinting) return [];
         _sprinting = _sprintHeldOn = _sprintLetGo = false;
@@ -206,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
         _sprintStunUntil = now >= _sprintStunFrom ? now + SprintStunLingerSeconds : double.NegativeInfinity;   // not out of its first moments
         Walk.SetSpeed(_walkSpeed, now);
         Walk.LimitTurn(null, now);
-        return [.. ShowSprintKey(false), .. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now)];
+        return [.. keyDown ? [] : ShowSprintKey(false), .. wolf, .. PlayerDebuffsChanged(now), .. SheetUpdate(SprintStats(false)), .. GuardAfterSprint(now), .. ReleaseVenom(now)];
     }
 
     // The final movement_velocity_+permyriad the player has without the sprint (its stat list's, as last sent).
