@@ -459,4 +459,27 @@ public class StunPoe2Tests
         Assert.InRange(session.PlayerStunShare, 0.18, 0.19);
         Assert.False(session.PlayerHeavyStunned(1.2));
     }
+
+    [Fact]
+    public void A_direction_let_go_during_a_stun_does_not_walk_on_after_it()
+    {
+        (int X, int Y) Cell(bool released)
+        {
+            var session = Fight(40, stuns: true);
+            session.Tick(0);
+            session.Handle(Move(0, 180, 200, 200), 0.9);
+            session.Tick(1);
+            Assert.True(session.PlayerStunned(1.2));
+            var held = session.Walk.Cell(1.2);
+            if (released) session.Handle(Move(0, 0, held.X, held.Y), 1.2);
+            var sent = new List<byte[]>();
+            for (double t = 1.25; t < 1.9; t += 0.05) sent.AddRange(session.Tick(t));
+            Assert.Equal(!released, session.Walk.Walking);
+            if (!released) return session.Walk.Cell(1.9);
+            Assert.DoesNotContain(sent, m => m[0] == 0 && m[1] == 0x64 && m[5] == 0 && m[4] == 0x10);
+            Assert.Equal(held, session.Walk.Cell(1.9));
+            return held;
+        }
+        Assert.True(Cell(released: false).Y > Cell(released: true).Y + 10);
+    }
 }

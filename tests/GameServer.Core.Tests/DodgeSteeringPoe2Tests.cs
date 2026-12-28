@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -139,5 +140,26 @@ public class DodgeSteeringPoe2Tests
         session.Handle(Move(127, 127), 1);
         session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), 1);
         Assert.Equal((233, 233), session.RollEnd);
+    }
+
+    [Fact]
+    public void A_click_made_in_a_roll_walks_round_the_wall_from_where_the_roll_ended()
+    {
+        bool Open(int x, int y) => x != 260 || y is < 190 or > 215;
+        var session = RollEast(Open);
+        session.WalkArea = new Poe2Pathfinder.Area(460, 460, (x, y) => Open(x, y) ? 255 : 0);
+        session.Handle(Move(0, 180), 0.3);
+        session.Handle(Convert.FromHexString($"01A500200029090400FF00{45:X8}{0:X8}"), 0.5);
+        session.Handle(Convert.FromHexString("01AD002000290900"), 0.55);
+        (int X, int Y) last = session.Walk.Cell(0.55);
+        for (double t = 0.58; t < 6; t += 0.02)
+        {
+            session.Tick(t);
+            var cell = session.Walk.Cell(t);
+            Assert.True(Open(cell.X, cell.Y), $"in the wall at {cell}");
+            Assert.True(Math.Max(Math.Abs(cell.X - last.X), Math.Abs(cell.Y - last.Y)) <= 3, $"a jump from {last} to {cell} at {t}");
+            last = cell;
+        }
+        Assert.True(last.X > 262 && !session.Walk.Walking, last.ToString());
     }
 }

@@ -111,4 +111,46 @@ public class CharacterPreviewPoe2Tests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => CharacterPreviewPoe2.Blob([Wand with { Slot = CharacterPreviewPoe2.Slots }]));
     }
+
+    static readonly Poe2Items.ItemType Robe = new("Metadata/Items/Armours/BodyArmours/Robe", 3000, "Robe", 0x3000, 2, 3, 1, 700,
+        ["Base", "Mods", "Armour"], ItemClass: 24, ClassName: "Body Armour");
+    static readonly Poe2Uniques.Unique Shroud = new("Shroud", 0x5555, Robe.Id, 701, "Body Armour", 1, null, null, null, false, []);
+
+    [Fact]
+    public void A_missing_unique_look_falls_back_in_its_own_slot_only_and_comes_back()
+    {
+        var types = new Dictionary<uint, Poe2Items.ItemType> { [Blade.Hash] = Blade, [Robe.Hash] = Robe };
+        SavedItem[] worn = [Sword, new(2, 0, 0, Robe.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [0x5555])];
+        string saved = System.Text.Json.JsonSerializer.Serialize(worn);
+        (ushort Weapon, ushort Body) Arts(params Poe2Uniques.Unique[] known)
+        {
+            var preview = Poe2Equipment.Preview(worn, types, new Poe2Uniques(known));
+            var blob = CharacterPreviewPoe2.Blob(preview);
+            // The weapon's record is the first: 21 bytes; slots 1 to 5 are empty, one byte each; then the body armour's.
+            foreach (int at in new[] { 0, 26 })
+                Assert.Equal(BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(at + 1)), BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(at + 16)));
+            return (BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(1)), BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(27)));
+        }
+        Assert.Equal((54589, 701), Arts(Echo, Shroud));
+        Assert.Equal((4959, 701), Arts(Shroud));
+        Assert.Equal((54589, 701), Arts(Echo, Shroud));
+        Assert.Equal((54589, 700), Arts(Echo));
+        Assert.Equal((54589, 701), Arts(Echo, Shroud));
+        Assert.Equal(saved, System.Text.Json.JsonSerializer.Serialize(worn));
+    }
+
+    [Fact]
+    public void A_skin_taken_off_gives_the_base_look_back_and_leaves_the_effect()
+    {
+        var looks = new Poe2CosmeticLooks([new(1, "Weapon Skin", 0, 1, false), new(2, "Weapon Effect", 0, 2, true)],
+            [new(100, 1234, 0, [1], []), new(200, 0, 0x0c03, [2], [])]);
+        var preview = Poe2Equipment.Preview([Sword], Types, new Poe2Uniques([Echo]));
+        byte[] Dressed(params SavedCosmeticPoe2[] worn) => CharacterPreviewPoe2.Blob(Poe2CosmeticLooks.DressPreview(preview, worn, looks));
+        var (plain, both, effect) = (Dressed(), Dressed(new(1, 100), new(2, 200)), Dressed(new SavedCosmeticPoe2(2, 200)));
+        Assert.Equal(1234, BinaryPrimitives.ReadUInt16LittleEndian(both.AsSpan(1)));
+        Assert.Equal(plain[..8], effect[..8]);                                          // the first reference: an unskinned sword's
+        Assert.NotEqual(plain[8..15], effect[8..15]);
+        Assert.Equal(both[8..], effect[8..]);
+        Assert.Equal((0x0c03, 200u), (BinaryPrimitives.ReadUInt16LittleEndian(effect.AsSpan(8)), BinaryPrimitives.ReadUInt32LittleEndian(effect.AsSpan(10))));
+    }
 }

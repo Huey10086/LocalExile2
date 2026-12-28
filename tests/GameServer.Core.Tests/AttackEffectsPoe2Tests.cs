@@ -889,4 +889,94 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
         while (at is not null && !File.Exists(Path.Combine(at.FullName, "AGENTS.md"))) at = at.Parent;
         return at?.FullName ?? AppContext.BaseDirectory;
     }
+
+    [Fact]
+    public void Penetration_counts_from_the_capped_resistance_and_stops_at_nothing()
+    {
+        // 100 cold: what is left at 75 %, and at far more than 75 %, for the same penetration.
+        int Dealt(int resistance, int penetration) => Lost(RulesStrike(100, resistance: resistance, penetration: penetration), 0, 500);
+        foreach (int penetration in new[] { 0, 25, 60, 75, 200 })
+        {
+            int expected = 100 - Math.Max(0, 75 - penetration);
+            Assert.Equal((penetration, expected, expected), (penetration, Dealt(75, penetration), Dealt(150, penetration)));
+        }
+        Assert.Equal((55, 55, 0), (Poe2CombatRules.Penetrated(Poe2CombatRules.CappedResistance(75), 20), Poe2CombatRules.Penetrated(Poe2CombatRules.CappedResistance(150), 20), Poe2CombatRules.Penetrated(75, 200)));
+        Assert.Equal(120, Dealt(-20, 50));                    // a resistance below nothing is not lowered
+    }
+
+    [Fact]
+    public void A_chills_strength_follows_the_damage_and_its_length_does_not()
+    {
+        (double Slow, double Lasts) Chill(int cold, int threshold)
+        {
+            var s = RulesStrike(cold, ailmentThreshold: threshold);
+            return (Math.Round(s.MonsterChillSlow(0, 1), 9), Math.Round(Lasts(s, t => s.MonsterChillSlow(0, t) > 0), 2));
+        }
+        double length = Chill(49, 100).Lasts;
+        Assert.InRange(length, 8, 8.6);
+        foreach (var (cold, threshold, slow) in new[] { (30, 100, 0.30), (31, 100, 0.31), (49, 100, 0.49), (50, 100, 0.50), (51, 100, 0.50), (100, 100, 0.50), (100, 300, 0.333333333), (100, 250, 0.40), (60, 200, 0.30) })
+            Assert.Equal((cold, threshold, slow, length), (cold, threshold, Chill(cold, threshold).Slow, Chill(cold, threshold).Lasts));
+        Assert.Equal(0, RulesStrike(59, ailmentThreshold: 200).MonsterChillSlow(0, 1));        // 29.5 % is not rounded up to 30
+    }
+
+    [Fact]
+    public void Two_poison_bursts_on_one_victim_leave_one_poison()
+    {
+        var more = new Dictionary<string, int> { ["number_of_additional_projectiles"] = 1 };
+        Poe2Gems.Gem gem = Gem("Burst", BowTypes, Arrow, Set("Burst", ["base_is_projectile"]),
+            Set("BurstCloud", [AttackFollowUpsPoe2.PoisonsWithoutHit, "poison_duration_is_skill_duration"], ("base_skill_effect_duration", 4000), ("active_skill_base_area_of_effect_radius", 15)));
+        // Two struck by an arrow each and one behind them, which no arrow reaches.
+        (double Dot, int Lost, double Until, bool Both) Survivor(int survivor, params (int X, int Y)[] at)
+        {
+            var s = InWorld(Bow, gem, more, 5000, at);
+            s.Handle(UseAt(15, 0), 0);
+            s.Handle(Release, 0.1);
+            Run(s, 0, 2);
+            double dot = s.MonsterSpellDot(survivor), until = 2;
+            for (; s.MonsterSpellDot(survivor) > 0 && until < 12; until += 0.05) s.Tick(until);
+            return (dot, Lost(s, survivor, 5000), Math.Round(until, 2), Enumerable.Range(0, at.Length).Where(i => i != survivor).All(i => Lost(s, i, 5000) > 150));
+        }
+        // The two arrows are at (215, 203) and (215, 197) after 15 cells.
+        var both = Survivor(2, (215, 203), (215, 197), (223, 200));
+        Assert.True(both.Both, both.ToString());
+        Assert.Equal(both, Survivor(0, (223, 200), (215, 197), (215, 203)));
+        // What one burst leaves (A_poison_burst_poisons_the_monsters_round_the_one_struck): 20 a second for four seconds.
+        Assert.InRange(both.Dot, 15, 25);
+        Assert.InRange(both.Lost, 60, 90);
+        Assert.InRange(both.Until, 4, 5.5);
+    }
+
+    [Fact]
+    public void A_gas_cloud_stays_where_its_first_victim_died()
+    {
+        var gas = Gem("Gas", [.. BowTypes, "GroundTargetedProjectile"], Arrow, Set("Gas", ["base_is_projectile", "projectiles_fire_at_ground"]),
+            Set("GasCloud", [AttackFollowUpsPoe2.PoisonsWithoutHit], ("base_skill_effect_duration", 4000), ("active_skill_base_area_of_effect_radius", 18)));
+        (double On, int At, double Off, int Lost) Walker(int life, double from)
+        {
+            var s = InWorld(Bow, gas, null, [Zombie(life, 235, 200), Zombie(5000, 300, 200)]);
+            s.Handle(UseAt(35, 0), 0);
+            s.Handle(Release, 0.1);
+            Run(s, 0, 2);
+            Assert.Equal(life == 1, s.MonsterLife(0) == 0);
+            for (double t = 2; t < from; t += 0.05) s.Tick(t);
+            var w = s.MonsterWalkOf(1);
+            w.Speed = 30;
+            w.Go((170, 200), from);
+            double on = 0, off = 0;
+            int at = 0;
+            for (double t = from; t < 14; t += 0.05)
+            {
+                s.Tick(t);
+                bool poisoned = s.MonsterSpellDot(1) > 0;
+                if (poisoned && on == 0) (on, at) = (t, s.MonsterCell(1, t).X);
+                if (!poisoned && on > 0 && off == 0) off = t;
+            }
+            return (Math.Round(on, 2), at, Math.Round(off, 2), Lost(s, 1, 5000));
+        }
+        var alive = Walker(5000, 2);
+        Assert.Equal(alive, Walker(1, 2));
+        Assert.InRange(alive.At, 217, 256);
+        Assert.True(alive.Lost > 0);
+        Assert.Equal((0, 0, 0, 0), Walker(1, 6));                       // the cloud is over by then
+    }
 }

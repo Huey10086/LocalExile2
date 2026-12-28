@@ -151,4 +151,49 @@ public class Poe2AnimationFallbackTests
         Assert.True(t is not null, gap);
         Assert.Equal(0.533, t!.ContactSeconds, 6);
     }
+
+    [Fact]
+    public void One_missing_key_plays_each_actors_own_fallback_in_any_order()
+    {
+        if (!Poe2AnimationClips.FallbacksEnabled || !Poe2AnimationClips.ThenFirstPart) return;
+        (string, double, double) Alone(string actor)
+        {
+            var t = Poe2AnimationClips.Parse(Json).Swing(actor, "MeleeCombo", 0x8001, null, (0, 6), (0, 6), 1, true).Timing!;
+            return (t.Clip, t.ContactSeconds, t.DurationSeconds);
+        }
+        string[] actors = [Urchin, Chief, Frog];
+        var alone = actors.ToDictionary(a => a, Alone);
+        Assert.Equal(3, alone.Values.Distinct().Count());
+        var shared = Poe2AnimationClips.Parse(Json);
+        foreach (string actor in new[] { Urchin, Chief, Urchin, Frog, Chief, Chief, Urchin, Frog })
+        {
+            var (t, gap) = shared.Swing(actor, "MeleeCombo", 0x8001, null, (0, 6), (0, 6), 1, true);
+            Assert.True(t is not null, gap);
+            Assert.Equal(alone[actor], (t!.Clip, t.ContactSeconds, t.DurationSeconds));
+        }
+    }
+
+    [Fact]
+    public void A_silent_part_of_a_chain_has_no_contact_and_takes_none_from_the_others()
+    {
+        if (!Poe2AnimationClips.ThenFirstPart || !Poe2AnimationClips.ThenNextPart) return;
+        double?[] Contacts(params string[] silent)
+        {
+            string json = Json;
+            foreach (string part in silent) json = System.Text.RegularExpressions.Regex.Replace(json, "(\"" + part + "\":\\{\"length\":\\d+),\"events\":\\{[^}]*\\}", "$1");
+            var clips = Poe2AnimationClips.Parse(json);
+            return [.. Enumerable.Range(0, 3).Select(n =>
+            {
+                var (t, gap) = clips.Swing(Chief, clips.ChainKey(Chief, "Melee", n), 0x8001, null, (0, 6), (0, 6), 1, true);
+                Assert.Equal(t is null, gap is not null);
+                if (t is null) Assert.Contains("has no contact event", gap);
+                else Assert.Equal("contact", t.Source);
+                return t?.ContactSeconds;
+            })];
+        }
+        Assert.Equal([0.665, 0.629, 0.701], Contacts());
+        Assert.Equal([null, 0.629, 0.701], Contacts("attack_01"));     // the windup is silent, the strike after it keeps its own time
+        Assert.Equal([0.665, null, 0.701], Contacts("attack_02"));
+        Assert.Equal([null, null, 0.701], Contacts("attack_01", "attack_02"));
+    }
 }

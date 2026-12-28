@@ -419,4 +419,27 @@ public class FlaskRulesPoe2Tests
         Assert.Equal(51, session.PlayerLife);
         Assert.InRange(Charges(), charges + 1, charges + 2);
     }
+
+    [Theory]
+    [InlineData(3.99)]
+    [InlineData(4)]
+    [InlineData(4.01)]
+    public void A_charm_is_paid_again_exactly_when_its_effect_has_ended(double again)
+    {
+        var two = ThawingCharm with { Flask = Thawing with { MaxCharges = 80 } };   // charges for two uses of 3 s
+        var session = Session(items: [new SavedItem(FlaskBar, 2, 0, two.Hash, 1)], flasks: false,
+            types: new Dictionary<string, Poe2Items.ItemType> { [two.Id] = two });
+        session.CharmTriggers = true;
+        int Charges() => session.Flasks.Single().Item.Charges;
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 1);
+        Assert.Equal(40, Charges());
+        bool running = session.CharmActive(2, 0, again);
+        Assert.Equal(again < 4, running);
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, again);
+        Assert.Equal(running ? 40 : 0, Charges());
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, again);                  // the same trigger pays once
+        Assert.Equal(running ? 40 : 0, Charges());
+        Assert.Equal(!running, session.CharmActive(2, 0, 5));
+        Assert.False(session.CharmActive(2, 0, again + 3.01));
+    }
 }

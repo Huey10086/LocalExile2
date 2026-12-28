@@ -166,14 +166,14 @@ public class Act1BossDeliveryPoe2Tests : SharedState
 
     // A boss at (215, 200), the player at (200, 200), the boss using only `move`, with `adds` dormant monsters.
     static InstanceSessionPoe2 Fight(string json, string boss, BossMovePoe2 move, Poe2AnimationClips clips, string? add = null, int adds = 0,
-        Func<int, int, bool>? walkable = null)
+        Func<int, int, bool>? walkable = null, BossMovePoe2? then = null)
     {
         var table = Poe2Bosses.Parse(json);
         var monsters = new List<Poe2Monster> { Monster(table, boss, 1, 215, 100000) };
         for (int n = 0; n < adds; n++) monsters.Add(Monster(table, add!, 2, 215, 50, dormant: true));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
             monsters: monsters, random: new Random(3), walkable: walkable, area: Poe2Areas.ById("G1_13_2")) { BossTable = table, AnimationClips = clips };
-        session.OverrideBoss(boss, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move with { CooldownSeconds = 1000 }] }] });
+        session.OverrideBoss(boss, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = then is null ? [move with { CooldownSeconds = 1000 }] : [move with { CooldownSeconds = 1000 }, then] }] });
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
@@ -418,5 +418,161 @@ public class Act1BossDeliveryPoe2Tests : SharedState
         Assert.Equal(80, candles.Count);                                 // 20 contacts × 4
         Assert.All(candles, x => Assert.Equal(0x103u, TriggeredSkill(x.M)));   // MMSManorGargoyleCandleProjectile
         Assert.InRange(candles[0].T - ActionAt(sent), 2.05, 2.08);
+    }
+
+    static string TreesJson() => "{\"bosses\":[" + Boss(Brambleghast, 1, "The Brambleghast", Melee
+        + ",{\"effect\":6246,\"id\":\"GTCarnivorousPlantBossVolatileTrees\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SpellAreaOfEffectLightning\",\"trigger\":"
+        + Trigger(533, 5943, "SOCarnivorousPlantBossVolatileTrees", 9, 0, 4, 4, 27, 7, 260, 6, 3, 1, 1, 2, noReach: true, retry: true) + "}"
+        + ",{\"effect\":5943,\"id\":\"SOCarnivorousPlantBossVolatileTrees\",\"active\":\"spawn_object\",\"castMs\":1000,\"levels\":[[1,0,0]],\"spawn\":"
+        + "{\"row\":74,\"placement\":4,\"orientation\":7,\"serverSpawns\":true,\"objects\":[{\"id\":\"SOCarnivorousPlantBossVolatileTrees\",\"type\":\"" + Spawner
+        + "\",\"components\":[\"Positioned\",\"Animated\",\"Preload\"],\"sharedStates\":[],\"sharedTimers\":0,"
+        + "\"model\":\"Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarnivorousPlantEater/volatile_root.ao\",\"clip\":\"seed_drop_01\",\"clipMs\":4000,\"contactMs\":[]}]}}") + "]}";
+
+    [Fact]
+    public void A_vine_cascade_keeps_the_way_it_began_with_when_the_player_goes_round_him()
+    {
+        string json = "{\"bosses\":[" + Boss(Brambleghast, 1, "The Brambleghast", Melee
+            + ",{\"effect\":6242,\"id\":\"GTAzmeriCarnivorousPlantVineCascade\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SpellAreaOfEffectFire\",\"cooldownMs\":16500,\"trigger\":"
+            + Trigger(530, 3577, "GAAzmeriCarnivorousPlantVineCascade", 5, 1500, 3, 3, 106, 6, 0, 6, 2, 1, 1, 2, addOuter: true) + "}"
+            + ",{\"effect\":3577,\"id\":\"GAAzmeriCarnivorousPlantVineCascade\",\"active\":\"geometry_attack\",\"castMs\":1000,\"levels\":[[1,0,0]],\"multiplier\":2500}") + "]}";
+        var clips = Clips(Brambleghast, "Metadata/Monsters/CarnivorousPlantEater/CarnivorousPlantEater.ao", "SpellAreaOfEffectFire", "root_cascade_01", 4166, [921]);
+        // The player goes to a cell at a time; what is emitted when and where, and when the player is hurt.
+        (string[] Waves, double[] Hurt) Run(double at, int x, int y)
+        {
+            var s = Fight(json, Brambleghast, MoveOf(Act1BossScripts.BrambleghastScript, "GTAzmeriCarnivorousPlantVineCascade"), clips);
+            var waves = new List<string>();
+            var hurt = new List<double>();
+            for (int k = 0; k < 300; k++)
+            {
+                double t = k * 0.01;
+                int life = s.PlayerLife;
+                if (Math.Abs(t - at) < 0.005) s.Walk.Place(x, y, t);
+                foreach (var m in s.Tick(t)) if (Is(m, InstanceSkillsPoe2.TriggeredActionId)) waves.Add($"{t:0.00} {Convert.ToHexString(m.AsSpan(17))}");
+                if (s.PlayerLife != life) hurt.Add(Math.Round(t, 2));
+            }
+            return ([.. waves], [.. hurt]);
+        }
+        var stands = Run(9, 0, 0);
+        Assert.Equal(5, stands.Waves.Length);
+        // Behind him or beside him after the first wave, and already during the windup: the points stay in the old line.
+        foreach (var (at, x, y) in new[] { (1.3, 230, 200), (1.3, 215, 230), (0.6, 215, 230) })
+        {
+            var round = Run(at, x, y);
+            Assert.Equal(stands.Waves, round.Waves);
+            Assert.Empty(round.Hurt);
+        }
+        // The third, fourth and fifth point of the line, 21 cells apart: the wave strikes whoever stands on its own.
+        foreach (var (x, wave) in new[] { (173, 2), (151, 3), (130, 4) })
+        {
+            var on = Run(1.3, x, 200);
+            Assert.Equal(stands.Waves, on.Waves);
+            Assert.Equal([double.Parse(stands.Waves[wave].Split(' ')[0], System.Globalization.CultureInfo.CurrentCulture)], on.Hurt);
+        }
+    }
+
+    [Theory]
+    [InlineData(99, 0, "AAAAAA", 6)]
+    [InlineData(4.5, 1, "AAAAAA", 6)]                                    // a tree not grown yet cannot be struck
+    [InlineData(7.5, 1, "xAAAAA", 6)]                                    // a grown one dies alone
+    [InlineData(4.5, 0, "......", 4)]                                    // his death ends the growth, and the last two never start
+    [InlineData(7.5, 0, "AA....", 6)]                                    // the two grown stay, the four growing never stand up
+    public void The_growing_trees_hang_on_the_Brambleghast_and_the_grown_ones_on_themselves(double at, int struck, string after, int spawners)
+    {
+        var clips = Clips(Brambleghast, "Metadata/Monsters/CarnivorousPlantEater/CarnivorousPlantEater.ao", "SpellAreaOfEffectLightning", "wall_02", 5766, [2700, 2700, 3600, 3600, 4725, 4725]);
+        string json = "{\"bosses\":[" + Boss(Brambleghast, 1, "The Brambleghast", Melee
+            + ",{\"effect\":6246,\"id\":\"GTCarnivorousPlantBossVolatileTrees\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SpellAreaOfEffectLightning\",\"trigger\":"
+            + Trigger(533, 5943, "SOCarnivorousPlantBossVolatileTrees", 9, 0, 4, 4, 27, 7, 260, 6, 3, 1, 1, 2, noReach: true, retry: true) + "}"
+            + ",{\"effect\":5943,\"id\":\"SOCarnivorousPlantBossVolatileTrees\",\"active\":\"spawn_object\",\"castMs\":1000,\"levels\":[[1,0,0]],\"spawn\":"
+            + "{\"row\":74,\"placement\":4,\"orientation\":7,\"serverSpawns\":true,\"objects\":[{\"id\":\"SOCarnivorousPlantBossVolatileTrees\",\"type\":\"" + Spawner
+            + "\",\"components\":[\"Positioned\",\"Animated\",\"Preload\"],\"sharedStates\":[],\"sharedTimers\":0,"
+            + "\"model\":\"Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarnivorousPlantEater/volatile_root.ao\",\"clip\":\"seed_drop_01\",\"clipMs\":4000,\"contactMs\":[]}]}}") + "]}";
+        var s = Fight(json, Brambleghast, MoveOf(Act1BossScripts.BrambleghastScript, "GTCarnivorousPlantBossVolatileTrees"), clips, Act1BossScripts.VolatileOrchard, adds: 6);
+        int made = 0, gone = 0;
+        for (int k = 0; k < 1300; k++)
+        {
+            double t = k * 0.01;
+            if (Math.Abs(t - at) < 0.005) s.DamageMonsterQuietly(struck, 10_000_000, t).ToList();
+            foreach (var m in s.Tick(t))
+            {
+                if (Is(m, 0x2f7) && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)) == InstanceEntities.ObjectTypeHash(Spawner)) made++;
+                if (Is(m, InstanceProtocolPoe2.RemoveObjectId)) gone++;
+            }
+        }
+        Assert.Equal(after, string.Join("", Enumerable.Range(1, 6).Select(k => s.IsDormant(k) ? '.' : s.MonsterLife(k) == 0 ? 'x' : 'A')));
+        Assert.Equal((spawners, spawners), (made, gone));               // no spawner is left standing
+    }
+
+    static string KingJson() => "{\"bosses\":[" + Boss(Act1BossScripts.RustKing, 1, "The Rust King", Melee
+        + ",{\"effect\":1920,\"id\":\"RustKingBossSummonSkeleton\",\"active\":\"summon_specific_monsters_on_target\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
+        + ",{\"effect\":6905,\"id\":\"RustKingBossSummonSkeletonsGT\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"RainOfArrows\",\"trigger\":"
+        + Trigger(357, 1920, "RustKingBossSummonSkeleton", 17, 0, 4, 2, 60, 55, 360, 2, 3, 2, 1, 3, noReach: true) + "}") + "]}";
+
+    [Theory]
+    [InlineData(5, 0.01, 5)]
+    [InlineData(0, 0.01, 0)]
+    [InlineData(20, 0.01, 17)]
+    [InlineData(20, 0.25, 17)]                                           // two or three contacts in one tick
+    [InlineData(20, 1.0, 17)]
+    public void The_Rust_King_wakes_each_soldier_once_and_goes_on_to_his_next_move(int soldiers, double step, int woken)
+    {
+        const string king = Act1BossScripts.RustKing;
+        int[] contacts = [690, 690, 800, 910, 1020, 1130, 1240, 1360, 1470, 1580, 1690, 1800, 1910, 2030, 2140, 2250, 2360, 2470];
+        var summon = MoveOf(Act1BossScripts.RustKingScript, "RustKingBossSummonSkeletonsGT");
+        var s = Fight(KingJson(), king, summon, Clips(king, "Metadata/Monsters/RustKing/TheRustKing.ao", "RainOfArrows", "sword_summon_01", 3000, contacts), Act1BossScripts.RustKingSoldier, adds: soldiers,
+            then: new("Swing") { Effect = "MeleeAtAnimationSpeedBoss", FirstAfterSeconds = 2, Shape = BossShape.Circle, RadiusCells = 30, MaxCells = 100, ActionSeconds = 1, DelaySeconds = 0.5 });
+        var made = new Dictionary<uint, int>();
+        var actions = new List<double>();
+        for (int k = 0; k * step < 12; k++)
+            foreach (var m in s.Tick(k * step))
+            {
+                uint id = m.Length > 6 ? BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) : 0;
+                if (Is(m, 0x2f7) && id > 0x1001) made[id] = made.GetValueOrDefault(id) + 1;
+                if (Is(m, 0x1c8) && id == 0x1001) actions.Add(k * step);
+            }
+        Assert.Equal(woken, made.Count);
+        Assert.All(made.Values, n => Assert.Equal(1, n));
+        Assert.Equal(woken, Enumerable.Range(1, soldiers).Count(k => !s.IsDormant(k)));
+        Assert.True(actions.Count > 2, string.Join(' ', actions));
+        Assert.True(actions[1] - actions[0] >= (soldiers == 0 ? 1 : 3) - 1e-6);     // the summon's clip first; with nobody to call he swings at once
+    }
+
+    [Fact]
+    public void Every_candle_lands_where_it_was_sent_though_the_player_moves_between_the_groups()
+    {
+        const string boss = Act1BossScripts.Candlemass;
+        string json = "{\"bosses\":[" + Boss(boss, 1, "Candlemass", Melee
+            + ",{\"effect\":2395,\"id\":\"MMSManorGargoyleCandleProjectile\",\"active\":\"monster_mortar\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
+            + ",{\"effect\":6106,\"id\":\"GTManorGargoyleProjectileBarrage\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SpellAreaOfEffectFire\",\"trigger\":"
+            + Trigger(500, 2395, "MMSManorGargoyleCandleProjectile", 100, 0, 3, 4, 140, 100, 0, 4, 3, 1, 4, 1, exponent: 2, jitter: 15, noReach: true) + "}") + "]}";
+        // Two groups of four, 0.2 s apart; the player goes to a cell between them.
+        (List<(double T, int X, int Y)> Sent, List<double> Hurt) Run(int x, int y)
+        {
+            var s = Fight(json, boss, MoveOf(Act1BossScripts.CandlemassScript, "GTManorGargoyleProjectileBarrage"), Clips(boss, "Metadata/Monsters/Gargoyle/GargoyleBoss/ManorGargoyleBoss.ao", "SpellAreaOfEffectFire", "crouch_forward_01", 5066, [2067, 2267]));
+            var sent = new List<(double, int, int)>();
+            var hurt = new List<double>();
+            for (int k = 0; k < 700; k++)
+            {
+                double t = k * 0.01;
+                int life = s.PlayerLife;
+                if (k == 240) s.Walk.Place(x, y, t);
+                foreach (var m in s.Tick(t).Where(m => Is(m, InstanceSkillsPoe2.TriggeredActionId))) sent.Add((t, (m[25] & 0x3f) << 8 | m[26], (m[27] & 0x3f) << 8 | m[28]));
+                if (s.PlayerLife != life) hurt.Add(t);
+            }
+            return (sent, hurt);
+        }
+        var stays = Run(200, 200);
+        Assert.Equal([4, 4], stays.Sent.GroupBy(c => Math.Round(c.T, 1)).Select(g => g.Count()));
+        var away = Run(260, 260);
+        Assert.Equal(stays.Sent, away.Sent);
+        Assert.Empty(away.Hurt);
+        double second = stays.Sent[^1].T;
+        foreach (var c in stays.Sent)
+        {
+            var under = Run(c.X, c.Y);
+            Assert.Equal(stays.Sent, under.Sent);
+            Assert.True(under.Hurt.Count > 0, $"{c}");
+            Assert.All(under.Hurt, t => Assert.True(t > second));       // the first group is still in the air when the second starts
+            Assert.True(under.Hurt.Count <= stays.Sent.Count(o => Distance((o.X, o.Y), (c.X, c.Y)) <= 25), $"{c} {under.Hurt.Count}");
+        }
     }
 }

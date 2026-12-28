@@ -203,4 +203,24 @@ public class PlayerAttackTimePoe2Tests
         var (_, differs) = Dual.Contact(str, "MeleePlayer", 0, 0, 0.69, h => h == Poe2AttackTime.HandTag.Off ? 0.645 : 0.69);
         Assert.Contains("differently", differs);
     }
+
+    [Fact]
+    public void The_attack_after_a_swap_to_a_shield_is_timed_as_a_fresh_one()
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        string mace = SkillsWestWorldPoe2.Base(5), shield = PresetWorldPoe2.Items.Values.Where(t => t.ClassName is "Shield" or "Shields" or "Buckler" && t.Block > 0).OrderBy(t => t.Row).First().Id;
+        double Attack(InstanceSessionPoe2 s, double at, double until) =>
+            Math.Round(Assert.Single(WarriorWorldPoe2.Hits(s, at, until, 1, target: 0)).At - at, 4);
+        InstanceSessionPoe2 With(params string[] wear) => WarriorWorldPoe2.Fight("BoneshatterPlayer", 1, 0, [SkillsWestWorldPoe2.Still(206, 200)], wear: wear);
+        var fresh = With(mace, shield);
+        double expected = Attack(fresh, 1, 4);
+        Assert.Equal(expected, Attack(fresh, 4, 7));
+        double dual = Attack(With(mace, mace), 1, 4);
+        // The swap comes between two uses of the skill, the second right behind the first.
+        var s = With(mace, mace);
+        Assert.Equal(dual, Attack(s, 1, 2.5));
+        Assert.True(s.Arrange("wear", 2.5, mace + " + " + shield).Result.Ok);
+        Assert.Equal(expected, Attack(s, 2.52, 4));
+        Assert.Equal(expected, Attack(s, 4, 7));
+    }
 }

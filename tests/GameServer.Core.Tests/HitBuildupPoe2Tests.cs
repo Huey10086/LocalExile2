@@ -585,4 +585,57 @@ public class HitBuildupPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void A_ruby_charms_resistance_ends_with_its_effect()
+    {
+        List<int> Losses(bool charm)
+        {
+            var s = Fight(20, Hits(Poe2DamageType.Fire, ("never_ignite", 1)), charm: charm, charmType: RubyCharm, life: 1000);
+            var losses = new List<int>();
+            for (double t = 0; t < 24; t += 0.05) { int before = s.PlayerLife; s.Tick(t); if (s.PlayerLife < before) losses.Add(before - s.PlayerLife); }
+            if (charm) Assert.Equal(0, s.Flasks.Single().Item.Charges);
+            return losses;
+        }
+        var plain = Losses(false);
+        Assert.All(plain, l => Assert.Equal(20, l));
+        var with = Losses(true);
+        int guarded = with.Count(l => l == 15);
+        Assert.InRange(guarded, 1, with.Count - 3);
+        Assert.Equal([20, .. Enumerable.Repeat(15, guarded), .. Enumerable.Repeat(20, with.Count - 1 - guarded)], with);
+    }
+
+    [Fact]
+    public void Two_monsters_struck_by_one_nova_each_have_their_own_stun_share()
+    {
+        const string weak = "Metadata/Monsters/Test/Weak", tough = "Metadata/Monsters/Test/Tough";
+        var nova = SpellsPoe2Tests.SpellGem("IceNovaPlayer", ["Spell", "Area", "Nova", "Physical"], 1000, [new("IceNovaPlayer", ["is_area_damage"],
+            new() { ["active_skill_base_area_of_effect_radius"] = 32 }, new() { ["spell_minimum_base_physical_damage"] = 100, ["spell_maximum_base_physical_damage"] = 100 })]);
+        Dictionary<string, (double Sent, double Bar)> Cast(params string[] order)
+        {
+            int[] gems = [Poe2Gems.Encode(nova.Row, 1, 0)];
+            var table = new Poe2Gems([nova], []);
+            var witch = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
+            var monsters = order.Select((id, i) => new Poe2Monster(id, 1736, 2, new MonsterObjectPoe2(id == weak ? 205 : 195, 200, 10_000, MonsterObjectPoe2.BaseComponents),
+                null, new Poe2Monsters.LevelStats(2, id == weak ? 1000 : 4000, 0, 0, 0, 0, 0))).ToList();
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48,
+                Skills: [.. witch, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(witch))]), monsters: monsters, random: new Random(1), gems: gems, gemTable: table)
+            { StunBar = true, HitTypes = Levels(1000, (weak, new(null, null, 100)), (tough, new(null, null, 400))) };
+            s.Handle(AreaGenerated, 0);
+            s.Handle(CastAt(0, 0), 0);
+            s.Handle(InstanceCombatPoe2Tests.Release, 0);
+            var sent = new List<byte[]>();
+            for (double t = 0.02; t < 1.5; t += 0.02) sent.AddRange(s.Tick(t));
+            var hits = sent.Where(m => Is(m, InstanceSkillsPoe2.ActionHitId)).ToList();
+            Assert.Equal(order.Length, hits.Count);
+            return hits.ToDictionary(h => order[Enumerable.Range(0, order.Length).Single(i => s.MonsterId(i) == (uint)((h[16] & 0x3f) << 8 | h[17]))],
+                h => HitBuildupPoe2.Decode(HitBuildupPoe2.Of(h)[HitBuildupPoe2.HeavyStun])) is var by
+                ? order.Select((id, i) => (id, (by[id], s.MonsterStunShare(i)))).ToDictionary(x => x.id, x => x.Item2) : [];
+        }
+        var both = Cast(weak, tough);
+        Assert.Equal(both.OrderBy(x => x.Key), Cast(tough, weak).OrderBy(x => x.Key));
+        Assert.Equal(both[weak], Cast(weak)[weak]);
+        Assert.Equal(both[tough], Cast(tough)[tough]);
+        Assert.True(both[weak].Sent > both[tough].Sent && both[weak].Bar > both[tough].Bar && both[tough].Sent > 0, both[weak] + " " + both[tough]);
+    }
 }

@@ -917,4 +917,152 @@ public class SkillKindsPoe2Tests
         Assert.Equal(60, InstanceSessionPoe2.Reservation(Poe2SkillKinds.Of("SummonSkeletalWarriorsPlayer")!,
             Warriors.Levels[0].Combat! with { Stats = new Dictionary<string, int> { ["skill_desired_initial_amount"] = 3, ["first_X_minions_have_0_base_spirit_reservation"] = 2 } }));
     }
+
+    [Fact]
+    public void A_monster_over_a_curses_level_stays_free_beside_two_that_take_it()
+    {
+        var combat = Enfeeble.Levels[0].Combat!;
+        var gem = Enfeeble with { Levels = [Enfeeble.Levels[0] with { Combat = combat with {
+            Stats = new Dictionary<string, int>(combat.Stats!) { ["skill_curses_cannot_apply_to_targets_above_level"] = 20 } } }] };
+        var session = Session([gem], [Monster("Metadata/Monsters/Over", 1735, 204, 100) with { Level = 21 },
+            Monster("Metadata/Monsters/At", 1735, 205, 100) with { Level = 20 }, Monster("Metadata/Monsters/Under", 1735, 206, 100) with { Level = 19 }]);
+        session.Handle(Use(Slot0, 4, 0), 0);
+        session.Tick(1.6);
+        Assert.Equal([0, 1, 1], Enumerable.Range(0, 3).Select(i => session.MonsterDebuffs(i, 1.6).Count));
+        Assert.Equal([1, 0.8, 0.8], Enumerable.Range(0, 3).Select(i => Math.Round(session.MonsterDamageMore(i, 2), 3)));
+        // And as their blows arrive: the same blow of 100 at a player, from each of them alone.
+        int Blow(byte level)
+        {
+            var fight = Session([gem], [Monster("Metadata/Monsters/Near", 1735, 204, 100, damage: 100) with { Level = level }], life: 100000);
+            fight.Handle(Use(Slot0, 4, 0), 0);
+            for (double t = 0.05; t < 2; t += 0.05) fight.Tick(t);
+            int life = fight.PlayerLife;
+            for (double t = 2; t < 7 && fight.PlayerLife == life; t += 0.05) fight.Tick(t);
+            return life - fight.PlayerLife;
+        }
+        Assert.Equal((80, 80, 100), (Blow(19), Blow(20), Blow(21)));
+    }
+
+    [Fact]
+    public void A_replacing_curse_outlives_the_end_of_the_one_before()
+    {
+        var session = Session([TemporalChains, Enfeeble], [Monster("Metadata/Monsters/Near", 1735, 204, 100)]);
+        session.Handle(Use(Slot0, 4, 0), 0);                       // lands at 1.5 s
+        for (double t = 0.1; t < 4; t += 0.1) session.Tick(t);
+        Assert.Equal(0.6, session.MonsterActionSpeed(0, 3.9), 3);
+        session.Handle(Use(Slot1, 4, 0), 4);                       // lands at 5.5 s
+        var end = new List<double>();
+        for (double t = 4.1; t < 14; t += 0.1)
+        {
+            session.Tick(t);
+            if (t > 5.7 && t < 11.4) Assert.Equal(("EnfeeblePlayer", 1.0), (Assert.Single(session.MonsterDebuffs(0, t)), Math.Round(session.MonsterActionSpeed(0, t), 3)));
+            if (t > 11.7) Assert.Empty(session.MonsterDebuffs(0, t));
+        }
+    }
+
+    [Fact]
+    public void Two_uses_on_one_corpse_raise_one_zombie_and_cost_once()
+    {
+        var session = Session([RaiseZombie], [Monster("Metadata/Monsters/Corpse", 1736, 208, 0), Monster("Metadata/Monsters/Corpse", 1736, 260, 0)]);
+        session.Handle(Use(Slot0, 8, 0), 0);
+        for (double t = 0.1; t < 2; t += 0.1) session.Tick(t);
+        int mana = session.PlayerMana;
+        Assert.Single(session.MinionIds);
+        session.Handle(Use(Slot0, 8, 0), 2);
+        Assert.True(session.PlayerMana >= mana);
+        for (double t = 2.1; t < 4; t += 0.1) session.Tick(t);
+        Assert.Single(session.MinionIds);
+        mana = session.PlayerMana;
+        session.Handle(Use(Slot0, 60, 0), 4);
+        Assert.InRange(mana - session.PlayerMana, 9, 10);
+        for (double t = 4.1; t < 6; t += 0.1) session.Tick(t);
+        Assert.Equal(2, session.MinionIds.Count);
+    }
+
+    [Fact]
+    public void A_curse_that_lands_during_the_flight_counts_for_the_hit()
+    {
+        var bolt = SpellsPoe2Tests.SpellGem("FireballPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Fire"], 100,
+            [new("FireballPlayer", ["base_is_projectile"], new() { ["base_skill_effect_duration"] = 4000 }, new() { ["spell_minimum_base_fire_damage"] = 100, ["spell_maximum_base_fire_damage"] = 100 }, new() { ["base_number_of_projectiles"] = 1 })]);
+        // The bolt is released first; the curse lands on both sides of its arrival, on the far or the near monster.
+        int Damage(double? curse, int x)
+        {
+            var session = Session([Flammability, bolt], [Monster("Metadata/Monsters/Far", 1735, 200 + x, 10000)]);
+            session.Handle(Use(Slot1, x, 0), 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            for (double t = 0.02; t < 3; t += 0.02)
+            {
+                if (curse is { } at && t >= at) { session.Handle(Use(Slot0, x, 0), t); session.Handle(InstanceCombatPoe2Tests.Release, t); curse = null; }
+                session.Tick(t);
+            }
+            return 10000 - session.MonsterLife(0);
+        }
+        int plain = Damage(null, 90), during = Damage(0.2, 90), after = Damage(2.5, 90);
+        Assert.Equal(100, plain);
+        Assert.Equal(123, during);
+        Assert.Equal(plain, after);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_curse_over_a_mixed_pack_takes_the_susceptible_one_only(bool reversed)
+    {
+        var hexproof = new Poe2MonsterRarity.Mod("Hexproof", 0x4001, "TBD", true, 1, ["Hexproof"], [("hexproof", 1, 1)], [("default", 1)], false);
+        var table = new Poe2MonsterRarity.Table(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>> { [MonsterRarity.Magic] = [] }, [hexproof], [], [], new Dictionary<string, IReadOnlyList<string>>());
+        Poe2Monster[] pack = [Monster("Metadata/Monsters/Far", 1735, 230, 10000), Poe2MonsterRarity.With(Monster("Metadata/Monsters/Far", 1735, 234, 10000),
+            Poe2MonsterRarity.Create(table, MonsterRarity.Magic, [new ItemMod(ModSection.Explicit, hexproof.Hash, [1])], []), visuals: false)];
+        if (reversed) Array.Reverse(pack);
+        int open = reversed ? 1 : 0, immune = 1 - open;
+        var s = Session([Flammability], pack);
+        Assert.Equal((1, 0), (s.MonsterCurseShare(open), s.MonsterCurseShare(immune)));
+        foreach (double at in new[] { 0.0, 2.0 })                       // cast, then cast anew
+        {
+            s.Handle(Use(Slot0, 32, 0), at);
+            s.Handle(InstanceCombatPoe2Tests.Release, at + 0.01);
+            for (double t = at + 0.05; t < at + 1.9; t += 0.05) s.Tick(t);
+            Assert.Single(s.BuffsOn(s.MonsterId(open)));
+            Assert.Empty(s.BuffsOn(s.MonsterId(immune)));
+            Assert.Equal(1.23, s.MonsterTakenMore(open, Poe2SkillKinds.Element.Fire, at + 1.9), 6);
+            Assert.Equal(1, s.MonsterTakenMore(immune, Poe2SkillKinds.Element.Fire, at + 1.9), 6);
+        }
+    }
+
+    [Fact]
+    public void Bone_Offering_takes_the_other_skeleton_when_the_chosen_one_is_gone_before_the_contact()
+    {
+        (uint Offered, uint[] Left, int Mana, int Offerings, double Until, uint[] Shielded) Play(bool lost)
+        {
+            var shielded = new List<uint>();
+            var session = Session([Warriors, BoneOffering], [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
+                buff: (id, buff, _) => { if (buff.Contains("offering")) shielded.Add(id); return null; });
+            session.Tick(0.1);
+            session.Tick(0.7);
+            uint[] two = [.. session.MinionsOf(Slot0)];
+            Assert.Equal(2, two.Length);
+            session.Handle(Use(Slot1, 0, 0), 1);
+            uint chosen = two[0];
+            if (lost)
+            {
+                chosen = Play(false).Offered;
+                Assert.Equal(2, session.MinionsOf(Slot0).Count);
+                int k = session.MinionIds.ToList().IndexOf(chosen);
+                foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(session, "Unsummon", k, 1.05, false)!) { }
+                Assert.DoesNotContain(chosen, session.MinionsOf(Slot0));
+            }
+            for (double t = 1.1; t <= 2.5; t += 0.1) session.Tick(t);
+            uint[] left = [.. session.MinionsOf(Slot0).Where(two.Contains)];
+            var offerings = (System.Collections.IList)WornStats.Get(session, "_offerings")!;
+            double until = offerings.Count == 0 ? 0 : (double)offerings[0]!.GetType().GetProperty("Until")!.GetValue(offerings[0])!;
+            return (two.FirstOrDefault(m => !left.Contains(m) && !(lost && m == chosen)), left, session.PlayerMana, offerings.Count, until, [.. shielded.Distinct()]);
+        }
+        var plain = Play(false);
+        var after = Play(true);
+        Assert.Equal((after.Mana, after.Offerings, after.Until), (plain.Mana, 1, plain.Until));       // paid once, as long in both
+        Assert.InRange(plain.Until, 9, 10);                                                           // 8 s from the contact
+        Assert.Equal(plain.Left, plain.Shielded);                                                     // the other one is shielded
+        Assert.Equal(Assert.Single(plain.Left), after.Offered);                                       // and is the one taken when the first is gone
+        Assert.Empty(after.Left);
+        Assert.Empty(after.Shielded);
+    }
 }

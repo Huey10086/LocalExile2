@@ -151,4 +151,115 @@ public class JewelStatsPoe2Tests : SharedState
         }
         finally { Poe2Uniques.Current = before; }
     }
+
+    [Fact]
+    public void The_inactive_copy_of_a_sword_counts_only_after_the_swap()
+    {
+        var before = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = Uniques;
+            SavedItem Sword(uint inventory, int physical, params Poe2Items.ItemType[] jewels) => new(inventory, 0, 0, Blade.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [Echo.Word!.Value],
+                Mods: [new(8337, [physical]), new(23962, [10]), new(23006, [10]), new(12774, [10]), new(19116, [10]), new(50460, [5])],
+                Craft: jewels.Length == 0 ? null : new SavedCraft(Sockets: [.. jewels.Select(j => j.Hash)], Jewels: jewels.Select((j, i) => (i, new SavedItem(0, 0, 0, j.Hash, 1))).ToDictionary(x => x.i, x => x.Item2)));
+            InstanceSessionPoe2 With(params SavedItem[] items)
+            {
+                var warrior = Poe2Classes.Of(CharacterClass.Warrior);
+                var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, ClassRow: 6, Skills: Poe2StartingSkills.For(warrior, Blade)), itemTypes: Types.Values.ToDictionary(t => t.Id), items: items);
+                s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+                return s;
+            }
+            string Attack(InstanceSessionPoe2 s) => string.Join('|', s.PlayerSkills.Where(k => k.Id == Poe2StartingSkills.WeaponAttackId || k.Id == Poe2StartingSkills.PunchId)
+                .Select(k => string.Join(',', (k.Stats ?? []).Select(x => $"{x.Key:X}={x.Value}")))) + " # " + string.Join(',', s.Sheet.Stats.Order());
+            var plain = Sword(3, 150);
+            string alone = Attack(With(plain));
+            foreach (var other in new[] { Sword(15, 100), Sword(15, 150, Ruby, Emerald) })
+            {
+                var session = With(plain, other);
+                Assert.Equal(alone, Attack(session));
+                session.Handle([0, 0xfe, 0, 1], 1);
+                string second = Attack(With(other with { InventoryId = 3 }));
+                Assert.NotEqual(alone, second);
+                Assert.Equal(second, Attack(session));
+                var again = With([.. session.SavedItems]);
+                Assert.Equal(alone, Attack(again));
+                again.Handle([0, 0xfe, 0, 1], 1);
+                Assert.Equal(second, Attack(again));
+            }
+        }
+        finally { Poe2Uniques.Current = before; }
+    }
+
+    [Theory]
+    [InlineData(3, 14, 20734u, 18)]
+    [InlineData(4, 18, 20738u, 25)]
+    [InlineData(5, 18, 20738u, 25)]      // 19 has no row: the next lower one
+    [InlineData(6, 20, 20740u, 29)]
+    [InlineData(7, 20, 20740u, 29)]      // past the last row
+    public void A_level_missing_from_the_table_takes_the_next_lower_row(int bonus, int level, uint row, int cost)
+    {
+        var before = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = Uniques;
+            var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [Echo.Word!.Value], Mods: [new(50460, [bonus])]);
+            var perforate = new Poe2Gems.Gem("Perforate", 5359, "Perforate", 101, 1, 1, 1, Poe2Gems.SkillKind, 1, 0, 0, 0, new(1, "PerforatePlayer", 1, "perforate", "Perforate", Types: ["Attack", "Melee"]),
+                [new(14, 20734, [26469], new(0, 0, [new(500, 0)], Mana: 18)), new(18, 20738, [26473], new(0, 0, [new(3000, 0)], Mana: 25)), new(20, 20740, [26475], new(0, 0, [new(3600, 0)], Mana: 29))], Weapons: [3, 8]);
+            var support = new Poe2Gems.Gem("Support", 4100, "Support", 103, 4, 4, 1, Poe2Gems.SupportKind, 1, 0, 0, 0, new(4, "Support", 4, null, null), [new(1, 19917, [25133], new(0, 0, [], Support: new()))]);
+            var table = new Poe2Gems([perforate, support], []);
+            int[] gems = [Poe2Gems.Encode(5359, 14, 0), Poe2Gems.EncodeSupport(4100, 1, 0, 0)];
+            Assert.Contains(perforate.Levels, l => l.GemLevel == level && l.EffectsPerLevelRow == row);
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Skills: InstanceGemsPoe2.Skills(table, gems)), itemTypes: Types.Values.ToDictionary(t => t.Id), items: [sword], gemTable: table, gems: gems);
+            session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+            void Shown(uint r, int mana)
+            {
+                var g = session.PlayerSkills.Single(k => k.Id == InstanceGemsPoe2.GemSkillId(0));
+                Assert.Equal((r, 1), (g.EffectsPerLevelRow, g.Supports!.Count));
+                Assert.InRange(g.Stats!.Single(x => x.Key == InstanceGemsPoe2.ManaCostStat).Value, mana, mana);
+                Assert.Equal(gems, session.Gems);
+            }
+            Shown(row, cost);
+            session.Handle([0, 0xfe, 0, 1], 1);
+            Shown(20734, 18);
+            session.Handle([0, 0xfe, 0, 0], 2);
+            Shown(row, cost);
+        }
+        finally { Poe2Uniques.Current = before; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_uses_of_a_weapons_skill_come_back_while_the_weapon_is_away(bool away)
+    {
+        var before = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = Uniques;
+            var reflection = new Poe2Gems.Gem("Reflection", 5916, "Reflection", 1251456464, 1488, 2, 1, Poe2Gems.SkillKind, 1, 0, 0, 0, new(9957, "ReflectionPlayer", 3, "reflection", "Reflection", CastMs: 500, Types: ["Spell"]),
+                [new(20, 29661, [60203], new(0, 0, [new(0, 0)], 5, CooldownMs: 4000, Uses: 2))], Weapons: [3, 8]);
+            uint id = Poe2StartingSkills.WeaponGrantedSkillId;
+            var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [Echo.Word!.Value], Mods: [new(50460, [5])]);
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Mana: 500), itemTypes: Types.Values.ToDictionary(t => t.Id), items: [sword], gemTable: new Poe2Gems([reflection], []), gems: []);
+            session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+            session.OverrideSkill("reflection", new SkillBehaviourPoe2((_, _) => []));
+            bool Use(double t)
+            {
+                bool started = session.Handle(Convert.FromHexString("01A500" + id.ToString("X8") + "0400FF000000000A00000000"), t).Count > 0;
+                session.Handle(InstanceCombatPoe2Tests.Release, t + 0.01);
+                return started;
+            }
+            Assert.True(Use(0));
+            if (away)
+            {
+                session.Handle([0, 0xfe, 0, 1], 1);
+                Assert.DoesNotContain(session.PlayerSkills, k => k.Id == id);
+                Assert.False(Use(1.5));
+                session.Handle([0, 0xfe, 0, 0], 2);
+            }
+            Assert.Equal(4, session.CooldownEnds(id));
+            Assert.Equal([true, false, true, false, false, true], new[] { 2.5, 3.5, 4.05, 5, 7.9, 8.05 }.Select(Use));
+        }
+        finally { Poe2Uniques.Current = before; }
+    }
 }

@@ -29,4 +29,11 @@ public class Poe2InAreaTransitionsTests
         Assert.False(tags.ContainsKey("x/twice.arm"));            // two different tags: left out
         Assert.Equal("C2", tags["x/again.arm"]);
     }
+
+    [Fact]
+    public void Rooms_of_one_file_name_in_two_directories_keep_their_own_tags()
+    {
+        var tags = Poe2InAreaTransitions.RoomTags([("a/stairs.arm", ["uniqueA1"]), ("b/stairs.arm", ["uniqueB2"]), ("a/up.arm", ["uniqueA1"]), ("b/up.arm", ["uniqueB2"])]);
+        Assert.Equal(["a/stairs.arm A1", "a/up.arm A1", "b/stairs.arm B2", "b/up.arm B2"], tags.Select(t => t.Key + " " + t.Value).Order(StringComparer.Ordinal));
+    }
 }

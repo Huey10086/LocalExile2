@@ -505,4 +505,18 @@ public class DropsPoe2Tests
         Assert.Null(Poe2Drops.BossQuestItem(Types, "Metadata/Monsters/CrowBell/CrowBellBoss_", _ => false));        // type unknown
         Assert.All(Poe2Drops.BossQuestItems.Values, id => Assert.StartsWith("Metadata/Items/QuestItems/Gallows/Act1/", id));
     }
+
+    [Fact]
+    public void Two_encounters_drops_do_not_depend_on_their_order()
+    {
+        Poe2DropContext[] fights = [Poe2Drops.ForMonster(12, MonsterRarity.Rare), Poe2Drops.ForMonster(40, MonsterRarity.Unique)];
+        string Kill(int fight, Random random) => string.Join(' ', Poe2Drops.Roll(Tables, fights[fight], random).Select(i => (i.TypeHash, i.Rarity, i.StackSize)));
+        string[] Alone(int fight, int seed) { var r = new Random(seed); return [.. Enumerable.Range(0, 60).Select(_ => Kill(fight, r))]; }
+        Random first = new(5), second = new(9);
+        List<string> a = [], b = [];
+        for (int i = 0; i < 60; i++) { a.Add(Kill(0, first)); b.Add(Kill(1, second)); }
+        Assert.Equal(Alone(0, 5), a);
+        Assert.Equal(Alone(1, 9), b);
+        Assert.NotEqual(Alone(0, 6), a);
+    }
 }

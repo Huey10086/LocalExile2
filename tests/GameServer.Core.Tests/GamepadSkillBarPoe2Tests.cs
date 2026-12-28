@@ -124,4 +124,48 @@ public class GamepadSkillBarPoe2Tests
         Assert.Equal(InstanceSessionPoe2.ClickMoveSkill, slots[0]);
         Assert.Equal((byte)5, interact);
     }
+
+    static readonly byte[] Generated = [0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    static byte[] Bind(byte slot, uint skill) => [0x00, 0x5c, 0, slot, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill];
+
+    [Fact]
+    public void A_cleared_pad_action_stays_cleared_through_a_keyboard_edit_and_the_reload()
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        var before = Bar(session.Handle(Generated, 0));
+        byte roll = FirstPadSlot + (int)PadButton.B;
+        Assert.Equal(0x80080400u, before.Slots[roll]);
+        session.Handle(Bind(roll, 0), 1);
+        session.Handle(Bind(5, 0x104), 2);
+        var expected = new Dictionary<int, uint>(before.Slots) { [5] = 0x104 };
+        expected.Remove(roll);
+        for (int load = 0; load < 2; load++)
+        {
+            var (slots, interact) = Bar(Session(saved, [.. saved]).Handle(Generated, 0));
+            Assert.Equal(expected.OrderBy(s => s.Key), slots.OrderBy(s => s.Key));
+            Assert.Equal(before.Interact, interact);
+        }
+        Assert.Contains(roll, Bar(Session([]).Handle(Generated, 0)).Slots.Keys);        // the first login's bar has it
+    }
+
+    [Fact]
+    public void One_action_on_an_empty_pad_slot_is_kept_once_and_leaves_the_defaults()
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        var before = Bar(session.Handle(Generated, 0));
+        byte empty = FirstPadSlot + (int)PadButton.Y;
+        const uint action = 0x80080700;
+        Assert.DoesNotContain(empty, before.Slots.Keys);
+        Assert.DoesNotContain(action, before.Slots.Values);
+        session.Handle(Bind(empty, action), 1);
+        for (int entry = 0; entry < 2; entry++)                                          // the next area, and the character opened again
+        {
+            var (slots, interact) = Bar(Session(saved, [.. saved]).Handle(Generated, 0));
+            Assert.Equal(new Dictionary<int, uint>(before.Slots) { [empty] = action }.OrderBy(s => s.Key), slots.OrderBy(s => s.Key));
+            Assert.Equal(before.Interact, interact);
+        }
+    }
 }

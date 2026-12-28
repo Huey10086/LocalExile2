@@ -405,4 +405,77 @@ public class StashPoe2Tests
             UpdateAccount(account);
         }
     }
+
+    static byte[] ToAffinity(uint item, params ushort[] tabs) =>
+        Convert.FromHexString("0102" + "00" + item.ToString("X8") + "00" + "225E" + tabs.Length.ToString("X2") + string.Concat(tabs.Select(t => t.ToString("X4") + "03")));
+
+    [Fact]
+    public void A_full_affinity_tab_refuses_the_item_and_no_other_tab_takes_it()
+    {
+        // Tab 3 is the first of the two named and full; by hand or by the second tab alone it still goes.
+        var full = Enumerable.Range(0, 144).Select(n => new SavedItem(InstanceStashPoe2.TabInventoryId(3), (byte)(n % 12), (byte)(n / 12), Wisdom.Hash, 40)).ToList();
+        var session = InWorld(items: [new(Main, 0, 0, Wisdom.Hash, 5)], stash: full);
+        uint id = session.MainInventory.Single().Id;
+        Assert.Empty(session.Handle(ToAffinity(id, 3, 2), 0));
+        Assert.Equal(full, session.SavedStash);
+        Assert.Equal((id, 5), (session.MainInventory.Single().Id, (int)session.MainInventory.Single().Item.StackSize));
+        session.Handle(GridPickUp(Main, id), 0);
+        session.Handle(GridPlace(InstanceStashPoe2.TabInventoryId(2), 4, 4), 0);
+        Assert.Equal([.. full, new SavedItem(InstanceStashPoe2.TabInventoryId(2), 4, 4, Wisdom.Hash, 5)], session.SavedStash.OrderByDescending(s => s.InventoryId));
+        Assert.Empty(session.MainInventory);
+    }
+
+    [Fact]
+    public void An_affinity_names_its_tab_also_from_inside_a_folder()
+    {
+        var saved = new List<IReadOnlyList<SavedStashFolder>>();
+        InstanceSessionPoe2 Enter(IReadOnlyList<SavedStashFolder> folders)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), itemTypes: Types, items: [new(Main, 0, 0, Wisdom.Hash, 5)], stashFolders: folders, onStashFolders: saved.Add);
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var first = Enter([]);
+        first.Handle(MoveTab(1, 1), 0);
+        ushort folder = InstanceStashPoe2.FolderIndex(0);
+        first.Handle(MoveTab(3, folder), 0);
+        first.Handle(MoveTab(0, folder), 0);
+        Assert.Equal([1, 3, 0], saved[^1][0].Tabs.Select(t => (int)t).OrderBy(t => t == 0 ? 9 : t));
+
+        foreach (var order in new[] { saved[^1], [saved[^1][0] with { Tabs = [.. saved[^1][0].Tabs.Reverse()] }] })
+        {
+            var session = Enter(order);
+            session.Handle(ToAffinity(session.MainInventory.Single().Id, 1, 3), 0);
+            Assert.Equal([new SavedItem(Tab1, 0, 0, Wisdom.Hash, 5)], session.SavedStash);
+            // A folder has no cells: named alone it takes nothing, named first the next one does.
+            session = Enter(order);
+            Assert.Empty(session.Handle(ToAffinity(session.MainInventory.Single().Id, folder), 0));
+            Assert.Empty(session.SavedStash);
+            session.Handle(ToAffinity(session.MainInventory.Single().Id, folder, 3), 0);
+            Assert.Equal([new SavedItem(InstanceStashPoe2.TabInventoryId(3), 0, 0, Wisdom.Hash, 5)], session.SavedStash);
+        }
+    }
+
+    [Fact]
+    public void An_emptied_folder_goes_and_the_other_keeps_its_tabs_and_takes_a_new_one()
+    {
+        var saved = new List<IReadOnlyList<SavedStashFolder>>();
+        InstanceSessionPoe2 Enter(IReadOnlyList<SavedStashFolder> folders)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), itemTypes: Types, stash: [new(Tab1, 3, 3, Wisdom.Hash, 9)], stashFolders: folders, onStashFolders: saved.Add);
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var session = Enter([new("One", [0]), new("Two", [1, 2])]);
+        var tabs = ReadTabList(Assert.Single(session.Handle(MoveTab(0, InstanceStashPoe2.NoFolder), 0)));
+        Assert.Equal(("Two", InstanceStashPoe2.TabCount + 1), (tabs[^1].Name, tabs.Count));
+        ushort two = InstanceStashPoe2.FolderIndex(0);                       // it moved up into the first one's index
+        Assert.Equal([InstanceStashPoe2.NoFolder, two, two, InstanceStashPoe2.NoFolder], tabs.Take(4).Select(t => t.Parent));
+
+        var next = Enter(saved[^1]);
+        tabs = ReadTabList(Assert.Single(next.Handle(MoveTab(3, two), 0)));
+        Assert.Equal([InstanceStashPoe2.NoFolder, two, two, two], tabs.Take(4).Select(t => t.Parent));
+        Assert.Equal(("Two", 3), (Assert.Single(saved[^1]).Name, saved[^1][0].Tabs.Count));
+        Assert.Equal([new SavedItem(Tab1, 3, 3, Wisdom.Hash, 9)], next.SavedStash);
+    }
 }

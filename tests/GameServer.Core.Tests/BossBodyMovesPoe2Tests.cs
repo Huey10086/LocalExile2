@@ -835,4 +835,52 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.InRange(removed - woke, 3.43, 3.46);
         Assert.Equal(removed, gone);    // his object goes at the same moment, not before his clip has played
     }
+
+    [Fact]
+    public void The_Devourer_comes_up_where_the_player_was_when_he_began()
+    {
+        const string devourer = Act1BossScripts.Devourer, ao = "Metadata/Monsters/MudBurrower/MudBurrowerHead.ao";
+        var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(devourer, 169, Melee
+            + ",{\"effect\":6904,\"id\":\"MudBurrowerEpicBurrowNoRetarget\",\"active\":\"teleport\",\"castMs\":4500,\"levels\":[[1,0,0]],\"animation\":\"Teleport\",\"cooldownMs\":14000}") + "]}");
+        var clips = new Poe2AnimationClips(new() { [devourer] = Variety(ao, ("Teleport", "submerge_emerge_01")) },
+            new() { [ao] = new(null, new() { ["submerge_emerge_01"] = new(4500, new() { ["contact"] = [1200], ["geotrigger"] = [3000] }) }) }, []);
+        var burrow = Act1BossScripts.DevourerScript.Phases[0].Moves.First(m => m.Effect == "MudBurrowerEpicBurrowNoRetarget");
+        // Moved before the contact, just after it, and before it but away again after.
+        foreach (var (at, back, struck) in new[] { (9.0, 9.0, true), (0.6, 9.0, false), (1.25, 9.0, false), (0.6, 1.3, true) })
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills), monsters: [Monster(table, devourer, 1, 225, 100000)], random: new Random(3)) { BossTable = table, AnimationClips = clips };
+            s.OverrideBoss(devourer, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [burrow with { CooldownSeconds = 1000 }] }] });
+            s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            double start = Run(s, 0, 0.5).First(x => Is(x.M, InstanceSkillsPoe2.ActionStartedId)).T;
+            int life = s.PlayerLife;
+            var hurt = new List<double>();
+            for (double t = 0.51; t < start + 4.4; t += 0.01)
+            {
+                if (Math.Abs(t - start - at) < 0.005) s.Walk.Place(150, 240, t);
+                if (Math.Abs(t - start - back) < 0.005) s.Walk.Place(200, 200, t);
+                s.Tick(t);
+                Assert.Equal(t < start + 1.195 ? (225, 200) : t > start + 1.205 ? (200, 200) : s.MonsterCell(0, t), s.MonsterCell(0, t));
+                if (s.PlayerLife != life) hurt.Add(t - start);
+                life = s.PlayerLife;
+            }
+            Assert.Equal(struck, hurt.Count > 0);                       // the eruption is round where he comes up, not round the player
+            Assert.All(hurt, h => Assert.True(h >= 1.2));
+        }
+    }
+
+    [Theory]
+    [InlineData(2, 219, 204, 212)]
+    [InlineData(32774, 219, 204, 212)]
+    [InlineData(3, 211, 204, 211)]                                       // near enough to be free in both
+    public void A_retreat_past_the_arenas_edge_ends_at_the_edge(int sequence, int x, int y, int edgeX)
+    {
+        // The King in the Mists' retreat (variation 1, 15 more), size 4, from (210, 200) with the player at (200, 200).
+        (int X, int Y)? To(Func<(int X, int Y), bool> free) => BossBodyMovesPoe2.TeleportCell(1, 15, (210, 200), (200, 200), 4, 0, (0, 0), sequence, free);
+        Assert.Equal((x, y), To(_ => true));
+        var edge = To(c => c.X <= 212 && Math.Abs(c.Y - 200) <= 8);
+        Assert.Equal((edgeX, y), edge);
+        Assert.InRange(Distance(edge!.Value, (200, 200)), 10, Distance((x, y), (200, 200)));      // never nearer to the player than he stood
+        Assert.Equal((210, 200), To(_ => false));                       // nothing free: he stays
+        Assert.Equal((210, 200), To(c => c == (210, 200)));
+    }
 }

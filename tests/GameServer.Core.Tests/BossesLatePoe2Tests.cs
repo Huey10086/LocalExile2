@@ -361,4 +361,54 @@ public class BossesLatePoe2Tests : SharedState
             if (File.Exists(Path.Combine(d.FullName, "GameServer.slnx"))) return d.FullName;
         return Directory.GetCurrentDirectory();
     }
+
+    [Fact]
+    public void Each_line_goes_to_its_own_event_or_move_in_any_order()
+    {
+        Poe2BossesLate.LineGroup Group(string move) => new(move, [new(move + "_1", "...")]);
+        const string name = "TheVeryOldKingOfTheMarshesBoss";
+        Poe2BossesLate.LineGroup[] lines = [Group(name + "_CombatEmerge"), Group(name + "_CombatDefeat"), Group(name + "_BoneStorm"), Group(name + "_BoneWall")];
+        var boss = Boss() with { Id = "Metadata/Monsters/MarshKing/" + name, Skills = [Skill("GSMarshKingBoneStorm", "geometry_spell", "SpellA"), Skill("GSMarshKingBoneWall", "geometry_spell", "SpellB"), Skill("GAMarshKingFrostClaw", "geometry_attack", "SpellC")] };
+        foreach (var order in new[] { lines, [.. lines.Reverse()], [lines[2], lines[0], lines[3], lines[1]] })
+        {
+            var b = boss with { Lines = order };
+            var moves = Poe2BossesLate.Moves(b).ToDictionary(m => m.Effect, m => m.Lines?.Move);
+            Assert.Equal(name + "_CombatEmerge", Poe2BossesLate.LinesFor(b, Poe2BossesLate.LineEvent.Engage)?.Move);
+            Assert.Equal(name + "_CombatDefeat", Poe2BossesLate.LinesFor(b, Poe2BossesLate.LineEvent.Death)?.Move);
+            Assert.Equal((name + "_BoneStorm", name + "_BoneWall", null), (moves["GSMarshKingBoneStorm"], moves["GSMarshKingBoneWall"], moves["GAMarshKingFrostClaw"]));
+        }
+    }
+
+    [Fact]
+    public void A_move_without_a_contact_keeps_its_clips_length_and_one_without_an_animation_is_not_picked()
+    {
+        var boss = Boss() with { Id = "Metadata/Monsters/Test/Test", Skills = [Skill("GATestSwing", "geometry_attack", "SpellA", 2000, 900), Skill("GATestSilent", "geometry_attack", "SpellB", 2000, null), Skill("GATestPart", "geometry_attack", null, null, null)] };
+        var moves = Poe2BossesLate.Moves(boss).ToDictionary(m => m.Effect);
+        Assert.Equal((true, true, false), (moves["GATestSwing"].Selectable, moves["GATestSilent"].Selectable, moves["GATestPart"].Selectable));
+        var script = Protocol.Instance.InstanceSessionPoe2.LateScript(boss).Phases[0].Moves.ToDictionary(m => m.Effect!);
+        Assert.Equal(["GATestSilent", "GATestSwing"], script.Keys.Order());
+        Assert.Equal((0.9, 2.0), (script["GATestSwing"].DelaySeconds!.Value, script["GATestSwing"].ActionSeconds!.Value));
+        Assert.Equal(2.0, script["GATestSilent"].ActionSeconds);
+        Assert.InRange(script["GATestSilent"].DelaySeconds!.Value, 0, 2);
+    }
+
+    [Fact]
+    public void Map_scaling_leaves_the_campaign_copy_alone_and_does_not_add_up()
+    {
+        var boss = Boss() with { Areas = [new("MapSinkhole", "Sinkhole", 65, "map"), new("G4_4_2", "Halls", 47, "act4")] };
+        var plain = new Protocol.Instance.Poe2Monster(boss.Id, 1488, 47, new Protocol.Instance.MonsterObjectPoe2(1, 1, 5000, Protocol.Instance.MonsterObjectPoe2.BaseComponents), Attack: new Poe2Monsters.Attack(100, 200, 1000, 7, 1, 1));
+        (uint, int, int) Of(Protocol.Instance.Poe2Monster m) => (m.Object.Life, m.Attack!.MinimumDamage, m.Attack.MaximumDamage);
+        var (life, damage) = (Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent);
+        try
+        {
+            (Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent) = (50, 20);
+            for (int time = 0; time < 3; time++)
+            {
+                Assert.Equal((7500u, 120, 240), Of(Poe2BossesLate.Placed(plain, boss, "MapSinkhole")));
+                Assert.Equal((5000u, 100, 200), Of(Poe2BossesLate.Placed(plain, boss, "G4_4_2")));
+            }
+            Assert.Equal((5000u, 100, 200), Of(plain));
+        }
+        finally { (Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent) = (life, damage); }
+    }
 }

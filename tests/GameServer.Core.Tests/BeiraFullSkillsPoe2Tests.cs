@@ -332,4 +332,62 @@ public class BeiraFullSkillsPoe2Tests : SharedState
         }
         finally { BossWebMovesPoe2.Enabled = true; }
     }
+
+    // What the move does from its start on: which of her helpers wakes or sleeps when, and when the player is hurt.
+    static List<(int Hundredths, string Awake, int Lost)> Watch(InstanceSessionPoe2 s, string effect, int helpers, ref double t, double seconds)
+    {
+        double start = -1;
+        for (double limit = t + 10; start < 0 && t < limit; t += 0.01)
+            if (s.Tick(t).Any(m => Is(m, InstanceSkillsPoe2.ActionStartedId) && ObjectOf(m) == BossId && SkillOf(m) == SkillId(effect))) start = t;
+        Assert.True(start >= 0);
+        var seen = new List<(int, string, int)>();
+        string last = "";
+        int life = s.PlayerLife;
+        for (; t < start + seconds; t += 0.01)
+        {
+            s.Tick(t);
+            string awake = string.Join("", Enumerable.Range(1, helpers).Select(k => s.IsDormant(k) ? '.' : 'A'));
+            if (awake != last || s.PlayerLife != life) seen.Add(((int)Math.Round((t - start) * 100), awake, life - s.PlayerLife));
+            (last, life) = (awake, s.PlayerLife);
+        }
+        return seen;
+    }
+
+    static void AssertFreshAfterReset(string effect, int wolves, int daemons, double wait)
+    {
+        double t = 0;
+        var whole = Watch(InWorld(MoveOf(1, effect), wolves, daemons), effect, wolves + daemons, ref t, 5);
+        t = 0;
+        var s = InWorld(MoveOf(1, effect), wolves, daemons);
+        Watch(s, effect, wolves + daemons, ref t, wait);
+        Assert.Contains(Enumerable.Range(1, wolves + daemons), k => !s.IsDormant(k));
+        WornStats.Set(s, "_playerLife", 0);
+        s.Handle(Convert.FromHexString("006C0000"), t);
+        Assert.False(s.BossFighting(0));
+        Assert.All(Enumerable.Range(1, wolves + daemons), k => Assert.True(s.IsDormant(k)));
+        int life = s.PlayerLife;
+        for (double end = t + 2; t < end; t += 0.01)                    // the rest of the old wave would come now
+        {
+            s.Tick(t);
+            Assert.All(Enumerable.Range(1, wolves + daemons), k => Assert.True(s.IsDormant(k)));
+        }
+        Assert.Equal(life, s.PlayerLife);
+        var again = Watch(s, effect, wolves + daemons, ref t, 5);
+        // The same helpers wake and sleep at the same times; only the new waves hurt (a hit may be evaded), from when they set out to when they go.
+        var (woke, wokeAgain) = (whole.Where(w => w.Lost == 0).ToList(), again.Where(w => w.Lost == 0).ToList());
+        Assert.Equal(woke.Select(w => w.Awake), wokeAgain.Select(w => w.Awake));
+        Assert.All(woke.Zip(wokeAgain), p => Assert.InRange(p.Second.Hundredths - p.First.Hundredths, -2, 2));
+        Assert.All(whole.Concat(again).Where(w => w.Lost > 0), w => Assert.InRange(w.Hundredths, 241, 375));
+        Assert.Equal(whole.Any(w => w.Lost > 0), again.Any(w => w.Lost > 0));
+    }
+
+    [Theory]
+    [InlineData(0.6)]
+    [InlineData(1.5)]
+    public void A_reset_in_the_middle_of_her_wolf_wave_leaves_nothing_of_it(double wait) => AssertFreshAfterReset("GTCarrionCroneWolfSummon", 6, 0, wait);
+
+    [Theory]
+    [InlineData(0.9)]
+    [InlineData(3.0)]
+    public void A_reset_takes_her_frost_waves_with_it(double wait) => AssertFreshAfterReset("GTCarrionCroneFrostWaves", 0, 8, wait);
 }

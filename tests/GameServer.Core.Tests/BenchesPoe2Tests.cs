@@ -427,4 +427,25 @@ public class BenchesPoe2Tests
         Assert.DoesNotContain(Poe2Benches.ToolsUsed, session.QuestFlags);
         Assert.Single(session.MainInventory);
     }
+
+    [Fact]
+    public void A_payout_without_room_leaves_the_gear_and_a_new_try_rolls_again()
+    {
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [Body] = Types[Body] with { Width = 1, Height = 1 }, [Poe2Crafting.ArmourersScrap] = Types[Poe2Crafting.ArmourersScrap] with { MaxStack = 1 } };
+        var other = Types.Values.First(t => t.Id != Body && t.Id != Poe2Crafting.ArmourersScrap);
+        types[other.Id] = other with { Width = 1, Height = 1 };
+        var bag = Enumerable.Range(0, 58).Select(i => new SavedItem(Main, (byte)(i % 12), (byte)(i / 12), other.Hash, 1));
+        // 13 % quality: two scraps, or three when the roll of five is under 3. The gear's cell and one more are free.
+        var session = Session(types, null, [Poe2Benches.ToolsUsed], [.. bag, new SavedItem(Main, 10, 4, Types[Body].Hash, 1, Craft: new SavedCraft(Quality: 13))]);
+        ClickBench(session);
+        uint Gear() => session.MainInventory.Single(e => e.Item.TypeHash == Types[Body].Hash).Id;
+        string before = Json(session.SavedItems);
+        session.SalvageRandom = new Fixed(2);
+        Assert.Empty(session.Handle(SalvageMessage(Main, Gear()), 2));
+        Assert.Equal(before, Json(session.SavedItems));
+        session.SalvageRandom = new Fixed(3);
+        Assert.NotEmpty(session.Handle(SalvageMessage(Main, Gear()), 3));
+        Assert.Equal(2, session.MainInventory.Count(e => e.Item.TypeHash == Types[Poe2Crafting.ArmourersScrap].Hash));
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
+    }
 }

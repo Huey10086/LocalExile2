@@ -41,4 +41,22 @@ public class JsonAccountStoreTests : IDisposable
         Assert.NotNull(reloaded.FindAccount("first"));
         Assert.NotNull(reloaded.FindAccount("second"));
     }
+
+    [Fact]
+    public void A_missing_and_an_empty_account_store_start_and_a_blank_or_null_one_is_refused()
+    {
+        foreach (string? content in new[] { null, "{\"Accounts\":[],\"Characters\":[]}" })
+        {
+            File.Delete(_path);
+            if (content is not null) File.WriteAllText(_path, content);
+            new JsonAccountStore(_path).AddAccount(NewAccount("first"));
+            Assert.NotNull(new JsonAccountStore(_path).FindAccount("first"));
+        }
+        foreach (string content in new[] { "", "null" })
+        {
+            File.WriteAllText(_path, content);
+            Assert.Contains("left as it is", Assert.Throws<UnreadableSaveException>(() => new JsonAccountStore(_path)).Message);
+            Assert.Equal(content, File.ReadAllText(_path));
+        }
+    }
 }

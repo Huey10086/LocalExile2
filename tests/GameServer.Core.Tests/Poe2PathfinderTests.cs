@@ -84,4 +84,60 @@ public class Poe2PathfinderTests
         Assert.True(n > 0);
         Assert.True(bad.Count == 0, $"{bad.Count} of {n}:\n" + string.Join("\n", bad.Take(15)));
     }
+
+    // Small rooms of 69 x 69 cells, open where a rectangle is cut out of the rock.
+    static byte[] Rooms(params (int X, int Y, int W, int H)[] open)
+    {
+        var cells = new byte[69 * 69];
+        foreach (var (x0, y0, w, h) in open) for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) cells[y * 69 + x] = 5;
+        return cells;
+    }
+
+    static HashSet<(int X, int Y)> Reachable(byte[] cells, (int X, int Y) from)
+    {
+        bool Open(int x, int y) => x >= 0 && y >= 0 && x < 69 && y < 69 && cells[y * 69 + x] != 0;
+        var seen = new HashSet<(int X, int Y)> { from };
+        var next = new Queue<(int X, int Y)>([from]);
+        while (next.TryDequeue(out var c))
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    if (Open(c.X + dx, c.Y + dy) && Open(c.X + dx, c.Y) && Open(c.X, c.Y + dy) && seen.Add((c.X + dx, c.Y + dy))) next.Enqueue((c.X + dx, c.Y + dy));
+        return seen;
+    }
+
+    [Fact]
+    public void Both_searches_reach_in_narrow_dead_ends_what_a_full_flood_reaches()
+    {
+        var cases = new (string Name, byte[] Cells, (int X, int Y) Start, (int X, int Y) Goal)[]
+        {
+            // A corridor three cells wide into a dead end with one pocket to turn in, and back out of it to a side arm.
+            ("pocket", Rooms((10, 30, 30, 3), (36, 26, 8, 11), (18, 30, 3, 20)), (42, 28), (19, 47)),
+            ("into the pocket", Rooms((10, 30, 30, 3), (36, 26, 8, 11), (18, 30, 3, 20)), (19, 47), (42, 28)),
+            ("sealed", Rooms((10, 30, 20, 3), (34, 28, 8, 8)), (12, 31), (38, 32)),
+            ("detour", Rooms((10, 30, 12, 3), (24, 30, 12, 3), (18, 30, 3, 14), (18, 42, 12, 3), (27, 30, 3, 14)), (12, 31), (34, 31)),
+            ("no detour", Rooms((10, 30, 12, 3), (24, 30, 12, 3)), (12, 31), (34, 31)),
+        };
+        int stopped = 0;
+        foreach (var (name, cells, start, goal) in cases)
+        {
+            var flood = Reachable(cells, start);
+            bool there = flood.Contains(goal);
+            var area = Poe2Pathfinder.Area.FromGrid(cells, 69, 69);
+            Poe2Pathfinder.Result Checked(Poe2Pathfinder.Result r)
+            {
+                Assert.Equal(start, r.Waypoints[0]);
+                Assert.All(r.Waypoints.Zip(r.Waypoints.Skip(1)).SelectMany(l => Poe2Projectiles.LineCells(l.First, l.Second)), c => Assert.Contains(c, flood));
+                if (r.Reached) Assert.Equal(goal, r.Waypoints[^1]);
+                return r;
+            }
+            Assert.True(there == Checked(Poe2Pathfinder.Find(area, start, goal, 1, 1, monster: false)).Reached, name);
+            Assert.True(there == Checked(Poe2Pathfinder.Find(area, start, goal, 1, 1)).Reached, name);
+            Assert.True(there == Checked(Poe2Pathfinder.Older(area, start, goal, 1, 1, [], false, -1)).Reached, name);
+            // A normal monster's older search ends after 100 steps: short of a goal it could reach, never at one it could not.
+            bool near = Checked(Poe2Pathfinder.OlderSearch(area, start, goal, 1, 1, [], false)).Reached;
+            Assert.True(there || !near, name);
+            if (there && !near) stopped++;
+        }
+        Assert.Equal(3, stopped);
+    }
 }

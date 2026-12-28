@@ -365,4 +365,66 @@ public class Act1QuestsPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void After_the_meeting_the_forge_renly_talks_and_the_gate_one_does_not()
+    {
+        ServerObjectPoe2[] At() => [Poe2ServerObjects.Of(RenlyType, 230, 200), Poe2ServerObjects.Of(RenlyIntroType, 205, 200)];
+        InstanceSessionPoe2 Enter(IEnumerable<string> flags) => new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2], itemTypes: Types, gemTable: Gems, serverObjects: At(), questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"));
+        void Click2(InstanceSessionPoe2 s, uint id, double at) { s.Handle(Click(id), at); s.Handle(InstanceCombatPoe2Tests.Release, at); s.Tick(at + 4); }
+        var session = Enter([]);
+        session.Handle(AreaGenerated, 0);
+        Click2(session, 0x1002, 0);
+        Assert.Equal(0x1002u, session.TalkingTo);
+        session.Handle(Option(0), 4);
+        session.Handle(Goodbye, 5);
+        session.Handle(Goodbye, 6);
+        Assert.Contains("Met-Renly", session.QuestFlags);
+        var after = session;
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var (forge, gate) = (after.ServerObjects[0], after.ServerObjects[1]);
+            Assert.Equal((2, 2), (forge.TransitionState, gate.TransitionState));
+            double at = 10 * (visit + 1);
+            Click2(after, 0x1002, at);
+            uint stale = after.TalkingTo;
+            after.Handle(Goodbye, at + 4.5);
+            Click2(after, 0x1001, at + 5);
+            Assert.Equal((0u, 0x1001u), (stale, after.TalkingTo));
+            var again = Enter(after.QuestFlags);
+            again.Handle(AreaGenerated, 0);
+            after = again;
+        }
+    }
+
+    [Fact]
+    public void The_lute_is_found_wherever_it_lies_when_it_is_handed_over()
+    {
+        var other = Types.Values.First(t => t.Id != Lute && t.Width == 1 && t.Height == 1);
+        var saves = new List<IReadOnlyList<SavedItem>>();
+        InstanceSessionPoe2 Enter(IEnumerable<string> flags, IEnumerable<SavedItem> items) => new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2], itemTypes: Types, gemTable: Gems, items: items, onItems: saves.Add, serverObjects: [Poe2ServerObjects.Of(UnaType, 210, 200)],
+            questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"));
+        var session = Enter(["UnaLuteQuestHaveLute"], [new SavedItem(Main, 0, 0, Types[Lute].Hash, 1), new SavedItem(Main, 6, 0, other.Hash, 1)]);
+        Open(session, 0x1001);
+        void Move(uint hash, int x)
+        {
+            session.Handle(Convert.FromHexString($"002A00{Main:X8}{session.MainInventory.Single(e => e.Item.TypeHash == hash).Id:X8}000000"), 1);
+            session.Handle(Convert.FromHexString($"002C00{Main:X8}{x:X8}00000000000000"), 1);
+            Assert.Null(session.Held);
+        }
+        Move(Types[Lute].Hash, 9);
+        Move(other.Hash, 0);
+        session.Handle(Option(16), 2);
+        session.Handle(Goodbye, 3);
+        session.Handle(Goodbye, 4);
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Assert.Equal((other.Hash, 0), session.MainInventory.Select(e => (e.Item.TypeHash, (int)e.X)).Single());
+            Assert.Single(session.QuestFlags, "UnaLuteQuestDeliveredLute");
+            Assert.DoesNotContain("UnaLuteQuestHaveLute", session.QuestFlags);
+            session = Enter(session.QuestFlags, saves[^1]);
+        }
+    }
 }

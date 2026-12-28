@@ -95,4 +95,39 @@ public class Poe2LeagueFeatureTests
         Assert.Equal(3, count);
         Assert.Empty(draws);
     }
+
+    [Fact]
+    public void Whole_hundreds_and_a_full_count_draw_nothing_more()
+    {
+        for (uint seed = 1; seed < 60; seed++)
+        {
+            uint first = new LevelRandom(seed) { Log = [] }.Next(100u);
+            Assert.Equal([(first < 99 ? 1 : 0, 1), (1, 0), (first < 1 ? 2 : 1, 1), (first < 99 ? 2 : 1, 1), (2, 0)],
+                new[] { 99, 100, 101, 199, 200 }.Select(c => (Roll(c, 0, 0, 0, 10, seed).Count, Roll(c, 0, 0, 0, 10, seed).Draws.Count)));
+            Assert.Equal((2, 0), (Roll(200, 50, 0, 0, 2, seed).Count, Roll(200, 50, 0, 0, 2, seed).Draws.Count));      // at the most
+            Assert.Equal((first < 50 ? 3 : 2, 1), (Roll(200, 50, 0, 0, 3, seed).Count, Roll(200, 50, 0, 0, 3, seed).Draws.Count));
+        }
+    }
+
+    [Fact]
+    public void The_extra_roll_comes_after_the_repeats_and_goes_over_the_most()
+    {
+        // Everything sure: base 1, the chance 1, repeats up to 3, and the extra one is not held by the 3.
+        Assert.Equal((4, 0), (Roll(100, 100, 100, 1, 3).Count, Roll(100, 100, 100, 1, 3).Draws.Count));
+        Assert.Equal(3, Roll(100, 100, 0, 1, 3).Count);
+        // The base and the chance's own count are not held either; from the most on there is no repeat roll.
+        Assert.Equal((7, 0), (Roll(100, 50, 100, 5, 3).Count, Roll(100, 50, 100, 5, 3).Draws.Count));
+        int most = 0, below = 0;
+        for (uint seed = 1; seed <= 200; seed++)
+        {
+            var (without, before) = Roll(60, 70, 0, 1, 4, seed);
+            var (with, draws) = Roll(60, 70, 50, 1, 4, seed);
+            Assert.Equal(before, draws.Take(before.Count));                  // the same draws in the same order, then the extra one
+            Assert.Equal(before.Count + 1, draws.Count);
+            Assert.Equal(without + (draws[^1].Result < 50 ? 1 : 0), with);
+            Assert.InRange(without, 1, 4);
+            if (without == 4) most++; else below++;
+        }
+        Assert.True(most > 0 && below > 0);
+    }
 }

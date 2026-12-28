@@ -111,4 +111,47 @@ public class SaveFilesTests : IDisposable
             Assert.Equal(again, JsonSerializer.Serialize(JsonSerializer.Deserialize<SavedCraft>(again, options), options));
         }
     }
+
+    [Fact]
+    public void A_failed_replacement_leaves_the_save_and_the_next_write_backs_it_up()
+    {
+        SaveFiles.Write(Save, "one");
+        SaveFiles.Write(Save, "two");
+        Assert.Throws<InvalidDataException>(() => SaveFiles.Write(Save, "three", (_, _) => throw new InvalidDataException("refused")));
+        Assert.Equal("two", SaveFiles.Read(Save));
+        SaveFiles.Write(Save, "four");
+        Assert.Equal(("four", "two"), (SaveFiles.Read(Save), SaveFiles.Read(Save + ".bak")));
+        Assert.Empty(Directory.EnumerateFiles(_folder, "*.tmp"));
+    }
+
+    [Fact]
+    public void A_backup_that_was_held_is_the_last_save_again_after_the_next_write()
+    {
+        SaveFiles.Write(Save, "one");
+        SaveFiles.Write(Save, "two");
+        using (FileHold.For(Save + ".bak", FileShare.Read)) SaveFiles.Write(Save, "three");
+        SaveFiles.Write(Save, "four");
+        Assert.Equal(("four", "three"), (SaveFiles.Read(Save), SaveFiles.Read(Save + ".bak")));
+    }
+
+    [Fact]
+    public void A_reader_in_the_middle_of_a_save_gets_the_old_one_whole()
+    {
+        string[] saves = [.. new[] { 'a', 'b', 'c' }.Select(c => new string(c, 200_000))];
+        SaveFiles.Write(Save, saves[0]);
+        for (int i = 0; i < 2; i++)
+        {
+            var reader = new StreamReader(FileHold.For(Save, FileShare.ReadWrite));
+            var half = new char[100_000];
+            Assert.Equal(half.Length, reader.ReadBlock(half));
+            string? seen = null;
+            var rest = new Thread(() => { Thread.Sleep(200); seen = new string(half) + reader.ReadToEnd(); reader.Dispose(); });
+            rest.Start();
+            SaveFiles.Write(Save, saves[i + 1]);             // on Windows it waits for the reader
+            rest.Join();
+            Assert.Equal(saves[i], seen);
+            Assert.Equal(saves[i + 1], SaveFiles.Read(Save));
+        }
+        Assert.Equal(saves[1], SaveFiles.Read(Save + ".bak"));
+    }
 }

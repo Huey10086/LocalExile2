@@ -310,4 +310,48 @@ public class JewelSocketsPoe2Tests : SharedState
         Assert.Equal(Ruby.Hash, session.Held!.Item.TypeHash);
         Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Ruby.Hash);
     }
+
+    [Fact]
+    public void A_socket_click_for_a_sword_no_longer_worn_changes_nothing()
+    {
+        var session = Enter([new(Hand, 0, 0, Blade.Hash, 1, Craft: new(Sockets: [0, 0])), new(Main, 0, 0, Blade.Hash, 1, Craft: new(Sockets: [0, Emerald.Hash])), new(Main, 5, 0, Ruby.Hash, 1)]);
+        uint old = session.Weapon1.Single().Id;
+        uint next = session.MainInventory.Single(e => e.Item.TypeHash == Blade.Hash).Id;
+        byte[] Place(uint inventory, int x) => Convert.FromHexString($"002C00{inventory:X8}{x:X8}00000000000000");
+        session.Handle(Pick(Main, next), 0);
+        session.Handle(Place(Hand, 0), 0);                                                   // swapped: the old one is in the hand of the cursor
+        if (session.Held is not null) session.Handle(Place(Main, 8), 0);
+        Assert.Null(session.Held);
+        session.Handle(Pick(Main, session.MainInventory.Single(e => e.Item.TypeHash == Ruby.Hash).Id), 0);
+        Assert.Empty(session.Handle(Put(Hand, old, 0), 0));
+        Assert.Equal(Ruby.Hash, session.Held!.Item.TypeHash);
+        Assert.Equal([null, Emerald.Hash], session.Weapon1.Single().Item.Sockets.Select(s => s.Gem?.TypeHash));
+        Assert.NotEmpty(session.Handle(Put(Hand, session.Weapon1.Single().Id, 0), 0));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Assert.Equal([Ruby.Hash, Emerald.Hash], session.Weapon1.Single().Item.Sockets.Select(s => s.Gem?.TypeHash));
+            Assert.All(session.MainInventory.Single(e => e.Item.TypeHash == Blade.Hash).Item.Sockets, s => Assert.Null(s.Gem));
+            Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Ruby.Hash);
+            session = Enter(Json(session.SavedItems));
+        }
+    }
+
+    [Fact]
+    public void A_mirror_copy_keeps_its_jewels_when_the_original_loses_them()
+    {
+        var session = Enter([new(Main, 0, 0, Blade.Hash, 1, Craft: new(Sockets: [Ruby.Hash, 0], Jewels: new Dictionary<int, SavedItem> { [0] = RolledRuby })), new(Main, 6, 0, Mirror.Hash, 1)]);
+        Item Of(bool mirrored) => session.MainInventory.Single(e => e.Item.TypeHash == Blade.Hash && e.Item.Mirrored == mirrored).Item;
+        uint Id(uint hash) => session.MainInventory.First(e => e.Item.TypeHash == hash && !e.Item.Mirrored).Id;
+        string Jewels(Item item) => string.Join('|', item.Sockets.Select(s => s.Gem is { } g ? Convert.ToHexString(g.Payload()) : "-"));
+        Assert.NotEmpty(session.Handle(Convert.FromHexString($"008F00{Main:X8}{Id(Mirror.Hash):X8}{Main:X8}{Id(Blade.Hash):X8}"), 0));
+        string copied = Jewels(Of(true));
+        Assert.Equal(Jewels(Of(false)), copied);
+        Assert.NotEmpty(session.Handle(Take(Main, Id(Blade.Hash), 0), 0));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Assert.Equal(("-|-", copied), (Jewels(Of(false)), Jewels(Of(true))));
+            session = Enter(Json(session.SavedItems));
+        }
+        Assert.Empty(session.Handle(Take(Main, session.MainInventory.Single(e => e.Item.Mirrored).Id, 0), 0));
+    }
 }

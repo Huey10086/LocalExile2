@@ -1172,4 +1172,105 @@ public class Act1QuestObjectsPoe2Tests
         Assert.True(walker.Has(SpikesHeld));
         Assert.False(walker.Has(Released));
     }
+
+    [Fact]
+    public void A_lute_picked_up_is_carried_and_not_in_the_box_again()
+    {
+        ChestObjectPoe2 Box(IReadOnlyCollection<string> flags) => Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, flags.ToHashSet(), new Random(1));
+        var first = Session([], [], [Box([])]);
+        first.Handle(AreaGenerated, 0);
+        Use(first, first.ChestId(0));
+        Assert.Empty(first.MainInventory);
+        Use(first, Assert.Single(first.GroundItems).Key, 5);
+        Assert.Empty(first.GroundItems);
+        Assert.Equal(Types[Lute].Hash, Assert.Single(first.MainInventory).Item.TypeHash);
+        Assert.Contains("UnaLuteQuestHaveLute", first.QuestFlags);
+
+        var again = Session(first.QuestFlags, [], [Box(first.QuestFlags)], items: first.SavedItems);
+        Assert.True(again.Chests[0].Opened);
+        again.Handle(AreaGenerated, 0);
+        Use(again, again.ChestId(0));
+        Assert.Empty(again.GroundItems);
+        Assert.Equal(Types[Lute].Hash, Assert.Single(again.MainInventory).Item.TypeHash);
+    }
+
+    [Theory]
+    [InlineData("GraveyardKey1Held", "GraveyardKey2Held")]
+    [InlineData("GraveyardKey2Held", "GraveyardKey1Held")]
+    public void The_memorial_gate_uses_no_single_key(string first, string second)
+    {
+        var triggers = Poe2QuestObjects.GateTriggers([new(Poe2QuestObjects.GateBlocker, null, null, 205, 205, 0)]).ToList();
+        var walkOut = Convert.FromHexString("00630080B400000000");
+        var session = Session([first], [], triggers: triggers);
+        session.Handle(AreaGenerated, 0);
+        session.Tick(1);
+        Assert.Contains(first, session.QuestFlags);
+        Assert.DoesNotContain("GraveyardKeysUsed", session.QuestFlags);
+        session.Handle(walkOut, 1);
+        session.Tick(12);
+        _ = session.SetQuestFlags([second]).ToList();                      // the other key, taken far from the gate
+        session.Tick(12.1);
+        Assert.DoesNotContain("GraveyardKeysUsed", session.QuestFlags);
+        var again = Session(session.QuestFlags, [], triggers: triggers);
+        again.Handle(AreaGenerated, 0);
+        var used = again.Tick(1);
+        Assert.Contains("GraveyardKeysUsed", again.QuestFlags);
+        Assert.Contains("BitterGuyGraveyardGateOpened", again.QuestFlags);
+        Assert.NotEmpty(used);
+        Assert.Empty(again.Tick(2));                          // once
+        Assert.Equal(["BitterGuyGraveyardGateOpened", "GraveyardKeysUsed"], again.QuestFlags.Where(f => f.Contains("Gate") || f.Contains("KeysUsed")).Order());
+    }
+
+    [Fact]
+    public void The_tree_una_left_in_the_middle_of_a_talk_is_there_once_on_the_next_visit()
+    {
+        InstanceSessionPoe2 Enter(IEnumerable<string> flags)
+        {
+            var s = Session(flags, [TreeSummonType, UnaTreeType]);
+            s.Handle(AreaGenerated, 0);
+            return s;
+        }
+        var first = Enter([Poe2QuestObjects.UnaTreeSummoned]);
+        Use(first, 0x1002);
+        Assert.Equal(0x1002u, first.TalkingTo);
+        first.Handle(Option(0), 4);                           // her first lines, and the player leaves
+        Assert.Contains("UnaTreeIntroSeen", first.QuestFlags);
+        var back = Enter(first.QuestFlags);
+        var fresh = Enter([Poe2QuestObjects.UnaTreeSummoned]);
+        Assert.Equal(1, back.ServerObjects.Count(o => o.TypePath == Poe2QuestObjects.UnaTree && o.State("spawned") == 1));
+        Assert.Equal((fresh.ServerObjects[1].GridX, fresh.ServerObjects[1].GridY), (back.ServerObjects[1].GridX, back.ServerObjects[1].GridY));
+        Assert.Equal(fresh.ServerObjects[1].StateMachineData(), back.ServerObjects[1].StateMachineData());   // the shared timer too
+        Use(back, 0x1002);
+        back.Handle(Option(1), 4);
+        Assert.Contains("UnaTreeQuestGiveSeen", back.QuestFlags);
+    }
+
+    [Fact]
+    public void Leitis_is_gone_for_good_once_her_last_line_has_ended()
+    {
+        var leitis = LeitisType with
+        {
+            Talk = [new(1, "Quests", Requires: ["ExecutionerFemaleNPCIntroduction"], Start: ["ExecutionerFemaleNPCReturnToClearfell"],
+                Finish: "ExecutionerFemaleNPCReturnToClearfell",
+                Script: "triggerer.FinishNPCChat(); triggerer.SetQuestFlag( ExecutionerFemaleNPCReturnToClearfell ); DirtyTransition();", Voiced: true)],
+        };
+        (int? Released, int Transition) Visit(IEnumerable<string> flags, int steps, out IReadOnlyCollection<string> after)
+        {
+            var session = Session(flags, [leitis]);
+            session.Handle(AreaGenerated, 0);
+            var seen = (session.ServerObjects[0].State("released"), (int)session.ServerObjects[0].TransitionState);
+            if (steps > 0) Use(session, 0x1001);
+            if (steps > 1) session.Handle(Option(1), 4);
+            if (steps > 2) session.Handle(Convert.FromHexString("00A400"), 10);
+            after = [.. session.QuestFlags];
+            return seen;
+        }
+        string[] freed = ["ExecutionerSlain", "ExecutionerFemaleNPCIntroduction"];
+        Assert.Equal((3, 1), Visit(freed, 1, out var talking));                  // released, and left while her talk is open
+        Assert.Equal((3, 1), Visit(talking, 2, out var chosen));                 // left while her last line plays: still there
+        Assert.DoesNotContain("ExecutionerFemaleNPCReturnToClearfell", chosen);
+        Assert.Equal((3, 1), Visit(chosen, 3, out var gone));
+        Assert.Contains("ExecutionerFemaleNPCReturnToClearfell", gone);          // the lasting point: the end of that line, before her portal
+        Assert.Equal((3, 2), Visit(gone, 0, out _));
+    }
 }

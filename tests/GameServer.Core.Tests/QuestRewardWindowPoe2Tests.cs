@@ -216,4 +216,37 @@ public class QuestRewardWindowPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void A_choice_of_a_closed_window_buys_nothing_from_the_next_speaker()
+    {
+        var quests = new Poe2Quests(Flags, [new("G1_town", 0x3f70, 1, true)],
+            offers: [new("TheMiller", "MillerRewardTaken", [(SkillGem, 1, 1)], Row: 0), new("UnaLute", "UnaLuteQuestRewardTaken", [(Venom1, 1, 1)], Row: 3)]);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2], itemTypes: Types, serverObjects: [Poe2ServerObjects.Of(RenlyType, 210, 200), Poe2ServerObjects.Of(UnaType, 205, 203)],
+            questFlags: ["MillerDefeated", "UnaLuteQuestDeliveredLute", "Met-Renly"], quests: quests, area: Poe2Areas.ById("G1_town")) { RewardWindow = true };
+        session.Handle(AreaGenerated, 0);
+        void Open(uint npc, int option, double at)
+        {
+            session.Handle(Click(npc), at);
+            session.Handle(InstanceCombatPoe2Tests.Release, at);
+            session.Tick(at + 3).ToList();
+            session.Handle(Option(option), at + 3);
+        }
+        Open(0x1001, 1, 0);
+        uint gem = Assert.Single(session.RewardChoices);
+        session.Handle(Goodbye, 4);
+        session.Handle(Goodbye, 4.1);
+        Open(0x1002, 17, 5);
+        uint venom = Assert.Single(session.RewardChoices);
+        Assert.NotEqual(gem, venom);                          // no id is used twice
+        session.Handle(Buy(gem, MainInventoryId, 0, 0), 9);
+        Assert.Empty(session.MainInventory);
+        Assert.DoesNotContain("MillerRewardTaken", session.QuestFlags);
+        session.Handle(Buy(venom, MainInventoryId, 0, 0), 10);
+        Assert.Equal(Types[Venom1].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Contains("UnaLuteQuestRewardTaken", session.QuestFlags);
+        session.Handle(Buy(venom, MainInventoryId, 3, 0), 11);
+        Assert.Single(session.MainInventory);
+    }
 }

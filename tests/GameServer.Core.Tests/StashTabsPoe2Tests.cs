@@ -1118,4 +1118,53 @@ public class StashTabsPoe2Tests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public void A_bundle_of_six_tabs_is_sold_whole_or_not_at_all_at_the_limit(int room, bool sold)
+    {
+        var saves = new Saves();
+        var bought = Enumerable.Repeat(new SavedStashTab(InstanceStashTabsPoe2.NormalStash, "x"), InstanceStashTabsPoe2.MaxTabs - InstanceStashPoe2.TabCount - room).ToList();
+        var session = InWorld(1000, saves, bought: bought);
+
+        var sent = session.Handle(Purchase("StashTabBundle", 150), 1);
+
+        Assert.Equal(InstanceShopPoe2.PurchaseResult(sold ? InstanceShopPoe2.Success : InstanceShopPoe2.DoesNotExist), sent[^1]);
+        Assert.Equal(sold ? 850u : 1000u, session.ShopPoints);
+        Assert.Equal(InstanceStashTabsPoe2.MaxTabs - (sold ? 0 : room), session.StashTabCount);
+        if (!sold) { Assert.Single(sent); Assert.Empty(saves.Tabs); return; }
+        var (tabs, points) = Assert.Single(saves.Tabs);
+        Assert.Equal((bought.Count + 6, 850u), (tabs.Count, points));
+        var again = InWorld(850, bought: tabs);
+        Assert.Equal(InstanceStashTabsPoe2.MaxTabs, again.StashTabCount);
+        Assert.Equal([InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)], again.Handle(Purchase("StashTabBundle", 150), 1));
+        Assert.Equal(850u, again.ShopPoints);
+    }
+
+    [Fact]
+    public void Two_premium_tabs_of_one_name_keep_their_own_colour_and_items_through_a_folder_and_a_reload()
+    {
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashTabsPoe2.PremiumStash, "a"), new(InstanceStashTabsPoe2.PremiumStash, "b")],
+            stash: [new(Tab4, 1, 1, Ring.Hash, 1), new(Tab5, 2, 2, Wisdom.Hash, 7)]);
+        session.Handle(Rename(4, "Maps"), 1);
+        session.Handle(Rename(5, "Maps"), 1);
+        session.Handle(Colour(4, 0x112233), 1);
+        session.Handle(Colour(5, 0x445566), 1);
+        session.Handle(MoveTab(5, 5), 1);
+
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var next = InWorld(0, saves, bought: saves.Tabs[^1].Tabs, stash: session.SavedStash, folders: saves.Folders[^1]);
+            Assert.Equal([new SavedStashTab(InstanceStashTabsPoe2.PremiumStash, "Maps", 0x112233), new(InstanceStashTabsPoe2.PremiumStash, "Maps", 0x445566)], next.BoughtStashTabs);
+            var tabs = InstanceStashPoe2.Tabs(saves.Folders[^1], next.BoughtStashTabs);
+            Assert.Equal((0x112233u, InstanceStashPoe2.NoFolder), (tabs[4].U2c, tabs[4].Parent));
+            Assert.Equal((0x445566u, (ushort)6), (tabs[5].U2c, tabs[5].Parent));
+            Assert.Equal([new SavedItem(Tab4, 1, 1, Ring.Hash, 1), new SavedItem(Tab5, 2, 2, Wisdom.Hash, 7)], next.SavedStash.OrderBy(s => s.InventoryId));
+            session = next;
+        }
+        session.Handle(Colour(5, 0x778899), 1);                             // and one is changed without the other
+        Assert.Equal([0x112233u, 0x778899u], session.BoughtStashTabs.Select(t => t.Colour));
+    }
 }

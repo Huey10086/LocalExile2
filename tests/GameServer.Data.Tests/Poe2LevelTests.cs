@@ -194,4 +194,52 @@ public class Poe2LevelTests
         Assert.Equal((1f, 1.5f), (objects[0].Scale, objects[1].Scale));
         Assert.Equal((2, 4), (objects[1].CellX, objects[1].CellY));
     }
+
+    [Fact]
+    public void One_entrance_description_ends_the_fallback_to_names_for_the_level()
+    {
+        Assert.Equal(["x/door.arm 2"], Poe2Level.FindEntrances([Room("x/entry.arm", "default"), Room("x/door.arm", "entrance2")]).Select(e => $"{e.Key} {e.Value.Index}"));
+        Assert.Equal(["x/entry.arm 1", "x/exit.arm 2"], Poe2Level.FindEntrances([Room("x/entry.arm", "default"), Room("x/door.arm"), Room("x/exit.arm")])
+            .Select(e => $"{e.Key} {e.Value.Index}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_league_parent_counts_through_a_type_without_a_category()
+    {
+        var types = new Dictionary<string, string>
+        {
+            ["P.ot"] = "version 3\nextends \"nothing\"\n\nBaseEvents\n{\n\tleague_category = \"Abyss\"\n}\n",
+            ["Middle.ot"] = "version 3\nextends \"P\"\n", ["Child.ot"] = "version 3\nextends \"Middle\"\n", ["Direct.ot"] = "version 3\nextends \"P\"\n",
+            ["Plain.ot"] = "version 3\nextends \"nothing\"\n", ["Sibling.ot"] = "version 3\nextends \"Plain\"\n",
+        };
+        Assert.Equal(["Abyss", "Abyss", null], new[] { "Child", "Direct", "Sibling" }.Select(t => Poe2Objects.LeagueCategory(types.GetValueOrDefault, t)));
+        Assert.Equal([false, false, true], new[] { "Child", "Direct", "Sibling" }.Select(t => Poe2Objects.IsServerType(t, types.GetValueOrDefault)));
+    }
+
+    [Fact]
+    public void Two_copies_swapped_are_the_same_and_only_a_shifted_one_is_missing()
+    {
+        Poe2PlacedObject[] captured = [Object("A", 1, 2), Object("A", 5, 6)];
+        var swapped = Poe2Objects.Compare([Object("A", 5, 6), Object("A", 1, 2)], captured);
+        Assert.Equal((2, 2, false, false), (swapped.Placed, swapped.Same, swapped.InOrder, swapped.Exact));
+        Assert.Empty(swapped.Missing);
+        var shifted = Poe2Objects.Compare([Object("A", 5, 7), Object("A", 1, 2)], captured);
+        Assert.Equal((1, 1), (shifted.Placed, shifted.Same));
+        Assert.Contains("A (5, 6)", Assert.Single(shifted.Missing));
+        Assert.Contains("A (5, 7)", Assert.Single(shifted.Extra));
+    }
+
+    [Theory]
+    [InlineData("deco glyph deco")]
+    [InlineData("glyph deco deco")]
+    [InlineData("deco deco")]
+    public void A_story_glyph_is_found_among_a_tiles_decorations(string order)
+    {
+        int y = 0;
+        string Line(string kind) => $"{(kind == "glyph" ? 277 : 24)} {(kind == "glyph" ? 203 : 40 + y++)} 0 -151.711 -1.30899 0 0 -0.608758 0.793356 0 1 \"Metadata/Terrain/a.ao\" \"\" \"Art/a.fmt\" "
+            + (kind == "glyph" ? "\"Metadata/NPC/Four_Act1/ClearfellPosting1\" 0" : "\"Metadata/Terrain/Doodads/Notice\" 0") + "\r\n";
+        byte[] data = [0xff, 0xfe, .. Encoding.Unicode.GetBytes("version 8\r\n" + string.Concat(order.Split(' ').Select(Line)))];
+        var npcs = TileObjectFile.Parse(data).Where(o => AreaObjects.IsPoe2TileNpc(o.Type)).Select(o => (o.Type, o.CellX, o.CellY));
+        Assert.Equal(order.Contains("glyph") ? [("Metadata/NPC/Four_Act1/ClearfellPosting1", 277, 203)] : [], npcs);
+    }
 }

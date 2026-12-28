@@ -212,4 +212,26 @@ public class Act2And3QuestsPoe2TestsDoryani
         Assert.Equal([Defeated, Seen], next.Flags);
         Assert.Single(next.Saves);
     }
+
+    [Fact]
+    public void After_the_handover_blows_and_the_life_bar_are_the_mechs_alone()
+    {
+        var visit = new Visit();
+        visit.Until(() => visit.Session.BossFighting(0));
+        visit.GiveWay();                                                // the last blow takes him to half his life and no further
+        int bars = 0;
+        // Everything aimed at him afterwards does nothing; the mech takes its own.
+        for (int k = 0; k < 40; k++)
+        {
+            visit.Hurt(0, 1000);
+            Assert.Equal(HumanLife / 2, visit.Session.MonsterLife(0));
+        }
+        visit.Until(() => visit.Session.BossFighting(1));
+        int mech = visit.Session.MonsterLife(1);
+        visit.Hurt(1, 1000);
+        Assert.Equal((mech - 1000, HumanLife / 2), (visit.Session.MonsterLife(1), visit.Session.MonsterLife(0)));
+        Assert.DoesNotContain(visit.Run(8), m => m[0] == 0x01 && m[1] == 0xc8 && Convert.ToHexString(m).StartsWith("01C800001001", StringComparison.Ordinal));
+        for (int i = 0; i < 2; i++) if (visit.Session.BossStateValue(i, "boss_life_bar") == 1 && visit.Session.BossStateValue(i, "disable_life_bar") != 1) bars++;
+        Assert.Equal((1, 1), (bars, visit.Session.BossStateValue(1, "boss_life_bar")));      // the mech's alone
+    }
 }

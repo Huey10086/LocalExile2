@@ -371,4 +371,56 @@ public class GroundEffectsPoe2Tests
         Assert.Empty(s.GroundEffectsNow);
         Assert.InRange(s.PlayerLife, 83, 86);                                  // the rest of its 2 s, no more
     }
+
+    [Fact]
+    public void Two_grounds_that_overlap_in_time_burn_as_one_long_one()
+    {
+        List<int> Burn(params (double At, double Seconds)[] grounds)
+        {
+            var s = Player();
+            var lives = new List<int>();
+            int laid = 0;
+            for (int i = 0; i <= 120; i++)
+            {
+                double t = i * 0.05;
+                for (; laid < grounds.Length && t >= grounds[laid].At - 1e-9; laid++)
+                    s.LayGround(new GroundSpecPoe2("CausticCloud", 0, (200, 200), 10, grounds[laid].Seconds, Hostile: true, PerSecond: 8, Key: "g" + laid), t);
+                s.Tick(t);
+                lives.Add(s.PlayerLife);
+                if (t is > 0.2 and < 2.9) Assert.Equal(["caustic_cloud"], s.GroundBuffsOnPlayer);
+            }
+            Assert.Empty(s.GroundEffectsNow);
+            Assert.Empty(s.GroundBuffsOnPlayer);
+            return lives;
+        }
+        var one = Burn((0, 3));
+        Assert.InRange(one[^1], 75, 79);
+        var two = Burn((0, 2), (1, 2));
+        Assert.All(one.Zip(two), l => Assert.InRange(l.First - l.Second, -1, 1));
+    }
+
+    [Fact]
+    public void A_ground_walked_through_counts_in_quarter_seconds_whatever_the_ticks()
+    {
+        // 20 cells at 37 cells a second: 0.54 s in it, from 0.54 to 1.08 s; 40 a second is 21.6 damage, 10 a quarter second.
+        foreach (double step in new[] { 0.01, 0.033, 0.05, 0.1, 0.25 })
+        {
+            var s = Player();
+            s.LayGround(new GroundSpecPoe2("CausticCloud", 0, (230, 200), 10, 9, Hostile: true, PerSecond: 40, Key: "g"), 0);
+            s.Handle(Convert.FromHexString("00630080B400000000"), 0);
+            double on = -1, off = -1;
+            for (int i = 1; i * step < 4; i++)
+            {
+                double t = i * step;
+                s.Tick(t);
+                bool burns = s.GroundBuffsOnPlayer.Count > 0;
+                if (burns && on < 0) on = t;
+                if (!burns && on >= 0 && off < 0) off = t;
+            }
+            Assert.InRange(on, 0.5, 0.54 + 0.25 + step);
+            Assert.InRange(off, 1.08, 1.08 + 0.25 + step);
+            Assert.InRange(100 - s.PlayerLife, 20, 30);
+            Assert.Equal(0, (100 - s.PlayerLife) % 10);
+        }
+    }
 }

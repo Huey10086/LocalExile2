@@ -644,4 +644,37 @@ public class CheckpointTravelPoe2Tests
         for (int i = 3; i <= 20; i++) session.Tick(i * 0.1);
         Assert.Equal(landed, session.Walk.Cell(2));
     }
+
+    [Fact]
+    public void A_missing_last_checkpoint_falls_back_to_the_one_lit_before_it()
+    {
+        var saved = new Saved();
+        var session = Session(saved, activated: [0, 1, 2], x: 597, y: 597, objects: [Checkpoint(400, 400), Checkpoint(600, 600), Waypoint(500, 500)]);
+        Assert.Equal(1, session.LastCheckpoint);
+        Assert.Equal([0, 1], session.ActivatedCheckpoints);
+        Assert.Empty(session.Handle(Pick(3), 1));                                   // the third number is nobody's
+        Assert.Empty(session.Handle(Pick(0), 1.5));                                 // nor the waypoint, never touched
+        Assert.Single(session.Handle(Pick(1), 2), m => Is(m, InstanceMovementPoe2.TeleportId));
+        Assert.InRange(session.Walk.Cell(2).X, 390, 410);
+        session.Tick(3);
+        Assert.Equal((0, "1 0"), (session.LastCheckpoint, string.Join(' ', saved.Checkpoints!)));
+    }
+
+    [Fact]
+    public void Number_0_is_the_waypoint_and_number_1_the_first_checkpoint()
+    {
+        (int X, int Y)? Landed(InstanceSessionPoe2 s, byte number, double at) => s.Handle(Pick(number), at).Any(m => Is(m, InstanceMovementPoe2.TeleportId)) ? s.Walk.Cell(at) : null;
+        foreach (bool waypoint in new[] { true, false })
+        {
+            var session = Session(new Saved(), activated: [1, 0], waypoints: [waypoint ? "G1_2" : "G1_town"],
+                objects: [Checkpoint(205, 200), Checkpoint(595, 600), Waypoint(600, 600)]);
+            (int X, int Y)? zero = Landed(session, 0, 1);
+            if (!waypoint) Landed(session, 2, 3);
+            var one = Landed(session, 1, 5);
+            Assert.Equal(waypoint, zero is { X: > 590 and < 610, Y: > 590 and < 610 });
+            Assert.Equal(waypoint, zero is not null);
+            Assert.InRange(one!.Value.X, 195, 215);
+            Assert.InRange(one.Value.Y, 190, 210);
+        }
+    }
 }
