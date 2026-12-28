@@ -207,6 +207,15 @@ public class GearSkillsPoe2Tests
     }
 
     [Fact]
+    public void An_unaffordable_life_surcharge_rejects_the_whole_cast_before_paying_mana()
+    {
+        var session = InWorld(Contagion, Item(Weapon1, Wand, (10, 100), (12, 200)));
+        int life = session.PlayerLife, mana = session.PlayerMana;
+        Assert.Equal(0, Dot(session));
+        Assert.Equal((life, mana), (session.PlayerLife, session.PlayerMana));
+    }
+
+    [Fact]
     public void The_wands_own_spell_takes_them_too()
     {
         var s = InWorld(Contagion, Item(Weapon1, Wand, (2, 20), (3, 25)));

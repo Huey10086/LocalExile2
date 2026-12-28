@@ -24,9 +24,32 @@ leech is calculated on the physical share after mitigation, limited to the
 life actually removed before culling. Gear can include fire, cold or lightning
 damage, or switch physical life leech to chaos. Alternating basic swings keep
 the selected hand's local leech rates. Spell leech applies to hit damage.
-Gem spell damage and critical chance per 100 maximum life check for a
-non-channelled spell. Skill cost checks accept both gem and effect type lists.
+Gem spell damage per 100 maximum life checks for a non-channelled spell.
+Skill cost checks accept both gem and effect type lists. Spell critical
+bonuses need a skill implementation that rolls spell critical strikes.
 
 Still unverified are local leech on secondary skill paths without a hand
 snapshot, conversion of leech to shield and distribution to allies, alternate
 resource systems, and the client presentation of costs and grant-only skills.
+
+## Equipment triggers
+
+A successful charm activation can start shield recharge, grant rage, double
+armour for mitigation, restore from the other flask type or create stationary
+consecrated ground. A free activation does not transfer charges. Mana flasks
+can start shield recharge too. Block uses complete tenths of current mana
+before paying or restoring resources. Power charge gain from attack critical
+strikes respects the skill's prohibition on generating charges.
+
+Rage affects melee damage, mitigation, regeneration and stun threshold. A
+shield can absorb a hit that still grants rage. Six incoming ailment duration
+modifiers use the signs encoded by their individual stats. Outgoing player
+stun and freeze buildup modifiers exclude other actors.
+
+## Offline coverage
+
+Run the Core tests filtered to UniqueWornRulesTests, UniqueTriggerTests,
+GearSkillsPoe2Tests, InstanceGemsPoe2Tests and CombatRulesPoe2Tests.
+The cases use synthetic items and controlled time. They check server state
+and keep client rendering, unmodelled support interactions and a complete
+catalog audit outside this evidence.

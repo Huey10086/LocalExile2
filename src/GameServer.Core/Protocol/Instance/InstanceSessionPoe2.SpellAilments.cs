@@ -85,18 +85,20 @@ public sealed partial class InstanceSessionPoe2
             a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds);
             sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, skillId, values: [-(int)Math.Round(a.Slow * 100)]));
         }
+        double freezeScale = _hitBy == null
+            ? Math.Max(0, 1 + S(CombatStatsLocked(now), "hit_damage_freeze_multiplier_+%") / 100d) : 1;
         // With the stun bar (wave 92) freeze and electrocute build up as the client's bars (InstanceSessionPoe2.StunBar.cs).
         if (StunBar)
         {
             var (freezeMore, canElectrocute, electrocuteMore) = BarStats(stat, flag);
             bool freezes = canFreeze && !flag("never_freeze") && !flag("never_freeze_or_chill");
             canElectrocute &= !mods.NeverInflicts.Contains(AilmentPoe2.Electrocute);
-            sent.AddRange(BarColdLightning(i, freezes ? cold : 0, lightning, freezeMore, canElectrocute, electrocuteMore, skillId, now));
+            sent.AddRange(BarColdLightning(i, freezes ? cold : 0, lightning, freezeMore * freezeScale, canElectrocute, electrocuteMore, skillId, now));
         }
         else if (cold > 0 && canFreeze && !flag("never_freeze") && !flag("never_freeze_or_chill") && now >= a.FrozenUntil)
         {
             if (now - a.BuildupAt > FreezeBuildupSeconds) a.Buildup = 0;
-            a.Buildup += cold * (1 + stat("active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);
+            a.Buildup += cold * freezeScale * (1 + stat("active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);
             a.BuildupAt = now;
             if (a.Buildup >= FreezeLimit(i, threshold, now))
             {

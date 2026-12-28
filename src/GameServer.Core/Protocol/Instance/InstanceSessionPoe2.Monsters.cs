@@ -680,6 +680,8 @@ public sealed partial class InstanceSessionPoe2
                 yield return message;
         }
         measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
+        if (LastDefence == DefenceOutcome.Blocked)
+            foreach (var packet in UniqueBlock(now)) yield return packet;
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.
         int damage = PlayerHitTaken(monster, attack, rolled, now);
@@ -691,6 +693,12 @@ public sealed partial class InstanceSessionPoe2
                 block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
                 player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
         int shield = Math.Min(damage, _playerEnergyShield);
+        if (damage > 0)
+        {
+            _rage.Damaged(now);
+            if (CombatRules && S(CombatStatsLocked(now), "gain_x_rage_when_hit") is > 0 and var gain)
+                _rage.Adjust(gain, now, RageLimit(now));
+        }
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)
@@ -709,6 +717,7 @@ public sealed partial class InstanceSessionPoe2
         if (absorbedByMana > 0) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield - absorbedByMana));
+        if (_playerLife == 0) _rage.Clear();
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)

@@ -874,7 +874,8 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        int damage = Increased(_random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), a.Increase);
+        var (lo, hi) = !a.Attack.Projectile ? MeleeRageDamage(now) : default;
+        int damage = Increased(_random.Next(a.Attack.MinimumDamage + lo, Math.Max(a.Attack.MinimumDamage + lo, a.Attack.MaximumDamage + hi) + 1), a.Increase);
         // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour
         // (a gem's attack lands through HitMonster: this one is the weapon's own, all physical).
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
@@ -894,7 +895,15 @@ public sealed partial class InstanceSessionPoe2
                 ? PlayerProjectileHit(a.SkillId, MonsterId(a.Monster), shotFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), shotFlags, angle, sequence: null)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
+        int before = _monsterLife[a.Monster];
+        bool critical = attack && CombatRules && LastAttackCritical;
         foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now, taken, attack, a.Leech)) yield return m;
+        if (before > _monsterLife[a.Monster])
+        {
+            if (critical)
+                foreach (var m in CriticalCharge(GemModifiers(a.SkillId), now)) yield return m;
+            if (!a.Attack.Projectile) MeleeRage(now);
+        }
     }
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;

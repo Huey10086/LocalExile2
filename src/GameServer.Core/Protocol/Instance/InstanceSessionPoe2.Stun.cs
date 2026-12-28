@@ -89,7 +89,11 @@ public sealed partial class InstanceSessionPoe2
     public bool PlayerHeavyStunned(double now) { lock (_lock) return _playerPoise.HeavyStunned(now); }
 
     /// <summary>The player's heavy stun build-up as a share of its threshold (its maximum life).</summary>
-    public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / Math.Max(1, _maximumLife); } }
+    private double PlayerStunThreshold(Dictionary<string, int> stats, double now) =>
+        Math.Max(1d, (_maximumLife + (double)S(stats, "stun_threshold_+")) *
+            (1 + S(stats, "stun_threshold_+%_per_rage") * RageAt(now) / 100d));
+
+    public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / PlayerStunThreshold(CombatStatsLocked(observationTime), observationTime); } }
 
     // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player. Without StunMessages only a hit while
     // sprinting stuns it (InstanceSessionPoe2.SprintFall.cs).
@@ -109,6 +113,8 @@ public sealed partial class InstanceSessionPoe2
         if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale;
+        if (_hitBy == null)
+            stunDamage *= Math.Max(0, 1 + S(CombatStatsLocked(now), "hit_damage_stun_multiplier_+%") / 100d);
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
@@ -213,7 +219,8 @@ public sealed partial class InstanceSessionPoe2
         if (!StunMessages || _playerLife <= 0) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
-        double threshold = Math.Max(1, _maximumLife);
+        var stats = CombatStatsLocked(now);
+        double threshold = PlayerStunThreshold(stats, now);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
         _playerPoise.NoDecayUntil = DecayHeldUntil();
         var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,

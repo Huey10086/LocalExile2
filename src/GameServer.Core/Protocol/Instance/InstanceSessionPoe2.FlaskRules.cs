@@ -83,6 +83,7 @@ public sealed partial class InstanceSessionPoe2
             charges_before = entry.Item.Charges, spent = kept ? 0 : use.PerUse, life = use.Life, mana = use.Mana,
             instant = use.Instant, duration = use.Seconds }, action: true));
         var sent = new List<byte[]> { change };
+        TriggerUniqueFlask(Poe2FlaskRules.KindOf(flask), stats, now, kept ? 0 : use.PerUse, sent);
         foreach (var (pool, amount) in new[] { (InstanceCombatPoe2.LifePool, use.Life), (InstanceCombatPoe2.ManaPool, use.Mana) })
         {
             if (amount <= 0) continue;
@@ -264,6 +265,7 @@ public sealed partial class InstanceSessionPoe2
                     if (ailment == immune) CleansePlayerAilment(immune, now, sent);
                 }
             }
+            TriggerUniqueCharm(local, stats, now, use.CharmSeconds, kept ? 0 : use.PerUse, sent);
             sent.AddRange(CharmOnUse(local, stats, now));
         }
         return sent;
@@ -291,6 +293,8 @@ public sealed partial class InstanceSessionPoe2
     private void EndCharms()
     {
         _charmActiveUntil.Clear();
+        _doubleArmourUntil = double.NegativeInfinity;
+        _charmGround.Clear();
         _ailmentImmuneUntil.Clear();
     }
 

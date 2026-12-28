@@ -217,6 +217,11 @@ public sealed partial class InstanceSessionPoe2
         }
         if (g.Gem.Is("ShieldSkill") && ShieldHitBasis(g.Gem, combat) is { } shield)
             weapon = weapon with { MinimumDamage = shield.Min, MaximumDamage = shield.Max };
+        if (!weapon.Projectile && g.Gem.Is("Melee"))
+        {
+            var (lo, hi) = MeleeRageDamage(now);
+            weapon = weapon with { MinimumDamage = weapon.MinimumDamage + lo, MaximumDamage = weapon.MaximumDamage + hi };
+        }
         var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo)
         {
             Leech = WeaponLeech(Poe2Equipment.MainRow(_weaponSet)),
@@ -458,6 +463,12 @@ public sealed partial class InstanceSessionPoe2
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        if (use is null && melee)
+        {
+            var (lo, hi) = MeleeRageDamage(now);
+            minimum += lo;
+            maximum += hi;
+        }
         int damage = Increased(_random.Next(minimum, Math.Max(minimum, maximum) + 1), use?.PassiveIncrease ?? 0);
         if (HasBuff(MonsterId(i), "parried", now)) damage = Increased(damage, 50);
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
@@ -487,6 +498,12 @@ public sealed partial class InstanceSessionPoe2
         finally { _stunHitMelee = false; }
         foreach (var m in WornHitRecovery(i, before - _monsterLife[i], types, now, true, use?.Leech ?? default))
             yield return m;
+        if (before > _monsterLife[i])
+        {
+            if (roll is { } attackRoll && attackRoll.CriticalRoll < attackRoll.CriticalChance)
+                foreach (var msg in CriticalCharge(use?.Modifiers, now)) yield return msg;
+            if (melee) MeleeRage(now);
+        }
         if (use is null) yield break;
         if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && use.Gem.Is("Strike"))
             GainCombo(use.SkillId, now);

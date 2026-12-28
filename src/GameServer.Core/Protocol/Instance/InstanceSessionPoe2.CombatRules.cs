@@ -107,7 +107,7 @@ public sealed partial class InstanceSessionPoe2
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
                 + S(s, "base_physical_damage_reduction_rating_no_display");
-            return Math.Max(0, flat * (1 + (S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * (1 + (S(s, "armour_+%_per_rage") * RageAt(now) + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -155,16 +155,20 @@ public sealed partial class InstanceSessionPoe2
         return Poe2CombatRules.CappedResistance(value, maximum);
     }
 
-    /// <summary>The player's chance to block (percent): the worn shield's (or buckler's) with block_chance_+%, capped.</summary>
+    /// <summary>Block chance combines shield, flat and current-mana bonuses before applying increases and the cap.</summary>
     public int PlayerBlockChance(double now)
     {
         lock (_lock)
         {
-            if (Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is not { } worn
-                || _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is not { } type) return 0;
             var s = CombatStatsLocked(now);
-            return Poe2CombatRules.BlockChance(Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash),
-                S(s, "block_chance_+%"), S(s, "additional_maximum_block_%"));
+            int block = S(s, "additional_block_%");
+            if (_maximumMana > 0)
+                block += (int)(10L * Math.Clamp(_playerMana, 0, _maximumMana) / _maximumMana)
+                    * S(s, "additional_block_%_per_10%_current_mana");
+            if (Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is { } worn
+                && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
+                block += Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash);
+            return Poe2CombatRules.BlockChance(block, S(s, "block_chance_+%"), S(s, "additional_maximum_block_%"));
         }
     }
 
@@ -196,8 +200,10 @@ public sealed partial class InstanceSessionPoe2
     {
         if (amount <= 0) return 0;
         double left = type == Poe2DamageType.Physical
-            ? amount * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount))
+            ? amount * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now) * (now < _doubleArmourUntil ? 2 : 1), amount))
             : amount * Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
+        if (type == Poe2DamageType.Physical && RageAt(now) is > 0 and var rage)
+            left *= Math.Max(0, 1 + rage * S(CombatStatsLocked(now), "physical_damage_taken_+%_per_rage") / 100d);
         return Math.Max(0, (int)Math.Round(left, MidpointRounding.AwayFromZero));
     }
 
@@ -383,17 +389,16 @@ public sealed partial class InstanceSessionPoe2
             _lifeRegenFraction = 0;
             yield break;
         }
-        double perSecond = 0;
-        {
-            int rate = S(s, "life_regeneration_rate_per_minute_%");
-            int surrounded = S(s, "life_regeneration_rate_per_minute_%_while_surrounded");
-            if (surrounded != 0 && Surrounded(Walk.Cell(now), s, now)) rate += surrounded;
-            int flat = S(s, "base_life_regeneration_rate_per_minute");
-            int perTen = S(s, "base_life_regeneration_rate_per_minute_per_10_intelligence");
-            if (perTen != 0) flat += perTen * (CurrentSheet().Intelligence / 10);
-            perSecond += (_maximumLife * (rate / 100.0) + flat) / 60;
-            perSecond *= 1 + (S(s, "life_regeneration_rate_+%") + S(s, "life_and_mana_regeneration_rate_+%")) / 100.0;
-        }
+        double perSecond = _maximumLife * .05 * ConsecrationEffect(now);
+        int rate = S(s, "life_regeneration_rate_per_minute_%");
+        int surrounded = S(s, "life_regeneration_rate_per_minute_%_while_surrounded");
+        if (surrounded != 0 && Surrounded(Walk.Cell(now), s, now)) rate += surrounded;
+        int flat = S(s, "base_life_regeneration_rate_per_minute")
+            + RageAt(now) * S(s, "base_life_regeneration_rate_per_minute_per_rage");
+        int perTen = S(s, "base_life_regeneration_rate_per_minute_per_10_intelligence");
+        if (perTen != 0) flat += perTen * (CurrentSheet().Intelligence / 10);
+        perSecond += (_maximumLife * (rate / 100.0) + flat) / 60;
+        perSecond *= 1 + (S(s, "life_regeneration_rate_+%") + S(s, "life_and_mana_regeneration_rate_+%")) / 100.0;
         if (perSecond <= 0) yield break;
         _lifeRegenFraction += Math.Max(0, now - from) * perSecond;
         int gain = (int)_lifeRegenFraction;

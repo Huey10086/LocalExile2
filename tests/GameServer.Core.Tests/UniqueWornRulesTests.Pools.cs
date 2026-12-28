@@ -6,7 +6,7 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 [Collection(nameof(Poe2Uniques))]
-public sealed class UniqueWornRulesTests
+public sealed class UniqueWornRulesTestsPools
 {
     private static readonly Poe2Items.ItemType Ring = new("Metadata/Items/Rings/FourRingBase", 2697, "Ring",
         4268193763, 1, 1, 1, 1, ["Base", "LocalStats", "Mods", "Sockets"], ClassName: "Ring");
@@ -127,6 +127,19 @@ public sealed class UniqueWornRulesTests
             Assert.Equal(mana, before - s.PlayerMana);
         }, Hit(Poe2DamageType.Physical), (uint)shield, ("base_maximum_energy_shield", shield),
             ("base_maximum_mana", 100), ("base_damage_removed_from_mana_before_life_%", 50));
+    }
+
+    [Fact]
+    public void A_landed_hit_grants_rage_even_when_fully_absorbed_by_shield()
+    {
+        WithRing(s =>
+        {
+            Assert.Equal(0, s.RageAt(0));
+            FirstHit(s, 0, 100);
+            Assert.Equal(5, s.RageAt(1));
+            Assert.Equal(0, s.RageAt(6));
+        }, Hit(Poe2DamageType.Physical), 100, ("base_maximum_energy_shield", 100),
+            ("gain_x_rage_when_hit", 5));
     }
 
     [Fact]

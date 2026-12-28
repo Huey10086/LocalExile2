@@ -293,6 +293,8 @@ public sealed partial class InstanceSessionPoe2
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
         ForgetCombatStats();   // wave 104
+        if (_rage.HasBalance)
+            _rage.Trim(RagePool.Maximum + S(PlayerStatBag(), "maximum_rage"));
         _wornAttackSpeed = ReadWornAttackSpeed();
         if (_handsWorn.Main != WornType(Poe2Equipment.MainRow(_weaponSet))?.Hash || _handsWorn.Off != OffHand?.Hash)
             RefreshWeaponEffects();

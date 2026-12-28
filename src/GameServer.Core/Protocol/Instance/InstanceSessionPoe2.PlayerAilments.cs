@@ -93,6 +93,22 @@ public sealed partial class InstanceSessionPoe2
         return parts.Sum(p => p.Amount);
     }
 
+    // Combine reductions within each stat. The poison and bleed stats encode increases instead.
+    internal double IncomingDuration(PlayerAilmentPoe2 ailment, double now)
+    {
+        var s = CombatStatsLocked(now);
+        return ailment switch
+        {
+            PlayerAilmentPoe2.Chill => SelfDuration(-S(s, "base_self_chill_duration_-%")),
+            PlayerAilmentPoe2.Freeze => SelfDuration(-S(s, "base_self_freeze_duration_-%")),
+            PlayerAilmentPoe2.Shock => SelfDuration(-S(s, "base_self_shock_duration_-%")),
+            PlayerAilmentPoe2.Ignite => SelfDuration(-S(s, "base_self_ignite_duration_-%")),
+            PlayerAilmentPoe2.Poison => SelfDuration(S(s, "self_poison_duration_+%")),
+            PlayerAilmentPoe2.Bleed => SelfDuration(S(s, "self_bleed_duration_+%")),
+            _ => 1
+        };
+    }
+
     // After a hit that the player survived: its ailments, their buffs and the charms they trigger.
     private IEnumerable<byte[]> AilmentsOnPlayer(double now)
     {
@@ -114,8 +130,11 @@ public sealed partial class InstanceSessionPoe2
             double effect = Poe2AilmentConstants.ChillEffectMultiplier * cold / threshold
                 * (1 + hit.Stat("active_skill_chill_effect_+%_final") / 100.0) * (1 + hit.Stat("stormweaver_chill_effect_+%_final") / 100.0);
             effect = Math.Min(Poe2AilmentConstants.ChillMaxEffect, effect);
-            if (effect >= MinimumChillPercent)
-                sent.AddRange(ApplyBuff(PlayerId, "chilled", Poe2AilmentConstants.ChillSecondsPlayer, now, values: [-(int)Math.Round(effect)]));
+            double chill = Poe2AilmentConstants.ChillSecondsPlayer * IncomingDuration(PlayerAilmentPoe2.Chill, now);
+            if (effect >= MinimumChillPercent && chill > 0)
+            {
+                sent.AddRange(ApplyBuff(PlayerId, "chilled", chill, now, values: [-(int)Math.Round(effect)]));
+            }
         }
         if (cold > 0 && !PlayerFrozen(now) && !hit.Has("never_freeze") && !hit.Has("never_freeze_or_chill")
             && !PlayerAilmentImmune(PlayerAilmentPoe2.Freeze, now))
@@ -124,32 +143,37 @@ public sealed partial class InstanceSessionPoe2
             if (_playerFreezeBar.Add(gain, Math.Max(1, _maximumLife), now)) sent.AddRange(FreezePlayer(now));
         }
         if (lightning > 0 && !hit.Has("never_shock") && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now)
+            && IncomingDuration(PlayerAilmentPoe2.Shock, now) is > 0 and var shockScale
             && Rolled(lightning / threshold * Poe2AilmentConstants.ShockChanceMultiplier / 100.0
                 * (1 + hit.Stat("shock_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_shock_chance_+%_final") / 100.0)))
         {
             _playerShock = Math.Max(now < _playerShockUntil ? _playerShock : 0, Poe2AilmentConstants.BaseShockMagnitude / 100.0);
-            _playerShockUntil = now + Poe2AilmentConstants.ShockSecondsPlayer;
-            sent.AddRange(ApplyBuff(PlayerId, "shocked", Poe2AilmentConstants.ShockSecondsPlayer, now, values: [(int)Math.Round(_playerShock * 100)]));
+            _playerShockUntil = now + Poe2AilmentConstants.ShockSecondsPlayer * shockScale;
+            sent.AddRange(ApplyBuff(PlayerId, "shocked", _playerShockUntil - now, now, values: [(int)Math.Round(_playerShock * 100)]));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Shock, now));
         }
         if (fire > 0 && !hit.Has("never_ignite") && !PlayerAilmentImmune(PlayerAilmentPoe2.Ignite, now)
+            && IncomingDuration(PlayerAilmentPoe2.Ignite, now) is > 0 and var igniteScale
             && Rolled(fire / threshold * Poe2AilmentConstants.IgniteChanceMultiplier / 100.0
                 * (1 + hit.Stat("ignite_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_ignite_chance_+%_final") / 100.0)))
         {
-            sent.AddRange(AddPlayerDot("ignite", DotBase(Poe2DamageType.Fire, fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0, Poe2AilmentConstants.IgniteSeconds,
+            sent.AddRange(AddPlayerDot("ignite", DotBase(Poe2DamageType.Fire, fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0,
+                Poe2AilmentConstants.IgniteSeconds * igniteScale,
                 stacks: false, "ignited", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Ignite, now));
         }
-        if (physical + chaos > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Poison, now) && Rolled(PoisonChance(hit)))
+        if (physical + chaos > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Poison, now)
+            && IncomingDuration(PlayerAilmentPoe2.Poison, now) is > 0 and var poisonScale && Rolled(PoisonChance(hit)))
         {
             sent.AddRange(AddPlayerDot("poison", PoisonBase(physical + chaos, now) * Poe2AilmentConstants.PoisonPercentPerMinute / 6000.0,
-                Poe2AilmentConstants.PoisonSeconds, stacks: true, "poison", now));
+                Poe2AilmentConstants.PoisonSeconds * poisonScale, stacks: true, "poison", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Poison, now));
         }
-        if (physical > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Bleed, now) && Rolled(BleedChance(hit)))
+        if (physical > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Bleed, now)
+            && IncomingDuration(PlayerAilmentPoe2.Bleed, now) is > 0 and var bleedScale && Rolled(BleedChance(hit)))
         {
             sent.AddRange(AddPlayerDot("bleeding", DotBase(Poe2DamageType.Physical, physical, now) * Poe2AilmentConstants.BleedingPercentPerMinute / 6000.0,
-                Poe2AilmentConstants.BleedingSeconds, stacks: false, "bleeding", now));
+                Poe2AilmentConstants.BleedingSeconds * bleedScale, stacks: false, "bleeding", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Bleed, now));
         }
         foreach (var m in sent) yield return m;
@@ -181,10 +205,12 @@ public sealed partial class InstanceSessionPoe2
     // A held skill's hold stays and goes on after the thaw, as after a heavy stun (InstanceSessionPoe2.Stun.cs).
     private IEnumerable<byte[]> FreezePlayer(double now)
     {
-        _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer;
+        double frozen = Poe2AilmentConstants.FreezeSecondsPlayer * IncomingDuration(PlayerAilmentPoe2.Freeze, now);
+        if (frozen <= 0) yield break;
+        _playerFrozenUntil = now + frozen;
         InterruptAttack(now);
         HoldWalk(_playerFrozenUntil, now);
-        foreach (var m in ApplyBuff(PlayerId, "frozen", Poe2AilmentConstants.FreezeSecondsPlayer, now)) yield return m;
+        foreach (var m in ApplyBuff(PlayerId, "frozen", frozen, now)) yield return m;
         foreach (var m in PlayerAilmentNow(PlayerAilmentPoe2.Freeze, now)) yield return m;
     }
 
