@@ -392,6 +392,39 @@ public class CosmeticLooksPoe2Tests : SharedState
         Assert.Empty(session.Pets);
     }
 
+    [Theory]
+    [InlineData((byte)1, 11u, MaceSkin)]     // a weapon skin
+    [InlineData((byte)2, 12u, Flames)]       // a weapon effect
+    [InlineData((byte)10, 13u, Wings)]       // a back attachment
+    public void Taking_the_last_cosmetic_off_sends_the_items_own_look_again(byte slot, uint record, uint hash)
+    {
+        // Live 2026-12-25: with nothing else worn, only the empty worn table went out and the model kept the skin.
+        var (session, _) = Enter([]);
+        Assert.Contains(Looks(session.Handle(Pick(slot, record), 1).Single(IsLook)), l => l.SkinHash == hash || l.EffectHash == hash);
+
+        var off = session.Handle(Pick(slot, 0), 2);
+
+        Assert.Equal(InstanceShopPoe2.WornId, Id(off[0]));
+        var looks = Looks(off.Single(IsLook));
+        Assert.Contains(((byte)0, (ushort)52869, 0u, (ushort)0, 0u, (ushort)52869), looks);
+        Assert.All(looks, l => Assert.Equal((0u, 0u), (l.SkinHash, l.EffectHash)));
+        if (slot == 10) Assert.Contains(looks, l => l.Slot == 7 && l.Art == 0);
+        // Nothing changed: no look again.
+        Assert.DoesNotContain(session.Handle(Pick(slot, 0), 3), IsLook);
+    }
+
+    [Fact]
+    public void One_skin_after_another_shows_the_last_and_then_the_items_own()
+    {
+        var (session, _) = Enter([]);
+        session.Handle(Pick(1, 11), 1);
+        session.Handle(Pick(2, 12), 2);
+        var one = Looks(session.Handle(Pick(1, 0), 3).Single(IsLook)).Single(l => l.Slot == 0);
+        Assert.Equal((0u, Flames), (one.SkinHash, one.EffectHash));     // the other one stays
+        var none = Looks(session.Handle(Pick(2, 0), 4).Single(IsLook)).Single(l => l.Slot == 0);
+        Assert.Equal((0u, 0u, (ushort)52869), (none.SkinHash, none.EffectHash, none.Art));
+    }
+
     [Fact]
     public void Taking_an_attachment_off_empties_its_slot_and_its_stat()
     {
