@@ -10,6 +10,10 @@
       <_Parameter1>GameServer.TestSupport.ShuffledOrder</_Parameter1>
       <_Parameter2>$(MSBuildProjectName)</_Parameter2>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="Xunit.TestFrameworkAttribute">
+      <_Parameter1>GameServer.TestSupport.QueuedRun</_Parameter1>
+      <_Parameter2>$(MSBuildProjectName)</_Parameter2>
+    </AssemblyAttribute>
     <AssemblyAttribute Include="Xunit.TestCollectionOrdererAttribute">
       <_Parameter1>GameServer.TestSupport.ShuffledOrder</_Parameter1>
       <_Parameter2>$(MSBuildProjectName)</_Parameter2>
