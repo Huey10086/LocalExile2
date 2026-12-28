@@ -76,7 +76,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (!InWorld) return sent;
         // Told before the roll's own answer (.WasdSprint.cs). A sprint the option below keeps after the release keeps the key too.
-        if (MovesByDirection && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(ShowSprintKey(down));
+        if (MovesByDirection && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(down ? ShowSprintKey(true) : SprintKeyUp(now));
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
             sent.AddRange(EndCoast(now));
@@ -99,7 +99,7 @@ public sealed partial class InstanceSessionPoe2
             // The option "sprint continues with move input" (C→S 0x2e8, wave 87) keeps a sprint while the player walks.
             if (!SprintKeepsOnRelease)
             {
-                if (_gamepad) sent.AddRange(ShowSprintKey(false));
+                if (_gamepad) sent.AddRange(SprintKeyUp(now));
                 sent.AddRange(ReleaseSprint(now));
             }
         }
@@ -156,10 +156,12 @@ public sealed partial class InstanceSessionPoe2
         return InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, _allHitsStunShown ? 1 : 0)]);
     }
 
-    private IEnumerable<byte[]> SprintTick(double now) => [.. SprintStep(now), .. SprintStunFlag(now), .. AgilityTick(now)];
+    private IEnumerable<byte[]> SprintTick(double now) => [.. SprintKeyTick(now), .. SprintStep(now), .. SprintStunFlag(now), .. AgilityTick(now)];
 
     // Whether a roll plays that a press now does not replace.
     private bool RollsOn(double now) => _roll is { Motion: null } r && now < r.End - DodgeRollQueueSeconds;
+
+    private static double SprintStartOf(DodgeRollMove r) => r.Began + (r.End - r.Began) * SprintStartDelay / DodgeRollSeconds;
 
     // When the roll that a press now can sprint out of began. A press during a roll starts none (InstanceSessionPoe2.Dodge.cs), and the
     // client sprints only at a roll's sprint_start: before that it is the roll in progress, after it none, until the key still held starts
@@ -168,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!MovesByDirection || _sprinting || !RollsOn(now)) return now;
         var r = _roll!;
-        return now < r.Began + (r.End - r.Began) * SprintStartDelay / DodgeRollSeconds ? r.Began : null;
+        return _sprintKeyToldUp < r.Began && now < SprintStartOf(r) ? r.Began : null;
     }
 
     // The roll's button held on through a sprint: a gamepad's client asks for the roll again, without the press flag, once

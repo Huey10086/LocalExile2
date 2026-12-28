@@ -44,8 +44,34 @@ public sealed partial class InstanceSessionPoe2
     private double _sprintRollBegan, _sprintRollSeconds;
     private bool _sprintTurns = true, _sprintFast = true, _sprintHeldOn, _sprintLetGo;
 
+    // When a release that waits is told, and when the last one was.
+    private double? _sprintKeyUpAt;
+    private double _sprintKeyToldUp = double.NegativeInfinity;
+
+    // The key let go. The client turns a roll into a sprint at its sprint_start only while the key is held and was so from the roll's start
+    // on (Actor +0x2b2 bit 5 and +0x935 on 27643583: 0x141eef3f5; the roll's start sets the second, 0x14222a1a0, and a release told clears it
+    // for the rest of the roll, 0x14223d07c). So a release in a roll is told just before that, and one taken back by then is not told at all.
+    private IEnumerable<byte[]> SprintKeyUp(double now)
+    {
+        if (!_sprinting && _sprintKeyShown && RollsOn(now) && SprintStartOf(_roll!) - WasdSprintLead is var due && now < due)
+        {
+            _sprintKeyUpAt = due;
+            return [];
+        }
+        _sprintKeyToldUp = now;
+        return ShowSprintKey(false);
+    }
+
+    private IEnumerable<byte[]> SprintKeyTick(double now)
+    {
+        if (_sprintKeyUpAt is not double due || now < due && RollsOn(now)) return [];
+        _sprintKeyToldUp = now;
+        return ShowSprintKey(false);
+    }
+
     private IEnumerable<byte[]> ShowSprintKey(bool held)
     {
+        _sprintKeyUpAt = null;
         if (_sprintKeyShown == held) return [];
         _sprintKeyShown = held;
         return [SprintState(PlayerId, held)];

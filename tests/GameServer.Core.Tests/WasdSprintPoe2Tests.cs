@@ -135,8 +135,8 @@ public class WasdSprintPoe2Tests
         session.Handle([0x02, 0x00, 0, PlayerInputPoe2.Gamepad], 0);
         session.Handle(Move(180, 0), 0);
         session.Handle(Roll, 0);
-        Assert.Contains(session.Handle(RollReleased, 0.1), m => m.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
-        Run(session, 0.1, 1.2);
+        session.Handle(RollReleased, 0.1);
+        Assert.InRange(Assert.Single(Run(session, 0.1, 1.2), m => m.Message.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false))).At, 0.42, 0.44);
         Assert.False(session.Sprinting);
     }
 
@@ -216,6 +216,49 @@ public class WasdSprintPoe2Tests
         Assert.InRange(FirstWith(sent, InstanceSessionPoe2.SprintTurnLimitStat, 1)!.Value, 1.48, 1.50);
         Assert.InRange(FirstWith(sent, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)!.Value, 2.0, 2.02);
         Assert.True(session.Sprinting);
+    }
+
+    // Two quick presses, the second held: let go 0.11 s into the roll and down again at 0.19 s, as in the log of 2026-12-28. The client sprints at
+    // the roll's sprint_start only when it was told of no release since the roll began, so it hears of none.
+    [Theory]
+    [InlineData(PlayerInputPoe2.Wasd, 0.11, 0.19)]
+    [InlineData(PlayerInputPoe2.Wasd, 0.16, 0.24)]
+    [InlineData(PlayerInputPoe2.Gamepad, 0.11, 0.19)]
+    public void Two_quick_presses_are_one_held_key_to_the_client(byte device, double up, double down)
+    {
+        if (device == PlayerInputPoe2.Gamepad && !Poe2Build.Is101) return;
+        var session = InWorld();
+        session.Handle([0x02, 0x00, 0, device], 0);
+        session.Tick(0);
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        var sent = Run(session, 0, up);
+        sent.AddRange(session.Handle(KeyUp, up).Select(m => (up, m)));
+        sent.AddRange(Run(session, up, down));
+        sent.AddRange(session.Handle(KeyDown, down).Concat(session.Handle(Roll, down)).Select(m => (down, m)));
+        sent.AddRange(Run(session, down, 1.3));
+        Assert.DoesNotContain(sent, m => Is(m.Message, InstanceSessionPoe2.SprintStateId));
+        Assert.InRange(FirstWith(sent, InstanceSessionPoe2.IsSprintingStat, 1)!.Value, 0.42, 0.44);
+        Assert.True(session.Sprinting);
+        // Let go in the sprint: told at once.
+        Assert.Contains(session.Handle(KeyUp, 1.3), m => m.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
+    }
+
+    // The client has heard of the release by then, so nothing makes its roll a sprint: no stats of one either.
+    [Fact]
+    public void A_key_pressed_again_after_the_release_was_told_starts_no_sprint_in_that_roll()
+    {
+        var session = InWorld();
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        session.Handle(KeyUp, 0.1);
+        Assert.Contains(Run(session, 0.1, 0.44), m => m.Message.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
+        session.Handle(KeyDown, 0.45);
+        session.Handle(Roll, 0.45);
+        Run(session, 0.45, 1.5);
+        Assert.False(session.Sprinting);
     }
 
     [Fact]
