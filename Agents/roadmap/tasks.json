@@ -8783,8 +8783,8 @@
     "test": "GamepadSkillBarPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PlayerInputPoe2Tests and NpcReachPoe2Tests.A_gamepad_player_talks_from_farther_away passed on 023e9068, client build 27643583, read from the client and played on the server alone. The mode is the input device (Player +0x44f, S→C 0x2f9 flag 0x1000), named by the client with C→S 0x200."
   },
   {
     "id": "SAVE-33",

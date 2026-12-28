@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -14,6 +15,25 @@ public class NpcReachPoe2Tests
     static ServerObjectPoe2 Npc(string name, int x, params (string Name, int Value)[] states) => new(Folder + name, x, 200,
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"],
         SharedStates: [.. states.Select(s => s.Value)]) { StateDefaults = [.. states.Select(s => (s.Name, s.Value))] };
+
+    // With a gamepad the client talks from 30 cells and the sizes away instead of 13 (0x141c35e40), an object's own mouse distance left out.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    public void A_gamepad_player_talks_from_farther_away(int mouseDistance)
+    {
+        if (!Poe2Build.Is101) return;
+        double Stop(byte device)
+        {
+            var npc = Npc("Una", 300) with { Interaction = new(4, mouseDistance) };
+            var session = new InstanceSessionPoe2(new(200, 200, 100), walkSpeed: 10, serverObjects: [npc], area: Poe2Areas.ById("G1_town")) { ClientDevice = device };
+            session.Handle(AreaGenerated, 0);
+            return 300 - WalkUp(session).Cells[^1].X;
+        }
+        double size = 4, own = Poe2ClientReach.Player.Size;
+        Assert.InRange(Stop(PlayerInputPoe2.Gamepad) - (size + own + 30), -2, 2 * size + 2);
+        Assert.InRange(Stop(1) - (Math.Max(size + 13, mouseDistance) + own), -2, 2 * size + 2);
+    }
 
     static InstanceSessionPoe2 Session(Func<int, int, bool>? open, ServerObjectPoe2 npc)
     {

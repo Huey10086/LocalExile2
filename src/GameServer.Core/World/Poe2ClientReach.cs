@@ -178,6 +178,11 @@ public static class Poe2ClientReach
     public static int InteractionMaximum(int objectSize, int distanceOverride = 0) =>
         Math.Max(objectSize + 13, distanceOverride) + (Protocol.Poe2Build.Is100 ? Player.Size : 0);
 
+    /// <summary>The same for a player whose Player component names a gamepad (<see cref="Protocol.Instance.PlayerInputPoe2"/>; 1.0.1
+    /// 0x141c35e40): object_size + 30, for a WorldItem too, and console_interaction_distance_override in place of the other one. No
+    /// data file here has that: of the types the server places only the checkpoint names it, and its 10 is less anyway.</summary>
+    public static int GamepadInteractionMaximum(int objectSize) => objectSize + 30 + (Protocol.Poe2Build.Is100 ? Player.Size : 0);
+
     /// <summary>Whether <see cref="InRange"/> fails only because the mover is closer than the minimum distance allows
     /// (step 1). MoveTo then paths with the same minimum (0x141edeb10; PoE1's goal test was 0 inside [min, max], the
     /// PoE2 one is not traced), a step the server does not walk.</summary>
