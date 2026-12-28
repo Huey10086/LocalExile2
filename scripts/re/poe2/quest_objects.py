@@ -136,6 +136,9 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act6/6_6_2/Objects/BeastArenaDoor",
     # The sluice gate's lever above Mektul's arena (G3_9 boss.arm): a click pulls it and opens the lift down to him.
     "Metadata/Monsters/VaalForgeMaster/Objects/VaalForgeMasterSluceLever",
+    # The secret doors of the Mausoleum of the Praetor and their switches (G1_8, tiles' objects).
+    *(f"Metadata/Terrain/Maps/Crypt/Objects/CryptSecretDoor{t}" for t in ("", "Switch")),
+    *(f"Metadata/Terrain/Gallows/Act1/1_8/Objects/MausoleumSecret{t}" for t in ("DoorSwitch", "Entrance")),
     # The ballistas of the Prisoner's arena and their levers (G4_5_2): only their bolts end his phases.
     "Metadata/Terrain/Gallows/Act4/4_5_2/Objects/PrisonerBossArenaBallista",
     "Metadata/Terrain/Gallows/Act4/4_5_2/Objects/PrisonerBossArenaBallistaButton",
