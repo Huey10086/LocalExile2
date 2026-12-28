@@ -35,8 +35,10 @@ public class SupportLevelPoe2Tests
         Assert.Equal((gem, 7), sockets[0][1]);
     }
 
-    [Fact]
-    public void Sorted_saves_keep_two_extended_supports_and_a_readable_legacy_entry_for_each()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sorted_saves_keep_two_extended_supports_and_a_readable_legacy_entry_for_each(bool crafted)
     {
         var skill = SpellsPoe2Tests.Spark;
         var support = new Poe2Gems.Gem("support", 4275, "Test", 11, 21, 31, 1, Poe2Gems.SupportKind, 1, 0, 0, 100,
@@ -44,6 +46,10 @@ public class SupportLevelPoe2Tests
         var table = new Poe2Gems([skill, support, support with { Row = 4276, Id = "other", Hash = 12 }], []);
         int[] saved = [Poe2Gems.Encode(skill.Row, 1, 14), Poe2Gems.EncodeSupport(4275, 16, 14, 0),
             Poe2Gems.EncodeSupport(4276, 40, 14, 1)];
+        int[] states = crafted
+            ? [Poe2Gems.EncodeSupportState(17, true, 14, 0), Poe2Gems.EncodeSupportState(7, false, 14, 1)]
+            : [];
+        saved = [.. saved, .. states];
         for (int n = 0; n < 2; n++)
         {
             var player = new PlayerObjectPoe2(200, 200, Life: 55, Mana: 44, Skills: InstanceGemsPoe2.Skills(table, saved));
@@ -52,9 +58,10 @@ public class SupportLevelPoe2Tests
             var sockets = InstanceGemsPoe2.SavedSupports(table, saved);
             Assert.Equal(16, sockets[14][0].Level);
             Assert.Equal(40, sockets[14][1].Level);
-            Assert.Equal(5, saved.Length);
+            Assert.Equal(5 + states.Length, saved.Length);
+            Assert.Equal(states.Order(), saved.Where(Poe2Gems.IsSupportState));
             // Decode with the original masks, which ignore out-of-range sockets.
-            var legacy = saved.Where(v => v < 0 && ((v >> 16) & 15) < 2).ToArray();
+            var legacy = saved.Where(v => v < 0 && ((v >> 24) & 127) == 14 && ((v >> 16) & 15) < 2).ToArray();
             Assert.Equal([Poe2Gems.EncodeSupport(4275, 15, 14, 0), Poe2Gems.EncodeSupport(4276, 15, 14, 1)], legacy);
         }
     }

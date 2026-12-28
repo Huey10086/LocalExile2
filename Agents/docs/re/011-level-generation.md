@@ -72,8 +72,26 @@ The audit accepts one to eight distinct seeds and runs serially. Allow several m
 **v1.0.5, Steam build 27643583.** The G5_1 return gate to G4_town is offshore. The old arrival search
 returned its blocked origin when it ran out of walkable candidates. The Gateway now falls back to the boat
 landing if this gate would put a player on blocked terrain. On seeds 1 through 5 the arrival was walkable
-and reached one of the two gates. The other gate remains offshore. G5_13 still has no direct walk-grid path
-to its gate. When G5_15 fails to generate the Gateway offers G5_town as a rescue destination.
+and reached one of the two gates. The other gate remains offshore.
+
+### Act 5 arena and terraces
+
+- G5_13 has no continuous walk-grid path to G5_14. On generated layouts the Gateway pairs the
+  telepads next to the two arena transitions using the existing in-area travel mechanism.
+  An incomplete pair adds neither direction. Setting `Game_POE2_IN_AREA=0` disables it.
+  The direct walk audit still reports this layout as disconnected because it excludes stairs.
+- G5_15 has a narrow entrance seam and two harbour boundaries where the water grounds differ.
+  The generator extends the neighbouring blank into the seam and retries the original border
+  key for those two edge types. These are local approximations. Client tile parity is unverified.
+  The campaign changes configured seed 1 to 2 before issuing the ticket. Raw seed 1 generates
+  but only reaches the return gate. Seed 2 reaches both G5_14 and G5_16. Other custom seeds
+  are preserved and may have a disconnected boss room.
+
+With a matching private stage and bundles, run the Gateway tests with
+`--filter "FullyQualifiedName~Act_five_campaign|FullyQualifiedName~ActFiveRoutesTests"`.
+The checks cover configured seeds 1 and 2, both sides of the arena link, both Terraces gates
+and an in-process transfer on a synthetic grid. They do not validate a live boss encounter,
+quest state or client rendering.
 
 ### Earlier measurements
 

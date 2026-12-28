@@ -12,13 +12,15 @@ public sealed partial class InstanceSessionPoe2
     private readonly SortedDictionary<byte, (Poe2Gems.Gem Gem, int Level)> _gems = [];
     // slot → socket → the support gem in it and its level.
     private readonly Dictionary<byte, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>> _supports = [];
+    // The quality and corruption of the supports in those sockets that have either.
+    private readonly SortedDictionary<(byte Slot, int Socket), (byte Quality, bool Corrupted)> _supportStates = [];
     private Poe2Gems _gemTable = Poe2Gems.Empty;
     private Action<IReadOnlyCollection<int>>? _onGems;
     private readonly Poe2Inventory _skillSlots = new(InstanceGemsPoe2.SkillSlotsInventoryId, InstanceGemsPoe2.SkillSlotCount, 1);
     private readonly List<byte[]> _gemChanges = [];
 
-    /// <summary>The socketed gems as the character record keeps them (<see cref="Poe2Gems.Encode"/>, and the supports
-    /// <see cref="Poe2Gems.EncodeSupport"/>).</summary>
+    /// <summary>The socketed gems as the character record keeps them (<see cref="Poe2Gems.Encode"/>, the supports
+    /// <see cref="Poe2Gems.EncodeSupport"/>, their quality and corruption <see cref="Poe2Gems.EncodeSupportState"/>).</summary>
     public IReadOnlyCollection<int> Gems { get { lock (_lock) return EncodedGems(); } }
 
     /// <summary>The skill gems in the skill slots, as items.</summary>
@@ -29,6 +31,7 @@ public sealed partial class InstanceSessionPoe2
         .. _gems.Select(g => Poe2Gems.Encode(g.Value.Gem.Row, g.Value.Level, g.Key)),
         .. _supports.Where(s => _gems.ContainsKey(s.Key))
             .SelectMany(s => s.Value.SelectMany(x => SavedSocket(x.Value.Gem.Row, x.Value.Level, s.Key, x.Key))),
+        .. _supportStates.Select(s => Poe2Gems.EncodeSupportState(s.Value.Quality, s.Value.Corrupted, s.Key.Slot, s.Key.Socket)),
     ];
 
     private static IEnumerable<int> SavedSocket(int row, int level, int slot, int socket)
@@ -47,16 +50,24 @@ public sealed partial class InstanceSessionPoe2
         (_gemTable, _onGems) = (table ?? Poe2Gems.Empty, onGems);
         var saved = (gems ?? []).ToList();
         var supports = InstanceGemsPoe2.SavedSupports(_gemTable, saved);
+        var states = saved.Where(Poe2Gems.IsSupportState).Select(Poe2Gems.DecodeSupportState).ToLookup(s => s.Slot);
         foreach (var (row, level, slot) in saved.Where(v => !Poe2Gems.IsSupport(v)).Select(Poe2Gems.Decode))
         {
             if (_gemTable.FindRow(row) is not { } gem || _gems.ContainsKey((byte)slot) || slot >= InstanceGemsPoe2.SkillSlotCount) continue;
             _gems[(byte)slot] = (gem, Math.Max(1, level));
-            if (supports.TryGetValue(slot, out var sockets)) _supports[(byte)slot] = sockets;
+            if (supports.TryGetValue(slot, out var sockets))
+            {
+                _supports[(byte)slot] = sockets;
+                foreach (var state in states[slot].Where(s => sockets.ContainsKey(s.Socket)))
+                    SetSupportState((byte)slot, state.Socket, Math.Min(state.Quality, (byte)Poe2Crafting.MaximumQuality), state.Corrupted);
+                RefreshFinisher((byte)slot);
+            }
             if (SocketItem((byte)slot) is { } change) _gemChanges.Add(change);
         }
         // InitEquipment runs before the saved gems and their supports are available: with any worn equipment it gave their
         // records the hand's stats alone, without mana cost, cooldown, cast time or supports. Make them again.
-        if (_gems.Count > 0 && _skillsRemade)
+        // The items and passives may also raise a gem's level or its cast speed (InstanceSessionPoe2.GearSkills.cs).
+        if (_gems.Count > 0 && (_skillsRemade || GearSkills.Count > 0))
         {
             var hand = InstanceGemsPoe2.HandOf(_player.Skills);
             var restored = _gems.Keys.Select(slot => GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, hand))
@@ -65,7 +76,7 @@ public sealed partial class InstanceSessionPoe2
             _clientSkills.UnionWith(restored.Keys);
         }
         if (startingGem && _gems.Count == 0 && _gemTable.StartingGem(_objectType) is { } first
-            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
+            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills), null, 0, GearCastSpeed) is { } skill)
         {
             _gems[0] = (first, 1);
             if (SocketItem(0) is { } change) _gemChanges.Add(change);
@@ -88,6 +99,20 @@ public sealed partial class InstanceSessionPoe2
         return new Item(gem.Hash, type?.Components ?? fallback, type?.VisualIdentity ?? 0) { GemExperience = gem.ItemExperience(level) };
     }
 
+    private void SetSupportState(byte slot, int socket, byte quality, bool corrupted)
+    {
+        if (quality > 0 || corrupted) _supportStates[(slot, socket)] = (quality, corrupted);
+        else _supportStates.Remove((slot, socket));
+    }
+
+    // The support in a socket as an item, socketed or taken out.
+    private Item SupportItem(byte slot, int socket)
+    {
+        var (gem, level) = _supports[slot][socket];
+        var (quality, corrupted) = _supportStates.GetValueOrDefault((slot, socket));
+        return GemItem(gem, level, ["Base", "SkillGem", "Quality"]) with { Quality = quality, Corrupted = corrupted };
+    }
+
     // The gem of a slot as an item of the skill slots inventory, with its support sockets and the supports in
     // them (each as its own item, the Sockets component's nested item data).
     private Item SlotItem(byte slot)
@@ -97,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
         return item with
         {
             Sockets = [.. Enumerable.Range(0, InstanceGemsPoe2.SupportSocketCount).Select(i => new ItemSocket(Poe2Items.SupportSocketColour,
-                sockets is not null && sockets.TryGetValue(i, out var s) ? GemItem(s.Gem, s.Level, ["Base", "SkillGem", "Quality"]) : null))],
+                sockets is not null && sockets.ContainsKey(i) ? SupportItem(slot, i) : null))],
         };
     }
 
@@ -105,19 +130,23 @@ public sealed partial class InstanceSessionPoe2
     private byte[]? SocketItem(byte slot) =>
         _skillSlots.Restore(SlotItem(slot), 1, 1, slot, 0) ?? _skillSlots.Add(SlotItem(slot), 1, 1, 1);
 
-    // Only sword-specific socketed skill gems get Echo's bonus. Preserve the item's level and experience,
+    // Only sword-specific socketed skill gems get Echo's bonus; the items' and passives' "+N to Level of all … Skills"
+    // goes by the skill's types (GearLevels). Preserve the item's level and experience,
     // the saved level, and the fixed level of Reflection granted by the weapon.
-    private int EquippedLevel(Poe2Gems.Gem gem, int level) =>
-        _handsWorn.SwordLevels != 0 && gem.Kind == Poe2Gems.SkillKind && gem.Weapons is { Count: > 0 } weapons
-            && weapons.All(w => w is 3 or 8)
-        ? gem.At(level + _handsWorn.SwordLevels)?.GemLevel ?? level : level;
+    private int EquippedLevel(Poe2Gems.Gem gem, int level)
+    {
+        int added = GearLevels(gem);
+        if (_handsWorn.SwordLevels != 0 && gem.Kind == Poe2Gems.SkillKind && gem.Weapons is { Count: > 0 } weapons
+            && weapons.All(w => w is 3 or 8)) added += _handsWorn.SwordLevels;
+        return added == 0 ? level : gem.At(level + added)?.GemLevel ?? level;
+    }
 
     // The Actor skill of the gem behind a skill id (FirstGemSkillId + slot) with its supports, for a hand.
     private GrantedSkillPoe2? GemSkill(uint skillId, InstanceGemsPoe2.Hand hand)
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return null;
-        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot));
+        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot), 0, GearCastSpeed);
     }
 
     private IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> SupportsOf(byte slot) =>
@@ -158,7 +187,7 @@ public sealed partial class InstanceSessionPoe2
             : Enumerable.Range(0, InstanceGemsPoe2.SkillSlotCount).Select(s => (byte)s).FirstOrDefault(s => !_gems.ContainsKey(s), (byte)255) is var s && s != 255 ? s : null;
         if (free is not { } slot) return [];
         int level = Math.Max(1, uncut.Tier);
-        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
+        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills), null, 0, GearCastSpeed) is not { } skill) return [];
         var messages = new List<byte[]>();
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);
@@ -246,14 +275,17 @@ public sealed partial class InstanceSessionPoe2
             messages.Add(gone);
             sockets[socket] = (support, level);
             _supports[slot] = sockets;
+            SetSupportState(slot, socket, held.Item.Quality, held.Item.Corrupted);
         }
         else
         {
-            if (!sockets.TryGetValue(socket, out var support) || _cursor.Items.Count > 0) return [];
-            if (_cursor.Add(GemItem(support.Gem, support.Level, ["Base", "SkillGem", "Quality"]), 1, 1, 1) is not { } held) return [];
+            if (!sockets.ContainsKey(socket) || _cursor.Items.Count > 0) return [];
+            if (_cursor.Add(SupportItem(slot, socket), 1, 1, 1) is not { } held) return [];
             messages.Add(held);
             sockets.Remove(socket);
+            _supportStates.Remove((slot, socket));
         }
+        RefreshFinisher(slot);
         if (_skillSlots.Replace(entry.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {

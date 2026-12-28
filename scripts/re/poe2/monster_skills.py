@@ -3,6 +3,7 @@
     python scripts/re/poe2/monster_skills.py
 
 - The monsters: every variety of data/poe2/monster-varieties.json that is not a boss of data/poe2/bosses.json.
+- POE2_LATER_ACTS=1 also includes regular pack members from later campaign areas with granted effects.
 - Per monster:
   - "immobile": the .ot chain's server `Pathfinding { immobile = true }` (the Mud Burrow's ranged larvae);
   - "mobileState": {"state", "value"}: the shared state value whose create/on script calls `SetImmobile( false )` (the larva's multistage 2);
@@ -44,12 +45,14 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import dat  # noqa: E402
+import ot_components  # noqa: E402
 import spawned_objects  # noqa: E402
 import geometry_attacks  # noqa: E402
 from bosses import record_variations  # noqa: E402
@@ -112,7 +115,7 @@ def ot_text(path):
         return None
     b = open(f, "rb").read()
     t = b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") else b.decode("utf-8", "replace")
-    return re.split(r"\n\s*client\s*\n", t)[0]   # the server part
+    return re.split(r"\n\s*client\s*\n", ot_components.without_comments(t))[0]   # the server part
 
 
 def ot_chain(base):
@@ -132,9 +135,58 @@ def ot_chain(base):
     return out
 
 
+def campaign_ids(data, later):
+    """Keep the base catalog in its original order. Extra boss and summon varieties are not pack members."""
+    def read(name):
+        with (data / (name + ".json")).open(encoding="utf-8") as source:
+            return json.load(source)
+
+    base = [v["id"] for v in read("monster-varieties")]
+    if not later:
+        return base, []
+    from monster_varieties import members
+
+    # Match Poe2MonsterPacks.WithLater: the base area's entire pack list wins on overlap.
+    areas = read("monster-packs")
+    wanted = {vid for area, packs in read("monster-packs-later").items() if area not in areas
+              for pack in packs for vid in members(pack)}
+    wanted.difference_update(base)
+    extra = []
+    for row in read("monster-varieties-later"):
+        if row["id"] in wanted:
+            extra.append(row["id"])
+            wanted.remove(row["id"])
+    return base, extra
+
+
+def hit_shares(floats, constants):
+    """Summarize a spell's damage range by type, or an attack's physical conversion."""
+    weights = {}
+    for t in TYPES:
+        low, high = f"spell_minimum_base_{t}_damage", f"spell_maximum_base_{t}_damage"
+        value = floats.get(low, floats.get(high, 0)) + floats.get(high, floats.get(low, 0))
+        if value > 0:
+            weights[t] = value
+    if not weights:
+        for t in TYPES[1:]:
+            value = sum(v for k, v in constants.items() if k.endswith("physical_damage_%_to_convert_to_" + t))
+            if value > 0:
+                weights[t] = value
+        if not weights:
+            return {}
+        if sum(weights.values()) < 100:
+            weights["physical"] = 100 - sum(weights.values())
+    total = sum(weights.values())
+    shares = {t: round(100 * v / total) for t, v in weights.items()}
+    shares[max(weights, key=weights.get)] += 100 - sum(shares.values())
+    return shares
+
+
 def main():
-    varieties = json.load(open(os.path.join(REPO, "data", "poe2", "monster-varieties.json"), encoding="utf-8"))
-    bosses = {b["id"] for b in json.load(open(os.path.join(REPO, "data", "poe2", "bosses.json"), encoding="utf-8"))["bosses"]}
+    data = Path(REPO) / "data" / "poe2"
+    base, extra = campaign_ids(data, os.environ.get("POE2_LATER_ACTS") == "1")
+    with (data / "bosses.json").open(encoding="utf-8") as source:
+        bosses = {b["id"] for b in json.load(source)["bosses"]}
     mv = dat.table("MonsterVarieties")
     by_id = {r["Id"]: r for r in mv}
     tags = [r["Id"] for r in dat.table("Tags")]
@@ -146,6 +198,7 @@ def main():
     gepl = dat.table("GrantedEffectsPerLevel")
     gesspl = dat.table("GrantedEffectStatSetsPerLevel")
     projectiles = dat.table("Projectiles")
+    soulrend = next((p for p in projectiles if p["Id"] == "Metadata/Projectiles/Soulrend"), None)
     variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
     mortar_rows = {r["Id"]: r for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
@@ -222,6 +275,7 @@ def main():
                                      # MonsterMortar row byte +0x38 (schema _5): the volley is one shell (the
                                      # action's vtable +0x918, 0x141beae10).
                                      "single": bool(mortar_rows[variation]["_5"])}
+        floats = {}
         if first_set and s is not None:
             floats = dict(zip([stat_ids[k] for k in first_set["FloatStats"] or []], first_set["FloatStatsValues"] or []))
             lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)
@@ -230,6 +284,16 @@ def main():
                 out["spell"] = {"be": round(set_rows[s]["BaseEffectiveness"], 4),
                                 "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5),
                                 "min": round(lo, 4), "max": round(hi, 4)}
+        # The Undertaker has only cold damage over time. Retain its own art and
+        # use the base Soulrend projectile for the server flight approximation.
+        if (a == "monster_soulrend" and soulrend and floats.get("base_cold_damage_to_deal_per_minute", 0) > 0
+                and e["Id"] in ("CoffinWretchBabySoulrend1", "CoffinWretchBabySoulrend2")):
+            out["coldSoulrend"] = {"be": set_rows[s]["BaseEffectiveness"],
+                                   "inc": set_rows[s]["DamageIncrementalEffectiveness"],
+                                   "perMinute": floats["base_cold_damage_to_deal_per_minute"],
+                                   "speed": soulrend["ProjectileSpeed"], "radius": soulrend["CollisionRadius"]}
+        if shares := hit_shares(floats, constants):
+            out["hitTypes"] = shares
         if constants.get("alternate_minion") in summoned:
             out["summon"] = {"variety": summoned[constants["alternate_minion"]],
                              "count": max(1, constants.get("number_of_monsters_to_summon", 1))}
@@ -255,10 +319,10 @@ def main():
         return out
 
     rows = []
-    for v in varieties:
-        if v["id"] in bosses or v["id"] not in by_id:
+    for vid in base + [vid for vid in extra if by_id.get(vid, {}).get("GrantedEffects")]:
+        if vid in bosses or vid not in by_id:
             continue
-        r = by_id[v["id"]]
+        r = by_id[vid]
         variety_tags = {tags[k] for k in r["Tags"] or []}
         skills = [skill(e) for e in r["GrantedEffects"] or []]
         moves = [s for s in skills if s["role"] == "move"]
@@ -272,7 +336,7 @@ def main():
                 p["role"] = "death"     # the Blood Carrier's burst and ground: no move fires them
         chain = ot_chain(r["BaseMonsterTypeIndex"])
         text = "\n".join(chain)
-        entry = {"id": v["id"], "name": r["Name"]}
+        entry = {"id": vid, "name": r["Name"]}
         if re.search(r"Pathfinding\s*\{[^}]*\bimmobile\s*=\s*true", text):
             entry["immobile"] = True
             m = re.search(r"(?:create|on)_state_(\w+?)_(\d+)\s*=\s*\{[^}]*SetImmobile\(\s*false\s*\)", text)

@@ -12,10 +12,13 @@ public class Act1QuestsPoe2Tests
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     [Theory]
     [InlineData(0xfed3, 1, 2)]
+    [InlineData(0x818b, 1, 2)]
+    [InlineData(0x818b, 2, 2)]
+    [InlineData(0x818b, 7, 7)]
     [InlineData(0xcdd8, 1, 3)]
     [InlineData(0xcdd8, 7, 7)]
     [InlineData(0x0f14, 1, 1)]
-    public void Campaign_seeds_only_change_the_two_unsupported_defaults(ushort area, uint seed, uint expected) =>
+    public void Campaign_seeds_only_change_known_bad_defaults(ushort area, uint seed, uint expected) =>
         Assert.Equal(expected, Poe2Areas.CampaignSeed(area, seed));
 
     [Fact]
