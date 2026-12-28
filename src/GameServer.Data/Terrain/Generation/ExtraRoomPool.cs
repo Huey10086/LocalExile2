@@ -68,14 +68,16 @@ sealed class ExtraRoomPool
         Add(Row(row), count);
     }
 
-    /// <summary><c>0x141d8ae40</c>: <paramref name="count"/> copies of the row at the end of the list (its tiles go to the
-    /// pool's own tile store, +0x90), then the row it links to, as many times. The Shrine row is capped by the shrine
-    /// count: with the Shrine rows already waiting or injected (<c>0x141d8ace0</c>), at most that many; none, and the
-    /// link is not added either.</summary>
+    /// <summary>1.0 <c>0x1423e7390</c> (<c>0x141d8ae40</c> before): the row's tiles go to the pool's own tile store (+0x90:
+    /// a .tdt by <c>0x142185500</c>, a .tst by <c>0x142184f70</c>), once however large <paramref name="count"/> is; then as
+    /// many copies of the row go to the end of the list (+0x48), then the row it links to, as many times. The Shrine row is
+    /// capped by the shrine count (+0x148): with the Shrine rows already waiting or injected (1.0 <c>0x1423e7210</c>), at
+    /// most that many; none, and the link is not added either.</summary>
     void Add(ExtraFeatureRow row, int count)
     {
         if (count == 0) return;
         if (row.Rooms.Count == 0) return;
+        foreach (string tile in row.Tiles) AddTile(tile);
         if (row.Name == Shrine)
         {
             int have = Rows.Count(r => r.Name == Shrine) + Injected.Count(i => i.Row.Name == Shrine);
@@ -83,12 +85,11 @@ sealed class ExtraRoomPool
             if (count == 0) return;
         }
         for (int i = 0; i < count; i++) Rows.Add(row);
-        if (row.Tiles.Count != 0) HasTiles = true;
         if (row.Link >= 0) Add(Row(row.Link), count);
     }
 
     /// <summary>A row added tiles to the pool's tile store (+0x90): the second store a fill room's tagged slot falls
-    /// back to (<c>0x141fe89e0</c>). The tiles stay when their row leaves.</summary>
+    /// back to (1.0 <c>0x1423ea47f</c> in <c>0x1423e8f70</c>). The tiles stay when their row leaves.</summary>
     public bool HasTiles { get; private set; }
 
     /// <summary>The tiles added to the tile store, by path (.tdt / .tst).</summary>
@@ -112,7 +113,7 @@ sealed class ExtraRoomPool
     public TileStore? Store(TerrainCache files) => Tiles.Count == 0 ? null : _store ??= new TileStore(files,
         Tiles.SelectMany(p => p.EndsWith(".tst", StringComparison.OrdinalIgnoreCase) ? files.TileList(p) : [(1, p, 0xff)]));
 
-    /// <summary><c>0x141fe89e0</c>'s second store: the tiles of the pool's store for a slot the tile set has none for.</summary>
+    /// <summary>1.0 <c>0x1423e8f70</c>'s second store: the tiles of the pool's store for a slot the tile set has none for.</summary>
     public List<(TileDef Tile, int Orientation, int Weight)> Candidates(TerrainCache files, string tag, TileKey key) =>
         Store(files)?.Candidates(tag, key) ?? [];
 

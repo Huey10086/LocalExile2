@@ -2,8 +2,9 @@
 
     python scripts/re/poe2/monster_skills.py
 
-- The monsters: every variety of data/poe2/monster-varieties.json that is not a boss of data/poe2/bosses.json.
-- POE2_LATER_ACTS=1 also includes regular pack members from later campaign areas with granted effects.
+- The monsters: every variety of data/poe2/monster-varieties*.json (variety_files.py) that is not a boss of data/poe2/bosses.json.
+  With the files of the later acts, the maps and the strongboxes there, that is more than campaign_ids gives (pack members of
+  the later campaign areas): install_data.py runs this script again after the last of them.
 - Per monster:
   - "immobile": the .ot chain's server `Pathfinding { immobile = true }` (the Mud Burrow's ranged larvae);
   - "mobileState": {"state", "value"}: the shared state value whose create/on script calls `SetImmobile( false )` (the larva's multistage 2);
@@ -13,19 +14,31 @@
     animation, cooldownMs, multiplier, stats, flags, minion, skillId, artVariation, hitEffect), and:
     - "role": "move" (the monster starts it: its action names it), "part" (triggered by a move: no Animation key and
       not a melee, charge or dash) or "death" (its Id says OnDeath / DeathExplode: the monster AI file (.ais) that triggers it is not
-      in the client's bundles, so the name is the only hint);
+      in the client's bundles, so the name is the only hint). A monster left without any move that has no cooldown starts
+      its projectile without an Animation key itself when its .act has the clip the action class plays then
+      (animation_clips.class_defaults), which is written as its "animation": the Runecaster's and the Runed Knight's bolts;
     - "parts": a move's triggered skills (the parts sharing the most words of their Ids with it);
     - "types": the ActiveSkillTypes Ids (the action's kind and the projectile count's type flags, Poe2ProjectileCount);
     - "projectile": {"id", "speed", "radius", "useTarget"} through monster_projectile_variation (as monster_varieties.py's
       ranged; "useTarget": the Projectiles row's UseTargetLocation: it flies to its fan point, else its whole range);
       a mortar's ("monster_mortar", "monster_mortar_attack") through its skill_behaviour_variation, the MonsterMortar
       row's Id (+ "mortar": that Id; the Flesh Larva's 1000, Metadata/Projectiles/HuhuGrubLarvaeMortar, 750 units/s;
-      + "single": the row's byte +0x38, a volley of one shell).
+      + "single": the row's byte +0x38, a volley of one shell);
+      a monster_soulrend's through its SkillArtVariations row (art_projectile below: the Undertaker's art variation
+      1000 is Metadata/Projectiles/SpiritCollectorSpirit1, 375 units/s).
       The client draws these projectiles itself from the monster's 0x1c8 (Projectile.ot: BaseEvents no_serialise);
+    - "arrow": {"id", "speed", "radius", "useTarget"}: what a "melee" (the default attack) fires when the monster's
+      main hand is a bow, through the same table (ActiveSkills melee is in the row "default_ranged", whose stat is
+      arrow_projectile_variation: none set gives Metadata/Projectiles/DefaultArrow, 3260 units/s, radius 1);
     - "spell": {"be", "inc", "min", "max"}: the main stat set's BaseEffectiveness, DamageIncrementalEffectiveness and
       the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them);
+    - "dot": {"be", "inc", "perMinute": {type: factor}}: the same two columns with the stat set's float
+      base_<type>_damage_to_deal_per_minute factors, a damage over time (the Undertaker's Soulrend has only this: cold
+      1.0 and no hit damage);
     - "summon": {"variety", "count"}: alternate_minion's SummonedSpecificMonsters variety and
       number_of_monsters_to_summon;
+    - of a skill the player commands (is_commandable_skill): "storedUses" above 1, "critical" (SpellCritChance), "lines" (stat: [[ActorLevel, value], ...], a
+      straight line between them) and "more" (its additional stat sets: id, stats, flags, lines, spell);
     - "released": {"misc", "ao", "contactMs", "lengthMs", "artRadius"}: a delayed blast's effect, which the server
       places at the target when the cast reaches its contact and which detonates later (PORTING-POE2.md, "Hit timing
       from animation data", released effects). The skill's art variation is GrantedEffects +0x9f (the client copies it
@@ -51,10 +64,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
+import cooldowns  # noqa: E402
 import dat  # noqa: E402
+import variety_files  # noqa: E402
 import ot_components  # noqa: E402
 import spawned_objects  # noqa: E402
 import geometry_attacks  # noqa: E402
+import projectile_art  # noqa: E402
+import animation_clips  # noqa: E402
 from bosses import record_variations  # noqa: E402
 
 OUT = os.environ.get("POE2_MONSTER_SKILLS_OUT") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
@@ -109,6 +126,14 @@ def words(effect_id):
     return {w for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|\d+", effect_id) if w not in PREFIXES}
 
 
+def spell_damage(floats, stat_set):
+    """A stat set's "spell": the float spell damage factors of its level row summed over the types, or None without."""
+    lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)
+    hi = sum(floats.get(f"spell_maximum_base_{t}_damage", floats.get(f"spell_minimum_base_{t}_damage", 0)) for t in TYPES)
+    return {"be": round(stat_set["BaseEffectiveness"], 4), "inc": round(stat_set["DamageIncrementalEffectiveness"], 5),
+            "min": round(lo, 4), "max": round(hi, 4)} if hi > 0 else None
+
+
 def ot_text(path):
     f = dat.cached(path)
     if not os.path.exists(f):
@@ -118,9 +143,9 @@ def ot_text(path):
     return re.split(r"\n\s*client\s*\n", ot_components.without_comments(t))[0]   # the server part
 
 
-def ot_chain(base):
-    """The server parts of the .ot extends chain, the child's first."""
-    out, todo, seen = [], [base], set()
+def ot_chain(roots):
+    """The server parts of the .ot extends chains of a variety's types (dat.ot_roots), the child's first."""
+    out, todo, seen = [], list(reversed(roots)), set()
     while todo:
         p = todo.pop(0)
         if p in seen or p == "nothing":
@@ -136,7 +161,8 @@ def ot_chain(base):
 
 
 def campaign_ids(data, later):
-    """Keep the base catalog in its original order. Extra boss and summon varieties are not pack members."""
+    """(the base catalog in its original order, the pack members of the later campaign areas it lacks). main() takes every
+    variety file whole (variety_files.py), which has these and the later bosses' and maps' too."""
     def read(name):
         with (data / (name + ".json")).open(encoding="utf-8") as source:
             return json.load(source)
@@ -183,12 +209,12 @@ def hit_shares(floats, constants):
 
 
 def main():
-    data = Path(REPO) / "data" / "poe2"
-    base, extra = campaign_ids(data, os.environ.get("POE2_LATER_ACTS") == "1")
-    with (data / "bosses.json").open(encoding="utf-8") as source:
+    base = [v["id"] for v in variety_files.load()]
+    with (Path(REPO) / "data" / "poe2" / "bosses.json").open(encoding="utf-8") as source:
         bosses = {b["id"] for b in json.load(source)["bosses"]}
     mv = dat.table("MonsterVarieties")
     by_id = {r["Id"]: r for r in mv}
+    roots = dat.ot_roots([by_id[vid] for vid in base if vid in by_id])
     tags = [r["Id"] for r in dat.table("Tags")]
     effects = dat.table("GrantedEffects")
     active = dat.table("ActiveSkills")
@@ -207,6 +233,7 @@ def main():
     summoned = {r["Id"]: mv[r["MonsterVarietiesKey"]]["Id"] for r in dat.table("SummonedSpecificMonsters")
                 if r["MonsterVarietiesKey"] is not None}
     misc_by_hash = {r["HASH32"]: r for r in dat.table("MiscAnimated")}
+    art_projectile = projectile_art.resolver(stat_ids)
     per_level, stat_sets = {}, {}
     for i, r in enumerate(gepl):
         per_level.setdefault(r["GrantedEffect"], []).append((r["Level"], i))
@@ -221,6 +248,18 @@ def main():
         extra = effects[effect]["AdditionalStatSets"] or []
         return [[level, g, row_of(effects[effect]["StatSet"], level), *[row_of(s, level) for s in extra]]
                 for level, g in sorted(per_level.get(effect, []))]
+
+    def by_actor_level(rows):
+        """A set's stats between its rows' ActorLevels (StatInterpolations 2: a straight line)."""
+        lines = {}
+        if len(rows) > 1:
+            for r in rows:
+                # The interpolations are those of the FloatStats first, then of the AdditionalStats.
+                hows = (r["StatInterpolations"] or [])[len(r["FloatStats"] or []):]
+                for k, v, how in zip(r["AdditionalStats"] or [], r["AdditionalStatsValues"] or [], hows):
+                    if how == 2:
+                        lines.setdefault(stat_ids[k], []).append([int(r["ActorLevel"]), v])
+        return {"lines": lines} if lines else {}
 
     def skill(effect):
         e = effects[effect]
@@ -238,26 +277,62 @@ def main():
         # action's kind (vtable +0x10, 0x141988e30: Attack 0, Spell 1, else 2) and the type flag stats the projectile
         # count's calculators read (Poe2ProjectileCount).
         if e["ActiveSkill"] is not None:
-            ts = [t for t in (active[e["ActiveSkill"]]["ActiveSkillTypes"] or []) + (e["AddedActiveSkillTypes"] or [])
-                  if t not in (e["ExcludedActiveSkillTypes"] or [])]
-            if ts:
-                out["types"] = [skill_types[t] for t in sorted(set(ts))]
+            if ts := projectile_art.types_of(e, active, skill_types):
+                out["types"] = ts
         if e["Animation"] is not None:
             out["animation"] = animations[e["Animation"]]
         if first and first["Cooldown"]:
             out["cooldownMs"] = first["Cooldown"]
+        if group := cooldowns.group_of(first):
+            out["cooldownGroup"] = group
         if first_set and first_set["BaseMultiplier"]:
             out["multiplier"] = first_set["BaseMultiplier"]
         if constants:
             out["stats"] = constants
         if implicit:
             out["flags"] = implicit
+        # What the further stat sets of a minion's own skills add (the Brute's shockwave, the Sniper's gas cloud).
+        if a == "boneshatter_minion" or "is_commandable_skill" in implicit:
+            further = [{"id": set_rows[x]["Id"], "multiplier": gesspl[row_of(x, 1)]["BaseMultiplier"] or 0,
+                        "stats": {stat_ids[k]: v for k, v in zip(set_rows[x]["ConstantStats"] or [], set_rows[x]["ConstantStatsValues"] or [])}}
+                       for x in e["AdditionalStatSets"] or []]
+            if further:
+                out["further"] = further
+        # Stats whose value goes by the user's level while the effect has one level row only (the Skeletal Cleric's heal):
+        # [ActorLevel, value] per row of the stat set.
+        rows = [gesspl[i] for _, i in sorted(stat_sets.get(s, {}).items())] if s is not None else []
+        if len(rows) > len(levels) == 1:
+            by_level = {}
+            for r in rows:
+                for k, v in zip(r["AdditionalStats"] or [], r["AdditionalStatsValues"] or []):
+                    by_level.setdefault(stat_ids[k], []).append([int(r["ActorLevel"]), v])
+            if by_level:
+                out["byLevel"] = by_level
+        if "is_commandable_skill" in implicit:
+            if first and first["StoredUses"] > 1:
+                out["storedUses"] = first["StoredUses"]
+            if rows and rows[0]["SpellCritChance"]:
+                out["critical"] = rows[0]["SpellCritChance"]
+            out.update(by_actor_level(rows))
+            more = []
+            for x in e["AdditionalStatSets"] or []:
+                own = [gesspl[i] for _, i in sorted(stat_sets.get(x, {}).items())]
+                part = {"id": set_rows[x]["Id"],
+                        "stats": {stat_ids[k]: v for k, v in zip(set_rows[x]["ConstantStats"] or [], set_rows[x]["ConstantStatsValues"] or [])},
+                        "flags": [stat_ids[k] for k in set_rows[x]["ImplicitStats"] or []], **by_actor_level(own)}
+                if own and (hit := spell_damage(dict(zip([stat_ids[k] for k in own[0]["FloatStats"] or []],
+                                                         own[0]["FloatStatsValues"] or [])), set_rows[x])) is not None:
+                    part["spell"] = hit
+                more.append(part)
+            if more:
+                out["more"] = more
         if e["MinionType"] is not None:
             out["minion"] = True
         out.update(record_variations(e))
-        if a.startswith("monster_projectile") and constants.get("monster_projectile_variation") is not None:
+        if a.startswith("monster_projectile"):
             kind = "spell" if a == "monster_projectile_spell" else "attack"
-            p = variations[kind].get(constants["monster_projectile_variation"])
+            # The row's Id: 0.5.5's stat sets have it as a constant, 1.0's only as the effect's SkillID (all 725 resolve).
+            p = variations[kind].get(constants.get("monster_projectile_variation", e["SkillID"]))
             if p is not None:
                 out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
                                      "radius": projectiles[p]["CollisionRadius"],
@@ -275,15 +350,29 @@ def main():
                                      # MonsterMortar row byte +0x38 (schema _5): the volley is one shell (the
                                      # action's vtable +0x918, 0x141beae10).
                                      "single": bool(mortar_rows[variation]["_5"])}
+        if a == "monster_soulrend" and (shot := art_projectile(e, constants)) is not None:
+            out["projectile"] = shot
+        if a == "melee" and "skill_can_fire_arrows" in implicit and (shot := art_projectile(e, constants)) is not None:
+            out["arrow"] = shot
         floats = {}
         if first_set and s is not None:
             floats = dict(zip([stat_ids[k] for k in first_set["FloatStats"] or []], first_set["FloatStatsValues"] or []))
-            lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)
-            hi = sum(floats.get(f"spell_maximum_base_{t}_damage", floats.get(f"spell_minimum_base_{t}_damage", 0)) for t in TYPES)
-            if hi > 0:
-                out["spell"] = {"be": round(set_rows[s]["BaseEffectiveness"], 4),
-                                "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5),
-                                "min": round(lo, 4), "max": round(hi, 4)}
+            # A commanded skill's damage has other names (Ice Armour's "added", Shattering Roar's "secondary").
+            if "is_commandable_skill" in implicit:
+                floats = {re.sub(r"^(?:spell|secondary)_(minimum|maximum)_(?:base|added)_", r"spell_\1_base_", k): v for k, v in floats.items()}
+            damaging = s
+            # A Husk's cloud: its damage is the detonation's, in the further set.
+            if "triggered_poison_cloud_on_minion_death" in implicit and e["AdditionalStatSets"]:
+                damaging = e["AdditionalStatSets"][0]
+                blast = gesspl[row_of(damaging, 1)]
+                floats = dict(zip([stat_ids[k] for k in blast["FloatStats"] or []], blast["FloatStatsValues"] or []))
+            if (spell := spell_damage(floats, set_rows[damaging])) is not None:
+                out["spell"] = spell
+            over_time = {t: round(floats[f"base_{t}_damage_to_deal_per_minute"], 4) for t in TYPES
+                         if floats.get(f"base_{t}_damage_to_deal_per_minute", 0) > 0}
+            if over_time:
+                out["dot"] = {"be": round(set_rows[s]["BaseEffectiveness"], 4),
+                              "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5), "perMinute": over_time}
         # The Undertaker has only cold damage over time. Retain its own art and
         # use the base Soulrend projectile for the server flight approximation.
         if (a == "monster_soulrend" and soulrend and floats.get("base_cold_damage_to_deal_per_minute", 0) > 0
@@ -318,13 +407,20 @@ def main():
             out["role"] = "move"
         return out
 
+    class_default = animation_clips.class_defaults(dat.table("Animation"), effects)
+
     rows = []
-    for vid in base + [vid for vid in extra if by_id.get(vid, {}).get("GrantedEffects")]:
+    for vid in base:
         if vid in bosses or vid not in by_id:
             continue
         r = by_id[vid]
         variety_tags = {tags[k] for k in r["Tags"] or []}
         skills = [skill(e) for e in r["GrantedEffects"] or []]
+        if not any(s["role"] == "move" and not s.get("cooldownMs") for s in skills):
+            for s in skills:
+                if s["role"] == "part" and not s.get("cooldownMs") and "projectile" in s and (key := class_default(s["effect"])) \
+                        and any(key in animation_clips.act_keys(act, stance=r.get("Stance") or None) for act in r["ACTFiles"] or []):
+                    s["role"], s["animation"] = "move", key
         moves = [s for s in skills if s["role"] == "move"]
         parts = [s for s in skills if s["role"] == "part"]
         # Each part goes to the move sharing the most words with it (none: unattached, unused).
@@ -334,7 +430,7 @@ def main():
                 best.setdefault("parts", []).append(p["id"])
             elif "monster_has_on_death_mechanic" in variety_tags:
                 p["role"] = "death"     # the Blood Carrier's burst and ground: no move fires them
-        chain = ot_chain(r["BaseMonsterTypeIndex"])
+        chain = ot_chain(roots[vid])
         text = "\n".join(chain)
         entry = {"id": vid, "name": r["Name"]}
         if re.search(r"Pathfinding\s*\{[^}]*\bimmobile\s*=\s*true", text):
@@ -355,4 +451,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

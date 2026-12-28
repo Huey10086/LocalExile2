@@ -9,7 +9,8 @@ namespace GameServer.Core.Tests;
 /// <summary>Beira of the Rotten Pack's skills on the client (2026-12-04, Agents/docs/poe2-act1-bosses.md): her ice
 /// spears as triggered actions of her own (Sâ†’C 0x1f9) at each contact of the barrage's clip, her revive wave, her wolves
 /// at their GeometryTrigger row's points, her frost waves' daemons, and the variation stats every skill record carries.</summary>
-public class BeiraFullSkillsPoe2Tests
+[Collection(SharedState.Name)]
+public class BeiraFullSkillsPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -46,7 +47,12 @@ public class BeiraFullSkillsPoe2Tests
              "distance":{"type":1,"mirror":false,"count":1,"growth":0.0,"step":0},"exponent":0.0,"delayMs":0,"addOuter":false,"jitter":0,
              "statScaled":false,"noReachCheck":false,"retry":false,"offset":[0,0],"randomOffset":0,"followsSpeed":false,"ahead":0}},
            {"effect":5496,"id":"MDCarrionCroneWave","active":"move_daemon","castMs":1000,"levels":[[1,507,607]],"animation":"SpellBuffLightning",
-            "skillId":1038,"daemon":{"row":38,"variety":"Metadata/Monsters/InvisibleFire/MDCarrionCroneWave","columns":[1,43,100,0,0]}}
+            "skillId":1038,"daemon":{"row":38,"variety":"Metadata/Monsters/InvisibleFire/MDCarrionCroneWave","columns":[1,43,100,0,0]}},
+           {"effect":6968,"id":"HagBossIceShard","active":"monster_projectile_spell","castMs":1000,"levels":[[1,508,608]],"animation":"Puncture",
+            "cooldownMs":6500,"stats":{"monster_projectile_variation":1006,"base_number_of_projectiles":13},
+            "flags":["base_is_projectile","projectile_uses_contact_position","distribute_projectiles_over_contact_points"]},
+           {"effect":3358,"id":"GAHagBossIcicleCleave","active":"geometry_attack","castMs":1000,"levels":[[1,509,609]],"multiplier":-5000,
+            "stats":{"active_skill_base_physical_damage_%_to_convert_to_cold":50},"flags":["is_area_damage"],"skillId":10557}
           ]}
         ]}
         """;
@@ -64,6 +70,7 @@ public class BeiraFullSkillsPoe2Tests
                     ["SpellProjectileCold"] = new([new Poe2AnimationClips.Entry("ice_spear_combo_01")]),
                     ["RaiseSpectre"] = new([new Poe2AnimationClips.Entry("raise_freeze_01")]),
                     ["SpellAreaOfEffectChaos"] = new([new Poe2AnimationClips.Entry("ice_nova_01")]),
+                    ["Puncture"] = new([new Poe2AnimationClips.Entry("charged_cleave_01")]),
                 }, Stance: "stance2"),
             [Wolf] = new(["Metadata/Monsters/Wolves/WolfZombie.ao"], false, true,
                 new Dictionary<string, Poe2AnimationClips.Key>
@@ -80,6 +87,7 @@ public class BeiraFullSkillsPoe2Tests
                 {
                     ["contact"] = [400, 500, 600, 700, 800], ["stop_tracking"] = [828], ["stop_beams"] = [2424], ["revive_wave"] = [3634],
                 }),
+                ["charged_cleave_01"] = new(2400, new() { ["contact"] = [1210, 1219, 1228, 1237, 1246, 1255, 1264, 1273, 1282, 1291, 1300, 1309, 1318] }),
                 ["ice_nova_01"] = new(3733, new()
                 {
                     ["contact"] = [641, 697, 750, 814, 885, 938, 982, 1051], ["move_daemons"] = [2417], ["speed_up"] = [2484], ["speed_down"] = [3092],
@@ -203,6 +211,28 @@ public class BeiraFullSkillsPoe2Tests
         Assert.Equal(0, TriggeredFlags(wave.M) & 0x20);
     }
 
+    // Ten seconds of the Esc menu between her cast and the first wolf: her clip's stop_beams (2424 ms) still ends the beams.
+    [Fact]
+    public void Her_wolves_rise_by_her_clip_after_a_pause()
+    {
+        var session = InWorld(MoveOf(1, "GTCarrionCroneWolfSummon"), wolves: 6);
+        List<(double T, byte[] M)> sent = [];
+        for (double t = 0; !sent.Any(x => Is(x.M, InstanceSkillsPoe2.ActionStartedId) && ObjectOf(x.M) == BossId && SkillOf(x.M) == SkillId("GTCarrionCroneWolfSummon")); t += 0.01)
+        {
+            Assert.True(t < 6);
+            sent.AddRange(Run(session, t, t));
+        }
+        double start = Start(sent, "GTCarrionCroneWolfSummon");
+        session.Handle(Convert.FromHexString("01FF0001"), start + 0.1);
+        Assert.Empty(Run(session, start + 0.11, start + 10.09));
+        session.Handle(Convert.FromHexString("01FF0000"), start + 10.1);
+        sent = Run(session, start + 10.11, start + 14);
+
+        var ends = sent.Where(x => Is(x.M, 0x2f9) && ObjectOf(x.M) > BossId && x.M[^2] == 0).ToList();
+        Assert.Equal(5, ends.Count);
+        Assert.All(ends, x => Assert.InRange(x.T - start, 12.424 - 1e-6, 12.435));
+    }
+
     [Fact]
     public void Her_frost_waves_are_daemons_that_move_out_at_her_clips_event_and_go_at_its_end()
     {
@@ -274,5 +304,32 @@ public class BeiraFullSkillsPoe2Tests
         Assert.Equal(38, daemon.Row);
         Assert.Equal(Daemon, daemon.Variety);
         Assert.Contains(Act1BossScripts.BeiraScript.Adds, a => a.Variety == Daemon && a.Count == 8);
+    }
+
+    [Fact]
+    public void Her_icicle_cleave_sweeps_with_GAHagBossIcicleCleave_at_the_shards_first_contact()
+    {
+        // web:poe2wiki.net/wiki/Beira_of_the_Rotten_Pack: Icicle Cleave "sweeps horizontally and sends many cold
+        // projectiles in a fan pattern": the shards' action, and the sweep's part started on the client at its first contact.
+        var session = InWorld(MoveOf(0, "HagBossIceShard"));
+        var sent = Run(session, 0, 4);
+        double start = Start(sent, "HagBossIceShard");
+        var sweep = Assert.Single(sent, x => Is(x.M, InstanceSkillsPoe2.TriggeredActionId) && ObjectOf(x.M) == BossId
+            && TriggeredSkill(x.M) == SkillId("GAHagBossIcicleCleave") && x.T < start + 2.4);
+        Assert.InRange(sweep.T - start, 1.21 - 1e-6, 1.221);
+    }
+
+    [Fact]
+    public void Without_the_web_moves_switch_her_shards_fly_without_the_sweep()
+    {
+        try
+        {
+            BossWebMovesPoe2.Enabled = false;
+            var session = InWorld(MoveOf(0, "HagBossIceShard"));
+            var sent = Run(session, 0, 4);
+            Assert.DoesNotContain(sent, x => Is(x.M, InstanceSkillsPoe2.TriggeredActionId) && TriggeredSkill(x.M) == SkillId("GAHagBossIcicleCleave"));
+            Assert.Contains(sent, x => Is(x.M, InstanceSkillsPoe2.ActionHitId) && ObjectOf(x.M) == BossId);   // the volley still hits
+        }
+        finally { BossWebMovesPoe2.Enabled = true; }
     }
 }

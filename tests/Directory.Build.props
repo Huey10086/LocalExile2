@@ -1,0 +1,18 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <!-- What keeps every test project repeatable: the comments in Shared/. -->
+  <ItemGroup>
+    <Using Include="GameServer.TestSupport" />
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/*.cs" LinkBase="Shared" />
+    <!-- Its server code (GameServer.Data) has no random generator to seed. -->
+    <Compile Remove="$(MSBuildThisFileDirectory)Shared/SeededRandom.cs" Condition="'$(MSBuildProjectName)' == 'GameServer.Data.Tests'" />
+    <AssemblyAttribute Include="Xunit.TestCaseOrdererAttribute">
+      <_Parameter1>GameServer.TestSupport.ShuffledOrder</_Parameter1>
+      <_Parameter2>$(MSBuildProjectName)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="Xunit.TestCollectionOrdererAttribute">
+      <_Parameter1>GameServer.TestSupport.ShuffledOrder</_Parameter1>
+      <_Parameter2>$(MSBuildProjectName)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

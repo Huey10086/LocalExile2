@@ -45,6 +45,14 @@ public class CombatRulesPoe2Tests
         Assert.Equal(5, Poe2CombatRules.HitChance(0, 0));
     }
 
+    // Read in the client at level 80 (2026-12-25): the Count's spearman (MonsterTypes Evasion 50) and ranger (60).
+    [Theory]
+    [InlineData(50, 80, 1802)]
+    [InlineData(60, 80, 1981)]
+    [InlineData(0, 1, 24)]
+    public void A_monsters_evasion_counts_its_types_share(int ratio, int level, int evasion) =>
+        Assert.Equal(evasion, Poe2Monsters.Evasion(ratio, level));
+
     [Fact]
     public void Accuracy_falls_off_from_20_to_90_units()
     {
@@ -168,6 +176,23 @@ public class CombatRulesPoe2Tests
         Assert.Equal(0, session.PlayerResistance(Poe2DamageType.Physical, 0));
     }
 
+    // The client's resistance sums (0x14271f1b0, 0x142720190, 0x142721710, 0x142722c40) take a pair's stat into each of its two.
+    [Theory]
+    [InlineData("fire_and_cold_damage_resistance_%", 10, 10, 0, 0)]
+    [InlineData("fire_and_lightning_damage_resistance_%", 10, 0, 10, 0)]
+    [InlineData("cold_and_lightning_damage_resistance_%", 0, 10, 10, 0)]
+    [InlineData("fire_and_chaos_damage_resistance_%", 10, 0, 0, 10)]
+    [InlineData("cold_and_chaos_damage_resistance_%", 0, 10, 0, 10)]
+    [InlineData("lightning_and_chaos_damage_resistance_%", 0, 0, 10, 10)]
+    public void A_pairs_resistance_counts_for_both(string stat, int fire, int cold, int lightning, int chaos)
+    {
+        var session = Defending(new Poe2Monsters.LevelStats(2, 20, 10, 10, 0, 0, 0));
+        session.BonusPlayerStats[stat] = 10;
+        int Of(Poe2DamageType type) => session.PlayerResistance(type, 0);
+        Assert.Equal((fire, cold, lightning, chaos),
+            (Of(Poe2DamageType.Fire), Of(Poe2DamageType.Cold), Of(Poe2DamageType.Lightning), Of(Poe2DamageType.Chaos)));
+    }
+
     // Punch (0x102) on object 0x1001 at its cell (InstanceCombatPoe2Tests).
     static readonly byte[] PunchZombie = Convert.FromHexString("01A500000001020400FF08000010010000" + "00D2" + "000000C8");
 
@@ -179,6 +204,18 @@ public class CombatRulesPoe2Tests
             monsters: [zombie], random: new Random(1)) { CombatRules = rules };
         session.Handle(AreaGenerated, 0);
         return session;
+    }
+
+    [Theory]
+    [InlineData(60, 1981)]
+    [InlineData(null, 905)]   // a varieties file without the share: the level's plain value
+    public void An_attack_meets_the_monsters_evasion_with_its_types_share(int? ratio, int evasion)
+    {
+        const string id = "Metadata/Monsters/Zombies/CourtGuardZombieUnarmed";
+        var ranger = new Poe2Monster(id, 1736, 80, new MonsterObjectPoe2(210, 200, 20, MonsterObjectPoe2.BaseComponents),
+            Variety: new(id, 1736, [], EvasionRatio: ratio), LevelStats: new(80, 20, 10, 10, 0, Evasion: 905, Armour: 0));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills), monsters: [ranger]);
+        Assert.Equal(evasion, session.MonsterEvasion(0, 0));
     }
 
     [Fact]
@@ -201,8 +238,14 @@ public class CombatRulesPoe2Tests
         var session = Attacking(null);
         Assert.Equal(5, session.PlayerAttackCriticalChance(0x102, 0), 6);       // unarmed 5 %
         Assert.Equal(100, session.PlayerAttackCriticalBonus(0));
-        // Level 1 Warrior: 6 + 8 × its dexterity.
+        // Level 1 Warrior, the client's calculators (Agents/docs/poe2-offence-calc.md): accuracy_rating_per_level 6 ×
+        // (level − 1) = 0, and 6 a point of dexterity (accuracy_+_from_attribute_inherent_bonus 0x1423bc490 multiplies
+        // by 6 at 0x1423bc580; ClientStrings' DexterityDescription says 8, the code wins).
+        Assert.Equal(6 * session.Sheet.Dexterity, session.PlayerAccuracy(0), 6);
+        // The earlier rule (Game_POE2_OFFENCE_CALC=0): 6 + 8 × its dexterity.
+        session.OffenceCalc = false;
         Assert.Equal(6 + 8 * session.Sheet.Dexterity, session.PlayerAccuracy(0), 6);
+
     }
 
     [Fact]

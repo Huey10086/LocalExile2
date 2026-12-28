@@ -148,7 +148,10 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             chosen = new(seam, null, 0, 1);
             o = 0;
         }
-        if (chosen is null) throw new InvalidOperationException($"Failed to find suitable fill tile/room. ({x}, {y})");
+        if (chosen is null) throw new InvalidOperationException($"Failed to find suitable fill tile/room. ({x}, {y})" +
+            $" (ground {ground ?? "default"}, open {open}, at ({x + offsetX}, {y + offsetY}) of {grid.Width} x {grid.Height}; " +
+            string.Join(", ", group.Tiles.Concat(group.Rooms).Select(c => $"{c.Weight} {Path.GetFileName(c.Tile?.Path ?? c.Room!.Path)}" +
+                $" {c.Tile?.Width ?? c.Room!.Width} x {c.Tile?.Height ?? c.Room!.Height}{(c.Room is { PointCount: > 0 } ? " points" : "")}")) + ")");
         if (chosen.Tile is { } tile)
         {
             var (w, h) = Orientation.Size(o, tile.Width, tile.Height);
@@ -349,13 +352,17 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                     }
                 }
                 var list = store.Candidates(slot.Tag, key.Rotate(o));
-                // 0x141fe89e0: no tile in the tile set; a "missiontile" slot takes a mission tile (not ported), any
-                // other the second store (param_1[2] + 0x90: the extra room pool's tiles, not ported), and a tagged
-                // slot with neither fails (BetrayalMastermindFight seed 1's churchruin_4 'round west').
+                // No tile in the tile set (1.0 0x1423e8f70): a "missiontile" slot takes a mission tile (not ported), any
+                // other the second store (0x1423ea47f: the pool at the fill's +0x10, its +0x90: the extra room pool's
+                // tiles), and a tagged slot with neither fails (BetrayalMastermindFight seed 1's churchruin_4 'round west').
                 if (list.Count == 0 && slot.Tag is { Length: > 0 } and not "missiontile" && PoolHasTiles?.Invoke() == false)
                     throw new InvalidOperationException($"Could not find matching feature tile at ({bx + offsetX}, {by + offsetY}) with feature name '{slot.Tag}', " +
                         $"While placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})");
-                if (list.Count == 0 && slot.Tag is not "missiontile" && PoolCandidates is { } second) list = second(slot.Tag, key.Rotate(o));
+                if (list.Count == 0 && slot.Tag is not "missiontile" && PoolCandidates?.Invoke(slot.Tag, key.Rotate(o)) is { Count: > 0 } second)
+                {
+                    PlacePoolTile(rng, grid, second, bx + offsetX, by + offsetY, h, (tile, to) => TilePlaced?.Invoke(tile, to, bx, by));
+                    continue;
+                }
                 if (list.Count == 0)
                     throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no tile in the tile set or the pool's store (mission tiles are not ported)");
                 if (Entry(bx, by) is not null) continue;
@@ -390,6 +397,23 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
             for (int u = 0; u <= rw; u++)
                 if (grid.Corner(x + u + offsetX, y + v + offsetY).Ground is null) grid.SetGround(x + u + offsetX, y + v + offsetY, fillGround);
         grid.CheckGrounds = check;
+    }
+
+    /// <summary>A slot's tile from the pool's store (1.0 <c>0x1423ea4ea</c>): one <c>Next(total)</c>, and the tile drawn goes
+    /// in at the slot. Unlike a tile of the tile set (<c>0x1423e9fd9</c>, <c>0x1423ea040</c>), neither the slot's entry nor
+    /// the tile's fit (<c>0x1423fb0e0</c>) is looked at.</summary>
+    internal static void PlacePoolTile(LevelRandom rng, TileGrid grid, List<(TileDef Tile, int Orientation, int Weight)> tiles, int x, int y, short height,
+        Action<TileDef, int>? placed = null)
+    {
+        int r = (int)rng.Next((uint)tiles.Sum(c => c.Weight));
+        var pick = tiles[^1];
+        foreach (var c in tiles)
+        {
+            if (r < c.Weight) { pick = c; break; }
+            r -= c.Weight;
+        }
+        grid.Place(pick.Tile, pick.Orientation, x, y, height);
+        placed?.Invoke(pick.Tile, pick.Orientation);
     }
 
     /// <summary>A fill slot (no tag or edges, one ground) of <paramref name="room"/> at (<paramref name="col"/>,

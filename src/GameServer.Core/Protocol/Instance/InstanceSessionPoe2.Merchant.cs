@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -16,14 +17,26 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The local buyer buys the listed items (Game_POE2_MERCHANT_SALES=0 turns it off; listing still works).</summary>
     public bool MerchantSales { get; init; } = true;
 
-    /// <summary>The character's Sales History, kept by the Gateway across its area visits.</summary>
-    public Poe2MerchantLedger MerchantLedger { get => field ?? VendorStocks.MerchantLedger; init; }
+    /// <summary>The Earnings and Sales History: the account's own, as its record had them on entering, or, when none is given, the
+    /// character's history kept by the Gateway across its area visits (no Earnings then: they would be gone with the Gateway).</summary>
+    public Poe2MerchantLedger MerchantLedger { get => _ownLedger ?? VendorStocks.MerchantLedger; init => _ownLedger = value; }
+
+    private readonly Poe2MerchantLedger? _ownLedger;
+
+    /// <summary>Told the ledger after a sale or a withdrawal, just before the items are saved: both belong into one write
+    /// (as <see cref="OnGemsWithItems"/>), or a restart between them would lose the price or pay it twice.</summary>
+    public Action<SavedMerchant>? OnMerchantWithItems { get; init; }
 
     /// <summary>The value a sale's record carries in its first u64 (read raw by the client, meaning not decoded): the
     /// Unix time in seconds by default.</summary>
     public Func<ulong> MerchantClock { get; init; } = () => (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-    /// <summary>Gateway associates each batch with the inventory write just queued by ItemsChanged.</summary>
+    /// <summary>Whether a sale's currency goes to the Merchant's Earnings tab (S→C 0x2e2, taken out with C→S 0x2e4; wave
+    /// 110) instead of straight into the main inventory. <c>Game_POE2_EARNINGS=0</c> pays into the main inventory as
+    /// wave 109 did, and so does a session without the account's own <see cref="MerchantLedger"/>.</summary>
+    public bool EarningsOn { get => field && _ownLedger is not null; init; } = Environment.GetEnvironmentVariable("Game_POE2_EARNINGS") != "0";
+
+    /// <summary>Without an own ledger the Gateway associates each batch with the inventory write just queued by ItemsChanged.</summary>
     public Poe2MerchantLedger.RecordBatch? RecordMerchantSales { get; init; }
 
     private bool _merchantSalesDone;
@@ -64,10 +77,10 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>
     /// The local buyer: every item of the Merchant's tabs whose note names a price (<see cref="InstanceAsyncTradePoe2.ParseNote"/>)
-    /// is bought at that price. The item leaves its tab (0xde), the currency goes into the main inventory in stacks of the
+    /// is bought at that price. The item leaves its tab (0xde); without <see cref="EarningsOn"/> the currency goes into the main inventory in stacks of the
     /// type's size (0xde; a sale whose currency does not fit waits, the item stays listed), the sale joins the Sales
-    /// History and the client is told (S→C 0x2e1, new). Local sales pay only the backpack. The client's
-    /// Earnings tab is no inventory but a list of balances (S→C 0x2e2), left empty (Agents/docs/poe2-merchant.md).
+    /// History and the client is told (S→C 0x2e1, new). With <see cref="EarningsOn"/> the price goes to the Earnings tab
+    /// instead (the seller's currency, S→C 0x2e2; wave 110), from which the player takes it (C→S 0x2e4).
     /// </summary>
     private IReadOnlyList<byte[]> SellListed()
     {
@@ -78,33 +91,92 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (entry.Item.HasUnresolvedSocket || InstanceAsyncTradePoe2.ParseNote(entry.Item.Note) is not { } price || !_itemTypes.TryGetValue(price.TypeId, out var currency)) continue;
                 int per = Math.Max(1, currency.MaxStack);
-                if (!HasRoomFor([(currency, price.Amount)]) || tab.Remove(entry.Id) is not { } removed) continue;
+                if (!EarningsOn && !HasRoomFor([(currency, price.Amount)])) continue;   // the Earnings have no stacks: any price fits
+                if (tab.Remove(entry.Id) is not { } removed) continue;
                 messages.Add(removed);
-                for (int left = price.Amount; left > 0; left -= per)
-                    if (_mainInventory.Add(Poe2Items.Create(currency, Math.Min(left, per)), currency.Width, currency.Height, currency.MaxStack) is { } paid)
-                        messages.Add(paid);
-                var sale = new InstanceAsyncTradePoe2.Sale(MerchantClock(), currency.Hash, (uint)price.Amount, entry.Item);
-                sales.Add(sale);
+                if (EarningsOn) MerchantLedger.Earn(currency.Hash, (uint)price.Amount);
+                else
+                    for (int left = price.Amount; left > 0; left -= per)
+                        if (_mainInventory.Add(Poe2Items.Create(currency, Math.Min(left, per)), currency.Width, currency.Height, currency.MaxStack) is { } paid)
+                            messages.Add(paid);
+                sales.Add(_ownLedger is { } own ? own.Add(currency.Hash, (uint)price.Amount, Saved(tab.InventoryId, entry), entry.Item)
+                    : new(MerchantClock(), currency.Hash, (uint)price.Amount, entry.Item));
             }
         if (sales.Count == 0) return messages;
-        ItemsChanged();
-        if (RecordMerchantSales is not null) RecordMerchantSales(sales, SaveItems(), _savedStash);
-        else
-            foreach (var sale in sales) MerchantLedger.Add(sale);
+        MerchantChanged();
+        // An own ledger went out with the items.
+        if (_ownLedger is null)
+        {
+            if (RecordMerchantSales is not null) RecordMerchantSales(sales, SaveItems(), _savedStash);
+            else foreach (var sale in sales) MerchantLedger.Add(sale);
+        }
         messages.Add(InstanceAsyncTradePoe2.SoldItems(sales, isNew: true));
+        if (EarningsOn) messages.Add(EarningsMessage());
         return messages;
     }
 
-    // The offline sale: once per area visit, at the first tick in the area (the character was away while it sold).
-    private IEnumerable<byte[]> MerchantSalesTick()
+    // The ledger goes out with the item save of the sale or the withdrawal.
+    private void MerchantChanged()
     {
-        if (_merchantSalesDone || !MerchantSales) return [];
-        _merchantSalesDone = true;
-        return SellListed();
+        if (_ownLedger is { } own) OnMerchantWithItems?.Invoke(own.Saved);
+        ItemsChanged();
     }
 
-    /// <summary>The Sales History as the client keeps it (S→C 0x2e1, not new), sent with the panel.</summary>
-    private byte[] SalesHistory() => InstanceAsyncTradePoe2.SoldItems(MerchantLedger.Sales, isNew: false);
+    /// <summary>S→C 0x2e2: the Earnings tab's currency.</summary>
+    private byte[] EarningsMessage() => InstanceAsyncTradePoe2.Earnings(MerchantLedger.Earnings);
+
+    // C→S 0x2e4: currency out of the Earnings into the main inventory, in stacks of the type's size, as much as fits; the
+    // Earnings go out again (0x2e2) either way, so the page shows what is left.
+    private IReadOnlyList<byte[]> WithdrawEarnings(uint hash, uint amount)
+    {
+        var messages = new List<byte[]>();
+        if (_itemTypes.Values.FirstOrDefault(t => t.Hash == hash) is { } currency)
+        {
+            int per = Math.Max(1, currency.MaxStack);
+            uint want = Math.Min(amount, MerchantLedger.Earnings.FirstOrDefault(e => e.Hash == hash).Amount);
+            uint moved = 0;
+            while (moved < want)
+            {
+                int n = (int)Math.Min(want - moved, _mainInventory.RoomFor(hash, currency.Width, currency.Height, per));
+                if (n == 0 || _mainInventory.Add(Poe2Items.Create(currency, n), currency.Width, currency.Height, currency.MaxStack) is not { } paid) break;
+                messages.Add(paid);
+                moved += (uint)n;
+            }
+            if (moved > 0)
+            {
+                MerchantLedger.Take(hash, moved);
+                MerchantChanged();
+            }
+        }
+        messages.Add(EarningsMessage());
+        return messages;
+    }
+
+    // The Merchant's messages of wave 110: the Sales History asked for (0x2e0) and the Earnings taken out (0x2e4).
+    private IReadOnlyList<byte[]>? HandleMerchantRequests(ReadOnlySpan<byte> message)
+    {
+        if (message.Length == 3 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(message) == InstanceAsyncTradePoe2.SalesHistoryRequestId)
+            return [SalesHistory()];
+        if (InstanceAsyncTradePoe2.ReadWithdrawEarnings(message) is { } take) return EarningsOn ? WithdrawEarnings(take.Hash, take.Amount) : [];   // paid into the main inventory already
+        return null;
+    }
+
+    // The offline sale: once per area visit, at the first tick in the area (the character was away while it sold). The
+    // Earnings go with it whenever the character has a Merchant's tab: the page reads them when it is built.
+    private IEnumerable<byte[]> MerchantSalesTick()
+    {
+        if (_merchantSalesDone) return [];
+        _merchantSalesDone = true;
+        var sold = MerchantSales ? SellListed() : [];
+        bool earnings = EarningsOn && _stashTabs.Any(IsMerchantTab) && !sold.Any(m => m.Length >= 2 && (m[0] << 8 | m[1]) == InstanceAsyncTradePoe2.EarningsId);
+        return earnings ? [.. sold, EarningsMessage()] : sold;
+    }
+
+    /// <summary>The Sales History as the client keeps it (S→C 0x2e1, not new), sent with the panel. A sale whose item the
+    /// loaded data does not know is left out, and stays in the record.</summary>
+    private byte[] SalesHistory() => InstanceAsyncTradePoe2.SoldItems(_ownLedger is null ? MerchantLedger.Sales : [.. MerchantLedger.Records
+        .Where(s => _itemTypesByHash.ContainsKey(s.Item.TypeHash) && !IsUnresolvedUnique(s.Item))
+        .Select(s => new InstanceAsyncTradePoe2.Sale(s.Number, s.Currency, s.Amount, Restored(_itemTypesByHash[s.Item.TypeHash], s.Item)))], isNew: false);
 
     private static bool IsMerchantSellCommand(string text) =>
         text.Trim().Equals("/merchant sell", StringComparison.OrdinalIgnoreCase);

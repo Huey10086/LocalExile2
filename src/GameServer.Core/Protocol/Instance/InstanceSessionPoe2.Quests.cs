@@ -24,11 +24,11 @@ public sealed partial class InstanceSessionPoe2
         return _quests.WaypointOf(destination)?.Id == (Poe2Endgame.Rules?.Hub ?? "G_Endgame_Town");
     }
 
-    private readonly HashSet<string> _questFlags = [];
+    internal readonly HashSet<string> _questFlags = [];
     private readonly HashSet<string> _waypoints = [];
-    private Poe2Quests _quests = Poe2Quests.Empty;
-    private Poe2Areas.Area? _area;
-    private Action<IReadOnlyCollection<string>>? _onQuestFlags, _onWaypoints;
+    internal Poe2Quests _quests = Poe2Quests.Empty;
+    internal Poe2Areas.Area? _area;
+    internal Action<IReadOnlyCollection<string>>? _onQuestFlags, _onWaypoints;
     private ServerObjectPoe2[] _objects = [];
     private int _waypointObject = -1;
     private bool _waypointSettled;
@@ -42,16 +42,18 @@ public sealed partial class InstanceSessionPoe2
     public IReadOnlySet<string> Waypoints { get { lock (_lock) return new HashSet<string>(_waypoints); } }
 
     /// <summary>The area the player is leaving for (its HASH16; the change area was sent), or null.</summary>
-    public ushort? LeavingTo { get; private set; }
+    public ushort? LeavingTo { get; internal set; }
 
     /// <summary>Whether the player leaves by waypoint (it arrives by the destination's) rather than by an exit.</summary>
     public bool LeavingAtWaypoint { get; private set; }
 
     private void InitQuests(IReadOnlyList<ServerObjectPoe2>? objects, IEnumerable<string>? questFlags, IEnumerable<string>? waypoints,
-        Poe2Quests? quests, Poe2Areas.Area? area, Action<IReadOnlyCollection<string>>? onQuestFlags, Action<IReadOnlyCollection<string>>? onWaypoints)
+        Poe2Quests? quests, Poe2Areas.Area? area, Action<IReadOnlyCollection<string>>? onQuestFlags, Action<IReadOnlyCollection<string>>? onWaypoints,
+        IReadOnlySet<string>? bossKillFlags = null, IEnumerable<string>? carried = null, bool stays = true)
     {
         (_quests, _area, _onQuestFlags, _onWaypoints) = (quests ?? Poe2Quests.Empty, area, onQuestFlags, onWaypoints);
         _questFlags.UnionWith(questFlags ?? []);
+        _questFlags.Remove(Poe2QuestObjects.DreamBarrierFlag);
         _waypoints.UnionWith(waypoints ?? []);
         if (area is not null)
         {
@@ -59,21 +61,36 @@ public sealed partial class InstanceSessionPoe2
             // expects there (Poe2Quests.GrantedFlags: Visited-G1_1 and MillerDefeated in the camp, which Auth enters
             // directly; live 2026-11-04 the World panel hid the camp's pin without them). A town's waypoint is active
             // from the first visit, as PoE1's server does.
+            // None of it for an area that sends the character on (stays: false).
             int entered = 0;
-            // Wave 103 (Poe2LaterQuests.Granted): never NEVER_SET, and no Act 2/3 town grants a flag-gated connection's visit.
-            foreach (string flag in _quests.EnteredFlags(area.Id).Concat(Poe2LaterQuests.Granted(_quests, area))) if (_questFlags.Add(flag)) entered++;
+            // Wave 103 (Poe2LaterQuests.Granted): never NEVER_SET, and no town past Act 1 grants a flag-gated connection's visit,
+            // nor an area past it a boss's death.
+            if (stays)
+                foreach (string flag in _quests.EnteredFlags(area.Id).Concat(Poe2LaterQuests.Granted(_quests, area, bossKillFlags))) if (_questFlags.Add(flag)) entered++;
             // The opening cinematic is absent. Start the tracker on entry, including saves from before
             // the fix, but never backfill a later stage or grant the encounter or reward.
-            if (area.Id == "G1_1" && _quests.FlagRow("SamuelDyingWords") is not null &&
+            if (stays && area.Id == "G1_1" && _quests.FlagRow("SamuelDyingWords") is not null &&
                 !_questFlags.Overlaps(["MillerSeen", "MillerDefeated", "MillerRewardSeen", "MillerRewardTaken", "Visited-G1_town"]) &&
                 _questFlags.Add("SamuelDyingWords")) entered++;
+            // A quest item carried but never counted (QuestItemHeld): lifted out of a stash and still on the cursor when the player
+            // left, or a save from before 2026-12-26. Before the objects are made: its obelisk is created open.
+            foreach (string flag in Poe2LaterQuests.WithImplied((carried ?? []).Select(UncountedItemFlag).OfType<string>().ToList()))
+                if (_questFlags.Add(flag)) entered++;
+            // A save in which a rune was dropped before its count was taken back.
+            foreach (string flag in Poe2QuestTriggers.Outdated(_questFlags)) if (_questFlags.Remove(flag)) entered++;
+            // A save from before the runes' own flags (Poe2QuestTriggers.Implied), or from before the weapon pieces'.
+            foreach (string flag in Poe2QuestTriggers.Implied(_questFlags).Concat(Poe2LaterQuests.Counted(_questFlags))) if (_questFlags.Add(flag)) entered++;
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
-            if (area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
+            if (stays && area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }
-        SetOverdueFlags(objects);
-        // Wave 102: the obelisks the character has activated are created open.
-        _objects = Poe2QuestObjects.Prepare([.. (objects ?? []).Select(o => o.ForFlags(_questFlags))], _questFlags);
-        _waypointObject = Array.FindIndex(_objects, o => o.IsWaypoint);
+        if (MissedDelayedFlags(objects ?? []).ToList() is { Count: > 0 } missed)
+        {
+            _questFlags.UnionWith(missed);
+            _onQuestFlags?.Invoke([.. _questFlags]);
+        }
+        // Wave 102: the obelisks whose Runed Artifacts the character has had are created open.
+        _objects = Poe2QuestObjects.Prepare([.. (objects ?? []).Select(o => o.ForFlags(_questFlags))], _questFlags, _quests);
+        _waypointObject = Array.FindIndex(_objects, o => o.IsWaypoint && !o.TypePath.EndsWith(Poe2Areas.PastWaypoint, StringComparison.Ordinal));
     }
 
     // On entering the world: the player's flags (its creation blob sends none) and the character's waypoints, after the
@@ -89,26 +106,36 @@ public sealed partial class InstanceSessionPoe2
 
     // Sets quest flags: the character's list (saved through the callback), the client's set (0x2f9), and the server
     // objects whose states the flags change, created again (0x2fa, 0x2f7). Nothing for flags already set.
-    private IEnumerable<byte[]> SetQuestFlags(IEnumerable<string> flags)
+    internal IEnumerable<byte[]> SetQuestFlags(IEnumerable<string> flags)
     {
         var added = WithLaterImplied(flags).Where(_questFlags.Add).ToList();   // wave 103: Act 2/3's implied flags
         if (added.Count == 0) yield break;
+        added.AddRange(Poe2QuestTriggers.Implied(_questFlags).Concat(CountedFlags()).ToList().Where(_questFlags.Add));
         // A quest item handed over (wave 97: Una's lute for UnaLuteQuestDeliveredLute, the Runed Artifacts to Renly)
         // leaves the inventory with its held flag; using one from the inventory removed it already.
-        var delivered = DeliverQuestItems(added);
-        delivered.AddRange(HandOverLaterItems(added));   // wave 103: the Hammer of Kamasa to Oswald
-        _onQuestFlags?.Invoke([.. _questFlags]);
-        foreach (var m in delivered) yield return m;
+        foreach (var m in DeliverAndSave(added)) yield return m;
         if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
         // A flag with a QuestStaticRewards row (a skill book used, a Spirit Draught ...): the tree again with the new
         // point totals, and the player's stats again with the reward's stats.
         var rewards = _quests.PassivePoints(added);
         if (rewards.Points != 0 || rewards.WeaponSetPoints != 0 || AscendancyPointsOf(added) != 0) yield return PassivesMessage();
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
+        // Another boss's face broken: Facebreaker hits harder.
+        if (_quests.BrokenFaces(added) > 0 && FacebreakerDamage() is not null) foreach (var m in EquipmentChanged()) yield return m;
+        for (int i = 0; i < _exits.Count; i++)
+            if (_exits[i].OpenFlag is { } opens && added.Contains(opens)) yield return ExitCreated(i);
         for (int i = 0; i < _objects.Length; i++)
         {
             // An ally not summoned yet has no object on the client (its point's click creates it).
             if (_objects[i].AwaitsSummon) continue;
+            // A person whose part of the act is over leaves (Finn, with GoneFlags of his own, goes through his portal).
+            if (Poe2QuestObjects.Windows.ContainsKey(_objects[i].TypePath) && _objects[i].GoneFlags.Any(_questFlags.Contains))
+            {
+                if (!_objects[i].GoneFlags.Any(added.Contains) || _objects[i].AppearFlag is { } came && (!_questFlags.Contains(came) || added.Contains(came))) continue;
+                if (ServerObjectId(i) == _talkingTo) _staleObjects.Add(i);
+                else yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
+                continue;
+            }
             // An object sent only from a flag on (FarrowTreeOfSoulsSummon's serialisation_start_flag): created when its
             // flag comes, for the flags the character has then.
             if (_objects[i].AppearFlag is { } appear)
@@ -118,6 +145,7 @@ public sealed partial class InstanceSessionPoe2
                 {
                     _objects[i] = _objects[i].ForFlags(_questFlags);
                     yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
+                    if (_objects[i].GhostOf is not null) foreach (var m in GhostLinks(i)) yield return m;
                     continue;
                 }
             }
@@ -126,10 +154,21 @@ public sealed partial class InstanceSessionPoe2
             if (!_objects[i].FollowsQuestFlags) continue;
             var updated = _objects[i].ForFlags(_questFlags);
             if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? []) && updated.TransitionState == _objects[i].TransitionState) continue;
+            if (Poe2QuestTriggers.TransitionedByClient.Contains(_objects[i].TypePath))
+            {
+                _objects[i] = updated;
+                continue;
+            }
             if (_objects[i].UpdatesInPlace(updated, added))
             {
                 // The Tree of Souls' release (Poe2QuestTriggers.PlayedInPlace), an option's DirtyStateMachine() /
                 // DirtyTransition() (Una's lute, her song, Leitis' portal): the client plays it from the change.
+                if (Poe2QuestObjects.ThroughOne.GetValueOrDefault(updated.TypePath) is { } state && updated.State(state) == 2 && _objects[i].State(state) == 0)
+                {
+                    var one = _objects[i].WithState(state, 1);
+                    foreach (var m in InPlaceUpdates(i, _objects[i], one)) yield return m;
+                    _objects[i] = one;
+                }
                 foreach (var m in InPlaceUpdates(i, _objects[i], updated)) yield return m;
                 _objects[i] = updated;
                 continue;
@@ -143,6 +182,16 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var m in ObjectAgain(i)) yield return m;
             }
         }
+    }
+
+    // The items the new flags take, and the flags, in one save.
+    private List<byte[]> DeliverAndSave(IReadOnlyList<string> added)
+    {
+        using var together = SaveTogether();
+        var delivered = DeliverQuestItems(added);
+        delivered.AddRange(HandOverLaterItems(added));   // wave 103: the Hammer of Kamasa to Oswald
+        QuestFlagsChanged();
+        return delivered;
     }
 
     private IEnumerable<byte[]> RefreshStaleObjects()
@@ -171,6 +220,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> ObjectAgain(int i)
     {
         yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
+        if (!_objects[i].Present(_questFlags)) yield break;   // gone while the dialogue was open (Poe2QuestObjects.Windows)
         yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
         // A new object has no GEAL variables: its links again (the fallen Hooded One's controller).
         foreach (var m in ObjectLinks(i)) yield return m;
@@ -185,6 +235,7 @@ public sealed partial class InstanceSessionPoe2
         if (_area is null || _quests.WaypointBit(_area.Hash) is null || !_waypoints.Add(_area.Id)) yield break;
         _onWaypoints?.Invoke([.. _waypoints]);
         yield return WaypointsMessage();
+        foreach (var m in WaypointsCounted()) yield return m;
     }
 
     // Walking up to the area's waypoint activates it, as PoE1's server does.
@@ -199,13 +250,18 @@ public sealed partial class InstanceSessionPoe2
 
     // C→S 0x5b: a pin of the World panel. As PoE1's server: the destination's waypoint must be activated (and not this
     // area's); then the change area (0x2f1) as for an exit, and the transfer arrives by the destination's waypoint.
-    // Ctrl (PoE1's instance chooser) travels too.
+    // Ctrl (PoE1's instance chooser) travels too. An area this server does not serve has no way out: refused.
     private IReadOnlyList<byte[]> Travel(InstanceWaypointsPoe2.Travel travel)
     {
         if (LeavingTo is not null || HubLocked(travel.AreaHash16)) return [];
         if (_quests.WaypointOf(travel.AreaHash16) is not { } destination || !_waypoints.Contains(destination.Id)
-            || destination.Hash == _area?.Hash) return EndgameTravel(travel) ?? TownTravel(travel) ?? [];   // waves 105, 90
-        (LeavingTo, LeavingAtWaypoint) = (destination.Hash, true);
+            || destination.Hash == _area?.Hash) return EndgameTravel(travel) ?? TownTravel(travel) ?? NoWayTo(travel);   // waves 105, 90
+        if (Poe2Areas.ByHash(destination.Hash) is null)
+        {
+            TravelRefused = NotServed(destination.Id);
+            return [];
+        }
+        (LeavingTo, LeavingAtWaypoint, TravelRefused) = (destination.Hash, true, null);
         return [InstanceProtocolPoe2.ChangeArea(destination.Hash)];
     }
 }

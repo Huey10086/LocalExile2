@@ -11,12 +11,11 @@ while (!File.Exists(Path.Combine(root, "Tools", "ooz", "ooz_worker.mjs")))
     root = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar))
         ?? throw new InvalidOperationException("Tools/ooz/ooz_worker.mjs not found above the build output");
 using var oodle = new NodeOodleDecoder("node", Path.Combine(root, "Tools", "ooz", "ooz_worker.mjs"));
-string dir = args[0];
-var index = GameIndex.Parse(BundleFile.DecompressWhole(File.ReadAllBytes(Path.Combine(dir, "_.index.bin")), oodle));
+using var files = GameFileSystem.OpenBundles(args[0], oodle);
 if (args[1] == "--list")
 {
     var re = new System.Text.RegularExpressions.Regex(args[2], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    foreach (var p in index.Paths(BundleFile.DecompressWhole(index.PathTableBundle, oodle))) if (re.IsMatch(p)) Console.WriteLine(p);
+    foreach (var p in files.EnumeratePaths()) if (re.IsMatch(p)) Console.WriteLine(p);
     return;
 }
 Directory.CreateDirectory(args[1]);
@@ -38,16 +37,10 @@ Dump(args.Skip(2));
 
 void Dump(IEnumerable<string> paths)
 {
-    // By bundle: the files asked for together are mostly in the same few, and each is read once.
-    int open = -1;
-    byte[] bundle = [];
-    foreach (var (path, loc) in paths.Select(p => (p, index.TryGetFile(p, out var l) ? l : (FileLocation?)null))
-                 .OrderBy(x => x.Item2?.BundleIndex ?? -1))
+    // In the order they lie in: neighbours share the chunks that are unpacked.
+    foreach (var path in paths.OrderBy(p => files.Index.TryGetFile(p, out var at) ? (at.BundleIndex, at.Offset) : (-1, 0)))
     {
-        if (loc is not { } at) { Console.WriteLine($"{path}: not found"); continue; }
-        // Bundle names are relative to the install root, Bundles2's parent.
-        if (open != (int)at.BundleIndex) (open, bundle) = ((int)at.BundleIndex, File.ReadAllBytes(Path.Combine(dir, "..", index.BundleFiles[at.BundleIndex])));
-        byte[] data = BundleFile.DecompressSlice(bundle, at.Offset, at.Size, oodle);
+        if (!files.TryReadFile(path, out byte[] data)) { Console.WriteLine($"{path}: not found"); continue; }
         string o = Path.Combine(args[1], path.Replace('/', '_'));
         File.WriteAllBytes(o, data);
         Console.WriteLine($"{path} -> {o} ({data.Length} bytes)");

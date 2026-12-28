@@ -312,7 +312,7 @@ public class ProjectilesPoe2Tests
         s.Handle(SparkAt(0, 0), 0);
         s.Handle(InstanceCombatPoe2Tests.Release, 0);
         for (double t = 0.033; t <= 0.6; t += 0.033) s.Tick(t);
-        var moved = Poe2Projectiles.OwnCellAim((200, 200), new(InstanceSkillsPoe2.ServerActionSequence, 0, 0, 0, s.PlayerId));
+        var moved = Poe2Projectiles.OwnCellAim((200, 200), new(0x8001, 0, 0, 0, s.PlayerId));
         Assert.NotEqual((200, 200), moved);
         var release = s.LastRelease!.Value.Release;
         Assert.Equal(moved, release.AimCell);

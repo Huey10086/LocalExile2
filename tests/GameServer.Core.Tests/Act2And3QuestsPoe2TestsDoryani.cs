@@ -11,7 +11,7 @@ public class Act2And3QuestsPoe2TestsDoryani
 {
     const string Human = "Metadata/Monsters/Doryani/DoryaniInThePast/DoryaniPast", Mech = "Metadata/Monsters/DoryaniMechSuit/DoryaniMech";
     const string Seen = "DoryaniSeen", Defeated = "DoryaniDefeated", DoryaniTalked = "DoryaniSanctumConvoOneSeen", AlvaTalked = "AlvaSanctumConvoOneSeen";
-    const uint DoryaniId = 0x1006, AlvaId = 0x1007;             // after five monsters
+    const uint DoryaniId = 0x1003, AlvaId = 0x1004;             // after the two monsters
     const int HumanLife = 9000, MechLife = 12000;
     static readonly byte[] Goodbye = Convert.FromHexString("00A400"), Resurrect = Convert.FromHexString("006C0000"), FirstOption = Convert.FromHexString("00A10000");
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
@@ -42,50 +42,54 @@ public class Act2And3QuestsPoe2TestsDoryani
     {
         public readonly InstanceSessionPoe2 Session;
         public readonly List<string[]> Saves = [];
+        public readonly List<string> Kills = [];
         double _now;
 
         public Visit(params string[] flags)
         {
             Poe2Monster Boss(string id, ushort row, int life, bool dormant)
             {
-                var v = new Poe2Monsters.Variety(id, row, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"],
+                var v = new Poe2Monsters.Variety(id, row, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"],
                     AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 3, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
                 var level = new Poe2Monsters.LevelStats(45, 1, 1, 10, 0, 0, 0);
                 return new(id, row, 45, new MonsterObjectPoe2(205, 200, (uint)life, v.Components, SharedStates: v.SharedStates), v, level, Poe2Monsters.AttackOf(v, level))
                 { Dormant = dormant };
             }
-            // As the Gateway places them: him, his script's adds and the one he hands over to, kept back.
-            var script = InstanceSessionPoe2.BossScripts.Find(Human)!;
-            int mechs = script.Adds.Where(a => a.Variety == Mech).Sum(a => a.Count) + (script.NextVariety == Mech ? 1 : 0);
+            // As the Gateway places them (Poe2KeptBack): him, and the one he hands over to, kept back.
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Mana: 30,
                     Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkSpeed: 10,
-                monsters: [Boss(Human, 1, HumanLife, false), .. Enumerable.Range(0, mechs).Select(_ => Boss(Mech, 2, MechLife, true))],
+                monsters: [Boss(Human, 1, HumanLife, false), Boss(Mech, 2, MechLife, true)],
                 serverObjects: [Poe2ServerObjects.Of(DoryaniTalk, 210, 200), Poe2ServerObjects.Of(Alva, 211, 200)],
                 questFlags: flags, quests: Quests, area: BlackChambers, random: new Random(3), onQuestFlags: f => Saves.Add([.. f]))
-            { BossTable = Bosses, LaterActsTravel = true };
+            { BossTable = Bosses, LaterActsTravel = true, OnBossKilled = Kills.Add };
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         }
 
         public string[] Flags => [.. Session.QuestFlags.Where(f => !f.StartsWith("Visited-")).Order()];
-        public int[] Awake => [.. Enumerable.Range(1, 4).Where(i => !Session.IsDormant(i) && Session.MonsterLife(i) > 0)];
+        public bool MechAwake => !Session.IsDormant(1) && Session.MonsterLife(1) > 0;
 
         public void Until(Func<bool> done, double limit = 15)
         {
             for (double end = _now + limit; !done();) { Assert.True(_now < end, $"not reached by {_now}"); Run(0.05); }
         }
 
-        public void Run(double seconds)
+        public List<byte[]> Run(double seconds)
         {
-            for (double end = _now + seconds; _now < end - 1e-9;) { _now = Math.Round(_now + 0.05, 2); Session.Tick(_now); }
+            var sent = new List<byte[]>();
+            for (double end = _now + seconds; _now < end - 1e-9;) { _now = Math.Round(_now + 0.05, 2); sent.AddRange(Session.Tick(_now)); }
+            return sent;
         }
 
-        public void Kill(int boss)
+        // He is hit until he gives way to the mech.
+        public void GiveWay()
         {
-            Until(() =>
-            {
-                if (Session.MonsterLife(boss) > 0) Session.DamageMonsterQuietly(boss, 1_000_000, _now).ToList();
-                return Session.MonsterLife(boss) == 0;
-            }, 40);
+            Until(() => { Hurt(0, 1_000_000); return MechAwake; }, 40);
+            Assert.Equal(HumanLife / 2, Session.MonsterLife(0));
+        }
+
+        public void KillMech()
+        {
+            Until(() => { if (MechAwake) Hurt(1, 1_000_000); return Session.MonsterLife(1) == 0; }, 40);
         }
 
         public void Hurt(int boss, int damage) => Session.DamageMonsterQuietly(boss, damage, _now).ToList();
@@ -121,32 +125,38 @@ public class Act2And3QuestsPoe2TestsDoryani
         // The first phase, interrupted: he is whole again, his mech stays away, and nothing is credited.
         visit.Hurt(0, HumanLife / 4);
         visit.DieAndResurrect();
-        Assert.Equal((false, HumanLife), (visit.Session.BossFighting(0), visit.Session.MonsterLife(0)));
-        Assert.Empty(visit.Awake);
+        Assert.Equal((false, HumanLife, false), (visit.Session.BossFighting(0), visit.Session.MonsterLife(0), visit.MechAwake));
         Assert.Equal([Seen], visit.Flags);
 
+        // At half life he gives way for good: out of sight, no action and no damage any more, and no credit for him alone.
         visit.Until(() => visit.Session.BossFighting(0));
-        visit.Kill(0);
-        Assert.Equal([Seen], visit.Flags);                      // the human phase alone is no kill
-        int mech = Assert.Single(visit.Awake);
+        visit.GiveWay();
+        Assert.Equal((0, 0), (visit.Session.BossStateValue(0, "bb_visible"), visit.Session.BossStateValue(0, "bb_collidable")));
+        visit.Run(2);
+        Assert.DoesNotContain(visit.Run(10), m => Convert.ToHexString(m).Contains("00001001"));
+        visit.Hurt(0, 1_000_000);
+        Assert.Equal((HumanLife / 2, true), (visit.Session.MonsterLife(0), visit.MechAwake));
+        Assert.Equal([Seen], visit.Flags);
 
-        // Nor is the mech's fight, interrupted; the same one stands there again, whole.
-        visit.Until(() => visit.Session.BossFighting(mech));
-        visit.Hurt(mech, MechLife / 4);
+        // Nor is the mech's fight, interrupted: it begins with him again.
+        visit.Until(() => visit.Session.BossFighting(1));
+        visit.Hurt(1, MechLife / 4);
         visit.DieAndResurrect();
-        Assert.Equal((mech, MechLife, 0), (Assert.Single(visit.Awake), visit.Session.MonsterLife(mech), visit.Session.MonsterLife(0)));
+        Assert.Equal((HumanLife, false), (visit.Session.MonsterLife(0), visit.MechAwake));
         Assert.Equal([Seen], visit.Flags);
         Assert.DoesNotContain(InstanceNpcsPoe2.Talk(AlvaId), visit.Talk(0));    // no conversation before the end
         visit.Leave();
         Assert.Equal([Seen], visit.Flags);
+        Assert.Empty(visit.Kills);
 
-        visit.Until(() => visit.Session.BossFighting(mech));
+        visit.Until(() => visit.Session.BossFighting(0));
+        visit.GiveWay();
         int saves = visit.Saves.Count;
-        visit.Kill(mech);
+        visit.KillMech();
         visit.Run(3);
         Assert.Equal([Defeated, Seen], visit.Flags);
         Assert.Equal(saves + 1, visit.Saves.Count);
-        Assert.Empty(visit.Awake);                              // no other one follows
+        Assert.Equal([Mech, Human], visit.Kills);               // both forms: neither is placed again in this instance
 
         // His conversation goes over into Alva's; each is had once.
         Assert.Equal(InstanceNpcsPoe2.Talk(AlvaId), visit.Talk(0)[^1]);
@@ -171,8 +181,8 @@ public class Act2And3QuestsPoe2TestsDoryani
         var next = new Visit(visit.Saves[^1]);
         Assert.Equal(all, next.Flags);
         next.Until(() => next.Session.BossFighting(0));
-        next.Kill(0);
-        next.Kill(Assert.Single(next.Awake));
+        next.GiveWay();
+        next.KillMech();
         next.Talk(0);
         Assert.NotEqual(AlvaId, next.Session.TalkingTo);
         next.Leave();
@@ -190,15 +200,15 @@ public class Act2And3QuestsPoe2TestsDoryani
     {
         var visit = new Visit();
         visit.Until(() => visit.Session.BossFighting(0));
-        if (mechWoken) visit.Kill(0); else visit.Hurt(0, HumanLife / 4);
+        if (mechWoken) visit.GiveWay(); else visit.Hurt(0, HumanLife / 4);
 
         var next = new Visit(visit.Saves[^1]);
         Assert.Equal([Seen], next.Flags);
-        Assert.Equal((HumanLife, 0), (next.Session.MonsterLife(0), next.Awake.Length));
+        Assert.Equal((HumanLife, false), (next.Session.MonsterLife(0), next.MechAwake));
         next.Until(() => next.Session.BossFighting(0));
         Assert.Empty(next.Saves);
-        next.Kill(0);
-        next.Kill(Assert.Single(next.Awake));
+        next.GiveWay();
+        next.KillMech();
         Assert.Equal([Defeated, Seen], next.Flags);
         Assert.Single(next.Saves);
     }

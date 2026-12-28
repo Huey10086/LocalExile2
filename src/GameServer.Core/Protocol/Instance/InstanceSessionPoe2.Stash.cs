@@ -69,7 +69,7 @@ public sealed partial class InstanceSessionPoe2
         _savedStash = SaveStash();
     }
 
-    /// <summary>The tabs' inventories (0xdf, the 14-byte messages of the entry's inventory buffer), each its type's size.</summary>
+    /// <summary>The tabs' inventories (0xdf, in the entry's inventory buffer), each its type's size, and their sub-stashes'.</summary>
     private IEnumerable<byte[]> StashInventories() =>
         _stashTabs.Select((tab, i) => InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, StashTypeOf(i))))
             .Concat(SubStashInventories());
@@ -205,18 +205,17 @@ public sealed partial class InstanceSessionPoe2
     {
         int size = ItemStack(entry), moved = 0;
         amount = Math.Min(amount, entry.Item.StackSize);
+        var item = IsMerchantTab(into) ? entry.Item : Unlisted(from, entry.Item);   // as MoveWhole
         var added = new List<byte[]>();
-        var withdrawn = Unlisted(from, entry.Item);
         while (moved < amount)
         {
             int chunk = Math.Min(size, amount - moved);
-            if (into.Add(withdrawn with { StackSize = (ushort)chunk }, entry.Width, entry.Height, size) is not { } change) break;
+            if (into.Add(item with { StackSize = (ushort)chunk }, entry.Width, entry.Height, size) is not { } change) break;
             added.Add(change);
             moved += chunk;
         }
         if (moved == 0 || from.Take(entry.Id, moved) is not { } taken) return [];
-        ItemsChanged();
-        return [taken, .. added];
+        return [taken, .. added, .. ItemsChangedInto(into, entry.Item)];
     }
 
     // One item from an inventory into another, whole or not at all: the removal, then the addition (0xde each), saved.
@@ -242,18 +241,35 @@ public sealed partial class InstanceSessionPoe2
             : into.Add(moved, entry.Width, entry.Height, maxStack);
         if (added is null)   // unreachable after the room check
             return from.Restore(entry.Item, entry.Width, entry.Height, entry.X, entry.Y) is { } back ? [removed, back] : [removed];
-        ItemsChanged();
-        return [removed, added];
+        return [removed, added, .. ItemsChangedInto(into, entry.Item)];
     }
 
-    private sealed class SavedItemComparer : IEqualityComparer<SavedItem>
+    internal sealed class SavedItemComparer : IEqualityComparer<SavedItem>
     {
         public static readonly SavedItemComparer Instance = new();
 
         public bool Equals(SavedItem? a, SavedItem? b) =>
-            ReferenceEquals(a, b) || a is not null && b is not null && a with { Mods = null } == b with { Mods = null }
-                && (a.Mods ?? []).Select(m => (m.Hash, string.Join(',', m.Values)))
-                    .SequenceEqual((b.Mods ?? []).Select(m => (m.Hash, string.Join(',', m.Values))));
+            ReferenceEquals(a, b) || a is not null && b is not null
+                && a with { Mods = null, Implicits = null, Name = null, Craft = null, Tamed = null, Unknown = null }
+                    == b with { Mods = null, Implicits = null, Name = null, Craft = null, Tamed = null, Unknown = null }
+                && Same(a.Mods, b.Mods) && Same(a.Implicits, b.Implicits) && (a.Name ?? []).SequenceEqual(b.Name ?? [])
+                && Same(a.Craft, b.Craft) && (a.Tamed?.Monster, a.Tamed?.Rarity) == (b.Tamed?.Monster, b.Tamed?.Rarity)
+                && Same(a.Tamed?.Mods, b.Tamed?.Mods);
+
+        private static bool Same(SavedCraft? a, SavedCraft? b) =>
+            ReferenceEquals(a, b) || a is not null && b is not null
+                && a with { Enchants = null, Sockets = null, Jewels = null, InherentSupports = null, InherentExperience = null, Unknown = null }
+                    == b with { Enchants = null, Sockets = null, Jewels = null, InherentSupports = null, InherentExperience = null, Unknown = null }
+                && Same(a.Enchants, b.Enchants) && (a.Sockets ?? []).SequenceEqual(b.Sockets ?? [])
+                && Same(a.Jewels, b.Jewels) && Same(a.InherentSupports, b.InherentSupports)
+                && (a.InherentExperience?.Count ?? 0) == (b.InherentExperience?.Count ?? 0) && (a.InherentExperience ?? new Dictionary<int, int>()).All(e => b.InherentExperience!.TryGetValue(e.Key, out int other) && other == e.Value);
+
+        private static bool Same(IReadOnlyList<SavedMod>? a, IReadOnlyList<SavedMod>? b) =>
+            (a?.Count ?? 0) == (b?.Count ?? 0)
+                && (a ?? []).Zip(b ?? []).All(m => (m.First.Hash, m.First.Flags, m.First.Veil) == (m.Second.Hash, m.Second.Flags, m.Second.Veil) && m.First.Values.SequenceEqual(m.Second.Values));
+
+        private static bool Same(IReadOnlyDictionary<int, SavedItem>? a, IReadOnlyDictionary<int, SavedItem>? b) =>
+            (a?.Count ?? 0) == (b?.Count ?? 0) && (a is null || b is null || a.All(s => b.TryGetValue(s.Key, out var other) && Instance.Equals(s.Value, other)));
 
         public int GetHashCode(SavedItem s) => HashCode.Combine(s.InventoryId, s.X, s.Y, s.TypeHash, s.Stack);
     }

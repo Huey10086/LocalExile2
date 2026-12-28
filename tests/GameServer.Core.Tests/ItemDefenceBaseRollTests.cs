@@ -11,11 +11,27 @@ public class ItemDefenceBaseRollTests
     [InlineData(16)]
     [InlineData(31)]
     [InlineData(32)]
+    public void The_client_reads_no_roll_so_the_sockets_follow_at_once(byte roll)
+    {
+        // Builds 27491293 and 27643583: the Armour component's reader is empty. The roll's byte was read as the socket count.
+        var item = new Item(1, ["Quality", "Armour", "Sockets"], 0) { DefenceBaseRoll = roll, Quality = 20, Sockets = [new(SocketColour.White)] };
+        byte[] sockets = [20, 1 << 2 | 1 << 5];
+        Assert.Equal(Poe2Build.Is100 ? sockets : [20, roll, sockets[1]], item.Payload()[6..(Poe2Build.Is100 ? 8 : 9)]);
+        Assert.Equal(Poe2Build.Is100 ? 6 : 7, new Item(1, ["Armour"], 0) { DefenceBaseRoll = roll }.Payload().Length);
+        Assert.Equal(6, new Item(1, ["Map"], 0).Payload().Length);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(16)]
+    [InlineData(31)]
+    [InlineData(32)]
     public void Armour_preserves_the_roll_and_writes_it_only_on_profiles_that_read_it(byte roll)
     {
         var item = new Item(1, ["Armour"], 0) { DefenceBaseRoll = roll };
         Assert.Equal(roll, item.DefenceBaseRoll);
-        byte[] expected = Poe2Build.Is101 ? [1, 0, 0, 0, 0, 0] : [1, 0, 0, 0, 0, 0, roll];
+        byte[] expected = Poe2Build.Is100 ? [1, 0, 0, 0, 0, 0] : [1, 0, 0, 0, 0, 0, roll];
         Assert.Equal(expected, item.Payload());
         Assert.Equal([0, (byte)expected.Length, .. expected], item.Wire());
     }
@@ -33,7 +49,7 @@ public class ItemDefenceBaseRollTests
     {
         var item = new Item(1, ["Armour"], 0);
         Assert.Equal(0, item.DefenceBaseRoll);
-        Assert.Equal(Poe2Build.Is101 ? Array.Empty<byte>() : [0], item.Payload()[6..]);
+        Assert.Equal(Poe2Build.Is100 ? Array.Empty<byte>() : [0], item.Payload()[6..]);
     }
 
     [Fact]
@@ -42,7 +58,7 @@ public class ItemDefenceBaseRollTests
         var before = new Item(1, ["Armour", "Quality"], 0) { DefenceBaseRoll = 16 };
         var after = before with { Quality = 20, Rarity = ItemRarity.Rare };
         Assert.Equal(16, after.DefenceBaseRoll);
-        byte[] expected = Poe2Build.Is101 ? [20] : [16, 20];
+        byte[] expected = Poe2Build.Is100 ? [20] : [16, 20];
         Assert.Equal(expected, after.Payload()[6..]);
     }
 }

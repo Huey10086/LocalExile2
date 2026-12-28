@@ -24,10 +24,11 @@ public static class Poe2ClientReach
         /// secondary_object_size (0x141dd9347).</summary>
         public int Size => Math.Max(ObjectSize, SecondarySize);
 
-        /// <summary>A monster: the Monster component writes its MonsterVarieties ObjectSize over the Positioned data's
-        /// object_size (0x141da1027, the variety's +0x1c); secondary_object_size is 0 unless its .ot sets one (the data's
-        /// default, 0x141dd0ec3), and so the targeting size is the object size.</summary>
-        public static Body Monster(int objectSize) => new(objectSize, 0, objectSize);
+        /// <summary>A monster: its MonsterVarieties row gives the object size (+0x1c), the secondary size (+0x363) and,
+        /// where it is not 0, the targeting size (+0x380); client 1.0 copies them at 0x1421f64c0. A quill crab is 2 and 3,
+        /// so its body is 3. An object with one size (a chest) gives only that.</summary>
+        public static Body Monster(int objectSize, int secondarySize = 0, int targetingSize = 0) =>
+            new(objectSize, secondarySize, targetingSize != 0 ? targetingSize : Math.Max(objectSize, secondarySize));
     }
 
     /// <summary>The player (Metadata/Characters/Character.ot, Positioned): object_size 0, secondary_object_size 4,
@@ -99,8 +100,9 @@ public static class Poe2ClientReach
     /// <item>closer than (min − 1 − T)² (when min − 1 is not 0): out of range (too close);</item>
     /// <item>within (T + 1 + A)², the two bodies touching: in range;</item>
     /// <item>beyond (max − 1 + T)²: out of range, unless there is a step distance S and it lies within
-    /// (max − 1 + S + T)² (0x141dd9439): then the action steps the rest when the stepped point's terrain lets it
-    /// (0x141d1d4f0, 0x141d1d070, 0x141dfc230; not replayed: in range);</item>
+    /// (max − 1 + S + T)² (0x141dd9439, 1.0 0x1421ff1ff): then the action steps to the point max − 1 + T from the target
+    /// when the line from there to the target is clear as in 4 and every cell from self to there is open (1.0
+    /// 0x14218bd20, 0x14218b8a0; other bodies on that way, 0x1422031e0, are not looked at);</item>
     /// <item>else in range when the cells are the same, when T ≥ max − 1, when the skill needs no line of sight, or when
     /// the terrain line from self to target is clear (0x141d1d4f0); a blocked line still counts when the point where it
     /// is blocked lies within T of the target.</item>
@@ -109,9 +111,10 @@ public static class Poe2ClientReach
     /// </summary>
     /// <param name="lineBlockedAt">The first blocked cell of the terrain line from self to target, null when clear; null
     /// to treat the line as clear (the server does not have the client's line test, 0x141d1d4f0).</param>
+    /// <param name="wayBlockedAt">The same for the step's way, which is walked; null: <paramref name="lineBlockedAt"/>.</param>
     public static bool InRange((int X, int Y) self, (int X, int Y) target, int minimumDistance, int maximumDistance,
         Body attacker, Body targetBody, bool needsLineOfSight = true, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? lineBlockedAt = null,
-        int step = 0)
+        int step = 0, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? wayBlockedAt = null)
     {
         int min1 = Math.Min(Math.Max(minimumDistance, 1) - 1, MaxParameter);
         int max1 = Math.Min(Math.Max(maximumDistance, 1) - 1, MaxParameter);
@@ -125,13 +128,55 @@ public static class Poe2ClientReach
         if (d2 > hi * hi)
         {
             long stepped = max1 + step + t;
-            return step != 0 && d2 <= stepped * stepped;
+            if (step == 0 || d2 > stepped * stepped) return false;
+            if (lineBlockedAt is null) return true;
+            // The point hi cells from the target on the way to it (0x1401d67a0).
+            double part = hi / Math.Sqrt(d2);
+            var near = (target.X - (int)(dx * part), target.Y - (int)(dy * part));
+            return (!needsLineOfSight || LineOpen(near)) && (wayBlockedAt ?? lineBlockedAt)(self, near) is null;
         }
-        if (d2 == 0 || t >= max1 || !needsLineOfSight || lineBlockedAt is null) return true;
-        if (lineBlockedAt(self, target) is not { } blocked) return true;
-        long bx = target.X - blocked.X, by = target.Y - blocked.Y;
-        return bx * bx + by * by <= (long)t * t;
+        return d2 == 0 || t >= max1 || !needsLineOfSight || lineBlockedAt is null || LineOpen(self);
+
+        bool LineOpen((int X, int Y) point)
+        {
+            if (lineBlockedAt(point, target) is not { } blocked) return true;
+            long bx = target.X - blocked.X, by = target.Y - blocked.Y;
+            return bx * bx + by * by <= (long)t * t;
+        }
     }
+
+    /// <summary>
+    /// <see cref="InRange"/> for an action at the ground: its target size slot gives -1 (1.0 0x141c1d57b), and the test
+    /// takes its other branch (0x1421feeb0): within max − 1 cells of the aimed cell, with a clear line unless that cell
+    /// itself is closed to walking (the line slot 0x141c1d470 then gives 2); and not nearer to it than min − 1 (its first comparison, 0x1421feece).
+    /// Beyond it, and within the action's step distance more, he starts too when his body can go straight on to max − 1 cells from the
+    /// aimed cell (0x1421fef51: 0x14218b8a0; other bodies on that way, 0x1422031e0, are not looked at): his clip's step takes him there.
+    /// Outside of that the client walks the attacker first and only then plays the action.
+    /// </summary>
+    public static bool GroundInRange((int X, int Y) self, (int X, int Y) target, int maximumDistance,
+        Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? lineBlockedAt = null, bool? targetClosed = null, int minimumDistance = 0,
+        int step = 0, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? wayBlockedAt = null)
+    {
+        long min1 = Math.Min(Math.Max(minimumDistance, 1) - 1, MaxParameter), max1 = Math.Min(Math.Max(maximumDistance, 1) - 1, MaxParameter), dx = target.X - self.X, dy = target.Y - self.Y;
+        long d2 = dx * dx + dy * dy;
+        if (d2 < min1 * min1) return false;
+        if (d2 > max1 * max1)
+        {
+            if (step <= 0 || d2 > (max1 + step) * (max1 + step)) return false;
+            double part = max1 / Math.Sqrt(d2);     // the point max − 1 cells from the aimed cell on the way to it (0x1401d67a0)
+            return wayBlockedAt?.Invoke(self, (target.X - (int)(dx * part), target.Y - (int)(dy * part))) is null;
+        }
+        return self == target || lineBlockedAt is null || (targetClosed ?? lineBlockedAt(target, target) is not null) || lineBlockedAt(self, target) is null;
+    }
+
+    /// <summary>
+    /// The maximum distance of the interaction with an object, for <see cref="InRange"/>: its Positioned object_size + 13,
+    /// or its InteractionAction's interaction_distance_override when that is more (1.0 0x141c26430, 0x141c264c5; a
+    /// WorldItem's is 20 instead, an override with the minimum ignored stands as it is). 1.0 adds the player's own size
+    /// (slot +0x278, 0x141c27800); the live stops of 0.5.5 are those without it.
+    /// </summary>
+    public static int InteractionMaximum(int objectSize, int distanceOverride = 0) =>
+        Math.Max(objectSize + 13, distanceOverride) + (Protocol.Poe2Build.Is100 ? Player.Size : 0);
 
     /// <summary>Whether <see cref="InRange"/> fails only because the mover is closer than the minimum distance allows
     /// (step 1). MoveTo then paths with the same minimum (0x141edeb10; PoE1's goal test was 0 inside [min, max], the

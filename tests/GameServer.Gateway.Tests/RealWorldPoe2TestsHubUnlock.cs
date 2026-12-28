@@ -17,10 +17,8 @@ public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output
     {
         public LaterStageFactAttribute()
         {
-            string? stage = Environment.GetEnvironmentVariable("LE2_STAGE");
-            Skip = string.IsNullOrWhiteSpace(stage) ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-                : !Poe2Build.Is100 ? "The staged data is for the PoE2 1.0 profile."
-                : File.Exists(Path.Combine(stage, Poe2ServerObjects.LaterPath)) ? null
+            Skip = RealWorldPoe2Tests.SkipReason is { } reason ? reason
+                : LocalStage.Has(Poe2ServerObjects.LaterPath) ? null
                 : "The stage has no server-objects-later.json. See Agents/docs/poe2-endgame-unlock.md.";
         }
     }
@@ -38,11 +36,10 @@ public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output
     [LaterStageFact]
     public void The_campaign_opens_the_hub_through_Doryani_alone()
     {
-        string stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
         output.WriteLine(Program.UsePoe2LaterActs(ServerLevelsPoe2.ReadGameFile));
         output.WriteLine(Program.UsePoe2Endgame(ServerLevelsPoe2.ReadGameFile));
         Poe2Endgame.OpenToAll = false;
-        var quests = Poe2Quests.Load(Path.Combine(stage, Poe2Quests.DefaultPath));
+        var quests = Poe2Quests.Load(LocalStage.Of(Poe2Quests.DefaultPath));
         var hub = Poe2Endgame.Hub!;
 
         // Every campaign area entered: still locked. Only the two last areas lead to the hub.
@@ -54,8 +51,8 @@ public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output
 
         // Of all NPCs' options one gives an unlock flag. Its NPC is served with the default Game_POE2_LATER_OBJECTS too.
         var notes = new List<string>();
-        var act1 = Poe2ServerObjects.Load(Path.Combine(stage, Poe2ServerObjects.DefaultPath));
-        var later = Poe2ServerObjects.LoadLater(Path.Combine(stage, Poe2ServerObjects.LaterPath));
+        var act1 = Poe2ServerObjects.Load(LocalStage.Of(Poe2ServerObjects.DefaultPath));
+        var later = Poe2ServerObjects.LoadLater(LocalStage.Of(Poe2ServerObjects.LaterPath));
         var types = Poe2ServerObjects.WithLater(act1, later, liveLayoutsOnly: true, notes);
         var givers = act1.Values.Concat(later).DistinctBy(t => t.Id).SelectMany(t => t.Talks.Values.Where(o => Poe2Endgame.Unlocked([.. o.StartFlags, .. o.FinishFlags])).Select(o => (t.Id, o.Index)));
         Assert.Equal([(DoryaniId, 0)], givers);
@@ -107,7 +104,7 @@ public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output
 
         // Another connection, from the save alone.
         Assert.True(Travels(Enter(Poe2Areas.ById("G6_town")!, saved[^1], [])));
-        if (File.Exists(Path.Combine(stage, Poe2Monsters.EndgamePath))) FirstWaystone(stage, saved[^1]);
+        if (LocalStage.Has(Poe2Monsters.EndgamePath)) FirstWaystone(saved[^1]);
         else output.WriteLine("ATLAS-06 skipped. Include --endgame to exercise the waystone route.");
     }
 }

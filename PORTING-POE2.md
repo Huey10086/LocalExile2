@@ -591,7 +591,7 @@ PoE1 client (HNC mask), data tables or saves. Per connection it:
 1. reads `InstanceOpeningPoe2`;
 2. asks Auth to resolve the ticket. Auth does not log PoE2 clients in yet, so
    for a ticket Auth does not know it falls back to Clearfell Encampment, seed
-   1, instance 1, and logs that;
+   1, instance 1, and logs that (since 2026-12-26 it closes the connection instead: `Agents/docs/poe2-1.0.md`);
 3. sends `0x11` in plaintext, then the encrypted area `0x1e`;
 4. hands each decrypted client message to `InstanceSessionPoe2`;
 5. once the player is in the world, ends a server frame (`0x2f4`) every
@@ -664,7 +664,8 @@ only stood there because the server put it there. The spawn is now
 (296, 262), the walkable cell farthest from any blocked one (43 cells), as
 PoE1 picks its town spawns.
 
-**`DirectionWalk`** steps the estimate a quarter cell at a time:
+**`DirectionWalk`** steps the estimate a quarter cell at a time (since 2026-12-26 a wall ahead is the path search's matter, "A held
+direction"; the slide below is left for an area without walk values and for `Game_POE2_PLAYER_WALLS=0`):
 - A step into a cell the player cannot walk on is refused, and so is a
   diagonal step between two blocked cells (a wall corner). When that
   happens, the walk slides along the wall on the free axis, the larger
@@ -690,12 +691,10 @@ outliers for every slide model tried:
 - a tangent from the nearby blocked cells;
 - the best of 8, 16 or 32 directions.
 
-So the axis slide stays until the client's collision code is mapped.
+No slide fits because the client has none: it searches a path ("A held direction", 2026-12-26).
 
 Limits:
-- Slides along slanted walls and turns after a direction change still put
-  the estimate up to ~20 cells off. The stop echo then snaps the client to
-  it.
+- With `Game_POE2_PLAYER_WALLS=0` walls put the estimate 20 to 67 cells off.
 - Objects the server creates (NPCs, the stash) do not block the estimate;
   the client may walk around them.
 - Only Clearfell Encampment has an id for its walk map until Auth serves
@@ -1020,7 +1019,7 @@ of the client's own level generation.
   | Part | Bytes | Reader / note |
   |---|---|---|
   | object flags | u8 `0x02` | bit 1 → `+0x8d` bit 2; create object (`0x1421343c0`) then puts the object in the wake zone (`0x141e73d70`, PoE1's separate `0x1a9`). Without it the exit is neither drawn nor on the map |
-  | base data count | u8 0 | |
+  | base data count | u8 0 | 1.0 (`0x1421a1ee0`): per entry a u32 key, a u8, then the value (`0x1421b3720`): u8 count, u8 type (1 = objects), that many u32 object ids. A totem's `owner` (`0x40f0fc9c`) is sent so |
   | Positioned | 17 | i32 x, i32 y, f32 rotation, u16, three u8 (the player's layout; grid position at component `+0x444`/`+0x448`) |
   | Animated | u8 bit 0, then `WStr32` .ao | |
   | AreaTransition (`0x1416e2dc0`) | 4 or 5 | u8 state (7 bits + top bit), u8 variant 2 + u16 WorldAreas HASH16 (`0x141d9bca0`), then a compact index **only** when a flag of the area is set (`[[object +8] +0x78] +0x98`, byte `+0x14`) and the state is 0 |
@@ -1046,10 +1045,23 @@ of the client's own level generation.
      the ticket ("Got Instance Details from login server").
   4. The Gateway serves the new connection the destination area. It remembers
      which area the ticket left (`Poe2Areas.CameFrom`) to place the arrival.
-- **Taking an exit.** Clicking an exit sends nothing yet (the client is in WASD
-  mode, and the exits are not targetable). The session takes the exit when the
-  walk estimate comes within 6 cells of it (`ExitReach`), once the player has
-  been out of reach of every exit (an arrival is beside one).
+- **Taking an exit.** By a click only, stairs within an area too: the
+  interaction `0x2000C266` with the exit as the target ("The walk to a clicked
+  object"), taken where the client's range holds, also the one just arrived by.
+  Until 2026-12-25 the session also took whoever came within 6 cells. That was a
+  stopgap of wave 19 (`0da1937e`), when a click sent nothing yet; it threw
+  fighting and arriving players into the next area. What speaks for the click
+  (1.0, static): the client's exit component (`0x1419097e0`, `0x141909ac0`,
+  `0x141909db0`, `0x14190a720`) tests no distance to the player and sends
+  nothing; its `disable_auto` turns off the update of whether the exit is
+  available, not a walk-in. The interaction leaves through `0x1424f44f0` and
+  `0x1424f45c0`; the shared caller of the mouse and gamepad controllers
+  (`0x1401dcff0`) sends it from an input slot with its remembered target. Of the
+  103 transition types found by file name none has a setting for being taken by
+  nearness; the zones of five of them only show or fade something (three read,
+  two are variants of one). A tester, who knows the real game well, confirms it
+  (2026-12-25): exits have to be clicked. Not read: eight of the ten callers.
+  There is no recording of the official server.
 - **Where the exits are: a capture of the level generation.** The client
   generates each level itself and meets every object its rooms place, server
   ones included. For each, `0x141ff3490` asks the spawn predicate `0x1415a16b0`
@@ -1081,7 +1093,10 @@ of the client's own level generation.
 - **Arrival.** Each exit room has an `AreaTransition_Auto` marker 14–18 cells
   from the exit: the arrival by that exit. Without a marker (the town's gates),
   the arrival is the first walkable cell 8–20 cells from the exit. A login into a
-  non-town area arrives by its entrance1.
+  non-town area arrives by its entrance1. An exit in a closed pocket of ground (G2_1's
+  way back to Act 1, "entrance1disabled") is arrived at by the "entranceK" point
+  its room names. Nobody can leave by that one: it stands in the sea, 32 cells from the nearest shore cell (seed 1), and the client's
+  interaction reaches 22. The way back is the waypoint. Whether the official server shows its label at all is not known; ours does.
 - **Act 1 areas** (WorldAreas: id `+0`, Connections `+22`, HASH16 at row byte
   42) are in `Poe2Areas.Act1`. The walk maps and captures are named by their id.
 
@@ -1108,7 +1123,7 @@ Limits:
   with the capture running, and its exit rules in `Poe2Areas`.
 - The layouts are those of seed 1 (Auth's seed). Another seed needs its own
   capture.
-- Exits are taken by walking into them; the click is not mapped.
+- That a click on an exit takes it on arrival, with nothing more from the client, is not seen live yet.
 - The town's gates are still not drawn.
 - C→S `0x362` is not framed.
 
@@ -1204,10 +1219,18 @@ there since wave 19.
     scratch).
 - **Area level.** The monsters take the area's level, WorldAreas' i32
   AreaLevel at row `+38` (`Poe2Areas.Area.Level`): the town 15, Clearfell 2.
-  These match the client's "Generating level N area" log lines.
+  These match the client's "Generating level N area" log lines. Each quest flag of the row's QuestFlags list (`+0x272`)
+  the character has raises it by 1 (1.0 client, `0x140d5e7d0`): the second of the two tombs G1_8 / G1_9 is level 9, and
+  the later acts' areas of any order rise the same way. The creator's flags fix it when the instance is made
+  (`InstanceRegistry.QuestFlagsOf`, `Area.AtLevel`), and `0x1e` tells the client (a level byte other than 0 replaces the
+  table's, `0x1425188b0`).
+- **Towns.** All seven IsTown areas are shared at seed 1 (`Poe2Areas.Towns`), the endgame hub included.
+- **Arriving at an exit.** At its marker, unless that is inside the exit's own reach; else 8 cells or more from the cell
+  the exit is taken at, on ground joined to it (`Poe2Areas.Arrival`).
 - **Testing far from an entrance.** The Gateway's `Game_POE2_SPAWN=x,y` puts a
   login at that cell. Transfers still arrive by their exit.
-  - Auth's `Game_POE2_START_AREA=<hash16 hex>` logs straight in to that area.
+  - Auth's `Game_POE2_START_AREA=<hash16 hex>` logs straight in to that area. For an area the Gateway does not serve, set it for the
+    Gateway too, or it sends the player to the camp at once (`Poe2LoginRescue`).
   - Clearfell's camp: `Game_POE2_START_AREA=9875`, `Game_POE2_SPAWN=1154,1297`.
 
 **Live test (2026-11-04).**
@@ -1402,7 +1425,12 @@ revives the player. Code: `InstanceSessionPoe2.Monsters.cs`.
     the player's approach now aims at that cell.
   - The monsters wait 2 s after the player enters (the client is still
     loading), start a pack 0.25 s apart, and stop while the client has the
-    game paused (C→S `0x1ff`: loading, the Esc menu), as everything does.
+    game paused (C→S `0x1ff`: loading, the Esc menu), as everything does: the
+    session's own clock stands (`InstanceSessionPoe2.Pause.cs`, `GameTime`), so
+    nothing scheduled lands, no damage over time, ground, curse or boss's
+    cooldown runs, and a message counts with the pause's beginning. That the
+    client's own game stands still the same way is inferred from its message,
+    not seen live.
 - **The chase is a MoveTo.** PoE1's chase (`0x1c8` with the Move action
   `0x2909`, the client pathing) left PoE2's monsters standing. S→C `0x1e0`
   (Positioned, read `0x141f6d540`) makes them glide to the point: object
@@ -1452,7 +1480,13 @@ Limits:
   checked against PoE2 (wave 89: Path of Building PoE2 confirms that monster
   base damage ignores the attack time).
 - No action hit `0x1fb`, no stun, no flinch, no player regeneration.
-- The "in town" button and hardcore death are not handled.
+- The "in town" button is not handled.
+- A Hardcore death moves the character to the parent league only with
+  `Game_POE2_HARDCORE_DEATHS=1` (Gateway; off by default, as the move is for
+  good). The client's texts name the rule ("A character killed in the Hardcore
+  league is moved to the Standard league", "Cannot revive in Hardcore"). The
+  death screen is the usual one, and its button leads to the character
+  selection through the messages of Exit: inferred, not seen in the client.
 
 ## Wave 24 — experience (2026-11-04)
 
@@ -1630,17 +1664,17 @@ swings it. Code: `Poe2StartingSkills.cs`, `InstanceSessionPoe2.Loot.cs`,
     3, 8, 4, 9, 5, 10, 0, 16, 14, 1, 17, 20, 26) works: the picker shows it lit,
     the client sends `0x1a5` and its hits land. We give it, with the weapon's
     values, in Punch's slot; unarmed classes keep Punch.
-- **Monster damage scale**: three Rotting Guards killed the Warrior in 4 s at the
-  data's damage. Our own playability rule, not the game's: monster hit damage is
-  scaled to 50 % (`Poe2Monsters.DamageScalePercent`, env
-  `Game_POE2_MONSTER_DAMAGE`). No PoE2 rule lowering it was found: the zombie's
+- **Monster damage scale**: monsters and bosses deal their full table damage
+  (`Poe2Monsters.DamageScalePercent`, env `Game_POE2_MONSTER_DAMAGE`, default
+  100; it was 50 before, because three Rotting Guards killed the Warrior in 4 s).
+  No PoE2 rule lowering it was found: the zombie's
   GESSPL 26777 (StatSet 1334 MeleeAtAnimationSpeed) has BaseMultiplier 0.
 
 **Live test (2026-11-04).** The Warrior entered Clearfell with the Wooden Club in
 the main hand (tooltip normal, slot not red). With Punch in the slot the clicks
 on a Rotting Guard sent nothing. With Default Attack bound from the picker, the
 clicks sent `01A5 … 0400 FF 08 …`, two Rotting Guards died (`0x1d3`, and their
-drops) and the third was hurt. At 50 % a Rotting Guard hits for about 6.
+drops) and the third was hurt. At the 50 % of that time a Rotting Guard hit for about 6.
 
 Limits:
 - Bow and crossbow classes get Default Attack too, which their weapons do not
@@ -1694,7 +1728,7 @@ and travels. Code: `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`,
     shows the one for its progress.
 - **Talking.** A click on an NPC is C→S `0x1a5` with skill `0x2000C266` and
   the NPC as target (as a pickup). The server echoes `0x1c8`, walks the
-  estimate to `TalkReach` (6 cells), then sends **S→C `0xa3`**: PoE1's `0x84`.
+  player into the client's range ("The walk to a clicked object"), then sends **S→C `0xa3`**: PoE1's `0x84`.
   Object header (the NPC), u8 mode (0xff = the option list), u8 player slot
   (the local player's `+0x181`, 0).
   - World handler `0x1421343c0`, case `0x1421349ed`, then
@@ -1731,7 +1765,10 @@ and travels. Code: `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`,
     the session sends the first again anyway, after the area's objects.
   - Storage: Auth's account store, on the PoE2 character (`Character.QuestFlags`,
     `Waypoints`): control ops `set_quest_flags` / `set_waypoints` (the whole
-    list) and both lists in `resolve`. The Gateway saves at each change.
+    list) and both lists in `resolve`. The Gateway saves at each change; flags that
+    change with items (a reward taken, a quest item used, handed in, dropped,
+    picked up or taken out of the stash) go out with them and the reward's gold
+    in one `set_items`.
   - Entering an area sets its WorldAreas `FlagOnEntered` flags
     (`Visited-G1_town`, `Visited-G1_2`): Una's "Home" gossip needs
     `Visited-G1_2`.
@@ -1811,9 +1848,8 @@ Limits:
 - The Script's `ForceInteractWithNPC`, `DirtyTransition` and delays are
   ignored; `DirtyStateMachine` is covered by the state recomputation.
 - A click on the stash or the guild stash does nothing (the healing well is usable since the healing well fix, wave 87's
-  "The healing well"). RenlyIntro's ControlZone component is not written.
-- `TalkReach` 6 is a guess (NPC.ot `object_size` 5 + 1); the approach is a
-  straight line and can stop on a wall. The dialogue state is not cleared
+  "The healing well").
+- The dialogue state is not cleared
   when the player walks away. Every click on the waypoint resends `0x98`.
 - Travel is possible between the areas with a capture only (the town and
   Clearfell); the destination's waypoint must have been activated.
@@ -1883,7 +1919,7 @@ Limits:
 
 The tree screen (P) shows the character's allocated nodes, allocates and refunds
 them, and the nodes' stats reach the character sheet. Code:
-`InstancePassivesPoe2.cs` (S→C `0x3a`, C→S `0x3c` / `0x3e` / `0x48`),
+`InstancePassivesPoe2.cs` (S→C `0x3a`, C→S `0x3c` / `0x3e` / `0x3f`),
 `InstanceSessionPoe2.Passives.cs`, `Poe2Passives.cs` (the nodes and their
 stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
 `set_passives` (`Character.Passives`), `scripts/re/poe2/passives.py`.
@@ -1947,7 +1983,8 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
   the pools are not refilled.
 - **Saving.** The allocations (node | choice << 16) go to Auth with
   `set_passives` at every change and come back in the ticket; the sheet on
-  entering counts them.
+  entering counts them. A refund sends nodes, gold and items (the supports of a
+  granted skill come back) in one `set_items`.
 - **Gold and the refund.** A refund costs gold: `Data/Balance/GoldRespecPrices.dat`
   (100 rows, level → cost: 15 at level 1, 19, 25, 31, 39 ... 10 129 at 100;
   `passives.py` writes it to `data/poe2/gold-respec-prices.json`). The
@@ -2003,6 +2040,9 @@ Spirit Draught, base_maximum_life 20 for ManorGargoyleUsed, resistances) into
 the sheet like the passives' (`0x1d3` again when one is set). Every rewarding
 flag is set by using an item (the skill books, the draughts): wave 50 makes the
 quest items usable (C→S `0x70`) and Una's book obtainable.
+On 1.0 most of those rows hold a stand-in stat (`number_of_broken_faces` 1), so `quests.py` leaves it out and takes the
+reward from the text the client shows on the flag's item (QuestItems Description: "Grants +30 to Maximum Spirit"), then
+from the PassiveSkills rows `QuestFlagRewardPassive` + the flag. Boss kill flags with only the stand-in grant nothing.
 
 Limits:
 - The quest flags' points are granted (above); of the items that set them only
@@ -2037,14 +2077,29 @@ only, to be checked in game first thing. Code: `Character.Experience` /
   up to 10 000) dropped where the monster fell, after the currency roll on the
   same generator. A click walks to it as to any item; on arrival the pile
   leaves the ground (`0x2fa`) and its stack goes to the character's gold
-  (`0x2db`), not to the inventory. Nothing drops without the item type in
+  (`0x2db`), not to the inventory. Since 2026-12-25 it is also taken without a
+  click by who comes near (`InstanceSessionPoe2.Gold.cs`, below). Nothing drops without the item type in
   `data/poe2/item-types.json`.
 
 To check live: the gold pile's look on the ground (the client may draw gold
-with its own object type rather than a WorldItem), the pickup (PoE2 picks gold
-up by walking over it: the client may send something other than the item
-click `0x1a5` / `0x2000c266`), the gold label after the pickup, and the
-experience and gold after a relog.
+with its own object type rather than a WorldItem), the gold label after the
+pickup, and the experience and gold after a relog.
+
+**Gold by walking past it.** A tester, who knows the official game: gold is the
+only item picked up that way. The server starts it. The client sends nothing for
+it: in 173 logs of real clients each of 366 piles taken was named only by the
+click on it. Its code names the coin only for the label, the counter and to leave
+it out of the gamepad's nearest item (`0x1411ab05e`). One new total (`0x2db`) is
+enough for the number shown and the sound (listener `0x140a49190`).
+- **The distance is our choice.** None is in the client's code, in the 257
+  GameConstants or in the coin's files. It is the reach in which the client takes
+  a clicked item without a step (20 cells, `PickupReach`), with the client's line
+  of sight, so not through a wall.
+- All piles in reach in one tick give one `0x2fa` each, one total and one save.
+  A full bag does not matter; the dead take none. A pile that falls beside the
+  player lies there until the next tick.
+- To check on the real client: that the pile goes without a hitch or an error,
+  the number, the sound, and whether a pile officially flies to the player.
 
 ## Wave 30 — skill gems (2026-11-05)
 
@@ -2144,7 +2199,8 @@ Written without a live test. Code: `InstanceItemsPoe2.cs`,
   a stack of its type grows, the rest stays held; another item is swapped
   onto the cursor; two items under it or a cell off the grid refuse), with
   Shift one of the stack. The main inventory (id 1), the cursor and (wave 39)
-  the equipment are moved; the flasks and the skill slots refuse for now.
+  the equipment are moved; the skill slots by the client's own rules
+  ([gem mechanics](Agents/docs/poe2-gem-mechanics.md), "Gems moved by hand").
 - **Saving.** The main inventory and the cursor go to Auth after each change
   (`set_items`, `SavedItem`: inventory, cell, type HASH32, stack) and come
   back on entering (`0xde` after the starting weapon; what was held returns
@@ -2565,6 +2621,17 @@ the echoed cell whenever it differs (8 backward steps of 0.7 to 1.4 cells in 37 
 bends its direction: no backward step in 36 s. The recorder sees whole cells, so on a diagonal about every seventh
 frame shows no change: those 63 to 73 ms gaps are not pauses.
 
+*Placing a walking player* (read in client 1.0, build 27491293; not seen live). The teleport (`0x1dd` here, `0x1f2` in the 1.0 client: router
+`0x14251f3e5`, Positioned `0x1420f1960`, case `0x1420f1a03`) has no distance test: at any difference, 0 cells too, it puts the object on the
+cell's centre (`0x1420f20d0`) and ends its movement (`0x1420fd3e0`). The held direction (Actor `+0x410` in 1.0) is not touched there; that the
+Actor's tick then starts the walk again is read in the older build only. So it is no quiet correction for a held walk. The glide (`0x1e0`
+here, case `0x1420f1a83`) does nothing when the object is on the cell already and otherwise moves it there in the given time. It does not end a held walk,
+but the held walk cuts it short: while the direction is held the Actor's tick starts a new Move when none runs (`0x142213afa` →
+`0x1422210a0`) and searches again when the 0.05 s timer is out (`0x142213b1c` → `0x142221860`); no test for a running glide was found on
+those ways (the start of the Move itself was not read to its end). So a glide would last one or two frames: as good as a jump when it is
+that short, a small part of its way when it is longer. Hence no correction of a held walk is built. Where a pack closes in, client and
+server can pass a monster on opposite sides and stay apart (up to 20 and 37 cells in two of three lab walks, G2_3, 2026-12-26) until she turns or stops.
+
 **Skill gem crash, fixed (live).** The Actor skill record of an effect with a GrantedEffects MinionType (Unearth, the
 Witch's starting gem; 51 skill gems) carries the minion list, and the client stopped on "Buffer Underflow" without it.
 `gems.py` now writes `effect.minion` into `gems.json` (rerun it) and the record sends an empty list. With that, the
@@ -2607,6 +2674,23 @@ GrantedEffects): the Witch's Withered Wand grants Chaos Bolt (`WeaponGrantedChao
 750 ms cast). `item_types.py` writes `grants` (253 item types); the server grants the skill of weapon set I and hits
 with it as a projectile: on the targeted monster, or the first one within 2.5 cells of its line (60 cells, 80 cells/s:
 ours). The caster does not walk. Live: it hits and kills.
+
+**The granted skill as an item (on; `Game_POE2_GRANTED_SKILL_ITEMS=0` leaves it out).** The Mods
+component of a wand, stave, sceptre or trap then carries its skill's gem as a nested item, as Echo of Kalandra carries its
+Reflection (`Poe2GrantedSkillItems`); an unidentified item hides it.
+- That the real server sends it is inferred: the client's price reaches `GoldInherentSkillPricesPerLevel` only through that
+  item, and 29 of the table's 30 skills are granted by these bases. Whether the client shows the skill without it is not known.
+- The level is 1, as the skill is cast (ours: `ItemInherentSkills` has no level). The support sockets are
+  `GrantedSkillSocketNumbers`: 2 from level 1, 3 from 10, 4 from 15, 5 from 20.
+- A support goes in and out as in Echo's Reflection and changes the cast. It is saved with the item; a start with the
+  switch at 0 keeps it in the save unread. A Mirror of Kalandra's copy has none (ours).
+- The vendor's price has the skill's part ("The price is the client's own", below), as the client reads
+  it from the nested item.
+- Left out: the three amulets, which grant one of 7 to 42 skills each (the server does not choose one).
+
+Seen in the real client on 2026-12-27: a wand, a stave, a sceptre and a trap arrive without an error and their tooltips name the skill.
+Not seen: the two support sockets, a support going in and out, and the vendor's window (4 gold for a normal Withered Wand, 1 with the
+switch at 0).
 
 **Monsters and the player in combat (live).** The server's monsters went straight at the player through walls while
 the client walked them round, so they drifted apart (79 cells, a Rotting Guard stuck on a wall that could not be hit),
@@ -2674,7 +2758,8 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
   the other server objects' with ControlZone written as nothing: its .ot section is empty, PoE1's reader is a bare
   `ret`, and in this build the .ot type's vtable `0x1433b7bc8` (name `0x1416f4a40` → "ControlZone") builds the
   component in slot 19 `0x141702c90` with vtable `0x1433cea10`, whose slots 12 to 23 are all `ret 0` (`0x14010c9b0`).
-  ControlZone is written for the checkpoint only (`ServerObjectPoe2.ControlZoneTypes`); RenlyIntro stays out.
+  Since 2026-12-24 every type with a ControlZone is written (1.0's reader is `ret 0` too), and a checkpoint is any object
+  with the state `checkpoint_state`: the bosses', the generator's and the later acts' are checkpoints as well.
 - *Activation.* The client's own scripts do the rest: `on_state_checkpoint_state_1` plays `activate` then
   `idle_on` and sets the minimap icon `Checkpoint`; `create_state_checkpoint_state_1`/`_2` show it lit;
   `reveal_minimap_1` runs `RevealMinimapInRadius(20)`. Nothing shows the client sending anything for an approach,
@@ -2684,13 +2769,29 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
   creation blob's StateMachine data: `02 00 01 02 01 02` (PoE1's 0x2ba StateMachine update reads the creation
   layout). A click (`0x1a5` with the checkpoint as target) walks up and does the same. Fallback if the client refuses
   the update: `Game_POE2_CHECKPOINT_RECREATE=1` sends `0x2fa` and `0x2f7` with the lit states instead.
-- *Resurrect at Checkpoint* revives 4 cells from the checkpoint activated or walked by last, on the side of the
-  entry point (the first walkable cell), else at the entry point as before. The Gateway keeps each character's lit
+- *Resurrect at Checkpoint* revives 4 cells from the checkpoint or the waypoint reached last (KeywordPopups row 259: "at
+  the last Checkpoint you reached. For this purpose, Waypoints also function as Checkpoints"), on the side of the
+  entry point (the first walkable cell), else at the entry point as before. The list of lit checkpoints ends in -1 when the
+  waypoint was reached last (`WaypointLastMark`); the client is told nothing of it. The Gateway keeps each character's lit
   checkpoints per area instance while it runs (`Poe2Checkpoints`, by their order among the area's checkpoints); they
   are not saved with the character.
 - *Travel* between checkpoints: wave 86 decodes `checkpoint_state` 2 (the current checkpoint, S→C `0x6b`) and the
   client's own travel (the area map: S→C wire `0x355`, `0x98` kind `0x2a`, C→S wire `0x356`; wave 86, "The client's
   checkpoint travel"). State 15 (icon hidden) is not used.
+- *Refill.* Coming up to a checkpoint or the waypoint fills life, mana, flasks and charms (KeywordPopups rows 259 and
+  261), the waypoint and an endgame map's boss checkpoint the energy shield too (Tips row 1: "Boss Checkpoints and Waypoints
+  will refill your flasks as well as replenishing your life, energy shield, and mana."; that it does not mean the campaign's
+  `CheckpointBoss` is inferred), once until the player has been away (`ReachedRefillTick`). The
+  distance is the activation's, ours.
+- *Killed monsters.* Resurrect at Checkpoint puts the area's killed monsters back in their places (Tips row 2 "respawning
+  all enemies", ClientStrings 7312): `0x2fa` for the corpse, `0x2f7` for the monster with the same id
+  (`RespawnMonster`). Bosses, their adds and unique monsters stay dead: no source says what they do.
+  What an ordinary summoner raised goes (`0x2fa`) and is kept back again (`PutBackSummons`), so the summoner raises its
+  casts' worth anew, as when the area was entered; no source says what the official server does with it. Not seen live; also
+  open is whether the ones brought back give experience and loot again (here they do).
+- *Respawn at Checkpoint in the Escape menu* sends the death screen's message (builder `0x1424f80e0`, called from the
+  menu's confirmation `0x140312cd0`), so it does the same for a living player, whose actions end; no `0x6d` goes out. It is
+  refused unless the game is paused, as the open menu has it (ClientStrings rows 8645 and 7573). Not seen live.
 - *To check live* (entering Clearfell from the camp arrives at (1001, 460), about 75 cells from the first one): the
   checkpoints drawn and on the minimap unlit (the 7 creation blobs read exactly, no "Buffer Underflow"); walking to
   (1037, 534) logs `checkpoint 0 of area 0x9875 activated` and `=> 0x02f9`, and the client plays the activation,
@@ -2706,6 +2807,7 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
 - No action hit (`0x1fb`): hits have no impact sound or blood.
 - The arrival by a gate is a step or two from it, so a held movement key takes it straight back.
 - Flasks are not tried (`Game_POE2_FLASKS=0` here).
+
 
 ## Wave 38 — items can no longer be destroyed by a bad move, and one bad message no longer ends the session (2026-11-13)
 
@@ -2942,7 +3044,12 @@ Written without a live test; decoded statically on Steam build 26744644. Code: `
   cell (whatever cell the click names), swapping what was there onto the cursor. Refused: an item whose class does not
   belong there (weapons in the main hand; Shield, Buckler, Focus, Quiver in the off hand; each armour piece and piece of
   jewellery in its own; a ring in either ring), a two-handed weapon with an off hand held (a bow takes a quiver), an off
-  hand under a two-hander. Not done: dual wielding, attribute and level requirements; weapon set II (rows 14, 15) is wave 48.
+  hand under a two-hander. Which pairs the hands hold is the 1.0 client's own table (WieldableClasses × WieldableClasses at
+  `0x143bd8760`, read by `0x142aa2990`; `Poe2Equipment.Together`): two of one class of dagger, one-hand sword, axe, mace
+  or claw, a sceptre beside most one-handers, and the exceptions of Giant's Blood, Instruments of Power, Lord of the Wilds
+  and Arcane Archery. An item whose level or attributes the character does not meet (`0x1429186a0`: the global requirement
+  stats, three times for a weapon with Giant's Blood) stays on the cursor; what was worn already stays worn. Not known: a
+  weapon in the off hand with an empty main hand (refused). Weapon set II (rows 14, 15) is wave 48.
 - **The component indexes (live, traced 2026-11-29).** The player's components in order are Positioned 0, Stats 1,
   Pathfinding 2, Buffs 3, Life 4, Animated 5, Player 6, PlayerClass 7 (no data), **Inventories 8, Actor 9**. This wave
   first counted without PlayerClass (7 and 8): the look went to PlayerClass and was dropped, and the Actor's skill updates
@@ -3065,7 +3172,7 @@ last u32 and two u16), S→C `0xda` closes it (u32, u8; wave 27). C→S `0xd2` i
    00000001 xx yy ..` and the item in the inventory, the gold down. Ctrl + click: `00AD 00
    0001xxxx ..`. Any other id from the window is the real one; its bytes say the layout.
    On 1.0 (live 2026-12-20) a click on a shop item sent wire `00B6 00 00010001 00000001 01 00 00 00 00`: the
-   reward pick's ID (`RewardPickId`) with the same layout, which the session buys with when no reward is open.
+   ordinary Buy (code `0xa9`), which claims an open reward first and else buys from the shop.
    Chat `/gold <amount>` (or `/gold set <amount>`) gives gold to test with.
 3. The Sell side of the window: which C→S messages it sends (`0xd2`–`0xd8`?).
 
@@ -3243,8 +3350,8 @@ sent them in.
 - *Applied* (`Poe2MonsterRarity.With`): life × (1 + monster_life_+%_final_from_rarity) × (1 + maximum_life_+%);
   the attack's damage × (1 + damage_+% + physical_damage_+%) × (1 + monster_rarity_damage_+%_final) × (1 + the four
   `non_skill_base_all_damage_%_to_gain_as_*`, added as more of the one-type hit); the attack time and the swing's
-  contact ÷ (1 + attack_and_cast_speed_+% + attack_speed_+%); the walk × (1 + base_movement_velocity_+%) on the server
-  and as `0xec` to the client; experience × (1 + monster_slain_experience_+%) (a magic Rotting Guard × 3.5, a rare × 5);
+  contact ÷ (1 + attack_and_cast_speed_+% + attack_speed_+%), also sent to the client ("Monster attack speed on the
+  client"); the walk × (1 + base_movement_velocity_+%) on the server and as `0xec` to the client; experience × (1 + monster_slain_experience_+%) (a magic Rotting Guard × 3.5, a rare × 5);
   drops rolled 1 + item quantity / 100 times, at most 8 (ours): magic 5, rare 8 (wave 67: the quantity, rarity and
   higher-level gear go into one drop roll instead). Shown but not applied: resistances,
   accuracy, evasion and armour ratios, critical chance, stun, ailments on hit, hexproof, leech, projectiles, area, life
@@ -3317,6 +3424,19 @@ Pack, 568 at level 2, is DefaultMonsterStats' 20 × LifeMultiplier 98 % × (1 + 
 - `AdditionalMonsters` / `AdditionalCounts`: members every pack of the row has (the imps' second Hag, the werewolves'
   Prowler, the fungus zombies' two swordsmen and two Fungalmancers). Medium: it could also be what only an upgraded
   pack adds; `Game_POE2_PACK_EXTRAS=0` leaves leaders and additional members out.
+  **2026-12-27: the table speaks against "every pack has all of them".** Of its 1465 rows 1275 have the columns; 352 of the
+  375 rows with a leader chance of 1-99 % name that leader here again (the chance would mean nothing); whole rosters stand
+  here with one kind favored (G3-cenobiteleashpack, 3-4 monsters: eight kinds with 2, 1, 1, 1, 2, 10, 1, 1); 36 rows name a
+  monster twice with other numbers. So the numbers read as weights of one draw. When it is made is in no table (inferred, open):
+  `Game_POE2_PACK_EXTRAS=one`, the default since 2026-12-27: the one drawn joins every pack; `=none`: it is the rare of a pack that gets one, others have none;
+  `=all`: as before that day. A row without random members is the one drawn. All three draw the same dice, so a fixed seed has
+  the same packs, members and places; only the modifiers of magic and rare monsters may differ. The number of packs follows
+  the walkable cells (ours), so smaller packs do not make more of them. Members of a pack on average, all / one / none: Act 1
+  4.7 / 4.2 / 3.4 (Freythorn 7.4 / 3.9 / 2.9), Act 2 5.1 / 4.7 / 3.9, Act 3 6.7 / 4.4 / 3.5, Act 4 4.8 / 4.6 / 3.9, Act 5
+  4.2 / 4.2 / 3.2, Act 6 4.4 / 4.3 / 3.4, maps 5.7 / 4.8 / 3.8.
+- `MinCount` = `MaxCount` = 0: no random member, the pack is its additional members alone (G1-mudgolem: one Mud
+  Simulacrum, weight 3 of 11 in the Mud Burrow; G1-brambleburrower: one Bramble Burrower, 2 of 9 in the Hunting Grounds).
+  Such a row with a `PackFormation` (the patrols) is left out: the tables do not settle what it is made of.
 - `_18`: false on 56 of 1116 rows, the big single monsters, patrols and formations (G1-mudgolem, G1-brambleburrower,
   G2-twoheadedtitan, G3-livingvaalguardpatrol1–4, the expedition elites, the incursion bosses): read as "can be
   magic or rare". Low–medium.
@@ -3454,7 +3574,7 @@ ObjectMagicProperties (`0x141dd5850`), read through by the client many times liv
   6000 ms; MonsterGroundIceOnDeath1, 7087: radius 16, 6000 ms). Trails (`Monster*GroundTrail1`) name the Archnemesis
   walker daemons; no row gives their numbers. Allied auras: MonsterPhysicalDamageAura1 / IncreasedSpeedAura1 /
   EnergyShieldAura1 / ResistanceAura1 → BuffDefinitions 102 / 104 / 107 / 106, AuraRadius 50. Enemy auras (Temporal,
-  Hinder, PreventRecovery, FlaskRemoval → 1885, 1407, 110, 1881). Beacons, volatile plants, mana siphon, healing nova
+  Hinder, PreventRecovery, FlaskRemoval → 1885, 385 on build 27491293, 110, 1881). Beacons, volatile plants, mana siphon, healing nova
   and the rest are each a `MonsterMods/*` daemon.
 - *Visuals.* BuffDefinitions 82 `monster_magic_effect_buff` and 83 `monster_rare_effect_buff` exist as in PoE1, where
   the server adds them. The rare's size is MonsterRare9 `base_actor_scale_+%` 10; the client stat `actor_scale_+%` is
@@ -3467,22 +3587,137 @@ ObjectMagicProperties (`0x141dd5850`), read through by the client many times liv
   "of Freedom" on chill and Temporal Chains; the stun threshold × (1 + `stun_threshold_+%`) × (1 +
   `poise_threshold_+%_final_from_rarity`) (Stone Skin 3.5, rare 2.25; `MonsterStunThresholdFactor`, also with wave
   92's bar).
-- *Behind `Game_POE2_MONSTER_MODS=1` (off by default):* the pool adds the allied auras, the grounds on death and the
-  trails; the glow (`0x1eb` row 82 / 83, infinite, right after creation); a rare's `actor_scale_+%` 10 in its creation
+- *Behind `Game_POE2_MONSTER_MODS=1` (off by default):* the pool adds the allied auras, the Hinder aura, the grounds on
+  death and the trails; the glow (`0x1eb` row 82 / 83, infinite, right after creation); a rare's `actor_scale_+%` 10 in its creation
   Stats; the auras every 0.5 s over the allies within AuraRadius (`0x1eb` on entering, `0x1ec` on leaving; physical
   damage, speed, resistances; the ES aura only shows); with `Game_POE2_GROUND_EFFECTS=1` too, the ground at the corpse
   and a trail patch every 0.5 s after 4 cells walked (r 8, 4 s, at most 8, the fire trail 1000 %/min: ours), hurting the
-  player through wave 81's grounds.
+  player through wave 81's grounds. *Hinder* (MonsterHinderAura1, rare only, from level 5; after upstream's 032aef162):
+  BuffTemplates 385 is `generic_buff_aura` of AuraRadius 36 with GenericBuffAuras row 6 (`hindered`) and −30. The player
+  has `hinder` while a living bearer is that near, once however many there are; a hit's own Hinder keeps its end under it.
+  That it ends as he leaves, and the distance from the monster's middle to his cell, are inferred.
 
 **To check live** (`Game_POE2_MONSTER_MODS=1`). A magic pack glows blue and a rare gold (if the area load stops, the
-buff is the suspect); a rare is 10 % larger; an aura rare's nameplate and the aura on its pack, and the drift of allies
-under the speed aura (`track_monsters.py compare`: no stat is sent for it); whether a "Heated" / "of Flames" monster's
-nameplate shows a line for a mod with no stats; a fire-resistant rare takes less from fire spells.
+buff is the suspect); a rare is 10 % larger; an aura rare's nameplate and the aura on its pack (the speed aura's
+attack and walk speed: "Monster attack speed on the client"); whether a "Heated" / "of Flames" monster's
+nameplate shows a line for a mod with no stats; a fire-resistant rare takes less from fire spells; near a rare with the
+Hinder aura the player has Hinder's icon and walks 30 % slower, once (not twice: the client is sent the slowed speed).
 
 **Not done.** Monster energy shield, armour / evasion, accuracy, crits, armour break, leech, projectiles, chains, area
-(shown, not applied); the enemy auras and every daemon mod but the grounds; the daemon objects (the grounds' client
-build-up art). The ailments on hit against the player came with wave 92's `Game_POE2_PLAYER_AILMENTS` (the
+(shown, not applied); the enemy auras but Hinder and every daemon mod but the grounds and, behind their own switch, the beacons (below);
+the daemon objects (the grounds' client build-up art). The ailments on hit against the player came with wave 92's `Game_POE2_PLAYER_AILMENTS` (the
 variety's own stats; the mods' `global_poison_on_hit`, `always_ignite` … are not read there).
+
+### Monsters that explode corpses
+
+ActiveSkills `monster_detonate_dead_area`, client class MonsterDetonateDeadArea, read in the 1.0 client (build 27491293); not seen live.
+Eight monster skills have it (the Cultist Warriors, the Blood Priest, the Carver Shaman, the vulture, the locust warlock, Beira, Balbala
+and the helper of MonsterCorpseExploder1). Code: `CorpseBlast` in `World/Poe2MonsterSkills.cs`, `CorpsesExplode` in
+`InstanceSessionPoe2.MonsterSkills.cs`; tests: `MonsterCorpseBlastPoe2Tests`.
+
+- *Which corpses.* At the contact (`0x141e69670`) the client collects those within 30 cells x area % of the aim and takes up to
+  `upheaval_number_of_spikes` of them. When there are more it draws them with a seeded shuffle, whose seed is not decoded: the server
+  takes the nearest (**ours**), so then another corpse than the server's may be shown exploding.
+- *When.* Each after a time of its own (`0x141e6a070`): `monster_detonate_dead_explode_time_override_ms`, else 1 + log2(life / the
+  DefaultMonsterStats life of its level) seconds, from 1 to 3. That the life read is the maximum is inferred: a corpse's current life is 0.
+- *How far.* 20 cells x area % (`0x141e6d2c0`); no such skill has a radius of its own in the data. Before, the server took 11 cells and
+  exploded one corpse at the contact, without the share of its life.
+- *Damage.* The skill's hit and `corpse_explosion_monster_life_%` of the corpse's maximum life, in the hit's damage types (**ours**).
+- *Open:* the bosses' scripts (`BossesAct1.cs`, `BossesAct2And3.cs`) keep their own circles.
+
+### The helper of a rare monster's modifier
+
+Read in the 1.0 client (build 27491293) and its files. Seen right in the real client on 2026-12-27, so they roll and act by default: the
+lightning beacons, the frost beacons (in part), Lightning Storms, the first Volatile Plants, the second Periodic Immunity and the Healing
+Nova. Not seen right yet, so only with `Game_POE2_MONSTER_HELPERS=1` (or `all`): the fire beacons, the second Volatile Plants and the first
+Periodic Immunity (in no film), Mana Siphon (its ring did not show; repaired since, unseen), Lightning Mirage and the corpse explosion
+(neither came about in the film). `0` turns all of them off. Code: `World/Poe2ModHelpers.cs`, `InstanceSessionPoe2.MonsterHelpers.cs`; tests: `MonsterHelpersPoe2Tests`.
+
+- *What it is.* 30 of the monster modifiers name a monster (Mods MonsterMetadata); 29 are MonsterVarieties, which `monster_varieties.py`
+  writes with the others (so their skills and clips are in `monster-skills.json` and `animation-clips.json`). Their types extend
+  `Metadata/Monsters/Daemon/AbstractDaemon` or say the same: no blocking, immobile, `is_daemon`, `is_hidden_monster`, not to be damaged,
+  stunned, pushed or targeted, no corpse.
+- *How the client gets it.* As an object of its own (`0x2f7` under the variety's type, `0x2fa` to remove it). Nothing ties it to the rare:
+  Positioned's message handler (`0x1420f1960`) has positions and movement only, the create handler (`0x14251d9a0`) does not use the header's
+  second u32, and `0x31c` makes only a sub-object of its parent's own type. So the server creates it at the rare's cell and teleports it
+  (`0x1dd`) to the rare before a use.
+- *The beacons* (MonsterFlameBeacons1, MonsterFrostBeacons1, MonsterLightningBeacons1; helpers `MonsterMods/OnDeath*ExplosionParent`). A
+  GeometryTrigger skill (row 795, cooldown 8000 ms, a spell: the helper's clip "cast", contact 400 ms) with 4 waves over 500 ms, one point
+  each, 25 to 40 cells round the helper in a random direction. At each point (`0x1f9`) a TriggerBeam skill (rows 99 / 100), then the
+  GeometrySpell of the same `generic_skill_trigger_id` (rows 1921 / 1922, radius 20 round the point), with its own damage and types. In the film the splash looks smaller
+  than that circle: about 5 cells round the point, single sparks up to 7 (measured at the lab's screen scale, 2026-12-27).
+- *From beam to blast.* The TriggerBeam class (vtable `0x14374d528`) draws its beam itself at the action's start (`0x14171abb0`; MiscBeams
+  701 to 703) and takes it away at its end (`0x14171b240`); it reads no time between beam and blast. The server waits 954 ms, the "contact"
+  of the beam's own art (`charges_ritual/fire_beam.ao`, 1000 ms long). **Inferred.**
+- *Lightning Storms* (MonsterLightningStorms1; helper `MonsterMods/LightningStorms`). The same without a beam: the GeometryTrigger skill
+  (row 558, cooldown 3250 ms, animation Flurry) sets 5 waves over 1000 ms after a delay of 1000 ms, one point each, 3 to 28 cells round
+  where the player stood; at each the GeometrySpell (row 1935, radius 10, spreading over 175 ms; lightning, 100% more chance to shock).
+- *Volatile Plants* (MonsterVolatilePlants1 / 2; helpers `MonsterMods/VolatilePlants` / `2`). The GeometryTrigger skill (rows 567 / 625,
+  cooldown 10000 ms, 2 waves over 600 ms, 6 to 55 cells out in an arc of 100 degrees towards the player) places a SpawnObject object,
+  `TreeVolatileSpawner`: roots whose clip `seed_drop_01` lasts 4000 ms. Its type preloads the monster it becomes,
+  `MonsterMods/VolatilePlantsVolatile` / `2` ("becomes" in `monster-skills.json`), with one skill, an explosion of its own damage
+  (MonsterModPlantVolatile). That skill has no Animation key and nothing triggers it, but a distance from which its monster starts it
+  (`spell_maximum_action_distance_+%` -96 of 120 cells: 4 between the bodies, 6 from the player's cell), so the kit takes it as the monster's own. The same holds for the
+  Brambleghast's Volatile Orchard and Uhtred's Volatile Core, which came near and swung at the player again and again before. **Ours:** the volatile stands up
+  when the roots' clip ends and is gone when the explosion's action ends; two uses' worth are kept for each rare; one that already stands
+  goes on when the rare dies.
+- *Corpse explosion* (MonsterCorpseExploder1; helper `MonsterMods/CorpseExploder`). Its skill MonsterDetonateDeadArchnemesis is one of
+  those in "Monsters that explode corpses" (cooldown 600 ms, one corpse, 16 cells, 1% of its life). Its stats name no
+  distance for its use. **Ours:** it is used only when a corpse lies near enough for the explosion to reach the player (its radius, 16 cells;
+  before, 10 of our own), at the nearest to him, as for the monsters that have such a skill themselves.
+- *Periodic immunity* (MonsterImmuneAura1 / 2; helpers `MonsterMods/PeriodicallyImmuneMinions` / `2`). An ExecuteGEAL skill (rows 262 /
+  277, cooldown 8000 ms) whose ScriptCommand puts `damage_immune_while_owner_lives` ("Intervention", `base_cannot_be_damaged_by_enemies`) on
+  the allies for 4.9 s, but not on one with `monster_allies_cannot_take_damage_pulse_owner`, the rare's own stat; the second one also
+  `monster_mod_rejuvenation`, 2000% of life a minute for 4 s. The class reads the radius from the row's +0x24 (`0x141e0b9b0`: 50, against
+  grid positions; the area increases count only with +0x39 set, here not) and a time from +0x18 (`0x141e0e1c0`: 250 ms). **Inferred:** that
+  time is the wait after the clip's contact. **Ours:** the healing comes twice a second; of two that overlap (this and the Healing Nova's) the
+  last one's rate and time count, as the buff is one. The buff ends with the rare's death, not with
+  the player's leaving.
+- *Healing Nova* (MonsterHealingNova1; helper `MonsterMods/HealingNova`). A charge-up (EASArchnemesisRejuvenatingChargeUp, cooldown 8000 ms)
+  and two ExecuteGEAL skills: row 123 puts `monster_mod_rejuvenation` on the allies but the rare itself (330% of life a minute for 4 s, a
+  unique 300% for 2 s), row 124 `monster_mod_rejuvenation_debuff` on the player (60% less recovery rate of life and energy shield, 4 s).
+  With +0xc9 set (33 ms) the class (`0x141e0e4e0`) collects in steps: the reach grows evenly to 50 cells over +0x18 (550 ms) and each
+  target is taken once. **Inferred:** the charge-up's contact triggers the two. **Ours:** the debuff adds to `life_recovery_rate_+%`, so it
+  acts on regeneration, leech and a flask drunk under it (one already running keeps its rate), and multiplies recoup and the shield's
+  recharge. *Open:* the player's minions do not get the debuff.
+- *Lightning Mirage* (MonsterLightningMirage1 / 2; `Daemon/LightningCloneRetaliationDaemon` / `2`). Its skill
+  (`lightning_clone_retaliation`, cooldown 2000 ms, duration 6000 ms, buff class TriggerDaemonWhenHitBuff) has only the client's base action
+  class. What comes is a clone in the look of a class (MonsterVarieties 131-142, `Clone/<class>LightningClone`): no target, no damage taken, and
+  the client hides it at the contact of its GeometrySpell (`LightningClone.ot`), so it casts once and is gone. The circle: GeometryAttack
+  10995 / 11156, 16 cells round itself, over 150 ms. A hit brings one, damage over time none; the clones of three uses are kept back for each
+  rare. The generators take the clones from monster_varieties.py's `mod_helpers`. `Clone.ot`'s Stats have `enable_weapon_sets`, so their
+  object has the longer Stats and Life of a player (`weaponSets` in the table); from a table without that key no clone comes. They also
+  have `set_immune_to_auras_from_other_entities`: the auras of rares ("Allied auras") leave the clones out. **Inferred:** the class is the player's; the first
+  modifier's clone has GSMonsterModLightningMirageAOE, the second's ...AOE2. **Ours:** it comes where the rare stands; both go as near before
+  they cast (the second's distance is +92% where the first's is -92%). *Open:* the second's shocked ground (GroundEffect 7, 6 s).
+- *Mana Siphon* (MonsterManaSiphonAura1; `ManaSiphoner`, AddBuffToTargetVarieties row Id 47): a ring round the rare; who stands in it has
+  `monster_mod_mana_siphoner`: lightning damage over time (the skill's stat set), 2400% of mana a minute lost, and "You cannot recover Mana".
+  The helper's shared state `donut` = 1 draws the ring, on the helper's *owner* (`ManaSiphonerDaemon.ot`: `owner.AddEffectPack`), so the
+  object names the rare as its owner, as the nova's does; without it a real client drew no ring on 2026-12-27. With it: not seen yet. **From the table's other rows**, as the client's class (AddBuffToTarget, vtable
+  `0x1439b65f0`) does not read them: its 38 and 28 are the radius and the hole in it (Abyss siphon Ring1 32 / 22, Ring2 62 / 50; storms with an
+  eye 200 / 100 ... 200 / 35; 0 for buffs without an area). **Ours:** the ring is there as long as the rare fights, is moved after it and
+  looked at every 0.1 s, and of two rings the stronger counts. Mana recovery is stopped for regeneration, flasks and what goes through
+  RecoverPlayer (leech, recoup). *Not built:* MonsterManaSiphonAura2, whose lightning ground (8 s) has no time or place in the client.
+- *Ours*, as the monsters' AI files (`.ais`) are not in the client: the helper comes when the rare has noticed the player and is within its
+  aggro range of him, acts one cooldown later and then after every cooldown, whatever the rare does. It goes with the rare's death, the
+  player's death, or the player out of that range; what it had begun stops with it.
+- *Not built:* the modifiers whose helper has a skill of its own, and six that are open for want of data. **Flamewaller**: the ring of
+  walls is known (GeometryTrigger row 557, SpawnObject row 124), but not how much a wall burns, nor how long it stands: the skills carry
+  no damage, the modifier no stats, `Flamewall.ot` has only a state "die", and neither BuffDefinitions (`generic_monster_flame_wall_dot`
+  has no value), BuffTemplates nor the ground effect tables name it. **Volatile Rocks**: the helper has no skill (`NoAi.ais`), so when, where and how many
+  rocks come is not in the client; the rock itself is (VolatileRocksVolatile, GSMonsterModVolatileRockExplode).
+  **Magma Barrier**: the shield is known (MonsterModMagmaBarrier: 90% of a hit up to `quick_guard_damage_absorb_limit`, 1500 ms, fire
+  damage of its own), but not how often it is raised (no cooldown in the skill, no stats on the modifier) nor how far its explosion
+  reaches. Searched: the skill's stats, Mods, and the functions only the client's class BubbleShield has (vtable `0x14377f918`: start
+  `0x14174ae00`, `0x141737f30`), which draw it and ask for no area. Its shared functions and its buff `archnemesis_bubble_shield` are not read.
+  **Shrouded** (MonsterShroudWalker1 / 2, skill `smoke_mine`, cooldown 6000 / 4000 ms, 3000 ms, +20% movement speed, +10% area radius): the
+  client's class SmokeMine (factory `0x14160b100`, vtable `0x1437679a8`) gives a radius of 18 cells times the area percent (`0x1415f49a0`,
+  so 19), and its contact (`0x141713550`) draws an effect and works on the skill's target place. The skill's types are a blink's. Not in
+  the client: whether the rare itself is moved, where to, and who gets `smoke_mine_movement_speed`. That is the helper's AI file.
+  **Enraging** (MonsterPeriodicEnrage1 / 2): the buff `monster_mod_periodic_enrage` names its five stats, but no table gives their values, how
+  long it lasts or how often it comes; the helper has no skill (`NoAi.ais`), the modifier no stats, BuffTemplates no row.
+  **Proximal Tangibility**: the helper's shared state `invis_radius` tells the client how near the player must be, and the server sets it; no
+  table has the number. Searched for both: Mods, Stats, BuffDefinitions, BuffTemplates, GrantedEffects, the helpers' `.ot`.
 
 ## Wave 80 — monsters that wait hidden emerge near the player (2026-11-30)
 
@@ -3542,6 +3777,22 @@ Code: `World/Poe2MonsterEmerge.cs`, `InstanceSessionPoe2.Emerge.cs`, two calls i
 - **Switches:** on by default; `Game_POE2_EMERGE=0` turns all of it off. `Game_POE2_EMERGE_CELLS` sets the rise
   distance (default 24, as PoE1; ours).
 
+**Monsters at the rooms' plain points (2026-12-26).** A room also places monsters by a named point: the MonsterVarieties
+Id as the name, with or without `force:` (the Terracotta Guardians of the Lost City, the vultures on the walls of the
+Spires, the blood bathers praying in Utzaal). `Poe2RoomMonsters` places them after the packs and bosses, from
+`data/poe2/room-monsters.json` (`scripts/re/poe2/room_monsters.py`, names in `room_monster_names.py`), and logs one line
+for each name it leaves out, with the reason: allies (their `.ot` has a team), objects, bosses, and scenes that are not served.
+- *Read from the data:* who waits and what ends it. A `Stance` of 2 or more with the basic action ChangeToStance1 is a pose
+  that action ends (`via` "pose"); a vase also sets its `emerge` state; the statues rise as above.
+- *Ours:* the distance (24 cells, as above: the rooms' ambush objects are server-only and have no radius), and that they are of
+  normal rarity.
+- **Switches:** `Game_POE2_ROOM_MONSTERS=0` leaves them all out. Of those that wait asleep
+  the statues that stand in sight and break loose (the Terracotta Guardians) are placed: the real client was seen waking them on
+  2026-12-27. Those in a pose (cultists at prayer, vultures on walls, vases) and those hidden until they rise were not, so they need
+  `Game_POE2_ROOM_SLEEPERS=1` (or `all`); `0` places none that sleep.
+- *Not done:* the summoning rituals of the bone cultists, the encounter at Clearfell's bridge, the allies of the last battle, and
+  the endgame maps' rooms, whose points have not been listed.
+
 **To check live.**
 1. The Mud Burrow's larvae drop from the ceiling with the fade-in effect when the player comes near, and only then.
 2. The ranged larvae come out of their burrows (multistage 1) and spit. They are `immobile` until multistage 2 in the
@@ -3600,6 +3851,13 @@ until it is measured live. Code: `World/MonsterCrowd.cs`, `MonsterWalk` (`Drift`
   separation (both since removed: the client draws its monsters overlapping, "Monster bodies on the client"); `Game_POE2_MONSTER_BODY_REACH=1` measures melee reach between body edges in world units (a Rotting
   Guard reaches 4.6 cells instead of 9); `Game_POE2_MONSTER_RESYNC=<cells>` sets the resync drift (0 = never).
 
+*What client 1.0 does with a teleport* (wire id `0x1f2`; Positioned's handler `0x1420f1960`, case `0x1420f1a03`, position set
+`0x1420f20d0`; read, not seen live): the object is on the new cell at once, in the grid too. One that stands gets nothing else from Positioned
+or Pathfinding. One that walks has its movement ended first (`0x1420fd3e0`, when the speed `+0x294` is not 0), and its Pathfinding ends the
+path (listener `0x142200240` → `0x1421ffea0`): it runs the range test (`0x1421fec50`) on the new cell and reports "arrived" when it
+holds, else "failed". So a monster set on its way to an attack loses the attack unless the new cell is in range, and a walk goes on only with
+the next order. *Not traced:* what the Actor does with a teleport during an action that moves the body.
+
 No capture of an official PoE2 server exists here. In lockstep (the client's default) every `0x64` places the object,
 so each official move is a hard sync; with `patch_position.py` only 46 cells or more snap, which is why the server
 keeps the drift bound and the resync.
@@ -3645,8 +3903,8 @@ Static work and unit tests on Steam build 26744644; not tried live. Code: `scrip
   bosses' records; the variety's melee and projectile keep their numbers and their `SkillId` moves with them (the Vile
   Imp has 3 records instead of 2, its melee at 0x103). A move per self-started skill: melee, projectile, mortar (40),
   area (a slam at reach, a spell area at 30 × (1 + %), rains at shot range), dash (10–40 cells), teleport (player
-  within 15), summon (40, needs a dormant child), Detonate Dead (a corpse within 10 of the target), curse (30, 8 s
-  minimum), action (howls and buffs). Not used: revives, raise-dead, spawn_object, stances, walk_emerge. An attack hits
+  within 15), summon (40, needs a dormant child), Detonate Dead (a corpse within 10 of the target), curse (30 × (1 + %), its
+  own cooldown, 8 s without one: ours), action (howls and buffs). Not used: revives, raise-dead, spawn_object, stances, walk_emerge. An attack hits
   for the monster's hit × (1 + BaseMultiplier); a spell by the formula × `Game_POE2_MONSTER_DAMAGE` × the rarity's
   share. The action time is the CastTime unless it is the default 1000 ms (always for a spell); a hit lands at 60 %.
 - *The AI*, at each free decision once aggroed: a ready cooldown move (cooldowns start at a random point of their
@@ -3822,7 +4080,9 @@ Ninth Treasure have no boss bar and are shown without the rarity.
   empowered phase at 35 % of its own life.
 - Mektul's four-minute molten gold, Kabala's Bone Cage walls, Viper Napuatzi's shrinking shield wall, Xyclucian's
   pillars and Zicoatl's fonts are arena objects the server does not place: only the boss's own moves run.
-- Doryani mounts Doryani's Triumph at 50 %: the script hands over to the mech (`NextVariety`, `HandOver`).
+- Doryani mounts Doryani's Triumph at 50 %: the script hands over to the mech (`NextVariety`, `HandOver`). The mech is created out
+  of the fight (DoryaniMech.ot: `enabled` 0 disables its targeting) and gets `enabled` 2 as its ChangeToStance1 ends; the camera
+  scene of `enabled` 1 is not played.
 
 **Next.** The areas themselves (levels, exits, the boss rooms' `mapboss` points); then live: each boss's `0x1c8`
 actions against the client's animations, the telegraph timings (the clips' contact events), the area shapes from
@@ -3839,19 +4099,19 @@ were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet 
   the swing (`0x1c8` with the minion's id as the target object, at the minion's cell) and the hit work as on the player;
   the hit takes the minion's life (`0x1cf` on the minion) and at 0 the minion dies as at the end of its time (life 0
   plays the death, the body stays raisable). The swing's target is kept from its start (`SwingTarget`), so a hit lands
-  on whom it was aimed at. A minion's life is its type's (DefaultMonsterStats life × the variety's LifeMultiplier 35 at
-  the minion's level: 7 at level 2); PlayerMinionIntrinsicStats has no life stat (only `global_always_hit`, crit,
+  on whom it was aimed at. A minion's life is DefaultMonsterStats AllyLife × the variety's LifeMultiplier, truncated
+  (29 at level 2; [the rules](Agents/docs/poe2-gem-mechanics.md#minions)); PlayerMinionIntrinsicStats has no life stat (only `global_always_hit`, crit,
   stun duration).
 - *The gem's stats.* `gems.py` writes, for an effect with a MinionType, per gem level: `minionLevel` from
   MinionGemLevelScaling (the minion's level is twice the gem's: 2 at gem level 1, 40 at 20), `minionLimit` from the
   level's `base_` + the MinionType's LimitStat (SkeletalConstruct: `number_of_skeletal_constructs_allowed`; Unearth
   8 at gem level 1, 20 at 20) and `durationMs` from `base_skill_effect_duration` (Unearth 15000, a constant stat).
   Rerun `gems.py`. The session registers the minion type at each level its socketed minion gems raise it at with the
-  area's types (`0x21`; a type registered later is not known to work), made by the Gateway with
-  `Poe2Minion(level)` (life and damage at that level, `Poe2Monsters.InArea`). A gem cut since entering raises the
-  player's level's minion. Without the values the old ones stay (the player's level, 5, 15 s).
-  The damage keeps `Poe2Monsters.DamageScalePercent` (50) as every monster's; Unearth's own spell damage (its cone,
-  `spell_minimum_base_physical_damage`) was not dealt then (it is now, see below). `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
+  area's types (`0x21`), made by the Gateway with
+  `Poe2Minion(level)` (life and damage at that level, `Poe2Monsters.InArea`); a gem cut or upgraded since entering has
+  its type sent before its first minion. Without the values the old ones stay (the player's level, 5, 15 s).
+  The damage is MinionDamage's, without `Poe2Monsters.DamageScalePercent`; Unearth's own hit is
+  [here](Agents/docs/poe2-gem-mechanics.md#minions). `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
   aggro range (40) stays.
 - *Engagement.* A monster waking up or starting a swing at the player has every minion without a live target decide
   at once, that monster first (before: at its own next decision, up to 0.1 s later, and only for monsters it ranked
@@ -3952,14 +4212,14 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   written for an effect without MinionType whose set has `display_minion_monster_type` (Raise Zombie: level 2 at gem
   level 1, 10 allowed, 20 s; Raging Spirits 10 allowed, 5 s), the limit from its `base_number_of_*_allowed`. Loaded as
   `Poe2Gems.Combat.Reservation`, `.BaseMinimum`/`BaseMaximum`, `.Stats` (`Stat(id)`); the tags as `Poe2Gems.Tags(gem)`.
-- **Minion types** are registered on entering with the area's, one per (variety, the gem's `minionLevel`), made by the
-  Gateway (`MinionOf`, `Poe2Monsters.InArea`). The minion limit now counts per skill.
+- **Minion types** are registered on entering with the area's, or before the first minion of a gem cut or upgraded
+  later, one per (variety, the gem's `minionLevel`), made by the Gateway (`MinionOf`, `Poe2Monsters.InArea`). The minion limit now counts per skill.
 - **Raise Zombie** takes the clicked corpse or the nearest to the aim within 15 cells (a monster's or a dead minion's),
   spends its mana only then, and raises a zombie 0.4 s later for 20 s (limit 10).
 - **Persistent minions** (the Skeletal gems, Summon Infernal Hound): switched on while the Spirit fits (below), they
   summon `skill_desired_amount_override` / `skill_desired_initial_amount` minions (Warriors 2, the others 1) beside the
-  player, which never expire, follow and fight as the Bone Crawlers; one that dies comes back after
-  `minion_base_resummon_time_ms` (12 s) while the skill stays on (not while the player is dead). Its body stays for
+  player, which never expire, follow and fight as the Bone Crawlers; one that dies comes back with 1.0's shared Reviving
+  timer (on 0.5.5 after its gem's `minion_base_resummon_time_ms`, 12 s) while the skill stays on (not while the player is dead). Its body stays for
   Unearth. A use of the skill (PoE2's "on Command") sends its minions at the monster nearest the aim for 4 s. The hound
   burns monsters within `infernal_familiar_minion_burn_radius` (25 units) for 20 % of its life per second.
   The minions' own command skills (the Arsonist's detonation, the Reaver's enrage, the Brute's warcry, the Frost Mage's
@@ -4028,8 +4288,11 @@ interlude, trial or map area is served yet). Code: `Poe2BossesLate` (World), `Bo
 framework's `FromData` default plays them. Everything runs behind wave 75's `Game_POE2_BOSSES=1`. Write the file with
 `python scripts/re/poe2/bosses_late.py` (needs `.venv`, the user-local .NET for steamdump and `npm ci` in `Tools/ooz`).
 
-**Scope** (WorldAreas `Bosses_MonsterVarietiesKeys`): the Act 4 rows (11 bosses), the Act 6 rows (the three
-interludes, 21 placements), the trials (Sanctum_1..4 and G3_10, filed under acts 2 and 3), and every IsMapArea row with
+**Scope** (WorldAreas `Bosses_MonsterVarietiesKeys`): the Act 4 rows (11 bosses), the Act 5 rows of build 27491293
+(14 bosses; the 15th, the Ice Wendigo of G5_3_2, is named `[DNT-UNUSED]` and left out: "Act 5" below; and three bosses of
+the Conquerors league's sites that have Act 5 too: `GuillotineExecutionerConquerorsBoss_` in Conquerors_QuarryCamp,
+`PrisonerConquerorsBoss` in _Lighthouse, _Lighthouse2 and _Docks, `BitterGuyBossConquerorsBoss_` in _Temples), the Act 6 rows
+(21 placements, the three interludes when this was written; the dreams and the Beast in 1.0), the trials (Sanctum_1..4 and G3_10, filed under acts 2 and 3), and every IsMapArea row with
 bosses (119 map placements, 36 pinnacle / league placements); plus, from wave 75's inventory, the two act 3 extras
 (Design: the Bodach; Programming_Lite: Xipocado), Tavakai's second and third stages (`KaruiCaptainBoss_2`, `_3`), and
 the 223 BossHealthBar varieties in no area's Bosses column (the STANDALONE, CRUEL, boss rush and league copies:
@@ -4054,14 +4317,16 @@ Sanctum, SanctumFodder, Breach boss, Abyss boss, Primordial boss, Lake boss) are
 stat columns (`map_hidden_monster_life_+%_final`, `map_hidden_monster_damage_+%_final`, item quantity and rarity,
 `ailment_threshold_pluspercent_final_for_map_boss`) but every value is 0; AtlasUberMonsterLifeScalingPerLevel,
 UltimatumLifeScalingPerLevel and BossKillEvent are not in the bundles. The map boss scaling is the server's: 0 here,
-`Game_POE2_MAP_BOSS_LIFE` / `Game_POE2_MAP_BOSS_DAMAGE` (percent) set one for map placements. It is not 0 live:
+`Game_POE2_MAP_BOSS_LIFE` / `Game_POE2_MAP_BOSS_DAMAGE` (percent) set one for map placements, every form of the boss, not its
+adds and not the pinnacle bosses. It is not 0 live:
 poe-vault gives the Arbiter of Ash 5.04 M life, against 14,887 × 9.90 × 29 = 4.27 M from the data (× 1.18).
 
 **The numbers** (`Poe2BossesLate`; checked against poe2db's resolved monster pages):
 - *Life*: DefaultMonsterStats life × LifeMultiplier — poe2db's figure, exact for Yama the White (L47 5,526, L65
   17,240) and the Arbiter of Ash (L74 147,381, L68 81,744) — then × 29 for the unique rarity (wave 66).
 - *Attack*: DefaultMonsterStats damage × DamageMultiplier ± DamageSpread (Yama L47 315–473, Arbiter L74
-  1007–1510), × the move's (1 + BaseMultiplier / 10000) and active_skill_damage_+%_final.
+  1007–1510), × the move's (1 + BaseMultiplier / 10000) and active_skill_damage_+%_final. An attack whose only float
+  damage is that of the ground it leaves (GAPrisonerBossGigaCleave, GACyclopsBossThrowFireSlam) deals this hit too.
 - *Spells* (new; holds for every monster spell skill): a hit's base = the float stat
   (`spell_minimum/maximum_base_<type>_damage`, 0.8 / 1.2) × the stat set's BaseEffectiveness ×
   (3.885209 + c × (L − 1)) × (1 + DamageIncrementalEffectiveness)^(L − 1), with c = 0.3885 when the incremental
@@ -4106,6 +4371,10 @@ Arbiter of Ash), each change matched to the boss's GrantedEffects by id (`Poe2Bo
 | Torvian, Hand of the Saviour | 25 % Holy Beam, Axe Bomb |
 | Benedictus | 75 % Earth Eruption; 65 % boulders, lightning pillars; 60 % shrunken arena; 40 % lightning beam |
 | Tavakai, the Chieftain | 95 % Hulking Slam; 80 % Sunder, Raging Combo; 50 % the Fallen; 15 % the Consumed |
+| Lumerius | 0 %: full life again, the winged form's moves |
+| Nero | 50 % (ours) the demon's runes, lasers and flameblast |
+| Ursea | 50 % (ours) two blades instead of the scissors |
+| Thrax | 50 % (ours) the burning ball |
 | Siora | 90 % Hide in the Storm; 75 % Chaos Cyclone |
 | Oswin | 90 % Bell Smash; 75 % Ice Crash |
 | Azmadi | 75 % Zarokh's gift; 60 % Omnislash |
@@ -4118,14 +4387,124 @@ Arbiter of Ash), each change matched to the boss's GrantedEffects by id (`Poe2Bo
 | The Arbiter of Ash | 55 % the sword: the melee set starts, Bullet Hell and the multi-seed stop |
 | Xesht, We That Are One | 60 % arm slams, Tul and Esh together |
 
+**Fights of several forms** (`Poe2BossesLate.NextForms`): one form stands in the area, the later ones wait. Besides the campaign's
+Tavakai and Beast, the map copies change into each other: Tavakai's three (the Jade Isles), the King in the Mists into the treant
+(the Crux of Nothingness) and Doryani into his mech (the Stone Citadel; his ChangeToStance3, gone at its `attach_to_mech`). They
+fought all at once before. The shares of life are the campaign's (inferred), the mech's place is Doryani's cell (ours); not seen
+in the client.
+
 The other bosses fight in one phase with every picked move (no guide gives numbers; the .ais is not in the bundles).
 Weights: the basic attack 4, the rest 2 (ours, as wave 77). The adds a summon move names are registered for the
 framework's dormant pre-placement, one per move (the counts are the .ais's).
+
+**Act 5** (build 27491293, static work; not seen in the client). A `bosses-late.json` written before this has no Act 5
+rows: until `python scripts/re/poe2/bosses_late.py` is run again those bosses play `FromData`, and only the map copies of
+Nero, Ursea and Thrax have the stages, and all map copies the parts, below. Four of the bosses change their stage with a skill and a clip of their own
+(`Poe2BossesLate.StageChange`): the boss is busy for the clip, whose events set the .ot's states.
+
+| Boss | Skill, ACT key → clip | States (event) | From |
+|---|---|---|---|
+| Lumerius | CTS3LumeriusBossSwapToPhase2, ChangeToStance3 → transform_01, 16.8 s | second_phase_epk 1 and full life (recover, 8.4 s); no damage taken in the clip | LumeriusBoss.ot "Phase 1 to Phase 2"; the full life: theclick.gg; the event for both: ours |
+| Nero | EASTwilightOrderHighPriestGetDemonPowers, SpellProjectileCold → transition_to_demon_power_01, 5.8 s | demonform 1 (contact; inferred) | his .act, .ot |
+| Ursea | CTS3MidwifeBoss, ChangeToStance3 → c_section_01, 8.0 s | belly_epk 1 (belly_epk), gave_birth 1 (give_birth) | her .act, .ot; the clip's event names |
+| Thrax | EASCyclopsBossBallThrowFire, SpellProjectileFire → ignite_throw_01, 5.3 s | onfire 1 (flame) | his .act, .ot; "later in the encounter": keengamer |
+
+Which skill belongs to which stage is read from its id and from the stance that has its clip. `LeftOut` and `Triggers`
+(`Poe2BossesLateAct5.cs`) name the skills with a key that are parts of another move, and the hits the ids' words get
+wrong. The first skill of an Act 5 boss and of its map copy is its basic attack also without an Animation key (it plays Melee); of the other late
+bosses about 250 have such a first melee, which stays unpicked (open). Open besides: Lumerius's fire and lightning donuts (left out: their
+cover and their end are not served) and the strikes he commands for the rest of the fight; Nero's runes and demon clones, and all but one projectile of each of his shots (the data has five or four);
+Ursea's babies (no summon in the data) and chases; the other bosses fight in one phase. In stage two the server
+timed Ursea's and Lumerius's moves by their first stance until the blows below were built (now only the plain swing without a key): `animation-clips.json` has the clips of the creation stance only,
+and `StartMove` looks the key up there, while the client plays stance3's (Ursea's Melee is dualwield_attack_01, the server
+uses 2h_attack_03; Lumerius's is phase2_attack_01, the server uses attack_01). A stage's states are set only while the boss
+lives. Thrax's plain swings (Melee, GroundSlam) end with his first stage: his .act has a "fire variant" of each.
+
+The nine bosses of one stage have their parts sorted out (`LeftOut`, `Triggers`; read from the ids, the .act keys and the
+clips' events). A move without a part in the boss's own skills plays its clip and strikes nobody:
+
+| Boss | Moves that hit | Open |
+|---|---|---|
+| Caelus | swing; fire slam, lightning cleave, thrust (EDS...ThrustSummon), minion sword's thrust | the tracking sword (a daemon), the flicker (his clone's cleave), the fire sword's ground; the recall is left out: no swords are served to call back |
+| The Vermin Lord | three swings; body slam, rolling slam, thrown and close vomit | see "Act 5, boss by boss" |
+| Paulius | swing; giga slam, focused slam, shield bash (GAPauliusShieldSlamBarrierDamage), leap slam | the Mace of the Gods is left out: ten times his hit in 180 cells, and the shield one hides behind is not served; the thrown shield and Essie's tantrum have no part in the data |
+| Phanos | swing; lacerate, swipes, fire beam, giga slam, fire slam, the divine orb | the chaos and the exalted orb; His dodges strike nobody |
+| The Profane Colossus | swing; slam, combo, skull barrage | the goop and its monsters, the statues on his back |
+| Odyg | swing; shield crush, flail slam, the flame wall's stomp, the charge's bash, the divine shield (one flame as he raises it) | seven shields that circle him for 20 s and shoot for 5 s, the wall itself (both are objects or daemons), the flail's spiral, the slam one has to interrupt (neither has a cooldown) |
+| Armando | swing; the smoke he breathes ahead, to either side and round him, once lit, the smoke thrown up, the flame point | the smoke goes off where he aims (ours): no smoke is served, nor its haze; his minions and smoke clones (not in his skills' data); the spotlight is left out: it burns the arena but for two circles of light that are not served |
+| Siro | swing; whirling blade (one tick), gem blast combo, porcupine nova, both side steps | the blade's way and its other ticks, the blood hunt (a charge without a key), the falling spikes; the warcry deals no damage and is left out with the three empowered moves, whose clips are stance3's: no skill of his leads there |
+| Magnus | swing; ground slam, cyclone, headbutt, bell toll, one projectile | the performance and his bells (his .ot's `immortal`): left out, nothing would end it; the other four projectiles; the holy ground; the waves of the slam and the cyclone |
+
+**Act 5, boss by boss** (2026-12-27; build 27491293; static work and tests, not seen in the client). `Bosses/BossesAct5.cs` adds to
+the scripts above what a boss's own fight has, for the campaign's boss and its map copy (the same skills): three bosses by rules of their own, the others by
+the blows below.
+*Read* is read in the client's files, *web* is told by guides of version 1.0, *inferred* is concluded from names, *ours* is chosen.
+
+| Boss (map copy) | What it does now | From |
+|---|---|---|
+| Odyg (Raynor) | begins with the flame wave | web |
+| | his charge lays burning ground on its way, 3 s each, fire damage by the skill's own stats | skill, art, time and damage read (CGEHarborBossChargeBurningGround); one circle beside the next is ours |
+| | the charge ends in a stomp (0.17 s into charge_end) and a bash (0.26 s) | the parts and the times read; which step stomps inferred, the order also web |
+| Ursea (Margot) | the scissors cut three times, 0.34, 0.73 and 1.81 s, with GAMidwifeBossScissorCombo1 to 3 (25, 50 and 100 % to bleed) | times and shapes read, which cut has which part inferred |
+| | the two blades cut eight times from 1.82 to 2.99 s, in stance3's clip | times and shape read; that each is a blow of its own is inferred |
+| | The Unwanted (BabyBoss__) joins the fight 2.0 s into her change | the event spawn_baby and the variety her .ot preloads read; a second enemy with a bar of its own: web |
+| The Vermin Lord (The Rabid King) | strikes along his own heading and not at the player | action_do_not_face_target on all his attacks and `lock_orientation_to_path` in his .ot read; web: fight him from the side |
+| | left, right or middle swing by the lane the player stands in (140 units wide, 100 apart) | the lanes read (attack_04 to 06), the choice inferred |
+| | turns to a player at his side (90°) or behind him (180°, striking there), then walks 4 cells that way | the clips read; from 45° and 135° on, and the walk: ours |
+| | the body slam strikes at its event; the roll also lands (body_slam, GARatKingSlamFlip), which cannot be blocked | events read, part inferred; the block: his .ot, and web |
+| | the close vomit strikes 17 cells ahead and leaves its pool there for 2.5 s | read |
+| | takes no damage until he is out of the ground (2.3 s) and slams at turn_slam (1.47 s) | web (patch 1.0.0c); the event read, its part inferred |
+
+*The blows of the other ten* (`Blows` in `BossesAct5.cs`). A move whose clip has several named events struck once, at a time taken from the clip's
+middle where it names no `contact`. Each of these now strikes at its event, in the shape and with the damage of its own skill, all *read*; that an event
+belongs to a skill is *inferred* from the two names.
+
+| Boss | Move: its blows (seconds) |
+|---|---|
+| Caelus | fire sword: 1.43 (23 units), 2.29 (40 units) |
+| The Profane Colossus | combo: 1.87, 2.13, 2.79, 3.93, 5.23, the damage from 95 to 135 % |
+| Phanos | lacerate: right 0.79, left 1.51; giga slam: the slab raised at 1.10 before him bursts there at 4.13 |
+| Paulius | leap slam: 1.56 and, wider, 1.97 |
+| Siro | gem blast combo: slam 2.02, both arms' blast 5.26 (who stands in both is hit once: ours) |
+| Armando | breaths: the smoke goes off at the snap (5.13 to 5.24), where it was blown (ours: at the player); flame point: then the vortex 1.62 |
+| Thrax | the ball, thrown or swung, strikes where the clip has it; a player at most once a second (ours) |
+| Nero | lasers: the staff's slam 1.02; the lasers themselves are daemons (open) |
+| Lumerius | dunk slam 2.43; back swing with the wave 2.59; winged: hover slam 2.18, 2.30, 3.01; three laser pulses 2.50, 3.40, 4.30 where the beam was made; the great beam 3.34; clap 2.54 where the clappers came |
+| Magnus | none: his clips name one blow a move |
+
+After a change to stance3 (Lumerius, Ursea) a move with a clip there lasts as long as that clip and lands at its contact
+(`BossMovePoe2.OwnClock`); one without a contact lands in the middle (ours). Moves without a key of their own keep the first stance's swing.
+
+*A boss that keeps its heading* (`BossScriptPoe2.KeepsHeading`): the server knows the way it faces from its walks, its other actions and its
+turns, and places the shapes and sweeps of every skill with action_do_not_face_target along it. The 0x1c8 names the player as before. Nothing
+sent says a facing alone, so after a turn it walks a few cells the new way, which turns the client's object. The Titan, Ekbab, the
+skeleton snake and others have such skills too and still strike at the player (open).
+
+*Parts that strike without a message* (`Striking`): the hits of a move's parts come at their events in their own shapes; the triggered action
+that would draw each (S→C 0x1f9) is sent with `Game_POE2_BOSS_PARTS=1` only. A part that starts at its action's target (origin 4) starts where its
+event is on the boss (inferred).
+
+Open: Odyg's wall of flame and his seven shields (daemons and objects that are not served, so their damage would be unseen), the slam one has to
+interrupt (which part deals it is not known), his burning steps; Ursea's chases (ChangeToStance4 and 5) and the children she calls (no variety
+in the data); the Vermin Lord's swarm of rats and the double damage at the middle of his landing. The life at which Ursea changes stays ours.
+The Unwanted needs `bosses.json` and `monster-varieties*.json` generated again; without them nobody is born.
+
+`FromData` picks no skill without an Animation any more (melee aside), as the late records: those are the parts a move
+triggers. A boss with nothing else keeps them. Nor does it pick an `empty_action_*` without a cooldown (a turn, the end of
+another move) or what `LeftOut` names, so Paulius does not strike his whole arena before the data is generated again either. `bosses.json` has no spell damage, so there an area move still deals the
+boss's attack hit times its own multiplier.
 
 **Lines.** 1040 NPCTextAudio rows; a move takes the group whose words (less the boss prefix all its groups share)
 appear in its effect id (YamaBoss_SoulRend → YamaSoulrend); the fight events by name: Emerge / Approach (engage),
 Death / Defeat, Knockdown / HeavyStun, PlayerKill / KillsPlayer. The client plays most of them itself from the .ot's
 effect events, so the server sends none in this wave; they are in the data for when a line needs a send.
+
+**Bosses whose area is not served** (no way into them is built, and what opens them in 1.0 is not proven): BreachDomain_01,
+Abyss_Boss1 and 2, ExpeditionLeagueBoss, ExpeditionSubArea_BlackKnightBoss, MapUberBoss_CopperCitadel_Quest, MapArroyo, MapFetid,
+MapTerrace, MapGeode, MapPrecursorTower, MapUniqueFreight_, Sanctum_1 to 4 and the sixteen Conquerors_ areas. Four of these bosses
+also lack a variety record: ItThatReturned (BreachDomain_01), DevourerBossDuoHead and ShakariDuo (MapArroyo) and
+StarfallKnightBoss (ExpeditionSubArea_BlackKnightBoss). Every boss of a served area has one, but
+for the unused Dog Trader of two maps (`ServedModelsPoe2Tests.Every_boss_of_a_served_area_has_a_record_to_be_made_from`).
 
 **Not 1:1, and why.** The move order, the weights and the add counts (the .ais); the map boss and per-content life
 scaling (stripped tables); the unique drop tables and the pinnacle rewards (server-side); the area shapes (the
@@ -4209,19 +4588,19 @@ gives PoE1's masked ids; the server now sends the bit-29 ones (`BossBasicActions
   it. Each is S→C `0x1c8` in place (flags `0x0408`, the action's id, sequence `0xffff`). The Act 1 phases name
   theirs: Beira's phase two, the Miller's enrage, the Executioner's "impatient" and the Crowbell's bell, all
   ChangeToStance2.
-- **Switch:** off unless `Game_POE2_BOSS_BASIC_ACTIONS=1` (per session `InstanceSessionPoe2.BossBasicActions`).
+- **Switch:** on since 2026-12-01, `Game_POE2_BOSS_BASIC_ACTIONS=0` turns it off (per session `InstanceSessionPoe2.BossBasicActions`).
 
-**One boss damage scale.** `Poe2Bosses.DamageScale` is the single playability scale on boss hits, attacks and spells
-alike. It defaults to the monsters' `DamageScalePercent / 100` (**0.5**), which the bosses took before, so the default
-changes nothing. `Game_POE2_BOSS_DAMAGE_SCALE` sets it (`1` or `1.0` for the game's numbers). `BossDamage` and
+**One boss damage scale.** `Poe2Bosses.DamageScale` is the single damage scale on boss hits, attacks and spells
+alike. It defaults to the monsters' `DamageScalePercent / 100` (**1**, the game's numbers).
+`Game_POE2_BOSS_DAMAGE_SCALE` sets it apart from the monsters' (`0.5` for half). `BossDamage` and
 `BossContextPoe2.Hit` multiply by `HitRescale` (DamageScale over the monsters' scale); `Act1BossScripts.SpellDamage`
 takes the scale directly; the late bosses' and Act 2/3's spells are ratios of the hit and follow it.
 
 **To check live.**
-1. `Game_POE2_BOSSES=1 Game_POE2_BOSS_BASIC_ACTIONS=1`, Beira at 80 % (G1_2): does the client play the stance change
+1. `Game_POE2_BOSSES=1`, Beira at 80 % (G1_2): does the client play the stance change
    from `0x1c8` with skill id `0x16c4`, or reject an id it does not know? Does a reset play ChangeToStance1 (`0x16c7`)?
 2. The Devourer's tail and the King's treant woken with Emerge (`0x0101`) rise rather than pop in.
-3. `Game_POE2_BOSS_DAMAGE_SCALE=1`: boss hits double against the default, and Beira's Ice Spear hits for about
+3. At the default scale (1) Beira's Ice Spear hits for about
    9.6–14.4 (poe2db's 14.78–22.18 × the unique's 0.65).
 
 ## Wave 43 — sprinting (2026-11-29)
@@ -4261,14 +4640,23 @@ message. Sprinting is a state the server gives:
 - a dodge roll use (`0x1a5` with the dodge roll's id) starts holding the key. From 0.5 s after it, while the key is held
   and the player walks, the sprint starts: S→C `0x1d3` with the player's whole stat list plus `is_sprinting` 1,
   `base_move_speed_+%_from_sprint` 50 and `0xec` raised by 5000 (+50 %), and the walk estimate goes 1.5 times as
-  fast (the player's own movement increase adds: +10 % gives +60 %, 1.6 times the base);
+  fast (the player's own movement increase adds: +10 % gives +60 %, 1.6 times the base; worn armour multiplies the sum);
 - the sprint ends on `0x1ad` with the dodge roll's id, on `0x1ac` while sprinting, on a stop (`0x63` with 0, 0), on any
   other skill use and at death: `0x1d3` with the stats back (`0x5746` and `0xae` at 0), the walk at its own speed. A
   `0x1ac` before the sprint starts does not take back the hold (it also follows plain clicks);
 - `0x1ad` is framed (8 bytes); the `0x64` echo already carries the `0x63`'s sprint byte back.
 
-Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), the turn rate.
+A sprint turns at most `dodge_roll_sprint_turn_rate` = 150 degrees a second: client 1.0's direction walk (`0x1421ff900`)
+rotates towards the held direction each frame while `virtual_has_sprint_like_turn_rate_limit` (`0x7198`) is set, the shorter
+way, and takes it once within acos 0.99. That virtual stat's calculator (`0x14263d440`) makes it of `is_sprinting`, but the
+client runs none for the player's list from the server: with `is_sprinting` alone it turned at once (lab, 2026-12-24, two of
+two; its own cells in the `0x63` show a hard corner). So the sprint's `0x1d3` carries `0x7198` 1 and `0x569b` 150 as well (the
+getter `0x142b74a70` takes the player's own value over Character.ot's, it does not add them). The angle turned is the rate times the frame time (`+0x580`, stored by `0x142200260`), from the object's own
+angle then (`+0x454`). `DirectionWalk.LimitTurn` does the same, by the time also while a corner holds the player; a sprint
+begins the way the roll went, and so does one that goes on after a roll (our reading of `+0x454` at the roll's end). The
+arc with the two stats is not seen live yet.
 
+Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here).
 ### Hit while sprinting (2026-12-25, build 1.0.1)
 
 Seen in the 1.0.1 client on 2026-12-25: a hit while sprinting makes the player fall. Before, it did
@@ -4294,8 +4682,13 @@ hit stuns the player at all. Now it falls, whatever the switch (`InstanceSession
   started. The hit was a queued one (`0x1cd` kind bit 0 clear, two frames before the contact): the client keeps it in the
   attacker's Actor (`+0x298`, `0x1422279d0`) for the clip's contact, or for the clip's end when the contact has passed. A
   heavy stun is now sent to be played at once (`PlayedNow`), and the client fell at each of the next 4 hits.
+- *The stat's keys on 1.0.* `all_hits_stun_you` `0x59e2`, `must_sprint` `0x56a1`; the immunity check is `0x14221a918` there.
 - *Stays up* with `cannot_be_heavy_stunned`, `…_while_sprinting`, `…_while_sprinting_if_hit_recently` or a Stone Charm's
-  effect. With Unwavering Stance a hit fills 35 % of the bar.
+  effect. With Unwavering Stance a hit fills 35 % of the bar ("Hits taken while Sprinting only cause
+  35% Heavy Stun buildup"; our reading: the share is of the bar, not of the hit's own build-up, and the higher threshold after a
+  heavy stun does not change it). The bar empties meanwhile as always: only `do_not_decay_heavy_stun_while_sprinting`
+  (`0x142215513`) would hold it, and nothing we have grants it. The client is not told of these part fills.
+  `cannot_be_heavy_stunned_while_sprinting` (Running Assault, a unique) is read nowhere in the client: the server keeps the rule.
 - *Ours:* a hit the energy shield takes whole counts, an evaded or blocked one does not, and a roll out of a sprint is
   safe up to its own sprint start and grace. Damage over time is no hit.
 
@@ -4360,16 +4753,20 @@ vendor's offer is sent again on each change: the sum of `Poe2Shops.SellPrice` as
 under our old rule). With the vendor window open the tooltip (`0x14178ae80`) shows `0x1426fb8e0`:
 `max(1, (int)(value × 0.11)) × stack` (GameConstants SellPriceMultiplier), 0 for BaseItemTypes column 25 (GoldCoin, the
 `*Gamble` bases) and quest items. The value (`0x1426fb140`): GoldBaseTypePrices Cost of the base (gems: the per-level and
-per-quality tables, supports 228); unidentified × 1.5 magic / × 6 rare; identified: + each explicit mod's GoldModPrices
+per-quality tables, supports 228, lineage supports 9091); unidentified × 1.5 magic / × 6 rare; identified: + each explicit mod's GoldModPrices
 Value + base × BasePricePercent / 100, then × 1 magic / × 2 rare; quality × (100 + q) / 100. Implicits and item level do
-not count. `item_types.py` writes `gold` / `unsellable`, `mods.py` each mod's `gold`; rerun both after pulling.
+not count. The first nested skill adds its GoldInherentSkillPricesPerLevel Price to the base before all of that (1.0:
+`0x142b93a7a`–`0x142b93ba7`; not with `Game_POE2_GRANTED_SKILL_ITEMS=0`; a skill or level without a row adds nothing). `item_types.py` writes `gold` / `unsellable`, `mods.py` each mod's `gold`; rerun both after pulling.
 `Poe2Shops.ItemValue` / `SellPrice` follow it.
 `0xd4` / `0xd6` on an offered item (inventory 0) takes it back. Accept (`0xd7`, or `0xd2` with a non-zero answer)
-adds the gold (`0x2db`, saved through onProgress), the items are gone (onItems), `0xda` accepted; with the buy window
+adds the gold (`0x2db`, saved through onProgress), the items are gone (onItems) and in the Buyback tab, each at its own
+price, `0xda` accepted; with the buy window
 open a new sale opens on it, otherwise the dialogue ends (`0xa3` object 0, as PoE1 needed). Cancel (`0xd2` 0),
 Goodbye and any other end of the dialogue put the offered items back in the main inventory (or the cursor) and send
-`0xda`. Offered items are saved as main inventory items, so a disconnect mid-sale loses nothing. The revision in
-`0xd7` is not checked. Buying (wave 41) is unchanged: its senders on this build match wave 41's reading.
+`0xda`. Offered items are saved as main inventory items, so a disconnect mid-sale loses nothing. Accept pays only the
+quote shown last: with an earlier revision in `0xd7`, or after a currency changed or destroyed an offered item (`0x8f` on
+the offer; whether the client allows that is not known), nothing is sold and the vendor's offer goes out again; `0xd2`
+names no revision. To check live: after a refused Accept the next click works (the client may send `0xd8` first). Buying (wave 41) is unchanged: its senders on this build match wave 41's reading.
 
 **To check live** (the Gateway's trace of client messages):
 1. Una → "Buy or Sell items": the trace shows `00DF`, `00DE`, `00AF`, then `00DF` ×2 and `00D9`; the window shows the
@@ -4418,8 +4815,8 @@ gem items with sockets), `SkillsPoe2.cs` (`SkillSupportPoe2`, the record's suppo
   combined percent of its unconditional `support_*damage_+%_final` stats, `base_skill_area_of_effect_+%`, its
   `support_*cost_+%_final`): the skill's mana cost × each CostMultiplier (Magnified Area 130, Brutality 120) × each cost
   final (Efficiency −30); each area hit's damage × each more damage (Brutality +25 %, Multishot −35 %); the hits' radii ×
-  √(1 + area increase). Rounded half away from zero. Rolling Slam with Brutality: 17 mana, slams at 93.75 % and
-  187.5 %.
+  √(1 + area increase). Rounded half away from zero, but the cost is cut as the 1.0 client cuts it (`total_base_mana_cost`
+  `0x1427cf400`; Agents/docs/poe2-gem-mechanics.md). Rolling Slam with Brutality: 16 mana, slams at 93.75 % and 187.5 %.
 - **The mana cost shown.** The skill's cost getter `0x141e953b0` reads its stats (`+0x170`: the record's stats list over
   its source) through `0x141e958c0`: `mana_cost` (key `0x2ac2`, Stats row 10945 + 1, virtual), `life_cost` `0x3333`,
   `es_cost` `0x3659`, `rage_cost` `0x3356`, `ward_cost`, the per-minute ones and `divinity_cost`. The record had no cost
@@ -4487,7 +4884,7 @@ Static work on Steam build 26744644; nothing here has been tried live yet. Code:
   gained elements as their own min / max (`main_hand_minimum_fire_damage` 0x103 …), the totals the sum, attacks and
   damage per second with the attack speed; the base attack duration stays the weapon's. The record's supports list has
   the compatible supports only. Rolling Slam unarmed (2–8, 1.65/s, 14 mana) with Brutality I and Rapid Attacks I:
-  3–10 physical and total, 190 attacks per second × 100, 17 mana. The slams' own multipliers (75 %, 150 %) are not
+  3–10 physical and total, 190 attacks per second × 100, 16 mana. The slams' own multipliers (75 %, 150 %) are not
   touched any more: wave 46 multiplied them by the "more" and would now count it twice.
 - **The hit** (`DamageMonsterWith`, for a gem skill's area hits and targeted attacks): the conditional "more" the
   server can judge (target on low life or full life, the player on low life), Culling Strike, the life / mana on cull
@@ -4506,7 +4903,37 @@ up; an Uncut Support Gem (Level 1) offers only level-1 supports in the gem windo
 Not done: the projectile, chain, pierce, fork, ailment and duration values are computed but the skills that use them
 are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; of the minion modifiers, the added gem level (the others are
 applied since SKILL-10, "The supports of a summoning skill" in wave 64); the supports' granted buffs (Ice Bite, Innervate,
-Arcane Surge) and triggers.
+Arcane Surge) and triggers. (The projectile, duration, ailment and minion values: "Gem coverage and the supports' mechanics"
+below; the cooldowns: wave 83.)
+
+## Gem coverage and the supports' mechanics (2026-12-05)
+
+Static work and unit tests on Steam build 26744644; nothing tried live. Details, addresses and sources:
+[poe2-gem-mechanics.md](Agents/docs/poe2-gem-mechanics.md); `scripts/re/poe2/gem_coverage.py` writes the matrix.
+Code: `ProjectileContinuationPoe2.cs`, `SupportMechanicsPoe2.cs`, `GemCoveragePoe2.cs` (new), `SupportsPoe2.ApplyStat`
+(returns the member; `Bucket`; the new stats `number_of_additional_forks_base`, `projectile_base_number_of_targets_to_pierce`,
+`chaining_range_+%`, `forking_angle_+%`, the prohibitions, `always_pierce` as its own flag), `InstanceGemsPoe2.SupportedCombat`
+and `Skill` (the record's continuation stats), the spells' and attacks' flights, `SpellApplyAilments` / `SupportDots`,
+`SpawnMinion`, `Reservation`, `Poe2Gems.Combat.SupportSpirit`, the Gateway's `poe2-gem-coverage` command; scripts
+`gem_coverage.py`, `web/poe2db_gems.py`; tests `SupportMechanicsPoe2Tests` (38).
+
+- **The matrix**: 1188 gems (512 skill, 43 meta, 633 support; the persistent skills among the skill gems), 6164 gem
+  stats; the most-used missing stats are the client-side movement-while-acting stats, the meta gems' energy, the
+  conversions of the active skills, combos and seals. 194 skill gems have no server path (their use is echoed only).
+- **Projectile continuation** (`Game_POE2_PROJECTILE_CONTINUATION`): split, pierce, fork, chain, return as the client's
+  contact handler `0x141b1d280` and end handler `0x141b1c100` order them; forks 2 at ±45° (`0x141b24ac0`,
+  `0x141b1bb70`); chain range 60 units with `chaining_range_+%` (`0x141b253ca` → `0x14197d270`); the pierce count from
+  the chance as the wiki gives it. The record carries `0x16ee`, `0x16f4`, `0x269c`, `0x42ea`.
+- **Duration, limit, minion level** (`Game_POE2_SUPPORT_DURATION`), **ailments** with bleeding and poison at the
+  GameConstants rates (`Game_POE2_SUPPORT_AILMENTS`), **minion life / damage / damage taken** (`Game_POE2_SUPPORT_MINIONS`),
+  **the supports' own Spirit** (`Game_POE2_SUPPORT_SPIRIT`; cost multipliers do not touch reservation, web:poe2wiki).
+- **Not done**: meta gems (socketing a skill gem into one, the triggered skill's record, energy; the data and what is
+  open are in the mechanics doc), Spark's own forks and chains, combos, seals, the supports' granted buffs.
+
+To check live: a projectile spell with Pierce I passes through one monster; with Chain I it turns to a second monster
+(and the client's drawn projectile does the same: the record's `0x42ea`); with Fork it splits into two at ±45°; More
+Duration lengthens a Raise Zombie's minion; a minion gem with Feeding Frenzy deals more and takes more; Thornskin on a
+herald raises the reserved Spirit by 20.
 
 ## Wave 61 — the skill engine: a behaviour per skill, buffs on the wire (2026-11-29)
 
@@ -4641,8 +5068,9 @@ row); no tracker message is needed. The only flag request in the live logs is `0
   UnaAfterHealHoodedMentor: UnaLuteQuestDeliveredLute; HoodedMentorOldForestInTree: TreeOfSoulsMentorReleased) are
   created transitioned (2) or not (1), again when it changes; Renly moves to the forge once the window is gone.
 - Quest items whose used flag is set leave the inventory with their held flags; the forced dialogues open.
-- `EnableWaypoint` activates the waypoint (G2_1), so the World panel can travel there. **`Game_POE2_QUEST_TRAVEL=1`**
-  (off by default) also runs `AreaTransitionTo`; G2_1 is only served with wave 90's `Game_POE2_LATER_ACTS=1`.
+- `EnableWaypoint` activates the waypoint (G2_1). `AreaTransitionTo` travels there when the area is served (G2_1: wave 90's
+  `Game_POE2_LATER_ACTS=1`); **`Game_POE2_QUEST_TRAVEL=0`** turns it off (on by default since 2026-12-26). The waypoint alone
+  is no way on: MapPins row 153 shows G2_1's pin with Visited-G2_1, which only entering sets (inferred, not seen live).
 - The boss "seen" flags are set at a fight's start (needs `Game_POE2_BOSSES=1`, as every kill flag does).
 - `GiveQuestReward`: an untiered uncut gem becomes `Poe2Drops.UncutFor(kind, RewardLevel)` at that item level; the
   offer's gold is paid (`0x2db`); charms are made as flasks; an offer of several items gives the first in RewardOrder
@@ -4674,8 +5102,9 @@ row); no tracker message is needed. The only flag request in the live logs is `0
 the forge; watch for a script error from `globals.renly_intro` on a later entry. 2. Re-entry with Met-Renly: Renly at
 the forge, nobody at the gate. 3. The Miller's and Treacherous Ground's rewards (the gem, +100 gold, the gem cuts a
 support). 4. Finn's and Una's Renly gossip. 5. The lute leaves on delivery and Una idles with it. 6. With bosses on,
-"Kill the Devourer" when the fight starts. 7. "Travel East" lights the Vastiri Outskirts pin; with
-`Game_POE2_QUEST_TRAVEL=1 Game_POE2_LATER_ACTS=1` it travels there.
+"Kill the Devourer" when the fight starts. 7. With `Game_POE2_LATER_ACTS=1` "Travel East" travels to the
+Vastiri Outskirts and arrives at the dock by the Hooded One; with `Game_POE2_QUEST_TRAVEL=0`, whether the World panel shows
+the lit pin.
 
 ## Wave 102 — Act 1's missing quest pieces: quest objects, the reward window, NPC screens, quest kills (2026-11-30)
 
@@ -4683,7 +5112,7 @@ Static work and unit tests on Steam build 26744644; nothing tried live, and ever
 switch that is off by default. Code: `Poe2QuestObjects` and `Poe2Screens` (Core/World, new),
 `InstanceSessionPoe2.QuestObjects.cs` (new; the uses, the triggers, the reward window, SendOpenScreen),
 `InstanceNpcsPoe2.QuestRewardWindow`, `ChestObjectPoe2` (QuestDrop, QuestFlags, NoLoot), `Poe2Quests.RewardOffer.Row`,
-`ServerObjectPoe2.ControlZoneTypes` (the obelisk and the summon point), Leitis' entry in
+Leitis' entry in
 `Poe2QuestTriggers.TransitionFlags`; in GameServer.Data `AreaObjects.Poe2QuestTiles` and `Poe2Level.QuestTiles` (a
 tile's objects, kept apart from `Objects`); the Gateway's `Program.Poe2QuestObjects.cs` (new) and
 `ServerLevelsPoe2.AreaData.QuestTiles`. Tests: `Act1QuestObjectsPoe2Tests` (15). **Data:** the new file
@@ -4757,7 +5186,7 @@ obelisk and the summon point with ControlZone, the stakes, Leitis, Una): no cras
 4. Leitis after the Executioner, and her options giving ReturnToClearfell (camp Leitis appears, her reward is
 reachable). 5. The Lute Box at Una's home drops the Lute. 6. The stakes' `interaction_requires_exact_position` walk;
 three clicks release the Hooded One. The reward pick is inferred from PoE1, the positions are exact only for captured
-areas, and the obelisks skip the Rust King fights.
+areas, and the obelisks skip their skeleton fights (the last one calls the Rust King).
 
 ## Wave 103 — the Act 2 and Act 3 quest audit: boss flags, hand-overs, forced dialogues, caravan stops (2026-11-30)
 
@@ -4794,7 +5223,8 @@ with a registered boss script) and `item-types.json`. No data file regenerated: 
    InQuarry; QuestStates 136 reads "You have returned to the Sandstorm. Use the Horn of the Vastiri"; stop 3 has the
    script `globals.clearsandstorm.CallOnClient( ClearTheSand )` and the terrain `master_Sandstorm.tsi`. Nothing sets
    either flag, so wave 90's reading (the flag required) made stops 3 and 8 unreachable. **The travel now sets the
-   stop's flag instead of requiring it** (wave 90's test is updated).
+   stop's flag instead of requiring it** (wave 90's test is updated). Since 2026-12-26 it also takes the flag of the stop it
+   leaves (inferred: NPCTalk's "Travel to the Sandstorm" excludes InSandstormTown).
 6. *Act 3's forced dialogues.* DoryaniPast #0 / #1 call `ForceInteractWithNPC( globals.alva_chamber )` and AlvaSanctum
    #0 `ForceInteractWithNPC( globals.doryani_chamber )`; the `.ot` `on_construction_complete` handlers set those
    globals to AlvaSanctum and DoryaniPast.
@@ -4805,7 +5235,7 @@ with a registered boss script) and `item-types.json`. No data file regenerated: 
    Visited-G2_11, Visited-G2_13 and Visited-ExpeditionSubArea_Kalguur_Act2 (quests.py's "first area" rule, meant for
    Visited-G1_1), and Visited-G2_13 alone made Ascent to Power's "Find a Relic Altar" show on boarding.
 9. *Script calls.* Already handled: EnableWaypoint and AreaTransitionTo for G3_1 (Asala #21) and G4_town (Alva #16;
-   travel needs `Game_POE2_QUEST_TRAVEL=1`), SetQuestFlag, FinishNPCChat, IdentifyItems, SendOpenScreen. Not handled:
+   `Game_POE2_QUEST_TRAVEL=0` turns the travel off), SetQuestFlag, FinishNPCChat, IdentifyItems, SendOpenScreen. Not handled:
    `globals.X.SetStateTo` / `.TriggerInteraction` (the Hooded One's reveal chain, Risu's matriarch_gate, Balbala's
    relic altar), ForEachInRangeOfType / ForEachOfType (the Water Goddess' fires, the Sunken City entrance), CallOnBoth,
    Call, Delay, RevealAtlasNode. The met flags (Met-Zarka … Met-Doryani) are covered by wave 97's `npcMetFlags`.
@@ -4845,6 +5275,52 @@ stop 3): the travel is accepted and the tracker shows "Use the Horn". Oswald hid
 spot after. Boarding the caravan no longer shows "Find a Relic Altar" (and the Trial of the Sekhemas pin still shows).
 In the Black Chambers Doryani's dialogue opens Alva's.
 
+## The campaign quest gap fill: quest markers, item reward flags, the Water Goddess' cinders (2026-12-05)
+
+Static work on Steam build 26744644, nothing tried live. Per step: [poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)
+and the new [poe2-quests-act3-4.md](Agents/docs/poe2-quests-act3-4.md) (both with a Source column: client, client names
++ web, server code, none). Web references (REFERENCE only; every value taken from them is labelled `web:<site>`):
+`scripts/re/poe2/web/quests_web.py` caches poe2wiki.net (its `api.php` wikitext: every Act 1–4 and interlude quest page,
+the act pages, "Quest reward"; 3 s between requests, the wiki answers 429 at 1 s) and poe2db.tw (`/us/Quest`,
+`/us/Act`) in `data/web/` (gitignored) with a digest.
+
+**Decoded.**
+1. *Quest markers.* `lg.ps1 poe2 objects` (Act 1) and `objects later` list every room line the generated levels
+   place: 30-odd server-only objects (`BaseEvents server_only`, most `no_serialise`, no other data) are named after a
+   quest step: `1_7/Objects/TombProximityTrigger`, `4_1_1/Objects/VolcanicWarrensEntranceQuestFlag`,
+   `P2_1/Objects/SkullmawStairwayEntranceQuestflag` (QuestFlags has `SkullmawStairwayEntranceQuestFlag`) …; the
+   QuestStates step needing the paired flag says "Enter the Volcanic Warrens.", "Search the Tomb of the Consort …".
+   They are the real server's proximity scripts. A capture never holds them (the client is not sent no_serialise
+   objects). Radius: only `VolcanicWarrensEntranceQuestFlag` has one, its client ProximityTrigger (80, it reveals the
+   entrance on the minimap); the title cards are the client's own "you found X" triggers, 63 of them in Acts 1–4 and
+   the interludes, 26 with radius 50 (the most common), which the server uses where the files give none (ours).
+2. *QuestItems has a second "used" column.* QuestComplete (quests.json's "used") and QuestFlagUsed differ on 11 rows:
+   Servi's three potions share SnakeLadyPotionUsedMaster while QuestStaticRewards grants each one's stat on
+   SnakeLadyPotionUsed1–3; the tattoos (Tattoo1Used …) and the Kaom / Rakiata totems likewise. Nothing set those flags,
+   so the chosen permanent bonus was never granted.
+3. *The Water Goddess' cinders* are `QuestObjects/Four_Act2/WaterGoddess_BurnInteract` (a room line of G2_4_3), not
+   wave 103's `WaterGoddess_Fire`, which nothing places: Transitionable (untransitioned untargetable, on_transition
+   EnableTargetable), InteractionAction 32, display_text G2WaterGoddessBurn.
+4. *Rewards no NPC offers.* GraveyardFight, TheIronCount, Act4KillGoblinBeast, Act4ScourgeSkies, Act4KillSiren,
+   Act4KillPrisoner and Act4GenericGemReward1–4 are QuestRewardOffers rows no NPCTalk row names; poe2db lists their
+   items and poe2wiki gives older ones (Sorrow Among Stones "Level 3 Uncut Skill Gem", the client's offer an Uncut
+   Support Gem at level 8: the client wins); neither says who gives them.
+
+**Built.** `Poe2QuestMarkers` (Core/World): 27 markers with flag, radius and evidence, made into the session's
+proximity triggers by the Gateway (`Program.Poe2QuestObjects.cs`), a capture taking its generation's markers
+(`ServerLevelsPoe2.AreaData.QuestMarkers`); `OnInteract`: opening Leitis' dialogue after ExecutionerSlain sets
+ExecutionerFemaleNPCFreed (web:poe2wiki.net). `Poe2Quests.QuestItem.Reward` (quests.py `"reward"`) is set with the
+shared used flag on use. `Poe2QuestObjects.WaterGoddessCinders`: transition flag WaterGoddessPleaMade (in place), a
+click sets WaterGoddessBurned, and the Essence of Water falls near it with WaterGoddessEssenceDropped (`Use.Drop`;
+quest_objects.py lists the type). Switch: `Game_POE2_QUEST_MARKERS` (on; `=0` off) for the markers and Leitis; the
+cinders need `Game_POE2_QUEST_OBJECTS=1` and `Game_POE2_LATER_ACTS=1`. Tests: `QuestMarkersPoe2Tests` (Core, 9),
+`ServerLevelsPoe2Tests` (Gateway, 1). Regenerate: `quests.py` (the reward flags), `quest_objects.py` (the cinders).
+
+**To check live.** In the Cemetery (G1_7), walk to the Tomb of the Consort's entrance: the tracker shows "Search the
+Tomb …" (BitterGuyTombNearby); compare where the official game switches it. At the Tree of Souls the step "You have
+found the Tree of Souls" shows with the title card. In Ogham Village after the Executioner, a click on Leitis shows
+"Talk to her" before her options.
+
 ## Wave 48 — weapon set II and the weapon swap (2026-11-29)
 
 Written without a live test; decoded statically on Steam build 26744644. Code: `Poe2Equipment` (rows, `MainRow` /
@@ -4880,10 +5356,9 @@ Written without a live test; decoded statically on Steam build 26744644. Code: `
   the next entry. With them the maximums follow an equip live (2026-11-29). Writing stats into `0x40`/`0x41` themselves
   would shadow the base list.
 - **The hands.** A skill's `+0xdc` (the record's source byte) picks a hand record in the weapon check `0x141e98120`: bits
-  7–6 = 1 or 2 read record (bits 5–0) at `+0x2c8` + `0x28` × record, 0 or 3 the defaults `+0x924`. The set bits do not
-  select the record, and nothing seen compares them with the active set. The server keeps every hand skill on `0x40`
-  (record 0) and puts the active set's hands in record 0 of `0x324`, then set I's and set II's in records 1 and 2 (an
-  empty main hand is Unarmed in the active set, none in the other).
+  7–6 = 1 or 2 read record (bits 5–0) at `+0x2c8` + `0x28` × record, 0 or 3 the defaults `+0x924`. The records are the weapon
+  sets' by number, and a hand skill of set II has the source `0x41`: `Agents/docs/poe2-items-crafting.md`, "One hand record per
+  weapon set" (wave 48 put the active set's hands in record 0 and kept every skill on `0x40`, which greyed set II's attacks).
 - **The swap** (`SwapWeaponSet`): `0x1d5` with the new set, then what a change of both hands sends (wave 40: `0x324`, the
   skills made again for the new main hand as additions, the Inventories update with every skill's recheck, the skill
   bar merge, `0x1d3` with the main hand's values and the active set's defences), then `0xff`. A request for the active set
@@ -4917,7 +5392,7 @@ Ascendancy rows and the ascendancy point flags; `passives.json` and `quests.json
 (Core/World: `Spend`, `Unconnected`, `AscendancyOf`, `AscendancyAt`, `AscendancyPoints`), `Poe2Passives` (save
 records, `Split`, `IsRecord`, `ModifiersOf(saved, activeSet)`; the Gateway's entering sheet uses `ModifiersOf`),
 `InstancePassivesPoe2` (`CharacterPassives(..., ascendancyPoints, weaponSets)`, the parameter that was `refundPoints`;
-`ClassByte`; `Allocate.WeaponSet`; `ReadChoose` / `ReadConfirm`; `ReadAscendancyChoice`),
+`ClassByte`; `Allocate.WeaponSet`; `ReadOtherTree`; `ReadAscendancyChoice`),
 `InstanceSessionPoe2.Passives.cs`. Tests: `PassiveRulesPoe2Tests` (17; also against the real `passive-tree.json`: the
 Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
 
@@ -4974,15 +5449,16 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   choice the node does not offer are refused (the choices are point 10's; the 435 graph nodes without a row are all
   dead ends on 1.0); a node the connection check would drop is refused (main nodes connect through main nodes, set
   nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
-  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`, times the node's factor below); one that would cut other nodes off is
-  refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
+  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`, times the node's factor below); one that would cut other nodes off, or
+  take back granted points that are spent (2026-12-26), is refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
   count only while its set is in use, on the sheet, in the combat rules' stats (wave 104) and in the charge and flask
   stats (wave 95) alike: a weapon swap sends the passive stats again, a stat that went away as 0, and renews the
   combat stats at once. Charges above a maximum that went down stay until the next gain of their type.
 - **`Game_POE2_ASCENDANCY=1`.** An earned `0x40` or `0x41` (below), or the chat test aid **`/ascendancy [name | 1-3]`** (no
   server message opens the window), sets the ascendancy; a change drops the old one's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
-  For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
+  For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`. The rules above hold with this switch alone too
+  (2026-12-26): without them an ascendancy node cost a passive point.
 - **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports, and to
   the attacks outside the skill engine (basic, melee gem, projectile) as taken when the attack starts:
   damage_+%, attack_damage_+% and physical_damage_+% for attacks, spell_damage_+% for spells, melee_, projectile_ and
@@ -4997,27 +5473,32 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   allocates like any node); keystones (they send their raw stats; the stat engine implements none). Attributes, life,
   mana and ES were already in the sheet (wave 28).
 
-**Earning and changing an ascendancy (BUILD-04, 2026-12-24).** Static, on Steam build 27491293; the addresses are its own.
+**Earning and changing an ascendancy (BUILD-04, 2026-12-24 and 2026-12-26).** Static, on Steam build 27491293; the addresses are
+its own.
 - *Two messages.* The ascendancy window (`0x140ea7510`) gets the character's class byte. Without an ascendancy in it the
   choice goes out as `0x40` (wire `0x45`). With one the window is in change mode (`+0x781`) and sends `0x41` (wire `0x46`).
   A row with a BaseAscendancy goes out as `0x40` in both.
 - *A change costs gold* (CalculateAscendancyGraphRefundCost): the refund of the ascendancy's nodes. A node costs
-  (`0x1422cb420`) the level's GoldRespecPrices, times 0 when it is IsFree or IsMultipleChoice, times AscendancyRespecCost
-  (GameConstants, 5) when it is an ascendancy's. An ordinary refund is checked and charged by the same function. The
-  window's button is off when the gold does not cover it, for the character's own ascendancy, and for a row with a
-  BaseAscendancy.
+  (`0x1422cb420`) the level's GoldRespecPrices times a factor: an IsExpansion node's own (`+0x92`), 0 for IsFree or
+  IsMultipleChoice, AscendancyRespecCost (GameConstants) for an ascendancy's, else 1. An ordinary refund is priced by the same
+  function. The window's button is off when the gold does not cover it, for the character's own ascendancy, and for a row with a
+  BaseAscendancy. The factor 5 is upstream's reading of the table; `passive_tree.py` writes it into `passive-tree.json` the next
+  time it runs, with the factor of an IsExpansion node, if the tree has one (not checked).
 - *What earns the first.* Ascent to Power (QuestStates 215) says to choose at the altar with G2_2SaltGolemBossKilled
-  (Rattlecage) and without HaveAscendancy. With HaveAscendancy (214) it says to fetch the points, as the altar's own
-  label does (`AscendancyDevice.ot`).
+  (Rattlecage) and without HaveAscendancy. With HaveAscendancy (214) it says to fetch the points, as the altar's own label
+  does (`AscendancyDevice.ot`). That the points of a trial earn it too is inferred.
 - *What allows a change.* "Change Ascendancy" of the Trialmaster and of Balbala (NPCTalk 27 and 491) needs HaveAscendancy
-  and CanRespecAscendancy.
-- *The server.* A first choice needs G2_2SaltGolemBossKilled or a trial's points and sets HaveAscendancy. A change needs
-  `0x41`, CanRespecAscendancy and the gold. Anything else is refused and logged, with the nodes, the class and the gold as
-  they were. `/ascendancy` asks for none of it and sets no flag.
-- *Open.* What sets CanRespecAscendancy and whether a change uses it up. ChangedAscendancy is only among the flags of some
-  premade characters (CharacterStartQuestState), beside HaveAscendancy; the server does not set it. The Trial of Chaos marks
-  its end with UtlimatumTrialComplete, a flag of the session (SessionQuestFlags), so it earns nothing here. The altar
-  itself, its points and the AscendancyDevice flags are not served.
+  and CanRespecAscendancy. That the message needs the same is inferred.
+- *The server.* A first choice needs one of the above and sets HaveAscendancy. A change needs `0x41`, both flags, the gold
+  and that nothing hangs on the old nodes. A Lich's Abyssal Lich comes as `0x40` and asks for the same as a change, which is
+  ours: no flag that unlocks it was found. Anything else is refused and logged, with the nodes, the class and the gold as they
+  were. `/ascendancy` asks for none of it and sets no flag; the same choice again in the window, after a trial, sets it.
+- *Open.* Nothing in normal play sets G2_2SaltGolemBossKilled, the point flags or CanRespecAscendancy: the trials and their
+  altar are not served, so there the choice is refused (Rattlecage also lives in Geode, his death alone proves no trial). What
+  sets CanRespecAscendancy, and whether a change uses it up are not known. ChangedAscendancy is only among the flags of some premade characters
+  (CharacterStartQuestState), beside HaveAscendancy; the server does not set it. The Trial of Chaos marks its end with
+  UtlimatumTrialComplete, a flag of the session (SessionQuestFlags), so it earns nothing here. Balbala
+  (BalbalaReleased) also needs SanctumRelicAltarUsed to be seen.
 
 **To check live.** With `Game_POE2_PASSIVE_RULES=1` and a Book of Specialisation used (or `Game_POE2_QUEST_FLAGS` with
 a skill book flag and `Game_POE2_PASSIVE_POINTS`): a node on set I and set II (`0x3c` byte 5 = 1 / 2 in
@@ -5095,6 +5576,49 @@ the same as the character's, so they must never reach its handlers. Tests: `Pass
 - What the server answers to a request, and whether the reset costs anything. The character's still costs the price of
   every node here, which is our choice from wave 28; the client's text calls it a one-time grant.
 
+## The passive tree's stats: keystones, ascendancies, node stats (2026-12-05)
+
+Static on build 26744644, unit-tested, not seen live. The audit and the coverage tables are
+[Agents/docs/poe2-passive-tree.md](Agents/docs/poe2-passive-tree.md) and what
+`scripts/re/poe2/passive_stat_coverage.py` writes.
+
+**Found.**
+- The client's English stat descriptions (`data/statdescriptions/passive_skill_stat_descriptions.csd`,
+  `stat_descriptions.csd`, UTF-16 blocks `description` / `<n> <stats>` / `<count>` / `<ranges> "text"` / `lang …`) define
+  every keystone's rule; `scripts/re/poe2/stat_descriptions.py` reads them. A keystone is one flag stat
+  (`keystone_chaos_inoculation` "Maximum Life is 1 / Immune to Chaos Damage and Bleeding", `resolute_technique`, …).
+- Of the tree's 1429 stats (5957 node-stat entries on the graph's nodes, the `[DNT-UNUSED]` ascendancies left out) the
+  server read 89 before this work (the sheet's, wave 104's, wave 101's, wave 95's, wave 83's) and reads 176 now; 7 are
+  text only; the rest go to the client raw and do nothing, as the client derives no virtual stat of the player
+  ("The attack duration").
+- Stats keys: `base_life_cost` 0x3330 and `life_cost` 0x3333 (Stats rows 13103 / 13106 + 1); the cost getter
+  `0x141e953b0` reads `life_cost` beside `mana_cost` (wave 46).
+- Jewel tables: PassiveJewelSlots 31 rows (`Slot` = PassiveSkills row), PassiveJewelRadii 8 sizes, Inventories row 23
+  `PassiveJewels1` (31 cells); 19 socket nodes on the graph.
+- Deflection's chance formula is not in the data (GameConstants BasePercentDamageDeflected 40 only) and the web
+  sources disagree (mobalytics: 150 × (1 − A / (A + 0.12 D)), mmoso: 1 − 0.9 A / (A + 0.2 D)): left open.
+
+**Built** (`Game_POE2_PASSIVE_STATS`, on; `Poe2PassiveStats` in Core/World, `InstanceSessionPoe2.PassiveStats.cs`).
+- 15 keystones: Chaos Inoculation, Resolute Technique, Giant's Blood, Unwavering Stance (no light stun, the roll and
+  the sprint refused), Blood Magic (life costs in the record, paid with life), Zealot's Oath, Pain Attunement, Eldritch
+  Battery, Mind Over Matter, Eternal Youth, Oasis, Vaal Pact, Iron Reflexes, Resonance, Conduit.
+- The ascendancy stats that fit the server's mechanics (Titan / Oracle life and mana more, Gemling's attributes and gem
+  requirements, Infernalist / Shaman "taken as", Chronomancer's less damage taken, Smith of Kitava's and Chayula's
+  resistances, Witchhunter / Invoker armour and evasion, Pathfinder / Invoker / Tactician / Disciple defences,
+  Warbringer's block).
+- The player's attack, cast and skill speed, area, duration, projectile and ailment stats join each gem skill's
+  supports (`SupportsPoe2.Modifiers(gem, supports, player)`): the record's speed, cost and projectile stats and the
+  server's timing follow; the records go again (Actor update + `0x66`) when the tree changes, and on entering.
+- Damage by the hit's main type (elemental, per element, low-life targets), with `Game_POE2_PASSIVE_DAMAGE=1`.
+- Defences and recovery (with `Game_POE2_COMBAT_RULES=1` where the mechanic is wave 104's): armour against elements and
+  chaos, recoup, mana before life, leech amount and rate, stun and ailment thresholds, life and mana on kill.
+- Fix: the combat rules' and the charges' stat bags counted a weapon set node's stats whichever set was in use.
+
+**Ours / to check:** more multipliers truncate; one damage type per hit; Iron Reflexes converts the final evasion;
+Eternal Youth recharges life at the shield's rate; skill speed adds to attack / cast speed (web). To check live: an
+attack speed node speeds Default Attack and a gem attack; Chaos Inoculation's globe at 1; Blood Magic's life costs on
+the skill bar; Unwavering Stance's Space doing nothing.
+
 ## Wave 47 — the camp stash (2026-11-29)
 
 Static, on build 26744644 (none of it seen live yet). PoE1's stash (Agents/docs/protocol/18-stash.md) carries over
@@ -5115,7 +5639,7 @@ player case (`0x14211615f`) calls `0x142120660` (kind, the four u32; 0x54 kinds,
 `+0xfd0` (u32 a, u32 b): PoE1's `0x7b` kind 1 (a = the Stash object, b = an affinity, 0x16 = keep the panel's tab).
 Kind 2 (`0x142120852`, listeners at `+0xb48`) has the same clamp: PoE1's guild stash. The server sends
 `0098 00 01 <stash object> 00000016 00000000 00000000` once the click's walk has brought the player within
-`TalkReach` (the Stash object `Metadata/MiscellaneousObjects/Stash` is a server object of the camp capture;
+the client's range ("The walk to a clicked object"; the Stash object `Metadata/MiscellaneousObjects/Stash` is a server object of the camp capture;
 `IsUsable` now takes it; the GuildStash beside it is not opened).
 
 **The tab list.** Enter area `0x23` (reader `0x142167d10`) reads per local-player entry two lists with
@@ -5131,7 +5655,7 @@ here (PoE1's `0x136` list message has no reader that uses it). The server sends 
 (loaded) is set straight to the page builder `0x140b14200` (which also builds folders, type 0x10) and queues any other
 for a request (`0x142102cd0`). So every tab goes out **loaded**, its inventory created on entering with `0xdf`
 (manager 0, Inventories row 26 `StashInventoryId`, InventoryIdKey 17, as PoE1; inventory id 0x800 + tab), appended to
-the entry's one buffer of 14-byte `0xdf`s, and filled with `0xde`. PoE1 sent the contents only on request; here a full
+the entry's one buffer of `0xdf`s (14 bytes each, a sub-stash's 22: `LengthOfAddInventory`), and filled with `0xde`. PoE1 sent the contents only on request; here a full
 stash is in every entry (4 × 144 cells at most).
 
 **C→S `0xe7`** (6 bytes, PoE1's tab request `0xc7`): u8 route, u8 stash kind, u16 BE tab index. Vtable
@@ -5150,10 +5674,13 @@ pick up, place, swap and stack work in a tab as in the inventory.
 (`Stash`); a move that changes the stash sends `"set_items"` with `Items` and `Stash`, which
 `AccountService.SetItemsAndStash` writes in one `IAccountStore.UpdateCharacterAndAccount` (`SqliteAccountStore`: one
 transaction), so an item moved between the inventory and the stash is saved in one place. Other moves save the
-inventory alone, as before. Two sessions of an account may overlap (a second login, or a save still on its way during a
+inventory alone, as before (until 2026-12-26 not with an item in the stash that has implicits, a name or sockets). Two sessions of an account may overlap (a second login, or a save still on its way during a
 character switch), and each save is a whole snapshot, so "resolve" numbers every load (`Session`) and Auth refuses a
 "set_items" of a session once a newer one loaded the character, or with a stash any character of the account
 (`InstanceDirectory.Handle`); the Gateway then closes the refused session.
+When Auth refuses an area change or does not answer in 10 s, the Gateway closes the connection, for the client would wait on
+its loading screen for good; what it shows then was not seen live. It asks for another instance in place of a portal's or an
+open map's only when Auth says that this one is gone (`InstanceGone`).
 On entering, a saved item on a taken cell (or of another inventory id) goes to the first free cell of its tab, then of
 any tab; items of an unknown type are left out, as the inventory does.
 
@@ -5474,7 +6001,7 @@ the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is P
   whose estimate (at 37) is 46 cells or more from the player is stopped (`0x64` 0, 0) and put on its spot beside the
   player with `0x1dd` (Positioned's position set, which those hooks answer), then follows again (`PetTeleport`,
   `TeleportPetToOwner`; log `cosmetics: pet 0x…: 46 cells or more behind, put beside the player at …`). The 46 is the
-  client's own `0x64` snap distance (`0x1421593c8`), the user's choice of trigger, not GGG's. With the player at 74
+  client's own `0x64` snap distance (`0x1421593c8`), our choice of trigger, not GGG's. With the player at 74
   cells/s the pet is put beside it about once a second of running; at 37 it does not fall behind.
   *The reverted try (0cd52ec):* it sent the pet the player's `movement_velocity_+permyriad` and, worse, let the estimate
   run on past each waypoint (`MonsterWalk.Overrun`/`WalkOn`) without a stop: at its spot the estimate overshot the
@@ -5746,10 +6273,16 @@ within a category and fit StashType's 146 × 4 (Body Armour's 73 at x 0, 2 … 1
 height 4 the 4), which `stash_layouts.py` checks. A unique item is found by its name word (the item's first name word,
 Words HASH32: wave 70) and its art (ItemVisualIdentity HASH16; IsAlternateArt rows share the word); all 411 non-legacy
 uniques of `uniques.json` land in the category `uniques.json` names. How the category view lays its items out (by cell
-or by unique) was not traced (`UniqueStashSubStash::UpdateInventoryViews`, `0x140cf5bd0`).
+or by unique) was not traced (`UniqueStashSubStash::UpdateInventoryViews`, `0x140cf5bd0`). In the 1.0 data nine uniques
+are larger than their cell. The eight 2 × 4 swords (Shiversting, Agnar, Hiltless, Edge of Confluence, Oro's Sacrifice,
+Makoto, Sable Edge, Echo of Kalandra) have 2 × 3 cells with the row below free, and the server takes them (inferred from
+their having a cell). Runeseeker's Call, a 2 × 3 wand in the 1 × 3 cell at x 7, would lie on Shattered Moon's cell and is
+refused until the client has shown how it draws it. To check live: put Shiversting and then Runeseeker's Call into the tab.
 
 **The server** sends every sub-stash loaded, as the tabs (wave 47): its inventory (0xdf with the key) on entering and
-with a purchase (after the tab's own 0xdf, before the list), its record in every personal list after the folders (so no
+with a purchase (after the tab's own 0xdf, before the list; each is 22 bytes, not 14, and until 2026-12-26 the id
+rewriting for the client's build stepped 14 bytes through them, which broke the entry of an account with a Map or Unique
+tab on 1.0; not seen live before or since), its record in every personal list after the folders (so no
 tab or folder index moves; parent the tab's list index, type the tab's, name `1`–`6` / the category's Name, colour
 `0xff638000` / 0), and answers a C→S `0xe7` for a sub-stash record with `0xe8`. Inventory ids `0x10000 + storage ×
 0x100 + sub` (sub = tier row × 6 + page, or the UniqueStashTypes row), below the `0x200000` the grid moves leave for
@@ -6033,8 +6566,9 @@ row-26 inventory of that manager as the guild's (`0x140447100`). As PoE1 (manage
 "Guild 1" …, loaded) and `0x98 00 02 <object> 00000016 0 0`. Nothing of the guild stash goes out on entering. Moves use
 the grid's messages; Ctrl + click with the guild stash open carries kind 1 in the kind byte's low bits (`0x101`,
 `0x102`, `0x106`, wave 52) and is handled before the personal stash's. A move that changes the guild stash saves the
-inventory, the guild stash (and the personal stash if it changed too) in one "set_items". The guild starts with one
-tab; each Premium Guild Stash Tab bought adds one (at most 32).
+inventory, the guild stash (and the personal stash if it changed too) in one "set_items". A saved stack above the item's
+own size comes back in stacks of that size. The guild starts with one tab; each Premium Guild Stash Tab bought adds one
+(at most 32).
 
 **Guild points.** The guild has a points balance (`SavedGuild.Points`); `/myguild points [set] <amount>` adds or sets
 it (answered with the chat line and `0x14a` carrying it in the guild field). The shop code reaches the guild through
@@ -6169,21 +6703,23 @@ walks slower).
   (Chaos Bolt's contact) as a cancellable entry: a new use before it drops it, a walk does not.
 - **Kinds.** Projectiles: n of them (+ the supports' extra) in the client's fan from the client's spawn ("Projectile
   flight and collision" below; with `Game_POE2_PROJECTILE_GEOMETRY=0` a fan of our own, 30° (Spark 70°)), all round with
-  `projectiles_nova`; speed from Projectiles.dat by name for six spells (Spark 1000, Fireball and Firebolt 1040, Frostbolt
-  300, Ball Lightning 400, Bonestorm 2700 world units/s), else 1500; range `projectile_maximum_range_override`, else
+  `projectiles_nova`; speed from the Projectiles row of the skill's art variation (`Poe2Spells.ProjectileRows`: Spark 1000,
+  Fireball and Firebolt 1040, Frostbolt 280, Soulrend 800, Eye of Winter 225, Freezing Shards 1600, Ember Fusillade,
+  Scattering Calamity and Shard of Winter 3000, Coiling Bolts 3800 world units/s ...), else 1500; range `projectile_maximum_range_override`, else
   the duration at that speed (at most 150 cells), else 70 cells; a wall of the walk map stops one; each strikes the first
   live monster its cells touch by the client's test (`always_pierce`: every one, once; before, within 4 cells of its
   line); Spark's sparks fly the client's own
   wandering paths instead ("Spark's sparks" below); an explosion set (Firebolt, Fireball,
   Frostbolt) bursts where it stops; Ball Lightning discharges at the nearest monster in its radius every
-  `ball_lightning_base_hit_frequency_ms`. Areas at the aim (at most 70 cells away), after `base_skill_detonation_time`
+  `ball_lightning_base_hit_frequency_ms`. Areas at the aim (within the action's range, below), after `base_skill_detonation_time`
   (Frost Bomb) or `comet_fall_time_ms`; novas round the player; chains (Arc): the monster aimed at or nearest the aim,
   then `number_of_chains` jumps to the nearest monster not struck within `arc_chain_distance` (30 cells without);
   Flame Wall: a hit on the monsters on a wall of `wall_maximum_length` across the aim, then its burn while they stand in
   it, three walls at most; storms: a bolt every `lightning_storm_hit_frequency_ms` / `fire_storm_fireball_delay_ms` /
   `rain_hit_delay_ms` at a random monster in the larger radius, hitting in the smaller; orbs: Orb of Storms' chaining
   bolt every `orb_of_storms_base_bolt_frequency_ms` (at most `orb_of_storms_maximum_number_of_hits`), Solar Orb's pulse
-  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on one enemy (the one clicked, else the nearest to the cursor), passed
+  every `solar_orb_base_pulse_frequency_ms` (since 2026-12-09 by the client's own rules: "The sustained orbs");
+  Contagion: its chaos damage over time on one enemy (the one clicked, else the nearest to the cursor in its area), passed
   on to the monsters round one that dies with it (and its `contagion` buff); Living Bomb: in the monster aimed at, bursts
   round it at the end of its duration or its death; Essence Drain and Soulrend: their damage over time on the monster
   hit; Profane Ritual and Tornado: a burning circle; Incinerate: one action for the hold (the engine's echo off), a hit
@@ -6198,7 +6734,7 @@ walks slower).
 - **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
   `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
   0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull
-  (`spells_have_culling_strike`, `kill_enemy_on_hit_if_under_10%_life`: 10 %), then the ailments.
+  (`spells_have_culling_strike`: the rarity's culling range; `kill_enemy_on_hit_if_under_10%_life`: 10 %), then the ailments.
 - **Ailments** (threshold: the monster's maximum life; PoE2's base values as we know them). Chill: a cold hit slows the
   monster's walk by 10 % + its share of the threshold (at most 50 %, × `active_skill_chill_effect_+%_final`) for 2 s.
   Freeze: cold damage × (1 + `active_skill_hit_damage_freeze_multiplier_+%_final`) builds up (lost after 4 s without a
@@ -6211,6 +6747,71 @@ walks slower).
   cells of slack. The engine's helpers and Rolling Slam divide by 250/23 instead (2.9 cells): one of the two is ten times
   off. The live monsters' `MaximumAttackDistance` (Rotting Guard 7) works as cells, and the player walks 36 cells (about
   3.9 m) a second, which favours decimetres; Ice Nova's reach live settles it.
+
+**What the 1.0 actions do beyond the shape** (static, build 27491293; `InstanceSessionPoe2.SpellActions.cs` unless named).
+- *Range.* The release moves a target beyond the action's range to the last cell within it (`0x141c12210`), without a
+  walk. The range (`0x141d812f0`) is 120 cells (`0x1415ddf90`) × (100 + `spell_maximum_action_distance_+%`) / 100: 600
+  for Frost Bomb. Orb of Storms has its own, 27 cells (`0x141cd5210`).
+- *When a cooldown starts.* ActiveSkills `_40` (+0x152; gems.json `cooldownAt`), resolved at the action's start by `0x141c25860`
+  (handler `0x141d7be00` → `0x141c257c0`): 0 and 1 spend the use as it starts, 3 at the clip's event `0xf41f` (name not known), 4 at
+  its contact, 2 at `0xf41f` or, without one, at the earliest of the contact, `dash_start`, `leave_ground` and a strike's first
+  pattern key frame (`0x141c25a25`; that it is compared as seconds is inferred). A channel takes 8 for 2, its end; 9 and 10 are the
+  action class's own. The server does so (`Poe2PlayerClips.UseSpentAt`) for the skill engine's casts, the attacks, the marks, curses,
+  warcries and other cast skills, and the gems' second skills (Grim Resurrection): a use cut before its marker by a roll or a stun
+  costs no cooldown, and what a use past the cooldown costs is paid there too (`0x14222e9b0`). Not so: ammunition skills and timed
+  releases still spend theirs at the start, instant and triggered skills as they go off, a channel at its end, and a few start their
+  cooldown by a rule of their own (Convalescence, Barrage and Contingency Plan as their buff ends). Not seen live.
+- *Storms.* `<skill>_max_number_of_storms` with the supports' limit (`0x141e1afd0` → `0x141c14e90`): a new storm ends the
+  oldest. Thunderstorm's strikes vary by `lightning_storm_hit_frequency_variance_ms` (`0x141dcfa75`) and spare a monster
+  struck in the last `lightning_storm_hit_prevention_duration_ms` (`0x141dcfdc0`).
+- *Ember Fusillade.* A cast adds embers above the player, at most
+  `blazing_cluster_maximum_number_of_projectiles_allowed` (the oldest goes), and starts the 1.3 s again (`0x141f5bb50`).
+  Then one leaves every `blazing_cluster_delay_between_projectiles_ms` (`0x141f5b300`), at the last cast's target, then
+  the nearest enemy without one yet (`0x141f3dcb0`), each 5 % stronger than the one before. Ours: the straight flight from
+  the player's cell.
+- *Hexblast.* Only cursed enemies, ten at most: the curse goes and explodes round its monster; half over, with +200 %
+  damage and +100 % area (`0x141caad40`, `0x1416f71d0`). Ours: which ten (the nearest to the aim).
+- *Lightning Conduit.* A cone of 60° to each side of the facing (`0x141dd88d7`-`0x141dd89e5`).
+- *Power Siphon.* The action's target only, and only in culling range (contact `0x1416d5200`). Its charges are not built.
+- *The jump back.* Comet, His Foul Emergence and Lightning Conduit aimed nearer than `range_backflip_conditional_distance`
+  cells (`0x141d91010`, `0x141dd8470`) play a second animation whose "move" event takes the player 200 units (18.4 cells)
+  away from the aim. The server's walk follows it, up to a wall; no message.
+  *At a wall it stops, it does not slide.* The event's data (`0 1 0 Everything …` in all four timelines) names the
+  collision mode, from the table at `0x143a71090`: Everything 0, Terrain 1, Nothing 2, LeapOver 3, ObjectsOnly 4. The
+  motion (start `0x142332230` → `0x1423323e0`, again on the way `0x142333080`) turns the offset by the facing
+  (`0x142334060`) and for the modes 0 and 1 cuts the line at its last open cell (`0x142336950` → `0x142339130`). Only
+  LeapOver searches a path (`0x142335d40` → `0x1421c1fc0`), as a roll does with code of its own (`0x141ed7010`). Not
+  followed: the modes 0 and 4 also test the line's first cells for objects (`0x142336a30`, `0x142336c70`) and then do
+  not start the motion at all; which objects count is not decoded. The clips have no such event, and the player
+  stays, with a focus or a sceptre beside a dagger, spear, sword, axe or mace, with a sceptre and a focus, and with a trap
+  (every stance of `Character.act` resolved: `InstanceSessionPoe2.BackflipMoves`).
+  Skyfall jumps too: its action VerisiumComet (vtable `0x1436b3958`) has Comet's check `0x141d91010` in the slot Comet's
+  (`0x1436ce1b0`) has it in, +0x1b8, and `verisium_comet.atl` has Comet's move events. The rest of Skyfall is not built: the
+  server plays it as a plain minion raise (`UseMinionSkill`), without its impact, its Glory and its infusion.
+- *Casting on the move.* The spells' records carry the movement stats of their main stat set like every other skill
+  (`Poe2SkillRecordStats.PlayerPaceStats`), and the server walks by them (`Poe2ActionPace`; see the attacks' part on
+  walking while acting). A cast that is dropped ends its pace there.
+
+- **Incinerate's fuel** (`InstanceSessionPoe2.Fuel.cs`, `InstanceTasksPoe2.cs`; `Game_POE2_INCINERATE_FUEL=0`: none).
+  - *Rule.* ActiveSkills row 847: "Gain fuel by spending Mana on any Skill … Cannot gain fuel while using this skill."
+    Stats of the gem, in milliseconds of use by their texts (`incinerate_player/statset_0.csd`):
+    `incinerate_fuel_gain_per_mana_spent` 7 at level 1, `incinerate_maximum_fuel` 5000, `incinerate_minimum_fuel_to_use`
+    1000. A new entry starts at 0 (`0x14227b7c0`); the client refuses the use below the minimum (`0x141c1a150`). The
+    channel's frame update `0x141e2c580` burns the frame's time × 1000 (`0x143bd72b8`) and ends the action at 0. So
+    nothing burns while the client is paused or once a dodge roll, another action, a stun or a freeze has replaced the
+    channel. The hold then goes on as a new channel, as other held skills do: a new `0x1c8` and the minimum again (ours:
+    not seen live that the client accepts it).
+  - *Messages.* The fuel is in an object task, class `0x4ead` (object +0x58), which the server attaches. World handler
+    `0x14251d9a0`: add client `0x323` (our `0x2ff`), update `0x324` (`0x300`), remove `0x326` (`0x302`); header, u16
+    class, u16 length, data. The data of the add is a u8 count (`0x14227aad0`; 0 will do: the client adds an entry for each
+    skill with a minimum, `0x14227aee0`). Update handler `0x141ac8e70`: raw u32 kind, u8 count, then raw u32 skill and
+    raw u32 amount: 0 adds, 1 sets (at most the maximum), 3 sets and clears what the client burned ahead of the server
+    (`0x141ac92e0`), 2 is a list of skills, not read further. The server sends 3, with each gain and when the channel ends.
+  - *Open.* Read from the client only, not seen live. The fuel starts at 0 in each area: whether the real server carries
+    it over is not known. Mana that Blood Magic turns to life gives none (no mana is spent).
+
+Open: `active_skill_projectile_speed_+%_variation_final`
+(Soulrend) is not applied. Scattering Calamity's and Shard of Winter's own launches are not read.
 
 To check live: Spark at a Rotting Guard (the hit about 0.5–0.8 s after the cast, a cast every 0.7 s while held); Ice Nova
 with one monster at 2.5 m and one at 4 m (the radius); Frost Bomb's burst after 4 s and its 6 s cooldown; Flame Wall
@@ -6299,14 +6900,30 @@ facing and the stepped cells were run under an emulator against the client's cod
   cell, the longer axis one cell a step (x on a tie), the other floor(acc), acc = start + 0.49 (positive slope) or 0.5,
   plus the slope each step in single precision; the k-th cell at k / steps of the leg's time.
 - *The touch* (`0x141dea740`): the terrain test first (the cell's walk value against the size + 1, result 2: the
-  projectile does not enter; the server's walk map stands in for the projectile layer), then the grid query
+  projectile does not enter; "What stops a projectile"), then the grid query
   `0x141dfdb80` → `0x141e00b30`: an object e collides when (e − c)² < (max(s + r, 1) − 1)², s = max(e's object_size,
-  secondary_object_size) (a monster: its MonsterVarieties ObjectSize), r = the projectile's Positioned `+0x1f8` + 1, and
+  secondary_object_size) (`Poe2ClientReach.Body.Size`), r = the projectile's Positioned `+0x1f8` + 1, and
   `+0x1f8` is the Projectiles row's CollisionRadius (`+0x3d`, written by the clone `0x141b2bcf2`; CollisionCandidateRadius
   `+0x5b` goes to `+0x1f9`, the size others see). The filter `0x141deb190` (team table `0x142f1cc20`) and the
   projectile's own callback (Positioned `+0x1d8`) decide the hit. Spark 1, Fireball / Frostbolt / Ball Lightning /
   Bonestorm 2, the wand and arrow rows 1; for a spell whose row the server does not know by name, the base
   Projectile.ot object_size 1 (not derived).
+- *The cell it is made in* (1.0, static, 2026-12-27, `Poe2Projectiles.StartTouches`): the clone's start (`0x141cfd2c0`, both ways a projectile
+  is made end in it: `0x141d09080`, `0x141d09bf0`) asks once, before the first step, who holds the start cell (`0x141cfe174` →
+  `0x141d12260`), with the body's own size and none of the projectile's: d² < s² (`0x141d12470`). The first found is struck there and
+  then, by the same collision call as a step's. A leg that a chain or a return begins is no new projectile and asks nothing at its start (`0x141d00a00`).
+  The server's spells asked nobody there, its attacks with the projectile's size too. Inferred: a fork's and a split's projectiles are
+  made the same way (the client has only the two callers).
+- *A target nearer than the start* (1.0, static, 2026-12-27): the way from the caster to the hand is not swept, but for skills with
+  `check_for_targets_between_initiator_and_projectile_source` (stat key `0x261e`, asked at `0x141cf6962`; Fireball, Frostbolt and Rolling
+  Magma do not have it in GrantedEffectStatSets). Their hand is 8 cells ahead (contact 91.4 and 88.3 units in every clip). What pulls the
+  start back for them is the spawn walk, which ends before the aimed cell; it does so from 60 units on, as a nearer aim is pushed out to 60 and
+  is then no cell's centre. So Fireball and Frostbolt (radius 2) strike a body of size 2 from 6 cells on, size 3 (the zombies) from 5, size 4 from 4,
+  and miss it nearer; 2,067 of the 2,218 monster varieties of the tables are of size 3 or more. A player's
+  thread on the official forum says the same of Rolling Magma ("can't hit enemies right in front of you", web, thread 3888346); for the
+  other two we have the client's code alone. *Open*: Rolling Magma has an action of its own in
+  the client that the server lacks: it is thrown at least `magma_orb_minimum_action_distance` (25) far (`0x141f7cac0`) and comes down again
+  after `magma_orb_impact_distance_%` (40) of the last leg each (`0x141f7cdf0`); here it flies as a plain projectile. The table of all such skills: `NearProjectilesPoe2Tests`, `Game_POE2_NEAR_SHOTS`.
 - *Elsewhere*: the wand's Chaos Bolt cast at the ground and the attack projectiles (bow, wand volleys) keep their own
   flights and use the same touch test at their sampled cells (radius 1, the WandProjectile / DefaultArrow rows).
   Not ported: the projectile's height layer (`+0x499`, the terrain value the move compares), a continuing move's
@@ -6334,20 +6951,20 @@ build 26744644; the seeded draw is checked against the client's code under an em
   release (the player walked onto it), with the facing the start left.
 - *The spawn walk* (`0x141b332e0`, `0x141b1a3c2`): a Bresenham walk from O's cell to S's cell (the longer axis one cell
   a step, an error term from −steps / 2); each cell the projectile layer lets through (`0x141d1af50` layer 1, value
-  ≥ 1; the server's walk map stands in) moves S to that cell's centre unless the centre is A′ itself; a refused cell or
+  ≥ 1) moves S to that cell's centre unless the centre is A′ itself; a refused cell or
   A′'s ends it. So S is always a cell centre, before the first wall between the player and the hand.
 - *A target between* (`check_for_targets_between_initiator_and_projectile_source`, `0x141b1a3c7`–`0x141b1a5d8`): when
   S ≠ O, a corridor from O to S in cells (× 0.092), CollisionCandidateRadius × 250/23 × 0.092 wide (the Projectiles
   row's `+0x5b`, `0x141b1a4b5`; `0x141b33520`), and each object an axis-aligned square of half side its targeting size
-  (Positioned `+0x1fa`, a monster's ObjectSize) round its cell (not the cell's centre, `0x141b33940`); they overlap on
+  (Positioned `+0x1fa`) round its cell (not the cell's centre, `0x141b33940`); they overlap on
   the x, y, along and across axes (`0x141535550` projects the corners; inclusive). The filter (`0x1419a6ac0` →
   `0x1419a72c0`) keeps live, targetable hostiles (team table `0x142f1cc20`) and the one whose cell is nearest
   trunc(O × 0.092) (squared). The spawn moves to the projection of that object's cell centre P on O–S: t = (P − O)·(S −
   O) / |S − O|², O when t ≤ 0, S when t ≥ 1, unless that point is A′. Spark (CollisionCandidateRadius 2), Essence Drain,
   Lightning Arrow (1), Poisonburst Arrow (1), Lightning Spear (3), Stormcaller Arrow and Snipe set it (Escape Shot and
   Falling Thunder's projectiles too, which the server does not release as projectiles). A monster in melee range now
-  gets the spark's first cells; without the row (Essence
-  Drain, Stormcaller Arrow, Snipe: their Projectiles row is not known by name) the check is skipped and the gap logged.
+  gets the spark's first cells; without the row the check is skipped and the gap logged (Essence Drain, Stormcaller
+  Arrow and Snipe have theirs since 2026-12-05: SkillArtVariations, "Combat decodes, 2026-12-05").
 - *Fire backwards* (`projectile_cannot_fire_backwards`, `0x48ab`, `0x141b1a6b9`): without a contact direction and with
   the spawn farther from the caster than the aim, the target becomes S + (A − O) × |A′ − O| / |A − O|.
 - *The attacks* (`InstanceSessionPoe2.Attacks.cs`): a gem's projectile volley (Lightning Arrow, the spears, the
@@ -6358,8 +6975,32 @@ build 26744644; the seeded draw is checked against the client's code under an em
 - *Checked* (`ProjectilesPoe2Tests`, the emulated `owncell` vectors of `scripts/re/poe2/spark_vectors.py`: the 5-word
   state, θ and the cell offset for five seeds; the walk, the corridor, the fire-backwards rule; a point-blank Spark and
   Lightning Arrow, own-cell casts of both).
-- *Not derived*: which Projectiles row a player skill fires when the row's name is not the skill's (the client takes it
-  from the skill's metadata, not a table); the walls of the projectile layer (the walk map stands in); the order of two
+- *Chains need a free line* (1.0, static, 2026-12-27; `Game_POE2_CHAIN_LINE`, on unless `0`): the client's search for the next target of a
+  projectile that chains (`0x141d02a10`: `0x141d18040`), of Lightning Arrow's beams from where the arrow ended and from one target to
+  the next (`0x141f9b8a0`: `0x141fa3b50`; `0x141f8c5b0`: `0x141fa05e0`), of Arc (`0x141cdbba0`: `0x141ce6990`) and of Galvanic Field
+  (`0x141e48f90`: `0x141e4dd30`) leaves out whoever has a cell closed to projectiles (layer 1, value 0) on the line from it to there.
+  The server jumped past gravestones and trees. Inferred, the same: Orb of Storms and the other bolts that chain, minions' Arc, Storm Lance,
+  Living Lightning, a hunting projectile. Not replayed: the height test on that line (15 over both ends, `0x142193f50`). Areas, novas,
+  Herald of Thunder's bolts from above and ground that spreads ask no line here; whether the client does was not read. A Spark is a
+  projectile and ends or turns at walls by its own rule.
+- *What stops a projectile* (1.0, static): a moving object's cell is closed when its value in the object's layer is under
+  the object's size + 1 (`0x1420f4852`; lookup `0x142189720`: outside the level 0, 5 counts as 255). The layer is
+  Positioned `+0x4bd`, from the type's `collision_hull_type` (`0x1420ef37b`); ServerProjectile.ot says "projectile", layer 1.
+  So a pit closed to walking lets arrows and bolts over it. An attack's and an interaction's line of sight asks layer 1 too
+  (line slot `0x141c1d470`: 1, or 2 for no line, at a ground cell closed to walking); the step to the range's edge is
+  walked. The server took the walk map for all of it, so nothing shot reached Zalmarath over his abyss (live
+  2026-12-25). It now uses the generated level's projectile grid (`Walkability.Projectile`, `ShotGrid`); a captured level has
+  none, and there the walk map still stands in. The crossbow's plain shot
+  and the wand's bolt, which hit after their flight time, now ask the same grid (the row's radius: Chaos Bolt 2); a chest shot at
+  does not. The test is made on the cell a step leads into, never on the one the projectile is in (bodies are asked there once, "The cell it is made in" above; `0x1420f4150` hands the
+  stepper's next cell to `0x1420f4710`), and it starts at the hand: up to there the release walks out over every cell of value 1
+  and more. So beside a wall (value 1) a shot leaves the hand; a cell too narrow for it right after the hand still stops it.
+  No projectile type sets `phase_through_small_gaps_of_blocking_terrain` in Projectile.ot or ServerProjectile.ot.
+  Monsters shoot over pits too: counted on 32 areas with seeds 1 and 2 (packs as the server places them), 1539 of
+  2881 shooters have a place in range they could not shoot at before, 4 % of all such places; none of them stands where
+  the player cannot walk to, 7 are more than three times their range away on foot. What wakes a monster did not change:
+  its distance alone (MaxAgroRange), no line of sight. The client has no rule for that; the original's is not known.
+- *Not derived*: the order of two
   equally near candidates in one 23-cell tile (the client's object list order).
 
 **The early skills' hit shapes** (2026-12-04): every skill gem a character can find in Acts 1–2 (uncut tiers 1–5 in
@@ -6368,10 +7009,10 @@ code or data; "ours" a server model.
 
 | Skill | Server shape | Client-derived | Ours / not done |
 |---|---|---|---|
-| Spark | projectiles, wandering paths | seed, legs, corridor, end, fan, contact spawn, cell steps, touch, hit list windows, own cell, point-blank corridor | wall bounce of a leg; projectile layer |
+| Spark | projectiles, wandering paths | seed, legs, corridor, end, fan, contact spawn, cell steps, touch, hit list windows, own cell, point-blank corridor | wall bounce of a leg |
 | Essence Drain, Frost Darts, Fireball | projectiles | contact spawn, fan, steps, touch, own cell, walk; Frost Darts' speed (row 1961) | Essence Drain's row (no between check yet); Frost Darts' explosion mortars; Fireball's ring |
 | Ice Nova, Bone Cage | nova round the player | radius stat | radius unit (wave 62), slack |
-| Frost Bomb, Volcano, Entangle | area at the aim after its delay | delay stats | 70-cell cast range |
+| Frost Bomb, Volcano, Entangle | area at the aim after its delay | delay stats, cast range | |
 | Flame Wall | wall across the aim | `wall_maximum_length` | wall width, three walls |
 | Contagion, Living Bomb, Orb of Storms, Arc | their wave 62 kinds | stats | target choice, chain reach without `arc_chain_distance` |
 | Lightning Arrow, Poisonburst Arrow, Lightning Spear, Stormcaller Arrow, Snipe, Twister, Rolling Magma, Explosive Spear | projectile volley | release (contact, fan, own cell, walk, between), row speed and touch radius (the first three) | the flight is sampled, not stepped by cells; Stormcaller's bolt, Poisonburst's cloud, Lightning Spear's split, Twister's wander and hit interval, Rolling Magma's bounces, Explosive Spear's detonation |
@@ -6386,8 +7027,8 @@ code or data; "ours" a server model.
 | Raise Zombie, Unearth, Skeletal Sniper / Arsonist, Enfeeble, Infernal Cry, heralds, Spirit skills | minions, curses, warcries, buffs (waves 51, 64) | — | not hit shapes; their own waves |
 
 Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure),
-knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember
-Fusillade's hover, Frost Wall's blocking crystals, corpse targeting (Detonate Dead, Volatile Dead), monster resistances,
+knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel,
+Frost Wall's blocking crystals, corpse targeting (Detonate Dead, Volatile Dead), monster resistances,
 crits, spell damage from passives and the wand, cast speed.
 
 ## Wave 81 — ground effects (2026-11-30)
@@ -6396,7 +7037,12 @@ Static work and unit tests on Steam build 26744644; nothing tried live. The grou
 client object is seen live. Code: `World/Poe2GroundEffects.cs`, `Protocol/Instance/GroundEffectObjectPoe2.cs`,
 `InstanceSessionPoe2.GroundEffects.cs` (with `BossGroundPoe2`), one-line hooks in `InstanceSessionPoe2.Spells.cs`
 (`SpellReleaseAt`) and `InstanceSessionPoe2.Bosses.cs` (`StartMove`), `scripts/re/poe2/ground_effects.py` (writes
-`data/poe2/ground-effects.json`). Tests: `GroundEffectsPoe2Tests` (14).
+`data/poe2/ground-effects.json`). Tests: `GroundEffectsPoe2Tests` (15).
+
+178 of the .ao files the 1.0 table names are not in its bundles, and such a name ends the client. The Gateway therefore
+checks a row's .ao against the bundles' index (`Poe2GroundEffects.ModelExists`) and passes over a row without its file:
+of the skills in our data only `CGEPerennialKingCorruption1`-`8` (IgnitedGround 1000, row 32) name one, and get
+IgnitedGround's own art.
 
 PoE1 in this repo has no GroundEffect objects: `FlaskGrounds.cs` draws the art as an `EffectObject` and keeps the effect
 on the server, and PoE1's GroundEffect reader (`schema.md`, `0x141e1b500`) was never used.
@@ -6405,7 +7051,8 @@ on the server, and PoE1's GroundEffect reader (`schema.md`, `0x141e1b500`) was n
 `ServerGroundEffect` (abstract), `ServerOnlyGroundEffect` (`server_only`, `no_serialise`), `ClientOnlyGroundEffect`
 (`client_only`), `FillGroundEffect` (no Animated), and `VisibleServerGroundEffect`, the one the server sends:
 BaseEvents, Positioned (`object_size = 0`, not blocking), Animated, GroundEffect (`object_type = "Server"`), Buffs and a
-client Render. Deserialize order: Positioned, BaseEvents, Animated, GroundEffect, Buffs.
+client Render. Deserialize order: Positioned, BaseEvents, Animated, GroundEffect, Buffs. 1.0's file adds Stats at the end,
+and its GroundEffect data has u16 flags and a second f32: see `GroundEffectObjectPoe2.cs`.
 
 **The GroundEffect component (high confidence on the layout, medium on the meanings).** Name getter `0x141d889b0`,
 vtables `0x1434df038` (GroundEffect) and `0x143522658` (ClientInternalGroundEffect), constructor `0x141d88bb0` (size
@@ -6530,7 +7177,48 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
     "Pathfinding"), called from the Actor's creation state reader `0x142156c70` (`0x142157ad2`) and the frame update
     `0x141e50ec0`. The mounts are `Metadata/Monsters/Mounts/Rhoa/*MountPlayerSummoned.ot` (`is_a_mount`), skills Rhoa
     Mount `summon_rhoa_mount` (ActionTypes SummonRhoaMount, MountMinion, DismountMinion, ToggleMountMinion). The server
-    has no mounts.
+    has no mounts. *In 1.0*: the bits are in Actor `+0x2b2` with the partner at `+0x4b0`, set by the
+    vtable's `+0x278` (`0x142221ff0`).
+    MountMinion is an ordinary action (vtable `0x14382d798`; its state on resume is the mount's object id, `0x141c62370`):
+    it needs a weapon set with weapon class `0xe` or `0x50` (`0x141c61b20`; else "MountMinionNoValidWeaponSet") and a rider
+    who is not `is_immobilised` (stat `0x4554`), and ends in `+0x278` (`0x141c621e0`). DismountMinion can only be used
+    while riding (`0x141c7fb60`); ToggleMountMinion is the skill `ToggleMountMinionPlayer` (cast time 10 ms).
+    Both are basic actions of every character (Character.ot), so their skill ids are `0x20004e2d` and `0x20002400`. The UI chooses
+    between them by the riding bit (`0x1401d9af0`) for a deployed object of MinionType 73 with life; a click on the Rhoa asks for
+    MountMinion too (its .ot's InteractionAction). *Mounting:* the Rhoa's Pathfinding is held (`0x141c61e40`), the rider's goal is the cell
+    9 units of 1 / 0.092 from it on the line between the two, the animation `Mount` (row `0x22e`, 1000 ms with every bow and spear
+    stance) starts there at its own speed (`0x141c61c70`), and at its end the client takes the weapon set that fits and rides
+    (`0x141c61db0`). *Dismounting:* the ride ends as the action starts (`0x141c7fd0b`), then `Dismount` (row `0x22f`, 1000 ms) plays.
+    A change to a main hand that is neither bow nor spear ends the ride (`0x1422256b4`: it starts DismountMinion itself, else calls `+0x278`).
+    *In the creation data* it is the mount's Actor that carries the ride (reader `0x14252fc30`). Behind the skill list come
+    three bytes of flags, a u16, a u8, a u8 for each of the four poise entries and a u32: the 14 bytes the server sends as 0. Bit 8 of the
+    second flags byte adds the rider's object id as a u32 behind them (`0x142530af6`); a rider the client does not have yet is skipped.
+    The client ends the ride by itself in the frame update `0x142213390` when the rider is immobilised (`0x142214643`) or the
+    mount's component from `0x1401c2850` holds 0 or less at `+0x1e0`, probably its life (`0x142214cbf`). The mount leaves the
+    body grid (Positioned `+0x1e4` bit 8) and takes its walking speed from the rider's Pathfinding (`0x14221ef60`): the rider walks.
+    A skill is refused while `is_mounted` is set unless `skill_enabled_while_mounted` is (`0x141c19bc0`; the action `0xc266` is
+    exempt): base stat `base_skill_enabled_while_mounted`, or a bow skill, instant, triggered or persistent (`0x1427f1040`),
+    or `can_perform_skill_while_mounted` (`0x1427f0ff0`: performable while moving, and the base stat or a bow skill).
+    Buffs: `minion_mounted` on the mount (`base_cannot_be_damaged`, `base_hide_mini_life_bar`, `is_a_mount`), `minion_pre_mounted`
+    before it (`you_count_as_immobilised`), `on_rhoa_mount` on the rider (`base_movement_velocity_+%`,
+    `movement_speed_penalty_+%_final_from_rhoa`). The second is a factor of the penalty for walking while a skill is used
+    (`0x1426424a0`, at `0x1426427e2`: the product of the finals); the gem has -100 for it as
+    `rhoa_movement_speed_penalty_+%_final_while_performing_action`, so no slowing is left (that the server copies it is inferred). For the first
+    there is no value: `rhoa_movement_speed_+%` is in no mod, passive, gem, quality or buff table, so the server leaves it out. `is_mounted` is in no table except RecheckActiveSkillEnabledStats
+    and no code of the client writes its key (`0x51c5`): inferred, the server sends it as a stat of the player.
+    The `Mount` clip carries the rider 90 units ahead in its second (`player-clips.json`), which is the way onto the Rhoa; the server goes it. With a bow only the heavy
+    stun's clips differ from those on foot, no shot does. The Rhoa's type has the component InteractionAction, which the server sends only with `Game_POE2_BOSSES=1`:
+    without it the gem summons nothing.
+    *Who may click it:* its .ot's client Targetable has `targetable_by_minion_owner` (type `+0x21`, parsed at `0x14199563d`). For an Actor of the player's
+    own team the target check (`0x1401ef594`-`0x1401ef5d4`) then wants the object's base data entry `owner` (`0x40f0fc9c`, an object) to be
+    the player, else it takes the object for no target; the cursor's own test `0x1401e00b9` asks the same. The server named an owner only for totems, so
+    four clicks on the Rhoa asked for nothing (lab, 2026-12-27). It now names the player in the Rhoa's creation data while `Game_POE2_RHOA_RIDE` is on.
+    While ridden it is no target: the client sets its shared state `is_a_mount` itself (`0x142222037`), and that turns its Targetable off.
+    *Seen live* (2026-12-27, `arrive`): on its back at arrival, 85 cells ridden, three shots from it, each of which struck, and thrown off by a heavy stun. The
+    observer's animation hooks name no clip and no release for a shot from its back, though the client starts it and the lightning is seen on the target: the
+    reader misses it, the shot is made. A click on it with the owner named has not been seen yet.
+    `base_can_perform_skill_while_mounted` is the flag stat of the ActiveSkillType 186 `UsableWhileMounted`: Spear Throw, Lightning Spear,
+    Explosive Spear, Storm, Glacial and Whirlwind Lance, Barrage, the Marks; not Twister or the melee spear skills.
   - *The stats* (every table column that refers to Stats, build 26744644): `player_is_not_inherently_immune_to_heavy_stun`
     comes only from the buff `runic_fortress` (BuffDefinitions 3142, with `passive_block_does_not_prevent_heavy_stun_build_up`)
     and Queen's Procession's stat set (GrantedEffectStatSets 8281 `QueensProcessionReservationPlayer`, with
@@ -6567,7 +7255,9 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
 - **Game data** (`Monster.ot`): `base_heavy_stun_duration_ms = 2000`, `stun_base_duration_override_ms = 500`,
   `poise_decay_delay_ms = 8000`, `poise_decay_%_per_second = 5`, physical and melee stun multipliers 100 and 33.
   poe2db's Stun page: 100 % light stun chance at a hit of the full threshold, linear, none under 15 %; the player's
-  physical and melee damage 50 % more each; primed for stun at 40/50/60/70 % build-up for normal/magic/rare/unique.
+  physical and melee damage 50 % more each (the physical more for the hit's physical part only: the client has a multiplier
+  for each type, `0x1427e2d60`, `0x1427e37e0`; GameConstants also has a light stun scale, which only
+  `Game_POE2_LIGHT_STUN_SCALE=1` uses, see [offence](Agents/docs/poe2-offence-calc.md)); primed for stun at 40/50/60/70 % build-up for normal/magic/rare/unique.
 - **The Life handler.** `0x141d9c120` reads the pools in order life, mana, energy shield, rage, ward, divinity (mana
   `+0x200`, ward `+0x2e0`). The code's `InstanceCombatPoe2.ManaPool` is 1, which agrees; wave 32's note "the mana pool
   4" is that older reading (4 is ward on this build). The live check of the mana updates is still open.
@@ -6595,7 +7285,16 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
   held 3 s with `is_heavy_stunned`. Otherwise it builds nothing, as the client's bar. The player's light stun threshold
   grows 50 % per stun in the past 4 s; its decay is Character.ot's (2 s, 50 %/s). Both stuns, as the client's
   InterruptActionsForDuration, end the attack in progress and the walk and drop skill uses until they end; a held
-  skill's hold goes on after. Tests: `StunPoe2Tests` (15), `HeavyStunWindowPoe2Tests` (8), one in `RangedMonstersPoe2Tests`; the two held-skill stun tests
+  skill's hold goes on after. In build 27491293 it is `0x142223250`: it ends the action (its `+0x330`) for every kind of
+  stun, unless the action's `+0x2b8` (`0x141c1d720`) refuses for `skill_cannot_be_interrupted`, which no gem has. So a
+  gem's blows not landed and shots not released go too (`CancelAttack`), and a channel without an echo (a raised shield,
+  Parry, Runic Reprieve, Cyclone) is dropped and gets a new `0x1c8` when the hold goes on (`CutHeldChannel`).  Since 2026-12-26 (`InterruptActions`, also for a freeze; the hits after upstream ecf4e717b) that
+  takes back every hit not landed and every cast and shot not released, also a swing at the ground (which a move, a roll or a
+  new use now ends too) and Gathering Storm's dash; what has left the player flies on. A held Flameblast, Volcano, Bonestorm,
+  Cyclone, Blade Plunge or timed attack ends without what letting it go would do, and held on it begins again as a new use with
+  its own `0x1c8`, a channelled spell's cooldown not spent (ours). The cut channel is over for its supports too (Overchannel,
+  charges taken a use). A mirage's shot is not the player's action and stays, and a shield already let go is still lowered
+  at its shortest time, once. A shield still held up falls (`CutHeldChannel`). Not done: actions the client does not let be interrupted (the vtable gates above). Tests: `HeldSkillsPoe2TestsInterrupted`, `HeldSkillsPoe2TestsLockout`, `StunPoe2Tests` (15), `HeavyStunWindowPoe2Tests` (8), one in `RangedMonstersPoe2Tests`; the two held-skill stun tests
   now set the override and expect 3 s.
 
 **To check live** (`Game_POE2_STUN=1`, `Game_POE2_TRACE=1`).
@@ -6613,16 +7312,46 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
    `end_parry` (0.3 s), a bash's contact, or the action's end. If the times scale with attack speed, `WindowOf`'s
    seconds need the action's speed. A heavy-stunning hit during a window: the "bar" has immune 0 and the HeavyStun
    animation plays for 3 s; outside one, immune 1.
-4. A stun while the player dodge-rolls or channels: if the client drops it (no "interrupt", the action goes on), the
+4. A stun while the player dodge-rolls, holds a shield up or channels (Cyclone, Flameblast): the channel should stop and, the
+   button still held, start again at the stun's end. If the client drops it (no "interrupt", the action goes on), the
    server's 0.5 s hold is wrong for that action; the action's `+0x260` / `+0x270` / `+0x2f0` would then need modelling.
 5. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
 
-**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
+**The client paused.** The session's own clock stands during a pause and goes on where it stopped (`InstanceSessionPoe2.Pause.cs`,
+`SetPaused`, `GameTime`), though the Gateway ticks on: the walk stands, nothing held starts, nothing scheduled runs, no buff ends, no
+damage over time falls due, no Rage or infusion goes, and nothing is made of a monster's stun or hold (it is the same one after the
+pause, rewarded once). So no time is moved at the resume; before the merge of 1.0.1 each was, one by one.
+
+**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, knockback. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
 needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
 action's end. Mounts are not served. A hit while sprinting: see wave 43, "Hit while sprinting".
 Blocked hits during the shield actions are not modelled (they hit).
+
+### The heavy stun's own way (2026-12-27)
+
+Recorded in the real client (three heavy stuns of the Deadeye with a bow, 2.5 s each): the client moves her by the reaction clip alone, no walk and no
+knockback. Standing and in a shot she staggers back from the way she faces (Animation row 250), 10 to 11 cells in half a second; out of a walk she falls
+ahead (row 252), 17 cells in 0.24 s, and lies still for the rest. The server held her where the blow met her, 11 to 23 cells away.
+
+- *The clips.* `stagger_*_01` (rows 250 and 251) and `knockdown_running_*_01` (252) have no move event but a root motion, the first of the two lines after
+  a clip's events in the rig's `.amd`: 143 units back over the first quarter of the 3 s (13.1 cells), 512 ahead over nearly all of it (47.1). Some of
+  them no timeline names; the client plays the rig's clip all the same. `player_clips.py` writes them as `root` of the three keys' clips.
+- *The time.* The clip lasts as long as the stun: in 2.5 s it runs at 1.2 times its speed, and the recorded cells follow that curve to about a cell.
+- *Which one.* By the client's rule (`0x142223a90`): ahead when the blow goes within 90 degrees of the facing, or in a sprint; back else. The facing is
+  an action's aim while it plays, else the way walked or last walked, else the last aim (inferred from the recorded directions).
+- *Server* (`InstanceSessionPoe2.StunFalls.cs`): the clip's way from her cell up to the first wall or body, since a refused step ends a root motion. Nothing
+  is sent. A stance or a shape without such data stands as before.
+- *Open.* Both recorded staggers ended 2 to 3 cells before the clip's end, and why is not known; no wall did it: by the server's walk map every cell was free for
+  30 cells round both ends, and the fall ahead ended 15 cells from the nearest wall. As for the staggers, without a held key the server goes the
+  clip's whole way. The fall ahead was stopped after 17 cells where a mirage of hers stood: that this was what stopped it is inferred, and the server knows no
+  such body. A stun in a dodge roll and the animal forms are left out. A light stun moves nobody; out of a walk the client is 5.7 to 7.1 cells ahead in it, her last
+  steps before its message came; the server does not follow that. On a mount
+  she can be heavily stunned; the stun ends the ride and she stays on her cell. Recorded twice with a bow: the client plays the fall ahead (row 252, 2.5 s) and
+  does not move at all, while the server had moved her 47 cells. Inferred: the ride's end puts the Rhoa back among the bodies on her own cell (`0x142222037`), it
+  refuses her first step (`0x1420f5210`), and a refused step ends a root motion; and that the stagger back (row 250) and a spear do the same.
+- Tests: `StunFallPoe2Tests`, `test_player_clips.py`. Not seen in the game with this change.
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
 
@@ -6653,18 +7382,35 @@ flask bar as a move target in `.Flasks.cs`; `scripts/re/poe2/monster_hit_types.p
   the target's base threshold; the client applies the modifiers and the decay itself.
 - *A full heavy-stun bar on the client* (`0x141e5837e`) resets the bar, pushes a temporary threshold bonus to
   `+0x4c0`, and sets the hit's `+0x50` to `base_heavy_stun_duration_ms`: the client plays the heavy stun by itself.
+- *The threshold bonus* (1.0, build 27491293): one list of (percent, seconds left) at Actor `+0x4d0` for all four bars.
+  A heavy stun (`0x14221b4a2`; a player's own pair), a freeze (`0x14221b7ef`), an electrocution (`0x14221bad9`) and a pin
+  (`0x14221bf3a`) each append their GameConstants ThresholdModifier and ModifierDuration (500 % for 16.5, 14, 15 and 13 s;
+  a player's heavy stun 100 % for 10 s); the Actor's update drops the ended ones (`0x1422153ee`); the scale
+  (`0x14221b000`) divides every gain by 1 + their sum / 100, so by 6 after one. The server does the same
+  (`TimedModifiersPoe2`).
+- *The ailment threshold* (1.0, `ailment_threshold`, `0x142643120`): `virtual_base_ailment_threshold` (`0x14282b790`:
+  DefaultMonsterStats.AilmentThreshold at the level + `base_ailment_threshold`; no variety, no rarity) × 1 +
+  `ailment_threshold_+%`, × the final ones. The server's `MonsterAilmentThreshold` has the first two factors.
 - *The client's monster threshold* (`0x1423c65e0`): DefaultMonsterStats.PoiseThreshold (row `+0x34`) at the level ×
   (1 + `monster_base_relative_poise_threshold_+%_final`) + `base_poise_threshold` (40 at level 2, where the life is 20).
   MonsterVarieties' new PoiseThreshold column (100 for most) is read as that percentage (ours).
 - **Primed for stun on the client** (`0x141e5829c`, `0x141e57b40`): build-up ≥ 10 % normal, 30 % magic, 40 % rare,
   50 % unique (ObjectMagicProperties `+0x144`). Wave 82's code uses poe2db's 40/50/60/70; left unchanged, for a live look.
-- *GameConstants for the ailments* (monsters and player): ShockChanceMultiplier 25, IgniteChanceMultiplier 20,
-  MiscAilmentChanceMultiplier 25, BaseShockMagnitude 20, ChillEffectMultiplier 100, ChillMaxEffect 50; bleeding 900,
-  ignite and poison 1200 % a minute; durations bleed 5 s, chill 8 (player 2), shock 8 (player 4), poison 2, ignite 4;
-  PlayerAilmentThresholdLifeFactor 0.5.
+- *GameConstants for the ailments* (1.0, build 27491293; monsters and player): ShockChanceMultiplier 25,
+  IgniteChanceMultiplier 20, MiscAilmentChanceMultiplier 25, BaseShockMagnitude 20, ChillEffectMultiplier 100,
+  ChillMaxEffect 50; bleeding 1800, ignite and poison 1200 % a minute; durations bleed 8 s (player 5), chill 8 (player 2),
+  shock 8 (player 4), poison 4, ignite 5; PlayerAilmentThresholdLifeFactor 0.5. (Build 26744644 had bleeding 900 % and
+  5 s, poison 2 s, ignite 4 s.)
+- *KeywordPopups for the ailments* (1.0): a chill under 30 % is not applied (row 13); bleeding does double damage while
+  the target moves (row 11; not a player, Character.ot `no_extra_bleeding_damage_while_moving`), and it and poison pass
+  the energy shield by (rows 11, 41); each fire hit leaves its ignite chance on the target for 8 s as Flammability, and
+  a hit ignites at the sum, its own included (row 25). The Flammability buff (BuffDefinitions row 2923) is not sent.
 - *The monsters' hit types* (`monster_hit_types.py`): a melee's `active_skill_base_physical_damage_%_to_convert_to_*`
-  (MeleeAtAnimationSpeedFire 40 % fire), a spell projectile's `spell_*_base_*_damage`, and the ailment stats of the
-  effect and the variety's mods; 204 varieties, 61 typed hits (GraveSkeletonCasterFire, RustedSoldierBow 70 %
+  (MeleeAtAnimationSpeedFire 40 % fire), a spell's `spell_*_base_*_damage` with the same conversions from its own types
+  (GSVampireQueenChaosStorm: fire, 60 % of it to chaos), then the `non_skill_base_*` ones of the skill and the variety's
+  mods, in the client's two steps (`Poe2OffenceCalc.TotalAs`); and the ailment stats of the effect and the variety's
+  mods. Damage gained as another type is not in it. On 1.0 893 varieties, those of the later acts included, with 181 typed hits
+  (GraveSkeletonCasterFire, RustedSoldierBow 70 %
   lightning, the Burned lumberjacks, UrchinHagBoss cold, the Quill Crab poison variants).
 - *The flask bar* is Inventories row 11 "Flask1", 5 × 2: flasks at x 0 and 1, charms from x 2; it was not a move
   target, so a charm could not be put there.
@@ -6680,10 +7426,10 @@ flask bar as a move target in `.Flasks.cs`; `scripts/re/poe2/monster_hit_types.p
   `0x1fc` with `Game_POE2_STUN=1`). Both bars decay as the client's (8 s, then 5 %/s).
 - **`Game_POE2_PLAYER_AILMENTS=1`** (off by default): monster and boss hits on the player (`DamagePlayer` takes the
   attacker) are split by the variety's types; a shock raises the hit; the ailments go against 0.5 × maximum life: chill
-  (100 × share, 5–50 %, 2 s, `chilled` and the slow), freeze (cold × 2.0, 2 s held, skill uses dropped, `frozen`),
-  shock (share × 25 % × the stats; 20 % more taken, 4 s), ignite (share × 20 %; 20 %/s of the fire, 4 s), poison
-  (20 %/s of physical + chaos, 2 s, stacking), bleed (15 %/s of physical, 5 s); damage over time through
-  `GroundDamagePlayer` every 0.25 s; own `AilmentRandom`; cleared on resurrect.
+  (100 × share, 30–50 %, 2 s, `chilled` and the slow), freeze (cold × 2.0, 2 s held, skill uses dropped, `frozen`),
+  shock (share × 25 % × the stats; 20 % more taken, 4 s), ignite (Flammability of share × 20 %; 20 %/s of the fire, 5 s),
+  poison (20 %/s of physical + chaos, 4 s, one of each monster), bleed (30 %/s of physical, 5 s); damage over time through
+  `GroundDamagePlayer` every 0.25 s, poison and bleeding past the energy shield; own `AilmentRandom`; cleared on resurrect.
 - *The flask bar* takes moves (`FlaskBarOf`, `FlaskBarAccepts`: a life flask at x 0, a mana flask at x 1, charms in the
   open cells, `local_charm_slots` / `num_charm_slots` of the worn items, a worn belt one at least, ours; row 0 only).
 
@@ -6699,19 +7445,20 @@ hit's share, decays after 8 s, the heavy stun plays at full (if it plays twice, 
 `Game_POE2_STUN` off; a disconnect on `0x1cd` means the bytes are wrong). 2. Ice Nova / Frostbolt: the freeze part;
 Spark with an electrocuting support: the electrocute part. 3. Whether the client's 10/30/40/50 % is "primed for stun".
 4. `Game_POE2_PLAYER_AILMENTS=1` against Grave Skeleton casters, Rusted Soldier archers and Burned lumberjacks: the
-ailment buffs on the HUD, the client's own chill slow (the walk estimate does not slow), a frozen character.
+ailment buffs on the HUD, the chill's slow, a frozen character.
 5. A charm put into the flask bar with a belt worn: the client accepts the move.
 
-**Not done.** Attacks build no freeze or electrocute (attack damage is not split by type); pin (byte 3) is never sent;
-bosses use their variety's types, not each move's; the player's hits taken carry no build-up bytes (its poise bar is not
-fed); `poise_threshold_+%_final_from_rarity` is not in the client-side byte (the client applies it); the chill does not
-slow the walk estimate.
+**Not done.** Attacks build no freeze or electrocute (attack damage is not split by type); pin (byte 3) is built since, see "Pin" in
+`Agents/docs/poe2-gem-mechanics.md`;
+the player's hits taken carry no build-up bytes (its poise bar is not
+fed); `poise_threshold_+%_final_from_rarity` is not in the client-side byte (the client applies it); the chill
+slows the walk estimate since (see "Slows and the client's speed").
 
 ## Wave 104 — the player's offence and defence to PoE2's rules (2026-11-30)
 
 Static work and unit tests on Steam build 26744644; nothing tried live. Every rule change is behind
 **`Game_POE2_COMBAT_RULES=1`** (off by default); two small data fixes are always on: the energy shield recharge starts
-4 s after the last damage (was 2 s), and leech counts at most 40000 damage. Code: `Poe2CombatRules` (Core/World: the
+4 s after the last loss of energy shield (KeywordPopups row 253; was 2 s after any damage), and leech counts at most 40000 damage. Code: `Poe2CombatRules` (Core/World: the
 constants and pure formulas), `InstanceSessionPoe2.CombatRules.cs` (the switch; its own RNG `CombatRandom`, seed 104, so
 the damage rolls do not move; the per-Id stat sum of passives, quest rewards and worn items' global stats, cached for
 0.25 s and dropped on a tree or equipment change; `PlayerArmour`, `PlayerEvasion`, `PlayerResistance`,
@@ -6748,7 +7495,15 @@ durations, the chill and shock durations); ResistancePenaltyPerAreaLevel (0 to l
   block_chance_+%), at most 50 + additional_maximum_block_%), armour against hits (at most 90 %), resistances from the
   stats and an active charm with the area penalty on fire, cold and lightning, capped at 75 + the max stats, floor −200.
 - Recovery: life regeneration (0 base; the percent, flat and increased stats), mana regeneration × (1 +
-  mana_regeneration_rate_+%), the ES recharge's rate and delay stats, leech over time (2 % of the pool a second).
+  mana_regeneration_rate_+%), the ES recharge's rate and delay stats, leech over time: each hit's
+  leech gives its amount over one second and only the largest of a pool's recovers at a time (KeywordPopups rows 28, 36
+  and 402), from supports, passives, worn items and the main hand's own `local_*_leech_from_physical_damage_permyriad`,
+  less the monster's leech resistance (DefaultMonsterStats LeechResistance / RareUniqueLeechResistance; at 100 % none).
+- Chaos damage takes twice its value from the energy shield, hits and damage over time (rows 5 and 90). A blocked hit
+  still stuns, and a stunned or frozen player does not block (row 72).
+- A kit's area skill, a death blast and a boss's move hit with the damage types of the skill that deals the damage
+  (`effects` in monster-hit-types.json, by GrantedEffects Id; `MonsterMove.HitEffect`, `BossMovePoe2.HitEffect`,
+  `BossContextPoe2.HitAs`); a skill the file does not know keeps the variety's attack's. Tests: `DefencesPoe2Tests`.
 - Harder overall later on (the act penalties, monster armour, misses against high-evasion monsters, fewer spell
   ailments, leech over time); easier against monster hits. Early game is nearly unchanged (a level 1 monster's accuracy
   32 against the base evasion 7, and the player's against monster evasion 24, both hit 100 %).
@@ -6756,10 +7511,7 @@ durations, the chill and shock durations); ResistancePenaltyPerAreaLevel (0 to l
 **Not done.** The passives' and items' added, increased and more damage on attacks (wave 101's
 `Game_POE2_PASSIVE_DAMAGE` covers the passives' increased damage), conversion and gain as per type for spells (the
 hit is one number) and for a warcry's gained fire (a multiplier), spell crits, monster crits (+30 %), deflection (no
-deflection rating summed), armour against elemental damage (`armour_%_applies_to_*`), the monster ailment threshold from DefaultMonsterStats instead of maximum life, the ailment
-durations on monsters (the data says chill and shock 8 s against non-players, the server keeps 2 s and 4 s, the wiki
-says 4), accuracy, evasion and armour multipliers per variety, and the 50 % monster damage scale
-(`Game_POE2_MONSTER_DAMAGE`; consider 100 once the rules are live).
+deflection rating summed), armour against elemental damage (`armour_%_applies_to_*`), accuracy, evasion and armour multipliers per variety.
 
 **To check live.** A missed attack: whether the client wants a miss flag in `0x1cd` or nothing (what is sent), and an
 evade text on an evaded monster hit. Whether the character panel's resistances include the area penalty (no resist stat
@@ -6831,7 +7583,10 @@ kill and per-minute charges, the end of a recovery at full, the charms, the hook
 `OnPlayerDamageTaken`, `PlayerAilmentImmune` and `partial void CleansePlayerAilment`),
 `InstanceSessionPoe2.ChargeSources.cs` (stat bags, charge gains with the data's limits, kill / heavy-stun / stun /
 armour-break sources, the death watch); small edits in `SkillChargesPoe2.cs`, `.Charges.cs`, `.Flasks.cs` (the old one
-charge per kill is gone), `InstanceSessionPoe2.cs` (`KillRewards`), the hit sites that note the skill, `.Stun.cs`.
+charge per kill is gone), `InstanceSessionPoe2.cs` (`KillRewards`), the hit sites that note the skill (an attack
+that missed notes none since 2026-12-26, after upstream 6c8a8ee6f: `CombatRulesPoe2TestsHitCredit`; nor does it aggravate bleeding), `.Stun.cs`. A stun is credited to the hit
+that made it (`_stunnedBy`), not to a later one of the same tick; a minion's stun, a Living Lightning's bolt's and the
+Reflection's give the player nothing, neither Guard nor Mountain's Teachings (inferred from "when you Heavy Stun"). A stun by a kill's explosion still goes to the last skill that hit (open).
 Tests: `FlaskRulesPoe2Tests` (23), the kill test of `InstanceFlasksPoe2Tests` by rarity.
 
 **Decoded** (game data).
@@ -6863,8 +7618,16 @@ Tests: `FlaskRulesPoe2Tests` (23), the kill test of `InstanceFlasksPoe2Tests` by
   flask bar cell; a flask's chance of one more rolls on `ChargeRandom`. A minion's or a burn's kill counts for the
   flasks, not for a skill's charges. Generation per minute, added once a second.
 - *A use* (`Poe2FlaskRules.UseOf`): charges per use and max with the modifiers, the chance to keep them, the instant
-  share at once and the rest over the time, the "costs" prefixes, low life / mana at 35 %. A life recovery ends at full
-  life and a mana one at full mana, unless a stat keeps it. `0x8c` on a charm's slot does nothing.
+  share at once and the rest over the time, the "costs" prefixes, low life / mana at 35 %. `0x8c` on a charm's slot does
+  nothing.
+- *Recoveries queue*, life and mana apart: the next begins when the one before it ends. A running one ends at full life
+  (mana), and the next begins, and ends, then too. The texts of `life_flask_effects_are_not_removed_at_full_life` and
+  `mana_flask_effects_not_removed_at_full_mana` name both exceptions ("… are not removed when … Filled", "… do not
+  Queue"). `local_flask_effect_not_removed_at_full_{life,mana}` and
+  `mana_flask_effects_not_removed_at_full_mana_if_used_while_on_low_mana` only keep the effect: such a use still queues.
+- *Charges only in a flask slot* (KeywordPopups row 132, ClientStrings 885 and 886): a flask or charm taken or swapped off
+  the bar has none, and a dropped, bought or given one has none. On entering an area the bar is filled to what each
+  flask holds with its mods (that an entry fills it at all has no source).
 - *Charms* (behind **`Game_POE2_CHARMS=1`**, off by default; kill charges for charms work without it): a trigger uses
   every charm whose implicit names it, if it has the charges and its effect is not on; a use spends the charges (`0xde`),
   applies its buffs for the duration, records the immunities, calls `CleansePlayerAilment`, runs its on-use mods. The
@@ -6884,10 +7647,11 @@ effect, and does the client then predict recovery too? 5. `Game_POE2_CHARMS=1`, 
 `0xde`, the buff and its icon); a Stone Charm with `Game_POE2_STUN=1`. 6. Charges with Killing Palm, Cull the Weak or
 Enduring Impact: the orbs, the 15 s, and whether the client drops them on death.
 
-**Not done.** Monster Power per variety (1 here; poe2db: 0.5 to 3); `Poe2SkillKinds.Power` (warcries, wave 64) gives a
+**Not done.** Monster Power per variety (1 here; poe2db: 0.5 to 3), which the flasks' charges per kill hang on: MonsterVarieties'
+unnamed column `_14` has values 1 to 5 (388, 2187, 691, 127, 72 rows; monkeys 1, most 2, ogre-like 3, giants 4), but reads like a
+size class, 5 is mostly daemons and spikes, and no code or page ties it to Power, so it is not used; `Poe2SkillKinds.Power` (warcries, wave 64) gives a
 unique 10 where the data says 20, left alone. Guard, minion flask heal, the Golden Charm's rarity on drops, charm
-resistances on the player's defences, parry, block, perfect timing, combo and crit charges. Whether PoE2 refreshes an
-active flask effect instead of stacking recoveries.
+resistances on the player's defences, parry, block, perfect timing, combo and crit charges.
 
 ## Wave 84 — held, channelled and repeating skills (2026-11-30)
 
@@ -6926,6 +7690,12 @@ client's):
   action; the action in progress plays on and nothing is sent. Before, it was answered as a new use: the swing or cast
   in progress was cut (gateway-equip.log 27.271, 213 ms into a Chaos Bolt) and a channel restarted (Flameblast lost its
   stages). **Switch:** on by default; `Game_POE2_HELD_QUEUE=0` turns it off.
+- A continuation of a skill that has no hold is no new press. It works no switch (persistent buffs, banners, Invocations,
+  Raging Spirits), orders no minions and uses no skill of the type `InstantNoRepeatWhenHeld`; for other skills it waits for
+  the action in progress and goes when the key comes up first. Before, a key down for 0.1 s switched a herald off and on
+  again (the lab, 2026-12-26), and a cast shorter than the 0.4 s that a use waits (one of 0.3 s) played twice. That a held switch or order does not repeat is inferred: the data
+  names only the marked skills. Flasks and the weapon swap have a key handler of their own; the held keys' timers
+  (`0x1401dad30`, `0x1401e73b0`) do not send them.
 - *The button of a click on an object* (2026-12-25, seen in the 1.0.1 client). A near item, chest, NPC or stash is used
   within a frame of the press, while the finger is still down, and the client re-sends the use with what is under the
   cursor then: the next item, the same object, or the button's skill at the ground. Taken as new uses, one click took two
@@ -6938,6 +7708,9 @@ client's):
 - `0x1aa`/`0x1a7` onto a live monster make it the hold's target; `0x1a9`/`0x1a6` are made relative and handled as
   `0x1a8`. Wave 87 also frames `0x1aa` and `0x1a9`; after the merge this handler answers them, and wave 87's handler
   runs after it for the other messages.
+- A held curse or mark is cast again when its last cast ends, at the held aim or monster, until its mana or the monster is gone. Before, the
+  key's hold was not noted for them: one cast in 3 s (the lab, Despair, 2026-12-26). One pressed during a stun or a freeze and still held is cast at its end, as attacks and spells are. Warcries, offerings and the corpse and minion skills cast by hand
+  still play once in a hold (open).
 - `0x1ad` with the held skill's id ends the hold as `0x1ac` does (a channel gets its `Release`).
 - *The rate.* A held repeat starts at the end of the last action when that was within the last frame (`HeldCatchUp`,
   33 ms): 606 ms punches now start every 0.606 s (before every 0.627 s), and a 0.75 s Chaos Bolt no longer loses up to
@@ -7292,8 +8065,13 @@ no-line-of-sight byte (`+0x240`: `skill_no_los_required`). A = the mover's large
 - *Sizes.* Positioned's constructor (`0x141de5750`) copies object_size (`+0x1f8`), secondary_object_size (`+0x1f9`)
   and the targeting size (`+0x1fa`: object_targeting_size if the .ot sets it, else the larger of the two) from the
   type's Positioned data (parser `0x141de3a40`; default 0, `0x141dd0ec3`). The player (Character.ot): 0, 4, 3. A
-  monster: the Monster component writes the MonsterVarieties ObjectSize (row `+0x1c`) over object_size
-  (`0x141da1027`); no monster .ot of ours sets a secondary or targeting size (only RogueExileBase and TotemBase do).
+  monster's come from its MonsterVarieties row (client 1.0, loader `0x1421f64c0`): object size `+0x1c`, secondary size
+  `+0x363`, targeting size `+0x380` when it is not 0, pushiness `+0x385`. A quill crab is 2 and 3, an urchin hag 3 and
+  5, the Bloated Miller 5 and 8: the body (A here, the ring of the path search, a projectile's touch) is larger than
+  ObjectSize for 2396 of 3465 varieties, and the targeting size is the body's but for 8. Monsters standing side by side
+  in the lab's client logs are never closer than 6 (two bodies of 3), 8 (3 and 5) or 10 (5 and 5) cells. In
+  `monster-varieties.json`: `secondarySize`, `targetingSize`, `pushiness` (`Poe2Monsters.Variety.Body`; an older file
+  gives the object size alone, regenerate it).
 - *Melee max* (the Melee class, ActionTypes 28, vtable `0x14321e7c0`, factory `0x1413d40d0`; `+0x220` =
   `0x141a17520`, `+0x228` = `+0x220` − `+0x258`). With `melee_swing_not_scaled_by_area_modifiers` (Monster.ot) it is
   `main_hand_maximum_attack_distance` (`0x4cd`; off hand `0x4ce`, both the smaller) + `attack_maximum_action_distance_+`
@@ -7303,6 +8081,64 @@ no-line-of-sight byte (`+0x240`: `skill_no_los_required`). A = the mover's large
 - So a monster swings at the player from up to max(MaxAtk + 2, A + 5) cells; the old MaximumAttackDistance + 2 was the
   same for 281 of 283 varieties (BogCorpse summons: 7 → 8). The lower bound is 0–2 cells for most (MinimumAttackDistance
   4–6) and up to 10 for a few.
+
+**A skill's own distance** (1.0, build 27491293, read 2026-12-26). The attack classes' maximum (`0x141d812f0`: Melee, EmptyActionAttack, and
+GeometryAttack `0x141c2fc00` unless its row has byte `+0xb5`, which no monster skill's has) is the hand's maximum attack distance +
+`attack_maximum_action_distance_+` (`0x41f2`), both from the action's stats: the skill's record, then the monster's own. The record had the bonus
+only for the skills whose whole stat set goes out (projectiles, commanded minions), so for 185 monster skills (122 used at the ground, 63 at a
+target) the client reckoned without it and the server with it. In the lab's crowd log of 2026-12-26 the Faridun Spearwoman's combo (`0x105`, hand 19,
+bonus 12) began 28 and 29.5 cells from its aim; the client walked her on until 17.9 = within 19 - 1 cells, both times, and the server stood.
+An action without a target is tested against the aimed cell (`0x1421feeb0`: maximum - 1), one with a target adds its targeting size.
+Now the server counts the bonus only when the record has it (`Poe2SkillRecordStats.KnownDistanceBonus`), and
+`Game_POE2_MONSTER_DISTANCE_BONUS=1` puts it in the record (off: ten monsters then never begin a slam at a player who stands still), and with it a skill's own `melee_range_+` (79
+skills) as `main_hand_maximum_attack_distance` = the variety's + it: the action reads the sum, never the `+` stat. *Not affected:* spells and dashes, whose base is 120
+cells (`0x1415ddf90`, `0x141d2ab20`) times `spell_maximum_action_distance_+%`. *Open:* the bosses' own range table (`Poe2BossesLate.RangeCells`).
+
+**A slam starts at the client's distance, both ways** (2026-12-26; `KitGround`, `KitStep`; `Game_POE2_START_DISTANCE=0`: as before). The test of an
+attack at the ground (`0x1421feeb0`) has a lower bound too, its first comparison: from minimum - 1 to maximum - 1 cells of the aimed cell. Outside of
+that the client walks the monster there and only then plays the clip. The server started a slam from the plain swing's reach, 3 cells farther (99 varieties of
+the kits have such a slam), or from close by, and its hit clock ran during that walk. Measured in the client on 2026-12-26: the Bramble Hulk (7 to 13)
+14.1 cells away walks to 11.3 first, 70 to 100 ms; the Burdened Wretch (9 to 18) with the player at 5.4 cells steps back to 8.1, 295 ms; the Death Knight
+(5 to 14) from 14.8 to 12.5, 200 ms. Each such walk also ends the action later than the server reckons, so the next ones queue up behind it: in a series of 40
+the Hulk's clips began 0.8 s late in the end, and she was hit with his arms still up. Where no path is found the client plays nothing at all, and
+the hit came all the same. Now a ready slam whose target is in the swing's reach but not at that distance makes the monster walk there, and the action goes out
+where the client starts it at once. *What a monster picks* (ours: the monsters' AI is not in the client, and the game's data has no weights for it, only
+cooldowns): a ready move with a cooldown goes before the plain swing, now with the walk to its distance too; of several ready ones one at random; a
+move without a cooldown takes even turns with the swing. It tries for 1.5 s, then does something else for 3 s (ours); it goes to a place
+no other monster has, and without an open way it does not start the slam: it swings if it can, else it waits. A boss's shape that takes nobody who stays, from no distance at all, starts as before the rule: 16 attacks of 16 bosses, nearly all rings with a safe middle
+(Aurelian's donuts, The Beast's blasts, GAFrozenOneCascadeSlam). Asking them to reach the player first, the rule had taken them out of the fights.
+*Not covered:* a plain swing from too near.
+**Several contacts, several blows** (`Poe2GeometryAttack.StrikesEach`; `Game_POE2_SEVERAL_CONTACTS=0`: one hit; on by our decision of 2026-12-26). The client runs an ordinary shape
+at every contact event of its clip (0x141c2fae0 -> 0x141c30600), each from that contact's place, and plays every hit it is sent; the server struck at the first only.
+How many hits there are is the server's, so which clips are combos is *inferred*, by one of two signs: a small share per contact (Siro's and Netor's side steps 13 x 33 %,
+the Rat King's roll 27 x 5 %, It That Hates' flurry 6 x 30 %, of which one reaches a player within the 12 cells it is used from), or contacts more than 100 ms apart (the Great White One's bite 2 x 162 %, Rafiq's slams 5 x 170 %, the
+Forgotten Mauler's 2 x 70 %). A stun, a freeze or another action ends the blows still to come. One blow as before: contacts 2 to 50 ms apart (Rattlecage, The Beast,
+Zalmarath) and the urchins' leap (4 in 180 ms of one flight). *web:* boss guides name no number of hits for any of these (searched 2026-12-26). The
+bosses' breaths and beams strike at each of their 4 to 169 contacts too (number of hits *inferred* from the clips): every contact places its shape anew, from the
+nozzle or gun of that moment (point 10, `contactRef`), so one that sweeps strikes a standing player only while it passes over him: straight ahead 4 to 5 times with
+Doryani's flames, 14 to 16 with the crab's frost laser, 16 to 19 with the disco laser's 169. *Aside it can be far more*, where the sweep turns back or rests (worst place, counted over
+the whole arc, the boss assumed not to turn): disco laser 73, crab flamethrower 36, its right one 30, frost laser 30, its left one 29, Chimera's fire spray 21, Doryani 8. Ignagduk
+and Brakka play a clip with one contact (one hit), Ignatia and Elvara the one with 32 (3 to 4 straight ahead, 9 at most). One that stays on its line (Mega Blast 11, water jet 4, Cascade Blast 12, the Cold Vomit 49)
+at every contact. Each is judged at its own moment (place, roll, evasion, block, resistances), and a player who left takes no more. *One hit still:* Doryani's beam and
+Yama's cloud (one by our reading, dealt by whichever contact comes to her first: "Yama's cloud sweeps"); until the lab has seen them, both corrupted breaths of Doryani's Triumph, which rest on one line (76 of 131 and 104 of 140 contacts on who stands
+there: 12 and 8 bare lives at level 45), and both flamethrowers of the Bodach (20 and 21 hits from 60 cells ahead in 0.7 s, 41 and 92 % of a bare life each); and five regular monsters whose pack would kill a player without defences from full life (life 16 + 12 a level; all contacts,
+level 65 / 80): Wailing Widow 10 x, 77 / 98 % each; Raven Shrike 7 x, 61 / 78 %, packs of 3 to 5; Nameless Horror 3 x, 49 / 63 %, 3 to 5; Primordial Shrieker 3 x, 28 / 36 %,
+2 to 3; It That Suspects 3 x, 39 / 50 %, 1 to 2. The Brew-breather's vomit (5 x, 11 %, packs to 5) strikes each time. A boss starts a sweeping breath from where any
+of its contacts takes the player. The late bosses' spells start and strike from their contact's place as well now, not from the boss's cell.
+*Point 10 of a part without a clip* (99 of the 136 skills that name it; open). Another action sets them off, and they point where the monster faces. For ten of them the action
+that does has a clip with a second point (Rudja's, Blackjaw's and the Bloodweaver's breaths, the Mastodon's slam, ...), but the client does not hand it on there: the contact of
+the EmptyAction classes (0x141cae560) only names the event to its listeners. Another class does pass its event to the action it starts (0x141fcd0b0; none of the ten parents'), and
+0x141f84000 starts one with an empty event, which has no second point. Where such a part is turned to is therefore the server's, and not shown by the client.
+*The slam of a leap's landing* (`LeapLanding`; `Game_POE2_LEAP_LANDINGS=0`: as before). The Bramble Hulk and the Demon Hulk have a second slam without a cooldown,
+BrambleHulkSlamTriggered / DemonHulkSlamTriggered (125 % where the first deals 200 %, the same 30-cell cone), and the server picked it in turn with the
+swing, more often than the first (56 to 46 in five minutes). They are the only regular monsters with such a skill, both have the leap BrambleHulkSlamLeap, and its
+clip leapslam_01 has a `contact` 27 ms after `hit_ground` although the leap has no shape. So it is the landing's, and not picked (inferred: the client has no link
+between the two; its cooldown group 66 says nothing, the plain melee has it too). The leap sets it off at its own contact, from the cell it lands on towards the player (`MonsterMove.Landing`), beside the leap's own 70 %.
+*Bosses* (`BossGround`, `BossPlace`): the scripts' distances say from where the AI uses a move, up to 99 cells; 271 of their 331 attacks at the ground, and 10 melees, on 71
+bosses, went out from farther than the client starts them. The boss keeps the move it picked, walks to the client's distance and starts it there, as the client
+would; after 4 s of walking, or without a way, it takes another (ours). A melee starts within its reach. An aim ahead of the boss is no farther than that
+distance either. Spells (120 cells) and moves that carry the boss are as before. The list: Agents/docs/poe2-boss-start-distance.md.
+Tests: `StartDistancePoe2Tests`.
 
 **What the live swings show** (`client_reach.py --log logs/gateway-session-1201-afternoon.log`, the 251 monster
 `0x1c8` that name the player, judged from the cells they carry): 229 in range by the client's test, 10 too close (the
@@ -7314,6 +8150,29 @@ estimate (previous section), not a different rule.
 the line of sight not replayed: the server does not have `0x141d1d4f0`); too close, it still swings (its chase would
 not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test's farthest distance.
 
+**Whom a player's swing strikes** (1.0, build 27491293, read 2026-12-24; code `Poe2PlayerSwing`, data `patterns` of
+`player-clips.json`). The client's swing driver `0x141d58a70` walks the clip's damage patterns and gives every entity it finds
+to the hit (`0x141d54810`, `0x141d55a60`); the action's target object is not asked for. So a strike without a target strikes
+what its pattern covers from the player's cell towards the aimed cell:
+A pattern with `previous_patterns_to_exclude_from` (`excludes`) leaves out whom the patterns before it struck: they are one hit
+(Haemorrhage's slash: a wide arc close by, then a narrow cone as far as the hand reaches; `Poe2PlayerSwing.Hits`).
+
+- *Range* (`0x141d562f0`): the pattern's length when it is `fixed_length`, else the hand's maximum attack distance +
+  `melee_strike_bonus_attack_distance` (Character.ot: 2). Wooden Club 13 + 2 = 15 cells.
+  The maximum attack distance is itself the base distance + `melee_range_+` and the other melee range stats (`0x142779420`,
+  `0x142779510`): the record of a gem with its own (Haemorrhage 25) carries the sum (`InstanceGemsPoe2.WithMeleeRange`). The
+  character's own range stats (passives, gear) are not in it yet.
+- *Cone* (`0x141d59290`, geometry `0x141d57640`, test `0x141d74a40`): within floor(R' + 0.5) + the target's targeting size of the
+  apex, and within the angle (one-handed maces and swords 110 degrees). An *Hourglass* is the cone and the same turned by pi
+  (`0x14207e390`). A *Rectangle* (`0x141d59870`) as the monsters'.
+- The server tests this once, at the contact. A strike *with* a target still lands on that target alone; the client's rule would
+  strike the others in the pattern too. A Circle of a whole turn round the player (Charged Slash from Ready Stance) counts the range alone; a Forward
+  Circle (Tempest Flurry's last strike) strikes what its ring reaches (`Poe2AnimationClock.RingProgress`: 0x141d634a0, 0x141d77270); other Circle and Crescent patterns are not ported, and a clip without patterns has none: both
+  keep the area at the weapon's reach (a gap, logged).
+- *Not settled*: where the client stands after a strike at the ground. Its range test without a target (`0x1421feeb0`) holds from
+  the melee maximum less 1 (12 cells for the club) plus the step; the bot lab saw the client end about 3 cells beyond the aim, the
+  server ends about 3 short of it.
+
 **The player's melee reach** (2026-12-03; code `Poe2ClientReach.PlayerMeleeMaximumDistance`, `HandMaximumDistance`,
 `MeleeStepDistance`, the step in `InRange` / `Reach`; `InstanceSessionPoe2.PlayerAttackTime.cs` `PlayerMeleeReach`,
 `WalkUp`, used by `BeginAttack` and the gem strikes; tests `PlayerAttackTimePoe2Tests`, `InstanceCombatPoe2Tests`; switch
@@ -7324,10 +8183,11 @@ not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test
   off alone 0x4ce, both min(0x4ce, 0x4cd), else 0x4cd), A `0x14197cec0` = 100 + total_skill_area_of_effect_radius_+%_
   including_final (≥ 0) for an action without its own area terms (vt+0x4b8/+0x4c0); the step cancels in +0x228. The
   body clamp (`0x141a1777c`) is for an owner with a Monster component only. The records send no area stat: A = 100.
+- (1.0: the same without A, `0x141d812f0`; slots in "The walk to a clicked object", *An attack*.)
 - *Step* (+0x258, `0x141a4de40`, attacks only): melee_conditional_step_distance (0x3e30) / s rounded (`0x1405258b0`)
   when s = 1 + main_hand_attack_speed_+% × vt+0x758 / 100 > 1. The queue (`0x141e4ec57`) and MoveTo pass it as the range
   test's fourth argument; past (max − 1 + T)² the test (`0x141dd9439`) still holds within (max − 1 + S + T)² when the
-  stepped point's terrain lets it (`0x141d1d4f0`, `0x141d1d070`, `0x141dfc230`; not replayed: taken as in range). Gem stat
+  stepped point's terrain lets it (`0x141d1d4f0`, `0x141d1d070`, `0x141dfc230`; tested since 2026-12-25). Gem stat
   sets in gems.json carry values of 10–17.
 - *Bodies:* the player's Positioned 0/4/3 (A = 4), the monster's ObjectSize (T).
 - *Live check* (logs 2026-11-29, `gateway-held/release/speed/combat3.log`, `track-combat2.log`; Punch, max 8, Rotting
@@ -7337,7 +8197,7 @@ not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test
 - *Not derived:* whether the local player's queue walks at all: `0x14197b170` lets an action start where it stands
   for an owner whose Player component has +0x20c set and whose action answers no to +0x78 (Melee: +0x70, false), and the
   queue's walk-up branch (`0x141e4ec03`–`0x141e4ed1c`, d² > 400) runs only with +0x20c clear; what sets +0x20c was not
-  traced. The live walk-ins show the client walking. A ground attack (no target object, T unknown) keeps the old reach.
+  traced. The live walk-ins show the client walking. A ground attack: max − 1 cells.
 
 **Not derived.** That a monster's `main_hand_maximum/minimum_attack_distance` are its MonsterVarieties
 MaximumAttackDistance / MinimumAttackDistance (the client's stat source for a monster was not traced); the server used
@@ -7392,7 +8252,7 @@ jumps, `0x141ee13f0` the cell test, `0x141ee15b0` the side test).
   player's is 5). A body counts when it is not the mover, not owned by it and not on another layer; then the filter
   compares bit 15 of the two Positioned team words (`+0x1e0`) and, when it is the same, counts the body without asking
   the team table `0x142f1cc20` (only a differing bit 15 asks it). By the code every monster would be a body to every
-  other; the client draws them overlapping, so the server passes only the player and the minions ("Monster bodies on
+  other; client 0.5.5 drew them overlapping, 1.0 does not ("Monster bodies on
   the client"). Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
   r = mover max(object_size, secondary) + the body's max(object_size, secondary), the centre too for r ≤ 2 (its inside
   cannot be reached from outside). Pushing: `0x141df03c0` lets a mover through a body whose pushiness (type data
@@ -7419,6 +8279,11 @@ call `0x141e50b10` (`0x141e5e748`), which restarts the 0.25 s timer; the aim is 
 it walks the waypoints at its speed and stands at the end. The server's estimate does the same from its own position
 (the client's when the server last saw it), with the player's and the minions' bodies where its estimates have them;
 the server's own leg (its target and stop time) stays its plan, and its stop leaves the estimate where the walk got to.
+The search asks for a way to the aim, so an aim past the target sends it past the target: until 2026-12-26 every direction was
+180 units long, and behind a full front (G1_2, seed 2) the aim lay beyond the player. From one cell the search found a way
+round everyone, from the next it did not and went back, 99 to 178 cell changes in 17 s. A target nearer than 180 units now
+gets a direction that ends on it (`MonsterWalk.DirectionTo`: ceil(cells / 0.092), which the client's floor turns back into those
+cells). What length the official server sends is not known.
 
 **Before and after** (`monster_sync.py` on `logs/gateway-session-1201-afternoon.log`, 128 targeted presses, each the
 client's own cell of a monster), the logged orders replayed, `--model path` running the client's search itself under
@@ -7451,6 +8316,52 @@ the switch on (the `path` trace lines against `poe2-move-path.js`) measures the 
 - The timer runs out on the first frame after 0.25 s; the port re-paths at exactly 0.25 s. A monster in an action does
   not walk (the server already holds its walk until the client's action ends).
 
+## Monster attack speed on the client (2026-12-25)
+
+Static RE of 1.0 (build 27491293) and the lab's film of four archers under a rare's speed aura (`monster_mod_speed`).
+Code: `MonsterAttackSpeed`, `AuraTick` (`InstanceSessionPoe2.MonsterMods.cs`), `Poe2MonsterRarity.SpeedStats`. Tests:
+`MonsterModsPoe2Tests`, `MonsterHitSyncPoe2Tests`.
+
+- *Seen.* The server attacked every 1.22 s, the client played 1.5 s: each attack began about 0.3 s later than the one
+  before, up to 1.1–1.3 s, then the client left one out. The aura's buff was sent, its values were not.
+- *The rule.* The animation request (`0x141d7b0a0`) of an action whose time is its clip (`0x6aa2`, every monster's) asks
+  for the clip's length ÷ the speed of vt+0x7c0 (`0x141cfc820` → `0x141d860a0`): an attack's 1 + `main_hand_attack_speed_+%`
+  (`0x11d`; off hand `0x11e`) / 100, a spell's (1 + `combined_cast_speed_+%` `0x1c58`) × (1 + `0x1c59`), any other skill's
+  `virtual_skill_speed_+%` (`0x4ca9`) × `0x4dba`. The stats are the skill record's, then the monster's (`0x141c175b0`).
+  They are virtual: the client makes none of them from `attack_and_cast_speed_+%`. It is asked at the action's start, so a
+  swing under way keeps its speed; the action speed (chill, Temporal Chains) moves the swing under way.
+- *Built.* A monster's Stats carry `0xed`, `0x11d`, `0x11e` and `0x1c58` for its own modifiers, and a `0x1d3` sets them again
+  when a speed aura reaches or leaves it (own + aura) or when it is created again under one. The server divides the clip's
+  times by the same sum. A monster's own attack speed (MonsterIncreasedSpeed1, 30 %) did not reach its clips on either side
+  before. The aura's speeds are no action speed any more.
+- *Open.* A monster skill that is neither attack nor spell: the server speeds it up as an attack, the client reads
+  `0x4ca9`, which is not sent. Not seen in the real client yet.
+- *An archer late after a chase* is another cause: in the lab's log of build c0726d9b two archers of a pack attacked 0.8–1.0 s
+  later in the client for their whole fight. They started 1.4 and 2.8 cells from pack mates, inside their bodies, where
+  the client does not let them walk; the server walked them straight on, so its attack came while they were still out of
+  range. A replay of that log with the bodies holds both of them back (by 2.6 s and more, longer than seen), and without bodies
+  none. The next section's rule and the spaced packs are the fix; the first attack after a chase is still to be measured.
+
+## Monsters that regenerate life (2026-12-26)
+
+`InstanceSessionPoe2.MonsterRecovery.cs`; `data/poe2/monster-heals.json` (`monster_heals.py`); tests `MonsterHealsPoe2Tests`.
+
+- An `execute_geal` skill's SkillID is the Id of an ExecuteGEAL row. Its script names the buff, the seconds and the value:
+  "triggerer.AddBuff( monster_mod_rejuvenation, 4, 330 );" is life_regeneration_rate_per_minute_% 330 for 4 seconds. Column _5 is
+  the radius (read as the units of the other areas), _25 the side it reaches (2 allies, 1 enemies: from all 357 rows).
+- The Healing Nova (`MonsterHealingNova1`, rares only) now rolls: every 9 seconds (1 second charge-up, then a cooldown of 8
+  that does not recover meanwhile: inferred) the pack within 50 regenerates 22% of its life over 4 seconds, a unique 10% over 2,
+  the bearer nothing. The player within 50 has 60% reduced recovery rate of life for 4 seconds. The server has no recovery rate of
+  energy shield. The daemon itself, with its effect packs, is not sent: the client shows the buffs only. Not seen in the game yet.
+- Moves: the Oathsworn's light (15% over 3 seconds, removes ignite, chill, freeze and shock), the Foul Blacksmith's mushroom (15% over
+  3 seconds; that MMSCenobiteMortarHeal makes it is read from the names), the Ngamahu Ravager's roar (200% a minute for 20 seconds).
+  They are aimed at the ally with the least life in range, and wait until one is hurt (ours).
+- Magnus and Ultor lay Consecrated Ground with their slam: 1% of life a second for monsters on it. The player on it has the
+  buff ground_consecration_enemy.
+- Open: the Blood-fevered Wisewoman's and Tawhoa's heals (no numbers in the client), the Vaal banner (AddBuffToTarget 1008: 30% a minute
+  for 6 seconds, but its trigger is the server AI's), the immune pulse of MonsterImmuneAura2 (2000% a minute; that modifier does not
+  roll), and GATwilightOrderTenderizerBeginPerformance, which has the ground's numbers and no ground.
+
 ## Monster bodies on the client (2026-12-04)
 
 Static RE of Steam build 26744644 against the client's own drawing (the 2026-11-29 tracks) and a replay of
@@ -7458,8 +8369,43 @@ Static RE of Steam build 26744644 against the client's own drawing (the 2026-11-
 (`InstanceSessionPoe2.MonsterSync.cs`), `MonsterWalk.KnownCell`; wave 85's `MonsterCrowd` separation and routing, `Displace`
 and the `push` trace lines are removed. Tests: `MonsterBodiesPoe2Tests` (5), `MonsterSyncPoe2Tests` (the crowd's 6 tests
 removed). Tools: `scripts/re/poe2/monster_sync.py --bodies --packs <cells> --no-push`. **Switches:**
-`Game_POE2_MONSTER_CROWD` is gone; `Game_POE2_MONSTER_BODIES=1` (off) makes the other monsters bodies by the client
+`Game_POE2_MONSTER_CROWD` is gone; `Game_POE2_MONSTER_BODIES` (on; `0` off) makes the other monsters bodies by the client
 code's rule.
+
+**Client 1.0 (build 27491293) keeps them apart.** The rule is the one below at new addresses (step `0x1420f4710` → grid query
+`0x1421133c0` → `0x1421168a0` → `0x1420f5210`), with each body the larger of the variety's two sizes ("sizes" in "The player's melee
+reach"); a walk begun inside a body gets out of it ("The way out" below). A replay of the server's orders against the client's own cells
+(lab soak of 2026-12-23, 764 intervals between two readings of one monster) ends within 2 cells of the client in 525 without monster
+bodies, 536 with the first size alone, 577 with the full bodies; of the moved ones the 75th percentile falls from 5.1 to 2.4 cells. Walls ask only the object size
+(`+0x1f8`), not the larger one: with that 584.
+So the server walks them the same way by default, and lets none start inside another: pack members (`Poe2MonsterPacks.Place`,
+`sizeOf`) and summoned ones (`StandingCell`). The rest of this section is build 0.5.5, which drew them overlapping.
+A path is searched round the bodies as they are then, so two monsters that walked at once came inside each other (sizes 3 and 3, 5
+cells apart) and no step was free from there. The estimate's steps are therefore asked against the bodies of the moment on every
+tick (`MonsterWalk.KeepOff`, `KeepMonstersApart`), as the client's walk asks every cell it enters. An estimate that is inside another
+body all the same (an anchor moved it) walks out by the client's rule. The
+place a monster takes round the player (`ChaseGoal`, the server's own AI) is kept while it is free, all round the player.
+*The way out.* The step check lets a blocked step through while bit 2 of Positioned `+0x1e4` is set (`0x1420f4fd1`–`0x1420f5110`) and
+clears the bit at the first step that nothing blocks (`0x1420f4ffb`); a wall (reason 2) still stops it. MoveTo's search
+(`0x1421ffb60`) sets it at `0x1421ffd6c` when the path has a waypoint and the older search `0x1421bc5e0` says that the start is on
+ground too narrow for the mover or inside a body (its out byte, `0x1421bd45e`; the newer search `0x1421bea20` writes 0 for a free
+start, `0x1421bf112`, and hands any other to the older one). So such a walk goes through every body until its first free cell, at
+the start of a walk and at each re-path. Server: `Poe2Bodies.WalkUntilBlocked` (`wayOut`), `MonsterWalk.KeepOff`. *Not traced:* a blocking body whose
+type data `+0x6c` is not 0 is let through only when the query `0x142113820` at the mover's own cell says so; the ten other
+setters of the bit (skill actions, such as `0x141e81974`, `0x141f26640`); a world whose object has `+0x1b4` 0x29 uses a smaller
+circle.
+From ebfcee6f (2026-12-25) until 2026-12-26 the server knew neither this nor the check on every tick: two monsters came inside each
+other and stood there for good (4099 and 4100 in the lab's walk through a pack in G2_3, 37 s), while a direction went out for them every 0.26 s and the client walked on.
+`Game_POE2_MONSTER_WAY_OUT=1` turns this on; off, a body the monster stands in is left out of its search until they are apart (the lab's film of
+2026-12-26, before and after with different packs, does not settle whether client and server stay closer together with it).
+The server gives the way out only to a walk whose start `KeepOff` has let it into: a re-path due between two ticks can begin on a
+cell not asked yet, where the client would have stopped first.
+*A locked doorway (open).* By this rule three bodies can lock in a door with no way for any of them: 8 monsters held behind a door
+for 8 s, then the player goes on. With sizes 2 and 3 all 8 come through doors 9 to 25 cells wide; with size 4 a door of 9 cells lets 3 through and one
+of 13 cells 4 or 8, with size 5 doors of 9 to 17 cells 2 to 8 (before the check on every tick 1 to 6 of 8 with nearly every size and
+width, inside each other). What the official server does with such a pack is not known.
+What still differs in the replay: an action started out of the client's range walks to its target first, and a clip that moves
+the body (its events "move") is followed for companions and ordinary monsters, not for bosses ("A clip that moves its actor").
 
 **What the client's code does.** There is no separation steering and no push between monsters.
 - *A body* is a whole-cell disc. The path search stamps it as a ring ("The client's monster path search"); the
@@ -7506,13 +8452,13 @@ code's rule.
 The first row is the session's own estimates (its `push` lines came with a new move at once, so `--no-push` replays
 the same); the others replay its orders through the client's own search under the emulator.
 
-**Decided.** The server does not keep monsters apart, since the client does not: a walking estimate is the client's
+**Decided for 0.5.5.** The server does not keep monsters apart, since the client does not: a walking estimate is the client's
 path walk round the player's and the minions' bodies only, as since `a74585c`. Wave 85's circles (radius
 (ObjectSize + 1) / 2), the routing round them and the pushes out of them moved the estimates where the client never
 drew its monsters, and are removed with `Game_POE2_MONSTER_CROWD`. `ChaseGoal`'s spread of goals round the player
 stays: it is the server's AI, not a position rule. The code's rule is ported (`Poe2Bodies.Blocks`, `WalkUntilBlocked`
 on the stepper's cells; the other monsters' cells from the paths already made, `MonsterWalk.KnownCell`, so a search
-never starts another) behind `Game_POE2_MONSTER_BODIES=1`.
+never starts another) behind `Game_POE2_MONSTER_BODIES`.
 
 **Open.** Why the client skips monsters that its code counts: a monster's virtual_phase_through_objects (the stat
 calculators `0x1422fc2be` … read key `0x10a2`), the path context's `+0x30`, the entries' category on the client (a
@@ -7562,6 +8508,8 @@ takes for its own input, which the server's Actor must agree with). For the use 
   interaction (`0x141e4eb3b`-`0x141e4eb88`);
 - Q a move (action `0x2909`) or an interaction (`0xc266`: pickup, talk, chest): starts (`0x141e4e7e4`);
 - Q the same skill as C: waits (`0x141e4ed3b`; also on every earlier path); C of type Travel (`0x4f`): waits;
+- C of type ReadiedStance (ActiveSkillType row 256; new in 1.0, `0x142210cbf` in its test `0x142210250`): Q starts. No
+  gem's effect has the type;
 - else Q starts before C's lock and waits after its start (`0x141e4ed77`, `sete` on `+0x2a0`).
 A waiting Q is dropped once now passes its arrival + `action_allowed_queue_time_override_ms` (Stats `0x448f`; the dodge
 roll 100, the grenades and crossbow ammo 1000) or 400 ms (`0x190`, `0x141e4efc5`-`0x141e4f02a`), except a move and a
@@ -7598,7 +8546,24 @@ window (its event 293-309 ms in), where the rule below holds all of them but the
   its window ends its movement there (`EndRollForSprint`). A stun drops the waiting use (InterruptActionsForDuration
   `0x141e601a0` drops the queued actions, as `StunPlayer` notes).
 
-**Replay** (the recorder's 0x1a5-0x1ad inputs of both streams into a session with the user's gems, no monsters, moves or
+- The skills without a behaviour (Unearth, `Poe2SkillKinds`, the ballistas, effigies and Nightmare) have an action time too
+  (`BeginCast`); before, each action ended at once for the queue, so any use cut it. The 1.0 client's base time
+  (`0x141d85970`): a spell its virtual_base_spell_cast_time_ms, an attack its hand's time, any other skill its
+  GrantedEffects CastTime (vt+0x838 = `0x141d86980`, row `+0x4c`; the 0.5.5 client took 1 s there). Its speed for the
+  last kind is virtual_skill_speed_+% and combined_skill_speed_+%_final (`0x141d862e4`, `0x141d86310`), which our records
+  do not carry, so neither side applies them. A raise or a corpse's explosion is released at its clip's contact, and a cast
+  cut before that raises and explodes nothing. A use refused for its mana cuts nothing. Curses, marks, offerings and
+  warcries take effect at the contact too, and a mark waits for its own cooldown. A totem skill (type SummonsTotem) does not take that base
+  time: the start of all its action classes (ShockwaveTotem, GenericDeployTotem, MetaTotemBase, MetaSpellTotem,
+  MetaAncestralTotem; vt+0x1b8 = `0x141c2c6f0`) asks the placing animation for 0.8 s over 1 +
+  virtual_totem_placement_speed_+% (`0x141c2c975`-`0x141c2c9b7`, duration kind `+0x50` = 1), and the totem is placed at its
+  contact (vt+0x248 `0x141c2b670`, `0x141c2bdf0`). A persistent skill has a time only when the player's ACT has its
+  animation: Tame Beast, Soul Crystal (1 s) and Dead Ringer (0.5 s; its start `0x141cd7950` goes on to the generic
+  `0x141d7f480`). Most name no animation, and the ACT has none for Raise Spectre's and Demon Magus' (its start
+  `0x1420515e0` asks for row 172 at its natural speed): what the client's action does then was not traced, and the
+  server's ends at once. All of this is read from the executable, not seen live.
+
+**Replay** (the recorder's 0x1a5-0x1ad inputs of both streams into a session with a tester's gems, no monsters, moves or
 items; a client that starts each `0x1c8` at once and draws a cast when the next `0x1c8` comes after its contact):
 before, 465 Spark casts, 383 drawn and landed, 20 drawn and never landed, 3 landed and not drawn, 58 landed more than
 50 ms after the client's contact (up to 1.97 s); after, 413 casts, 403 drawn and landed, none drawn and not landed, 1
@@ -7648,6 +8613,39 @@ Static RE of Steam build 26744644 (capstone, `scripts/re/poe2/fn.py`, `around.py
   the answers' transit 25 → 7 ms median.
 - **To check live:** `hit_latency.py` on a new session against these numbers; the monsters' deferred damage in beat
   frames an answer shortened.
+
+### The pause when a pack dies (2026-12-25)
+
+A tester felt a small hitch at mass kills. The Gateway's log of that session shows the session held for 41 to 155 ms at several of
+them (the time between a heartbeat's arrival and its handling; 99 % of 3142 wait 3 ms or less), while a frame is 33 ms. A tester's Deadeye
+against 20 monsters that die in one tick, in the test world on the same PC, seven warm runs each: 46 to 88 ms and 39 MB before, 12 to 22 ms
+and 5 MB after, with the same messages byte for byte. What took the time, all of it work with the same result every time:
+
+- `Poe2OffenceStats` put together and compared the names of all conversion and weapon calculators for every stat asked for,
+  hundreds a hit. They are a table now.
+- `Poe2Drops.Roll` searched every item type for what the level can drop, for each kind of drop and each death. Kept per item table and level.
+- The character sheet was built more than ten times a tick. Kept within one tick (`CurrentSheet`, `KeepingSheet`), made again when a
+  part of it changes.
+
+The first pack after a start of the test process still takes longer (87 ms, 141 before): the code is compiled then. Test:
+`KillHitchPoe2Tests` (by what is allocated). In the real client (lab, normal priority) a pack holds the session for 15 ms (81 before), the
+first after a start for 62 ms (86 before), and no frame after a kill takes over 25 ms (9 before).
+
+*The warm-up.* So the Gateway plays the first pack itself at its start (`Poe2WarmUp`, `Program.Poe2WarmUp.cs`): 32 rounds of twelve monsters
+killed with Lightning Arrow and the bow, and two of a melee monster and an archer that find their way round a wall and strike, in a session without
+saves and with generators of its own. It runs on a thread below the others and takes 3 to 5 s next to the first login, which took no longer
+(median 12.7 s to the area, 13.3 without). The bot's first pack in the Crypt, headless and below normal priority on a busy PC, five runs
+each: the longest tick is 27 ms in the median (21 to 65) with it and 93 ms (59 to 123) without. Not measured in the real client yet.
+Switch: `Game_POE2_WARM_UP=0` leaves it out. `Game_POE2_SLOW_MS` sets from how many ms the log names a slow tick (one frame).
+Test: `WarmUpPoe2Tests`.
+
+### The chase's route (2026-12-25)
+
+The lab's log has ticks of 35 to 46 ms every quarter of a second (11:03:08 to 11:03:20) while some ten monsters chased, most of them from
+up to a thousand cells away: they decide in the same tick, and each searched its route (`GridPath.Route`) through 12,000 cells for 4.6 ms, asking
+the walk map up to nine times for a cell and its walls. The search now keeps what it knows of a cell in arrays used again by the next: 1.3 to
+1.8 ms for the same monsters, 7 KB instead of 558 KB a search in the mean, the same route in all of 1400 random searches on that map. Test:
+`GridPathRoutePoe2Tests` (against the plain search). Not measured in the real client yet.
 
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 
@@ -7791,53 +8789,128 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
 - The roll's `0x1a5` is answered with its `0x1c8`: from the walk estimate's cell, target that cell + the use's cell,
   skill `0x103`, the use's flags, no target object, sequence `0xffff`. It replaces the action in progress (its pending
   hit is dropped).
-- The roll's record carries `dodge_roll_base_travel_distance` and `dodge_roll_travel_distance`, 46.
-- The server estimates a 1 s roll using the player's movement speed, including the sprint's +5000 while sprinting.
-  It starts in the walk direction when moving, otherwise towards the aim or the last action's facing. The estimate
-  checks every crossed cell, diagonal corners, quest gates and checkpoints. A reported cell can correct the estimate
-  during a roll if the path to it is clear.
-- **WASD steering.** Hold a movement key, tap Space and change direction during the roll. The server bends the
-  remaining distance up to 30° either side of the launch direction. That limit is an initial tuning choice.
-  The `0x63` message identifies directions only, so the server recognises axis and diagonal movement as WASD.
-  A stationary launch, a cursor re-aim, a release or a reversal keeps the current trajectory. The usual `0x64`
-  echo carries the input. Walking resumes in the full requested direction when the roll finishes.
+- The roll's record carries `dodge_roll_base_travel_distance` and `dodge_roll_travel_distance`, 46, and for 1.0 the stat
+  set's `action_attack_or_cast_time_uses_animation_length` (`0x2cee`) with the virtual stat the client reads (`0x6aa2`).
+- The server estimates a roll of 1 s / √(1 + movement speed), including the sprint while sprinting, along the
+  clip's root motion ("The roll in client 1.0"). The sprint's start (0.5 of the clip) and the action queue's lock window
+  shorten with it. It starts in the walk direction when moving, otherwise towards the aim (cut to 3 cells) or the last
+  action's facing. The estimate
+  checks every crossed cell, quest gates and checkpoints. A reported cell can correct the estimate during a roll if
+  the line to it is clear, unless the player was there within the last 0.1 s ("The client's cell in the `0x63`").
+- **Keys in a roll change nothing of it.** Pressing the roll is the commitment (a tester's rule, 2026-12-27), and so it is in the
+  client: the roll keeps the angle of its start (`+0x48`), a re-aim is a no-op, a direction never cancels it. Until then the server
+  bent the way left by up to 30° towards a new key, which had no source and put the two sides apart. At the roll's end the
+  walk goes by the keys of that moment. A skill may cut the roll from its lock window's end on (0.8 of the clip), as in the client.
+- **Round the monsters, after what the client says** (2026-12-27). Seen in the lab: six rolls through a pack with the key let go 0.31 s
+  into them, the shot 0.35 s later, still inside the roll: 0, 1.0, 2.2, 2.2, 4.2 and 8.0 cells apart. By the server's walk map four of
+  the six ways came within three cells of a wall (1.0, both 2.2 and 4.2), so only the 0 and the 8.0 are clean, the latter 12 cells from any wall. Both
+  worst rolls went round something, most likely monsters (inferred); with nothing in the way the ends agreed. Two causes, both ours. The track took the
+  monsters as they stood at its start, the client looks in every frame: now it is made anew each 0.1 s when one has moved. And
+  a cell the client named put him back to where he had been one to three frames before, while the clip's time ran on: up to 3 cells
+  of the way were lost. Now such a cell beside the server's way moves the roll and the way behind it over by the difference and
+  takes nothing off it (`RollMovedOver`), for the records while a key is held too. Without a key no cell comes, so for
+  the rest of the roll the server is alone: what is left apart comes from monsters that stand elsewhere on the two sides.
+  The bounds are ours: a cell counts as on the way when he was within one cell of it in the last 0.05 s (0.1 s without records), and none
+  further from the roll's start than the clip has carried him and 4 cells counts. Not seen live yet.
 - A held skill's next action waits for the roll's end. A roll pressed during a roll gets no answer unless it comes in
   the roll's last 100 ms (the queued slot drops the roll's action after its `action_allowed_queue_time_override_ms`,
   read at `0x141e4efc5`); then it starts at once, from the player's cell then. Queued for the first roll's end with its
   predicted end cell, chained rolls threw the player back whenever the client's roll had ended elsewhere.
-- A roll blocked on its straight line goes round by the client's path search (`Poe2Pathfinder.Find`, `RollPath`), as far
-  as the roll's distance. Stopped at the wall, the next roll started cells away from the client's player. Monster bodies
-  in the way are not modelled.
-- The sprint (wave 43) is unchanged; when it starts at the roll's `sprint_start` (0.5 s) the estimate ends the roll's
-  movement there and walks on in the direction at the sprint's speed (our model of the re-targeted controller).
+- A roll into a wall follows the client's rule frame by frame ("The roll in client 1.0"), at the lab client's 30 frames a
+  second. Monsters in the way: "Bodies in the player's way".
+- When the sprint starts at the roll's `sprint_start` (0.5 of the clip) the roll goes on to its end in the sprint clip,
+  53.6 cells in all; the walk at the sprint's speed follows it.
+
+**The roll in client 1.0** (27491293; static, and a live sweep of 16 standing rolls, 2026-12-23).
+- *The aim.* When a player's action starts without a target object, its target is cut to the skill's range (none for the
+  roll) and, when that is within 3.0 cells (`0x141c1e3a7`), put at the player's cell + floor(3 × direction + 0.5) an axis
+  (`0x141c1dfb0`, `0x1401d67a0`); a target that was within 3 cells itself is kept. The roll's angle (`0x141ed54e0`) is the
+  one to that cell, so a standing roll goes one of 16 ways: aimed at (-19, 29) it ends at (-26, 38). The rule gives all
+  16 live end cells. The direction walk still wins while the player walks.
+- *The way over time.* The roll's start (`0x141ed5850`) hands Positioned the clip's root motion (`0x1420f5ac0`, step
+  `0x1421af910`, linear between samples `0x1421bb110`). The 61 samples are the same in every plain clip of
+  `BaseDodgeRoll/OneRig.amd`: half the way after 24 % of the time, 90 % after 74 %.
+- *The time.* The animation request (`0x141d7b0a0`) plays the clip's own length when the skill has `0x6aa2`, else the
+  GrantedEffects CastTime (750 ms), times 1 / √((1 + `0x7437`/100) × (1 + `0xed`/10000)) (`0x141df68f0`). Without the two
+  stats in our record the live rolls took 0.73–0.77 s; the data's 1.0 s with them is not seen live yet.
+- *Into a wall.* The end is no fixed cell. At the start (`0x141ed5850`) and in every frame with more than a cell left
+  (`0x141ed61c0` → `0x141ed62b0`) the client searches a path (`0x1421c1fc0`) from its cell to the cell max(what is left,
+  10) further along the roll's angle (`+0x48`, `0x141ed7010`). It takes the path's first waypoint: the search stores the
+  path's end first and the player's cell last (`0x1421bdcb9`, `0x1421bdfbb`), and the roll reads the entry before the last
+  (`0x141ed71cf`), its own cell without a path. The new target is what is left of the way, straight towards that waypoint
+  (`0x141ed6bd0`, rounded to cells), cut at the last open cell of the line (`0x141edfe30`, which does not look beside a
+  diagonal step). While moving, the target is kept when the first two cells of the line are not open (`0x141edfbf0`).
+  So a roll aslant into a wall slides along it for its whole way: three live rolls in G1_13_1 (2026-12-24) end within 2
+  cells of the rule (`RollWallPoe2Tests`), where the server had stopped 6 to 8 cells short.
+- *Beside the campfire in Clearfell* (live 2026-12-25, G1_2 seed 1, from (1148, 1340) aimed at (-23, 12); from pictures): the
+  roll runs along the chopped logs and stumps, which both walk grids close; the fire's models have no hull. The client ended
+  3 to 4 cells short of the server's (1110, 1364) in 8 of 8. The rule replayed with uneven frames from any part of the cell
+  spreads over 2 to 3 cells; at 46 cells instead of the speed's 48 it gives the client's end. Whether the client's roll takes
+  the movement speed (`0x141df6ac0` multiplies by it) is not seen on open ground. Once the client stopped after 16 cells
+  and ended its re-aims after 0.2 s: not explained.
+- *Head on into a wall the rule does not settle on one end.* It hangs on the part of a cell the roll starts at and on the
+  frame rate: 953 to 967 in y for one live roll. The live ends are among those from a cell beside the server's from-cell;
+  the server cannot tell which one the client takes, and the client's next `0x63` puts it right.
+- *Into a sprint.* On `sprint_start` (`0x141df6250` → `0x141ed68e0` → `0x141ed71f0`) the client puts `DodgeRollSprint` in at the
+  same time of the clip and rolls on by that clip's root motion, with the part of the way that clip has left
+  (`0x141ed6b40`): 46 × (0.762 + 1 − 0.596) = 53.6 cells by the roll's end. Live, 1.33 s after a roll's start the client was
+  69 cells on (6 rolls, 68 to 71). The server had walked on at the sprint's speed from 0.5 s, 10 to 12 cells ahead.
+- *The sprint's turn* is in wave 43.
+
+**The client's cell in the `0x63`** (the position patch, live 2026-12-24). The cell is where the client was when it wrote
+the message; it walks on the old way until the echo, and by then stands where the server's estimate is. Put back on the
+reported cell, the echo's line lay up to 3 cells beside the client, which keeps its place on an echo and bends onto the
+line: the jumps in 3 of 12 lab walks. So the server keeps its own cell when the reported one lies on the way it walked in
+the last 0.1 s (`DirectionWalk.Passed`; the 0.1 s is our bound, three frames at 30 a second), and takes any other.
 
 **Not settled** (the live checks below).
-- The roll's play rate (we take 1.0 s: the clip's length, `action_attack_or_cast_time_uses_animation_length`) and
-  whether the movement is linear; chained rolls along walls and through monsters.
-- What the controller does after the sprint chain (`0x141b9b5c0`; the `_sprinting` clips' 639 units).
+- Chained rolls along walls and through monsters.
 - A skill used during the roll: a server `0x1c8` is never queued by the client (flag `0x8000`, "The action queue"); the
   action queue now holds the use until the roll's lock window ends (`dodge_roll_*_01`: 17-800 ms of 1000) and sends its
   `0x1c8` then; a move or a pickup waits for the roll's end. Where the player stands when that action starts (the roll
   cut at 0.8 s) against the walk estimate is not checked.
-- Avoiding hits: the dodge window is the timeline's `ActiveDodgeEventType` 0–0.5285 s; 279 GrantedEffectStatSets carry
-  `base_skill_can_be_avoided_by_dodge_roll` (Stats row 18274), 28 `base_skill_cannot_be_avoided_by_dodge_roll_or_
-  blocked`. The server's rule is not in the client and the monsters' hit code belongs to another change, so no hit is
-  avoided yet.
+
+**The player's own roll stats** (on; `Game_POE2_ROLL_STATS=0` turns it off). Seen in the lab on 2026-12-26 with Lioneye's Glare,
+three rolls, client and server alike: 67.2 cells for the first, 39.6 and 40.3 for the ones soon after. A changed roll speed was not looked at. The 1.0
+calculators: `dodge_roll_travel_distance` (`0x142822e80`) = `dodge_roll_base_travel_distance` (the roll's 46 and the player's) +
+`..._+_if_dodge_rolled_recently` or `..._+_if_not_dodge_rolled_recently` + `..._+_while_surrounded` when surrounded;
+`virtual_dodge_roll_speed_+%` (`0x142643060`) = `dodge_roll_speed_+%` + `..._if_not_dodge_rolled_recently` when so. A roll
+whose sums differ from the record the client has sends that record anew right before its `0x1c8` (`RollRecordChanged`), and
+the server rolls by what it last sent. A roll chained in the last 100 ms of another keeps that one's stats on both sides:
+whether the client bears the record replaced under a playing roll is open. Not in it: Cast on Dodge's quality
+`cast_on_dodge_dodge_roll_distance_granted_+`. Still for the lab: Decree of Flight.
+
+**What a dodge roll avoids** (static RE of 27491293; unit tests, not yet tried live; `Game_POE2_ROLL_AVOIDS=0` turns it
+off). The client has the whole rule, three times over: `0x141d54746` and `0x141cfa668` (a skill gathering its targets) and
+`0x14221c163` (the damage of a hit). A target is left out when
+- its Actor bit `+0x2b1 & 0x20` is set. The timeline event `ActiveDodgeEventType` sets it (`0x141c240f0`) and its end
+  clears it (`0x141c24140`): 0 to 0.52852 of the roll's 1.0 s clip, so a faster roll has a shorter window;
+- its `virtual_dodge_roll_cannot_avoid_damage` is 0 (`0x142802410`: `keystone_bulwark` or
+  `base_dodge_roll_cannot_avoid_damage`);
+- and the skill's `skill_can_be_avoided_by_dodge_roll` is set, or the target's `dodge_roll_can_avoid_all_damage` (a unique's
+  "Dodge Roll avoids all Hits": every hit, but in the same window, not in the whole roll).
+
+`skill_can_be_avoided_by_dodge_roll` (`0x1427f9fc0`) is 0 with `base_skill_cannot_be_avoided_by_dodge_roll`,
+`..._or_blocked` or `..._or_evaded_or_blocked`; else 1 with `base_skill_can_be_avoided_by_dodge_roll`,
+`skill_is_strike_skill` (the flag of the skill type Strike) or `is_projectile` (`0x142707980`: `base_is_projectile` without
+`is_not_projectile_override`). So a strike and a projectile are avoided, and an area only with the flag.
+`monster_hit_types.py` writes it as `"dodge"` of each hit in `monster-hit-types.json`; `RollAvoids`
+(`InstanceSessionPoe2.Dodge.cs`) asks it at the hit's contact. An avoided hit sends nothing, no `0x1cd` either.
+A skill the data does not know is not avoided. A shot that is avoided ends there on the server; whether the client's flies
+on is not checked. Ground effects are no hits and are not avoided. Tests: `RollAvoidsPoe2Tests`.
 
 **To check live** (`Game_POE2_TRACE=1`, `scripts/re/poe2/track_player.py`):
 1. Stand, put the cursor away from the player, tap Space: the log shows `0x1a5 … 00000103` then `=> 0x1c8` with skill
    `0x103`; the character rolls about 46 cells towards the cursor in about 1 s and stands at the end. Walk off: the
    `0x64` echo is at that cell and the player does not jump back. If the roll plays without moving, the record's `0x57fa`
    is not read (the client logs "base travel distance <= 0").
-2. Walk with WASD and tap Space with the cursor elsewhere. Keep D held, then add W halfway through the roll.
-   Compare the visible turn and the next reported cell with the estimate in `DodgeSteeringPoe2Tests`. The client's
-   response and turn limit still need live comparison. Repeat near a wall and check for a snap on landing.
-3. Roll into a wall: note where the client stops against the server's cut.
-4. Hold Space while walking: the roll, then at about 0.5 s the sprint (`0x1d3` with `is_sprinting`); compare the cell
-   reached 1 s later with the echoes (a gap means the controller goes on rolling after `sprint_start`).
+2. Walk with WASD and tap Space with the cursor elsewhere. Keep D held, then add W halfway through the roll: it goes
+   straight on, and he walks both ways' diagonal from its end on. Repeat near a wall and check for a snap on landing.
+3. `movement.roll-wall`: aslant both sides within 2 cells. Head on they may stay some cells apart (above).
+4. `movement.sprint`: hold Space while walking; both sides together through the sprint's start and its end.
 5. Tap Space twice 0.2 s apart: one roll; 0.95 s apart: two rolls back to back.
 6. Roll, then click a monster at once: the punch's `0x1c8` from-cell against where the client stands when it swings.
-7. Boots with movement speed: the roll lengthens by √(1 + increase).
+7. Boots with movement speed: the roll lengthens by √(1 + increase) and takes 1 s over the same root.
 
 ## The player's from-cell — the walk estimate's drift measured (2026-11-30)
 
@@ -7890,12 +8963,12 @@ The causes, read in the logs at each offset of 5 or more:
   walked to 2 cells from the item; the client does not walk within 20 cells (fixed below).
 - *Walking into a pack or along a wall*: 19:02:49.264 (`gateway-stunfix-session.log`), 34 cells walked by the estimate
   in 0.66 s, 9 by the client in 1.05 s. The player blocks and is blocked (`Character.ot` Positioned `blocking = true`,
-  `base_pushiness = 30`); the estimate ignores bodies. Not done.
+  `base_pushiness = 30`); the estimate ignored bodies (since then: "Bodies in the player's way").
 - *The dodge roll* (`0x1a5` `0x103`): the client stands or rolls while the estimate walks (17:26:15.387, 17:09:03.075,
   19:02:46.376). The dodge roll's own work.
 - *An action's end*: 18:55:06.759 and 18:47:49.829, the client still in an action the server had ended (its walk 0.2 s
   later than the estimate's).
-- *NPC talk*: 17:26:07 (`gateway-hitfix-session.log`), 26 cells (`TalkReach` 6 is ours; the client's rule is below).
+- *NPC talk*: 17:26:07 (`gateway-hitfix-session.log`), 26 cells (the reach was then 6, ours).
 
 **Speed.** `Character.ot` `Pathfinding { base_speed = 37 }` is the player's base (Positioned `+0x550`); the speed
 (`0x141dda660`) is base × (1 + max(`0xec`, −10000) / 10000) × (1 + `0xc39` / 100) × `+0x55c`, capped by `0x44a`.
@@ -7916,12 +8989,13 @@ target's InteractionAction override (`+0x1da`, `+0x1db` for kinds 2 and 3) raise
 from it, and items 11–17.9 cells away were taken with no step.
 
 **Built.**
-- *Pickup reach 20* (`PickupReach`, was 2 with a slack of 5): the estimate walks only what the client walks, max(0,
-  distance − 20), and takes the item on arrival.
+- *Pickup reach 20* (`PickupReach`, was 2 with a slack of 5): the estimate walks only what the client walks, up to 20
+  cells from the item (24 in 1.0; "The walk to a clicked object"), and takes the item on arrival.
 - *A stun or a freeze holds the walk* (`HoldWalk`) instead of placing the estimate standing: InterruptActionsForDuration
   (`0x141e601a0`) leaves the stored direction (Actor `+0x400`), which the Actor tries again each frame it has no action
   (`0x141e516f8`–`0x141e5171b`), so the client walks on when the stun ends with no new `0x63`. A `0x63` during the stun
-  turns the walk but no longer ends the hold; a cleansed freeze ends it.
+  turns the walk but no longer ends the hold; a cleansed freeze ends it. Of a stun, a freeze and a scene that overlap the last
+  one to end counts, also after a dodge roll during it (2026-12-26).
 
 **After.** The same logs with the pickup rule applied to the from-cells that came from a pickup approach (a model of
 the fix; it changes 12 from-cells): known cells ≥ 5 from 29 to 27, ≥ 10 from 18 to 16, max 43 → 33;
@@ -7929,8 +9003,204 @@ with the moved-alone lower bounds, ≥ 5 from 60 to 53, ≥ 10 from 41 to 33, p9
 replayed from the logs (no walking stun among the offsets). Live, after the next session: `position_drift.py` on its
 log.
 
-**Not done.** Bodies blocking the estimate; the NPC and chest reach (`+0x1f8` not mapped); the action-end timing of
+**Not done.** Bodies blocking the estimate; the action-end timing of
 skills like `0x114`; the client's 1.2 % slower walk.
+
+## The walk to a clicked object (2026-12-25)
+
+Static RE of build 27491293 (1.0). Code: `InstanceSessionPoe2.WalkUps.cs`, `Poe2ClientReach.InteractionMaximum`. Tests:
+`ExitClickPoe2Tests`, `ObjectClickPoe2Tests`, `RealWorldPoe2Tests` (every exit of the first areas and the camp's stash, on
+the generated levels).
+
+**Who walks.** The client: it gets no path and sends no steps. It sends the use (C→S `0x1a5`, wire `0x1b7`) with the object
+and its absolute cell, and acts on the server's `0x1c8`. The movement slot (`0x142212f00`) asks the action for its target
+and parameters (`0x141c1d3a0`) and calls the Pathfinding component's MoveTo (`0x1421ff3d0`): the range test
+(`0x1421fec50`, with a target size `0x1421ff090`) starts the action where the player stands; else it searches a path
+(`0x1421ffb60`; a goal 136 cells or more away is first pulled to 126) and walks it until the test holds. If it was
+walking in a direction, it sends the stop one frame later; that ends nothing.
+
+**The range.** The interaction's slots: minimum `+0x270` 0; maximum `+0x280` = `+0x278` (`0x141c27800`) − `+0x2b0` (0);
+target size `+0x2a0` the target's Positioned `+0x1fa`; line of sight `+0x298` 1. `0x141c27800` is the player's larger size
+(4) + the interaction distance (`0x141c26430`): the target's object_size + 13, a WorldItem 20, for the local player's kinds 2
+and 3 object_size + 30; an `interaction_distance_override` raises it, or replaces it when the minimum is ignored. The test
+is d² ≤ (maximum − 1 + target size)², with an open line or one closed within the target's size. So in cells: an exit
+(object_size 5) 26, the stash (3) 22, an NPC (4, override 15) 24, the waypoint (5) 26, a chest (1) 18, a portal (1, override
+20) 24, a checkpoint (2) 20, an item 24. The player's size is new in 1.0: the older build's live stops at an item (19.4 to 19.9 cells) are those
+without it. The clicks in the lab's 1.0 logs were all from 22 cells or less and cannot tell.
+
+**A click while a movement key is held** is the client's own rule (mouse controller, vtable `0x14344b828`, slot `+0x168`
+`0x1401e9960`; asked by the action chooser `0x1401e0160` at `0x1401e16ab`). With a direction held (window `+0x434`, `+0x438`; the
+squared length above 0.01) a new press on an object is an interaction only when the object is already in reach: `0x141c26510`, the
+range above without the line test. Out of reach the press is dropped and nothing is sent. So the client never starts a walk to an
+object while the player steers. It holds for every object, not only exits, and asks for nothing the server sends (positions
+apart; the sizes come from the client's own files). Live 2026-12-25: 5 clicks on Clearfell's exit label with W or D held from (995, 520), 46 cells
+from it (its reach is 26), sent nothing; let go 0.15 s before, the click was sent; an item 7 cells away was taken with D held.
+
+**The server.** Exits, NPCs, the waypoint, checkpoints, stashes, benches, wells, chests, items and portals: the player walks the path's
+way each frame and the object is used on arrival. When the way ends out of range (no way to it), nothing happens, as in the
+client. A move in a direction or another click ends the walk where it is. An attack on a breakable walks the same way into the
+attack's own reach. The sizes come from `server-objects.json` and `quest-objects.json` ("interaction": object_size and
+interaction_distance_override; a monster-shaped NPC's size is its MonsterVarieties ObjectSize) and `chests.json`; a file
+without them gives the kind's own sizes (`ServerObjectPoe2.InteractionSize`), which is wrong for the few NPCs of another size.
+
+*On closed ground* no walk began (live 2026-12-25: from there a click on the gate did nothing), so a player whom the server has there
+could not use anything until a direction key moved him. A use from such a cell first puts him back (S→C `0x1dd`) on the
+open cell he was last seen on, else on the nearest one (`ReturnToOpenGround`). Stairs, a checkpoint's travel and Resurrect
+forget that cell, or the next use would take him back to where he came from; stairs whose end lies on a checkpoint or a closed quest
+gate put him on the nearest open cell beside it (ours; whether a level has such stairs is not known).
+
+**An attack.** A melee attack goes through the same movement slot and MoveTo. Its slots in 1.0 (all 673 plain Melee vtables):
+minimum `+0x270` `0x141d81220`; `+0x278` `0x141d812f0` = the hands' maximum attack distance + attack_maximum_action_distance_+ +
+the step; maximum `+0x280` = that less the step; step `+0x2b0` `0x141d853e0`; line `+0x298` `0x141c1d470`; target size `+0x2a0`
+`0x141c1d560`: the target's Positioned `+0x1fa`, -1 without a target. So the range on an enemy is "The player's melee reach"
+unchanged, and at the ground max − 1 cells from the aimed cell (`0x1421feeb0`), with a clear line unless that cell is closed.
+Beyond the range but within the step, the action starts when the point at the range's edge has a clear line to the target and
+every cell from the player to that point is open (`0x1421ff1ff`, `0x14218b8a0`); it also fails when another body stands on that
+way (`0x1422031e0`), which the server does not test. The server (`WalkUp`, `GroundApproach`, for basic attacks, strikes and
+slams) walks the client's path and stops where the test holds against the monster's cell at that moment on its present walk; an
+order the monster gets during the walk is not foreseen. At the way's end the Pathfinding tells the Actor whether it
+arrived (its listener `0x143a924b0`: `+0x10` reached, `+8` not; both `0x14221f400`): reached starts the waiting action
+(`0x14221fb60`), not reached drops it without an animation (`0x142216c40`), so there is no swing in the air and the server's
+player is free at once (`DropAtArrival`). A held attack whose way ends out of reach starts nothing without a cell to walk, and once per attack
+time with one (ours; `HeldHasNoWay`): over with the walk, it went out again every frame (lab 2026-12-26). During the walk the attack is only the waiting use (Actor `+0x258`), which a newer use
+replaces (`WalksUp`). The server takes the mana at the click as before; when the client's side counts it is open. Tests: `AttackWalkPoe2Tests`.
+
+**The aim while a direction is held** (1.0; read in the client, 2026-12-26; the fault itself was seen by a tester and in six of six films).
+Each step asks the Actor whether it turns her (`0x14221f140`): with Actor `+0x91e` set and `+0x91f` clear (WASD, `0x1420eb820`) it writes
+Positioned `+0x1e3` = 0 and her facing (`+0x454`) stays, otherwise the step turns her to the walk (`0x1420fbf31`). The arrow leaves along
+the contact vector turned by her facing, so it flew along the walk; the aim in `0x63` and `0x1c8` was right. `+0x91e` is flag 0x02 of the Actor's flags byte
+(`0x142532410`), written at creation and by every update; the server sent 0. The client's own rule (`0x1420ead10`) sets it for a player
+who rides nothing. The player's creation data and all her Actor updates carry it now (`ActorKeepsAim`); a mount will have to clear it.
+Not seen in the client yet.
+
+**A held direction** (1.0; read from the running client's own record of 18 walks with WASD, 2026-12-26, 1171 of its searches). It is a
+Move aimed at the player's cell + floor(direction × 180 units × 0.092) an axis, searched anew when its 0.05 s timer (Actor `+0x3dc`,
+"The re-path timer") has run out, at 30 frames a second in every second frame. The aimed cell's whole numbers turn the way:
+held at (-22, 179) in the open she walked along (-3, 16) and not (-2, 16.4), 24 cells aside after 7 s (lab, G2_3, 2026-12-26 10:19:17), and up
+and right goes along (11, -12). The search takes walls and bodies together. With a
+way he walks towards it at his full speed: round a pillar, along a slanted wall, round a monster. An end that is not reached gives
+the way to the nearest cell the search met. Without a waypoint he stands, in a wall's corner or between a wall and a monster, and
+asks again every frame. His path's corners are thinned twice in 1.0: as a monster's (each kept where the line to the last kept one is
+blocked), then from the end on each corner is joined to the furthest of the next five its line reaches freely (`0x1421bfe5f`, settings
+`+0x470`, set for a Player only by `0x1421c2110`). While he walks (`0x141ecf830`) the line from his own cell starts where he is inside it
+(`0x1421b9e20`: the cell of that line nearest his own; `0x1421d6770`: the walk along it), and a new leg goes on from that place, not
+from the cell's middle (`0x1421adf10`). He sends nothing while he slides or stands: `0x63` goes out when the direction changes or ends, and it
+is the only message with his own cell (a skill use carries its aim, relative to him or as a target's cell). The server takes that cell
+at once, unless nobody can stand there or the estimate was there within the last 0.1 s. The estimate slid along walls on one axis and
+searched only when a body was near, so it stood where the client went round (67 cells apart after 2.6 s) and slid where the
+client stood (52 cells); in the open it kept the exact direction. Server: `Poe2HeldWay`, `DirectionWalk.Steer`; `Game_POE2_PLAYER_WALLS=0` turns the search at walls off.
+Tests: `HeldDirectionPoe2Tests`, and `HeldDirectionFilmPoe2Tests` with the recording at hand.
+
+**Bodies in the player's way** (1.0). The step rule is the monsters' ("Monster bodies on the client"), d² < (mover + body)² refused,
+with the player's size 4 while he walks. A held direction goes round them on the client's path ("A held direction"), so he goes round
+a monster or along a crowd's edge and stands where they close him in. Nothing is pushed: the area message `0x1e` would have to set the pushing bit (bit 23, world `+0xd8`),
+and ours does not; whether the official server's does is open. In a roll his size is 0 (the clip's motion hands Positioned no
+size): the path is searched with the full size, but only a body's own disc, d² < body², stops the step. An attack's last step
+(`0x1421ff090`, `0x1422031e0`) is refused only for bodies of the player's own team, so a crowd of monsters does not.
+Server: `InstanceSessionPoe2.PlayerBodies.cs`, `DirectionWalk.Steer`, `PlayerPath`, the roll's `Tracked`; `Game_POE2_PLAYER_BODIES=0` turns
+it off. A held walk begun inside a body leaves it on the client's older search. *Ours:* a click's walk begun there goes on without that
+body (the server's monster may stand a cell beside the client's, and the client's player would be free there); the monsters do not move
+during a roll's track; a click's path takes the bodies as they are at the click. Tests: `PlayerBodiesPoe2Tests`.
+- *What stands* (2026-12-27). An object is a body for him when its type's Positioned is `blocking` and not `static` (`0x1421804c0`; a static one is
+  no body, its model's hull closes the ground). He is stopped at his 4 and its `object_size`: checkpoint 2, stash and guild stash 3 (the
+  guild's only with the league flag HaveGuild), most people 4 (some 1, 2, 6 or 7; a monster-shaped one its variety's ObjectSize), an
+  essence's crystal 4 until it is shattered, chests 1 (four types 3), the Healing Well of G3_1 10, quest blockers 3 to 10. The waypoint (5), exits,
+  portals, dropped items, shrines, healing wells, glyphs, levers, altars and the doors are none. A quest or league flag of the player
+  opens and closes one (`0x1420ea4f0`). Nothing read of a chest's opening takes the body off, unless the row destroys it (Chests, byte 8).
+  Until then the server knew only its 5 x 5 square under a checkpoint and the quest blockers' squares.
+  Server: `InstanceSessionPoe2.PlayerBodies.cs` (`StandingBodies`), `Game_POE2_STANDING_BODIES=0` turns it off; the data's keys "body" (server_objects.py,
+  quest_objects.py) and "blocks", "destroyed" (chests.py): without them only checkpoints, the stash and crystals. A revival or a travel
+  puts him outside of every body, 6 cells or more from a checkpoint (4 before). *Inferred:* a dodge roll that passes through enemies does not pass
+  through these. *Left out:* 18 types whose script takes the collision away or gives it (RemoveCollidability, MakeCollidable: DoryaniPast,
+  HoodedMentorDigsite, UltimatumNPC ...), which the server does not follow. The monsters' and minions' walks go round all of these since 2026-12-27.
+  Tests: `StandingBodiesPoe2Tests`.
+
+**Where a leap or a charge ends** (1.0). The terrain has layers (`0x142189720(terrain, cell, layer)`: 0 the walk layer, 1 the
+projectile layer; a value of 5 counts as no limit). Nearly every movement ends by one rule: a Bresenham line from the mover's
+cell to the wanted one, ended by the first cell the projectile layer closes, and the end is the last cell before it whose walk value is
+at least the mover's object size + 1 (1 for the player). A cell only the walk layer closes is crossed: a leap goes over a gap and never
+ends in it.
+- *The shared clamp* `0x141c11ff0` → `0x141c12210` → `0x1422f0a90` → cell test `0x1422fe230`: about 65 actions, among them the monsters'
+  ShieldCharge (`0x141d5cb20`, after shield_charge_extra_distance), Blink (`0x141dad1a0`), Stampede (`0x141e7a670`) and the player's
+  Shield Charge (`0x141fc0460`). Any open projectile cell is crossed.
+- *A dash to a target* (`0x141d2a530`, line `0x141d2bd70`): the same, but the projectile layer too must hold size + 1.
+- *Leap Slam* (`0x141ed4550`, line `0x141edf990`, then the test `0x141ed3be0`): from the aim, cut to the range, back to the player, the
+  first cell with that walk value and a line clear in the projectile layer; none, no leap. A leap raised to
+  leap_slam_minimum_distance (`0x29b9`) also stops at bodies (`0x141edf740`).
+- *Disengage* (`0x141e93a90`, line `0x142193d70`): the walk layer alone, value 2 or more, up to the first cell below it.
+
+Server: `Poe2MoveEnd`, `InstanceSessionPoe2.MoveEnds.cs` (the player's leap, charge and jump back, the bosses' DashToTarget and
+ShieldCharge, the monsters' leap). The generated level's projectile layer comes with it (`Poe2Level.Projectile`); an area known from a
+capture alone has none, and the walk layer stands in. Closed quest gates stop the player's too. Before, a leap ended at the first gap, and
+one could end on a checkpoint's footprint or behind a closed gate, where the client's could not. The server has no Blink movement, no knockback of the player and no monster's
+push or pull, so none of these can put anyone on closed ground; the client's code for the last two is not found (no action is
+named so). *Not read*: Escape Shot's end (the server stops it at the first closed cell), the distances (`LeapCells`, `ChargeCells`,
+`EscapeCells` are ours), whether a gate closes the projectile layer. Tests: `MoveEndsPoe2Tests`,
+`RealWorldPoe2Tests.No_leap_ends_on_closed_ground`.
+
+**A clip that moves its actor** (1.0, read from the code and the clips, not seen live). While an action plays a clip with a `MoveEventType`
+event ("move"), the client moves the object itself; the server sends no walk. 3439 clips of the monsters' rigs have one
+(animation-clips.json, "moves").
+- *The data* (parser `0x1420806d0`): `a b c mode d e direction scale`. a: the action's target cell becomes the end; b: a turn of the facing by
+  0.05 rad or more aims the rest again (`0x142332fed`); c: stop at the target object; mode: Everything, Terrain, Nothing, LeapOver,
+  ObjectsOnly; d: go by the action's own step (slot `+0x2b0`, the players' dashing strikes); e: added pushiness.
+- *The way* (`0x142333a70`): the event's `position`, else the clip's root motion between its two times (`0x1421bb4b0`; in the `.amd` the first of
+  the two lines after a clip's events: evenly spaced units ahead), times scale. The cell (`0x142334060` -> `0x1420fe630`): from the object along its
+  facing, times the model's scale. The melee classes neither shorten it nor name another end (slots `+0xf0`, `+0xf8`; one of 1277
+  does), so a dash without c and d goes its whole length, past its target if nothing stops it.
+- *What stops it.* Everything and Terrain: the last cell of the line whose walk value is at least object size + 1 (`0x142336950`). Everything does
+  not start while a body closes one of the line's first two cells, d² < (mover + body)² (`0x142336a30`; pushing needs the area's pushing bit,
+  which ours does not set), and tries again each frame with what the clip has left. Once under way it is not tested again: the walk's step rule
+  stops it, as in a roll.
+- *The hit.* The Azmerian Wolf's dash has no contact event; its damage pattern, a rectangle 811 units long, is swept at the pace of
+  the root motion, so an enemy is reached as the wolf arrives. Where a pattern is swept from is the swing state's cell (`+0x10`): the actor's
+  as the swing began (`0x141d53bda`), unless the pattern has `defer_damage_prediction` or the action the stat melee_defer_damage_prediction (`0x2349`; the skill's, then the actor's: `0x141c175b0`). Monster.ot and Character.ot set that stat to 1, so every monster and player has it.
+  Then it is the actor's cell as the pattern begins (`0x141d56917`..`0x141d56a9f`, with the actor's facing then) and in every frame after
+  (`0x141d58add`), the latter unless `move_with_initiator` is false (true by default: the constructor `0x141e91c90`) or `is_detached` is set.
+  The wolf's rectangles have `move_with_initiator` false (50 patterns in 8 rigs do): they stay at the cell the wolf has as the pattern begins (193 ms).
+Server: companions (`InstanceSessionPoe2.ClipMoves.cs`): positions along the clip, walls, bodies, the late start; a strike hits when it has got there and
+nothing when it was stopped short. Ours: a clip that draws back first (the dash, 3 cells) does not take it backwards. Not followed: b's turn on the way (an
+enemy that moves during the dash), d's own step (34 clips, the raging spirits' and skeletons' among them), the modes Nothing and LeapOver, and *bosses and other minions with such clips stand* where the client moves them. The bear's
+leap clip is not in its rig, so its flight is taken from the action's start to its contact. `skill_added_attack_time_by_distance_ms` (the
+wolves' leap, 250) is not applied. Tests: `CompanionClipMovesPoe2Tests`.
+Server, ordinary monsters (`InstanceSessionPoe2.MonsterClipMoves.cs`, on; `Game_POE2_MONSTER_CLIP_MOVES=0` turns it off): their everyday attacks and
+their skills, by the same code. 87 varieties have an everyday attack that moves them. The largest ways in cells: Act 1 a wraith's dash
+98, a wretch's slam 35 to 44, an urchin's launch 37; Act 2 a sewer mantis 46, the Mutewind spear woman's leap (skill `0x222e`) 41, a
+Titan 34; Act 3 a Blade Stalker 52 to 56, a Vaal overseer 56, a Prowling Shade 51. A hit is judged from where the monster is then: a contact, a
+geometry part, a shot, an area and a sweep start at its present cell; a sweep that stays (animation-clips.json, "stays") at the
+swing's first cell, where the client takes the cell at the pattern's own beginning. No position
+message goes out while such a clip runs: the client ends a walk at one. A dash with `leave_ground` and `hit_ground` flies between the two; one
+with neither goes its clip's way only, past its target too. Ours: once its target is behind it, what it does then aims straight
+on. A knockback ends the clip's way. Tests: `MonsterClipMovesPoe2Tests`.
+
+**Where a knockback ends** (1.0, read from the code, not measured live). The hit handler (`0x14222f400`) works out the push: base / 100 ×
+(1 + percent) × 22 / (14 + (type pushiness / 10)²) cells, along (0, -20) turned by the hit's angle byte / 255 of a turn
+(`0x142599530`), rounded with floor(v + 0.5) before and after the scaling (`0x1401d6700`). The Actor's next update (`0x142230670`)
+starts it on Positioned (`0x1420fa710`): a Bresenham line (`0x14218ba40`) up to the last cell before the first whose walk value is
+below object size + 1; if another body is in the way (`0x1420f99d0`, the larger of the two sizes), back to the last cell that can be reached;
+the time shrinks with the distance. Server: `Poe2Knockback.Offset`, `PushMonster`. Before, a monster went on to the
+wall's foot and through other monsters, in the full time, and the server had it elsewhere than the client. *Not done*: stat `0xa0f`, which reverses the
+push, and the stat `0x521c` that replaces the type's pushiness. Tests: `KnockbackPoe2Tests`.
+*A walk outlasts the push* (recorded in the lab, build 27491293, a legionnaire of the Titan's run with mid9): the client puts the walking monster back and it
+walks on at once in its direction (`MonsterWalk.PushedTo`). The server's stood there until its next decision without a word to the client, and the
+two parted by up to 16 cells. *Inferred*: the same of one that is only shoved aside.
+*Pushiness*: the client copies MonsterVarieties `+0x385` into that byte (`0x1421f6857`), so a monster of 50 goes 22 / 39 of the distance; the server took 0
+for all. *The skill's own distance*: the client looks for `base_knockback_distance` in the skill's record, which does not have it, and takes 4 cells. The
+server puts the skill's distance into the hit's percent (15 cells: +275 %), for every skill that has one, flag or not (`0x14221ca88`).
+*Shove* (`Poe2Shove`; `0x1420f8500`, `0x1420f7e60`, `0x1420f7550`): a body the way touches steps aside cell by cell, across the way, or straight away from
+its start when the way is shorter than two cells (`0x1420f9b27`), and is there when the push is over, however far it had to go (`0x1420fa84a`), if its pushiness is not 0 and more than 9
+below the pushed one's (the player's is 30), on open ground only, and shoves on what it steps into; otherwise the push stops before it.
+*Recorded* 2026-12-27 (look-join-mid12-hitsrath): her Wind Dancer pushes Rathbreaker, who overlaps her, one cell; the client put her 7.8 and 8.5 cells straight
+away from him in 0.107 s. The server put her across his way 0.86 s later, 14 to 22 cells from the client's place, and as she stood there, he set out for his next two
+charges from a cell too near for the client, which walked him farther first: 55 and 63 cells apart.
+*An action that refuses it*: the client asks the target's action before a push (`0x142223f80`, slot `+0x2c0`: `skill_cannot_be_knocked_back`). A boss's record does not carry the stat,
+so a hit in such an action is not told to knock back (`RefusesPush`). Recorded: such a push ended his charge in the client after 0.43 s of its run.
+Ours: a player whom an action of his own carries, or who walks, is not put aside. *Not done*: a Shield Charge begun inside an enemy runs on in the client after the
+shove and turns towards its aim while it is held (`0x14200dca0`); on the server it ends at the first body.
+
+**Not derived.** Which terrain layer the line test reads (the server: the walk grid); whether the client searches on from a pulled
+goal (the server does). The client's search ends at the first cell in range; the server searches to the object and stops on
+that path where the range holds.
 
 ## Hit timing tool — the client's own hit frame against our `0x1cd` (2026-11-30)
 
@@ -8017,6 +9287,14 @@ and minion removals (Minions.cs, MinionSkills.cs); `scripts/re/poe2/buff_impls.p
 regenerated: every row gains `implementation` and `list`; the other fields are unchanged (3218 rows compared). A
 buffs.json without `list` sends no buff at all (the Gateway says so at start): rerun `buffs.py` with `POE2_EXE` set.
 
+**Unchecked:** in 1.0 these 20 rows of `buffs.json` hold the stand-in stat `dummy_stat_display_nothing`, as the quest
+rewards did; whether it stands for a real effect is not known: `lightning_shield`, `flask_utility_phase`, `bleeding`,
+`vaal_aura_dodge`, `shrine_defence`, `offering_defensive`, `blood_rage_xandro`, `spectral_spinning_weapon`,
+`unique_flask_shakari_increased_speed`, `ice_siphon_trap_debuff`, `heist_npc_dodge_the_hazards`,
+`ultimatum_elemental_charge`, `prisoner_boss_chill_donut_bloody`, `voodoo_king_punishment_moving`,
+`voodoo_king_punishment_stationary`, `blueflame_hallucinogenic_debuff`, `gemling_boss_leaking_blood`,
+`gemling_boss_marked`, `twilight_order_high_priest_rune_power`, `the_beast_corrupted_blood_self`.
+
 **The crashes.** Both times the client stopped sending right after the server's first `0x1eb` for Contagion, and the
 connection dropped some 9 s later (the crash dump):
 - `logs\gateway-stun-session.log`: the cast `01A5 … 0114 …` at 17:06:24.298, the client's ticks (`0x1c`) every 100 ms
@@ -8043,7 +9321,8 @@ connection dropped some 9 s later (the crash dump):
    Nothing else in the candidate list explains a crash at the first `0x1eb`: the layout matches the reader (row 499
    has no `+0xfe` u16 and `IsRecovery` false, so no values), the instance ids are new, the monsters exist and have
    Buffs. The removal path is safe as well: `0x141dc3430` (`0x1ec`) searches the instance and returns when it has
-   none, and the world handler drops a message for an object it does not have (`0x141e80670` finds none).
+   none, and the world handler drops a message for an object it does not have (`0x141e80670` finds none). It goes by the
+   number alone, so the server's numbers, which start again after 65535, pass over those still on the object.
 
 **What ContagionDebuff reads** (the object `0x14166be30`, vtables `0x1433dffd8` and `0x1433e0390`; 8 u32s):
 - [0]: the distance of its spread query on the dead monster (`0x142019890`: a square of that many grid cells round the
@@ -8067,6 +9346,97 @@ list, used by 65 rows: ContagionDebuff 8, EntangleVine 5, RecordSkillUseLocation
 SupportStaticCharge 3, PlagueBearerBuff 3, BloodSandArmour 3 … (FrostWallSegmentEffects' 20 is an unaligned read the
 heuristic counts; the row is withheld either way). The reads found are a lower bound (deeper callees are not followed).
 CurseDebuff, Chill and FreezeBuff read none.
+
+**On 1.0 (build 27491293).** The mechanism is the same: the registration is `0x1420bd900`, the empty second function
+`0x140132d40`, the list still the buff's `+0xa0` (end `+0xa8`), and ContagionDebuff's constructor (`0x1418aba70`) reads
+elements 2 and 4 at once. `buff-lists.json` had been left empty for 1.0, so every row counted as needing no list.
+`buffs.py --lists` measures it again: 225 registrations. Of the rows the server sends, these read an empty list through a
+null pointer and are now kept on the server: aegis_spell_buff and aegis_spell_depleted (Sorcery Ward),
+attrition_reservation, time_of_need_reservation, spectral_bells_buff (Hollow Focus), pyromantic_pact_reservation,
+arctic_armour_stationary_stage, leech_bearer_buff (Blood Reservoir). Their icons are missing until the elements' meaning
+is known. Five implementations read the list but live with an empty one (`SAFE_EMPTY` in `buff_impls.py`, with the
+address of each guard): the banners, parried, blood_boil_stack, ghostflame and the curses. Not looked for: a read of the
+list outside the implementation objects.
+
+**A name registered twice (2026-12-26).** tempest_bell_combo_tracker (row 2317, not withheld until then) ended the real
+client at `0x141b0d2eb`: the same list, element 1. 54 implementation names are registered twice with different
+factories, once by a function of their own and once by `0x1420b9ab0`, which registers a hundred; `buff_impls.py` kept the
+later of the two (`0x1420be880`, no reads), the client used the other (`0x1418a8640`). It now takes every factory of a
+name and the most that any of them reads. New on the list, of the rows the source names: tempest_bell_combo_tracker 2,
+elemental_conflux_reservation 3, shard_despoiler_reservation 4 (Shard Scavenger), shadow_dark_whispers 5 (Linked Fates,
+on monsters); time_of_need_reservation needs 3, not 1. On branches not merged here: shattering_palm_debuff 2 (the Monk's)
+and support_static_charge 3. Four names that were or would be listed live with an empty list and joined `SAFE_EMPTY`. Seven
+more implementations (eight rows, `UNVERIFIED`) read nothing by the new measurement, but nobody has checked that and nothing sends
+them: they stay withheld.
+corrupted_blood needs 3: with an empty list its constructor follows the buff's `+0x160` unchecked (`0x14245bb82`), with one it
+does not. [0] is the amount, [1] and [2] are hundredths of it, one of which a caller's bool picks (`0x14245bcf5`, `0x14245be70`).
+It stays withheld until the lab has tried it (`Game_POE2_UNTRIED`).
+The other registered implementations whose buffs the source or the data files name have no other unchecked pointer of
+the buff in their constructors, three calls deep. Their other methods (updates, removal, icon) of the 47 registered
+implementations among 400 buffs that the source or the data files name were searched too, two to three calls deep: no further
+unchecked list or pointer of the buff's own. What they take unchecked are components of the buff's object (Actor, Positioned),
+which players and monsters have. Limits: a heuristic search; calls through a vtable are not followed.
+
+**The same fault in a skill: an empowerment with the count 0.** Echoing Strikes ended the real client at `0x141cab309`. At the
+clip's contact (`0x141d7ca50`, slot `+0x248`) the client makes an empowerment with the count it reads from the skill's record,
+`virtual_base_number_of_empowers_given_by_this_skill` (`0x1427eda70`: 1 + support_empowers_x_additional_other_skills, for the
+active skill types with skill_empowers_other_skills). The record lacked the stat; an empowerment of 0 ends as it is made
+(`0x141c17720`), its lookup gives null (`0x141d82b40`), and the skill reads it. `Poe2SkillRecordStats` sends the count now.
+Barrage has the same unchecked read (`0x1416e2729`), yet one cast with a spear did not end the client, so that is a suspicion
+only. Without a count the others only lose their empowerment: Unleash, Mantra of Destruction, Triskelion Cascade, Primal
+Bounty. Ice-Tipped Arrows has a count of its own (`0x14170e660`: 0x585b + 0x66ba, both sent; its start `0x14170e970` does no such lookup); Emergency Reload, Mechanical Limits and Shock and
+Awe pass 1 themselves. Calls through a vtable were not followed here either.
+
+What the elements mean, as far as read: AegisBuff [0] the row of AegisVariations (Sorcery Ward: 6). An art variation
+(MiscEffectPacksArtVariations' `_2`, 0 the default) is AttritionReservationBuff [0], PyromanticPactVisual [0],
+ArcticArmourBuff [0] and PlagueBearerBuff [2] (-1: no effect). AttritionReservationBuff [1]: not 0 hides its marks on
+the monsters. ArcticArmourBuff [1] the most stages, [2] a MiscEffectPacks value, -1 none. PlagueBearerBuff [0] what it
+holds, [1] the most, [4] which of the skill's effects (1 or 2; anything else none), [5] the SkillArtVariations row + 1.
+SpectralBellsBuff [0] a time in ms, taken for the one between two bells (inferred). TimeOfNeed [0] the ms between two
+blessings, [2] the art variation, [1] not read. ShardDespoilerReservation [0] the art variation; when [2] grows it plays an
+effect with [1] and on the object [3] (`0x141b01c09`). AegisBuff's art variant is [0] too (`0x14189a032`).
+
+**Sent again with their list** (`InstanceSessionPoe2.BuffLists.cs`, not seen in the real client yet): Sorcery Ward's two,
+time_of_need_reservation, spectral_bells_buff, attrition_reservation, pyromantic_pact_reservation,
+arctic_armour_stationary_stage, shard_despoiler_reservation (its effect on the enemy is never triggered),
+shadow_dark_whispers ([4] the art variation, the others not read) and elemental_conflux_reservation ([2] the art variation,
+-1 none, [1] not read). Conflux' object also reads [0] of elemental_conflux_active_fire, _lightning and _cold
+(`0x141b35f96`): which of the skill's three effects, 0, 1 and 2 in that order (SkillArtVariations row 484, AnimatedArt).
+They go out with it now, though their own rows have no implementation; with an empty list the reservation's object would
+end the client. leech_bearer_buff is on while Blood Reservoir is ("While active, store ..."): [0] the stored blood, [1] the
+most, [4] 2, the effects that read total_life_recovery_per_minute_from_leech (`0x141abdb2f`; 1 is Serpent Bearer's, inferred: only its art row has the pack that 1 plays, `0x141abe0ac`), [5] 476.
+A list cannot be changed, so the buff is sent again at empty, full and each tenth between (the tenths are ours). The enemies
+that the expelled blood reaches carry leech_bearer_damage, which has no list. Still withheld:
+- tempest_bell_combo_tracker: [0] the Combo a full bell needs, compared with the stacks (the Monk's branch); [1] not known.
+
+A buff the client has is changed in place by a second `0x1eb` with its instance: `0x1420cc150` finds it, `0x1420b9770`
+copies the message's fields and list, and the implementation's update (vtable `+0x10`) runs. `0x1ed` is a message to the
+implementation itself (vtable `+0xa0`), its bytes the implementation's own. ShatteringPalmDebuff: its text is [0] * 100 / [1]
+"%", none with fewer than two elements (`0x141b02650`); sent as the damage taken and the threshold (which way round: inferred).
+TempestBellComboTracker: [0] the Combo of a full bell, compared with the buff's stacks (`0x141b0daed`); [1] unknown.
+`ApplyBuff(inPlace: true)` does that, for Arctic Armour's stages and the stores of Iron Ward and Plague Bearer: their effects go on,
+where a removal and a new add start them again.
+
+**Stores (Iron Ward, Plague Bearer).** warding_steel_buff and plague_bearer_buff are on as long as the skill is ("While active,
+stores ..."; from an empty store on: inferred). Their list is [0] what is stored, [1] the most: the icon's number is their percent
+(`0x141abe710`), [2] the art variation, -1 for no effect; Plague Bearer's has [3], not read, [4], 0 (see leech_bearer_buff above), and [5],
+the skill's SkillArtVariations row + 1. A full Plague Bearer also has plague_bearer_at_max_damage, by its Id. Both wait for
+`Game_POE2_UNTRIED`.
+
+**Energy.** A meta gem's buff (UIStackMode 5 or 6) shows its count (`+0x40`) as a percent, unless its object gives a number of its own
+(`0x14044b665`); without a count the client takes 1, so every such icon said 1 % (lab, 2026-12-26). The count is the energy in percent
+of the most: `EnergyIconsTick`.
+
+**Overwhelming Presence.** overwhelming_pressure_aura is one row for the player (it is the skill buff) and, by its category and its
+text, for the enemies in the presence, who get it too (inferred; its row has no client object and no list). No client has been sent it
+on an enemy, so that side waits for `Game_POE2_UNTRIED=overwhelming_pressure_aura_on_enemies`. Open: Barkskin's row names `barkSkin.epk`, which its object fades
+(`0x141b514b0`), but the real client shows nothing on the player.
+
+**What the other spirit gems show.** An aura's own buff is not in the bar when its row's bool at +0x7d is set and it names its skill
+(filter `0x140308380`): the four Heralds and Arctic Armour's new_new_arctic_armour. Arctic Armour has no ice in its default art
+(arctic_armour_stages variation 0 is the pack `Empty`; only the bought variants have one); its stages are an icon with their number.
+Attrition's object puts a dagger on each rare and unique monster in its reach (`tracker_RARE.ao`, `tracker_UNIQUE.ao`). Alchemist's
+Boon's and Convalescence's reservations are invisible and have no visual; Convalescence has an icon and an effect only while used.
 
 **The fix.**
 - `0x1eb` carries the list (`AddBuff`'s `data`). `ApplyBuff` sends a row only when `Sendable`: its `list` is known and
@@ -8267,8 +9637,9 @@ None of the generated areas but the three is checked against the client (no capt
 - A tile graph on its own map with several outer buffer margins (G1_1's master `OuterBufferSize 3 3 3 0`) threw
   "not ported"; the map now takes the four margins (top, right, bottom, left, `DungeonTiler.Margins`) and the layout
   sits at the top-left one. PoE1 masters with one number are unchanged.
-- `.tmd` version 6 (the Grimtangle's `thickwall/CvWW_01.tmd`, met in G1_10): 45-byte records, x, y, z, a quaternion
-  (the angle is 2·atan2(qz, qw)), the four string offsets and a byte (taken as the flip).
+- `.tmd` version 6 (the Grimtangle's `thickwall/CvWW_01.tmd`, met in G1_10): 45-byte records, x, y, z, three turns in
+  radians, a scale, the four string offsets and a byte (taken as the flip). Read as a quaternion until 2026-12-27; in all 616 records of the
+  91 files the seventh number is 1 and the sixth often π/2, 3π/2 or 2π (that the seventh is the scale is inferred).
 
 **Next blockers.** The `.dgr` dungeon layout on PoE2 and the subgraph map of G1_12 are done in wave 79 (traces of the
 dungeons it generates unchecked are still wanted); Ogham Manor's in-area stairs (pairs by their "uniqueA0/A1/B0" descriptions); checking the generated areas against
@@ -8466,6 +9837,30 @@ waygate tile; `G2_7 1` or `G3_12 1` for MatchAllTileKeys; `G2_1 1` / `G3_2_1 1` 
 (Wave 100 ports item 5's priority order and corrects item 1: generator +0xb gates rows 0, 2 and 0xb, not 2, 9 and
 0xb.)
 
+**1.0** (build 27491293). The rolls are at `0x1424514f0`, and a step comes before the rows of item 1 (`0x142451719`): CoreLeagues row
+0xd, with the area stat `map_conquerors_league` (0x7085) and the chance at WorldAreaLeagueChances +0x74. That is 100 on maps, and 100
+draws nothing (`0x14225d11c`). `0x142451f30` picks the feature: the ConquerorsTerrainFeatures row of the area's stat 0x5ffd
+(area_culture_hash), else `ConquerorsSuppliesNoMonsters`. Ported as `AreaInfo.Conquerors`, which only the level tool sets
+(`poe2 clientlog --conquerors`); what the official maps show is in
+[re/011](Agents/docs/re/011-level-generation.md) ("The client's own hashes").
+
+### The Conquerors league
+
+Not served, and left out on purpose. By the client's files (build 27491293) it is a game of its own beside the maps, and would need:
+
+- **The site in maps:** the area message 0x1e with the stat `map_conquerors_league` (this server sends its stat lists empty) and
+  the same feature in the server's own level, or the two levels differ. Then the site's objects, monsters and supplies
+  (`map_conquerors_supply_*`).
+- **Troops and missions:** 32 tables `data/balance/conquerors*.datc64`: missions and their enemy troops, troop types, properties,
+  resistances, advantages and veterancy, recruits, factions, commanders, castles with upgrades and events, town resources and
+  upgrades, currencies, balance by level and map tier.
+- **Areas:** battlefields (about 20), bases and castles under `metadata/terrain/gallows/leagues/conquerors/`, none of which has been
+  generated or compared here.
+- **People and monsters:** 51 files under `metadata/npc/league/conquerors` and 232 monster object types, with their skills.
+- **Messages:** those of its panels (missions, troops, town, castles) are not decoded. This is the largest unknown.
+
+A first step that stands alone is the site in maps; without the rest it gives supplies that nothing uses.
+
 ## Hit timing from animation data (2026-11-30)
 
 Monster, kit, boss and minion hits land when the clip the client plays reaches its contact, at the client's clip rate.
@@ -8507,8 +9902,8 @@ Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs`
   Untested live.
 
 **The clip's rate.**
-- Monster.ot's Stats set `action_attack_or_cast_time_uses_animation_length = 1` for every variety served (645 of 645):
-  a monster's attack or cast lasts its clip, not MonsterVarieties AttackSpeed. Measured: UrchinHag1 contact 697 ms at
+- Monster.ot's Stats set `action_attack_or_cast_time_uses_animation_length = 1`, and all but 53 varieties keep it (Count Geonor's human form,
+  Tavakai, the player's minions and totems put it back: see "Boss clips play at their own length"): a monster's attack or cast lasts its clip, not MonsterVarieties AttackSpeed. Measured: UrchinHag1 contact 697 ms at
   697–698 ms, SlingUrchin1 Snipe 896 ms at 885–903 ms (rate 0.99–1.01).
 - The Actor's setup `0x141e66040` plays a clip at length / requested duration (`0x141e64d40`: length ms / 1000 /
   duration); below 1 it clamps to natural speed (`actor+0x8f1`) when the Actor resource's `slow_animations_go_to_idle`
@@ -8556,6 +9951,11 @@ Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs`
   (its melee trail 521–611 ms; the averaged `contactMs` was 604). Fungal zombies (attack_01, Cone Left, rotation −27°,
   142°): the target straight ahead at p 0.690, 0.5837 of the clip, 797 ms (trail 716–824 ms); attack_02 (Right) 814 ms.
   Fungal rattlers: sword(_shield)_01 787 ms, _02 698 ms.
+- **Circle, Forward (ported, `Poe2AnimationClock.RingProgress`; build 27491293, `0x141d634a0`, `0x141d77270`).** A ring that grows
+  from the actor: outer radius trunc(p1·R), inner trunc(p0·(R − W) + W), W the pattern's width in cells. It strikes a target whose
+  distance is at most outer + its targeting size (the player: 3) and at least inner − that size, within c ± half the angle (not
+  asked for an arc of 6.2203 or more, `0x141d76320`). With an `x_axis_scale` s it is an ellipse, s times as wide across as ahead
+  (`0x141d73d50`). Thrax's stomp_01 on a player 16 cells ahead: 915 ms of 2100. By hand; not seen in the real client.
 - **The range R** (`0x141a18e60`, the action's vtable +0x800; ported as `Poe2AnimationClock.MeleeRange`), which the
   Forward shapes and a cone's width need: with `use_melee_pattern_range` (client stat key 0x2355) the pattern's length
   (+0x24) / 10.87 + `virtual_main_hand_total_attack_distance_+` (0x2361 when the action's +0x395, "main hand", is set;
@@ -8579,6 +9979,21 @@ Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs`
   target cell (+0x150/+0x154) less the actor's cell, scaled to (vtable +0x808 + the object size unless +0x2cd) / its
   length and rounded floor(x + 0.5) per axis (`0x14016cb70`); +0x430 is the actor's cell. The sweeps turn from this
   rounded vector (`Poe2AnimationClock.SwingFacing`, the hand's maximum distance taken as MaximumAttackDistance).
+- **Whom a sweep strikes** (`InstanceSessionPoe2.AnimationClock.cs`, `FollowSweep` / `SweepReaches`). The facing is
+  written once, at the swing's start; the entities are tested in every frame, at their cells then. Checked in 1.0
+  (27491293): the facing `0x141d53a20` (target cell, action +0x178, less the actor's cell +0x44c, to the swing state's
+  +0x18), PushSwingCircle `0x141d64c20` (the same π − atan2f, rotation, half angle and slices), its candidates
+  `0x141d757f0` / `0x141d75a40` → `0x141d76320`, which drops an entity when the smaller dot product of its offset
+  with the slice's two edge normals is negative (the larger one for an arc over π). So a player who gets behind the
+  monster is missed, one who walks along the arc is struck when the sweep comes to the new place, and one who enters
+  a part already swept is not struck. Each damage pattern of a clip is swept on its own: the driver `0x141d58a70` is
+  handed one pattern, and `0x141d54810` hands an entity to the hit unless the pattern's list (its index the pattern's
+  +0x80) already holds it. So who was behind the monster in the first sweep and stands in front in the second is struck
+  by the second (BloodCarrier1's attack_02), and nothing is struck between them. The server looks every tick (the plain
+  swing) or frame (a kit's and a boss's melee, `ScheduleSweep`), two frames ahead for a queued hit, and
+  deals one hit per swing; whether the official server deals one for each sweep that takes the target is not known. A
+  swing timed by a `contact` event has no such test: that event strikes the
+  action's target, and what the official server checks then is not known; it keeps the distance test only.
 - **Forward Rectangle (ported, `Poe2AnimationClock.RectangleProgress`).** `0x141a1bbb0` (Forward, not mirrored):
   L = R × 10.87 world units, f = the unit of R(c)·(0, −L), the cell centre O = (cell + 0.5) × 10.87 (`0x1421a3680`),
   S = R(c)·offset·scale + R(b)·local_offset·scale; a call with [p0, p1] hands `0x141a2e480` the segment
@@ -8746,7 +10161,7 @@ with the client flag, `0x141b29617`) and terrain check (`0x141b2963c`), and OnCo
 OnContact's own branches (`+0x4b8`, the target terrain check `0x141d1af50` / `0x141d1d070`), a `spawn` without
 `entity` at the spawn's terrain check, no `event` at all at the contact never reaching the action. The mortar's ground
 speed as its arc's (the arc is built in `0x141beb230` from the MonsterMortar row's `+0x4e`, `+0x67`, `+0x3c`, not
-decoded) is assumed. A stance change later in a fight (a boss's ChangeToStance1 with `Game_POE2_BOSS_BASIC_ACTIONS=1`,
+decoded) is assumed. A stance change later in a fight (a boss's ChangeToStance1,
 the larva's own HuhuGrubRangedStanceChange, which the kit does not use) is not followed: the clips stay the creation
 stance's. *Live check* (Mud Burrow, `Game_POE2_MONSTER_SKILLS=1`, the regenerated `monster-skills.json` and
 `animation-clips.json`): the larva's `0x1c8` 0x103, its `0x1cd` with kind `0x31` and the same sequence about 0.67 s +
@@ -8797,13 +10212,43 @@ the server flew the gem's and supports' count. Now:
   virtual `projectile_speed_+%` (`0x141b2d280`) / 100) × the action's `+0x4cc` (1 when 0) / the scale divisor; a monster
   record carries no virtual speed, so the row's speed.
 - *A monster volley* (`Poe2MonsterVolley`): released from the monster's cell centre at the action's target cell
-  (`Poe2Projectiles.Fire`; the monster clips carry no contact position, so `projectile_uses_contact_position` starts 30
-  units ahead, logged as a gap), fanned (`Poe2Projectiles.Fan` with the skill's fan stats), each projectile the clone 2 +
+  (`Poe2Projectiles.Fire`; `projectile_uses_contact_position`, on 842 of 929 monster kits, starts it at the clip's
+  `contactAt` of `animation-clips.json` × the variety's ModelSizeMultiplier, walked out from the monster's cell; a clip
+  without one and a boss script's own shot start 30 units ahead, logged as a gap; a magic or rare monster's larger scale
+  is not in it), fanned (`Poe2Projectiles.Fan` with the skill's fan stats), each projectile the clone 2 +
   k, stepping its cells (`LineCells`, the k-th at k / steps of its time) and touching the player when (e − c)² <
   (max(4 + r + 1, 1) − 1)² with the row's CollisionRadius r and the player's body (Character.ot secondary_object_size 4).
   The server tests each cell when the projectile reaches it against the player's cell then: the hit (`0x1cd` naming that
   clone) and the damage go out only on a touch; a wall (the walk map) stops it. Kit shots, wave 45's throws and a boss's
   own projectile (`BossShoot` without a script speed) fly this way.
+- *Every contact releases* (1.0, build 27491293, static). The event handler (`0x141d7ca50`, the hash 0x9b8d compared at
+  `0x141d7cdad`) calls OnContact (vtable `+0x248`, `0x141cf5650`) at each contact event of the clip, and each call fires
+  a volley (`0x141cf60f0`): `number_of_projectiles_override`, else vtable `+0x9f8` (`0x141cf7d20`, a mortar's
+  `0x141f76050`). That is the whole count, so the Iron Thaumaturgist's attack_02 (contacts 494 and 918 ms) throws two
+  fireballs; with `distribute_projectiles_over_contact_points` the action's start (`0x141cf3aa0`) counts the clip's
+  contacts C into `+0x5e8` and each contact fires N / C, one more while the action has fired fewer than N % C
+  (`+0x68c`): one spike at each of the Iron Sharpshooter's seven. `Poe2MonsterVolley.CountAt`; kits and throws schedule
+  one release per contact, the clones counted on over the action (taken from its counter being the action's, not seen
+  live). Contacts due in one tick release in that tick (the Parasitic Cacti's five are all at 1542 ms). A later act's
+  monster has no clips on the clock unless `animation_clips.py` ran after its varieties were written, so it uses
+  monster-varieties.json's `contactsMs` (its clips' contacts, when all have the same ones), else one release at
+  `releaseMs`. Both are clip times at the clip's own speed (Monster.ot's
+  action_attack_or_cast_time_uses_animation_length), so they may lie past the variety's AttackSpeed (the Surgical
+  Experimentalist's 82 at 2000 to 4025 ms of a 5000 ms clip, AttackSpeed 1500); the action then lasts to the last one.
+- *A projectile that deals nothing.* With `base_deal_no_damage` (stat 0xb2a) the projectile's own hit deals no damage
+  and the server sends none (the Decrepit Mercenary's incendiary snipe, Captain Roth's ghost cannon). Where the kit has
+  a damaging part for it (the lightning arrow's and the cold wraith's explosions) that part's damage is dealt at the
+  touch; its own area round the impact is not built.
+- *A shaped attack without a BaseMultiplier* (`geometry_attack`, not `base_deal_no_damage`) deals the monster's whole hit, 100 %, be
+  it the move itself or a part (`StrikesPlainly`); it was passed over for the next part with a number. 11 moves of regular
+  monsters: the spear Mutewind's leap 50 % → 100 %, the Mutewind executioner's leap 200 % → 100 %, the Quake Golem's (`SaltGolem*`) slam
+  110 % → 100 %, the Volcanic Golem's 250 % → 100 %, the Bramble Burrower's spit 0 → 100 %. That of several such parts the first in
+  the data's order counts is inferred; one move still deals one part's damage. A `melee` whose parts have a number still takes
+  theirs, though its clip strikes too (seven non-boss kinds, among them the etched beetle's MeleeBeetleFast): open.
+- *A kitless monster's projectile damage* (`RangedSkill.Damage`) follows the kits' rules, per projectile: a spell's own
+  damage (the stat set's spell factors), an attack's hit × (1 + BaseMultiplier), and with `base_deal_no_damage` the
+  damage of the part it triggers, or none. The part comes from the effects' names, as `monster_skills.py` attaches a
+  kit's (`damaging_part`): the monster AI file that triggers it is not in the client.
 - *A mortar shell* (MonsterMortar's start, vtable `+0x8c8` `0x141beb230`): its arc branch (the speed from the shell
   .ao's contact time, the `projectile_spread_radius` scatter from a TinyMT seeded at `0x1419a7c20` with eight words)
   runs only when its sixth argument or the action's `+0x6bd` is set. The volley from the contact passes 0 down
@@ -8813,14 +10258,67 @@ the server flew the gem's and supports' count. Now:
   (the MonsterMortar rows' projectiles have UseTargetLocation) and its area strikes there after |point − spawn| / speed,
   naming its clone. The Fungus Behemoth's three shells fan round the aim.
 - *Data*: `monster_skills.py` writes each skill's `types` and its projectile's `useTarget` and a mortar's `single`;
-  `monster_varieties.py` the ranged `useTarget`. Without `useTarget` (an older file) the earlier line flies and a gap
+  `monster_varieties.py` the ranged skill's `useTarget`, and its stat set, types, variation columns and `contactsMs`, so
+  a monster without a kit carries the same record stats as one with (before, its client fired 0 projectiles while the
+  server flew one). Without `useTarget` (an older file) the earlier line flies and a gap
   is logged.
 - Switches: `Game_POE2_PROJECTILE_COUNT` (on: the counts and records), `Game_POE2_MONSTER_PROJECTILE_FLIGHT` (on: the
   client's flight). Not seen live. Not ported: the forks' arc and scatter (`monster_mortar_number_of_forks`), ballistic
-  projectiles' gravity (`projectile_ballistic_*`) and height, `use_scaled_contact_offset`, monster contact positions,
-  a monster without a kit (its record has no stat set, so the client fires 0 and the server flies one), the
+  projectiles' gravity (`projectile_ballistic_*`) and height, `use_scaled_contact_offset`'s height,
+  the explosion's own area of a `base_deal_no_damage` projectile (its damage is dealt at the projectile's touch), the
   conditional additional projectiles the server does not track (hit recently, movement skills, mirage archer, totems),
   and the player's passive and gear `number_of_additional_projectiles`.
+
+**The sustained orbs (2026-12-09, static, build 26744644; `Poe2SkillRecordStats.Orb`, `InstanceSessionPoe2.SpellOrb`).**
+Live 2026-12-09 (logs\gateway-1209-194613.log, 19:37:54): Orb of Storms' orb "stays in one spot and is active forever".
+The cast `01A5 … 00000116 …` is answered with one 0x1c8 and nothing else, and the gem's record carried the hand's
+stats, the cost and the cast time only (16 stats, none of the orb's).
+- *The client runs the orb alone.* ActiveSkills `orb_of_storms` (row 218) is ActionTypes 161 "StormCloud" (id 0x2959,
+  registered at `0x1413ea200`, factory `0x1413f7080`, class vtable `0x143258ee0` over `0x14341abd8`). At the cast's
+  contact event (0x9b8d in `0x141a48fd0`) the release `+0x7b8` `0x141a04120` clones the action (`+0x7a0`), adds the
+  clone to the Actor's list `+0x270` (`0x141987cd0`) and starts it (`0x141a04830`, state `+0x430` = 1). The Actor
+  update ticks that list every frame (`0x141e5259c`: `+0x1c0`, or delete once flags `+0x144` bit 2 is set). No server
+  message draws the orb, fires a bolt or ends it; the end is `0x141987e30` (`+0x390` `0x1414b4450` removes the orb's
+  two client-only effect entities).
+- *Every number is a record stat.* The constructor `0x141a03c60` reads `orb_of_storms_maximum_number_of_hits` (0x39c8,
+  capped when above 0) and `skill_effect_duration` (0x160, timed when above 0). The tick `0x141a04ad0` ends the orb
+  when the caster is further than 4 × the secondary radius (`active_skill_secondary_area_of_effect_radius` 0x43e8, a
+  distance in cells), when the duration is over or the hits are 0; its bolt timer starts at 0, and each time it falls
+  below 0 it gains `orb_of_storms_bolt_frequency_ms` (0x1d1b) / 1000 and fires. The bolt `0x141a04cf0` strikes a
+  monster within `active_skill_area_of_effect_radius` (0x43e5) cells (`0x141a06960`) or draws a miss beam
+  (`+0x828`), takes one hit either way and ends the orb at 0; it chains by `0x141a05540` (`arc_chain_distance`
+  0x2061) up to the count `0x141a45f50` gives (`unscaled_number_of_chains_for_beams_from_modifiers` 0x4fd7). The limit
+  `0x141a057f0` ends the Actor's other deployed orbs, in list order, while they and the new one are more than
+  `orb_of_storms_maximum_number_of_orbs` (0x4821). The release moves a target nearer than the secondary radius ×
+  `orb_of_storms_minimum_placement_range_%` (0x4895) / 100 out to that distance (`0x14016cc10`, floor(x + ½)); the
+  action's range `+0x220` `0x141a040a0` is the secondary radius × `orb_of_storms_maximum_placement_range_%` (0x4856) /
+  100 (9 and 27 cells for the gem's 36).
+- *The virtual ones, as the calculators make them*: `orb_of_storms_bolt_frequency_ms` `0x142365dd0` = base /
+  (1 + `cast_speed_+%_for_scaling_and_display` / 100), truncated (that one `0x1422c8160` from the record's
+  `combined_cast_speed_+%` and `_final`): 4000 ms is 2877 ms at the live character's 39 %;
+  `orb_of_storms_maximum_number_of_orbs` `0x14239c370` = base + the limit modifiers (0 without a base); the radii
+  `0x1422e7e20` / `0x1422e7fa0` = base × the area's radius percent, truncated; `skill_effect_duration` `0x1422df3f0`
+  = the base with its increases, for which the record takes the server's own duration.
+- *Solar Orb* (`solar_orb`, ActionTypes 587 "SolarOrb", id 0x5230, class vtable `0x14325b070`): the same pattern.
+  Its constructor (in the factory `0x141404d20`) reads `skill_effect_duration` and `solar_orb_pulse_frequency_ms`
+  (0x4757, its base: `0x14239bf80`); the tick `0x1414aed70` counts up, pulses (`+0x818`) at each next pulse time (the
+  first one period in) and ends at the duration; the limit `0x141af9980` reads `solar_orb_maximum_number_of_orbs`
+  (0x481f). Its release, radius and drawing are not read.
+- *What the server does now*: the two gems' records carry those stats (`PlayerOrbStats`, in the record's skill
+  stats), and the server's orb uses the same numbers and rules (`Poe2Orb`): placed as the release places it, bolts at
+  0, 1, 2 … periods to the duration, each taking a hit, the limit, the leash. Ours and labelled so: the bolt's target
+  is the nearest monster in the radius, and a cast at the player's own cell
+  stays there (the client moves it along its facing, `0x14016d170`). `Game_POE2_ORB_SKILL_STATS=0` is the earlier
+  record and orb.
+- *Open*: by this reading an orb whose record has no secondary radius is ended by the leash on its first frame unless
+  the caster stands on it, and Solar Orb without a duration on its first frame too, yet the live orb stayed. Nothing
+  in the static code explains it; the first live cast with the stats will show whether the orb now runs its 12 s.
+  A far target is moved to the action's range (`0x141c12210`), and the leash holds in every frame (1.0:
+  `0x141cd5b8c`-`0x141cd5beb`): the server does both. Also not read: the bolt's choice among
+  the monsters in range, the chain's range helper `0x14197d270`, and the server-driven update (`+0x478`
+  `0x141a04ea0`: byte 0 sets the hits to 0; reached from "InstanceClientActionUpdate" in the Actor handler
+  `0x14215ac90`, whose message id is not identified). The orb's radii are cells on the client, while the server's
+  shared convention takes 0.92 cells a unit (`CellsPerAreaUnit`): the orb now uses the client's.
 
 **Spawned objects of the regular monsters (2026-12-03).** The SpawnObject parts of the Act 1 monsters are created by
 the server, as Beira's spikes (wave 76, *Spike fields*: every SpawnObject row has `+0x4d` = 2, which the client's spawn
@@ -8895,15 +10393,29 @@ by its record's `skill_behaviour_variation`.
   is the sum `0x1422e5410`, which adds `base_skill_area_of_effect_+%` as it is (`0x1422e690a`; its other terms are stats
   no monster skill has). 78 geometry skills have an `active_skill_area_of_effect_radius_+%_final`, 8 a
   `base_skill_area_of_effect_+%`. The monster's own area modifiers (rare mods) are not added.
+- *The sizes in the record (1.0, build 27491293)*: the class takes them from the record's stats, no longer from the row:
+  `active_skill_base_area_of_effect_radius` (`0x42b5`; the radius or length: `0x141c36510`) and
+  `active_skill_base_secondary_area_of_effect_radius` (`0x42b8`; the width or inner radius: `0x141c36200`), each times the area
+  factor below; with the first at 0 the distance from the action's start to its aim. Its own stat builder writes both from the
+  row's `+0x30` and `+0x34` for ActionTypes GeometryAttack / GeometrySpell (`0x14229f2d7`, beside the variation stats). The art is the
+  row's MiscAnimated list (`+0x04`), which the client creates at the contact (`0x141c31660`) and stretches to the length over the
+  art's own (MiscAnimated `+0x24`: `0x141c318c0`, `0x140d9d7d0`). Without the stats the Burdened Wretch's slam (Slam.ao: seven bursts
+  71 ms apart on seven bones along the strip) drew 14 cells long, not 68: all in one spot (seen live 2026-12-26). None of the 799
+  monster geometry skills sent them; 778 have a size. They are sent unless `Game_POE2_GEOMETRY_SIZE_STATS=0`
+  (`Poe2SkillRecordStats.GeometrySizes`; the lab saw one strip, one circle and one cone right in size, 2026-12-26; the Miller and the bosses
+  not yet). The hits are the server's and do not change. A rare's more area is in the same record, so the art
+  grows with the hit. No player gem is a geometry kind; a player's area skills send what their own classes read (`ActionStats`).
 - *The placement* (`0x14199ead0`, at the contact: vtable `+0x7b8` `0x141999a00` → `0x14199a580` → `0x14199a8b0`): the
   centre is point(`+0x2c`) (`0x14199faf0`), plus `+0xf8` / `+0xfc` turned by the facing's angle a (Positioned `+0x44c`;
-  (cos a·f8 − sin a·fc, cos a·fc + sin a·f8), `0x14199ecb2`); the direction is point(`+0x39`) − point(`+0x3d`)
+  (cos a·f8 − sin a·fc, cos a·fc + sin a·f8), `0x14199ecb2`, `0x141c34b52` of build 27491293; the facing's vector is
+  (sin a, −cos a), `0x14018cc10`, so −fc lies ahead of the caster and f8 beside it); the direction is point(`+0x39`) − point(`+0x3d`)
   (`0x14199f490` subtracts what `0x14199eef0` wrote into the zeroed vector), turned by `+0xf4` degrees (`0x14199ee03`),
   the caster's facing when zero (`0x14199ed4b`). One point enum for all three (jump tables `0x1419a0058`,
   `0x14199f45c`, `0x14199fab4`): 2 the caster's cell (the action's start for `+0x3d`), 3 the contact event's locator on
   the caster (`0x141df3bb0`: the event's offset `+0x48` turned by the caster, `0x141df3860`), 4 the action's target
   location (`+0x474`), 5 the target object's cell, 6 the caster's cell + its facing × `+0x41` cells (`0x14016d170`), 10
-  another locator (`0x141d49530`), 11 the parent action's target, 12 the start position; 1, 7, 8, 9 assert
+  the same contact event's second point (its `+0x54`, "contact_ref" in the clip; `0x141c35aed` → `0x14207fc30` of build 27491293,
+  turned and scaled as the first; an event without one places nothing), 11 the parent action's target, 12 the start position; 1, 7, 8, 9 assert
   (`0x14219ef40`); 13 none. Origins in the data: 2 (91), 3 (460), 4 (291), 10, 11, 12.
 - *The sizes* (grid cells): `+0x30` the radius and the rectangle's length (0: the distance from the action's start
   `+0x46c` to its target `+0x474`), `+0x34` the rectangle's width (`0x1419a0170`: else `+0x30`) or the ring's inner
@@ -8940,8 +10452,61 @@ points) and Beira's spike explosions hit in the row's shape; a kit move's radius
 units, 11 cells, for every one). The kit takes a part's row only when the move's own action fires it (not a
 GeometryTrigger's or a TriggerBeam's part, which go off elsewhere). Not built: origin 3 / 10 (the rig's locator at the
 contact) stands at the caster's cell, as GeometryTriggerRun's origin 3; the server's targets are the player only; the
-monster's own area mods; shape 5.
+monster's own area mods; shape 5. Since 2026-12-24 a boss move timed by its clip is placed at origin 3 as the client does
+it: build 27491293's origin switch `0x141c35a10`, case 3 → `0x1420fe960` → `0x1420fe630`, is the cell of the caster's cell
+centre + the contact event's position turned by the facing × the actor's scale (`Poe2GeometryAttack.ContactCell`; the
+position is `contactAt` in animation-clips.json, point 10 its `contactRef`). A triggered part still stands at the caster's cell.
 The IceSpike's life is its offering_start_01 (2000 ms); its `thrust` timer is server-side: nothing more to derive.
+
+**Where a monster's shape starts** (2026-12-26, build 27491293; `InstanceSessionPoe2.MonsterSkills.cs` `KitGeometry`). A regular
+monster's shape of origin 3 starts at its clip's contact event (`contactAt`, `ContactCell`), as a boss's: before, it started at the
+monster's own cell, up to 40 cells short (217 attacks measured) (`Game_POE2_SHAPE_AT_STRIKE_POINT=0`: as before).
+- `contactAt` counts from the model where it is at the contact and does not hold the clip's own way: IceFodder's
+  spell_projectile_01 has moved 125 units by 1021 ms and strikes 4 from the model at 1038 ms. For a clip that moves its actor
+  ("A clip that moves its actor") the caster's cell must be the one at the contact.
+- The Burdened Wretch's strip starts 22 cells ahead; its part BurdenedWretchSlamCloseRange (origin 2, from 2 to 3, 24 long, 14 wide)
+  covers the way there. Inferred: it goes off at the same contact, and the two strike a player once (no trigger in the client).
+- *Point 10* is still not known. A shape from 3 to 10 goes the way the monster faces (inferred): with the monster's cell in its
+  stead it would turn back onto the monster.
+- A monster whose everyday attack (MonsterVarieties' attack effect) is such a shape no longer also takes the plain swing, a circle
+  round itself: 16 varieties, in Acts 1 to 3 the Burdened Wretch, the Bearer of Penitence and two Quake Golems
+  (`Game_POE2_MONSTER_OWN_SHAPE=0`: as before). Against a minion it still swings, as shapes strike the player alone here.
+- *From how far.* The client's main_hand_maximum_attack_distance (`0x142779510`, summed at `0x142779ba3`) has the skill's
+  `melee_range_+` in it: a monster's melee and slam start that much farther out, the Wretch's 40 cells. Only with
+  `Game_POE2_MONSTER_DISTANCE_BONUS=1`: our records do not carry the stat, so the client would first walk the monster up to the plain
+  distance while the server's hit clock already ran.
+- *Not done:* a skill's own `main_hand_base_maximum_attack_distance` (the Wretch's 51; whether it replaces the variety's or adds to
+  it was not found); the Bearer of Penitence's eight further slams; leaps and explosions on death still start at the
+  monster's cell. A few attacks keep the monster's own cell (the Lost Men Subjugator's whip only without the range bonus) because from the strike point our reading of them hits nobody ahead
+  (`Poe2GeometryAttack.AtOwnCell`, a reason each): only the first of a clip's contacts is taken, and the reach of an area spell is ours.
+  Siro's and Netor's side steps (GAGemlingBossSlipAttackLeft / Right): the shape runs from 20 cells behind the contact to 20 before it and takes who is up to
+  8 cells aside of it. The left one's first contact lies 3.5 cells to the side and strikes who stands straight ahead, the right one's 9.2 and misses. Their clip
+  slides them 46 cells sideways through 13 strikes, which needs the clip's movement and every one of its contacts.
+  Tests: `MonsterShapesPoe2Tests`.
+
+**When a boss's scripted move hits** (2026-12-26, build 27491293; `StartMove`). A move whose script gives a time is timed by its clip
+all the same: a melee and the move's own GeometryAttack shape strike at the clip's contact, that shape from where the contact is;
+what a move only triggers waits for the contact, and keeps a later time. A clip without a contact, or with one at 0 ms, leaves the script's time
+(`Game_POE2_BOSS_CLIP_TIMES=0`: the script's time and the boss's own cell, as before).
+- A melee whose skill names no Animation plays `Melee` (row 1) and is timed by that clip too. Before, the bosses' `MeleeAtAnimationSpeed…` hit
+  at the average contact time, and only once in a combo: Count Geonor's combo_01 (four strikes of 80 %) among them.
+- Boss clips play at their own length (`action_attack_or_cast_time_uses_animation_length`), so attack speed explains no earlier hit. Not those whose
+  .ot puts the stat back (their skills may give it again: next section), written `set_action_... = 0`: Count Geonor's human form, Tavakai, Tangmazu, the rogue exiles, the player's minions and totems (53 of the varieties served; of these only Geonor and Tavakai are measured). *Measured* (attack time 1.5 s): melee,
+  GeometryAttack and MonsterProjectileWeapon last 1.48 s whatever the clip (combo_01 at 1.93 times its speed), an EmptyActionAttack its cast time
+  (0.98 s: ice_lacerate_01 at 5.2 times); the parts of a table charge keep their length. *Inferred*: GeometryProjectilesAttack as its like. The
+  generator had missed the `set_` form, so `animation-clips.json` must be made anew: an older file has `usesAnimationLength` true for them, and
+  Geonor strikes and stands too long (ice_stab_01: 1.49 s for 0.72).
+- Of 278 scripted times 167 have a contact in the clip; 138 were within 0.15 s of it. 14 were earlier, all of Act 1, whose times
+  were estimates (script / clip, s): the Miller's slam 1.1 / 1.80; the Devourer's head slam 1.6 / 2.10, goop 1.2 / 2.04; the Rotten Druid's
+  barrage 1.0 / 1.30; Lachlann's slam 1.6 / 1.80; Asinia's bone cone 1.0 / 1.60, projectiles 1.4 / 2.50; the King in the Mists' vine slam 1.3 / 1.73;
+  the Executioner's MegaSlam 1.8 / 2.97, leap 1.2 / 2.38; Candlemass's sweep 0.9 / 2.34, breath 0.8 / 2.37, barrage 1.6 / 2.07;
+  the Putrid Wolf's icicles 1.8 / 2.27.
+- 15 stay later than the contact. *Open:* the five of Acts 2 and 3 with their contact at 0 ms (Jamanra's obsidian storm, tornado, ball and
+  obsidian ball; Ignagduk's bone spears) and Blackjaw's spinning breath (3.04 s, its contact at 1.03: from the script, not checked).
+- The Executioner's sizes are the data's: MegaSlam 22 cells, Guillotine 30 (GAExecutionerGuillitineDrop; its clip has no contact, it falls
+  at the event `bonk`, 3.146 s), Sunder 20 wide (GAExecutionerSlam). His leap deals GAExecutionerSlamAxeImpact once, 200 % within 20 cells, not 300 % twice
+  within 12. *Inferred*: by the part's name, and because his sister boss Valen's leap has the same pair.
+- Tests: `BossClipTimesPoe2Tests`.
 
 **Not known (gaps, logged once per variety and key, counted at startup).**
 - The key-frame interpolation is taken as linear: the caller that turns clip time into progress (it calls the listener's
@@ -9039,8 +10604,9 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
   the same clip from the same d. Check live: `--player-clips` should give Spark ~0.7 s (less the frame lead), Unearth
   ~0.95, Contagion ~1.0.
 - *Rate below 1*: the Actor clamps to natural speed when its resource's `slow_animations_go_to_idle` is set
-  (`0x141e66400`); Character.ot names none and the field's default is not read, so a clip that would play slower than
-  natural (d > length) is a gap.
+  (`0x141e66400`). The player's is not: the 1.0 constructor clears it (`0x14220d9f2` writes the qword `0x3f000000` at
+  `+0xfc`), Character.ot names none, and with 0 the clamp is skipped (`0x142229e4a`). So a clip asked to last longer than
+  it is long is stretched: Rolling Slam's 1500 ms clip over 1690 ms has its contacts at 623 and 1296 ms.
 
   | Skill (Witch, Wand stance) | d (s) | Clip, contact | Model (ms) | Measured contact (ms, session 1) | Our hit before (ms) |
   |---|---|---|---|---|---|
@@ -9055,12 +10621,12 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
   tracer, which the monsters show too). The weapon-granted skill is no longer a gap.
 - *Coverage* (Witch; the player GrantedEffects with a cast time, in the Unarmed, Wand, OneHandSword, Staff, Bow and
   TwoHandMace stances, at their base cast time): of 1 224 (effect, stance) pairs whose key the stance has, 835 are timed;
-  306 would play below natural speed, 41 carry an unmodelled ACT modifier, 38 have no contact event, 2 chains differ
+  306 play below natural speed (timed since 2026-12-24), 41 carry an unmodelled ACT modifier, 38 have no contact event, 2 chains differ
   between their `then` parts. Before: none (every player hit at 0.5 or 0.667 of the action). Default Attack / Punch:
   Unarmed Punch (`attack_unarmed_01`, 833 ms, contact 508) at 0.606 s lands at 369.6 ms (not measured live yet).
 - *Gaps* (logged once per class, effect and stance, `[poe2] animation clock gap: player …`): the `then` chain's order (a
   chain whose parts time alike is timed: Chaos Bolt's a/b, Melee's a/b mostly), more than one passing entry that time
-  differently (the client's use counter, action +0x398, is not the server's), the slow clamp, a gem's hit count against
+  differently (the client's use counter, action +0x398, is not the server's), a gem's hit count against
   the clip's contact count (the gem's hits keep the even shares then). The attack's own duration: next entry.
 - *The attack duration* (decoded 2026-12-03; code `World/Poe2AttackTime.cs`, `InstanceSessionPoe2.PlayerAttackTime.cs`,
   `InstanceGemsPoe2.AttackTimeStats`, `Poe2StartingSkills.OffHandStats`; tests `PlayerAttackTimePoe2Tests`). For an
@@ -9279,10 +10845,11 @@ Switches: `Game_POE2_ANIMATION_FALLBACK` (on), `Game_POE2_ACT_THEN_PARTS` (on). 
 - *`then` statements.* An ACT writes a chain inline (`Melee = "a" then "b";`) or as statements (`Melee = "attack_02";
   then "attack_01";`, Carrier.act, Frog.act; the statement parser `0x142937c90` reads `then` at `0x14293864f`, calls the
   key builder's vtable `+0x20` and parses the next part with `0x1429376c0`). `animation_clips.py` read the inline form
-  only, so a statement chain was timed by its first part. Which part a swing plays was not found: the ACT entry's
-  `+0x21c` redirect in `0x141e63680` is the moving-animation row (taken while the actor moves during its action:
-  `0x14197b890` → `0x141e50a00`), not a `then` part. So a chain is timed only when every part times it alike
-  (`Game_POE2_ACT_THEN_PARTS=0`: by its first part); 215 keys of the 722 varieties have one.
+  only, so a statement chain was timed by its first part. Which part a swing plays was decoded 2026-12-05 ("Combat
+  decodes, 2026-12-05"): the head, after any other base animation, so a server-ordered swing plays part 0
+  (`Game_POE2_ACT_THEN_FIRST`); the ACT entry's `+0x21c` redirect in `0x141e63680` is the moving-animation row (taken
+  while the actor moves during its action: `0x14197b890` → `0x141e50a00`), not a `then` part. 215 keys of the 722
+  varieties have a chain.
 - *Coverage now* (Act 1-3 packs, 378 varieties: the plain melee, the kit moves, and the ranged skill of a variety
   monster-skills.json does not know). Melee: 56 by contact events and 194 by sweeps, all queued. Gaps: 91 `then`
   chains whose parts time differently (BloodCarrier1, the Picts with a combo, the Death Knights, the Jungle Chieftain,
@@ -9306,8 +10873,7 @@ Switches: `Game_POE2_ANIMATION_FALLBACK` (on), `Game_POE2_ACT_THEN_PARTS` (on). 
   data +8], drawn by `0x1404ff0d0` → `0x1404eec00`), keeps 1 + percent / 100 as the actor scale `+0x230`, and
   `0x141da1540` multiplies the Pathfinding speed `+0x550` by it when the variety's byte `+0x2d2` (`_84`, set for all 928
   varieties served) is set. 525 of them roll in −5..5, 38 in −10..10, 245 not at all; the Rotting Guard's 7.3 is
-  inside 7 ± 5 %. Porting it needs the type word confirmed (PoE1's `MonsterSpeedRoll` takes it as the type hash and is
-  not confirmed live either).
+  inside 7 ± 5 %. Ported 2026-12-05 ("Combat decodes, 2026-12-05"): the type word is the 0x2f7 type hash.
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
 `KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves
@@ -9334,6 +10900,221 @@ event is the first contact-like event the client fired):
 
 A sweep's hit fires no animation event, so the swept monsters' hits are checked only against their trails here; a
 second session with the Frida hit tool and real sequences would also show both clips of each pool playing.
+
+## Combat decodes, 2026-12-05: the speed roll, aim at the start, `then` chains, skill projectile rows
+
+Static work on Steam build 26744644 (`fn.py`, `callers.py`, `bytepat.py` and the unicorn harness of
+`scripts/re/poe2/speed_roll_vectors.py`); nothing tried live. Code: `World/Poe2MonsterSpeedRoll.cs`,
+`InstanceSessionPoe2.Monsters.cs` (`MonsterSpeedRollOf`, `MonsterState.SpeedRoll`), `InstanceSessionPoe2.Spells.cs`
+(`AimAtStart`, `TakeStartCell`, `ReleaseAim`), `InstanceSessionPoe2.Attacks.cs` (the volley's `AtStart`),
+`World/Poe2AnimationClips.cs` (`ThenFirstPart`), `World/Poe2Spells.cs` (`ProjectileRows`, `ProjectileSpeeds`),
+`scripts/re/poe2/monster_varieties.py` (`speedRollMin` / `speedRollMax` / `speedRollWalk`). Tests:
+`MonsterSpeedRollPoe2Tests` (emulator vectors), `SkillProjectileRowsPoe2Tests`, `Poe2AnimationFallbackTests`
+(first part), `SpellsPoe2Tests` / `AttackSkillsPoe2Tests` (aim at the start, both switch states). Switches:
+`Game_POE2_MONSTER_SPEED_ROLL`, `Game_POE2_AIM_AT_START`, `Game_POE2_ACT_THEN_FIRST` (all on).
+
+**The monster speed roll (decoded; open item (c)).** The Actor setup (`0x141e4cbd7`) seeds a TinyMT32 with
+init_by_array `0x1418994c0` (the 2-word form: prefix `0x40336050`, `0xcfa3723c`, `0x3cac5f6f`, `0x3793fdff`, then
+`Poe2TinyMt`'s rounds) over [object id (entity `+0x88`), the u32 at `[[entity +8] +0x28] +8`]. That word is the
+object type's hash: `[entity +8]` is the type resource (got by path from the GameObjectRegister entry, `0x141f5c8f0` →
+`0x1401d76d0`), its `+0x28` the type data built by `0x1401febc0`, whose base constructor `0x1426377a0` stores
+`0x142637730(path)` at `+8`; `0x142637730` narrows the path to bytes and runs MurmurHash2 (`0x1421a5530`), the same
+call the register files the type under (`0x1426dea0e`). So the type word is the 0x2f7 type hash
+(`InstanceEntities.ObjectTypeHash`: `Metadata/Characters/Int/Int` → `0x9c41993e`, run under the emulator). The range
+is the actor data's `+0xc8` / `+0xcc` (MonsterVarieties row `+0x2a4` / `+0x2a8`, `_75` / `_76` in dat.py, copied by
+`0x141da9640`); when it is not empty `0x1404ff0d0` draws a uniform integer percent (`Poe2TinyMt.Range`), and `+0x230` =
+percent / 100 + 1 (constants `0x143623754` 100, `0x143622e68` 1). `0x141da1540` multiplies the Pathfinding speed
+`+0x550` by it when the variety's `+0x2d2` (`_84`, set for 2 792 of 2 794 rows) is set. 14 emulated vectors
+(`speed_roll_vectors.py`) match the port. The server now walks each monster's estimate at MovementSpeed × that factor
+(regenerate `monster-varieties.json`; without the new fields the roll is 0). PoE1's `MonsterSpeedRoll` took the type
+word right.
+
+**Aim at the start (decoded; open item (h)).** The projectile fire `0x141b19bd0` reads the aim from the action's
+`+0x150` (`0x141b19f72`), never from the target object. `+0x150` is written by the setter `0x141988600` and a few
+direct stores; for an action with a target object it is moved to the object's cell (Positioned `+0x444`) only:
+- when the Actor starts the action (`0x141e5cdc4` in `0x141e5cbe0`; an object marked going, `+0x8c` bit 0, is dropped
+  instead), and when an action is read from the network with a target id (`0x14197bc34`);
+- on an `update_target_location` animation event (FNV-1 fold hash `0xc4a5`; `0x141985e84` in the base event handler
+  `0x141985520`, which every action's `0x141a48fd0` chains to). None of the 788 player timelines (.atl) carries it; of
+  the cached monster files one does (`ProwlingShade.ao`).
+
+The target getter that reads the object live (`0x141971330`) has one caller (`0x14143cd50`) and one vtable; the
+turn-to-target `0x14197d4a0` and the `start_target_update` windows (event kinds 0x16 / 0x17, `+0x208`, the action tick
+`0x14197fa50`) turn the caster to the object but leave `+0x150` (not so for a boss on build 27491293, see
+"A boss's aim follows while his clip turns him"); `face` (`0xbde7`) turns once. So the premise of the
+2026-12-01 change (dd61069, "aims at its target object's live position") does not hold for projectiles: a cast at a
+walking monster leaves towards where the monster was when the action started. `Game_POE2_AIM_AT_START` (on) aims a
+spell's release and an attack volley at the target monster's cell at the action's start (at the use when it starts
+then, else taken by a scheduled action at its start); `0` restores the release-time aim. The facing still follows the
+monster during the cast, which turns a contact-position spawn offset; that turn is not modelled.
+
+**ACT `then` chains (decoded; open item (a)).** `then` (the key builder `0x141d34440`, vtable `0x1434dd5a0` +0x20, sets
+its `+0x8c`) makes the next value (`0x141d34ae0`) a new ACT entry linked from the last one's `+0x230`, with `+0x22c` =
+last + 1 (entries from `0x141d6c500`, head index 0). The Actor keeps a record of the last base-layer play at `+0x8b0`
+(row, entry, "is a chain"; the one before at `+0x8c8`, faded over 0.6 s). The resolver `0x141e63160` (called by
+PlayAnimation `0x141e66040` through `0x141e635d0`, and by the action start's stat-set chooser `0x141981c00`) plays the
+head unless the predicate `0x141e47340` holds: the asked key is a chain and either the record's Animation row lists the
+asked row (its list at `+0x5a` / `+0x62`) or the record is a chain of the same length. Then it plays the record's
+index (a non-chain record: index 1). The record steps to the next part (wrapping to the head, `0x141e50340`; held at the
+last part while the action's stat `0x4a04` is set) only in `0x141e502d0`, called when the base animation is replaced
+(`0x141e5aba0`, which then plays the new base row through `0x141e66040` and so re-records it). The
+conclusion drawn from this in 2026-12-05, that any other base animation between two swings resets the chain, was wrong;
+see "The next part of a chain" (2026-12-27) under it. `Game_POE2_ACT_THEN_FIRST` (on)
+times a chain by its first part, which ends the 91 Act 1–3 `then` gaps of `monster_hit_timing_audit.py`. The
+`0x4a04` hold and the Animation-row continuation list are not modelled.
+
+**The next part of a chain (2026-12-27; read in the 1.0 client, build 27491293, and recorded).** When another base
+animation takes over, the record of the chain, already stepped to its next part, is kept as the one before (Actor
+`+0x8e8`) for 0.6 s (`0x142226ae0` sets `+0x8c8`, the actor's update `0x142213390` counts it down and clears the record).
+A play whose chain has as many parts (`0x142208de0`) within that time goes on with it, whatever was played meanwhile. The
+lab's films agree in every swing looked at: after pauses of 0 to 0.47 s the parts go 0, 1, 0 (Yama, Azarian, Draven,
+Rathbreaker) and 0, 1, 2, 0 (the Bramblegast), after 0.65 s (Nero) and more the first plays. The server had timed each
+swing by the first part and let Yama stand through his second, which is 0.53 s longer and steps 8 cells ahead, then
+glided him back in the middle of it. `Game_POE2_ACT_THEN_NEXT` (on; `InstanceSessionPoe2.ClipChains.cs`) follows the
+chain for bosses, ordinary swings, throws and kit moves. A pause within a frame or two of 0.6 s can go either way.
+Not covered: minions and companions.
+
+**Skill → Projectiles row (decoded; open item (j)).** The projectile action's vtable `+0x888` (`0x141b18ad0`, 197 of the
+1,213 action vtables) asks `+0x880` for a class's own Projectiles Id (113 return none) and otherwise calls
+`0x14198c3c0` → `0x141f24500` ("GetProjectileArtVariation" over "Projectiles", strings `0x1434fae80` /
+`0x1434faeb8`; seeded by `0x1419a7c20` with the sequence, clone index and caster id), which reads the skill's
+**SkillArtVariations** row (by ActiveSkills row) → ProjectileArt (**ProjectilesArtVariations** rows of the art
+variation, 0 without a microtransaction) → Projectiles; the row goes to the action's `+0x498` (`0x141b2fda1`), which the
+clone reads (CollisionRadius `+0x3d` at `0x141b2bcef`). Each skill's first variant-0 row: Essence Drain
+`Metadata/Projectiles/Siphon` (1125 units/s, radius 2), Stormcaller Arrow `ShockingArrow` (5400, 1), Snipe
+`ChannelledSnipeDefaultProjectile` (3260, 1), Freezing Salvo `FreezingSalvo` (750, 2, UseTargetLocation), Twister
+`Twister`, Explosive Spear `RemoteSpear`, Firebolt `Fireball`. Two rows the server had by name were wrong: Fireball fires
+`GreaterFireball` (same numbers as `Fireball`) and Lightning Spear `LightningBurstSpear` (3000, radius 3, no
+UseTargetLocation; the row named `LightningSpear` is 2500, 2, UseTargetLocation). `Poe2Spells.ProjectileRows` /
+`ProjectileSpeeds` now carry these. Which of several variant-0 rows an action takes (Spark's second is
+`SandTornadoSpark`) is taken as the first (`0x14198c3c0` passes index 0); not traced further. The crossbow ammo skills
+have rows too (e.g. HighVelocityRounds `ArmourPiercingBoltPowerShot` 4200, radius 0); their shots are not wired to the
+table yet.
+
+**Found on the way, not ported.**
+- *(f) The mortars' seed byte.* `+0x350` is the action's repeats left: the base event handler decrements it on each
+  repeat event (kind 0x28, `0x141a49c38`). A mortar whose target cell is the caster's own (`0x141997d6f`, in
+  `0x141997970`) seeds `0x1419a7c20` with [sequence `+0x122`, clone `+0x124`, caster id, repeats `+0x398`, `+0x350`, 0,
+  0, 0] and moves the target by (trunc(sin θ × r), trunc(cos θ × r)), r = `+0x430` × 16 + 8. The arc timing and the
+  `projectile_spread_radius` scatter are still open.
+- *(g) `use_scaled_contact_offset`* (client key `0x1a01`, `0x141b198be` in the release `0x141b19860`): instead of the
+  contact event's vector turned by the facing, the spawn offset is the event's world position from the animated model
+  (`0x141df3860`: bone and locator through the actor's transform, so with its scale) less the caster's world position
+  (`+0x490`); the height is then the action's `+0x164` × `0x143624900` × the Positioned data's `+0x74` × `+0x474` when
+  `+0x168` is set, else the event's own height plus the terrain's (`0x141d1a5a0`). In the plane it is the plain branch's
+  point for an event that names no bone, and none of the contact events in 1,626 `.ao` and `.atl` files does; monsters'
+  shots take that point. Not ported: the height, and the player's Glacial Lance.
+- (b) the .ao views' inherited AnimationController events, (d) the expansion timer `0x143403d48` and origins 3 / 10,
+  (e) GeometryAttack shape 5 and the sweeping rectangles, (i) why monsters overlap: not reached in this pass.
+
+## Monster weapons: the Inventories slots, a bow's arrow, the Undertaker's Soulrend (2026-12-09)
+
+Live 2026-12-09 (Cemetery of the Eternals): the bow Risen Rattlers (`GraveSkeletonBow`) drew a bow's string with
+empty hands, no arrow flew, and the Undertaker (`CoffinWretch1`) swung instead of casting. Static, build 26744644;
+unit-tested (`MonsterWeaponsPoe2Tests`), not yet seen live. `Game_POE2_MONSTER_WEAPONS=0` turns the weapons off.
+
+**What a monster holds (`Poe2MonsterWeapons`, `data/poe2/monster-weapons.json`).**
+- A monster's Inventories component (vtable `0x1434def40`, builder `0x141d8ffb0`) fills its slots from the creation
+  data alone, with the reader of the player's `0x2f9` update (`0x141d90280`): u8 n × (u8 slot, record), u8 m × u32
+  skill id. The Monster component's type only preloads the art of the variety's weapon columns (`0x141d9f780`). The
+  server sent the component empty (`00 00`) for every monster, so every monster had bare hands.
+- The record (reader `0x1426d6940`, built by `0x141d88a00`, 0x80 bytes): u8 type (0: empty, nothing follows), skin
+  (u16 ItemVisualIdentity HASH16, u32, u8 → `+0x18`), effect (u16, u32, u8 → `+0x40`), u8 ItemStances row → `+8`
+  (reader `0x1426d7770`: a byte past the table's 20 rows is none; `0xff` is sent), u16 ItemVisualIdentity HASH16 →
+  `+0x68`, u8 → `+0x78`, `+0x79`, `+0x7a`.
+- Which slots: the client's own routine for a variety, `0x141da1630` (it runs when a replicated event changes an
+  object's variety), from MonsterVarieties (row size 1030) Weapon1 / Weapon2 / Back / Helmet_ItemVisualIdentity
+  (`+0x124`, `+0x134`, `+0x144`, `+0x174`) and MainHand / OffHand_ItemClass (`+0x154`, `+0x164`):
+  - the main hand's type is MainHand_ItemClass + 1 (`0x1425c0b80`), without a class the Actor type's
+    `main_hand_unarmed_type` (`+0xa0`, 0x25 Unarmed); the off hand's from OffHand_ItemClass, without one 0x77 (`+0xa4`);
+  - a bow (type 0xe) with both a Weapon1 and a Weapon2: slot 0 = {0xe, `+0x18` the Weapon1 (its arrow), no stance,
+    `+0x68` the Weapon2 (the bow)} (`0x141da1917`), slot 1 = {the off type, `+0x18` the Weapon2, no stance}
+    (`0x141da1a5b`), set by `0x141d92070`; a bow without both holds nothing in its hands;
+  - otherwise the Weapon1 goes to slot 0 with the main type and the Weapon2 to slot 1 with the off type
+    (`0x141d912c0`, general branch `0x141d917ae`: stance = the ItemStance (`+0x5e`) of ItemClasses row type − 1,
+    `0x1425c0ac0`; nothing at `+0x68`);
+  - the Back goes to slot 0xb and the Helmet to slot 8, both with type 0x77.
+  Of several Weapon1 / Weapon2 rows the client takes one by `rand() % n` on its own generator (`0x14102ec20`), which
+  no message seeds; the server picks by the monster's cell (ours).
+- The Risen Rattler: slot 0 {0x0e, art 45814, stance none, `+0x68` 47321}, slot 1 {0x77, art 47321}, slot 0xb {0x77,
+  art 62464 (its quiver)}. The file has 305 of the 747 varieties (an art or a class), 24 with the class Bow; of the
+  522 the server can place, 164 hold at least one item and 20 a bow.
+- **The hand types.** The Actor's Inventories listener (`0x141e695f0` → `0x141e61af0`) derives the Actor's hand
+  types from slots 0 and 1 (the records' types at `0x141e61f9e` / `0x141e61fa6`, else the defaults `+0x924` / `+0x928`),
+  but returns before that for an object of the server (id < 0x40000000, `0x141e61b1e`). So the `0x324` after each
+  monster now names what it holds (`MonsterHeld.MainType` / `OffType`) instead of Unarmed.
+- Not ported: the crossbow layout of `0x141d912c0` (type 0x51 in a hand, its `0x141d9162f` branch; no served variety
+  has MainHand_ItemClass Crossbow, the "crossbow" monsters name Bow), and the six `.ot` files that set
+  `main_hand_unarmed_type` (Baron/Miner, Frog, SpittingSnakeExperiment, NPC/DogtraderRiverbank, SkeletonSnake,
+  SpittingSnake).
+
+**Why a bow monster fired no arrow.**
+- *The action class.* The registrar `0x14198dcd0(name, variant, struct)` keys the class registry (`0x14198e0f0`) by
+  (ActionTypes HASH16, flag): variant 0 registers both flags, 1 flag 0, 2 flag 1. Of its 909 calls only three types
+  have two classes: Melee, Frenzy and Puncture (registered in `0x1413d3600`). ActionTypes "Melee" (row 28): flag 0 →
+  factory `0x1413d40d0`, the Melee class (vtable `0x14321e7c0`); flag 1 → factory `0x1413d4230`, a ProjectileAction
+  (vtable `0x1431fc388`, 0x6a0 bytes). The action factory `0x141e97d90` takes flag 1 when the Actor's main hand type
+  (`0x14198da20` → `0x141e61760`: `+0x2c8`) is 0xe (Bow) or 0x51 (Crossbow). With the Unarmed hand the server sent,
+  the Rattler's `MeleeAtAnimationSpeedBow` (ActiveSkills `melee`) was the Melee class: a swing.
+- *The projectile.* That class's `+0x7b8` is `0x1419725b0` → ProjectileAction OnContact `0x141b190f0` (the volley
+  `0x141b19bd0`); `+0x880` is `0x1401085f0` (no Projectiles row of its own); `+0x888` is `0x141972710`: with hand type
+  0xe the skill's SkillArtVariations row (`0x14198c3c0` → `0x141f24500` "GetProjectileArtVariation"), with 0x51 the
+  generic `0x141b18ad0`, else `Metadata/Projectiles/WandProjectile`. SkillArtVariations row 5 `default_ranged` lists
+  ActiveSkills `melee`; its stat is `arrow_projectile_variation` (0x1215) and its ProjectilesArtVariations rows by
+  Variant: 0 (the stat unset) = Projectiles row 65 `Metadata/Projectiles/DefaultArrow` (3260 units/s, CollisionRadius
+  1); 1002 = SkeletonSniperMinionArrow, which the player's Skeletal Sniper (`MinionMeleeBow`,
+  `arrow_projectile_variation` 1002) confirms. `monster_skills.py` writes it as the skill's `arrow`.
+- *The count.* The volley is empty without a count (`0x141b19c93`). The client's calculators:
+  `skill_projectiles_are_arrows` (0x5743, `0x14230aaf0`, registered at `0x1400ad9f0`) = 1 when the owner's
+  `main_hand_weapon_type` (key 3) is 6 (the Bow's WieldableClasses row) and the skill has `skill_can_fire_arrows`;
+  `skill_fires_projectiles` (0x3312,
+  `0x14238fd10`) = arrows or `base_is_projectile` or `show_number_of_projectiles`; `virtual_base_number_of_projectiles`
+  (0x4d4e, `0x142339540`) = max(1, `base_number_of_projectiles`) when it fires. As a skill's stats are read from its
+  record (*Why no monster projectile was drawn*), the bow attack's record now carries its stat set's flags and
+  constants and these three results (`Poe2MonsterSkills.Skill.ArrowRecordStats`); the monster's Stats also carry key
+  3 = 6, the owner's value they follow from (whether the real server sends it for a monster is not known).
+- *The server.* With a bow in the main hand `Poe2MonsterSkills.MoveOf` makes the default attack a Projectile move
+  (the arrow's volley, timed by the clip's contact: the class's default key is Animation row 1, Melee, `0x141b1f8b0`;
+  the Rattler's is `attack_bow_01`), used from the variety's MaximumAttackDistance (ours, as the other attack
+  projectiles'). A kit whose own attack effect is a projectile move (`MonsterKit.BasicShot`) never takes the generic
+  swing, which hit at the clip's contact from 55 cells away. Seven kit varieties: PictFemaleBow, RustedSoldierBow,
+  RustedSoldierCrossbow, GraveSkeletonBow, and the three InfectedMercenaryCrossbow varieties, which the server
+  makes on 1.0 (their Preload component is written there without the boss switch too, wave 75). A bow monster without a kit (the later acts' 14
+  varieties, 13 of them with both rows; the player's Skeletal Sniper, which
+  fights through `InstanceSessionPoe2.MinionSkills.cs`) holds its bow and gets the hand type, but its record has no
+  count: no arrow, the earlier hit at the clip's contact (queued only on a contact event: the projectile class has no
+  sweep). CaptainRothBossCannon and the Risen Arbalest hold a bow and have no default attack in their kits.
+- *Weapon requirements.* Of the armed varieties' 656 skills (a kit's, else the variety's attack effect) 645 have no
+  ActiveSkillWeaponRequirement (`melee` has none). Of the 11 that have one, none accepted the Unarmed hand; three
+  accept the weapon now held (the Cultist Archer's `rain_of_spores` and the Risen Arbalest's `rain_of_arrows`: Bow; the
+  Executioner's `supercharged_slam`: Two Hand Mace), eight do not match the variety's class (five Crossbow skills on
+  monsters whose MainHand_ItemClass is Bow, two Any Mace, one Spear). Whether the client applies the check to a
+  monster's skill as to the player's was not traced.
+
+**The Undertaker's Soulrend.**
+- `monster_soulrend` is ActionTypes row 305 MonsterSoulrend (registered in `0x141448b20`, factory `0x14144b9a0`,
+  vtable `0x14330ba30`): a ProjectileAction (`+0x7b8` = `0x141b190f0`, count `+0x918` = `0x141b1b510` and spawn
+  `+0x958` = `0x141b29550`, the base's, which `Poe2MonsterVolley` models), no Projectiles row of its own (`+0x880` =
+  `0x1401085f0`), its projectile from SkillArtVariations (`+0x888` = `0x1415435e0` → `0x14198c3c0`).
+- SkillArtVariations row 156 `monster_soulrend`: stat `skill_art_variation` (338; GrantedEffects `+0x9f`), variant
+  1000 = Projectiles row 1073 `Metadata/Projectiles/SpiritCollectorSpirit1`, 1001 = row 1074 `SpiritCollectorSpirit2`
+  (both 375 units/s, CollisionRadius 2). `monster_skills.py` had no source for a `monster_soulrend` projectile, so
+  `MoveOf` made no move and the kit was empty; it now resolves any `monster_soulrend` through the table.
+- The two skills (GrantedEffects 7045 / 7046 `CoffinWretchBabySoulrend1/2`, cast 2300 ms, art variations 1000 / 1001):
+  `number_of_additional_projectiles` 2 (three spirits), `spell_maximum_action_distance_+%` −55 (22.5 cells), and no
+  hit damage: the stat set's one float stat is `base_cold_damage_to_deal_per_minute` 1.0 (BaseEffectiveness 13.25,
+  incremental 0.0175). So a spirit that touches the player leaves the damage over time (per second = the factor ×
+  the monster spell base / 3.6, as the bosses'; 31.8 at level 10 before `Game_POE2_MONSTER_DAMAGE`) for
+  `base_skill_effect_duration` 500 ms × (1 + `skill_effect_duration_+%` 100 %) = 1 s, and no `0x1cd`.
+  `monster_skills.py` writes a stat set's `base_<type>_damage_to_deal_per_minute` factors as `dot` (40 skills have
+  one; only a `monster_soulrend` projectile uses it).
+- The debuff shown is the BuffDefinitions row of the implementation `SoulrendDebuff` with the type's stat
+  (`soulrend_cold`, row 1183: `base_cold_damage_taken_per_minute`; the others are `soulrend` chaos and
+  `soulrend_physical`). No table read here links the skill to that row. Ours: a second spirit's does not stack (the
+  stronger one, the time refreshed); the area of the spirit's passage (`base_skill_area_of_effect_+%` −40) is not
+  modelled, only its touch.
+- The Undertaker's own attack effect (7045) is the Soulrend, so its generic swing played that skill as a melee hit:
+  `MonsterKit.BasicShot` stops it. It is the only kit variety whose own attack is a projectile skill.
 
 ## Wave 100 — the level generator's stops: edge priorities, quoted FileGroups, EndgameMaps, generator +0xb (2026-11-30)
 
@@ -9462,9 +11243,12 @@ Tests: Core `LaterActsPoe2Tests` (8), Data `Poe2CampaignTests` (4), Gateway `Lat
   caravan town); a **`0x5b`** without the destination's waypoint travels from a town to one of its own connections
   (G1_town → G2_1, the port → its islands, the caravan's stops). Both send the usual `0x2f1` (`LaterActsTravel`).
 - The caravan's way out (`Poe2CaravanExits`): one plain AreaTransition at the first ExitTransition object, to the area
-  the player came from when it is a stop's, else the parked stop, else stop 0.
+  the player came from when it is a stop's, else the parked stop, else stop 0. The parked stop was the last one entered from,
+  in the Gateway's memory; since 2026-12-26 it is the last one driven to or entered from, saved with the character
+  (`Poe2CaravanStop`). At stop 3, the sandstorm, there is no way out.
 - An area that does not generate sends the player to a town at once (`Poe2LaterRescue`: its connection that is a town,
-  else its act's town).
+  else its act's town). That is no visit: the session is made with `entered: false`, so the area's entry flags, the flags it
+  grants and a town's waypoint are not saved (`Poe2Rescue` is asked before). G1_town without level data stays a visit.
 - Opt-in script inputs (default output unchanged, so no manifest bump): `POE2_LATER_ACTS=1 monster_varieties.py` adds
   the later areas' packs (471 MonsterPacks rows in 70 areas); `POE2_EXTRA_OBJECTS=<file> server_objects.py` adds object
   types (e.g. `lg.ps1 poe2 objects` output) for the Act 2–4 NPCs and waypoints. Without them the later towns have no
@@ -9488,7 +11272,7 @@ travel set the stop's quest flag instead of requiring it.)
 
 Static work on Steam build 26744644; nothing tried live. Everything is behind `Game_POE2_LATER_ACTS=1` (wave 90, off by
 default); the Act 1 files are unchanged. Code: `Poe2ServerObjects` (`LaterPath`, `LoadLater`, `Layout`, `WithLater`:
-Act 1 wins), `ServerObjectPoe2.AllowControlZone`, `Poe2Monsters` and `Poe2MonsterPacks` (`LaterPath`, `WithLater`),
+Act 1 wins), `Poe2Monsters` and `Poe2MonsterPacks` (`LaterPath`, `WithLater`),
 `Poe2Shops` (`NpcShops`, `ShopRow(npcType)`, `VendorOfShop`, `ShopsOf`; the session keys vendor stock by NPCShop row),
 `Poe2Travel.CaravanDoors` / `CaravanExit` (the exit index is now the connection's), the Gateway's
 `Poe2LaterObjectTypes`, `Poe2LaterVarieties` and `Poe2LaterPacks` hooked into the three lazy tables (the caravan exit
@@ -9538,15 +11322,15 @@ and endgame tests (wave 105) were put in one xUnit collection, since both change
 **Built.** With `Game_POE2_LATER_ACTS=1` the Gateway loads the three `*-later.json` files: the later towns' NPCs,
 vendors, stashes and other objects, the later varieties and packs (new varieties take the default skill and emerge
 tables, which cover Act 1 only). Each later vendor sells from its own NPCShop row. The caravan's way out is the
-ExitTransition of the connection back at the council ramp (until the 1.0 correction below, at the side ramp once
-`A2PerennialKingSlain` was set), with the connection's index. **`Game_POE2_LATER_OBJECTS`** picks the later types: `live` (the default since the
-integration, `398e7ed`) keeps only the 71 of 161 whose blob layout an Act 1 type showed live (most vendors fall
-outside it); `all` sends every type that can be written; `0` none. The wave itself defaulted to `all`.
+ExitTransition of the connection back at the council ramp, with the connection's index (until the 1.0 correction below it
+moved to the side ramp once `A2PerennialKingSlain` was set). **`Game_POE2_LATER_OBJECTS`** picks the later types: `all` (the default) sends every type that can be
+written, each checked against the 1.0 client's readers by `ObjectLayoutsPoe2Tests`; `live` keeps only those whose blob
+layout an Act 1 type has (it leaves out the Expedition's traders and most of the interlude's allies); `0` none.
 
 **`lg.ps1 poe2 all`:** G1_town, G1_2, G1_3 and G1_4 exact. The four later areas that did not generate are wave 100's.
 
 **To check live** (`Game_POE2_LATER_ACTS=1`). Enter G2_town, G3_town, G4_town and the P1–P3 towns: the NPCs appear with
-no crash (then `Game_POE2_LATER_OBJECTS=all`, and note any type that crashes). Talk to the Act 2–4 and interlude
+no crash (note any type that crashes). Talk to the Act 2–4 and interlude
 vendors: each buy window opens on its own shop (the `0xaf` row) and tab kind (Rog is G4_Magic). The caravan: the door at
 the council ramp, with the connection's exit index instead of 0; the side ramp as below. The Act 2–4 packs' skills and
 emerges.
@@ -9561,6 +11345,8 @@ HoodedMentorReveal at (378, 800). MiniQuestStates row 13, "Sin Reveal", starts a
 "worship"). The client looks at two copies of the row. On entering, the caravan's view (`0x141815240`) reads the area's
 `+0x690`, which is a byte of the area message `0x1e` (message `+0x29`, after the level). When a quest flag changes in the
 town, `0x141815470` reads session `+0x2328`, which S→C `0x134` (wire `0x146`) sets.
+
+`Game_POE2_TOWN_SCENE=0` leaves the scene out. Seen in our lab too on 2026-12-27.
 
 Moving the way out to the side ramp was wrong in both states: while the ramp is open, everyone on the way to the Hooded
 One came within the exit's reach and left for the parked stop; once it closed again, nobody could come near the exit. The
@@ -9621,7 +11407,8 @@ the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Po
    `map_key_low/medium/high/highest`), each with its effect and reward stats
    (`map_map_item_drop_chance_+%_final_from_map`, `map_item_drop_rarity_+%_final_from_map`,
    `map_pack_size_+%_final_from_map`, `map_monster_potency_+%_final_from_map`, the magic and rare pack stats).
-   `mods.json` has no domain-6 rows, so dropped waystones carry no mods yet.
+   Dropped waystones carry them since 2026-12-26 (wave 67, "Item rarity"): the files give no spawn weights (equal ones are
+   used) or rarity odds for them, and the server applies the reward stats only, not the dangers (`map_monsters_…`, `map_player_…`).
 5. *Atlas data.* EndgameMaps: 174 rows, one per area (125 with WorldAreas bosses). EndgameMapLocations: Map → biomes
    with i32 weights (0 = never: the citadels, quest maps). EndgameMapBiomes: Water, Mountain, Grass, Forest, Swamp,
    Desert, the Ezomyte / Faridun / Vaal / Breach cities (BossWorldArea = the citadels, the Hive Colony), Ocean, Island,
@@ -9633,10 +11420,13 @@ the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Po
   maps drawn by weight, links to grid neighbours; 284 nodes at seed 1) and `State` (completed nodes; revealed = linked
   to a completed node; `Complete` returns the newly revealed ones).
 - `Poe2Waystones.Run(tier, stats, tiers)` → `MapRun` (area level; item quantity, rarity, pack size, magic / rare pack
-  share, waystone chance, potency), `Adjust(AreaRules)`, `PackCells`, `StatsOf(mods, table)`.
-- `Poe2Endgame`: the switch, the unlock flags (DoryaniGoToZigguratEndgameSeen, EndGameAvailable, EndGameEnabled,
-  Visited-G_Endgame_Town), the per-character Atlas state, the open map (node, run, seed, instance, 6 portals,
-  completed) with `Activate` / `TakePortal` / `Entered` / `Complete`.
+  share, waystone chance, potency), `Adjust(AreaRules)`, `PackCells`, `StatsOf(mods, table)`. Changed on 2026-12-26: the
+  waystone chance adds waystones to a kill, potency is applied ([monster effectiveness](Agents/docs/poe2-monster-effectiveness.md)),
+  and the stats count by their whole names, `…_final_from_map` as a factor of its own (inferred, but for the potency); the
+  magic and rare packs' one multiplies both kinds of pack.
+- `Poe2Endgame`: the switch, the unlock flags (DoryaniGoToZigguratEndgameSeen, which Doryani's first talk on the beach sets,
+  and Visited-G_Endgame_Town; until 2026-12-24 EndGameAvailable and EndGameEnabled too), the
+  per-character Atlas state, the open map (node, run, seed, instance, 6 portals, completed) with `Activate` / `TakePortal` / `Entered` / `Complete`.
 - The session: `/atlas` (the Atlas), `/atlas hub` (travel to the hub once unlocked), `/atlas run N` (in the hub: the
   first waystone of the main inventory opens node N's map, one portal taken), `/atlas enter` (back into the open map
   while it has portals); a C→S `0x5b` with the hub's hash travels there when unlocked. On a map the objective is the
@@ -9645,23 +11435,99 @@ the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Po
 - The Gateway: the monster level from the tier, pack cells scaled by pack size, the rarity rules adjusted, the transfer
   with the map's seed (a new instance) or its instance on re-entry (`TransferPoe2(instance:)`), the rescue to the hub
   when a map does not generate. The map run's monsters go through wave 107's `Poe2InstanceMonstersFor` (the merge
-  resolved `Program.Poe2.cs` that way), so with `Game_POE2_PROGRESSION_RULES=1` a re-entered map keeps its kills.
-- Save: `Character.Poe2Atlas` (`SavedAtlasPoe2(Seed, Completed)`, null for old saves), the control field `Atlas`, Auth's
-  op `set_atlas`, returned by `resolve`.
+  resolved `Program.Poe2.cs` that way), so a re-entered map keeps its kills; since 2026-12-26 also
+  without `Game_POE2_PROGRESSION_RULES=1` (`Poe2ProgressionRules.KeepsMonsters`): rolled anew, a map without a boss had to be
+  completed in one visit.
+- Resurrect at Checkpoint in a map without a boss: the rares it brings back (in a hideout, all the monsters) are to be
+  defeated again, as after leaving and coming back. *Inferred* from "Area progress will be reset" (ClientStrings 7573); what
+  the game does with a hideout's "Clear out all monsters" is not known, and the rare objective is ours. Children a summoner
+  raised do not count.
+- Save: `Character.Poe2Atlas` (`SavedAtlasPoe2(Seed, Completed)`, null for old saves; since 2026-12-26 also the open map and
+  the run count, see below), the control field `Atlas`, Auth's op `set_atlas`, returned by `resolve`.
 
 **To check live.** `/atlas hub`: the hub loads (its NPCs need `server-objects-later.json`, wave 99). What a click on
 the hub's device or waypoint sends (`0xa0`? `0x5b`?) and what the World panel's endgame town button sends; the client's
 Atlas panel stays empty or shows its own: capture the S→C endgame state and the activate message. `/atlas run N` with a
 waystone: the map loads at the tier's level, a boss or rare kill completes it, `/atlas enter` re-enters the same
-instance, a map that does not generate returns to the hub. Maps have no packs yet (`monster_varieties.py` does not
-write EndgameMaps' MonsterPacks): a map without one gets only its boss (with `Game_POE2_BOSSES=1`) and may have no
-objective.
+instance, a map that does not generate returns to the hub.
+
+**Changed on 2026-12-24 (build 27491293).** `monster_varieties.py` with `POE2_ENDGAME=1` writes EndgameMaps' MonsterPacks
+and the WorldAreas bosses, so maps have packs and their bosses. The boss is a map's objective (KeywordPopups 392: "To
+complete a Map, defeat the Boss."), and nothing else completes a map whose boss is missing. For 20 areas of the five land
+biomes WorldAreas lists no boss; EndgameMaps' ObjectiveDescription (+0x94, ClientStrings2) says what completes them. The
+hideouts' is served ("Clear out all monsters in the Hideout"). For the others (runed megaliths, an enemy commander, …) the
+rare monsters stand in, which is ours. 11 of the 20 have no packs either: `/atlas run` refuses them and keeps the waystone.
+A map can be left and entered without limit
+(KeywordPopups 320), so `TakePortal` and the six portals are gone. The hub opens with its own RequiredFlags flag or once
+visited, no longer with EndGameAvailable or EndGameEnabled. `0x1e` carries the tier's level. `Activate` first tries five
+seeds and keeps the waystone when none generates. The bosses' spots: `Poe2Bosses.SpotsOf`.
+
+**Changed on 2026-12-26: a run is its seed.** The open map was found by its area alone, and two nodes can have the same area
+(or one node a second waystone): the town portal into the older map then tied the new run to the old instance, and a boss
+killed there completed the new node. `RunIn`, `Entered` and `Complete` now ask for the seed of Auth's instance, which each
+`Activate` draws anew and an instance made after an expiry keeps. An older instance has no run: its monsters pay no waystone
+rewards and complete nothing. A town portal opened in a map keeps the run's seed, so it leads to the open map's instance of
+now, or to the same level again when that has expired. Opening another map closes that portal. That is ours: whether the
+game does so is not known.
+
+**Changed on 2026-12-26: waystones in a map.** The run's waystone chance adds that much more of the waystones' share of a
+kill's items, rolled once after everything else (taken over from upstream; chests do not have it, though the client's text
+speaks of the whole map area). A waystone's base goes by the area's level alone, for kills and chests, so none is of a higher
+tier than its map: KeywordPopups `MapBossMapDrop`, "Only the Final Powerful Map Boss in a Map Area has a chance to drop a
+Waystone of a higher tier than the tier of that Map Area". Before, a rare monster's drops reached one tier more and a unique
+one's two, by the item levels meant for gear. Still open: those powerful bosses' higher tier, and the last rare monster's
+waystone of the map's tier (`RareMonsterMapDrop`); the client gives no chance for either.
+
+**Changed on 2026-12-26: a map boss's own waystone and experience.** 23 of the 115 varieties `bosses-late.json` places in map
+areas carry `MonsterMapBossT2` (build 27491293), among them those of MapSulphuricCaverns, MapExcavation, MapDomes and MapDocks:
+25 % for a waystone "of at least same tier as current map" and +7500 % experience. Both were read and never given. In a
+waystone's map such a boss now rolls its waystone once, after every other roll of the kill, and its experience adds to the
+unique rarity's +750 %; a fight of several forms gives them with its last. The waystone is of the map's tier, as no chance for
+a higher one is known. Inferred: that the run's waystone chance raises the 25 %. Ours: only in a waystone's map, though
+Zarokh and the Trialmaster carry `MonsterMapBossT3` in the trials too. The same mod's item quantity (+800 %) and the boss
+mods' rarity are still not applied: they belong to the monsters' own drop stats in `monster-mods.json`, which this file does
+not have yet; the experience and the waystone chance must not be added there a second time. The other 92 varieties have no such mod
+and give what any unique monster gives; whether the game does more for them is not known. Not seen live.
+
+**Changed on 2026-12-26: a map that nothing completes costs no waystone.** `/atlas run` refuses a map whose listed boss is not
+served (`Game_POE2_BOSSES` off, or not in `bosses.json`); its packs do not count. A seed is taken only when the level has a
+place for a listed boss, by the entry's own placement (`Poe2BossStands`), else the next of the five is tried. The rare
+monsters that stand in where no boss is listed are rolled on entry, so that is checked there: a map entered without anything
+that completes it gives the waystone back once (`OpenMap.Waystone`), closes, says so in the chat and sends the player to the
+hub. That is ours, the game has no such map. Not seen live, and how many maps have no place for their boss was not counted.
+
+**Changed on 2026-12-26: a map's packs, its opening and its rescue.** The packs of a waystone's map stand only on ground the player
+reaches on foot from the arrival or by the ways within the area (`Poe2MonsterPacks.Reached`), because the rares or all monsters
+may have to die. Counted over seeds 1 to 3 of the maps without a listed boss (`MapPacksPoe2Tests`, build 27491293): one level,
+MapVaalVillage's seed 2, had members on a cut-off patch, 2 of 548 in five rolls (counted without the monsters' body sizes). Campaign areas place theirs as before. The level is
+made aside while the hub goes on: `/atlas run` answers with a line, and a later tick takes the waystone and opens the map. With
+the waystone gone from the inventory by then, or the player from the hub, nothing is opened or spent. A second run waits for the
+first. A map without a level sends its player to the hub also with `Game_POE2_LATER_ACTS=1`, which sent it to the Act 1 camp.
+The hub without a level sends its player to that camp, with the later acts or without them. With `Game_POE2_SERVER_LEVELS=0` a
+map without a capture is not opened. Not seen live.
+
+**Changed on 2026-12-26: the open map is saved.** It was in the Gateway's memory only, so a restart lost the map and its
+waystone, and a login into the map found the area's own level and nothing to complete. `SavedAtlasPoe2.Open` keeps the node,
+area, seed, run, completion and waystone; older saves have none. A waystone spent or given back is one write with the Atlas
+(`set_items` with `Atlas`). When a session begins, `Poe2Endgame.Load` lets the save decide which map is open, so a failed
+write leaves the waystone or the map, never both or neither. The instance is not saved: after a restart the level is made
+again from its seed, with its monsters back. `Runs` keeps the count that seeds are drawn from, so that a later run does not get
+an earlier one's seed. A completed node whose `set_atlas` failed is sent once more; if that fails too, the player is told in
+the chat (our line) and the character's next session sends it. Auth never takes a completed node of the same layout back. A
+saved map whose node or area is gone, as after a change of the game's tables, is closed and its waystone is lost. Not run
+with a real Gateway restart or seen live.
 
 ### The Atlas panel's Locations (WORLD-10)
 
-Static, on Steam build 27491293 (1.0) and its tables; nothing here was seen live. Ids are 1.0's wire ids, the code's in
-brackets. It asks which of the server's nodes a node picked on the client's Atlas is. **The answer is none yet**, so such
-a pick is refused and spends nothing.
+Static, on Steam build 27491293 (1.0) and its tables; nothing here was seen live. Taken from upstream (2ffe5987f). The
+layouts of the C→S messages agree with this server's catalogue of that build (`Poe2ClientLayouts100.g.cs`). Those of the S→C
+messages were compared only with the catalogue of the older build 26744644 (`Agents/docs/poe2-client-messages.md`): the widths
+it lists fit. It does not open nested readers, so the two u8 (league number) and the seeds of `0x328` and `0x329`, the block
+records of `0x329` and `0x32c` and the entries of S→C `0x327` are upstream's alone. 1.0's reader was not read here, and the ids
+follow this server's shift for 1.0 (+36). What the fields mean, the other addresses and the counts are upstream's and were not
+checked again. Ids are 1.0's wire ids, the code's in brackets. It
+asks which of the server's nodes a node picked on the client's Atlas is. **The answer is none yet**, so such a pick is refused
+and spends nothing.
 
 **What a Location is.** 1.0 no longer lays the Atlas out itself. It takes the nodes from a passive graph (`0x142b4e560`):
 PassiveSkillTrees row 3 `EndgameMap` (717 nodes) when the character's league number is 0x39, else row 5
@@ -9686,7 +11552,7 @@ table; the client draws the others from seeds the server sends, which this serve
 | Click a node | nothing | it opens the popup (`0x140cf81a0`) |
 | Traverse on the popup (`0x140dc9dc0`) | `0x106` (`0xf8`) | i32 x, i32 y |
 | Traverse, the node's area has a waypoint (the hub) | `0x66` (`0x5b`) | as from the World panel |
-| Use an item on the cursor on a node (`0x140d537d0`) | `0xa0` | u32 inventory, u32 item, u16, u16, u8, i32 x, i32 y |
+| Use an item on the cursor on a node (`0x140d537d0`) | `0xa0` (`0x94`) | u32 inventory, u32 item, u16, u16, u8, i32 x, i32 y |
 | Choose maps for a Ritual, for Delirium, for the Archon of Corruption (`0x140d2f070`) | `0x19f` (`0x18d`), `0x395` (`0x365`), `0x311` (`0x2f0`) | a list of Locations; i32 x, i32 y; the same |
 
 `0x106` carries no waystone: which one is used is up to the server. The last row is wave 105's three modes of
@@ -9732,6 +11598,10 @@ the client; answer `0x327`; then run the node of `0x106` through the same checks
 **Unresolved.** How the seeds become maps (`0x14223b2e0`, `0x14223a480` and the block job `0x140d21fd0`), the optional parts
 of a block, the other two Locations of `0x328`, and bit 7 of `0x32a`. What a client shows while no blocks come. `0xa0` has
 another shape than code `0x95`, which the id shifts make of it, so its number in the code is not settled.
+
+**Client 1.0.1** (Steam build 27643583, static): the same ids up to `0x330`. A block's u8 flags (reader `0x142261930`, for `0x329` and
+`0x32c`) have a new bit 3: after the other optional parts u8 n, n × 4 bytes. `0x330` (reader `0x142569720`) has a new bit 4 in
+the last byte of its 13-byte block: u64 and u8 at the end. With these bits 0 the messages are those of 1.0. C→S `0x327` has the same bytes.
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
@@ -9792,7 +11662,13 @@ in `scripts/re/poe2` still carry the older addresses.
 - **Ogham Manor's stairs.** `lg.ps1 poe2 rooms G1_15 1`: `stairs_down_1.arm` and `stairs_up_1.arm` are both
   `uniqueA1`, `stairs_up_2.arm` and `stairs_down_2.arm` both `uniqueB0`. Their AreaTransition_Animate objects: A (551,
   2553) ↔ (390, 1305), B (1664, 494) ↔ (572, 343). The rule taken: rooms sharing a letter are the two ends of one
-  in-area way. The boss elevator is clicked, not walked into: "The manor's lift" below.
+  in-area way. The boss elevator is clicked, not walked into: "The manor's lift" below. Served too are, in every act, the other types that extend `AreaTransition` (ladders,
+  portals, boss doors), unless a script opens them: Agents/docs/re/011-level-generation.md says which stay closed. In a
+  town such a way carries an exit index of 0 (the client reads one there), which no live client has seen yet.
+  The player's minions and his Reflection come along (2026-12-26, `BringMinions`): one frame after his `0x1dd` each is stopped
+  (`0x64` 0, 0) and put beside him with a `0x1dd` of its own, as a pet left behind is; also after a checkpoint's travel,
+  the menu's respawn of a living player and a Temporal Rift back to before one of these (after an ordinary step back they walk, ours). Inferred from the pets' `.ot`s, no capture or live client shows it with minions. A
+  totem, an offering's spike, an illusion and a Living Lightning stay (ours).
 - **The checkpoint's footprint.** `CheckpointBase.ot`: `object_size = 2`, `blocking = true`. The server sends the
   checkpoint at the client's own cell; what was wrong is that the server's walk estimate ignored it.
 
@@ -9800,8 +11676,14 @@ in `scripts/re/poe2` still carry the older addresses.
 - **`0x6b`** (`InstanceCheckpointsPoe2.CurrentCheckpoint`), on entering and whenever the current checkpoint changes (an
   activation, walking by another lit one, a travel). **Off by default** until seen live: `Game_POE2_CHECKPOINT_CURRENT=1`
   turns it on.
-- **The current checkpoint is saved**: the lit list keeps the current one last (saved with `set_checkpoints`), so a new
-  session revives at the right one.
+- **Lit checkpoints last as long as the area instance**, not longer, and a login forgets them all (`Poe2LitCheckpoints`, in the
+  Gateway's memory; the list keeps the current one last). The source is a tester's own play of the official game (reported
+  2026-12-25): they stay lit for a while, as a tester thinks until the instance resets, and closing the game and starting it
+  again resets all of them; waypoints stay. Whether going back to the character screen without closing the game keeps them is
+  not known: here it is a login too. With none lit, Resurrect at Checkpoint revives at the area's entry point, or at the
+  waypoint when that was reached. What older builds saved (`SavedCheckpointsPoe2`) is ignored and stays in the save. Explored ground is the
+  client's own (its `Minimap` folder, by character, area and level id: `0x1411d7eb0`) and it draws the level itself, so a
+  corrected server layout does not touch it.
 - **Resurrect at Checkpoint** revives beside the current checkpoint, including one travelled to.
 - **Travel, the client's way** (follow-up; `InstanceCheckpointsPoe2.List` / `OpenMap` / `ReadTravel`,
   `InstanceSessionPoe2.Checkpoints.cs`). The destination list (`0x355`: the activated waypoint as 0, each lit checkpoint
@@ -9900,13 +11782,44 @@ numbers, and an area's lit checkpoints are saved by number.
 **To check live** (`Game_POE2_ENDGAME=1`, a map with a boss): both kinds are drawn; walking up lights them, the boss's with
 its own minimap icon; on the area map its node says "Travel to Boss Checkpoint" and the others do not.
 
+### Boss checkpoints (WORLD-04; 2026-12-26)
+
+Static, on build 27491293 and its files, after upstream 049d11a09; nothing here was seen live.
+
+**Which type it is.** `Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss` (MiscObjects row
+`EndgameBossCheckpoint`): its `.ot` has `BaseEvents { server_only = true  set_boss_checkpoint = true }`, and once lit its
+minimap icon is `BossCheckpointActive`. Only `CheckpointEndgameBoss_Conquerors` has the key too, by extending it. The names do
+not tell: `CheckpointBoss`, `CheckpointBoss_Rustking` and the like extend the ordinary checkpoint, without the key.
+
+**Where it stands.** In the endgame maps only, whose other checkpoints are `Checkpoint_Endgame` (row `EndgameCheckpoint`):
+upstream counted 134 of 183 generated maps with it, which was not counted again here. Neither type was in
+`server-objects.json`, so the maps had no checkpoints at all. Three boss areas place one of their own, without a MiscObjects
+row and without the key: `CheckpointBoss_PinnacleAsh` (`MapUberBoss_Divinity`, `MapUberBoss_Monolith`) and
+`CheckpointBoss_VoodooKing` (`RitualLeagueBoss`). Both set `targetable = false` on the client, so they light by walking up and
+probably take no click.
+
+**Built.**
+- `server_objects.py` writes the four types, and `"baseEvents": {"bossCheckpoint": true}` for a type whose `.ot` chain has the
+  key. **Run `install_data.py` again to get them**; with an older file the maps stay without checkpoints.
+- `ServerObjectPoe2.IsBossCheckpoint` carries it to the area map's entry (bit 7 of the number's byte in `0x352`, wire
+  `0x355`). Numbers, lighting, travel and Resurrect are the other checkpoints'. No campaign area places a flagged type, so
+  the flag goes out with `Game_POE2_ENDGAME=1` only. It refills the energy shield as a waypoint does ("Refill" above).
+- Some checkpoints stand on a wide pedestal that is not walkable (upstream: `MapSanctuary`'s boss, all of
+  `MapOrnateChambers`: the nearest ground is 10 cells off). Travel and Resurrect looked no further than 8 cells and then took
+  a cell on the pedestal. Where there is no ground at all in those 8 cells they now look as far as the activation reach (12),
+  so a closed room keeps its player; without ground there either they keep the place left or the entry point (ours).
+
+**To check live** (`Game_POE2_ENDGAME=1`, a map with a boss): both kinds are drawn; walking up lights them, the boss's with
+its own minimap icon; on the area map its node says "Travel to Boss Checkpoint" and the others do not.
+
 ## Wave 107 — the progression rules checked 1:1: experience, death, resurrect, instance memory (2026-11-30)
 
 Static work and unit tests on Steam build 26744644; nothing tried live. Everything that changes play is behind
 **`Game_POE2_PROGRESSION_RULES=1`** (off by default); the one change always on is that Resurrect now sends the refilled
 mana (`0x1cf` pool 1, a message seen live many times). Code: `Poe2ProgressionRules` (`Enabled`, `DeathPenaltyApplies`,
 `DeathExperienceLoss`, `HighLevelFactor` / `WithHighLevelFactor`), `Poe2InstanceMonsters` (per-instance monster
-memory), `InstanceSessionPoe2.Experience.cs` (`ProgressionRules`, `DeathExperiencePenalty()`: `0x2f9` with the new
+memory; `MonsterBeaten` says what stays gone: the killed, and a boss beaten without dying itself, one that gave way to its
+next form or one that cannot die), `InstanceSessionPoe2.Experience.cs` (`ProgressionRules`, `DeathExperiencePenalty()`: `0x2f9` with the new
 total, then the save; the 95+ factor in `GainExperience`), `.ChargeSources.cs` (the death watch's first tick takes the
 penalty), `.Monsters.cs` (Resurrect sends the mana), the Gateway's `Program.Poe2Progression.cs`
 (`Poe2InstanceMonstersFor`) and four lines in `Program.Poe2.cs`. Tests: `ProgressionRulesPoe2Tests` (10).
@@ -9923,9 +11836,22 @@ penalty), `.Monsters.cs` (Resurrect sends the mana), the Gateway's `Program.Poe2
 | Life / mana per level | 16 + 12 L + 2 Str; 30 + 4 L + 2 Int; no attributes per level | `Character.ot` life_per_level 12, mana_per_level 4, attributes per level 0; Characters BaseMaxLife 16, BaseMaxMana 30 for every class | already right (accuracy_rating_per_level 6 is not sent: its key is not mapped) |
 | Refill on level-up; cleared on death; flasks refilled on resurrect; monsters healed when the player dies | done | same | already right |
 | Mana on resurrect | refilled on the server, **not sent** | the client must be told | fixed, always on (only when it changed) |
-| Instance lifetime | Auth's InstanceRegistry: 6 min after the last player leaves | about 5–8 min | kept |
-| Re-entering keeps killed monsters | no: monsters rolled anew on every entry | killed monsters stay dead | fixed, gated (`Poe2InstanceMonsters`: rolled once, the killed ones left out on re-entry, forgotten 6 min after the last player leaves) |
+| Instance lifetime | Auth's InstanceRegistry: 6 min after the last player leaves, never for a player who closed the game (the Gateway sent no "leave") | 8 to 15 min: ClientStrings row 785, "Instances stay open for 8-15 minutes" (27491293). On the official servers nearly all observed returns to a campaign area within 8 minutes found the same level, most between 8 and 15, few between 15 and 20 and none later | fixed: each instance draws its own time once (`AreaInstanceState.Lifetime`; the even spread is our choice), and the Gateway's memories follow it |
+| Re-entering keeps killed monsters | no: monsters rolled anew on every entry | killed monsters stay dead | fixed, gated (`Poe2InstanceMonsters`: rolled once, the killed ones not created on re-entry (`Poe2Monster.Killed`; Resurrect at Checkpoint brings them back), kept as long as the instance) |
 | Resurrect options; town portals | "Resurrect at Checkpoint" only; no portals | the client also has "Resurrect in Town" (ClientStrings 757), "in Hideout" (758), "Revive at Checkpoint" with revive coins (2600); `BasicTownPortal`, the HUD portal button (7348, 7453), Portal objects 1086 / 1087 | the resurrect options not built; town portals in "Town portal" below |
+
+**Items on the ground across entries** (2026-12-26; always on, not tried live). They were lost with the session: a drop left
+for a full bag was gone after the town portal's way back. `Poe2InstanceItems` keeps them for the character by area instance,
+as long as Auth keeps the instance; the new session lays them down under new ids and creates them after the chests
+(`InstanceSessionPoe2.GroundMemory.cs`). Gold and a killed boss's drops that have not fallen yet (`DropDelayMs`) are
+among them. A login that is quicker than the end of the old connection takes them out of the old session. When a session's
+inventory could not be saved, its account still has what was dropped: then nothing of that visit is kept, real drops neither
+(`Leave` with `keep` false). The quick login waits for the old session's queued saves before it takes over its items, and
+leaves them out too when one failed (Auth refuses them once the new session has loaded the character). What the old session
+picked up in such a save is lost: it is neither on the account nor on the ground. Not kept is what its source gives again: a quest chest's
+item, the obelisks' artifacts (one more closed obelisk would let the last one open without the Rust King) and the wounded man's weapon. That the official servers keep the
+items as long as the instance is general knowledge of the game; that another character does not find them is our choice.
+A Gateway restart loses them. Tests: `GroundItemsPoe2Tests`, `BossEndsPoe2Tests`, `Act1QuestObjectsPoe2Tests`.
 
 **Decoded.** The `0x6d` reader on this build is `0x142163fe0` (wave 93), wave 23's layout (u8 `+0x10`; flags bit 0
 `+0x1a`, bit 1 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). The death panel's click handler `0x1403b42f0`:
@@ -9941,10 +11867,10 @@ resolved that way), so a map instance keeps its kills with the rules on.
 
 **Risks.** The death penalty and the 95+ factor come from third-party sources (poe2wiki is behind bot protection).
 Survivors come back at full life at their spawn point, not where they were left (PoE1's `SavedMonster` keeps both). The
-memory is per Gateway process: an Auth restart reuses instance ids, so a stale entry younger than 6 min could match.
+memory is per Gateway process; the key holds when the instance was made, since an Auth restart reuses instance ids.
 
-**To check live.** With the switch: kill some monsters in Clearfell, go to the camp and come back within 6 minutes: the
-killed ones are gone and the Gateway logs "instance …: N monsters left, K killed before"; after 6+ minutes away the
+**To check live.** With the switch: kill some monsters in Clearfell, go to the camp and come back within 8 minutes: the
+killed ones are gone and the Gateway logs "instance …: N monsters left, K killed before"; after more than 15 minutes away the
 area is fresh. Die with mana spent and resurrect: the mana globe is full. Level up: whether the client plays the
 level-up effect and the passive point hint on the `0x2f9` alone. The death penalty in an endgame area (wave 105): the
 bar drops 10 % of the level. Chests and bosses (already kept) agree with the monster memory after re-entry.
@@ -10014,8 +11940,9 @@ Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `Inst
   (`server_only`, `no_serialise`) also exist: **TownPortal is a marker**, placed 6 times in the camp's town_1.arm round
   the waypoint ((306, 250), (290, 230), (296, 273), (266, 233), (274, 276), (257, 253)) and 6 times in the hub's
   town.arm (wave 105): where the portals back stand.
-- **Limits.** One rule is the client's: no `0xd0` while `disable_player_portals` is set. A Portal Scroll
-  (`CurrencyPortal`, BaseItemTypes row 27, Usable, stack 40) still exists and drops.
+- **Limits.** One rule is the client's: no `0xd0` while `disable_player_portals` is set. The item type Portal
+  Scroll (`CurrencyPortal`, BaseItemTypes row 27, Usable, stack 40, DropLevel 2) is still in the data, but the game gives none out
+  (a tester, 2026-12-25), and neither do we; the button costs nothing.
 
 **Built.**
 - `0xd0` is framed (3 bytes). Outside a town it starts the cast: S→C `0x1c8` on the player, skill `0x20009759`, flags
@@ -10026,22 +11953,21 @@ Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `Inst
   3 cells east of the player (or at the player), and the character's earlier portal closes (`0xb2` area 0, `0x2fa`).
   The list goes 0.1 s after the create and again 0.6 s later (PoE1's lesson: a list in the same read as the create is
   lost). It leads to the town of the area's act (WorldAreas Act; the one with the character's waypoint first).
-- A Portal Scroll right-clicked in the main inventory (C→S `0x70`) spends one and does the same.
+- A Portal Scroll right-clicked in the main inventory (C→S `0x70`; only an old save holds any) spends one and does the same.
 - The camp (or any town the portal leads to) shows the portal back at its first TownPortal marker, listed once before
   its create (so it stands idle rather than opening), leading to the area it was opened in.
-- A click on a portal (`0x1a5` on its object) walks to it (2 cells); the field portal then changes area to the town
-  and the player arrives beside the marker; the portal back changes area into the **same instance**
+- A click on a portal (`0x1a5` on its object) walks to it (2 cells). Death, a stun or a freeze, another action of the player's and a
+  new portal end that walk (2026-12-26), as they end the walk to an exit; for death that the client drops it is ours, not
+  read. The field portal then changes area to the town and the player arrives beside the marker; the portal back changes area into the **same instance**
   (`TransferPoe2(instance:)`) and the player arrives at the portal's cell; that closes the portal. An instance that
-  is gone (6 min after its last player) gives a new one of the area.
+  is gone (8 to 15 min after its last player) gives a new one of the area.
 - Entering the portal's own area and instance again shows it standing.
-- Saved: the open portal is per character in the Gateway's memory (`Poe2TownPortals`, as PoE1's `OpenPortals`); the
-  client keeps nothing for it.
-- Switches: `Game_POE2_PORTAL_CAST=0` (no cast, the portal at once), `Game_POE2_PORTAL_TYPE=1..7` (default 1),
-  `Game_POE2_PORTAL_SCROLL_COST=1` (the button needs and spends a Portal Scroll; off).
+- Saved: the open portal is per character, by its id, in the Gateway's memory (`Poe2TownPortals`, as PoE1's
+  `OpenPortals`); the client keeps nothing for it.
+- Switches: `Game_POE2_PORTAL_CAST=0` (no cast, the portal at once), `Game_POE2_PORTAL_TYPE=1..7` (default 1).
 
 **Not settled statically.** Which portal type the official server creates (1 Player as PoE1's scroll portal, or 5
-Camp Teleport whose label names the area and owner), whether the button spends a Portal Scroll, the flags of the
-cast's `0x1c8` (bit `0x08` of `0x0408` is unexplained; the client ORs `0x8000` in and keeps them at action `+0x142`),
+Camp Teleport whose label names the area and owner), the flags of the cast's `0x1c8` (bit `0x08` of `0x0408` is unexplained; the client ORs `0x8000` in and keeps them at action `+0x142`),
 what the official server does with a press during the cast (we ignore it until the lock ends), and whether the portal
 stays open while the player is in town (PoE1's does; it closes when taken back).
 
@@ -10086,9 +12012,9 @@ It replaces the invented constants of waves 25, 29, 30, 33, 42 and 49's drop rol
 - *The rarities' own mods* (wave 49): item quantity +400 / +1980 / +2400 %, item rarity +25 / +167 / +1500 %, and
   `monster_drop_higher_level_gear` 0 / 1 / 2 for magic, rare and unique monsters.
 - *Rarity.datc64*: Magic 1–2 mods, Rare 4–6 (the Orb of Alchemy's "4 modifiers" agrees; wave 42 rolled 3–6).
-- *UniqueStashTypes*: Claw, Dagger, Sword, Axe, Flail, Trap and the two-handed sword and axe have no unique
-  (TotalCount 0): PoE2 has their "Four" bases but not the weapons. They no longer drop (`UnreleasedClasses`, with the
-  fishing rod); nor do the unsellable bases (the gamble placeholders, the ascendancy gloves).
+- *UniqueStashTypes* of 1.0: Claw, Axe, Flail and Trap have no unique (TotalCount 0): PoE2 has their "Four" bases but
+  not the weapons. They do not drop (`UnreleasedClasses`, with the fishing rod). Swords (30, both hands) and daggers (4)
+  do since 1.0, and so do the bases without weapon or armour values: wands, staves, sceptres, quivers. Nor do the unsellable bases (the gamble placeholders, the ascendancy gloves).
 - *Not in the bundles* although the schema has them: DropPool, GoldActScaling, GoldConstants, GoldPriceFromItemLevel,
   BossKillEvent, ItemisedCorpse. `MonsterMapDifficulty` / `MonsterMapBossDifficulty` are there but every
   quantity / rarity / life / damage value is 0. BaseItemTypes' unnamed bool after FragmentBaseItemType (`_22`) is set on
@@ -10103,21 +12029,208 @@ It replaces the invented constants of waves 25, 29, 30, 33, 42 and 49's drop rol
 2. *The kind of each* (‰, ours): gear 630, currency 250, flask 50, charm 25, uncut skill gem 25, support 15, spirit 5,
    among the kinds that have something at the item level.
 3. *Item level*: the monster's level + its higher-level gear (a rare's +1, a unique's +2).
-4. *Gear*: a PoE2 base of a released class the item level reaches, each as likely; magic 24 % and rare 6 % (ours) ×
-   (1 + rarity / 100), normal what is left (a rare monster: 64 % / 16 %; a unique: 4 % / 96 %); rares 4 / 5 / 6 mods by
-   7 : 4 : 1 (PoE1's odds). A unique monster or a boss drops no normal gear and always a rare (0.2.0g).
+4. *Gear*: a PoE2 base of a released class the item level reaches, each as likely; magic 32.1 % and rare 6.66 % ×
+   (1 + rarity / 100), normal what is left (a rare monster: 82 % / 18 %; a unique: 100 % rare), a unique item 0.12 % ×
+   the same; rares 4 / 5 / 6 mods by 8 : 3 : 1. A unique monster always drops a rare (0.2.0g), a campaign boss at the first kill only. See "Item rarity" below.
 5. *Currency*: `Poe2Drops.Currency`, 37 orbs, shards and quality currency by weight; the "rare" ones (regal and up)
-   × (1 + rarity / 100), PoE2's rarity making currency rarer rather than more (0.2.0g). PoE1's leftovers (Orb of
+   × (1 + rarity / 100), PoE2's rarity making currency rarer rather than more (0.2.0g). The weights of flasks, charms and
+   runes are divided by that factor (0.2.0g: "much less likely" from monsters with much rarity). PoE1's leftovers (Orb of
    Alteration, Portal Scroll, Scouring, Chromatic ...) do not drop.
 6. *Flasks and charms*: by DropLevel, magic at times, never rare. *Uncut gems*: the highest tier the item level reaches;
    tiers that share the last DropLevel need 4 more each (Level 16 at 66 ... 20 at 82, ours).
 7. *Gold* apart: 25 % × (1 + quantity / 100) piles (`Game_POE2_GOLD_CHANCE`), each 2 + 0.6 L + 0.012 L² coins (L the
-   area level: 3 at 1, 14 at 15, 45 at 40, 127 at 80) × 0.75–1.25 × (1 + rarity / 100); 4 % × (1 + rarity / 100) of the
-   piles are "rare gold", × 5 (0.2.0g's rare gold).
+   area level: 3 at 1, 14 at 15, 45 at 40, 127 at 80) × 0.75–1.25 × (1 + the monster's
+   rarity's own bonus, not the player's, the map's or a boss mod's), × the player's `gold_+%_from_enemies`; 4 % of the piles are "rare gold",
+   × 5 (0.2.0g's rare gold). The rarity counts once, in the amount: until 2026-12-25 it raised the chance of rare gold
+   too, and a level 1 boss (+1500 %) gave about 930 gold in all, now about 300. All these numbers are ours. The official
+   rule reads GoldDropFlatAmount, GoldDropLevelAmount, GoldDropLevelExponentBase, GoldDropMagicMultiplier,
+   GoldDropRareMultiplier and GoldDropVarianceMultiplier from GameConstants, but only on the server: the client skips
+   its last 63 constants (`0x142b18028`, build 27491293), and its table has no row for any of them.
 8. *Guarantees for chests* (0.2.0g): a magic chest at least one magic item, a rare or unique chest a rare one.
 
+**Item rarity** (`Poe2ItemFind`, the one place for it; tests in `ItemFindPoe2Tests.cs`). Each rule with where it is from:
+- *The player's sum* (client: the calculators of build 27491293 run under the emulator, `0x142769e50`, `0x14277bad0`,
+  `0x142753700`): `base_item_found_rarity_+%`, and `…_when_on_low_life` while on low life;
+  `cannot_increase_rarity_of_dropped_items` makes it 0, a reduction too; `unique_gloves_item_rarity_only_+%` is taken alone
+  (both the gloves' and the body armour's: 0). `killed_monster_dropped_item_rarity_+%` is added; the gloves do not take it
+  away. No calculator reads `…_on_crit`: it joins that sum when the killing hit was critical (inferred; damage over time is no
+  critical hit).
+- *The groups* (web): the player's, the monster's and the area's multiply (the community wiki for PoE2; GGG's 0.9.9 notes for
+  PoE1: a boss's bonus multiplies with the player's, only the player's has diminishing returns). A minion's kill takes its
+  master's. Chests take their own and the area's, not the player's.
+- *Diminishing returns* (web, PoE1): (1 + 3r)^(1/3), quantity (1 + 4.5q)^(1/4), a player's fit to 2500 kills of Hillock
+  (official forum, thread 1210745); 100 % is 1.59 times. GGG has published no formula; 0.2.0g weakened the player's by an
+  amount it does not give. Players' PoE2 comparisons (divines 4 / 4 / 5 / 8 in 30 maps at 0 / 100 / 200 / 400 %, "100 to 150 %
+  is enough") are too small to tell, but show returns that diminish. Below 0: 1 + r (inferred).
+- *The monster's sum* (client): its rarity's own bonus and its variety's own mods, which are the same stat
+  (`monster-mods.json` "drops"): +1600 % for 160 bosses (MonsterUniqueT2Boss), +4800 % (T3), +800 % quantity and +1600 to
+  +9500 % for map bosses, −690 % quantity for nine and −552 % for two in the first act, none for `monster_no_drops`. Eight
+  early varieties (Beira, the Rotten Druid, the Brambleghast, Candlemass, the Miller) have
+  `unique_monster_guarantee_50%_magic_items` in place of the guaranteed rare, 0.2.0g's "select few early in the game".
+- *A boss's first kill* (GGG's 0.2.0g post, official forum, thread 3774647: "In the campaign, you only get the guaranteed Rare
+  item the first time you kill the boss. In maps you always get it."): the boss's own first-kill flag (MonsterVarieties
+  Questflag, a character's quest flag; without one the quest flags its death sets) takes the guaranteed rare away. Its other
+  drops stay as they are, and with a unique monster's +1500 % its gear is rare nearly always, so the guarantee matters for
+  a kill that drops no gear or a player with much reduced rarity. The bosses with
+  `unique_monster_guarantee_one_rare` (36, pinnacle and map bosses) keep it (client: the stat). A boss without any flag keeps it too.
+- *Monster potency* (client: `virtual_monster_dropped_item_quantity_+%` adds
+  `virtual_combined_monster_potency_+%_including_final`): a waystone's `map_monster_potency_+%_final_from_map` and a tablet's
+  `map_monster_potency_+%` are as much item quantity in the monster's own sum. What potency does to the monsters is not applied.
+- *The Golden Charm* (client: Flasks and UtilityFlaskBuffs, 15 % `base_item_found_rarity_+%` for 1 s; `Game_POE2_CHARMS=1`):
+  its buff joins the player's sum. It triggers before the kill's drops are worked out, so it counts for the enemy that set it off
+  (inferred: in 1 s it would do next to nothing otherwise).
+- *The base chances* (web, low confidence): the same PoE1 count's 6.66 % rare, 32.1 % magic and about 0.12 % unique at 0 %
+  rarity. **One line changes them back**: `Poe2ItemFind.Base`, `Counted` or `Before` (24 / 6 / 0.25 %, no diminishing
+  returns); what comes from the client's data does not depend on it. No PoE2 count of normal monsters' drops at 0 % was found
+  (searched again 2026-12-26). Hillock is a unique monster, so for a normal one they may be too high. The reasons to keep them: normal items then end
+  at 2.58 times, just under a rare monster's 2.67, and the guides to farming normal items see rare monsters drop them only
+  from about −60 %. Against them: 0.2.0g's few early bosses that still drop normal items, which all have +1500 % or less
+  where the others have +3100 %; read as a threshold between the two, magic and rare together would be 3 to 6 % for a
+  normal monster. The two readings exclude each other and nothing found decides between them.
+- *How many items*: nothing better than the 10 % was found (PoE1 estimates: 8 %, formerly 16 %).
+- *The sheet*: `display_skill_increased_item_rarity_+%` (CharacterPanelStats row 613, "Slain monster item drop Rarity
+  modifier", On Kill Effects) and `item_found_rarity_+%` are sent with the defences. Not seen in the client yet.
+- *Unidentified tiers*: the item data's last byte of an unidentified magic or rare item (Mods `+0x248`, read by
+  `0x1429070d0`) is the tier the client writes behind the name from 2 up (`0x142abff90`, ClientStrings `ItemTierDisplay`);
+  the server can send it (`Item.UnidentifiedTier`) and drops none. Known from the web: a tier 2 / 3 / 4 / 5 rare rolls no
+  modifier below level 11 / 23 / 35 / 48 (two sources agree), a magic item loses the lowest 50 / 68 / 80 % of each
+  modifier's tiers. Not known: how often there are tiers (0.2.0g says only "4x more often" and "30% more often"), and the
+  lowest item levels (20 / 34 / 52 / 65 or 66 / 71 / 76 / 79). Without a chance nothing is built.
+- *Open*: the base chances (above: one unique monster of PoE1, perhaps too high); how often tiers drop; the party's bonus (GameConstants: quantity
+  20 % and unique 30 % a player, rarity 0: an instance has one player so far); `chest_hidden_item_rarity_+%`; the atlas's rarity
+  stats (in the client's data, but the server has no atlas passives to allocate).
+- *Dropped waystones* are normal, magic or rare with gear's chances (inferred: no source gives their own) and modifiers of their
+  domain (6), unidentified then, so maps have item rarity, quantity and potency of their own. Tablets and relics do not drop
+  yet: their share of the drops is not known (open).
+
+**One-time uncut gems** (`Poe2GemRewards`, 19 of them; tests in `GemRewardsPoe2Tests.cs`). A named monster or chest of the
+campaign gives a character one uncut gem, once.
+- *That there is one, and where* (client): a quest flag for each (`RustKingUncutSkillGemAcquired`, QuestFlags row 4720) and
+  MapPins, which name the flag's area and its monster or chest and mark it as done with the flag. The flags of the bosses also
+  have a QuestStaticRewards row with the stat `number_of_broken_faces`, as other bosses' kill flags do.
+- *Which gem and which level* (web: Maxroll's campaign pages, pathofexile.gg, exilecompanion.com, poe2db, thebackdash): in no
+  table of the client. The flag's name is no proof: OldForestBossSupportGem, FarmlandsSupportGem and BitterGuyUncutSupportGem
+  are skill gems in every list that names them (Lachlann's rests on two). Each level is also one the gems' DropLevel gives for
+  the source's area level, with or without a unique monster's +2 or a rare's +1; neither reading alone gives all of them (the
+  Rust King's 3 needs the +2, Xyclucian's 9 needs none). Balbala's level is in no list: both readings give 6.
+- *When* (inferred from the flags' names, "Acquired" and "PickedUp"): the flag is set when the gem is picked up, and until then
+  each kill or chest gives it. A character that killed the boss before 2026-12-26 gets its gem at the next kill. Never in maps.
+- *Areagne and the Feral Mutt* were missing because the server read a room's named points for bosses only. Areagne is a rare the
+  Witch Hut names (`rare-Metadata/Monsters/BansheeRemake/WitchHutBanshee`): `Poe2NamedRares` now places every such point's rare.
+  Vargir comes from the crop circle's DogEncounterController (`Poe2ArenaTests`, G1_13_1): 15 dogs at the RabidDogSpawners, then
+  he does. The room has one spawner line for each dog; that he comes last is from the web, his place is ours.
+- *Open*: the level or kind of Tor Gul's (skill 8 or 9), Zicoatl's (skill or spirit 10), Viper Napuatzi's (support; a list says 2, the
+  drop levels 3 or 4), the Scourge of the Skies' and Torvian's; the encounters the server does not run or whose monster is not
+  known (Ritual Altar, Dryadic Ritual, Guarded Sarcophagus, Beast Pen, Dread Crab, the Gallows);
+  flags without a pin or a list (`WitchCauldronUncutSupportGemAcquired`, `MausoleumSupportGemPickedUp`,
+  `VastiriOutskirtsSupportGemPickedUp`, `VenomCryptsSupportGemPickedUp`, `P1_1LandmarkSkillGemAcquired`,
+  `Act4BloodFeverBossReservationGemAcquired`, `SekhemasRattlecageSpiritGemPickedUp`); the gems the lists name without a flag found (the
+  King in the Mists' spirit 4, Ignagduk's spirit 10, Mektul's skill 10).
+
+**The other one-time rewards.** The client's flags with their source, from MapPins, the rooms and QuestFlags' reward rows. Rewards that
+change the character for good came first; what the quest code gave already is left alone. The state is the server's, nothing here was
+seen in the real client.
+
+| Area | Source | Flag | Reward | State |
+|---|---|---|---|---|
+| G3_6_1 | Blackjaw, the Remnant | SoulCoreConsumableUsed | +10 % fire resistance (item) | served (`Poe2LaterQuests.BossRewardItems`) |
+| G3_7 | Ignagduk, the Bog Witch | SpiritDraught2Used | +30 spirit (item) | served (same table) |
+| G2_9_2 | shrine of the Sisters of Garukhan | KinarhaShrineActivated | +10 % lightning resistance | served; the statues it wakes are not |
+| G2_4_1, G2_5_2 | a monster at the relic's marker | MedallionSerpentClanHeld, MedallionHyenaClanHeld | the two Clan Relics | served; which monster carries it is ours (the nearest ordinary one) |
+| G2_6 | the Medallion altar | MedallionSerpentActive, MedallionHyenaActive | a charm slot and charm charges gained or charm duration, one of the two at a time | served (C→S `0x2d5`); the window shows which one is in use only with `Game_POE2_RELIC_NODE=1`, off until seen live ([poe2-passive-tree.md](Agents/docs/poe2-passive-tree.md)) |
+| G3_14 | a monster at the marker | SacrificialHeartHeld | the Sacrificial Heart | served as the relics |
+| G3_16 | the dagger's chest, the altar | SacrificialHeartDestroyed | 2 + 2 passive points | served |
+| Acts 1–5 | books, draughts, potions, tattoos, totems, Finn, Una, Servi, Navali | …Used | points, spirit, resistances, life | given before (the quest items and [poe2-quests-act3-4.md](Agents/docs/poe2-quests-act3-4.md)) |
+| G2_8 | The Forgotten Hollow (the chest "The Unremembered") | DesharArtificerOrbPickedUp | Artificer's Orb | served (`Poe2GemRewards.Items`) |
+| G2_10_1 | Faridun War Cache | MawdunQuarryArtificerOrbPickedUp | Artificer's Orb | served (same table) |
+| G1_13_1, G1_13_2, G2_5_1, G2_9_2, G2_10_1, G3_2_1, G3_2_2 | Ulvang, Yseld, Og, the Locustmaster, Rashida, the Carnivorous Queen, Narag | `Poe2NamedRares.KillFlags` | the map pin's mark | served; the rares drop as rares do |
+
+*Items named on the web* (`Poe2GemRewards`; Maxroll's "Campaign Walkthrough" and "Campaign Secrets" of Acts 1 to 3, both updated for 1.0 in
+December 2026). Flag and place are the client's; the chest opens or the rare dies as any other. Where a page names only a class, the base
+is any the area's level reaches, each as likely (ours).
+
+| Area | Source | Flag | Item |
+|---|---|---|---|
+| G1_4 | Witch Hut, the cauldron | WitchCauldronLifeFlaskAcquired | a Medium Life Flask and a Medium Mana Flask |
+| G1_7 | Ancient Ruin, the sarcophagus | GraveyardSarcophagusRingPickedUp | an Iron or a Lazuli Ring; no page gives the rarity, normal is ours |
+| G1_11 | Dryadic Ritual | StoneHengeGemAcquired | uncut support gem (level 1 is ours, no page has it) at the first kill of the treant. Three Treant Sages at the outer markers, then a rare Treant Fungalreaver in the middle: that tree creatures channel it and a large rare treant comes is web, which varieties is inferred (the client's DryadFaction), that he waits for their death is ours. `ExtraSpawner` is not used |
+| G1_13_2 | Blacksmith's Chest | OghamVillageSoulCorePickedUp | a Blank Rune, and an Artificer's Orb beside it |
+| G1_14 | The Gallows, a click on the hanged man | GallowsHangingBodyDropped | uncut support gem 1; the flag comes with his fall, so a gem left there is lost. `GallowsMagicPack` wakes with it (inferred): five of the area's mercenaries (ours) |
+| G2_3 | Lim, Forward Command Tents | LimRareWeaponPickedUp | a rare weapon (the flag's name; that he drops it is inferred) |
+| G2_4_1 | Abandoned Shrine | KethCityUndergroundChestRewardPickedUp | a magic amulet |
+| G2_4_3 | Elemental Offering, one of three urns | KethSanctumOfferingMade (the click), KethSanctumRingPickedUp | a Ruby, Sapphire or Topaz Ring with the lesser rune of its element |
+| G2_5_1 | Shrine of Bones | MastodonRewardRoomGemPickedUp | uncut support gem 2 (one page says 1; the drop levels give 2) |
+| G2_7 | the Titan's Sword | TitanGrottoRunePickedUp | a lesser rune (which ones is not named: any, ours) |
+| G2_8 | Watchful Twins, Hunin and Mugin | BurialSpiresLandmarkSanctumKeyPickedUp | a Djinn Barya of the area's level from the second of them to die (web; the order is ours). Two named rares of boss_01.arm, not bosses. A click on the key opens no trial yet |
+| G2_9_1 | Shifting Vases, the urn | MournersPathGemAcquired | uncut support gem 2 |
+| G3_1 | Hanging Tree | SandsweptMarshLandmarkRewardPickedUp | a magic ring |
+| G3_1 | Orok Campfire, the basket | CannibalEncounterItemTaken | Lesser Jeweller's Orb; that the basket waits for the two rares' death is not served |
+| G3_2_1 | Troubled Camp, the chest | JungleOutskirtsLandmarkRewardPickedUp | rare boots |
+| G3_3 | Troubled Camp, the chest | JungleDepthsLandmarkRewardPickedUp | rare gloves |
+| G3_2_2 | Grave Findings, Servi at the grave | ServiWaterwaysRewardTaken | an unidentified rare Rawhide or Linen Belt, by QuestRewards 45 and 46 (served before, but as normal belts) |
+| G3_2_2 | Narag | WaterwaysLandmarkRewardPickedUp | a rare weapon |
+| G3_14 | Chaos Statue, the Trialmaster's Gift | UtzaalLandmarkUltimatumKeyPickedUp | an Inscribed Ultimatum of the area's level; that it is `UltimatumKeyNew` among the four of the name is inferred |
+| G3_14, G3_16 | Peculiar Fortunes, a click on each of six idols | GoldIdolHeld1–6, GoldIdolUsed1–6 | the idol, which any vendor buys: 3000, 4000 and 6000 gold in each area, by the client's own gold values (27273, 36364, 54546 × 0.11). Older guides name 500 to 1500. That the client's vendor window takes these quest items is inferred |
+| G3_5 | Ravaged Camp | ChimeralWetlandsLandmarkRewardPickedUp | a rare piece of armour |
+| G3_5 | Toxic Bloom, the Noxious Behemoth | FungulMenaceRewardRewardPickedUp | a magic amulet |
+| G6_5 | Oriana | the book's own | Book of Specialisation, 2 + 2 points (Maxroll's "Permanent stats from the campaign") |
+
+*The Troubled Camps* (G3_3 Gwendolyn Albright, G3_2_1 Sebastian Carroway): the camp's hunter is created with her .ot's aggro 1 and cannot be clicked;
+`relaxed` 1 (EnableTargetable) comes with `combat_over` and JungleDepthsLandmarkComplete / JungleOutskirtsLandmarkComplete once the monsters at the
+room's PackMarkers are dead. The monsters are the chest controller's Preload; how many, when they come and in which order is ours. Her chest does not
+wait for the fight (no page says so). Wares (web): Gwendolyn armour, Sebastian martial weapons, all magic or rare. Their nameless companions
+(TreasureHunter1 to 3) are not placed.
+
+*Chests a room places as a named point*: most landmark chests are a line `x y angle "name"` of the room and no object of it, often with a rarity
+before the type (`rare:`, `magic:`, also written `magic ` or `magic` alone). The server created none of them until 2026-12-26, among them the chests of
+G2_2, G2_4_1, G2_4_2, G2_8, G3_1 and G3_5 in the table above and the corpse of the Venom Crypts. `Poe2Chests.Named` reads the line and gives the chest that rarity.
+
+*Quest rewards' rarity*: QuestRewards `RewardRarity` 1 is magic, 2 rare (`quests.json` "rarity"): Servi's belts, Ignagduk's charms, the rings and amulets of
+Act 4, the boots for Tibbs and Tullina (Act 5). They were all handed out as normal. Not read: a reward's own mods (column `_8`, the assassin's coins) and the one unique
+(FarrowGivenInfusedManaRune).
+
+*Open, Acts 1 to 3: the encounter is not run.* In the order of the main path; "item" is what a page names (web), else "none named".
+
+| Area | Encounter, flag | Item | What it needs |
+|---|---|---|---|
+| G1_11 | Ritual Altar, HuntingGroundsSkillGemPickedUp | the pages disagree: a spirit gem, or none here | the ritual at `HuntingGroundsRitualAltar` (Finn's summon point is served) |
+| G1_8 | Forgotten Riches, MausoleumSecretRoomEntered | gold and a rare chest, nothing fixed | the hidden switch, `MausoleumSecretRoomController` |
+| G2_10_1 | Tinker's Tools, QuarryMinerCurrencyAllNormal | none named; the marker is `WhetstoneArmourScrapDrop` | who drops it at the marker, and how many |
+| G2_10_2 | Essence, G2_10_2_EssenceReward_PickedUp | Lesser Essence of Insulation | `QuestEssence`: the imprisoned monster, its release by clicks |
+| G2_4_1 | Imperilled Merchant, G2_4_1MerchantRescued | none named | `VendorLandmarkBugPack`, the vendor in the cart |
+| G2_4_2 | The Galleria, LowerTempleDistrictBeetleRewardPickedUp | a Ruby, Emerald or Sapphire | the gilded beetle: which variety and where is not found |
+| G2_4_3 | Guarded Sarcophagus, KethSanctumGemPickedUp | an uncut gem, kind and level not named | `KethTrapChest`, `TerracottaWarriorAmbush` |
+| G2_6 | Essence, G2_6_EssenceReward_PickedUp | none named | as G2_10_2 |
+| G3_6_2 | Paquate's Mechanism, LowerMachinariumCorruptionDeviceUsed | corrupts an item | `CorruptionDevice` and its window |
+| G3_9 | Molten Flow, ForgeLandmarkBothRewardsAcquired | gold chests, nothing fixed | `FlowingMetal_StartButton`, `ForgeLandmarkController01`, `02` |
+
+*On the wire* (build 27491293): an item without Mods has its level in Base, the byte bit 0 of the u16 flags adds (`0x1429143cb`, to `+0xc5`), and
+UltimatumKey is one byte (`0x142b6eda0`): the boss's hint of a key of ten trials.
+
+*Open, no page names an item*: MachinariumBossGemAcquired (Zicoatl), ViperNapuatziGemAcquired, GiantSkeletonSnakeBossGemPickedUp (Tor Gul),
+AggoratCrystalThrowerSoulCore, TitanGrottoTitanAugmentAllNormal, G3_8ParasiteRareDefeated (no room of the area names a rare). *The league's*, whose pins are
+the Conquerors' recruits: G1_4DeadMessengerComplete, G1_5RustedSkeletonsDefeated, KnightsSwordUsed, ConquerorsCraftingVampireBatDefeated,
+G2_10_2SealedVampireComplete, G3_11SealedVampireComplete, G3_2_2ChainedBeastDefeated, G3_5RitualComplete, G3_6_2VaalColossusDefeated;
+further Incursion…, Abyss…, ExpeditionQuest….
+
+*Open, later acts* (web: Maxroll's list of permanent stats, games.gg and gameriv, all December 2026):
+- built: the Goddess of Justice in the Abandoned Prison, JusticeScaleActive1 / 2 (30 % life or mana recovery from flasks, exchangeable; C→S `0x2d6`; her node
+  64768 in the tree only with `Game_POE2_RELIC_NODE=1`, as the relics'); the Gemcrust Skull (SpiritDraught3, +40 spirit) of the Blighted Revulsion in the
+  Blighted Crypt. He joins the Heart of the Blight, and both must die (QuestStates 658 to 655). No file or page says when he comes or what the
+  Heart does: at half its life, a pack of the area every 8 s within 25 cells, are ours. Elwynian's reward after it (653 to 650) is not served;
+- the endgame's: LogbookQuestRune1–4 are Olroth's, Vorana's, Uhtred's and Medved's Boon (1 point, 5 % resistances, 10 spirit, 5 % life and mana), each
+  from a rare expedition remnant with ten rune slots;
+- of the interludes, which 1.0's campaign no longer has: QimahBoon1–7_New;
+- in the client, in none of these lists: MedicineWomanConsumableUsed, G5_6_7_FishCaught, ScarecrowDrop, LibraryBookDrop, BurningHeart,
+  ManorGargoyleDropCruel, DigestedSulphitePotion, QuadrillaBossDrop. Perhaps unused; nothing is given.
+Rooms also have plain `force:` points (no rare: the dog trader, the savannah's centaurs, the Twilight Order's landmark): not placed.
+
+**The drop log**: `[gateway] … drop: area G1_5, source <type> (<rarity>): <item> x<count> (<rarity>, item level <n>) <item id>`, one line
+an item, and `nothing` for a kill or an opened chest without any, so that a run's rates can be counted.
+
 Simulated on the real tables (1500 kills, 10 % magic, 2 % rare): level 10 gives about 270 items (200 gear, 70 currency
-and gems, 15 flasks and charms) and 650 gold piles worth 11 700 gold; level 75 about 140 000 gold.
+and gems, 15 flasks and charms) and 650 gold piles worth about 10 600 gold; level 75 about 126 000 gold (both gold sums
+worked out from the simulated 11 700 and 140 000 of the rule before 2026-12-25).
 
 **For chests** (the chest work): `Poe2Drops.Roll(new Poe2DropTables(types, gems, mods), new Poe2DropContext(level,
 rarity, quantity, itemRarity, Poe2DropSource.Chest), random)` returns the items to place, gold included.
@@ -10125,9 +12238,14 @@ rarity, quantity, itemRarity, Poe2DropSource.Chest), random)` returns the items 
 **Sources and confidence** (the numbers in `Poe2Drops` say which are ours): the 0.2.0g patch notes and GGG's loot post
 (rarity tiers for gear, currency and gold, normal items cut at high rarity, bosses no normal items, the unique / rare
 chest guarantees): high for the rules, none for numbers. PoE1's drop rules (16 % base drop chance, quantity as more
-items, rarity × magic / rare): medium as PoE2's. The currency weights, kind shares, drop and gold chances and gold sizes:
+items, rarity × magic / rare): medium as PoE2's. Item rarity: its own list above. The currency weights, kind shares, drop and gold chances and gold sizes:
 low, ours, ordered by the public picture (wiki currency pages, trade prices) and Act 1 play. The poe2wiki.net pages were
 behind a bot check here; poe2db has no drop-rate page.
+Looked for on 2026-12-26 and not found for PoE2: the base chance of a magic, rare or unique item, drops per normal, magic, rare
+or unique monster, uncut gems per area, tablets and relics (0.3.1 and 0.4.0b say only that towers give one more tablet and that
+tablets are likelier). What is published has no kill count: a player's 30 maps each at 0 / 100 / 200 % rarity (web) gave Exalted 229 / 332 / 258,
+Chaos 23 / 66 / 64, Vaal 69 / 125 / 128, Divine 4 / 5 / 5. The 1.0 notes read here change no drop. So `Poe2ItemFind.Base` stays the counted
+one, `Poe2Drops.KindWeights` and the 10 % per normal monster stay ours, each one line; tablets and relics do not drop.
 
 **To check live** (Clearfell, Gateway `Game_POE2_TRACE=1`):
 1. Kill normal monsters: roughly one item in ten kills and a gold pile in four; mostly armour and jewellery, Scrolls of
@@ -10140,8 +12258,7 @@ behind a bot check here; poe2db has no drop-rate page.
    check its charges show).
 
 Not done: unique items, bosses' own drops (the quest items, first-kill bonuses), runes, soul cores, jewels and waystones
-(not in `item-types.json` yet; most are past Act 1 anyway), the player's own item quantity and rarity (no stat summed
-yet), area-specific drops, the PoE1 character-level penalty (not known for PoE2).
+(not in `item-types.json` yet; most are past Act 1 anyway), area-specific drops, the PoE1 character-level penalty (not known for PoE2).
 
 ## Wave 68 — chests and breakable containers (2026-11-29)
 
@@ -10220,8 +12337,9 @@ Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders
   trunks (one in five their `MagicAndRare` twin: magic 70 %, rare 30 %), and the MossyBoulders and FigurineGreen clusters;
   one chest per 100 000 walkable cells (at most 8) and one cluster per 40 000 (at most 16), on open ground 40 cells from
   the arrival and the exits and 20 from each other, clear of the monsters and server objects. Clearfell (520 562
-  walkable cells) gets 5 chests and 13 clusters. The list is rolled from (area, seed, instance), so it is the same at
-  every entry into the instance.
+  walkable cells) gets 5 chests and 13 clusters. The cells are those of the level that is served, a capture's or a generated one's
+  (until 2026-12-26 a capture's only, so a generated level had none). The first entry's list is kept for the instance
+  (`Program.Poe2InstanceChests`): rolled again it would differ, as the arrival and the monsters do.
 
 **The flow (the click as the NPCs', medium confidence; the open itself unverified).**
 - A click is C→S `0x1a5` with the interaction `0x2000C266` and the chest as target (as an NPC's or a ground item's):
@@ -10235,7 +12353,8 @@ Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders
   gold, uncut gem, equipment, magic or rare at times; a magic chest 1.5 × the rolls, a rare 2 ×), on the chest's cell; a
   breakable's rolls land 35 % of the time (ours). This is the one place (`RollChestDrops`) to switch to the monster loot
   tables when they land.
-- The opened chests are kept per area instance while the Gateway runs (`Poe2OpenedChests`): a return finds them open.
+- The opened chests are kept per area instance while the Gateway runs (`Poe2OpenedChests`, by type and cell): a return finds them open. What
+  they dropped is kept too ("Items on the ground across entries" in wave 107).
 
 **Not done.** Strongboxes and their waves (`StrongboxPacks` names the MonsterPacks; no strongbox is placed); the
 CampsiteController's `complete` state (its minimap icon) when the stash is opened; the HagCauldron; tile chests until the
@@ -10316,8 +12435,8 @@ low. The poe2wiki.net pages answered "Access Denied" here.
    on it, send it in the implicit list instead (`Rolled`).
 
 Not done: the weights of flasks, charms, jewels and the special pools (nobody publishes them), SpawnLevel_Override,
-rune and soul core stats (SoulCoreStats, not Mods rows: wave 72's), jewels as bases (wave 70), Talisman / Claw / Dagger
-pools exist but the classes do not drop.
+rune and soul core stats (SoulCoreStats, not Mods rows: wave 72's), jewels as bases (wave 70); the Claw pool exists but the
+class does not drop.
 
 ## Wave 70 — item bases, their properties, and unique items (2026-11-29)
 
@@ -10351,14 +12470,21 @@ Per base, from the client's tables:
 (found by its name string: `SoulCore` `0x14352b558`, `Spirit` `0x14352b098`, `Belt` `0x14352b068`) leads through slot 0
 to an instance vtable whose reader (slot 5) is `ret 0`, the chain that gives SkillGem's reader `0x1421f7690` and Mods'
 `0x1421f3870` as documented. The same chain gave Armour a `ret 0` too, although Armour reads its u8 (seen live), so the
-evidence is weak: the first sceptre, belt or rune on the wire is the test. Waystones' `Map` keeps PoE1's 3 bytes
-(unverified on PoE2).
+evidence was weak. **Build 27491293 settles it** (each component type's slot 1 creates the instance, whose slot 5 is the
+reader; Toggleable's `0x142b5fc20` confirms the chain): Spirit, Belt, SoulCore, Armour (`0x143b53408`) and Map
+(`0x143b52508`) read nothing. The server sent PoE1's roll byte for an armour, which the client took as the socket count
+(its sockets never showed, and a roll from a Divine Orb could end it), and 3 bytes for a waystone; neither is sent now.
 
-**Properties from the base, local mods and quality** (`Poe2ItemProperties`). The server adds flat local values first,
-then scales by the sum of local increases and quality. Physical weapon damage rounds to the nearest integer.
-- a weapon: physical (base + local flat) × (100 + local_physical_damage_+% + quality) / 100, the local added fire / cold /
-  lightning / chaos, the attack time ÷ (1 + local_attack_speed_+%), the critical chance + local_critical_strike_chance,
-  the reach × local_+%_weapon_range. The character sheet and attack skills use the equipped weapon's damage by type
+**Properties from the base, local mods and quality** (`Poe2ItemProperties`). The weapon, defence and requirement rules are
+the 1.0 client's code (build 27491293); quality multiplies, and the damage and defences round to the nearest integer.
+- a weapon: physical (`0x142b52ee0`, `0x142b52da0`) (the base's physical share + local flat) × (1 + quality) × (1 +
+  local_physical_damage_+%), 0 with local_weapon_no_physical_damage; the share is what the hidden implicits
+  `local_weapon_implicit_hidden_%_base_damage_is_*` leave (a Smithing Hammer is half fire); fire / cold / lightning /
+  chaos (`0x142b53020`, `0x142b53140`, `0x142b52be0`, `0x142b52cc0`): that share of the base, the hidden added damage (a
+  Crackling Quarterstaff's lightning) and the local added damage, not raised by quality; the attack time (`0x142b533e0`)
+  ÷ (1 + local_attack_speed_+%) and the reload (`0x142b53480`) with local_reload_speed_+% too, rounded down; the critical
+  chance (`0x142b53620`) (base + local_critical_strike_chance) × (1 + local_critical_strike_chance_+%); the reach ×
+  local_+%_weapon_range. The character sheet and attack skills use the equipped weapon's damage by type
   plus its total range. On build 27491293 the minimum and maximum keys from Stats are cold `0x100/101`, fire
   `0x104/105`, lightning `0x108/109`, chaos `0x10c/10d`, physical `0x110/111` and total `0x290/291`.
   Supports process those damage types individually before the server sums the hit range.
@@ -10368,14 +12494,21 @@ then scales by the sum of local increases and quality. Physical weapon damage ro
   a Ruby and an Emerald at 10% each, `JewelStatsPoe2Tests` expects 160–298 physical plus 16–30 fire and 16–30 lightning.
   Echo's sword level roll applies to socketed skill gems whose weapon list contains only swords. With +5 equipped,
   level 14 Perforate uses its level 19 attack and mana cost. Its saved level stays 14. The innate Reflection stays 20.
-- armour, evasion, energy shield: (base + local flat) × (100 + local increases + quality) / 100 (wave 42's
-  `LocalDefences` plus quality and unique mods);
+- armour, evasion, energy shield (`0x142b5b420`): (base + local flat) × (1 + quality) × (1 + local increases);
+- the walk speed: ArmourTypes.IncreasedMovementSpeed of the worn pieces, summed (a strength body armour −5 %), multiplies
+  the final speed after the increases (`0x142640f50`), unless the player ignores armour's movement penalties. The sprint's
+  50 % is one of the increases (`0x142640c83`). The client rounds the armour's factor to a whole percent, then the product
+  (`0x142641cd0`), so the final speed is always a whole percent: −5 % armour gives +43 % while sprinting, not +42.5. That the
+  column is the client's `from_armour_movement_speed_+permyriad_final` follows from the name and unit, not from a trace;
 - block: ShieldTypes × (100 + local_block_chance_+%) / 100; Spirit: ItemSpirit × (100 + local_spirit_+%) / 100, quality
   not counted. A worn sceptre's Spirit goes into `base_spirit` (key `0x3edf`), the pool of wave 64, and an equipment
   change that moves the pool sends the Spirit stats again;
-- requirements: base × (100 + local_attribute_requirements_+%) / 100 + the flat `local_*_requirement_+`, none with
-  `local_no_attribute_requirements`; `MeetsRequirements` (attributes and level; the server does not refuse yet: the
-  client checks them itself against the `_for_requirements` stats);
+- requirements (`0x142b5f670`): (base + the flat `local_*_requirement_+`) × (100 + local_attribute_requirements_+% +
+  local_*_requirement_+%) / 100, none with `local_no_attribute_requirements`; the server refuses to put on an item whose
+  requirements are not met (wave 40), as the client does;
+- the blocking skill of a shield (`InstanceSessionPoe2.HandSkills.cs`): the base's display implicit names it, Raise Shield
+  for tower and crest shields, Parry for bucklers, targes and parrying blades; it is granted at level 1 from gems.json.
+  Both block while they are up (`Agents/docs/poe2-gem-mechanics.md`, "Active block");
 - flasks: charges × local_max_charges_+%, cost × local_charges_used_+%, recovery × (100 + local_flask_amount_to_recover_+%
   + quality); charms: duration × (100 + local_charm_duration_+% + quality). Not used by the flask code yet;
 - a socketed rune's stats for its host (`SocketedStats`: the category naming the host's class first, then Martial Weapon
@@ -10388,12 +12521,25 @@ art (UniqueStashLayout → ItemVisualIdentity) but no base and no mods. poe2db.t
 ranges; the generator matches each to the Mods row with the same generation type, domain, stats (in any order: poe2db
 lists a maximum before its minimum) and ranges, the family breaking ties. 2151 lines match, 8 do not (hidden jewel and
 map lines, "Blood Magic" on Mask of the Sanguimancer, Prism of Belief's skill levels: no such Mods row in this client).
-Every one of the 432 has a base; 6 have no name word (Splinter of Lorrata, Reverie, Safrin's Resolve, Eshtera's Path,
-Zaida's Longevity, Byrnabas: not in this client's Words); 21 are legacy (no UniqueStashLayout row). A line the popup
+Every one has a base and a name word. The name a player reads is Words' Text2; Text is the one it was made with, and eleven differ
+(Molten Tenet was Infernoclasp, Reverie was Husk of Dreams): looked up by Text until 2026-12-26, they never dropped. `uniques.py --refresh FILE`
+writes the client's columns of an existing table again without the web. 17 are legacy (no UniqueStashLayout row): five relics, nine
+tablets, Goldshaper, The Master's Reach and Caged Mammoth. A line the popup
 shows among the implicits is the unique's own implicit (50, such as Carnage Heart's Strength): it replaces the base's
 implicit; the base's own Implicit_Mods lines are left to the type's roll. Each entry has the level and attributes poe2db
-shows, the release and the stash type. Drop restrictions (boss-only, area-only) are on neither poe2db's pages nor in
-the data: open.
+shows, the release and the stash type. Drop restrictions (boss-only, area-only) are not in the data. They are from the web:
+- *Sources* (`Poe2Uniques.BossUniques`, 2026-12-26): 95 of poe2db's 515 pages have a "Dropped by". 64 uniques of 13 bosses drop from that boss
+  alone, and no orb, omen or gamble makes them; The Master's Reach asks for all three Liches in the notes of 0.5.4 (not checked here).
+  Goldshaper drops anywhere (notes of 1.0.1: "Enabled the Unique Mace Goldshaper to drop"). No source has a boss's
+  chance for its own. Ours: when such a boss drops a unique, it is one of its own as far as the item level reaches one, each as likely; how often
+  it drops a unique at all is that of every unique monster (`Poe2UniquePool.OwnFirst`; `Game_POE2_BOSS_UNIQUES=0`: its own weigh as any other). For 22 more the page names a league or a mechanic and
+  no monster (Abyss 5, Azmeri Spirit, Breach, Conquerors of Wraeclast 3, Corrupted Nexus 3, Delirium, Expedition 2, Fate of the
+  Vaal 6): they still drop anywhere (*open*).
+- *The level* (`Poe2Uniques.DropLevel`): the higher of the base's DropLevel and the level the unique requires. The client has no drop
+  level of a unique: that the required one bounds it is ours. By the base alone Igniferis (level 65) dropped in the first areas.
+- *Open*: Caged Mammoth, a 1.0 unique: no page read names a source. The relics (poe2db: The Last Flame from Zarokh) and the tablets, whose kinds
+  do not drop here. In the collection but not on poe2db's list, so without known mods: Forbidden Gaze, The Wailing Wall, Merit of
+  Service, Wylund's Stake, Blessed Bonds, The Deepest Tower, Requiem, Graveturn Bell, Silver Wolves Heirloom.
 - *The item* (`Poe2Uniques.Create`): the base, rarity 3, the name as one Words HASH32 (the magic properties' bit 8, as
   PoE1's uniques, `Agents/docs/protocol/13-items.md` §2e), the art as the Base component's visual identity, each mod
   rolled in its range, the unique's level requirement; unidentified for a drop (no name, no explicit list: the client
@@ -10447,7 +12593,7 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   None of these bosses is spawned by the server yet.
 - **Runes, soul cores, jewels, waystones.** New kinds (weights 15 / 4 / 6 / 12 per mille, ours, low) picked from whatever
   the item types hold by Id (`Socketables`: the rune ladder, the 15 generic soul cores, Ruby / Emerald / Sapphire, the
-  waystone tiers), gated by DropLevel and by `Item.CanSerialize`: the SoulCore component's data is not known, so runes
+  waystone tiers), gated by DropLevel (a waystone by the area's level, see wave 105) and by `Item.CanSerialize`: the SoulCore component's data is not known, so runes
   and soul cores only drop once their bases are in `item-types.json` and the component can be written. A jewel drops
   magic or rare. A kind with nothing at the level takes no share and draws nothing, so wave 67's rolls are unchanged
   until then (tested).
@@ -10455,7 +12601,8 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   `OnlyFrom` source, plus the builder) and `InstanceSessionPoe2.Uniques`. A gear drop is a unique at `UniqueChance`
   0.25 % × (1 + rarity / 100) (ours, low: no public weight exists; one in 400 gear items, one in 25 from a unique boss),
   by weight among the entries the item level reaches; a restricted entry only from its source (`Poe2DropContext.SourceId`,
-  the monster's variety, or `AreaId`, the area it was killed in). Without a pool nothing is drawn. The unique tables
+  the monster's variety, or `AreaId`, the area it was killed in). Chests and breakables have the
+  pool too, without the restricted entries (that they can give a unique is inferred). Without a pool nothing is drawn. The unique tables
   (wave 70) fill the pool. The client does not say where a unique drops: an entry of `data/poe2/uniques.json` without a
   `source` is global, and a confirmed one is entered by hand as `"source":{"monster":"<MonsterVarieties Id>"}` or
   `{"area":"<WorldAreas Id>"}` (`uniques.py` keeps it when it writes the file again).
@@ -10467,7 +12614,7 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   Equipment (wands, staves, sceptres, foci, rings, amulets; 12 lines): "magic items merchant" (classes medium confidence).
 - Finn: every gamble base of a released class with a base to become; bought once. **The tabs** are the client's own
   strings, ClientStrings rows 8994 `GambleTabNameWeapons` "Weapons", 8995 Armour, 8996 Off-Hands, 8997 Jewellery, 8998
-  Augments (`Poe2Shops.GambleTabs`, in that order, an empty tab left out). The client never names those rows in code
+  Augments, on 1.0 rows 9001 to 9005 (`Poe2Shops.GambleTabs`, in that order, an empty tab left out). The client never names those rows in code
   (no immediate `0x2322`–`0x2327` near the buy window); they reach the window only as the `0xaf` tab element's u32
   ClientStrings **row** (reader `0x1426faa40`, row lookup `0x142567f30`: index × 0x34), whose text the setup shows when
   the tab's name is empty, so the server sends the row and an empty name. Which base goes in which tab is in no table
@@ -10523,16 +12670,21 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   - So which vendors refresh, how much and when cannot be derived. The level-up trigger and "a portion" are the public
     description; `RefreshPercent` (34) is ours.
   What the server does: the stock belongs to the character for the Gateway's lifetime (`Poe2VendorStocks`, keyed by
-  NPCShop row; `Program.Poe2.cs` keeps one per character), not to an area visit: each area is a new session, and the
+  NPCShop row; `Poe2VendorStockStore` keeps one per character id, so a rename keeps it, a new character with an old name
+  starts with its own, and a deleted character's goes when its account enters again), not to an area visit: each area is a new session, and the
   session's stock was rolled anew at every return to town, so the level-up refresh never showed. A stock last seen at an
   earlier level gets one `Refresh` per level gained, each at that level (`Poe2Shops.RefreshTo`), when the vendor is next
   opened, and the whole refreshed stock goes out in that opening's `0xdf` / `0xde` / `0xaf`. A line bought stays gone on
-  later visits. Not saved with the character: a Gateway restart rolls the stocks anew (saving needs an Auth field).
+  later visits, once the purchase is saved: after a lost save it is offered again (also when only Auth's answer was lost, ours). Not saved with the character: a Gateway restart rolls the stocks anew (saving needs an Auth field).
 - Belts and sceptres are left out while their Belt / Spirit components cannot be written (`Item.CanSerialize`).
 
 **The disenchant.** Una's SellItems opens the same sale (`0xd9`, which the client shows as its Disenchant panel); only
 magic, rare and unique items go in, the vendor's side shows the shards (a rare with six explicit mods gives two, 0.1
-patch note), and Accept puts them in the main inventory (refused without room) and ends the dialogue. No gold.
+patch note), and Accept puts them in the main inventory and ends the dialogue: onto the stacks with room first, the rest
+into free cells (`Poe2Inventory.CanAdd`); when not all of them fit, nothing is disenchanted. No gold.
+
+**A sale for gold** pays the whole price or does not happen (ours): past 4,294,967,295 gold (the server's u32) the item
+stays with the player.
 
 **Not done.** The boss drop delay; uniques until the unique tables are merged; the gambler's limited stock (S→C
 `0x2dd`, the accrual per unique kill not derivable) and the gamble's rarity odds (not in the data); the stock saved per character; Finn's currency exchange; salvaging (the Salvage Bench); QuestReward offers of
@@ -10556,7 +12708,8 @@ data; wave 67's numbers stand).
 Static work on Steam build 26744644 (exe 78,442,840 bytes); nothing here is seen live. Code: `InstanceAsyncTradePoe2.cs`
 (messages), `InstanceSessionPoe2.Merchant.cs` (session), `Poe2MerchantLedger.cs`, `Item.Note` (`InstanceItems.cs`),
 `SavedItem.Note`, `Poe2Shops.ItemValue` (uniques), `Poe2Uniques.Unique.Gold`, `uniques.py` (`gold`); tests in
-`StashTabsPoe2Tests.cs`. Switch: **`Game_POE2_MERCHANT_SALES`** (on; `0` turns the local buyer off, listing stays).
+`StashTabsPoe2Tests.cs`. Switches: **`Game_POE2_MERCHANT_SALES`** (on; `0` turns the local buyer off, listing stays) and,
+since wave 110, **`Game_POE2_EARNINGS`** (on; `0` pays a sale into the main inventory).
 
 **Listing (the client's price dialog).** RTTI names the dialog `UI::Controls::InGame::AsyncTrade::PriceItemDialog`
 (show `0x140c89bf0`, OK/cancel callbacks stored at `+0x2e0` / `+0x320`) with three entry points, each a lambda:
@@ -10576,7 +12729,8 @@ Static work on Steam build 26744644 (exe 78,442,840 bytes); nothing here is seen
 - The item carries it in its **Base component, flag bit 4** (reader `0x1425b17b0` at `0x1425b1bf2`: `0x1421d08f0`, u32
   little-endian character count + UTF-16LE into Base `+0x60`, the field the dialog reads back), before bit 7's price
   list. The server answers `0x1bb` / `0x1bc` with the item again (`0xde`: a new id with the note), saves it with the stash
-  (`SavedItem.Note`), and drops the note of an item taken out of a Merchant's tab (pick-up, Ctrl + click).
+  (`SavedItem.Note`), and drops the note of an item taken out of a Merchant's tab (pick-up, also of a part of a stack,
+  whose rest stays listed; Ctrl + click, left or right; a swap) and of a Mirror of Kalandra's copy of a listed one.
 - The ClientStrings the panel uses are in **ClientStrings2** (rows 240–271: AsyncTradeStashTabName "Shop",
   AsyncTradeStashPanelSellerCurrencyStashName "Earnings", the Sales History texts), not ClientStrings.
 
@@ -10589,14 +12743,20 @@ per record, `0x140c86630`'s "Your {} has sold for {}." / "...in another league" 
 `0x140c85e60`, price "{amount}x <<itemvisual:...>> {name}" `0x140c860d0`) and appends to the Sales History when it is
 loaded (`+0x3eb1`, `0x14210b010`, listeners `+0x930`); new = 0 replaces the history (`0x142108c80`). The server's local
 buyer (ours: the client has no buyer) buys every listed item whose note parses at its price, when the character next
-enters an area (first tick) or at **`/merchant sell`**; the currency goes into the main inventory in stacks (a sale
-whose currency does not fit waits), the sale goes to the character's ledger (last 100, kept for the Gateway's
-lifetime) and out as `0x2e1` new. `/merchant` sends the history (`0x2e1` new = 0) before the panel.
-- **Not used:** the Earnings tab. The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e` |= 3,
-  only when the trade list has a tab). TRADE-08 (build 27491293) found it is no server inventory: S→C `0x2e2` is a list
-  of balances the client lays out itself, C→S `0x2e4` takes one out, and C→S `0x2e0` is answered with the history
-  (Agents/docs/poe2-merchant.md). Earnings are not put there: the backpack is the one destination. The buyer's side
-  (secure, purchase: S→C `0x1bd`–`0x1c0`, the buy window's async-trade title, GameConstants
+enters an area (first tick) or at **`/merchant sell`**; the currency goes to the Earnings tab (wave 110, below), the sale
+into the Sales History (last 100) and out as `0x2e1` new. `/merchant` sends the history (`0x2e1` new = 0) and the
+Earnings before the panel; the Sales History panel also asks for the history itself (C→S `0x2e0`).
+- **The Earnings tab** (wave 110). The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e`
+  |= 3, only when the trade list has a tab); its page `0x140ca8b80` builds its items from **S→C `0x2e2`** (currency HASH32 →
+  amount), with no server inventory behind it (TRADE-08, Agents/docs/poe2-merchant.md), so any amount fits. Taking currency out is **C→S `0x2e4`**: it goes into
+  the main inventory, onto stacks with room and into free cells; what does not fit stays in the Earnings. With
+  `Game_POE2_EARNINGS=0` a sale pays into the main inventory, onto stacks with room and into free cells, and one whose
+  currency does not all fit waits.
+- **Saved** with the account (`Account.Poe2Merchant`, optional: an older save has none): the Earnings and the Sales History go
+  out in the `set_items` that takes the sold item out of the stash or puts the currency into the inventory
+  (`Poe2InventorySaves.MerchantWithNextItems`), so a restart neither loses a price nor pays it twice. That they are the
+  account's, as the tabs are, and not a character's is inferred: the client does not say.
+- **Open:** the buyer's side (secure, purchase: S→C `0x1bd`–`0x1c0`, `0x2e3`, the buy window's async-trade title, GameConstants
   AsyncTradeGoldCostMultiplier / AsyncTradeWeaponGoldCostMultiplier read by `0x14265e150`, which this build's
   GameConstants does not have) is not needed locally and not decoded.
 
@@ -10655,8 +12815,9 @@ still opens the empty window (Finn's CurrencyExchange option).
    (or `01BB` + a place for a drag); the item shows in the tab with its price. A "Buffer Underflow" on the `0xde` points at
    the note (Base flag bit 4).
 2. Right-click a listed item: the dialog shows its price; changing it sends `01BB`.
-3. `/merchant sell`: the item leaves, the currency arrives, the notification "Your ... has sold for ..." shows and the
-   Sales History lists it. Done live for TRADE-08; the bytes
+3. `/merchant sell`: the item leaves, the notification "Your ... has sold for ..." shows, the Sales History lists it and the
+   Earnings tab holds the currency. Take part of it out (`02E4`), restart the servers, and find the rest and the history.
+   The sale, its notification and the history were seen live for TRADE-08 with the currency paid into the backpack; the bytes
    of an Earnings withdrawal (`0x2e4`) are still to be logged.
 
 ## Wave 72 — crafting: every orb, the quality currencies, sockets, essences, runes and omens (2026-11-29)
@@ -10694,6 +12855,9 @@ currencies go to `Poe2Crafting`), `InstanceSessionPoe2.Currency.cs` (`UseItemOn`
   level ignored). Perfect, Corrupted and the alloys: a rare item loses a random mod that makes room for it, then gets
   it. The mod must be in `mods.json`: the 44 essence-only rows need wave 69's table. Special rows (a notable passive,
   the Mark of the Abyssal Lord) are refused.
+- **Bonded modifiers** (KeywordPopups row 664; SoulCoreStats BondedStats, 420 of 539 rows; `bonded` in item-types.json) count only with the
+  Shaman's Wisdom of the Maji (`ascendancy_shaman_gain_additional_socketable_mods`). The client takes them through the function of the plain
+  ones (`0x142b5bba0`), so the item's increased effect of socketed runes raises them too. Tests: `BondedStatsPoe2Tests`.
 - **Runes, soul cores, idols** go into the first empty augment socket of an item their SoulCoreStats rows name (a class
   list, or "All" / "Martial Weapon" / "Armour" by the item's components), as the socket's nested item (the Sockets
   component, wave 46); the client computes their stats. The C→S message is taken to be `0x8f` (the rune held or in the
@@ -10886,6 +13050,37 @@ with quality and a socket: `007A 00 <inv> <item>`, the item goes, Scraps and an 
 stays busy wants another answer). Close: `0371 00 47` on the wire (the session reads code `0x36e`). Once a character has the Act 3 flag, `0x98` kind `0x3e` on the
 Reforging Bench should open the ThreeToOne panel: capture its confirm button's message.
 
+## 2026-12-05 — crafting against the data and the wikis
+
+Static work, unit tests only. The full per-currency table, sources and the open list are in
+[Agents/docs/poe2-items-crafting.md](Agents/docs/poe2-items-crafting.md); this is the change list.
+
+- **Web scrapers** (`scripts/re/poe2/web/`): `webcache.py` (polite cache under `data/web/`, robots.txt with wildcards,
+  ≥ 1 s / 4 s pacing, 429 back-off), `poe2db_items.py` (63 class pages, crafting and currency pages →
+  `data/web/poe2db/parsed-mods.json`), `poe2wiki_crafting.py` (~110 wiki pages through `api.php`), `compare_items.py`
+  (mods.json, crafting.json against poe2db: 10 788 rows, 0 unmatched, 0 weight and 0 real range differences).
+- **Generators**: `mods.py` adds EssenceMods' OutcomeMods (Perfect Essence of the Infinite was refused), the
+  VeiledPrefix / VeiledSuffix placeholders (`source: "veiled"`, Domain 27, five stats) and the distilled emotions' own
+  rows (`liquid`); `crafting.py` adds the outcome weights, Chanceableitemclasses, AbyssBenchTicketTypes,
+  LiquidEmotionOutcomes and AlternateQualityTypes. Both take `--out DIR`. **Rerun both.**
+- **Rules** (`Game_POE2_CRAFTING_RULES`, on): Alchemy 2 + 2 (omens: the kind's maximum); Divine on implicits and
+  explicits and on uniques (Poe2Uniques ranges); Omen of Sanctification (× 0.78–1.22 rounded up, `Item.Sanctified`,
+  server-only); Vaal per item kind (`Poe2Crafting.Corrupt`: equipment, uniques, jewels, flasks / charms; sockets capped
+  at the item's cells; gems refused); Orb of Chance by Chanceableitemclasses, not on fractured items, Omen of the
+  Ancients (`Poe2Uniques.ClassUnique`); essence outcomes by OutcomeModWeights or the base's spawn weights; Omen of Light;
+  Fracturing skips desecrated mods; Mirror refuses corrupted; every rule refuses sanctified items.
+- **New currencies**: the Abyss bones (`Desecrate`: an unrevealed mod with the lich omens' `veiled_mod_type`, the
+  Necromancy and Putrefaction omens, the bone's minimum level kept in `Item.DesecratedMinimumLevel`), the reveal logic
+  (`Reveal` / `Revealed`, not wired: the Well of Souls is not decoded), the four fluxes, the distilled emotions on rare
+  jewels.
+- **Values**: rare drops 4 / 5 / 6 mods by 8 : 3 : 1 (web:poe2wiki.net/wiki/Rarity); Gemcutter's Prism +5.
+- **Saved**: `SavedCraft.Sanctified`, `.DesecratedMinimumLevel`; a corrupted item's quality up to 23.
+- Tests: `CraftingRulesPoe2Tests` (17), `CraftingPoe2Tests` updated (Divine's implicit, Vaal's outcome list).
+
+To check live: a Preserved Collarbone on a rare ring shows an unrevealed desecrated line (if the client stops on it,
+the VeiledSuffix row's five values are the suspect); a Blazing Flux on a ring with cold resistance; an Orb of Alchemy
+gives 2 + 2.
+
 ## Wave 75 — the boss framework (2026-11-29)
 
 Static work and unit tests on Steam build 26744644; nothing here has been tried live, and nothing about bosses is placed
@@ -10934,21 +13129,50 @@ states the server set, flag 0 on the others so the reader `0x141e3f4a0` keeps th
 `first_aggro` 1 when the fight starts, `door_type` when the script has one, `dead` 1 at the death. **A reset hides the bar
 with `disable_life_bar` 1** (`on_state_disable_life_bar_1` → `SetStaticLifeBarVisibilty( False )`): BossBase.ot has no
 handler for `boss_life_bar` 0, so the bar stayed on screen after the player's death (live 2026-12-01, Beira); the next
-attempt sets `disable_life_bar` 0 (`on_state_disable_life_bar_0` shows it) and `boss_life_bar` 1 again. The client also has `BossBarDisplay::AddEntity(GameObject const&)` (lambda RTTI
+attempt sets `disable_life_bar` 0 (`on_state_disable_life_bar_0` shows it) and `boss_life_bar` 1 again. A boss whose script has
+no arena (all but Act 1's) is never reset by distance; his bar alone goes when the player is over 80 cells from him for 8 s and comes
+back when the player does (`BarByDistance`; the numbers are ours). Before, it stayed as long as the player was in the area (live
+2026-12-27, Jamanra, the Risen King). The client also has `BossBarDisplay::AddEntity(GameObject const&)` (lambda RTTI
 `0x14445cbf0`, its std::function target at `0x1403cadf0`, made in `0x1403a78a0`, which first tests the object's `+0xc8`);
 which component calls it was not traced.
 - **Voice lines and telegraphs are the client's.** The boss .ot ties its lines to its skills
   (`on_effect_start_GTCarrionCroneWolfSummon = { PlayTextAudio( CarrionCroneSummonWolvesRandom, … ) }`, `Life
   on_death = { … PlayTextAudio( CarrionCroneDeath, … ) }`), and a skill's ground decals and effects come with its action:
   the server sends the action (`0x1c8` with the skill's Actor id and the aimed cell) and times the hit.
+- **A boss off the ground.** Zalmarath (G2_7) stands at "force:mapboss1" in the abyss beside his platform: the ground there is
+  1000 units down (`CellHeights` -128, the platform's edge 34 to 39, × 7.8125), and an object without a height is put on
+  it, so he fought unseen and could not be targeted (live 2026-12-25). `TitanBoss.ot` has `lock_height = { LockHeight( arg1 );
+  }`, which nothing in the client calls: the server gives the height. We send it as the rooms' lines have it (Positioned
+  flags0 bit 2, `ServerObjectPoe2.Height`), now for every monster whose room line has one, and for him the one of the marker
+  TitanArenaMiddle (-296.875). *Inferred*, not read: that the server takes this marker's; his clips' contacts lie at the
+  model's height 0 to 4, 45 to 85 cells before him, which is the arena's middle. LeftTarget, MiddleTarget and RightTarget
+  (-276) are invisible markers of the same room (`marker4.ao`); their use is the server's.
+  The same for TitanBossMap (Forge, Precipice: TitanArenaMiddle at 198.1) and the snake's map form: in Marrow it stands in a pit
+  (-104 × -7.8125), and that room alone has GiantSnakeArenaMiddleMap, on the ground at the pit's edge (-7; the floor round it 0).
+  *Inferred* too. In the Hidden Grotto and G2_9_2 its ground is the arena's floor: nothing is sent.
+- **The Rat King's height.** `RatKing.ot`: `on_change_state_height = { LockHeight( GetState( height ) ); }`, default -100,
+  "to prevent the rat height being set by the depth of the sewer divet". His rooms have the marker `BossHeightGetter`; the state
+  gets the ground's height there (-500 in G5_3_1, 0 in MapSeptic) when the fight starts. That the official server sets it
+  then, and to this, is inferred from the names. The setter took a state never set for 0 and dropped a 0; it sends it now.
+- **Height locks looked through** (every monster .ot of 1.0 with `LockHeight`): of the types whose height only the server can give,
+  RiverTaniwha, RiverTaniwhaWaterways and FishParasiteWaterways (pack monsters of the river areas) and ViperLegionnaireShieldNapuatzi
+  get none yet: when they lock it, and at what, is not found. The Queen of Filth (Backwash) has no lock and stands on the
+  ground. Most others lock their own height in the client.
+- **An entrance without ChangeToStance1.** The stance change with no clip for its key (`0x141fb8d30`, `0x142226490` with
+  0x64) sets stance 1 at once. Zalmarath's stance2 has only `Idle = emerge_idle_01`, the first frame of emerge_01, and
+  no such key, but his type declares Emerge: the action plays emerge_01 (8.9 s) and leaves the stance as it is
+  (`0x141f4ff40`). The fight therefore starts with CTS1BossFightStart and the Emerge in the same tick, `emerged` 1.
 - **The no-data components.** Boss types add `Preload` (every one), `ControlZone`, `Transitionable`, and a few `NPC`,
   `InteractionAction`, `MinimapIcon`, `TriggerableBlockage`, `SectorEvents`, `Brackets` or shared timers. Preload's two .ot
   type vtables (`0x1433b99a0`, `0x1433b9a88`, name getter `0x141701650`) have `ret 0` as slot 19, the component builder:
   the client builds no Preload component, so it takes neither bytes nor a component index (0.5.5).
   **1.0 builds it** (no bytes, but an index; component list read from the live client: StateMachine 12, Preload 13,
   Transitionable 14 on the Devourer), so every component after it moves up by one. ControlZone is built and reads
-  nothing (wave 27). With the switch on, `MonsterObjectPoe2` accepts both; 69 of the 78 boss types outside the maps can then be
-  written; blocked: the Crowbell (SectorEvents; accepted since, it reads nothing), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
+  nothing (wave 27). On 1.0 `MonsterObjectPoe2` accepts both without the switch as well, because pack monsters have them too:
+  9 varieties of Act 1's packs (Clearfell's Rotten Wolves), and some in 54 of the later areas and 68 of the endgame's, were
+  left out while the switch was off. The other components still need it, and with it off the bosses of bosses.json are left
+  out by name (`Poe2Bosses.Without`). The bytes are those sent with the switch on; no client has been watched with it off.
+  With it on, 69 of the 78 boss types outside the maps can be written; blocked: the Crowbell (SectorEvents; accepted since, it reads nothing), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
   the Mastodon (Brackets), the Bodach and Yama (MinimapIcon), Diamora (TriggerableBlockage), the two Viper Napuatzi (a shared
   timer).
 
@@ -10987,7 +13211,9 @@ which component calls it was not traced.
    phase one, every shared state back to the creation's with `disable_life_bar` 1 (one update), the cooldowns, the
    untargetable time and the pending hits and script steps of the attempt dropped (`BossContextPoe2.Schedule` checks the
    attempt), the monsters the fight woke removed (`0x2fa`) and kept back again (a woken second stage's own fight cleared
-   too: Count Geonor fights again).
+   too: Count Geonor fights again). What the player had put on the boss for a time ends as well (damage over time, curses,
+   ailments, build-up, broken armour: `EndFightEffects`, the same for a living monster at Resurrect at Checkpoint); that the
+   arena's time-out does it too is ours. An area curse or a shot still under way at that moment lands afterwards.
 7. *Without a script* a boss fights from its data (`BossScriptPoe2.FromData`): its melee, its projectile skills, and an
    area at the target for its other starting skills with their radius stat, each with its cooldown or 4 s.
 
@@ -11007,6 +13233,637 @@ minions from boss moves, boss loot tables (uniques, quest items).
 3. Her moves: animations with their ice decals and voice lines; standing in a decal costs life, walking out of it does
    not.
 4. Her death: `G1_2UrchinHagBossKilled` in the quest flags, the drop, no respawn on re-entry into the instance.
+
+### Skills that end their user
+
+`World/Poe2SelfEnds.cs` (env `Game_POE2_MOVES_END_USERS`, on unless `0`). No stat, flag, skill type or .ot line in the client says that a skill ends the
+monster that uses it, and the monsters' AI files (`.ais`) are not in the bundles. What the client's data does show, over all kits:
+
+- **The clip's event.** Of all monster clips only deaths, despawns and self-detonations (and the running cart of a miner) have the event `die` or `delete`. As a move's clip: the
+  Malevolent Newborn's `attack_01` (904 of 1366 ms) and `explode_01` (969 of 1000), the Forsaken Miner's `arm_self_detonate_01` (1890 of 2533), which is its
+  Melee key. It is gone at that event. Read: the events; inferred: that the real server acts on them.
+- **A death clip.** The Volatile Scarab's GSVolatileScarabExplode plays `charge_sunder_01`, but the part it fires, CGEVolatileScarabExplode, asks for
+  SpellAreaOfEffect, which its ACT has as `death_01`, its Death clip; and VolatileBeetle.ot takes its look off at the start of `charge_sunder_01`, as at its
+  death, and never puts it back. Inferred: it dies as the explosion hits. A skill with the key Death itself is not one (GSIceGoblinDeath, unused).
+- **The action class** SuicideExplosion (ActionTypes 79, `suicide_explosion`): the Terracotta Fanatic, both Vril Apparitions, the strongbox's Crawler Sentinel.
+  Inferred by the name. Not where the clip has a `warp` event: the Twilight Order Scholar's lightning warp is of the class too. The Bogfelled have one, but
+  only in the stance the boss puts them in, so they do not use it (Poe2ActionStart).
+
+Not ending: the Frost Wraith's explosion (cooldown 5 s), the Bulbous Maw's and the Blisterboil's (cooldown 10 s; the .ot empties the bladder, which fills again).
+Open, as nothing shows it: the Blighted Firefly's GSFireFlyVolatileExplosion and the miner's in the cart (GSDrudgeMinerExplodeCart).
+
+**Ours:** such an explosion goes before the swing; a SuicideExplosion goes off round its user, which comes as near as its radius; the miner's own explosion
+(GSDrudgeMinerExplode, for which its ACT has no clip) comes in place of its swing's blow; one that ends itself gives no experience and drops nothing. For
+Jamanra's scarabs that is read: SSMPerennialKingVolatileBeetle has `summoned_monsters_no_drops_or_experience`.
+
+### Actions the client can play
+
+`World/Poe2ActionStart.cs` (env `Game_POE2_ACTIONS_NEED_ANIMATION`, on unless `0`). A 0x1c8 makes the client look up the
+skill's GrantedEffects `Animation`, else the row its action class asks for (GroundSlam for a keyless GeometryAttack,
+SpellAreaOfEffect for a GeometrySpell, Throw for a MonsterProjectileWeapon ...: vtable slot `+0x800` of the class in build
+27491293), in the actor's ACT (`0x142226580`, `0x142226b90`; the stance is the controller's byte `+0x2d6`), then its
+Animation.dat fallbacks. When none is there it logs "PeekCombo failed" and the action has no clip:
+- the monster goes on walking on the spot under every later action (Siro, 2026-12-26, 87 s after GAWhirlingBladeTickDamage);
+- a projectile skill with `distribute_projectiles_over_contact_points` ends the client: its start `0x141cf3aa0` reads the
+  contacts of the playing clip (`0x141c1d090`), index -1 of a null pointer, at `0x141cf3da2` (twice in Siro's fight, after
+  MPWGemlingBossPorcupineSkyFall). 22 varieties have such a skill (26 skills), 20 of them bosses.
+
+So no such skill is started: `animation-clips.json` carries what each skill asks for (`asks`) and what each stance block
+adds (`stances`); boss scripts, monster kits, the plain swing and the plain shot are filtered when they are made, and a
+boss's script actions when they are sent. What falls out is logged once per variety ("not started, the client has no
+animation"). The generic boss script (`BossScriptPoe2.FromData`) also leaves out the parts of other skills (no Animation of
+their own, a class that has none), as monster_skills.py does for regular monsters. A skill with `base_deal_no_damage` hits
+nobody there. Of 239 bosses 86 start less than before, of 1000 monsters 117; no boss in use has fewer than two moves left,
+44 monsters have.
+
+The stance is the default one: every refusal of the client names "stance: default", also for four varieties with a
+MonsterVarieties `Stance` (hyena, bone rabble priest, spear thrower, rusted crossbow soldier). The client reads that column
+where it transforms an object into another variety (`0x142370530`). The server can put a monster into its
+stance with the basic action ChangeToStance<n> its .ot declares: where the ACT has no clip for it, the client sets the stance at once and the action is over
+(*read*, `0x142223e60`). The Executioner's axe helpers get it after their Emerge (`WakeStance`, 2026-12-27; *not seen by the lab yet*): in the default stance
+their Taunt is `taunt_01`, which loops, so that action never ended and none after it was shown; stance2 has `emerge_taunt_sword_shield_01`, which plays once.
+Still open for the others: 436 varieties have a Stance, and of 64 a used skill has another clip there or none in the default one (the Drowned with empty hands
+swing an axe's clip). The object's creation can carry a stance (*read*: bit 0x04 of the first of the Actor's last flags bytes, then a byte and three numbers,
+`0x14254465f`; the byte is the place of the stance in the ACT, 0 the default); not sent. Also open: which event of a combo clip each part skill belongs
+to (Siro's GemBlastSlam and GemBlast have no binding in the client's files, so they are not dealt).
+
+### An action that only moves the boss hits nobody
+
+`Poe2BossesLate.TriggeredBy` gives an action without a hit of its own the part whose id shares its words. The boss's own name is such a word, so a
+dodge or a teleport got the hit of some other skill. An action whose stat sets have no damage, whose class only plays a clip or teleports, and
+whose clip has only events that move, hide or show the boss now has no part unless one shares a word of its own. The King in the Mists' two hexes and
+two effigies are named by hand (inferred from their events, "debuff" and "death_effigy"). Actions that share only the name but have a contact, a
+shot or an unknown event keep the borrowed hit; that is not proven.
+
+### Skills that last as long as their clip by their own flag (Game_POE2_SKILL_CLIP_LENGTH, on)
+
+Six bosses' .ot files put action_attack_or_cast_time_uses_animation_length back to 0: Count Geonor's human form (campaign and map) and four of
+Tavakai's. The stat sets of their skills have it again one by one, all but the Count's change back from the wolf. The client does not take it from the set
+by itself: the skill's record must carry the stat (0x2cee) and the virtual one made of it (0x6aa2), as the dodge roll's does. Without them it played the
+Count's slam, ice_lacerate_01 of 5.13 s, in 0.98 s (recorded 2026-12-27), and all his and Tavakai's attacks in their attack or cast time. Now the
+records of these bosses carry both and the server times the moves by the clips; the switch turns both off together. *Not seen by the lab yet* for a boss.
+
+The slam's crack (overhead_sword_slam.ao) is attached to the root of his model for as long as its particles last, so it turns whenever he does. Squeezed,
+his action was over 0.3 s after the slam and he walked and turned at once; at its own length the clip goes on for 1.5 s after the slam without a turn. The
+client itself holds his facing between the clip's end_face (0.76 s) and its end; no message of ours is needed for it. The move strikes at left_wall (1.26 s), right_wall
+(1.65 s) and slam (3.60 s) with GABaronHumanLacerateSlamLeft, ...Right and ...Slam (event to part: inferred from the names). The cuts' ice is the parts'
+own art and is sent as triggered actions; the slam's is the clip's. Not built: the walls of ice (objects BaronHumanFormIceWallL / R; GeometryTrigger rows 521 and
+522 name no part). Tests: `SkillClipLengthPoe2Tests`.
+
+### The part of a move that strikes is shown (Game_POE2_BOSS_SHOWN_PARTS, on)
+
+The client draws a GeometryAttack row's art at the contact of the action that runs the row. A boss's empty action runs none, so its part hit without
+anything to see. With the switch on the server sends the part as a triggered action (0x1f9) at each hit, and the move strikes in the part's shape; a
+trigger that names no part (the King's vine cascade, row 535) sends it at every point of its waves and hits once; a SpawnObject row's object is created.
+A trigger whose row names a part is a fact of the data (`+0x00`, bosses.json `trigger`): the client only marks its points, so the server sends that part and
+strikes with it, whatever the ids' words say, and a trigger that summons strikes nobody (`Poe2BossesLate.Triggers`; the summons of those moves are not built).
+No data links any other action to its part: the link comes from the ids' words, or from the skill whose damage the script uses, and is inferred. So are the
+big vines at the cascade's last wave. A part that only the boss's name links to a move (Viper Napuatzi's dash and her snake sacrifice) lends its damage, but is not
+sent (`BossMovePoe2.HitGuessed`). Ten skills' parts missed a player who stands still (bug 141). Two had the wrong part (`Named`, inferred from shapes and names). The points of nine triggers are drawn by
+lot, lie in a ring round her or are places of something else: their part also, or only, goes off where she stands (`AtHerToo`; the strike there is ours). A boss who stops farther from her
+than such a part takes her walks nearer for it (`BossPlace`, ours: the Queen of Filth's slams were never used on who stood 20 to 40 cells off). Not built: Hartlin's
+ghosts, the spider's crystals, Ignagduk's bone walls, the serpent's slow orbs, the waves of the Sentinel's foot. The lab has seen Jamanra's; the other bosses' are not looked at one by one yet. `scripts/re/poe2/boss_effect_audit.py` lists every move that still hits unseen;
+its input is what `BossEffectAuditPoe2Tests` writes to the file that `Game_POE2_BOSS_AUDIT` names.
+
+### A clip that moves its monster
+
+`InstanceSessionPoe2.ClipMoves.cs` (env `Game_POE2_CLIP_MOVES`, on unless `0`; `animation-clips.json` `moves`). An `.ao`
+MoveEventType carries the object along a vector (`position`, world units, ahead is -y) over `time` to `end_time`: 3003
+clips have one, the Burdened Wretch's slam -379 units (35 cells) in 4.8 s. The server did not follow them, so its monster
+and the client's stood apart; the client then walks the monster into range before it starts the next action, and every
+action queued behind it starts late too, while the server's hit falls at the clip's time. The Wretch, 2026-12-26 13:52:05
+(the client's own recording): server (1108, 1620), client (1097, 1631), walked 1.45 s, the slams struck 1.3 s after their
+hits. The clip's length, its contact (2401 ms) and its speed were right. In all of the lab's recordings 1074 of 4162
+monster actions, 37 kinds of 102, began over 0.1 s after they were received.
+
+Which clips are followed (`ShownClipMoves`): the Wretch's slam (at her first decision after it the client's object is put on
+the server's cell with a 0x1dd, unless she stands where the clip began), Siro's two slips, his combo, his melee and his table
+charges, and the Miller's trample (no 0x1dd); the other clips of bosses as in "Every boss's clips" below. `Game_POE2_CLIP_MOVES=all` follows every
+clip, for measuring. A boss's hits come from where the clip has him
+at the contact, facing as it does; a direction from the action's start position (GeometryAttack points 2 and 12) still from there.
+By this Siro's slips (and Netor's, the same rig) miss who stands in front: he is 9 cells aside at the first contact, 53 at the
+last. Worked out from the code read before, no recording of an official slip.
+
+**Every clip's move happens on the client** (that Siro stands in his slip was a wrong reading of a film: measured, he is up to
+77 cells from the server's cell). The rule (build 27491293), in `World/Poe2ClipMove.cs`:
+
+- The handler `0x1421d2ba0` → `0x142332230` → `0x1423323e0` starts the move at its event; the end is worked out in `0x142334060`:
+  the vector × the actor's scale (MonsterVarieties modelSizeMultiplier / 100: Siro 1.15), turned by the facing (Positioned
+  `+0x454`, `0x1420fe630`) **at that moment**, then a straight line at one speed. The second word of `data` 1: the way turns
+  with the object (`0x142332cc0` → `0x142333080`); the third 1: up to the target (its distance is not decoded).
+- Terrain and Everything are cut by the walk map before the first cell with a value below object_size + 1 (`0x142336950` →
+  `0x142339130`; nibble 5 is no limit), Everything and ObjectsOnly by bodies (`0x142336a30`).
+- A push takes the place of the clip's way while it lasts (0.107 s; the clip goes on and turns him); what is left of the way then starts from the cell of
+  the push, and a move event that begins during the push takes it over. *Recorded* 2026-12-27 (look-join-mid11-hits1, Count Geonor and her Wind Dancer; the
+  client's cells): the server had let the clip go on from its own cell, so after one push in his thrust (18:16:30.18) he stood 9.4 cells ahead of the client's.
+  The walk along a root motion alone does the same (inferred).
+- Where bodies stop him the client still *draws* him up to 6 cells into her and puts him back every 0.2 s: in the same record his cell stayed on the
+  server's within one. That is the client's own drawing of its clip; no message of ours takes part.
+- Between the events the action's update (`0x141c16110`) turns the facing to the target's cell, the shorter way round:
+  StartTargetUpdateEventType "rate change _", degrees a second, 0 at once (*read*, `0x142081460`: four more words may follow, "ms aim left right";
+  *left* and *right*, when one is above 0, are the rates to the two sides and replace the first (32 boss clips); *ms*, 100 in nearly all, makes only the player turn at
+  once at a clip's start; *aim*, cells a second the aim follows her with, is not followed by the server (2 clips)); StartFaceEventType and StartRotateEventType likewise
+  (`turns` in animation-clips.json; no recording checks those two). MonsterVarieties' turn duration is the drawn angle only.
+
+Replayed against the client's cells, looks within 3 cells (before: the server stands still):
+
+| clips | rule | standing still |
+|---|---|---|
+| Siro's slips and charge ends (9 uses) | all; at most 2.2 cells | 15 to 53 cells apart |
+| the Miller's trample (4 uses, with the Drowned as bodies) | 100 %; at most 2 | 82 %; 4 |
+| Siro, all clips (19 uses, 2833 looks) | 63 %; 95 % within 37, at most 63 | 28 %; 89, 102 |
+
+Siro's combo (gem_blast_combo_01) starts at the player and goes straight through her. She is then behind him within a degree or
+two, and to which side he turns depends on the client's frame times and on one cell: in 60 replays with 55 to 144 frames a second
+and the start one cell off, five of the eight combos range from at most 6 to over 20 cells apart. So the server turns him
+(`Game_POE2_CLIP_STEER`, on unless `0`; for every followed boss clip whose moves start inside a target update):
+
+- What a target update turns to: the action's target object, asked every frame (`0x141c168da` → `0x141c1fe80`); without one, the
+  direction it was last given (`+0x298`, flag `+0x2a0`), and nothing before it was given one. S→C `0x1cb` (handler
+  `0x14253372b` → Actor vtable `+0x138` = `0x14222d890`) gives it: inside an update it goes to `0x141c1fe80`, which keeps the cell
+  **less the object's own** (vtable `+0x140` is 0 in all 82 action classes), so a fixed direction; outside one it only drops the
+  target object (action vtable `+0x128` does nothing). With a target object it has no effect inside an update.
+- So the combo's 0x1c8 carries her cell but no target object, and from the first move on the server sends a 0x1cb about every
+  60 ms with a cell 150 cells away in the direction the clip's own turn to her has by then, on a side it chose. 0.16 s before a
+  move starts it sends that move's direction and keeps it.
+- Against the official game: the same rates and the same turn to her, the side being one of the two he could take. The direction of
+  a later part lacks up to 0.08 s of turning (10 to 19 degrees at 120 and 240 a second when he turns to the last), and the first
+  part up to 8 degrees when she walks during his windup.
+
+Seen live 2026-12-26 15:44: three combos that started level moved 75.7, 76.0 and 75.6 cells and were at most 2.8, 3.2 and 4.5
+cells apart. Computed before: the client's rule at 55 to 144 frames a second, a start up to one cell off and messages up to 60 ms late,
+against the server, from the starts of the eight recorded combos (90 runs each): 95 % of the looks within 2 cells, at most 3.2.
+
+*Each move starts from the middle of its cell* (2026-12-27). The client lays a move's way out from the integer cell it is on (*read*: MoveByClip
+`0x142332b64` → `0x1420fe630` takes `+0x44c`, two integers, + 0.5; its other branch `0x1423350e4` counts from the same cell). The server carried the part of a cell the move before had ended at, so on a wall's corner its first step could go into the
+wall where the client's went past it, and he stood for the rest of the combo: look-join-boss1-rec2, 11.3 s, both at (834, 650), 39.8 cells apart.
+On the client's recorded walk map 25 to 50 of 100 places within that cell are refused at once in that direction, the middle never.
+
+*An object the server sends closes the ground* (2026-12-27). At the four key sockets of G5_11 ((796, 784), (804, 784), (874, 785), (882, 785)) the
+client's walk map was closed and ours open: 484 of 39600 recorded cells round him differed, 253 of them closed, every time the same (three fights).
+*Read*: when the client makes a `static` object it lays the `Hull` of its model on the ground (`0x1421df5c0` marks it, `0x14218be80` stamps it),
+whatever its states are; one with a `TriggerableBlockage` closes only while that is on (`0x142235dc0`). The walk map gets the hull's walk and
+projectile shapes, the projectile map the projectile shapes only, so shots pass over the plinths. The server does the same with the objects it
+really sends (`Walkability.Close`, `ServerLevelsPoe2.ClosedBy`); with a `TriggerableBlockage` (doors that change) they are left out. Every reader
+of the area's map gets that one map: the player's walk, monsters, minions, places of packs and chests. On in every area; `Game_POE2_SENT_HULLS` 0
+turns it off, a list of area ids turns it on in those only. Besides G5_11 it changes 22 areas: the towns' wells and benches, glyphs, cages, levers,
+cocoons, the arenas' totems (12 to 1311 cells shut each). The rule is the client's; a record of the client's map there exists for G5_11 alone. Looked at on
+seeds 1 and 2 (`SentHullsPoe2Tests`): nothing the room places and no boss's place is shut in, every exit and every object stays in reach from the
+main ground. What is cut off are chinks between an object and the wall behind it, at most 87 cells together (G3_11's glyphs).
+
+*A chest that stays closes the ground* (2026-12-27). *Read*: when the client loads a chest type it makes it `static` if opening does not destroy it (Chests
+row byte 8, which takes the place of the .ot's `opening_destroys`, `0x1420cd630`), it has no `TriggerableBlockage` and every one of its models has a `Hull`
+(`0x1420cd210`); from then on the rule above holds, opened or not. `chests.py` writes it as `closesGround` (265 of 1289 types); without that field in
+chests.json nothing changes. *Seen*: the client's own map of the whole of G2_4_3 (seed 1, 4562625 cells on each layer) had 3663 walk and 155
+projectile cells closed that ours left open, the 96 tombs; the boulders and mossy chests of G1_6 have a Hull too, break, and close nothing there.
+Strongboxes have a `TriggerableBlockage` and are not in this rule.
+
+*A shrine closes the ground too* (2026-12-27). *Read*: Shrine.ot is `static`, and the client gives every shrine a model of its own choice, whatever
+the server names: the component Shrine (`0x14198ec2b`) takes the ShrineVarieties row of one of the area's tags (`0x1421041a0`); no WorldAreas row has
+one of those 14 tags, so it is MiscAnimated's `GenericShrine` (hash `0xd1b98fdd`), `Metadata/Shrines/generic_shrine.ao`, whose `Hull` is a circle of 6.
+(`General_shrine.ao`, which the server names, has none: that is why it was said here that shrines have no Hull.) *Seen*: the client's own map of
+MapOverlook (seed 2) in two sessions had 113 cells closed round the shrine, (1716, 752) and (1245, 931), that ours left open. Shrines are placed after the
+level's own objects, so their ground is closed in a second step (`Poe2ClosedByPlaced`), with the same rule for everything the server adds there; an
+essence's crystal is `blocking` and not `static`: a body, no closed ground. *Ours*: a shrine needs 12 open cells to each side, so that it never shuts
+a passage. *Open*: what a session makes later on (Expedition's marker and explosives, effects) does not change the grid.
+
+*An angle stays below a full turn* (2026-12-27). *Read*: the setter of an object's angle takes the remainder by 2π (`0x1420f3f80`). A mirrored line of
+angle 0 was laid at 2π, whose sine as a float is not 0, so a corner at 5 was cut to 4 and the cells round it were one too wide: in 214 of 686 generated maps, 17762 walk
+and 15209 projectile cells, 303 and 115 of them open for one and closed for the other. *Seen*: with both rules no cell of G1_6 and G2_4_3 differs from the client's whole maps, nor of
+G3_3's recorded windows, and no window that agreed before differs now. Two do: a doodad the client has but does not lay on the ground, in G2_1 and in G5_7 (cause not known).
+
+*The projectile map takes projectile shapes only* (2026-12-27; *read*, `0x14218be80`, `0x14218c089`). Ours took the walk shapes of the level's doodads
+too, so shots and sight stopped at low things the client shoots over: in 316 of 344 generated areas, 33 million cells that are closed for us and open there.
+Six of Siro's recorded starts crossed such cells and he attacked from where he stood; with the client's rule none of 629 starts contradicts it but one
+that was queued. On in every area (`Poe2Level.ShotShapesIn`; `Game_POE2_SHOT_SHAPES` 0 is the old state, a list of area ids turns it on in those only).
+*Recorded* (lab, 2026-12-27, seed 1): the client's own two maps round the player or the boss, 200 × 200 cells each, in G1_1, G1_4, G1_5, G1_7, G2_1,
+G2_3, G2_4_1, G3_2_1, G3_3, G5_11, MapSlick and MapHeadland: not one cell differs from ours in either (in G5_11 the walk map with the sent objects above).
+The old projectile map closed up to 14905 of the 40000 cells too many: fallen trunks and rushes, graves, wagons, tents, ant hills, an oil bath and
+`invisible_blocker`s. Every reader of the map follows: the player's, the minions' and the monsters' shots, their lines of sight, and what a leap, a
+charge or a blink may cross (they still end on walkable ground). It does not touch where monsters, packs and chests are placed or when a monster
+wakes: those read the walk map and the distance. Outside those windows and in other areas it is the same rule of the client, not a comparison.
+*An action starts on a clear line* (2026-12-27). The client starts an action late when the monster has to walk into range or into sight first (*read*:
+`0x141c10700`, `0x141c1d3a0`, `0x1421fec50`), and then aims it at where the player is by that time: an attack asks a line over the projectile map, a table
+charge one over the walk map that is as wide as he is (object size + 1). The server asked the
+distance only: look-join-boss2-rec2, 13.6 s, he charged at once into the side of a doorway while the client walked him two cells on and charged through it,
+65.8 cells apart. Now the server asks the same line for bosses and monsters and walks him first (`StartLineClear`, `StepToLine`: to the first cell of the
+way to her from which it is clear, *ours*); without a way he does something else. Only where the projectile map is the client's (every area by default);
+`Game_POE2_START_LINE=0` turns it off. Not asked of the moves the server moves by itself (leaps and shield charges).
+*Bodies that touch* (2026-12-27, *read*): no line is asked where the two bodies touch (`0x1421ff12c`), and one closed within the target's size counts as clear
+(`0x1421ff1ea`), but only for an action whose message names its target object: the size slot `0x141c1d560` reads that object. Without one the line must be
+open up to the aimed cell, unless that is closed to walking (`0x1421feeb0`). So Siro (touch 3 + 1 + 12 = 16 cells) starts his nova at her through a wall from 16
+cells, and not his combo or side steps, whose clips the server turns; a monster's ground slam does not either. The server excused them all before.
+*Every move asks it* (2026-12-27). A regular monster's areas, mortars, curses, summons, teleports and other actions name no target, so the server asks the line to
+the cell each is aimed at (`KitDecide`), and so for a boss's move aimed ahead of him. *Read*: of 1359 action classes 1337 share the line slot +0x298 `0x141c1d470`:
+no line for a skill whose target types (ActiveSkills `ActiveSkillTargetTypes`, a bit each from the record's +0x1b1 on, `0x14229ae30`) hold 8 or with
+`skill_no_los_required` (stat 0x481f); LeapSlam, WolfLeapAttack and MoltenCrash ask always, the stance changes and DeathFromAbove never, TableCharge and
+DriveByCharge over the walk map as wide as the actor (`Poe2StartLine`). *Ours*: a monster that a wall bars walks on towards the player until it sees him,
+does not step back and does not turn in behind the wall again; a boss's cell ahead of him that lies past the player and past a wall behind her is moved to before that wall; a shot
+that needs no line is still not picked through a wall, where it would stop. One that never walks starts as before (what the client does with it is not proved).
+Not asked yet: the line of a shot is as wide as the projectile in the client (+0x290), here one cell; a regular monster's table charge asks the projectile map.
+*A checkpoint is a body for monsters too* (2026-12-27). look-join-boss2-rec2, 53.4 s: the client stopped Siro at (816, 589) where the ground is open. A
+checkpoint stands at (810, 603) (`Checkpoint.ot`: `blocking = true`, `object_size = 2`; its sizes are in the client's own list of bodies): the next step would have
+been 13.9 cells from it, and his 12 and its 2 are 14. The server kept only the player off it; now every monster's walk, search and clip movement
+(`BodiesRound`, everywhere). Other sent objects whose `.ot` is blocking are not in our data and still none (`server-objects.json` has no such key).
+Still open: The hits of monsters that are no boss are still placed from the cell the action started on.
+
+*A corpse goes the way of its death clip* (2026-12-27, `InstanceSessionPoe2.CorpseMoves.cs`, env `Game_POE2_CORPSE_MOVES`, on unless `0`; no message changes).
+*Measured* by reading the client's places: of 817 bodies of one tour none was more than 0.6 cells from ours before its death; afterwards they lay up to 21.8
+cells away. In one mass death 73 of 88 went their clip's whole way, 82 of the 87 that moved in the clip's direction from their facing, the rest shorter.
+*Read* (`0x142222720`): the row is DeathWhileMoving (160) when it moves; DeathFromDegen (159) for the kinds of death 1, 3, 5, 21 and 23; without a hit in the
+same frame Death (6); else HeavyStunDeath and its two others while such a stun plays, or by a = the hit's angle − the facing + 180: up to 45 and from 315
+DeathBackward (162), over 135 to 225 DeathForward (161), over 225 DeathLeft (163), else DeathRight (164). The hit's angle is the action hit's byte
+(`0x14221cd4b`, Actor `+0x468`), cleared by the next update (`0x142215068`). The server follows types with one clip for the row; 191 of 1565 have several for
+Death, drawn without a seed the server knows (`0x142222d30` leaves the request's at 0). Corpse skills, minions and spectres from corpses, and
+monsters that explode corpses ask the new place (`CorpseCell`); the drops and what a death sets off stay at the cell of the death. *Inferred*: that "moves" is
+walking, that the spawn's rotation is the facing until it turns, and that a wall or a body ends the way as for a living one's clip. Ours: the bodies are
+taken where they stand at the death.
+*Measured against the server* (2026-12-27, the comparer beside a bow fight in MapUberBoss_IronCitadel, 75 deaths): the client played Death (6) or DeathWhileMoving
+(160), never a row by the side of the blow; of over 1000 bodies in all parts none did, among them 48 that stood in this fight. The server had picked by the blow and laid bodies up to 23 cells off, turned by
+90 or 180 degrees (of 22 compared 9 agreed). It now takes Death for all that do not walk, also in a heavy stun, whose rows hang on the same hit angle. Why the angle is not set
+at the death, though our hit goes out right before the life at 0, is not found; with it the client would fall by the side of the blow.
+*A boss* dies by the same rule, without an exception in that handler; of 330 boss types with clips, 113 have a Death
+clip that carries the body 1 to 42 cells. The server does not follow it: no skill of the player or his minions can use a unique's corpse; a
+monster that explodes corpses can, and looks for a boss's where it died.
+
+*The checkpoint's square is smaller than its body* (2026-12-27). The client's walk grid is open under a checkpoint, ours closes 5 x 5 cells; that is the whole
+difference in MapOverlook, MapCrossing, G4_4_2, G2_3 (none in RitualLeagueBoss). Her body is 4 and the checkpoint's 2, so the client stops her 6 cells away
+(as it stopped Siro, 12 + 2) and no record of hers can lie in the square. The server stops her there too now ("Bodies in the player's way", what stands).
+
+**Every boss's clips** (env `Game_POE2_BOSS_CLIP_MOVES`, on unless `0`). Until 2026-12-27 only the clips listed above were followed. Every other
+boss stood on the server while his clip carried him on the client, until the settle after the action: Count Geonor's combo_01, ice_stab_01 and
+ice_lacerate_01 take him 8.5 cells ahead to the player's body, Torvian's axe_spin and holy_axe_spin 11.3, Micata's double_slam 5.7, It That Was
+Tul's shield throw 45.3, Morwyn's dash back 39.6. Now each clip of a boss is followed by the rule above, without a message: the action names the
+player as it did, and the server turns him by the clip's own turn events. Added to the rule, both *read* from the generator's data and *measured*:
+- A MoveEvent without a vector goes as the root motion does between its times (`path` of more than two points), turned as a vector is; a refused
+  step ends it. Without that Torvian's holy_axe_spin would still be missed: 25.9 % of his looks.
+- The clip is the one `Poe2AnimationClock.Select` draws with the action's sequence: 270 of 270 recorded actions whose pool has clips of different
+  lengths.
+
+The clip a boss begins the fight with is one of them (env `Game_POE2_INTRO_CLIP_MOVES`, on unless `0`). Until 2026-12-27 the server left him where
+he was created: the Queen of Filth bathed on in her pool, 32 cells from the floor, out of a melee's reach for the whole fight. Her emerge_01 carries
+her 238 units with no collision and then 276 up to a wall, times her scale of 1.9. The way is that of the facing he was created with (*inferred*: the
+action aims at his own cell). Not yet recorded in the client.
+
+Replayed from the client's own start of each action (237 recordings of 144 bosses, Siro and the Miller left out as they were followed
+before; 124620 looks): more than 5 cells apart in 12.4 % while he stands, in 2.5 % by the rule.
+
+| boss | looks | standing: over 5 cells, most | by the rule |
+|---|---|---|---|
+| Count Geonor (both forms) | 2402 | 47.3 %, 12.7 | 9.4 %, 12.7 (his table charge, and the old settle's glide while his clip still played) |
+| Torvian | 1772 | 87.4 %, 11.3 | 0 %, 2.8 |
+| Micata | 1499 | 56.5 %, 5.7 | 0 %, 1.4 |
+| It That Was Tul | 2025 | 46.3 %, 45.3 | 0 %, 2.8 |
+| Morwyn | 1638 | 55.8 %, 39.6 | 9.5 %, 12.7 (a move to its target; side dashes that end sooner, probably at a wall, which the replay has not) |
+| Vorrik | | 8.9 %, 29.7 | 0 %, 2.8 |
+| Connal | | 6.7 %, 9.4 | 0 %, 1.4 |
+| Tonqui | | 7.9 %, 39.6 | 5.2 %, 12.0 (side dashes, as Morwyn's) |
+
+**The table above was too kind** (2026-12-27, the lab's first fights against a player who circles). Its replay began each action anew from the client's
+own cell, knew no walls, and in its recordings she mostly stood in front of the boss. The circling fights parted by up to 52 cells. *Read* in the client's
+code and *measured* on its records:
+- *The turns in a clip had been lost*: the generator dropped a clip's face turns when only a MoveEvent needed them (`with_face_ends`).
+- *A turn's degrees count by the second*, not by the clip: Geonor's combo plays at 1.9, and the server turned him almost twice as far.
+- *The way goes from whole cell to whole cell* (`0x142332cc0` → `0x142333080`): from the cell the object is on to the cell the rest of the move
+  leads to in the present facing; laid out anew when a move that turns has turned 0.05 rad (`0x143bd56d8`) and in each frame that nothing could be gone.
+  It is cut before the first cell too near a wall and timed as if it were whole; what rounding leaves over goes on to the next way.
+- *A straight move is timed by the clip's root motion* when it has one (`+0x2b0`): Geonor's attack_02 starts late.
+- *A move without a vector of its own is a row of pieces* (`0x142335780`), so a great step back is gone back and a small one is not. That the pieces
+  end at the curve's turning points is *inferred*, as for the root motion below.
+- *A move to its target that bodies stop* goes as any other: to her body, or its whole way when she has left it.
+
+Replayed so, now with the walls of each arena, 60 frames a second, 5271 looks of the eight circling fights: 9.3 % over 5 cells, most 39.8.
+
+| boss | standing: over 5 cells, most | by the rule | the player 40 ms ahead |
+|---|---|---|---|
+| Count Geonor | 59.4 %, 53.2 | 14.3 %, 26.2 | 8.2 %, 27.0 |
+| Torvian | 65.6 %, 43.0 | 4.3 %, 18.1 | 5.4 %, 10.6 |
+| Micata (cut short) | 58.4 %, 44.9 | 28.3 %, 12.2 | 27.9 %, 13.3 |
+| It That Was Tul | 68.2 %, 46.1 | 15.6 %, 10.2 | 6.2 %, 10.2 |
+| Morwyn (cut short) | 43.6 %, 55.2 | 20.9 %, 39.8 | 19.5 %, 40.8 |
+| Vorrik | 2.7 %, 29.8 | 0.1 %, 5.8 | 0.1 %, 5.7 |
+| Connal | 18.2 %, 18.4 | 3.2 %, 12.0 | 3.9 %, 12.6 |
+| Tonqui | 10.3 %, 48.8 | 3.4 %, 38.1 | 1.7 %, 38.6 |
+
+What is left: the client's player is some 40 ms ahead of the server's, so whether her body stops him can come out differently (Tonqui's 38.1; Morwyn's
+jumps; *inferred*).
+
+*Through bodies: open* (2026-12-27; trial `Game_POE2_CLIP_PASS=1`, off). The lab's observer showed Jamanra, Geonor and Micata go through her in the middle of their clips, up to
+31 cells from the server, and 130 of 138 such uses were back at the server's cell when the clip ended. What it reads is the client's exact place (Positioned `+0x4b4`). The client's *cell*
+(`+0x44c`), recorded the day before in the same clip of Geonor's (combo_01) from the same distance, stays before her as the server's does. *Inferred:* the exact place runs on with the clip while
+the cell is held. *Not settled:* the server's settle can also bring him back; both values have to be read side by side. Until then the server keeps to the cells. The trial's rule
+(bodies stop a move only until a part of it comes to no cell) meets Jamanra's three exact tracks within 6 cells in the mean. Test: `ClipMovesThroughBodiesPoe2Tests`.
+
+Geonor's 26.2 and Morwyn's 39.8 began while the settle's glide still ran after an earlier gap; a glide that runs into the next
+action takes its move away (2 of 132). Micata's double_slam and Morwyn's combo from close by, up to 12 and 32 cells, are not explained.
+
+*Every dodge went to the left* (2026-12-27; *read* `0x141c61010`, *recorded* for Phanos and Remius). The client's monster_dodge plays DodgeLeft, DodgeRight,
+DodgeForward or DodgeBack by the stat `monster_dodge_direction` (0 to 3) of the skill's record alone. The records did not carry it, so all four of Phanos'
+dodges went left, 23 cells to the side, while the server had him leap at her. `Game_POE2_DODGE_DIRECTION` sends it (on; `0` turns it off), and
+the server then dodges to the left as the client does. Of the types the server has, Phanos and Remius have four such skills, the MutantBird2 and
+Scientist3 families one (back).
+
+*A jump to the target goes on past her* (*recorded*, Morwyn's spear_attack_jump_move_01, lab 2026-12-27). A move to the target that does not steer keeps
+the direction it set out in, also when the player stood in its way for a moment and the object has turned after her meanwhile. The server laid the rest
+out in the new facing and went after her: up to 41 cells apart. With the rule, five of six recorded jumps come out within 9 cells (most within 4), before
+25 to 38. *Inferred*: that it holds for moves to the target only (the Precursor's idle_relaxed_03 came out worse with it for all).
+
+*A turning boss keeps his way when one piece of the curve is left* (*recorded*, lab 2026-12-27). Micata's double_slam_01 and Morwyn's
+spear_cyclone_start_01 go all of their curve while they turn; Connal's frontal_slam_01 and Torvian's rock_toss_01 lose the part of a cell at each new way
+and stand. The curves of the last two still turn back later on. The client starts a row of two pieces or more with its mover's progress cleared
+(`0x1420fc3d0`), one piece by the plain mover. *Inferred*: that the plain mover keeps the progress; and it does not for a move with a vector of its own
+(Geonor's attack_02, Tonqui's dash_left_01 came out worse with it). Played back at the client's frame rate: Morwyn 22.5 to 15.0 % over 5 cells, Micata 28.0
+to 26.1 %, the other bosses the same. Open: the rest of Micata's, whose copied arena ground does not fit the one filmed.
+
+*A channel ends only when the server says so* (env `Game_POE2_MONSTER_CHANNEL_ENDS`, on unless "0"). A monster's or boss's channelled skill (active skill `..._channelled`) plays its
+start clip and then loops its `Channel` clip. *Read:* S→C `0x1cc` (handler `0x142533785`) ends the action that channels now; another sequence only logs a warning, and
+without a channel it does nothing. *Recorded:* the King in the Mists's GSVoodooKingRitual looped until both films of it stopped (15.6 and 24.9 s), while 11 and 20
+later actions came in and none was played; the server had taken him for free after the start clip, 1.7 s, and walked him 46 cells away. With the switch the server
+sends the end when its own use is over and keeps him busy for the `ChannelEnd` clip. *Ours:* that the channel lasts the start clip only, for no file read so far
+says how long he holds it, nor do the guides on the web. *Inferred:* the ordinary monsters' channelled moves (the Chimera Creature's breath, the
+Jade Soul Caster's, the Mundane Magi's and the Serpent Clan elite's) go the same way, as the handler is the same; none is filmed. The Demonic Spike Thrower's barrage and
+the Creepy Hag's channel are no moves on the server yet: their records have no damage and no cooldown, so `Poe2MonsterSkills.MoveOf` takes neither. Not seen in the client.
+
+*When a boss attacks* (2026-12-27, `BossCadencePoe2Tests`). *Read* (build 27491293): the client starts a boss's line itself, at each start of the skill
+(`on_effect_start_<GrantedEffect>` → `PlayTextAudio` in his .ot), and a line stops the running one of the same speaker unless that has the higher priority
+(`0x1418cf470`). The King in the Mists's GSVoodooKingRitual has five lines of 3.5 to 5.1 s and no cooldown; the server picked it as an attack, 29 times in
+4 minutes, so he cut himself off. *Data:* a cooldown and its group per skill. *In neither data nor client:* a pause between two attacks, a rule against the same skill twice,
+a longer cooldown for a voiced skill. A boss waits for the end of his clip; the 0.2 to 0.4 s after it are `SettleBoss`'s glide (ours).
+- A cooldown belongs to the skill: the next phase's move of the same skill keeps it, and a skill that begins a phase starts it.
+- `Poe2BossesLate.Steps`: channelled skills without a cooldown are steps of the fight, not attacks. The ritual follows the effigy, the vampire queen's dash her blood
+  waves, the Prisoner's kneel is `BallistaKneel`'s alone. *Inferred* from the names of the lines, clips and skills. Another voiced skill right after the ritual still stops its line.
+- Seven cooldowns of the scripts of Jamanra and Doryani were shorter than the data's. *Ours* stay: the weights, 4 s for a move without a cooldown whose hit is a spell's or none, 15 s for a summons.
+- Doryani's GSDoryaniHumanBossConstantLightning is no attack either: its clip, `mech_return_start_01`, is in `stance4` of his .act alone, where he floats in the mech. Not served.
+- *Why Jamanra's sounds break off* (`PerennialKingHuman`). *Read* (build 27491293): the end of a clip (`0x142cac240`) stops loops and sounds with `allow_stop_on_interrupt`,
+  which none of his has; his other sounds run on. Two things do stop one. A voice line stops the running line of the same speaker as above; the row's chance, its repeat lock
+  and its `MiscCooldowns` (a random time from the first number to the second) are asked before that (`0x1418cffe0`), so a line that is refused stops nothing. And while an
+  object speaks a line, its sounds with `dialogue_sfx` stop and do not start (`0x142cb0240`, `0x142caf4d0`): his grunts and the beam's charge.
+  *Data:* his beam (GSPerennialKingBigBeam) has a clip of 2.5 s and lines of 5.3 to 5.7 s; the orbs and the slam speak too, all with priority 1, the orbs and the slam
+  at most every 4 to 6 s, the beam every 8 to 10 s. *Recorded:* twice in the newest film an orb came 2.77 s after the beam's start, 0.27 s after its clip, so by these rules its line
+  stopped there. Between two attacks his client got no other action, stop or position of his. So nothing is told too early or twice; only a longer pause or another order would let the line
+  end, and neither data nor client has one. *Not known:* the official server's order and pauses, and the effects' lengths and voice limits, which lie in the FMOD banks.
+  His effects (the `.ao` and `.epk` of his effect folder) have neither flag.
+- The King in the Mists's other lines (1.9 to 4.0 s; cascade, slam, effigy, hexes, locusts) have priority 1 like the ritual's, chance 100, no repeat lock and no cooldown, and his
+  .ot rolls 1 in 1: the client leaves none out by itself. Only his change into the treant has priority 15, so the later lines do not stop that one.
+
+*A boss lets his line end* (2026-12-27, `InstanceSessionPoe2.BossVoices.cs`; env `Game_POE2_BOSS_VOICE_PAUSE`, on unless `0`). **User's choice, in neither data nor client:** a boss starts
+nothing before his running clip is over; an attack with a voice line of its own also waits for the end of the running line; one without a line, or whose line has the lower priority
+and is refused, does not. On top comes a random 0 to 0.4 s (`BossPauseRandomSeconds`, the one place for it), drawn once after each attack from the session's random numbers.
+Weights and cooldowns stay: while a line runs only the choice is narrower. With nothing to start he walks after the player and, ours, turns by a short walk when he faces 45 degrees past
+her; one who never walks stands. A follow-up with a line waits its turn, a silent attack may come before it. A phase's start, an intro and a death wait for nothing.
+- *Data:* `voice-lines.json` (`voice_lines.py`): for each clip and skill of a boss that the client starts a line by (`on_<clip>`, `on_event_…`, `on_effect_start_…` of his .ot with the
+  delays), when the longest one is over, its priority, count and chance. The lengths are read from the sound files; no sound and no text is kept. NPCs who comment on a fight are left out.
+- *Read* (build 27491293): the client picks the line (`0x1413cd710`) with a generator seeded by its clock in whole seconds, so the server takes the longest. *Ours:* a line that its cooldown may
+  refuse counts as playing; one with a chance below 50 is not waited for (Count Geonor speaks at one in six of two of his four blows; waiting for each cost him 60 of 100 attacks),
+  though an attack that may speak so waits for a line that does play.
+- Only a line stops a line. In the bank of Jamanra's effects four events carry a command on his voice, all of them his death cries. His beam's charge (5.1 to 5.3 s) outlasts the clip too, but
+  has `dialogue_sfx`, so it is silent while he speaks; his lightning runs on for up to 1.4 s, four at once. Effects are not waited for.
+- *Not covered:* the lines of parts that a skill triggers, of a knockdown, and those started by a state of the boss. Not seen in the client.
+
+*A boss's aim follows while his clip turns him* (2026-12-27; env `Game_POE2_BOSS_AIM_FOLLOWS`, on unless `0`). *Recorded* (build 27491293, the action's
+target cell while she circles the bosses): during a `start_target_update` whose third word is 1 the cell goes along with her. At the contact it was
+within a cell of hers in all three of Yama's eye blasts (GSYamaDelayedEyeBlast, 0 to 0.40 s at 180 degrees a second) and all three of Jamanra's beams (GSPerennialKingBigBeam,
+0 to 1.46 s, contact 1.37 s), 54 to 58 and 170 to 176 degrees round from where it was at the start. Yama's cloud (0.33 to 0.50 s at 90 a second) turned 14 and 5 degrees of the 70 to 77 she had gone.
+After the last update it stays; nothing aims ahead of her. The server kept the start's cell, so the beam struck behind him. Now it turns a boss's aim by the
+clip's own windows and rates (`aims` in `animation-clips.json`: regenerate with `animation_clips.py`; an older file keeps the start's aim) until each hit. *Inferred:* the cell while he has not
+turned to her yet (her distance along his facing; Rathbreaker's had it so once, Yama's cloud lay nearer), and that a third word 0 leaves the cell (one use of the King's). What a script
+places itself (the points of a geometry trigger's waves, the daemons, a ground, Draven's wall) goes by the aim at the contact that sets it off too (*inferred*: the trigger's origin and direction
+are read from the action's target cell, and one of them from the contact's own event). Not done: summons, and the clips that are followed as shown.
+
+*A teleport ends where the client's rule puts it* (2026-12-27). Read in build 27491293 (Teleport: vtable 0x143712270, start `0x1417401e0`, contact `0x141e45d90`, the place
+`0x141e46270`) by `skill_behaviour_variation`. 0 (MudBurrowerEpicBurrowNoRetarget: the Devourer, Gorian, Anundr): the `0x1c8`'s cell. 1 with
+`teleport_additional_distance_between_self_and_target` (VoodooKingTeleport, 15): so many cells from her on his own side, then the nearest free ring round it (`0x141e45f00`: it
+begins at both object sizes, at the corner the action's sequence gives). 5 (BalbalaTeleportStrike1 and 2: Balbala, Pirasha): behind her by the way she faces, 3 + both sizes + 3 cells,
+or on such a ring. *Recorded:* these rules give all eight filmed landings to the cell (1 burrow, 6 of Pirasha's, 1 of the King's); for three of Pirasha's the first place must have been
+taken, by a wall it is assumed. The server follows them (`BossBodyMovesPoe2.TeleportCell`), and names her as the target except with 0. Before, it had the King go 15 cells farther away and named
+that cell, which by the same rule leaves him in the client where he was; and the others stood still. *Open:* 1 without a distance (VoodooKingTeleportFlee,
+TeleportMastodonNecromancerBoss, TeleportGeneticsScientist): the read code puts him beside her, in all three filmed uses (King twice, Lord of the Pit once) he stayed; the server
+leaves him. Which way she faces is the server's own idea of it. A teleport is a spell (ActiveSkills' types), so the client starts it from 120 cells
+(`0x141d812f0`); the server let the King use his only from 15 or 20, and he, who never walks, stood still for good once a dash had left him beyond his other moves' 50 cells. Now a boss
+that never walks may use such a teleport from 120 (`MostCells`; test `The_King_goes_on_fighting`: map King, four minutes a case, 25 to 38 moves a minute from 10, 25 and 45 cells, before 2 to 37). 7 (BalbalaFlickerCloneStrikeEnd) is not followed. None of it is seen in the client yet.
+
+*A late boss's dash goes where the client's rule puts it* (2026-12-27). A dash_to_target or dash_attack_to_target whose clip has `leave_ground` and `hit_ground` moves
+him between the two, to the place `DashDestination` works out. The hand-written fights of Acts 1 to 3 followed that; the late bosses' scripts left him standing
+until his next walk. *Recorded* for this rule: the Crowbell, 12.7 of 20 cells on both sides. The late bosses' own (the Black Crow, the Chimera, Ignagduk, the Prisoner, the Blood
+Knight, Zahmir's empowered dashes and others) are *inferred* from the same class. *Open:* a dash whose clip has moves or a root track of its own (Tavakai,
+the Twilight guard, Medved, the Fire Beast, the Blood Priestess) stays with the clip's rule, for how the client adds the two is not known: Medved, 12 cells from her, went 7.8 once and 11.7 once.
+The class leap_slam (the Black Crow's CrowbellLeapSlam) went 12 cells in one film and none in another; it is not followed.
+
+*The ordinary monsters' aim* (2026-12-27; env `Game_POE2_MONSTER_AIM_FOLLOWS`, off unless `1`). *Read* (build 27491293): the tick of every actor (`0x141c16110`, to
+`0x141c1fe80`) moves the action's target cell along with its target object during a `start_target_update`; nothing asks whether it is a boss. Without a target object
+nothing moves, and the server names none for an ordinary monster's shot, shell or area. So today both sides agree on the start's cell. The switch names her and
+turns the server's aim by the clip's windows, as for a boss. *Not known:* whether the official server names her there. None of 1,117 filmed actions of ordinary monsters with a
+target had such a clip, so the following itself is *not seen* for them; hence off. *Counted* (`MonsterAimSurveyPoe2Tests`, each skill alone for a minute, on flat open ground;
+the player's 30 cells a second are *ours*): 779 skills of 464 monsters change their message. Hits a minute and skill: standing 36.0 before and 36.0 after, circling
+15.9 before and 16.5 after. 43 of them hit a circling player more often (the Goblin Shaman's bolt 0 to 54), 14 less often. Melee sweeps and clips that also carry
+the monster keep the start's facing.
+
+*A boss that never walks begins an attack at the ground only from where it starts* (2026-12-27). The client's range test (`0x1421feeb0`: the hand's maximum
+distance - 1 to the aimed cell) refuses it from farther off, and he has no way to walk there: *recorded* for the King in the Mists' GAVoodooKingVineSlam
+(15 at most, movement speed 0), "in range: no" and then "stop" at 19.8 and 20.2 cells, no swing until his next action; played at 11.2 cells. The data's
+`attack_maximum_action_distance_+` 10 is not in the record the server sends, or 20 cells would have been in range. The server used it from there, moved him
+4 to 5 cells by the clip and hit her with a blow the client never showed; now he takes another skill. The same for other bosses that never walk is
+*inferred* (the test is the same function). Their melees and table charges stay as they were: none is filmed.
+
+*Yama's cloud sweeps, and his Soulrend leaves its damage* (2026-12-27). GSYamaChaosCloud is a cone of 80 degrees and 45 cells from the tip of his staff
+outwards (origin 3, from `contact_ref` to the contact), at 15 contacts from 1.4 to 2.8 s that go from his left to his right front. The server struck one cone at
+the first contact, straight ahead from his own cell; on the film of the circling fight the spray goes over her in both uses, 143 and 150 degrees from
+where he had looked, and nothing hit. Now each contact's cone counts, from its own place at its own time (*from the data and the client's placing*). That a use
+hits once is *inferred*. She was at the edge of the cone at one contact each time, so another such run may still miss. Someone who stands closer than about
+17 cells before him is inside none of the cones, by the same data. YamaSoulrend has a damage over time (4 s) and no hit; the boss's shot left nothing, an ordinary monster's did. He fires five
+of them in a fan: a boss's Soulrend now takes its projectile (`projectile` in bosses.json, `projectile_art.py`: 700 units a second, not to the target only) and flies its whole
+volley from the clip's contact, with one damage over time. That it does not seek is *inferred* from the ordinary monsters'. Neither is seen in the client yet. Other
+bosses' skills with several projectiles still fire one a script's shot: open.
+
+*A dash that only just touches her* cannot be settled (Tonqui's dash_fwd_01, 38 and 71 cells). A refused step ends a root motion for good on both sides, but
+she runs 51 cells a second and the two look at her at different moments, up to a frame apart: the server's boss was stopped by her at 9.8 cells, the
+client's passed her at 10.2, with 10 needed. The client has no cap for the dash; it goes the clip's whole 725 units.
+
+*A slow client goes farther in a turn* (*measured*). A way is laid out anew once a frame at most, and each time the part of a cell already gone is lost. The
+fights filmed at 20 to 30 frames a second fit the rule at that rate (Zahmir's sword_throw_01: most 4.0 cells apart at 30 frames, 9.8 at 60). The
+server works at 120, which is where the rule comes to rest from about 60 frames on; it cannot know the client's rate. So on a client well below
+60 frames a boss who turns while he moves can still come out up to 10 cells off. Two other readings were tried and made the circling fights worse: that the
+part of a cell is kept (15.9 % over 5 cells in place of 9.3), and that a new way waits for the next whole cell (10.7 %).
+
+*The lab's measuring* (2026-12-27). While these fights were filmed the lab asked for the bot's state some 20 times a second, 50 to 70 ms each under the
+session's lock. The gaps do not gather there: of 93 moments at which one of more than 5 cells opened in the eight circling fights 41 lay within 0.7 s of
+a logged slow message or tick (45 ms or more), and about half of all looks did. Shorter unevenness is not logged, so single gaps may still come from it.
+
+Open, from the lab's standing fights:
+- *Pirasha and Balbala* (6 to 10 cells; 2026-12-27, repaired): see "A teleport ends where the client's rule puts it".
+- *Rathbreaker's* RathbreakerCharge (2026-12-27, repaired). Its class (DriveByCharge, vtable `0x143888100`) starts from 30 to 75 cells (slots
+  +0x270 `0x1415dde40`, +0x278 `0x14169fc80`), by the rule of a target with a size from 26: the client was refused at 23.3 cells and began at
+  26.6 (tour-RathbreakerMA, 10.0 s). Then ChargeStart, a run to the aim's cell (`0x1417b4920`) and ChargeEnd. *Recorded* once, 12.4 cells in
+  0.17 s: his own speed with base_movement_velocity_+% gives 76.5 cells/s. That the start's own step ahead is taken too and that the blow falls
+  as he reaches her are *inferred*. The three ordinary monsters with this class are not followed.
+- *Jamanra* (2026-12-27, the cause repaired): his summons (0x10e) names no Animation, so the server had it last its cast time, 1 s, while the client
+  played the clip its class asks for ("asks" of `animation-clips.json`), 5.27 s. All later actions began seconds late there. A skill
+  without a key of its own is now timed, struck and moved by that clip, for bosses and for the ordinary monsters' kits
+  (`Game_POE2_ASKED_CLIP`, on). Not yet seen in the client.
+- *Remius' dodges* (6 to 9 cells, for half a second each): a sideways leap that turns with her position. The client plans it again every frame, and
+  the same rule played at 30, 33, 60 and 120 frames a second ends 1 to 12 cells from the film. So the gap hangs on the client's frames; not repaired.
+- *The Arbiter of Divinity's* swooping_dash_01 (up to 34) and *the Precursor Separator* (13, moves while it idles): not looked into.
+
+*Connal did not walk at all* (87 of 87 orders refused, 0x1421ff3d0; every other boss's are taken): his type is created in the state `fight` 0, immobile,
+untargetable and with his idle clip paused, and only `fight` 1 sets him free. The server sets it as his fight begins (`InstanceSessionPoe2.Connal`), as
+Lachlann's script did. Of all the types the server has, only these two wait for a state so.
+
+Not followed: a move to its target that bodies do not stop (`toTarget`) and one with `LeapOver` (7). *Read* for the first (`0x142334060`, move
+`+0x4a`): with the action's range R (its vtable `+0x278`) and the target d cells off it goes min(its vector, d - 0.75 R), nowhere when d <= R; R of each
+action class is open. A shaped attack is started from where it still takes the player after the clip
+has carried the boss (*ours*, as the rest of that choice): Aurelian's retreat_combo_01 takes him 31 cells back before its contact. The shape
+itself is placed from where he is then, facing as he does, but a point at the action's target (4, 5, 11) stays where he aimed. Where the
+strike point, carried along, would take nobody ahead from any distance, the shape starts at his own cell, as before for a boss who stands (Paulius'
+slam_02, Azmadi's, Meslar's and Zahmir's slam_rupture_03). It That Was Tul's shield catch runs 38 cells through who stands before him and hits from its end. Avelyne's dance_01 on the maps is left out: the client played another clip, 5.15 s long, in 4 of 4. A table charge is
+still followed for the listed clips only. About 340 of the bosses' followed clips were in no recording; the rule for them is the same (*inferred*).
+Tests: `BossClipTimesPoe2Tests`.
+
+**What the live fight showed** (look-base8, 15:44, the client's own actions and cells). Whatever the server did not follow moved
+him, and what came after began from there:
+
+| first moment | action | why the server stayed |
+|---|---|---|
+| standing 14.66 s, circling 11.43 s | 0x102, melee (attack_01 / attack_02): back 9 cells, then ahead 21 or 47, until her body stops him | the clips have no MoveEvent but a root motion, which was not read |
+| standing 16.28 s and 29.65 s, circling 9.08 s | 0x106, 0x107, 0x117, 0x118, the table charges | not decoded, and taken for 1.0 s where the client plays 2.2 to 4.3 s: each action behind them began up to 1.3 s late. The client keeps one action behind the running one, so the next replaced it (every 0x107, one 0x117 never played) |
+| standing 32.63 s, circling 14.35 s | 0x10d / 0x10e, slips: followed, 1.3 and 0.6 s before the client began them, from another cell | the actions before |
+| standing 32.28 s, a jump of 81 cells | none: more than 46 cells from the cell in the 0x1c8 the client sets him there | the charge before |
+| Miller 1.58 s | 0x104, trample, aimed at his own cell (his shape lies round himself) | the client walks to his least distance from that cell (5 cells), looks back at it and tramples that way |
+
+- *Root motion* (`root` in animation-clips.json): the first line after a clip's events in the rig's `.amd`, evenly spaced over the
+  clip, world units ahead; the client hands it to Positioned (`0x141cc5790` → `0x1420f5ac0`) as for the dodge roll. Times the
+  actor's scale, along the facing at the action's start (a target object's own cell then). The first refused
+  step ends it, see the next point. Which actions use it when a clip has both is not decoded: only
+  Siro's two are followed.
+- *A refused step ends a root motion* (2026-12-27). Read: Positioned's stepper (`0x1420f4150`) asks for each cell (`0x1420f4710`: 2 terrain,
+  3 a body), and any refusal resets the mover (`0x1420fe550`, its speed 0) and is told to the Actor, which stops
+  (`0x14221f140` → `0x1421ffea0`). Recorded (look-join1, 3 and 5): at such a step the client's stop comes, and he stands on that cell to the
+  end of the action, also when she has gone on or when it was the step back that met a wall. The server held him only while
+  something was in the way and then let him run on, up to 48 cells; the settle at the clip's end drew the client's object
+  there in a tenth of a second, which the player saw as a teleport. The former reading, that he comes after his clip two cells a frame, was
+  wrong. The rule holds for every followed clip with a root motion (`Poe2ClipMove`). Not changed: the straight MoveEvents, whose refused step is
+  still asked for again. Ours: the clip still counts to its own end, so the settle and the next action come when they did.
+- *A root motion goes piece by piece* (2026-12-27). Positioned keeps the curve twice: `+0x338` draws the body and is read at the clip's time, `+0x2b0` moves
+  the cell and is read at a moment of its own (`+0x2d0`). *Read* (`0x1421adb50`, `0x1421ba700`, `0x1421bb110`): the curve is a row of pieces, each a move of its
+  own. While one plays, the moment goes on by the length of the piece it is in for the playing one's time, and the cell by the part of that piece's way;
+  when the move has no cell to go (`+0x270` 0) the moment stands. *Inferred* from 17 recorded 0x102: the pieces end at the curve's turning points (233,
+  300, 467, 1333, 1466 and 1833 ms; 486 units there and back, as at `+0x2b0`), each goes to the cell the curve comes to from the first cell's middle, and is
+  there when its time is over. So the melee's step back of 0.4 cells rounds to nothing in some directions, the great run after it is read from the
+  curve's part before, and goes evenly where the curve starts slowly: up to 20 cells apart for half a second. In seven melees that ran on, the old way was 2 to 20
+  cells off at worst; this one, played at the lab's 30 frames a second, is 1 cell off on average (4 at the one look where it crosses into the next piece).
+  A frame reads a little past a piece's end, so the client's own way hangs on its frame rate; the server plays 120 steps a second, which is on average
+  0.6 to 2.2 cells from a client of 240 to 60 frames (reckoned) and 4 from one of 30; the curve was 3.8 to 6.2.
+- *whirling_leap_01* (0x104, 0x105, the thrown blades) has a root motion too, six cells back and then 19 ahead, and is followed since 2026-12-27.
+  The server had let him stand there, 6 to 12 cells apart in most of 24 recorded uses. Replayed by the rule above, 21 of them stay within 6.1 cells and
+  end within 5 of the client's; in three his step past her or along the wall was refused on one side only, 17 to 21 cells.
+- *A charge from the table* (`World/Poe2TableCharge.cs`; `tableCharges`, by the skill's SkillId, the row's number `_0`): ChargeStart with
+  its moves for 0x106 (the bounce and the crash have none), a run the same way, ChargeEnd with its move back. The aim is
+  100 cells past her. The run ends at a wall, or where the bodies touch (16 cells), or at the aim. Its speed (corrected 2026-12-27;
+  `0x141c90130`, called with `_1`, `_2` and `+0x544`) is the actor's own movement speed, with `_18` percent more, times the action's speed; `_20` percent a
+  second are added up to `_19`. `_1` / `_2` only pace the clip. Recorded in cells a second: Rathbreaker 59.5 (45 + 32 %; four parts, 1.0.0 and 1.0.1),
+  Siro's 0x106 159 (32 + 400 %), the enraged Miller 26 (16 + 65 %), Geonor's Impale 94 to 97 over 0.13 s (46 + 120 % = 101). The server had
+  run them at `_1` / `_2`, 87, 158, 104 and 136: right for Siro alone. Not done: the boss's own `movement_velocity_+permyriad` in that sum, `movement_velocity_cap`,
+  and a slow that begins or ends during the run. The three numbers are "haste", "hasteMost" and "hasteASecond" of `tableCharges`: `animation-clips.json`
+  must be made anew; with an older file a charge runs as before. 0x107 (TCGemlingBossBloodHuntEmpowered) is number 57,
+  which has no row: the client takes the message and never begins it (11 of 11 recorded uses, at 16 to 84 cells, two with nothing else
+  to do for 3.6 s), so it is no longer started (`Poe2ActionStart.NoCharge`; no other monster skill lacks its row).
+  The hit falls when he runs into her, no longer 0.6 s after the start
+  wherever she is, and he is busy until the end has played.
+- *One cell off after a stop* (2026-12-27, measured over the lab's records, not repaired): a stop does not move the client's object, it
+  stands where its own frame had it when the message came, up to a frame before or behind the server's cell; the next order keeps that
+  offset. At the end of a whole walk 56 of 102 stood on the server's cell and 28 beside it, after a walk cut short 45 of 123, 47 behind
+  and 31 ahead. So a gap one cell wide may look closed to the player where the server has it open. No rule on the server can know the
+  side; only a message that puts the object right could mend it, and none is sent for this.
+- *From where a charge starts* (2026-12-27): the row has a least and a most distance (bytes 0x3e and 0x42, which the class's slots +0x270
+  and +0x278 read: `0x14169e600`, `0x14169e620`; `tableCharges` "near" and "far"), and they go through the test of any target with a
+  size: from *near* - 1 - 3 cells of the player. Rathbreaker's (row 23) has 60, and beside her the client ran him 53 cells away before it
+  charged: it began at 56.3 and 56.6 cells. The server now walks him there first, and follows the run of every boss's table charge, not
+  only of Siro's (one class in the client; for the others inferred from that, not yet seen). `animation-clips.json` must be made anew for
+  the two numbers; with an older file a charge starts from where the boss stands, as before.
+- *From where a melee starts* (2026-12-27): the same test with the hand's least distance (MonsterVarieties MinimumAttackDistance), so from
+  *minimum* - 1 - 3 cells of the player. *Recorded* for bosses with 20: 334 of Siro's 341 melees were asked for from 16 cells or more; the five asked for
+  from 6 to 14.1 cells the client began only after it had walked him away from her, and so it did with the Precursor Separator's two from 9 cells (0x102
+  and 0x10a). Two of Siro's, from 15.2 and 15.5 cells, began at once (the looks at the two cells are up to a frame apart; not explained further). The server started
+  them from beside her, so the Precursor's cell stayed up to 8 cells behind. It now steps back first, for every boss's melee. Nine bosses have a least distance beyond where the
+  bodies touch: Siro, Netor, the two Precursors and the five Shakari; for the ones not named above it is *inferred*. An ordinary
+  monster's plain swing from too near is still not covered. Test: `FollowedClipMovesPoe2Tests`.
+- *A combo from close by*: an action without a target object is measured to its cell, and Siro (least distance 20) first walked
+  back when she was 16 cells away (standing 58.71 s). Its cell now lies at least that far, the same way.
+- *Nothing adds up*: 0.1 s after a followed clip's last move the client's object glides to the server's cell (S→C `0x1e0`,
+  `Game_POE2_CLIP_SETTLE`, on unless `0`), 3 cells in the time he walks them; it does nothing when he is there (`0x1420f1a83`).
+  A melee is followed by the next action up to 0.2 s later for it. Live (look-base9, 16:25) it works: 6 to 12 cells
+  apart after a corner, 0 after it, and also with the clip's tail still playing.
+- *No settle inside a charge* (2026-12-27). There was one between the run and ChargeEnd, for walls that stopped the two up to ten cells
+  apart. The glide turns the client's object to where it glides, if only by one cell, and ChargeEnd's move back goes against that facing: in
+  look-join1, 3 and 5, 19 of the 22 ends that moved him went exactly against his last small step before them, up to 31 cells away from the
+  server's, until the last settle drew him back. Without it he keeps the charge's facing, and what the run's ends differ by stays as it is until that settle (inferred:
+  no recording without the glide yet).
+- *Every boss, whatever moved him* (`SettleBoss`): the glide also comes before the next action after a walk or an action that is not
+  followed, and when his walk has gone nowhere for 0.5 s; at most once a second (both ours), not for a boss that never walks or has a height of its
+  own. Why: look-base10, 16:45, the Miller at 46.6 s. The server's walk stood in a corner at (1269, 1201) while the client, one to four cells beside
+  it, walked on to (1252, 1204); no clip had moved him (his 0x107 at 47.09 did not), and nothing brought them together for 5 s.
+- *A boss without a way is not told to walk* (2026-12-27; ours). Read in the records: in look-join1, 3 and 5 the Miller stood in the corridor
+  at y 1201 behind his own Drowned, up to 40 s long. The server's copy of the client's search found no way (its log: `n 0`), yet the direction
+  move went out about four times a second. The client, asked from the same cell, found none either; but once its object stood one cell
+  farther, the glide back put it into the reach of the Drowned behind him, and from inside a body the client's search leads through all of them
+  (`Poe2Bodies`, way out; that this was the cause each time is inferred, no record holds the client's list of bodies). It walked off alone, 4 to
+  11 cells, about once a second, until the settle. Now a boss gets no direction move while our own search finds no way
+  (`MonsterWalk.Go`, `onlyWithAWay`); he stands, and goes on at the first decision that finds one. Other monsters keep `StandsBehind`. That he stands
+  there without attacking is the same as before: whether he pushes his Drowned aside on the official server (his pushiness 80, theirs 25; the
+  area's pushing bit) is not known.
+- *Why the server's cell is not sent steadily during a clip* (read in the 1.0 client; not tried live). The glide `0x1e0` (`0x1420f1a95` →
+  `0x1420fb770`) replaces the clip's own movement: its handler sets option `+0x9b`, which clears both root motion states (Positioned `+0x2b0`,
+  `+0x338`), and it clears bit 0x40 of `+0x1e6`, without which the frame (`0x1420fb384`) does not begin the clip's remaining pieces. After one
+  glide he stands until the next one or the next move of the clip. It also turns him to the glide's direction (`0x1420fbf31` → `0x1420f3f80`)
+  unless Positioned `+0x1e3` is 0, and no field of the message prevents that: led through a step back he would turn away from her. What
+  `+0x1e3` is during a monster's action was not read. No call that starts or stops an animation was seen on this way, and none was recorded
+  in the tails where the settle came. The settle can turn him in the same way, for at most its short glide.
+- *Left*: attack_02 past a circling player (look-base8 to 10, five of five uses). From about 0.65 s
+  the client's goes on at about 30 cells a second, one cell a frame, instead of the clip's 130, and 1.0 to 1.2 s into the clip it
+  goes faster and catches up by 1.4 s; up to 9 to 28 cells behind the server's. Not her body: it is the same towards a
+  player who stands 29 cells away (look-join5, four of four), and no stop, hit or message falls into it. Inferred only: the nearer his way is to a diagonal,
+  the faster (one use at 47 degrees kept up with the clip). The cause is not read. The combo in the arena's corners, up to 12 cells until its end.
+
+Replayed with her recorded way and the walls: the 23 of his actions above end within 1.4 cells of the client's, but four (2.0, 3.0, 4.5,
+and 6.0 at the key sockets); on the way a look can be off by 5 to 18 cells for one or two tenths of a second, at 60 to 160 cells a second.
+A whole fight of 150 s against a client played by these rules (40 ms late): 95 % of the looks within 3 cells, 99 % within 6, standing
+and circling. Computed, not seen live.
+
+### A beaten boss leaves
+
+Jamanra, the Risen King (PerennialKingHuman.ot) has `set_cannot_die = 1`, so the server took him out at his last point of
+life with `end_fight` 1 and `hide_me` 1 together: he was gone in the same moment. His way out is in PerennialKingHuman.act:
+
+| after the last hit | sent | on the client |
+|---|---|---|
+| 0 | `end_fight` 1 | bar off, not targetable, his line of escape |
+| his current action over | ChangeToStance4 | out of stance3 `corruption_end_01`, 1,500 ms, `sandstormend` at 653; from another stance at once |
+| + 1,500 ms (stance3) or 0 | life 0 | stance4 `Death` = `fly_away_left_01`, 4,000 ms; its own event `hide_me` at 3,864 hides him |
+| + 4,000 ms | `hide_me` 1, his items | gone |
+
+Nothing hurts him meanwhile. Quest flags and experience still come with the last hit. `BossScriptPoe2.Flight` holds it.
+His sandstorm phase keeps him busy for 4.2 s now, the two clips the client plays in turn (start_fight_01, corruption_start_01).
+
+Ours, because the data does not say: his items fall when he is gone; he flies left (stance4), not right (stance5).
+Not proven: that the client plays the Death of a type with `set_cannot_die` when its life goes to 0 (to be filmed).
+
+Of the varieties with skills, five more types were looked at: the Dog Trader (unused), Roth's Ghost Cannon and the Mist Raven
+have `set_cannot_die` but neither a state nor a clip for leaving; Jamanra's map form (Ishtaroth) and Kabala, whose states
+include `retreat_*`/`retreating`, can die and do. No other boss has this gap.
+
+### Summoned monsters rise
+
+A type that declares `basic_action = "Emerge"` in its .ot chain and has an `Emerge` clip in its ACT comes up with it: the
+Miller's Drowned (Lumberjack.ot, Lumberjack.act `emerge_axe_01`, stance5 `emerge_02`) climb out of the ground. Nothing in
+the object's first message says so; the server creates it (0x2f7) and starts the action (0x1c8, ActionTypes Emerge,
+`0x20004101`) at once, as it did for the bosses' table alone. `animation-clips.json` `emergeMs` names the 265 varieties of
+1234 and how long the clip lasts (the longest it can play); until then the monster does nothing. No script of these types
+makes it untargetable meanwhile, so it can be hit. Every waking goes that way: a boss's calls and a monster kit's (env
+`Game_POE2_SUMMON_EMERGE`, on unless `0`). Of the 56 varieties and registers the monsters' summon skills name 19 have one.
+Placed packs do not wait for it unless their type hides them (wave 80, monster-emerge.json: 19 varieties): nothing in the
+client's data says the others lie in wait.
+
+Not served: SummonedSpecificMonsters `SummonEffect` (five rows; ours use two: BoneCultNecroSpawn and the Skeleton
+Golemancer's summon_circle), as it is not known whether the client plays it itself.
 
 ## Wave 76 — the Act 1 bosses (2026-11-29)
 
@@ -11129,8 +13986,8 @@ and what the client did with it:
   - *So*: 508 fires ten waves 0.1 s apart from her first `contact` (Revive's, 0.32 s live), wave w has 3 + ⌊w/2⌋ spikes
     at random angles on a ring 20 + 10.5 w cells from her; 519 fires six waves 1/6 s apart, one spike each, the first on
     the player's cell and then 7.5 w cells from it. `Act1BossScripts.TriggeredSpawns` (on by default,
-    `Game_POE2_SPAWNED_OBJECTS=0` falls back to `ScatterCircles`) creates an IceSpike at each walkable point (the client's
-    reachability test `0x141d1d070` is not decoded), removes it when `offering_start_01` ends (2000 ms; ours: the type's
+    `Game_POE2_SPAWNED_OBJECTS=0` falls back to `ScatterCircles`) creates an IceSpike at each point with a straight walkable
+    way from the origin (the client's reachability test `0x141d1d070`), removes it when `offering_start_01` ends (2000 ms; ours: the type's
     `thrust` timer and its idle / end clips are server-side) and hits a player within 4 cells (ours: the explosion's
     GeometryAttack row 10685 is not decoded) at the clip's contact (200 ms) for GSCarrionCroneSpikeExplode's spell damage
     (BaseEffectiveness 4.5). Needs bosses.json regenerated (`python scripts/re/poe2/bosses.py`: its "trigger" /
@@ -11177,7 +14034,7 @@ and what the client did with it:
 Rotten Druid's mortars; Asinia's runes, bone cone and bone storm; the King's projectiles and spore bomb; Candlemass's
 breath and candle mortar; the Putrid Wolf's breath and moonbeams) hit for the monster spell formula B3 matched against
 poe2db (wave 78): float × BaseEffectiveness × (3.885209 + 0.3885 (L − 1)) × 1.0175^(L − 1), no DamageMultiplier, then
-the unique −35 % and the playability scale every monster hit takes (`Act1BossScripts.SpellDamage`; a move's `.Spell(…)`
+the unique −35 % and the damage scale every monster hit takes (`Act1BossScripts.SpellDamage`; a move's `.Spell(…)`
 keeps its shape and resolves it with that damage). Attack moves keep the framework's hit (Damage × DamageMultiplier).
 
 **Basic actions.** Several `.ot`s declare `basic_action` stance changes and emerges (Beira and the Miller ChangeToStance1 /
@@ -11187,8 +14044,8 @@ plays them (on by default since 2026-12-01, `Game_POE2_BOSS_BASIC_ACTIONS=0` tur
 created in (MonsterVarieties Stance), so she starts the fight with ChangeToStance1 (wave 75's intro stance change) and a
 reset sends her back with ChangeToStance2. Nine of the Act 1 bosses are created so (wave 75, *Start*).
 
-**Transformations.** Count Geonor at 33 % and the King in the Mists at 25 % call `Act1BossScripts.Transform`: the first
-form's bar off, its hiding states set, untargetable and idle for good, and the next variety (pre-placed dormant from
+**Transformations.** Count Geonor at 50 % and the King in the Mists at 25 % call `Act1BossScripts.Transform`: the first
+form's bar off, its hiding states set, untargetable and idle for good (Geonor's object goes too), and the next variety (pre-placed dormant from
 `NextVariety`) woken at its cell with its own full bar. The second form's death sets the fight's kill flag.
 
 **Not done / limits.** The King's teleports and dashes, hexes (Ritual of Dance / Meditation), the Rotten Druid's
@@ -11208,7 +14065,104 @@ are ready for when they are.
    with runes. The kill: `G1_2UrchinHagBossKilled`.
 3. The Grelwood's boss room (when the exit is generated) and the Red Vale: the Brambleghast appears from `faded`, the
    Rust King emerges; their adds.
-4. Ogham Manor: Candlemass; Count Geonor gets up from his chair, at a third of his life he vanishes and the Putrid
-   Wolf appears with a full bar; its death sets `G1_15BaronBossKilled` and IronCountKilled.
+4. Ogham Manor: Candlemass; Count Geonor gets up from his chair, at half his life (poe2wiki; a third before
+   2026-12-05) he vanishes and the Putrid Wolf appears with a full bar; at a quarter of its life the blood moonbeams
+   start; its death sets `G1_15BaronBossKilled` and IronCountKilled.
 For each: whether the client plays each action (an unknown skill id leaves the boss frozen), whether the telegraphs
 match the server's hit times, and the hit damage against poe2db's numbers.
+
+## Boss fights from the web, and the ShieldCharge decoded (2026-12-05)
+
+The boss AI is server-side, so the facts it holds (phase thresholds, chains of moves, where a part lands) came from
+guides typed in by hand. They are now fetched and cached: `scripts/re/poe2/web/boss_pages.py` (poe2wiki.net's
+MediaWiki API and poe2db.tw's monster pages for every Act 1–4, interlude and pinnacle boss; maxroll.gg is left out, its
+robots.txt forbids automated retrieval) into `data/web/` (gitignored), and `boss_summary.py` writes
+[poe2-boss-abilities-web.md](Agents/docs/poe2-boss-abilities-web.md) (each boss's abilities per phase with their cues
+and the page's threshold sentences). What was taken, with the before / after per boss and what stays unconfirmed:
+[poe2-boss-fights-web.md](Agents/docs/poe2-boss-fights-web.md). Every value taken says `web:poe2wiki.net/wiki/<Page>`
+in the code.
+
+- **Thresholds** (data, no switch): Count Geonor → the Putrid Wolf at 50 % (was 33 %), the Putrid Wolf's blood
+  moonbeams at 25 % (was 50 %, the pale beams now stop there), Jamanra the Risen King's sandstorm at 30 % (25 %),
+  Jamanra the Abomination's second arena at 66 % (50 %), the Prisoner's ballistas at 50 / 25 / 10 % (50 / 20 %),
+  Benedictus's shrunken arena at 50 % (60 %), Tavakai the Consumed at 20 % (15 %), the Arbiter of Ash's sword at 50 %
+  (55 %). Confirmed as they were: the Crowbell's bell 50 %, Doryani's mech 50 %, Rathbreaker's pack 60 %, the
+  Plagueling 75 %.
+- **Chains and parts** (`Game_POE2_BOSS_WEB_MOVES`, on): a move may name a `FollowUp` the boss uses next when it
+  reaches (`AnyMelee`: one of the phase's melee moves by weight), only after a miss with `FollowUpOnMiss` (the cast
+  records whether a hit of its own reached the player: line, circle, cone, melee, the client's shape, or a table charge's
+  touch). The Miller swipes after a charge; Count Geonor's Impaling Charge is
+  followed by MASBaronBossBackwardsChargeCleave when it missed; Beira's Icicle Cleave adds GAHagBossIcicleCleave (its
+  GeometryAttack row: a swept 194° arc) at the shards' first contact, started on the client with `0x1f9`; her "Be still!"
+  icicles rise round her.
+- **ShieldCharge** (`Game_POE2_BOSS_BODY_MOVES`, on): decoded (start `0x141c7b370`, end `0x141c7bc20`, speed
+  `0x141a7ee30`, collision `0x141c7cce0`): the run starts with the action, ends `shield_charge_extra_distance` past the
+  target, at the mover's base speed × (1 + `movement_velocity_+permyriad` / 10000) × the action speed, and with
+  `shield_charge_continue_past_target` hits the target in passing and runs on. The records carry
+  `movement_velocity_+permyriad` (`base_movement_velocity_+%` × 100) and the extra distance
+  (`scripts/re/poe2/skill_stat_keys.py` now names `movement_velocity_+permyriad`, `virtual_action_speed_+%` and
+  `movement_velocity_cap`). Not started since 2026-12-26 (`Game_POE2_SHIELD_CHARGE=1` starts them): the client does not make
+  the run in build 27491293. The Miller stood for the 1.03 s of a recorded charge, and in a fight the next message put him up
+  to 62 cells on. Why is not known. It concerns the Miller's three charges, the Crowbell's bell charge and Ekbab's stampede; a charge
+  whose skill deals no damage hits nothing unless the script gives it its triggered part's damage.
+- Not done: TableCharge, MinotaurBurrow, the clips' MoveEvents (their `.ao` format is noted), Geonor's wolf form and fog
+  circle, the thresholds no page gives.
+
+Tests: `BossBodyMovesPoe2Tests` (the charge's end, speed, contact, record, the Miller's run and swipe, a chain on a
+miss), `BeiraFullSkillsPoe2Tests` (the icicle cleave's sweep, the switch), `BossesAct1Poe2Tests`,
+`BossesAct2And3Poe2Tests`.
+
+**To check live** (`Game_POE2_BOSSES=1`): the Miller runs at the player and past him by 25 / 50 cells (no rubber-band),
+then swipes when close; the Crowbell's bell charge and Ekbab's stampede hit when they run through; Beira's cleave draws
+its sweep; Geonor turns at half his life.
+
+## A chase without stops (2026-12-27)
+
+Seen: Jamanra, the Risen King, and Rathbreaker stuttered while they followed a circling player. Code: `InstanceSessionPoe2.ChaseLegs.cs`,
+`MonsterWalk` (`Plan.Due`, `CameOn`). Tests: `ChaseCadencePoe2Tests`. Switch: `Game_POE2_CHASE_LEGS` (on; `0` is the old cadence).
+
+**Recorded** (client build 27491293, the lab's observer beside the Gateway's `monster-trace`):
+- A leg ended (`MonsterWalk.Tick`) before the next decision, 0.25 s apart: at 39 or 45 cells a second every leg under 10 or 11 cells. The
+  server then sent a stop (`0x64` with 0, 0), and the next move 30 to 400 ms later.
+- The stop plays animation row 0, the next move row 4 from its beginning: Rathbreaker's footstep at 0.104 s of the clip comes after nearly every start and
+  the next one, at 0.223 s, hardly ever.
+- A move that comes while the object walks plays row 4 over row 4 (`before` 4, `asked` 4) and there is no row 0 between. The same call for the player's
+  run (row 214, 13 a second) does not begin the clip anew: her clip's events go on in their order, 0.05, 0.18, 0.35, 0.48 s, through 5 to 9 of them a round.
+- An object that reaches the Move's aim searches again in the same frame and walks on in the same direction, without waiting for the 0.25 s timer.
+
+**Built.** A leg's end is a decision: strike, walk on, or stop (not near a player who stands: there it stops first, as before). The estimate walks on past a reached aim as the client does. *Ours:* a chase aims at
+where a moving player will be one decision (0.25 s) later; a next leg under 0.15 s is not walked while she moves; a boss who has nothing to
+strike with walks nearer than the edge of his reach, and once he stands he waits until she is 3 cells beyond it, half a second at most. A monster
+that a body holds, that acts, or that was told to wait still stops as before. No record of an official server's cadence exists here.
+
+**Who walks with the player** (minions, djinns, the player's reflection, pets) goes on from leg to leg by the same rule, and makes for where she will be. They have caught up
+when they are near that place. How far behind her they start and stop (10 and 5 cells, a pet's 14) is as before, and ours. Nothing was recorded for them.
+
+**A way as wide as the body** (`WideStep`, switch `Game_POE2_WIDE_WAY`, on). The client lets a body only into cells whose walk value is above its object size. The server's
+way kept 2 cells at most from a wall, so its next corner at a door or a wall's edge was a cell that the client finds no way to, and a monster of size 3 or more stood there, on
+both sides, until the player went elsewhere. The way is looked for on those cells now; where there is none, by the old rule.
+
+**A search that ends before its aim** (monster 4098, `earth-look-join-mid4-titan`, 10:08:16.8): the aim lay on ground of value 2 at a wall's corner, too narrow for its size of 3, so
+the way could end only beside it; two neighbours' bodies (one in the middle of its dash) ended it two cells sooner still. The client's object stood one cell further on; the aim is counted from the object's own
+cell, so there it was another cell, of value 4, and was reached. No fault of the search. Where the client had the dashing neighbour at that moment is not recorded.
+
+**Slows and the client's speed** (`InstanceSessionPoe2.SpeedTold.cs`, switch `Game_POE2_SPEED_TOLD`, on). *Read* in build 27491293: an object walks at base × (1 +
+`0xed` / 10000) × (1 + `0xc1b` / 100) (`0x1422003a0`), and the getter only looks the two up in the object's stat list (`0x142b74a70`); no buff's own stat is reckoned in
+for a monster. *Recorded:* a centaur the server slowed by 30 % for 4 s after a hit went on at 37 to 38 cells a second, against 26.2 on the server. Until 2026-12-27 a slow went out as
+its buff alone. Now both stats are sent when they change:
+
+| Slow | Monster | Minion | Player |
+|---|---|---|---|
+| Maim, Hinder, Debilitate, grounds, oil, vines, whirls | `0xed` | (the server slows none by these) | `0xed`, in the sheet (as before) |
+| Chill, Temporal Chains, Overencumbrance | `0xc1b` | `0xc1b` (chill) | `0xc1b` |
+| Auras, Tailwind, Onslaught, the minions' own increases | `0xed` | `0xed` | `0xed`, in the sheet (as before) |
+
+The two give the server's own factor together, the 25 % floor of a monster included. A leg already begun goes on at the new speed (`MonsterWalk.Pace`). *Inferred, not seen in the game:*
+that `0xc1b` also slows the swings the client shows. *Ours:* looked at every 0.1 s; a slow that grows is told in steps of 1 %. A boss's servant without a body (`_daemons`) is left out.
+Test: `SpeedToldPoe2Tests`.
+
+**A strike out of a walk** is told only within reach of the place the monster has then, not at the edge of where it would come to. **A chase leg ends beside a body** (`FreeLeg`): one
+that would end in another monster's body ends before it (8 cells at least) or beside it (turned by up to 60 degrees), as the client's search has no way into a body. Monsters and minions go round standing bodies (chests, people, crystals) as the player does.
+
+**Known and left alone:** in a pack, monsters whose bodies already overlap can hold one another for seconds: the search leaves such bodies out and the step check refuses the step. With
+`Game_POE2_MONSTER_WAY_OUT=1` (the client's rule by its code; off until a film shows it) that does not happen in the simulation.

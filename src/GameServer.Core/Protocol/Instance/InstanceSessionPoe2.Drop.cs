@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -16,19 +18,32 @@ public sealed partial class InstanceSessionPoe2
         return null;
     }
 
-    // C→S 0x2b: the held item leaves the cursor (0xde) and lies at the player's cell as a WorldItem (0x2f7), picked up
+    // C→S 0x2b: the held item leaves the cursor (0xde) and lies at the player's cell, or the next free one, as a WorldItem (0x2f7), picked up
     // again as any drop (BeginPickup). The client sends it outside towns only (0x140171a00); one sent in a town is
     // refused, as the client offers Destroy there instead. Nothing held: nothing (the client sent it again on each click).
     private IReadOnlyList<byte[]> DropHeld(double now)
     {
         if (_area is { Town: true }) return [];
         if (_cursor.Items.FirstOrDefault() is not { } held || _cursor.Remove(held.Id) is not { } gone) return [];
-        var at = Walk.Cell(now);
+        var at = DropCell(Walk.Cell(now), held.Item);
         var ground = new WorldItemObjectPoe2(at.X, at.Y, held.Item);
         uint id = _nextItemId++;
         _groundItems[id] = ground;
+        using var together = SaveTogether();   // with its held flag (QuestItemLeft)
         ItemsChanged();
-        return [gone, InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob())];
+        return [gone, .. GroundItemMessage(id, ground),
+            .. QuestItemLeft(held.Item)];
+    }
+
+    // A quest item dropped is no longer held: its held flag goes (the pickup sets it again, PickupTick), so that its source
+    // gives it again when it is left there. Not when another one is carried.
+    private IReadOnlyList<byte[]> QuestItemLeft(Item item)
+    {
+        if (_itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { } type || _quests.QuestItemOf(type.Id) is not { } quest
+            || _mainInventory.Items.Any(e => e.Item.TypeHash == item.TypeHash) || !_questFlags.Remove(quest.Held)) return [];
+        _questFlags.ExceptWith(Poe2QuestTriggers.Outdated(_questFlags));
+        QuestFlagsChanged();
+        return _quests.FlagCount > 0 ? [InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags))] : [];
     }
 
     // C→S 0x17 /destroy: the held item is gone (0xde). The client's popup never offers it for a quest item (0x1401720e4:

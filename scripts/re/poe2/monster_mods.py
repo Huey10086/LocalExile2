@@ -2,7 +2,7 @@
 
     python scripts/re/poe2/monster_mods.py
 
-Run it after monster_varieties.py (it reads data/poe2/monster-varieties.json for the varieties' tags). From Mods.datc64,
+Run it after monster_varieties.py (it reads data/poe2/monster-varieties*.json for the varieties' tags). From Mods.datc64,
 Words.datc64 and MonsterVarieties.datc64:
 - innate: per rarity ("magic", "rare", "unique") the rarity's own mods, MonsterMagicN / MonsterRareN / MonsterUniqueN
   (Domain 3, GenerationType 3), every monster of the rarity has them: [Stats Id, value] each (their life, experience,
@@ -15,24 +15,30 @@ Words.datc64 and MonsterVarieties.datc64:
   trails, beacons, volatile plants ...) and aura ({buff: BuffDefinitions Id, radius: AuraRadius, allies}, from the
   BuffTemplate, or null);
 - words: the rare monster name parts, Words lists 3 (prefix) and 4 (suffix): [HASH32, text, spawnWeights];
-- tags: per variety in monster-varieties.json its MonsterVarieties Tags (Tags Ids);
+- tags: per variety in those files its MonsterVarieties Tags (Tags Ids);
+- drops: per variety in those files what its own mods (Mods, Special_Mods) say about its drops, summed by stat (DROP_STATS;
+  zeros left out): MonsterUniqueT2Boss's rarity, MonsterUniqueAct1BonusDropPenalty's quantity, the guarantees, no drops;
 - areas: per WorldAreas row the fields that set its monsters' rarity (PORTING-POE2.md, wave 66; the columns are
   unnamed in the community schema, the meanings are ours and documented there): magicPacks (+0x1f6 / 1000) and
   rareMonsters (+0x1fa / 1000), the least magic packs and rare monsters in the area (a fraction is the chance of one
   more); magicChance (+0x297) and rareChance (+0x29b), each pack's chance in 1/10000 to be magic or to have a rare;
   magicMods (+0x262) and rareMods (+0x252), weights of 1, 2, 3, ... affixes ([0] = not set, left empty); bosses, the
-  area's Bosses_MonsterVarietiesKeys (unique). Rows that set none of them are left out.
+  area's Bosses_MonsterVarietiesKeys and bosses.py's ROOM_VARIETIES (unique). Rows that set none of them are left out.
 """
 import json
 import os
 import sys
 
+import bosses
 import dat
+import variety_files
 
 OUT = os.path.join(dat.REPO, "data", "poe2", "monster-mods.json")
-VARIETIES = os.path.join(dat.REPO, "data", "poe2", "monster-varieties.json")
 MONSTER_DOMAIN = 3
 KINDS = {1: "prefix", 2: "suffix"}
+DROP_STATS = ("monster_dropped_item_quantity_+%", "monster_dropped_item_rarity_+%", "monster_drop_higher_level_gear",
+              "unique_monster_guarantee_one_rare", "unique_monster_guarantee_50%_magic_items",
+              "monster_no_drops", "monster_no_drops_or_experience")
 INNATE = {"magic": "MonsterMagic", "rare": "MonsterRare", "unique": "MonsterUnique"}
 
 
@@ -45,6 +51,12 @@ def stats_of(m, names):
         lo, hi = m[f"Stat{i}Value"]
         out.append([names[key], min(lo, hi), max(lo, hi)])
     return out
+
+
+def unique_bosses(area, varieties):
+    """The varieties that are unique in an area: its WorldAreas bosses and those its arena's room places beside them."""
+    return ([varieties[v]["Id"] for v in area["Bosses_MonsterVarietiesKeys"] or []]
+            + [v for v, a in bosses.ROOM_VARIETIES.items() if a == area["Id"]])
 
 
 def main():
@@ -93,24 +105,34 @@ def main():
                                 [[tags[t], v] for t, v in zip(w["SpawnWeight_Tags"], w["SpawnWeight_Values"])]])
     varieties = dat.table("MonsterVarieties")
     row_of = {r["Id"]: i for i, r in enumerate(varieties)}
-    wanted = [v["id"] for v in json.load(open(VARIETIES, encoding="utf-8"))] if os.path.exists(VARIETIES) else []
+    wanted = [v["id"] for v in variety_files.load()]
     variety_tags = {v: [tags[t] for t in varieties[row_of[v]]["Tags"]] for v in wanted if v in row_of}
+    drops = {}
+    for v in variety_tags:
+        row, sums = varieties[row_of[v]], {}
+        for k in (row["Mods"] or []) + (row["Special_Mods"] or []):
+            for stat, lo, _ in stats_of(mods[k], stats):
+                if stat in DROP_STATS and lo:
+                    sums[stat] = sums.get(stat, 0) + lo
+        if sums:
+            drops[v] = sums
     areas = {}
     for a in dat.table("WorldAreas"):
         rules = {"magicPacks": a["_51"] / 1000, "rareMonsters": a["_52"] / 1000, "magicChance": a["_70"],
                  "rareChance": a["_71"], "magicMods": a["_63"] if any(a["_63"]) else [],
                  "rareMods": a["_62"] if any(a["_62"]) else [],
-                 "bosses": [varieties[v]["Id"] for v in a["Bosses_MonsterVarietiesKeys"] or []]}
+                 "bosses": unique_bosses(a, varieties)}
         if any(rules.values()):
             areas[a["Id"]] = rules
-    out = {"innate": innate, "affixes": affixes, "words": words, "tags": variety_tags, "areas": areas}
+    out = {"innate": innate, "affixes": affixes, "words": words, "tags": variety_tags, "drops": drops, "areas": areas}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
         f.write("\n")
     print(f"{sum(len(r) for r in innate.values())} innate mods, {len(affixes)} affixes, "
-          f"{len(words['prefix'])}+{len(words['suffix'])} name words, {len(variety_tags)} varieties, {len(areas)} areas -> {OUT}", file=sys.stderr)
+          f"{len(words['prefix'])}+{len(words['suffix'])} name words, {len(variety_tags)} varieties, {len(drops)} with drop mods, {len(areas)} areas -> {OUT}", file=sys.stderr)
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

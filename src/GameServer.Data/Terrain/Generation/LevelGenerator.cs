@@ -24,9 +24,18 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// Act 1 load, Agents/docs/re/011-level-generation.md §3). The area seed (params +4) seeds the MT.</summary>
     public uint WorldMapSeed { get; init; }
 
+    /// <summary>PoE2: the area's terrain plugin (WorldAreas +0x1cc → TerrainPlugins Id), null without one. The client
+    /// makes them by name (<c>0x142180000</c>); ported: ShipPlugin (<see cref="LevelGenerator"/>'s
+    /// sub-areas), UltimatumPlugin (<see cref="DungeonTiler.UltimatumGraph"/>), DominusEstatePlugin (<see cref="EstatePlugin"/>).</summary>
+    public string? Plugin { get; init; }
+
     /// <summary>PoE2: the game's files (<see cref="LoadPoe2"/>), for the league feature rolls' tables (CoreLeagues, Tags,
     /// Incursion2EncounterTilePerArea, SpecialTiles; <see cref="Poe2LeagueFeatures"/>).</summary>
     public Func<string, byte[]?>? Read { get; init; }
+
+    /// <summary>1.0: the feature of the Conquerors league, for an area the official server made for a league character; null, as on
+    /// this server, places none (<see cref="Poe2LeagueFeatures"/>).</summary>
+    public string? Conquerors { get; init; }
 
     /// <summary>The area's row from the PoE2 tables (Data/Balance/*.datc64, PoE2 Steam build 26744644), read at the
     /// offsets the PoE2 client reads: WorldAreas +0x14 town, +0x2a
@@ -52,7 +61,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         }
         return new AreaInfo(areaId, areas.Bool(row, 0x14), tops, areas.Bool(row, 0x12a) || type == 0x29, areas.U16(row, 0x2a),
             areas.Bool(row, 0xdc), type, level, chance)
-        { Row = row, Act = areas.I32(row, 0x10), Read = read };
+        { Row = row, Act = areas.I32(row, 0x10), Plugin = areas.Ref(row, 0x1cc) is >= 0 and var plugin ? Dat("TerrainPlugins").String(plugin, 0) : null, Read = read };
     }
 }
 
@@ -147,7 +156,7 @@ public static class LevelGenerator
         {
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
-                Secondaries = secondaries, Town = area.IsTown, NobleTerraces = area.Id == "G5_15",
+                Secondaries = secondaries, Town = area.IsTown, NobleTerraces = area.Id == "G5_15", Plugin = area.Plugin, Level = area.Level,
             };
             grid = tiler.Generate(topology.Graph, orientation);
             records = tiler.Records;
@@ -183,7 +192,7 @@ public static class LevelGenerator
     /// area's), <c>Next(count)</c>, then <c>Next(840)</c> → <c>0x14299da50</c> with the picked topology's orientation
     /// mask. The node filter <c>0x142036490</c> (league= nodes) is left to <see cref="TileGraphGenerator.Prepare"/>,
     /// which stops on them.</summary>
-    static List<(string Graph, int Orientation)> SubAreas(TerrainCache files, AreaInfo area, string graphPath, int variant,
+    internal static List<(string Graph, int Orientation)> SubAreas(TerrainCache files, AreaInfo area, string graphPath, int variant,
         ExtraRoomPool pool, LevelRandom rng, List<string> notes)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
@@ -205,6 +214,9 @@ public static class LevelGenerator
             notes.Add($"sub-area {id}: {topology.Graph}, orientation {orientation}");
             result.Add((topology.Graph, orientation));
         }
+        // PoE2 0x14244e670: the terrain plugins' hook +0x20 runs before the graph's sub-areas. ShipPlugin's (0x14228f100)
+        // adds the world area G4_ship: the ship's interior beside each island of Act 4.
+        if (area.Plugin == "ShipPlugin") Add("G4_ship", area.SubArea?.Invoke("G4_ship"));
         foreach (var id in ids) Add(id, area.SubArea?.Invoke(id));
         // 0x142047540, then: each row in the extra room pool that names a world area (+0x51) adds it the same way
         // (0x1420471f0; a row with rooms passes its first room as the topology, which names no Topologies row, so the
@@ -228,6 +240,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The area is a town (WorldAreas IsTown): the walkability pass lets an area transition tile be enclosed.</summary>
     public bool Town { get; init; }
     public bool NobleTerraces { get; init; }
+
+    /// <summary>The area's terrain plugin and level (<see cref="AreaInfo"/>).</summary>
+    public string? Plugin { get; init; }
+    public int Level { get; init; } = 1;
 
     /// <summary>The sub-areas' subgraphs (graph, orientation), placed beside the primary (<c>0x142047e50</c>).</summary>
     public List<(string Graph, int Orientation)> Secondaries { get; init; } = [];
@@ -362,6 +378,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 
     /// <summary>The subgraph records so far (generator +0x30), for <see cref="FeatureWeight"/>.</summary>
     List<Subgraph> _records = [];
+    /// <summary>The dungeon records' room layouts so far, by record (generator +0x1d0), for <see cref="EstatePlugin"/>.</summary>
+    Dictionary<int, DungeonMap> _layouts = [];
     /// <summary>Generator +8: a dungeon record's tiling placed a tile at a height (its map view's +0x20, set by
     /// <c>0x141ffb870</c>; <c>0x14203c900</c> ORs it in). The outer ground fixes heights only then (<c>0x142044f30</c> passes it
     /// to <c>0x14201db80</c>): MapSideArea2_6, MapWorldsElder_Refinery and Menagerie_Mammals place none.</summary>
@@ -389,6 +407,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         var (gw, gh) = PlaceSecondaries(records);
         var grid = new TileGrid(gw, gh) { CheckGrounds = false, GroundFlags = g => files.Ground(g)?.Flags ?? 0, Unmirrored = files.Unmirrored };
         var outers = new List<Action>();
+        var lastOverlays = new List<Action>();
         var roomsOf = new List<IReadOnlyList<PlacedRoom>>();
         // 0x142049d10: with rows in the pool, the weight to share them by is the sum of the subgraphs' masters' +0x152
         // (0x14204bfa0); +0x152 is taken to default to 0 (no trace drew 0x141d8bba0's remainder roll), and a master
@@ -412,17 +431,20 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 var tgStore = store = gen.Store;
                 roomsOf.Add(gen.Rooms);
                 outers.Add(() => OuterTileGraph(r, grid, tgStore, tgFills));
+                if (LastOverlays(r).Count != 0) throw new NotSupportedException($"{r.Path}: a third overlay pass in a tile graph subgraph is not ported");
             }
             else
             {
-                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Town = Town, _records = records, _fixHeights = _fixHeights };
+                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Town = Town, Plugin = Plugin, Level = Level, _records = records, _layouts = _layouts, _fixHeights = _fixHeights };
                 t.Tilise(r, grid, records, i);
                 store = t._store;
                 roomsOf.Add(t._placed);
                 outers.Add(() => t.Outer(r));
+                lastOverlays.Add(() => t.ThirdOverlays(r));
             }
-            // 0x1420452e0 after the layout: the TileSet's post-unique tiles over the subgraph's view (0x14203ece0).
-            PostUniqueTiles.Run(rng, grid, vx, vy, vw, vh, store, notes);
+            // 0x1420452e0 after the layout: the TileSet's post-unique tiles over the record's rectangle, margins and all (0x14203ece0; 1.0
+            // 0x142446890 reads +0x40 and +0x48 as the doodad stage does): a border tile that reaches over the view is a place too.
+            PostUniqueTiles.Run(rng, grid, r.X, r.Y, r.W, r.H, store, notes);
         }
         LevelGenerator.HeightStage?.Invoke("outer<", grid);
         for (int i = records.Count - 1; i >= 0; i--) outers[i]();
@@ -434,6 +456,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         for (int i = 0; i < records.Count; i++)
             if (i <= Secondaries.Count || records[i].Master.ContainsKey("CountAsPrimary"))
                 new GroundStages(grid, records[i].X, records[i].Y, records[i].W, records[i].H, files).Walkability(TileGraphGenerator.ImpassableGround, files.HasTransition, Town);
+        foreach (var run in lastOverlays) run();
         new GroundStages(grid, 0, 0, grid.Width, grid.Height, files).FlagBorder();
         // 0x14204cbd0: tile heights in levels become the client's units, each tile origin by the StoreyHeight of the
         // last record whose rectangle holds it (0x141d77a90), else the first's.
@@ -500,14 +523,14 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         _fills = master.TryGetValue("FillTiles", out var gft) ? files.FillTiles(TerrainText.Resolve(masterPath, gft)) : [];
         int unit = int.Parse(master.GetValueOrDefault("RoomUnitSize", "1"));
         int raised = grid.RaisedPlacements;
-        var map = Layout(r.Path, r.Orientation, masterPath, master, unit, index == 0, r.Parent <= 0);
+        var map = Layout(r.Path, r.Orientation, masterPath, master, unit, index == 0, r.Parent <= 0, index);
+        _layouts[index] = map;
         // Room k starts at the view's corner plus (unit − overlap) × its cell.
         int step = unit - map.Overlap;
         _ox = r.X + r.Margins.Left;
         _oy = r.Y + r.Margins.Top;
         // The tiler's view (0x1420f3480 +8, which its fill keeps): the subgraph's rectangle inside its margins.
         _view = (_ox, _oy, r.X + r.W - r.Margins.Right, r.Y + r.H - r.Margins.Bottom);
-        _record = (r.X, r.Y, r.X + r.W, r.Y + r.H);
         if (_ox < 0 || _oy < 0 || _ox + step * map.Width + map.Overlap > grid.Width || _oy + step * map.Height + map.Overlap > grid.Height)
             throw new InvalidOperationException($"Subgraph {r.Path} extends outside the TileMap!");
         _overlap = map.Overlap;
@@ -593,7 +616,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (r.Master.TryGetValue("OuterGroundType", out var outerGround))
         {
             var ground = files.Ground(TerrainText.Resolve(r.MasterPath, outerGround)) ?? throw new FileNotFoundException(outerGround);
-            OuterGroundStart(grid, OuterTile(files, fills, ground), view, fixHeights: false);
+            OuterGroundStart(grid, OuterTile(files, fills, ground), view, fixHeights: false, r.Master);
         }
         if (r.Margins == (0, 0, 0, 0)) return;
         new OuterBuffer(files, rng, new OuterBuffer.View(grid, r.X, r.Y, r.W, r.H), view.Item1 - r.X, view.Item2 - r.Y,
@@ -611,6 +634,28 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             _view.X1 - r.X, _view.Y1 - r.Y, _store, _fills, notes) { NobleTerraces = NobleTerraces }.Run();
     }
 
+    List<OverlayPass> LastOverlays(Subgraph r) => r.Master.TryGetValue("Overlays", out var toy)
+        ? [.. Overlays.Parse(files, TerrainText.Resolve(r.MasterPath, toy)).Where(p => (p.Passes & 4) != 0)] : [];
+
+    /// <summary>1.0 <c>0x142450f60</c>: the overlay passes with the third switch (Aggorat, G3_11), for each subgraph in
+    /// order once all have their outer ground, on the view of its record's rectangle, margins included. The overlay object
+    /// is a new one, so the rooms' limits count from 0 again and the record's rooms so far are closed to it.</summary>
+    void ThirdOverlays(Subgraph r)
+    {
+        var passes = LastOverlays(r);
+        if (passes.Count == 0) return;
+        var tiler = new RoomTiler(rng, _grid, r.X, r.Y, _store) { TilePlaced = Listen };
+        var fillRooms = new List<PlacedRoom>();
+        var fill = new Fill(files, rng, _grid, r.X, r.Y, r.W, r.H, _store, _fills, fillRooms, notes)
+            { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles, PoolCandidates = (t, k) => pool.Candidates(files, t, k) };
+        var overlays = new Overlays(files, rng, notes, _grid, r.X, r.Y, r.W, r.H, tiler, _placed,
+            int.Parse(r.Master.GetValueOrDefault("RoomOverlap", "1")), pool.Placed, dungeon: true)
+            { FillEntry = (x, y, g, open) => fill.FillEntry(x, y, g, open) };
+        foreach (var pass in passes) overlays.Run(pass, saveTiles: true);
+        _placed.AddRange(tiler.Rooms);
+        _placed.AddRange(fillRooms);
+    }
+
     /// <summary>The tag of a Sanctum floor's rooms when the server sends none: SanctumRooms row 0's room
     /// (Cellar_Explore_1_1, Id +0, ArmFile +8), on every floor. Null when no SanctumRooms row lies beside
     /// <paramref name="masterPath"/> (not a Sanctum floor).</summary>
@@ -624,10 +669,24 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         return (files.Room(arm) ?? throw new FileNotFoundException(arm)).Tag;
     }
 
+    /// <summary>UltimatumPlugin (the Trial of Chaos, G3_10; <c>0x1422e6f10</c>, map size <c>0x1422e7720</c>) builds the first
+    /// graph itself: "entrance", the trial rooms the instance was given, the end, "exit_ruin" and the two trialmaster graphs,
+    /// in a row of cells. No server data gives rooms here, and without any that is the file's graph but for the end:
+    /// below area level 75 it is "end_lowlevel", without the way to the trialmaster ("teleport1").</summary>
+    internal static void UltimatumGraph(TileGraph graph, int level)
+    {
+        if (level >= 75) return;
+        foreach (var end in graph.Nodes.Where(n => n.Tag == "end"))
+        {
+            end.Tag = "end_lowlevel";
+            end.Descriptions.Remove("teleport1");
+        }
+    }
+
     /// <summary><c>0x14203c900</c> for a graph of several nodes: the exist rolls (as for tile graphs), then the rooms
     /// on a grid of the graph's size in room units (<c>0x1421038d0</c>).</summary>
     DungeonMap Layout(string graphPath, int graphOrientation, string masterPath, Dictionary<string, string> master, int unit, bool primary,
-        bool share = true)
+        bool share = true, int index = 0)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         // A Sanctum floor's .dgr is one node tagged "land"; the client rebuilds the first graph (0x141f5e790): 6 × 4
@@ -640,6 +699,11 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             (graph.Width, graph.Height) = (6, 4);
             graph.Nodes = [new GraphNode { Tag = land, Descriptions = ["default"] }, new GraphNode { X = 4 * 23, Y = 2 * 23, Tag = land }];
         }
+        if (primary && Plugin == "UltimatumPlugin") UltimatumGraph(graph, Level);
+        var estate = index == 2 && Plugin == "DominusEstatePlugin" ? new EstatePlugin(files, rng, notes) : null;
+        Dictionary<string, IReadOnlyList<string>> EstateGroups(int record) =>
+            FileGroups(TerrainText.Resolve(_records[record].MasterPath, _records[record].Master.GetValueOrDefault("FileGroups")
+                ?? throw new InvalidOperationException("No FileGroups specified in upper floor master file")));
         // PoE2 0x141fff370: the record's orientation turns the graph right after loading it (0x141d220b0: the tile graph's
         // turn without its x / y lock swap), so the nodes sit at their turned cells.
         if (graphOrientation is >= 1 and <= 7)
@@ -647,6 +711,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             graph.Turn(graphOrientation, t => files.Edge(t) ?? throw new FileNotFoundException(t), tileGraph: false);
             notes.Add($"dungeon graph {graphPath}: turned by orientation {graphOrientation} to {graph.Width} x {graph.Height}");
         }
+        // The plugins' graph hook (0x142444f19) comes after the turn (0x142444e72).
+        estate?.Graph(graph, graphOrientation, _layouts[1], EstateGroups(1));
         TileGraphGenerator.Prepare(graph, rng, primary);
         // A subgraph whose parent is the first takes its share of the extra terrain rows.
         if (share) pool.Spread(FeatureWeight(graphPath, _records, false), rng);
@@ -663,6 +729,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         var outerGround = master.TryGetValue("OuterGroundType", out var og) ? TerrainText.Resolve(masterPath, og) : null;
         new DungeonLayout(files, rng, notes, graph, roomSet, map, graphOrientation, swap, LevelGenerator.DungeonStage,
             groups is null ? null : g => groups.GetValueOrDefault(g), outerGround, pool, fillLevel).Run();
+        estate?.Project(_layouts[1], map, EstateGroups(1), EstateGroups(2));
         return map;
     }
 
@@ -785,8 +852,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// the slot height plus the room's; then the room's vertex grounds, and every vertex of the room still without a
     /// ground takes the ground at the mission tile's corner. A plain slot (no tag or edges, one ground) on an empty entry
     /// first tries a fill tile of the master's FillTiles for its ground, as a fill room's (<see cref="Fill.FillSlot"/>).
-    /// Ground checks (map +0x10) are off while the slots are tiled. Nested mission tiles and the pool's own tiles
-    /// (+0x90) are not ported.</summary>
+    /// Ground checks (map +0x10) are off while the slots are tiled. Nested mission tiles are not ported.</summary>
     void TiliseInjected(RoomDef room, int o, int x, int y, int height)
     {
         var (w, h) = Orientation.Size(o, room.Width, room.Height);
@@ -824,7 +890,11 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 }
                 var list = _store.Candidates(slot.Tag, key);
                 // The pool's own tiles (+0x90; PoE2's Incursion waygate tile) when the tile set has none.
-                if (list.Count == 0) list = pool.Candidates(files, slot.Tag, key);
+                if (list.Count == 0 && pool.Candidates(files, slot.Tag, key) is { Count: > 0 } second)
+                {
+                    Fill.PlacePoolTile(rng, _grid, second, tx, ty, (short)(slot.Height + height));
+                    continue;
+                }
                 if (list.Count == 0) throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile (mission tiles are not ported here)");
                 if (_grid[tx, ty] is not null) continue;
                 for (int tries = 0; ; tries++)
@@ -942,7 +1012,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 PendingFill(x, y, key, b.Height, (b.Flags & 1) != 0);
                 continue;
             }
-            if (!PlaceOverlap(key, "", x, y, b.Height)) throw new InvalidOperationException($"Could not find matching overlap tile at ({x}, {y})");
+            if (!PlaceOverlap(key, "", x, y, b.Height)) throw new InvalidOperationException($"Could not find matching overlap tile at ({x}, {y}): {key}, height {b.Height}");
             b.Flags |= 0x20;
             UntaggedDoorway(x, y, key);
         }
@@ -1228,7 +1298,6 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     }
 
     readonly List<(int X, int Y, string? Ground, short Height, bool Accessible)> _fillRecords = [];
-    (int X0, int Y0, int X1, int Y1) _record;
     // Tiler +0x40 (0x1420f8df0): placed tiles with an edge type of the FillTiles object's +0x140 list.
     readonly List<(int X, int Y, int Index)> _edgeRecords = [];
     List<EdgePoint> _edgePoints = [];
@@ -1399,13 +1468,26 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         return true;
     }
 
+    /// <summary>The master's "OuterFillHeightOverride" (the .tsi reader sets master +0x155 to its value and +0x164 to 1; PoE2
+    /// 1.0 <c>0x142da0c16</c>, <c>0x1423f0930</c>): the height of every outer fill tile. A master that says it, 0 included, has
+    /// no height fixing (<c>0x14242b5da</c>). Null without the line.</summary>
+    static sbyte? OuterHeight(Dictionary<string, string> master) =>
+        master.TryGetValue("OuterFillHeightOverride", out var text) ? sbyte.Parse(text.Trim(), System.Globalization.CultureInfo.InvariantCulture) : null;
+
+    /// <summary>Whether a dungeon's outer ground goes through the height fixing: some tile was placed at a height, the ground
+    /// has no .gt flag 1 and the master gives no height of its own.</summary>
+    internal static bool FixesHeights(bool raised, GroundType ground, Dictionary<string, string> master) =>
+        raised && (ground.Flags & 1) == 0 && OuterHeight(master) is null;
+
     /// <summary><c>0x14201db80</c> up to the height fixing: the view's vertices with flag 1 get flag 2. Without
-    /// <paramref name="fixHeights"/> (a tile graph's call, param_3 = 0, or an outer ground with .gt flag 1) every spot on
+    /// <paramref name="fixHeights"/> (a tile graph's call, param_3 = 0, or not <see cref="FixesHeights"/>) every spot on
     /// the tile's grid where it fits takes the tile at orientation 0 (<c>0x14201e4f0</c>: the footprint's vertices take
-    /// the plain height, master +0x153 taken as 0, and flag 2), no draw, and null comes back; else the grid's start
+    /// the plain height, <see cref="OuterHeight"/>, and flag 2), no draw, and null comes back; else the grid's start
     /// (0, or 1 for a grid of 3 one entry out).</summary>
-    internal static int? OuterGroundStart(TileGrid grid, TileDef tile, (int X0, int Y0, int X1, int Y1) view, bool fixHeights)
+    internal static int? OuterGroundStart(TileGrid grid, TileDef tile, (int X0, int Y0, int X1, int Y1) view, bool fixHeights,
+        Dictionary<string, string> master)
     {
+        sbyte height = OuterHeight(master) ?? 0;
         var (x0, y0, x1, y1) = view;
         int a = OuterAlign(tile, view), tw = tile.Width, th = tile.Height, vw = x1 - x0, vh = y1 - y0;
         for (int y = y0; y <= y1; y++)
@@ -1420,23 +1502,23 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                         for (int u = 0; u <= tw; u++)
                         {
                             ref var c = ref grid.Corner(x + u, y + v);
-                            c.Height = 0;
+                            c.Height = height;
                             c.Flags |= 2;
                         }
-                    grid.Place(tile, 0, x, y, 0);
+                    grid.Place(tile, 0, x, y, height);
                 }
         return null;
     }
 
     /// <summary><c>0x142044f30</c> → <c>0x14201db80</c>: with the master's OuterGroundType, the vertices with a ground
     /// get flag 2, then the empty entries take that ground's first fill tile (<c>0x141feffb0</c>; "any" orientation
-    /// becomes 0), no draw. For a dungeon whose outer ground has no flag 1 (and master +0x161 clear, taken to be so)
-    /// the heights are fixed: row by row, an empty entry with a written height at a corner takes the middle of its
+    /// becomes 0), no draw. For a dungeon whose outer ground has no flag 1 and whose master gives no
+    /// <see cref="OuterHeight"/> the heights are fixed: row by row, an empty entry with a written height at a corner takes the middle of its
     /// corners' heights (<c>0x14201ec30</c> / <c>0x14201e930</c>), the others wait for the next round ("Could not fix
     /// heights in dungeon" when a round settles none); then, up to 15 times, every outer tile (also those the fill
     /// laid) whose corners' middle differs takes it (<c>0x14201ed90</c>, <c>0x141d82d00</c>), until no tile moved by
     /// more than one level. Only 1 × 1 outer tiles are ported (<c>0x14201e4f0</c> also lays 3 × 3 ones on a grid of
-    /// 3), the subgraph margins (master +0x170..+0x173) are taken as 0 and the plain height (master +0x153) as 0.</summary>
+    /// 3), the subgraph margins (master +0x170..+0x173) are taken as 0.</summary>
     void OuterGround(Dictionary<string, string> master, string masterPath)
     {
         if (!master.TryGetValue("OuterGroundType", out var gt)) return;
@@ -1446,7 +1528,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // The view is the subgraph's rectangle (0x141ffb6c0): the layout inside the outer buffer, which 0x14201ffa0 fills.
         var (x0, y0, x1, y1) = _view;
         var tile = OuterTile(files, _fills, ground);
-        if (OuterGroundStart(_grid, tile, _view, fixHeights: _fixHeights.Value && (ground.Flags & 1) == 0) is not { } a) return;
+        if (OuterGroundStart(_grid, tile, _view, FixesHeights(_fixHeights.Value, ground, master), master) is not { } a) return;
         int tw = tile.Width, th = tile.Height, vw = x1 - x0, vh = y1 - y0;
         bool Fits(int x, int y) => OuterFits(_grid, tile, _view, a, x, y);
         // 0x14201e930: the written heights at the four corners of the tile covering the entry (1 × 1 when empty).
@@ -1540,10 +1622,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 
     /// <summary>Room data +0xa (<c>0x141ff4e70</c>, which clears it first): a fill room (+9,
     /// <see cref="DungeonRoomSet.IsFill"/>) whose slots' four key grounds are all in the room ground's class (none or .gt
-    /// flag 4, or neither). The "special" rooms of 1_3_9 (dockarm_end_special*.arm) do not have it.</summary>
-    bool OwnGround(DungeonRoom room)
+    /// flag 4, or neither). PoE2 1.0 (<c>0x1423f4d00</c>, after the reader's <c>0x1423f37a0</c>) also gives it to every
+    /// room whose dictionary has fewer than two entries, and there the emptied tag of a "special" room counts as none
+    /// (G3_2_1's incursion_01.arm).</summary>
+    internal static bool OwnGround(TerrainCache files, DungeonRoom room)
     {
-        if (!DungeonRoomSet.IsFill(room)) return false;
+        if (room.Def is { DictionaryCount: < 2 }) return true;
+        if (!DungeonRoomSet.IsFill(room with { Tag = room.Def?.Tag ?? room.Tag })) return false;
         bool Open(string? g) => g is null || ((files.Ground(g)?.Flags ?? 0) & 4) != 0;
         bool open = Open(room.Def!.Key.Grounds[0]);
         foreach (var slot in room.Def.Slots)
@@ -1588,7 +1673,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             }
             int ox = _ox + step * p.X, oy = _oy + step * p.Y;
             // Room data +0xa with a ground at +0x13a (the key's first corner): the room's own ground in place of the default.
-            string? own = OwnGround(p.Room) && def.Key.Grounds[0] is { } rg ? rg : fallback;
+            string? own = OwnGround(files, p.Room) && def.Key.Grounds[0] is { } rg ? rg : fallback;
             for (int v = y0; v < yn; v++)
                 for (int u = x0; u < xn; u++)
                 {
@@ -1637,13 +1722,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         bool check = _grid.CheckGrounds;
         _grid.CheckGrounds = false;
         var passes = master.TryGetValue("Overlays", out var toy) ? Overlays.Parse(files, TerrainText.Resolve(masterPath, toy)) : [];
-        var tiler = new RoomTiler(rng, _grid, _record.X0, _record.Y0, _store) { TilePlaced = (tile, o, x, y) => Listen(tile, o, x + _record.X0 - vx, y + _record.Y0 - vy) };
-        // The overlays' view is the whole record, its margins included (0x1420f3480 +8 → 0x141ffe240; ExpeditionCemetery's
-        // GraveWater overlay reaches into the outer buffer's margin).
-        var overlays = passes.Count == 0 ? null : new Overlays(files, rng, notes, _grid, _record.X0, _record.Y0, _record.X1 - _record.X0, _record.Y1 - _record.Y0, tiler,
+        var tiler = new RoomTiler(rng, _grid, vx, vy, _store) { TilePlaced = Listen };
+        // The overlays' view is the tiler's, inside the record's margins (PoE2 27491293: 0x142444d10 builds it from the
+        // master's margins, 0x14247b296 passes it on), so no spot starts or ends in a margin.
+        var overlays = passes.Count == 0 ? null : new Overlays(files, rng, notes, _grid, vx, vy, vx1 - vx, vy1 - vy, tiler,
             [.. layoutRooms, .. _fillRooms], int.Parse(master.GetValueOrDefault("RoomOverlap", "1")), pool.Placed, dungeon: true);
         // Both dungeon passes save the tiles under a room (0x141fff1a0 param 3).
-        if (overlays is not null) overlays.FillEntry = (x, y, g, open) => fill.FillEntry(x + _record.X0 - vx, y + _record.Y0 - vy, g, open);
+        if (overlays is not null) overlays.FillEntry = (x, y, g, open) => fill.FillEntry(x, y, g, open);
         foreach (var pass in passes.Where(p => (p.Passes & 1) != 0)) overlays!.Run(pass, saveTiles: true);
         foreach (var (x, y, ground, height, accessible) in _fillRecords.OrderBy(r => r.X).ThenBy(r => r.Y))
         {
@@ -1766,63 +1851,32 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (pool.Shrines != 0) ShrineRound(rooms, placed, fill, true);
     }
 
-    /// <summary>The dungeon path's pre-unique rooms (PoE2 build 26744644: <c>0x1420ce230</c> calls it after the unique
-    /// rooms <c>0x1420cd0d0</c> and the shrines <c>0x1420cd950</c>). With "preunique" rooms in
-    /// the RoomSet (+0x148, 16-byte entries: the room and its .rs line's orientation mask), the openings once
-    /// (<c>0x1420cce80</c>, <see cref="DungeonOpenings"/>), then each room in list order (<c>0x1420cdf30</c>): the
-    /// openings in order, an orientation <c>Next(840)</c> from the mask drawn for every one tried, the first where the
-    /// turned room lies inside the view on empty entries (<c>0x141d1aa00</c>) takes it, tilised (<c>0x141f9b630</c>, kind
-    /// 0xb) at the vertex's height with the vertex's ground, open when that has none or .gt flag 4. One that fits nowhere
-    /// is fatal ("Failed to place pre-unique room", 0x143519c80). The tile graphs' copy is <c>0x1420ab740</c>
-    /// (<see cref="TileGraphGenerator"/>). Ogham Village (G1_13_2, 1_13's generate.rs) places its story glyph room
-    /// (<c>story_glyph_01.arm</c>, VillageGlyph1) here.</summary>
+    /// <summary>The dungeon path's pre-unique room (1.0 <c>0x14247a8e0</c>, called after the unique rooms and the shrines).
+    /// With "preunique" rooms in the RoomSet (+0x148, 16-byte entries: the room and its .rs line's orientation mask), the
+    /// fill records are shuffled in place (<c>Next(count)</c>, then the shuffle) and the first room of the list (only that
+    /// one) goes on the first record that is accessible, whose ground is none or .gt flag 8, and where the turned room lies
+    /// inside the view on empty entries (<c>0x1421891d0</c>); an orientation <c>Next(840)</c> from the mask is drawn for
+    /// every record tried. Tilised (<c>0x1423e8f70</c>, kind 0xb) at the record's height with its ground, open. One that
+    /// fits nowhere is fatal ("Failed to place pre-unique room"). The tile graphs' copy (<see cref="TileGraphGenerator"/>)
+    /// tries single entries instead, as this one did before 1.0. Ogham Village (G1_13_2, 1_13's generate.rs) places its story
+    /// glyph room (<c>story_glyph_01.arm</c>, VillageGlyph1) here.</summary>
     void PreUniqueRooms(Dictionary<string, string> master, string masterPath, Fill fill)
     {
-        var rooms = RoomSetOf(master, masterPath).All.Where(r => r.Tag == "preunique" && r.Def is not null).ToList();
-        if (rooms.Count == 0) return;
+        if (RoomSetOf(master, masterPath).All.FirstOrDefault(r => r.Tag == "preunique" && r.Def is not null) is not { } room) return;
         var (vx, vy, vx1, vy1) = _view;
-        int vw = vx1 - vx, vh = vy1 - vy;
-        var openings = DungeonOpenings();
-        foreach (var room in rooms)
+        rng.Next((uint)_fillRecords.Count);
+        rng.Shuffle(_fillRecords);
+        foreach (var (x, y, ground, height, accessible) in _fillRecords)
         {
-            bool done = false;
-            foreach (var (x, y) in openings)
-            {
-                int o = LevelRandom.OrientationFromMask((byte)room.Mask, rng.Next(840u));
-                var (w, h) = Orientation.Size(o, room.Def!.Width, room.Def.Height);
-                if (x >= vw || x + w > vw || y >= vh || y + h > vh || !Empty(vx + x, vy + y, w, h)) continue;
-                ref var c = ref _grid.Corner(vx + x, vy + y);
-                string? ground = c.Ground;
-                bool open = ground is null || ((files.Ground(ground)?.Flags ?? 0) & 4) != 0;
-                notes.Add($"pre-unique room {Path.GetFileName(room.Path)} o{o} at ({vx + x}, {vy + y})");
-                fill.PlaceRoom(room.Def, x, y, o, c.Height, ground, open);
-                done = true;
-                break;
-            }
-            if (!done) throw new InvalidOperationException($"Failed to place pre-unique room {room.Path}");
+            int o = LevelRandom.OrientationFromMask((byte)room.Mask, rng.Next(840u));
+            var (w, h) = Orientation.Size(o, room.Def!.Width, room.Def.Height);
+            if (!accessible || ground is not null && ((files.Ground(ground)?.Flags ?? 0) & 8) == 0) continue;
+            if (x >= vx1 || x + w > vx1 || y >= vy1 || y + h > vy1 || !Empty(x, y, w, h)) continue;
+            notes.Add($"pre-unique room {Path.GetFileName(room.Path)} o{o} at ({x}, {y})");
+            fill.PlaceRoom(room.Def, x - vx, y - vy, o, height, ground, true);
+            return;
         }
-    }
-
-    /// <summary><c>0x1420cce80</c>: the view's entries, row by row (view-relative), that are empty, whose vertex has no
-    /// ground or one with .gt flags 4 and 8, and whose vertex has no flag 8; <c>Next(count)</c> (its value unused), then
-    /// shuffled (<c>0x1420e4920</c>). The tile graphs' <c>Openings</c> on the dungeon tiler's view.</summary>
-    List<(int X, int Y)> DungeonOpenings()
-    {
-        var (vx, vy, vx1, vy1) = _view;
-        var list = new List<(int X, int Y)>();
-        for (int y = 0; y < vy1 - vy; y++)
-            for (int x = 0; x < vx1 - vx; x++)
-            {
-                if (_grid[vx + x, vy + y] is not null) continue;
-                ref var c = ref _grid.Corner(vx + x, vy + y);
-                int flags = c.Ground is null ? 0 : files.Ground(c.Ground)?.Flags ?? 0;
-                if (c.Ground is not null && (flags & 0xc) != 0xc) continue;
-                if ((c.Flags & 8) != 0) continue;
-                list.Add((x, y));
-            }
-        rng.Next((uint)list.Count);
-        rng.Shuffle(list);
-        return list;
+        throw new InvalidOperationException($"Failed to place pre-unique room {room.Path}");
     }
 
     // 0x141d1aa00: a w × h block of empty entries on the map.
@@ -2140,6 +2194,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 sealed class TileStore
 {
     readonly Dictionary<(string Tag, TileKey Key), List<(TileDef Tile, int Orientation, int Weight)>> _byKey = [];
+
+    /// <summary>The second index: the tiles with a height at a corner whose ground lacks flag 1, under their key with
+    /// those heights at 0 (PoE2 1.0 <c>0x1421855a0</c>; the tag record's +0x18, beside the exact keys at +0).</summary>
+    readonly Dictionary<(string Tag, TileKey Key), List<(TileDef Tile, int Orientation, int Weight)>> _flattened = [];
     readonly HashSet<(string Tag, string? Top, string? Right, string? Bottom, string? Left)> _edges = [];
     readonly Dictionary<(string Tag, string? Top, string? Right, string? Bottom, string? Left), List<(int W, int H)>> _sizes = [];
     readonly Dictionary<(string? Top, string? Right, string? Bottom, string? Left, int W, int H), List<(TileDef Tile, int Orientation, int Weight)>> _bySize = [];
@@ -2169,6 +2227,11 @@ sealed class TileStore
                 var key = (tile.Tag, tile.Key.Rotate(o));
                 if (!_byKey.TryGetValue(key, out var list)) _byKey[key] = list = [];
                 list.Add((tile, o, weight));
+                if (Flatten(key.Item2) is { } flat)
+                {
+                    if (!_flattened.TryGetValue((tile.Tag, flat), out var fl)) _flattened[(tile.Tag, flat)] = fl = [];
+                    fl.Add((tile, o, weight));
+                }
                 var k = key.Item2.Edges;
                 _edges.Add((tile.Tag, k[0], k[1], k[2], k[3]));
                 var sizes = _sizes.TryGetValue((tile.Tag, k[0], k[1], k[2], k[3]), out var sl) ? sl : _sizes[(tile.Tag, k[0], k[1], k[2], k[3])] = [];
@@ -2187,22 +2250,26 @@ sealed class TileStore
     }
 
     /// <summary><c>0x141d81f70</c>: the tiles (with their orientation) whose key is this one, its grounds left out of
-    /// keys dropped first (<c>0x141d813c0</c>). With none, the corners whose ground has no flag 1 lose their height
-    /// and the lookup repeats.</summary>
+    /// keys dropped first (<c>0x141d813c0</c>). With none, those filed under it with their free corner heights at 0
+    /// (PoE2 1.0 <c>0x142185fb0</c>); with none again, the corners whose ground has no flag 1 lose their height and the
+    /// lookup repeats.</summary>
     public List<(TileDef Tile, int Orientation, int Weight)> Candidates(string tag, TileKey key)
     {
         var k = key.Clone();
         for (int c = 0; c < 4; c++)
             if (_files.Ground(k.Grounds[c]) is { IgnoredInKeys: true }) k.Grounds[c] = null;
-        if (_byKey.TryGetValue((tag, k), out var list) && list.Count != 0) return list;
-        bool changed = false;
+        if (_byKey.TryGetValue((tag, k), out var list) || _flattened.TryGetValue((tag, k), out list)) return list;
+        return Flatten(k) is { } flat ? Candidates(tag, flat) : [];
+    }
+
+    /// <summary>The key with the height of each corner whose ground lacks flag 1 at 0; null when that changes nothing.</summary>
+    TileKey? Flatten(TileKey key)
+    {
+        TileKey? flat = null;
         for (int c = 0; c < 4; c++)
-            if (k.Heights[c] != 0 && k.Grounds[c] is { } g && ((_files.Ground(g)?.Flags ?? 0) & 1) == 0)
-            {
-                k.Heights[c] = 0;
-                changed = true;
-            }
-        return changed ? Candidates(tag, k) : [];
+            if (key.Heights[c] != 0 && key.Grounds[c] is { } g && ((_files.Ground(g)?.Flags ?? 0) & 1) == 0)
+                (flat ??= key.Clone()).Heights[c] = 0;
+        return flat;
     }
 
     /// <summary>Some tile has the tag (the tag map holds it).</summary>

@@ -6,10 +6,11 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>SKILL-05: a channelled gem and Echo of Kalandra's copy when a ring that gave the gem's strength comes off.</summary>
-[Collection(nameof(Poe2Uniques))]
+[Collection(SharedState.Name)]
 public class InstanceGemsPoe2TestsSword : IDisposable
 {
-    const uint Ring1 = 7, AttackId = InstanceGemsPoe2.FirstGemSkillId;
+    const uint Ring1 = 7;
+    static readonly uint AttackId = InstanceGemsPoe2.FirstGemSkillId;
 
     static readonly Poe2Items.ItemType Blade = new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSwordUnique3",
         2019, "Primordial Blade", 168880640, 2, 4, 90, 4959, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Wieldable", "Weapon", "Quality", "Sockets"],

@@ -501,7 +501,7 @@ public class MtxShopPoe2Tests
             Assert.False(accounts.SetShop("Nobody", 5, []).Ok);
 
             // The worn cosmetics are the character's: one per slot, the last given wins.
-            var wore = directory.Handle(new() { Op = "set_cosmetics", Ticket = info.U32_38,
+            var wore = directory.Handle(new() { Op = "set_cosmetics", Ticket = info.U32_38, Session = resolved.Session,
                 Cosmetics = [new(20, Horns.Hash), new(18, Otter.Hash, 1), new(20, Otter.Hash)] });
             Assert.True(wore.Ok);
             Assert.Equal([new SavedCosmeticPoe2(18, Otter.Hash, 1), new SavedCosmeticPoe2(20, Otter.Hash)],

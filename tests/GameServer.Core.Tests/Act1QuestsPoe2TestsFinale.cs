@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -7,9 +8,20 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The end of Act 1 over the areas it goes through, each entered with what the one before saved: Count Geonor and the
 /// Putrid Wolf with their registered scripts in Ogham Manor, the camp's hand-in and the Hooded One's last options, and the
-/// first steps in the Vastiri Outskirts.</summary>
-public class Act1QuestsPoe2TestsFinale
+/// first steps in the Vastiri Outskirts, which are served here as with Game_POE2_LATER_ACTS.</summary>
+[Collection(SharedState.Name)]
+public class Act1QuestsPoe2TestsFinale : SharedState
 {
+    static readonly Poe2Areas.Area G2_1 = new("G2_1", Outskirts, 16, ["G1_town"], Act: 2);
+
+    public Act1QuestsPoe2TestsFinale() => Poe2Areas.ServeLaterActs([G2_1]);
+
+    public override void Dispose()
+    {
+        Poe2Areas.ServeLaterActs([]);
+        base.Dispose();
+    }
+
     const string Killed = "IronCountKilled", KilledRow = "G1_15BaronBossKilled", Seen = "IronCountSeen", Arena = "IronCountArenaEntered",
         Heard = "HoodedOneEndOfActGossipSeen", Travelled = "TravelledToPlainsOfVastiri",
         RewardSeen = "MudBurrowerQuestRewardSeen", RewardTaken = "MudBurrowerQuestRewardTaken", BurrowerDone = "MudBurrowerQuestCompleted";
@@ -61,10 +73,10 @@ public class Act1QuestsPoe2TestsFinale
     /// <summary>What the character keeps between areas.</summary>
     sealed class Saved
     {
-        public string[] Flags = [BurrowerDone], Waypoints = ["G1_town"];
+        public string[] Flags = ["Met-Renly", BurrowerDone], Waypoints = ["G1_town"];
         public IReadOnlyList<SavedItem> Items = [];
         public int FlagSaves, WaypointSaves;
-        public string[] Quest => [.. Flags.Where(f => !f.StartsWith("Visited-")).Order()];
+        public string[] Quest => [.. Flags.Where(f => !f.StartsWith("Visited-") && f != "Met-Renly").Order()];
     }
 
     sealed class Visit
@@ -90,9 +102,9 @@ public class Act1QuestsPoe2TestsFinale
             for (double end = _now + seconds; _now < end - 1e-9;) { _now = Math.Round(_now + 0.05, 2); Session.Tick(_now); }
         }
 
-        public void Until(Func<bool> done, double limit = 20)
+        public void Until(Func<bool> done, double limit = 20, [CallerArgumentExpression(nameof(done))] string? what = null, [CallerLineNumber] int line = 0)
         {
-            for (double end = _now + limit; !done(); Run(0.05)) Assert.True(_now < end, $"not reached by {_now}");
+            for (double end = _now + limit; !done(); Run(0.05)) Assert.True(_now < end, $"not reached by {_now} (line {line}): {what}");
         }
 
         public void Hurt(int boss, int damage) => Session.DamageMonsterQuietly(boss, damage, _now).ToList();
@@ -112,11 +124,11 @@ public class Act1QuestsPoe2TestsFinale
             Session.Handle(Resurrect, _now);
         }
 
-        public void Open(uint npc)
+        public void Open(uint npc, [CallerLineNumber] int line = 0)
         {
             Session.Handle(Click(npc), _now);
             Session.Handle(InstanceCombatPoe2Tests.Release, _now);
-            Until(() => Session.TalkingTo == npc);
+            Until(() => Session.TalkingTo == npc, line: line);
         }
 
         public IReadOnlyList<byte[]> Choose(byte option) => Session.Handle([0x00, 0xA1, 0x00, option], _now);
@@ -127,7 +139,7 @@ public class Act1QuestsPoe2TestsFinale
     static Visit Manor(Saved saved) => new(saved, Poe2Areas.ById("G1_15")!,
         monsters: [Boss(Act1BossScripts.Geonor, 1542, CountLife, false), Boss(Act1BossScripts.PutridWolf, 1546, WolfLife, true)]);
     static Visit InCamp(Saved saved, bool travel) => new(saved, Poe2Areas.ById("G1_town")!, travel, null, Hooded, Renly);
-    static Visit Vastiri(Saved saved) => new(saved, new("G2_1", Outskirts, 16, ["G1_town"], Act: 2));
+    static Visit Vastiri(Saved saved) => new(saved, G2_1);
 
     static Poe2Monster Boss(string id, ushort row, int life, bool dormant)
     {
@@ -209,7 +221,8 @@ public class Act1QuestsPoe2TestsFinale
             Assert.Equal((1, flagSaves), (saved.WaypointSaves, saved.FlagSaves));
             Assert.Equal([InstanceProtocolPoe2.ChangeArea(Outskirts)], camp.World(Outskirts));
         }
-        Assert.Equal((Outskirts, true), (camp.Session.LeavingTo, camp.Session.LeavingAtWaypoint));
+        // The option ends at the dock, where Act 2 begins; the World panel at the waypoint.
+        Assert.Equal((Outskirts, !travel), (camp.Session.LeavingTo, camp.Session.LeavingAtWaypoint));
         Assert.Empty(camp.World(Outskirts));                            // on the way already
         Assert.Equal(1, saved.WaypointSaves);
 

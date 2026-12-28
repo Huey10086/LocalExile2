@@ -45,7 +45,7 @@ public class DodgeRollPoe2Tests
 
         var sent = session.Handle(LiveRoll, 1);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400), sent.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400, sequence: 0x8001), sent.Single());
     }
 
     [Fact]
@@ -54,15 +54,15 @@ public class DodgeRollPoe2Tests
         var session = InWorld();
         session.Handle(LiveRoll, 0);
 
-        // 46 cells along (16, 7): (42.1, 18.4).
-        Assert.Equal((242, 218), session.RollEnd);
+        // The aim (16, 7) is (3, 1) three cells away: 46 cells along it, (43.6, 14.5).
+        Assert.Equal((244, 215), session.RollEnd);
         session.Tick(0.5);
-        Assert.Equal((221, 209), session.Walk.Cell(0.5));
+        Assert.Equal((233, 211), session.Walk.Cell(0.5));   // 76 % of the way (the clip's root motion)
         Assert.True(session.Rolling(0.5));
         session.Tick(1.0);
-        Assert.Equal((242, 218), session.Walk.Cell(1.0));
+        Assert.Equal((244, 215), session.Walk.Cell(1.0));
         Assert.False(session.Rolling(1.0));
-        Assert.Equal((242, 218), session.Walk.Cell(3.0));   // standing after it
+        Assert.Equal((244, 215), session.Walk.Cell(3.0));   // standing after it
     }
 
     [Fact]
@@ -71,11 +71,11 @@ public class DodgeRollPoe2Tests
         var session = InWorld();
         session.Handle(Move(180, 0), 0);                     // east
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400), session.Handle(LiveRoll, 0).Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400, sequence: 0x8001), session.Handle(LiveRoll, 0).Single());
         session.Handle(RollKeyUp, 0.15);                     // a tap: no sprint
         Assert.Equal((246, 200), session.RollEnd);           // east, not towards the cursor
         session.Tick(0.5);
-        Assert.Equal((223, 200), session.Walk.Cell(0.5));
+        Assert.Equal((235, 200), session.Walk.Cell(0.5));
         session.Tick(1.0);
         Assert.Equal((246 + (int)(0.5 + 37), 200), session.Walk.Cell(2.0));
         Assert.False(session.Sprinting);
@@ -91,10 +91,63 @@ public class DodgeRollPoe2Tests
         // Against the roll: the client keeps the roll (0x141e5e388); the echo carries the roll's cell.
         var echo = session.Handle(Move(-180, 0), 0.3);
 
-        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(0x1000, -180, 0, 213, 205, false), echo.Single());
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(0x1000, -180, 0, 225, 208, false), echo.Single());
         session.Tick(1.0);
-        Assert.Equal((242, 218), session.Walk.Cell(1.0));
-        Assert.Equal((242 - 37, 218), session.Walk.Cell(2.0));
+        Assert.Equal((244, 215), session.Walk.Cell(1.0));
+        Assert.Equal((244 - 37, 215), session.Walk.Cell(2.0));
+    }
+
+    // Live 2026-12-23 (client 27491293, bot-lab observe/sweep.log): 16 standing rolls, the aim and where the client ended.
+    [Theory]
+    [InlineData(24, -22, 33, -33)]
+    [InlineData(13, -27, 15, -44)]
+    [InlineData(0, -28, 0, -46)]
+    [InlineData(-12, -24, -15, -44)]
+    [InlineData(-21, -17, -33, -33)]
+    [InlineData(-27, -7, -44, -15)]
+    [InlineData(-28, 5, -44, 15)]
+    [InlineData(-26, 18, -33, 33)]
+    [InlineData(-19, 29, -26, 38)]
+    [InlineData(-7, 37, -15, 44)]
+    [InlineData(7, 40, 15, 44)]
+    [InlineData(21, 37, 15, 44)]
+    [InlineData(33, 28, 33, 33)]
+    [InlineData(39, 15, 44, 15)]
+    [InlineData(39, 1, 46, 0)]
+    [InlineData(34, -13, 44, -15)]
+    public void A_standing_roll_ends_where_the_client_s_does(int aimX, int aimY, int endX, int endY)
+    {
+        var session = InWorld();
+        session.Handle(Roll(aimX, aimY), 0);
+        Assert.Equal((200 + endX, 200 + endY), session.RollEnd);
+    }
+
+    [Fact]
+    public void The_roll_moves_as_its_clip_does_fast_first()
+    {
+        // BaseDodgeRoll OneRig.amd: 10, 50 and 90 % of the way after 4.1, 24.5 and 73.5 % of the time.
+        Assert.Equal(0.10, InstanceSessionPoe2.RollProgress(0.0410), 2);
+        Assert.Equal(0.50, InstanceSessionPoe2.RollProgress(0.2448), 2);
+        Assert.Equal(0.90, InstanceSessionPoe2.RollProgress(0.7353), 2);
+        Assert.Equal((0, 1), (InstanceSessionPoe2.RollProgress(-1), InstanceSessionPoe2.RollProgress(2)));
+    }
+
+    [Fact]
+    public void Movement_speed_shortens_the_roll_by_its_square_root()
+    {
+        // +44 %: 1 / 1.2 s (0x141df68f0).
+        var session = InWorld(stats: [(Poe2CharacterStats.MovementVelocityPermyriad, 4400)]);
+
+        session.Handle(Roll(1, 0), 0);
+
+        Assert.True(session.Rolling(0.83));
+        Assert.False(session.Rolling(0.84));
+        session.Tick(0.84);
+        Assert.Equal(session.RollEnd ?? (255, 200), session.Walk.Cell(0.84));
+        // The next one may be pressed in its last 100 ms.
+        session.Handle(Roll(1, 0), 1);
+        Assert.Empty(session.Handle(Roll(1, 0), 1.7));
+        Assert.Single(session.Handle(Roll(1, 0), 1.75));
     }
 
     [Fact]
@@ -130,12 +183,12 @@ public class DodgeRollPoe2Tests
         session.Handle(Roll(1, 0), 0);
 
         var end = session.RollEnd!.Value;
-        Assert.True(end.X > 235, $"{end}");
+        Assert.True(end.X > 235, $"{end}");   // it heads for the path's first corner, then on (0x141ed71cf)
         for (double t = 0.05; t < 1; t += 0.05)
         {
             session.Tick(t);
             var at = session.Walk.Cell(t);
-            Assert.InRange(Math.Abs(at.X - 200), 0, 46 * t + 1);
+            Assert.InRange(Math.Abs(at.X - 200), 0, 46 * InstanceSessionPoe2.RollProgress(t) + 1);
         }
         session.Tick(1.0);
         Assert.Equal(end, session.Walk.Cell(1.0));
@@ -164,12 +217,12 @@ public class DodgeRollPoe2Tests
         Assert.Empty(session.Handle(Roll(1, 0), 0.5));
         // The client cuts the first roll at the 0x1c8 and puts the player on its from-cell.
         session.Tick(0.95);
-        Assert.Equal((244, 200), session.Walk.Cell(0.95));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 244, 200, 245, 200, 0x103, 0x0400), session.Handle(Roll(1, 0), 0.95).Single());
+        Assert.Equal((246, 200), session.Walk.Cell(0.95));
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, 0x103, 0x0400, sequence: 0x8002), session.Handle(Roll(1, 0), 0.95).Single());
         session.Tick(1.45);
-        Assert.Equal((267, 200), session.Walk.Cell(1.45));
+        Assert.Equal((281, 200), session.Walk.Cell(1.45));
         session.Tick(1.95);
-        Assert.Equal((290, 200), session.Walk.Cell(1.95));
+        Assert.Equal((292, 200), session.Walk.Cell(1.95));
     }
 
     [Fact]
@@ -180,7 +233,7 @@ public class DodgeRollPoe2Tests
 
         // Live: 01A8 00 00000011 00000008 00000103 (the action's vtable +0x128 is a no-op for the roll).
         Assert.Empty(session.Handle(Convert.FromHexString("01A800000000110000000800000103"), 0.07));
-        Assert.Equal((242, 218), session.RollEnd);
+        Assert.Equal((244, 215), session.RollEnd);
     }
 
     [Fact]
@@ -192,6 +245,6 @@ public class DodgeRollPoe2Tests
 
         var punch = session.Handle(Use(Poe2StartingSkills.PunchId, 1, 0), 1.0);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, Poe2StartingSkills.PunchId, 0x0400), punch.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, Poe2StartingSkills.PunchId, 0x0400, sequence: 0x8002), punch.Single());
     }
 }

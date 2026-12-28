@@ -30,10 +30,11 @@ static class Poe2
     {
         if (_fs is not null && _fs.Dir == Bundles) return _fs;
         _files = null;
-        string ooz = Environment.GetEnvironmentVariable("LEVELGEN_OOZ") is { Length: > 0 } o ? o
-            : Path.Combine(Shared.Root(), "Tools", "ooz", "ooz_worker.mjs");
-        return _fs = new Poe2Files(Bundles, new NodeOodleDecoder("node", ooz));
+        return _fs = new Poe2Files(Bundles, new NodeOodleDecoder("node", Ooz));
     }
+
+    static string Ooz => Environment.GetEnvironmentVariable("LEVELGEN_OOZ") is { Length: > 0 } o ? o
+        : Path.Combine(Shared.Root(), "Tools", "ooz", "ooz_worker.mjs");
 
     public static TerrainCache Files()
     {
@@ -63,6 +64,8 @@ static class Poe2
 
     public static int Run(string[] args)
     {
+        // The Gateway's switch for the objects of its own league (Poe2Objects.LeagueTypes).
+        Poe2Objects.LeagueObjectsOn = Environment.GetEnvironmentVariable("Game_POE2_DESERTED_POST") == "1";
         switch (args.FirstOrDefault())
         {
             case "files":
@@ -81,6 +84,18 @@ static class Poe2
                     if (d is null) { Console.WriteLine($"{p}: not found"); continue; }
                     Console.WriteLine($"== {p} ({d.Length} bytes)");
                     Console.WriteLine(LooksText(d) ? TerrainText.Decode(d) : Convert.ToHexString(d.AsSpan(0, Math.Min(d.Length, 256))));
+                }
+                return 0;
+            case "grep":
+                // poe2 grep <path regex> <line regex>: the lines of the matching text files that match (which rooms name a type,
+                // a point or an option).
+                {
+                    var paths = new System.Text.RegularExpressions.Regex(args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    var lines = new System.Text.RegularExpressions.Regex(args[2], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    foreach (var p in Open().Paths().Where(p => paths.IsMatch(p)))
+                        if (Open().Read(p) is { } d && LooksText(d))
+                            foreach (var l in TerrainText.Lines(TerrainText.Decode(d)).Where(l => lines.IsMatch(l)))
+                                Console.WriteLine($"{p}: {l.Trim()}");
                 }
                 return 0;
             case "worldmap":
@@ -155,6 +170,35 @@ static class Poe2
                 }
                 Shared.ResetHooks();
                 return 0;
+            case "heights":
+                // poe2 heights <area> <seed> [x,y…]: the ground's height at the cells (CellHeights, × 7.8125 = world units), else at
+                // every boss point and every Metadata/Monsters line of the rooms, beside the nearest walkable cell's and the line's
+                // own fixed height (world z / -7.8125).
+                {
+                    var result = LevelGenerator.Generate(Files(), Poe2Level.LoadArea(Open().Read, args[1]), uint.Parse(args[2]), Poe2Level.DefaultVariant);
+                    var ground = CellHeights.Build(result.Grid, t => Files().Walk(t.Path));
+                    var walk = Walkability.Build(result.Grid, t => Files().Walk(t.Path));
+                    int At(int x, int y) => ground[y * walk.Width + x];
+                    void Line(string name, int x, int y, float? z)
+                    {
+                        if (x < 0 || y < 0 || x >= walk.Width || y >= walk.Height) { Console.WriteLine($"{args[1]} {name} ({x}, {y}) outside"); return; }
+                        var near = (from dy in Enumerable.Range(-60, 121) from dx in Enumerable.Range(-60, 121)
+                                    let c = (X: x + dx, Y: y + dy, D: Math.Sqrt(dx * dx + dy * dy))
+                                    where c.X >= 0 && c.Y >= 0 && c.X < walk.Width && c.Y < walk.Height && walk.Walk[c.Y * walk.Width + c.X] >= 1
+                                    orderby c.D select ((int X, int Y, double D)?)c).FirstOrDefault();
+                        Console.WriteLine($"{args[1]} {name} ({x}, {y}) ground {At(x, y)}, walkable "
+                            + (near is { } n ? $"{n.D:0.#} cells off at {At(n.X, n.Y)}" : "none within 60") + (z is { } h ? $", fixed {h / -7.8125f:0.##}" : ""));
+                    }
+                    foreach (var cell in args.Skip(3).Select(c => c.Split(',').Select(int.Parse).ToArray())) Line("cell", cell[0], cell[1], null);
+                    if (args.Length == 3)
+                    {
+                        foreach (var p in AreaObjects.RoomPoints(result).Where(p => p.Name.Contains("boss", StringComparison.OrdinalIgnoreCase))) Line(p.Name, p.X, p.Y, null);
+                        foreach (var o in Poe2Objects.Of(Files(), result).Where(o => o.Type.StartsWith("Metadata/Monsters/", StringComparison.OrdinalIgnoreCase)
+                            || o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal))) Line(o.Type["Metadata/".Length..], o.X, o.Y, o.Height);
+                    }
+                }
+                Shared.ResetHooks();
+                return 0;
             case "tiles":
                 // poe2 tiles <.tst> [regex]: the tile set's tiles (whose path or key text matches) with weight, mask, tag and key
                 // as PoE2's readers take them (wave 91).
@@ -205,11 +249,12 @@ static class Poe2
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
                     // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
                     // caravan's ExitTransition objects, whose order is their connection index), with the model each is
-                    // created with and whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>").
+                    // created with, whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>") and its way.
                     if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
                         foreach (var (o, i) in level.Objects.Concat(level.TileNpcs).Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
                             Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}) {o.Model ?? "(type's model)"}" +
-                                (o.Model is { } m && Open().Read(m) is null ? " (no file)" : ""));
+                                (o.Model is { } m && Open().Read(m) is null ? " (no file)" : "") +
+                                (o.Way is { } way ? $" way {way} -> {o.Target}{o.OpenFlag}{(o.Scripted ? " scripted" : "")}" : ""));
                     // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
                     foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
                     // The NPCs the tiles place (the story glyphs no room line places), and every NPC type a tile of the
@@ -238,6 +283,12 @@ static class Poe2
                         Console.WriteLine($"  ring {ring.Key}: {string.Join(", ", ring.Select(n => $"{n.Id} {n.Area} ({n.Biome})"))}");
                 }
                 return 0;
+            case "time":
+                // poe2 time [seed] [area…]: how long each level takes, what of it is reading, and a digest of the level (Timing).
+                {
+                    bool given = args.Length > 1 && uint.TryParse(args[1], out _);
+                    return Timing.Run(Bundles, Ooz, given ? uint.Parse(args[1]) : 1, [.. args.Skip(given ? 2 : 1)]);
+                }
             case "serve":
                 // poe2 serve [seed] [area…]: what the PoE2 Gateway serves with Game_POE2_LATER_ACTS=1 (wave 90): the areas
                 // Poe2Campaign reads from the game's tables, then per area its level, exits with their destinations (the
@@ -255,10 +306,57 @@ static class Poe2
                 }
                 Shared.ResetHooks();
                 return 0;
+            case "tileobjects":
+                // poe2 tileobjects <act1|later|area…> [--seeds N]: the objects the placed tiles' .tmd records name, one line per
+                // area and type, with the number of seeds that have it and its first tile object; types the generation places
+                // from a room line as well are marked "room".
+                {
+                    int at = Array.IndexOf(args, "--seeds"), seeds = at > 0 ? int.Parse(args[at + 1]) : 3;
+                    var ids = args.Skip(1).Take((at > 0 ? at : args.Length) - 1)
+                        .SelectMany(a => a == "act1" ? Act1 : a == "later" ? Poe2Campaign.Load(Open().Read).Item1.Select(x => x.Id) : [a]).Distinct();
+                    foreach (var id in ids)
+                    {
+                        var found = new SortedDictionary<string, (int Seeds, int Count, PlacedTileObject First)>(StringComparer.Ordinal);
+                        var rooms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        string stop = "";
+                        for (uint seed = 1; seed <= seeds; seed++)
+                        {
+                            try
+                            {
+                                var result = LevelGenerator.Generate(Files(), Poe2Level.LoadArea(Open().Read, id), seed, Poe2Level.DefaultVariant);
+                                foreach (var g in AreaObjects.AllTileObjects(Files(), result).GroupBy(o => o.Type))
+                                    found[g.Key] = found.TryGetValue(g.Key, out var f) ? (f.Seeds + 1, f.Count + g.Count(), f.First) : (1, g.Count(), g.First());
+                                rooms.UnionWith(Poe2Objects.Of(Files(), result).Select(o => o.Type));
+                            }
+                            catch (Exception e) { stop = $" (seed {seed} stops: {e.GetType().Name}: {e.Message.Split('\n')[0]})"; }
+                            Shared.ResetHooks();
+                        }
+                        Console.WriteLine($"== {id}{stop}");
+                        foreach (var (type, f) in found)
+                            Console.WriteLine($"{type}\t{f.Seeds}/{seeds}\t{f.Count}\t({f.First.X}, {f.First.Y})\t{(rooms.Contains(type) ? "room" : "tile")}\t{f.First.Model}");
+                    }
+                }
+                return 0;
+            case "audit":
+                return Poe2Audit.Run(args[1..]);
             case "census":
-                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
+                // poe2 census [seed] [area regex] [--seeds 1-100] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
                 // through Poe2Level.Generate, where it stops or what exits it finds (Poe2Census.cs).
                 return Poe2Census.Run(args.Skip(1).ToArray());
+            case "layouts":
+                // poe2 layouts <first-last seed> [area regex] [--out file]: what tells one layout from another, to compare two
+                // generators (Poe2Layouts.cs).
+                return Poe2Layouts.Run(args.Skip(1).ToArray());
+            case "mappoints":
+                // poe2 mappoints [seed] [area regex] [G2_7 ...]: per endgame map (default ^Map) and each campaign area
+                // named by its whole id, its bosses (endgame.json's rules), its return portal and what its
+                // rooms name that can say where they stand (boss points, boss objects), as JSON lines.
+                return Poe2Census.MapPoints(args.Skip(1).ToArray());
+            case "clientlog":
+                // poe2 clientlog <Client.txt> [area regex]: the client's own tile hashes against the generator's.
+                return Poe2Census.ClientLog(args.Skip(1).ToArray());
+            case "which":
+                return Poe2Census.Which(args.Skip(1).ToArray());
             case "tdtscan":
                 return Poe2Census.TdtScan(args.Skip(1).ToArray());
             case "all":
@@ -279,7 +377,7 @@ static class Poe2
     }
 
     /// <summary>Act 1's areas (GameServer.Core's Poe2Areas.Act1).</summary>
-    static readonly string[] Act1 = ["G1_town", "G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G1_6", "G1_7", "G1_8", "G1_9", "G1_10",
+    internal static readonly string[] Act1 = ["G1_town", "G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G1_6", "G1_7", "G1_8", "G1_9", "G1_10",
         "G1_11", "G1_12", "G1_13_1", "G1_13_2", "G1_14", "G1_15"];
 
     static void Level(string id, uint seed)
@@ -289,7 +387,7 @@ static class Poe2
         catch (Exception e)
         {
             Console.WriteLine($"{id} seed {seed}: stops: {e.GetType().Name}: {e.Message.Split('\n')[0]}" +
-                (e.StackTrace?.Split('\n').FirstOrDefault(l => l.Contains("GameServer.Data")) is { } at ? $" ({at.Trim()})" : ""));
+                string.Concat((e.StackTrace ?? "").Split('\n').Where(l => l.Contains("GameServer.Data")).Take(5).Select(l => $"\n    {l.Trim()}")));
             return;
         }
         string exits = string.Join(", ", level.Objects.Where(o => o.Type.EndsWith("/AreaTransition") || o.Type.EndsWith("/AreaTransition_Animate"))
@@ -567,47 +665,17 @@ static class Poe2
     }
 }
 
-/// <summary>The loose bundles of a Steam install: the index (Bundles2/_.index.bin), each bundle read from disk (bundle
-/// names are relative to the install root, Bundles2's parent) and kept in a small LRU.</summary>
-sealed class Poe2Files
+/// <summary>The loose bundles of a Steam install: the index (Bundles2/_.index.bin), read as the Gateway reads them
+/// (<see cref="GameFileSystem"/>).</summary>
+sealed class Poe2Files(string dir, IOodleDecoder oodle)
 {
-    readonly IOodleDecoder _oodle;
-    readonly GameIndex _index;
-    readonly Dictionary<int, byte[]> _cache = new();
-    readonly LinkedList<int> _lru = new();
-    long _bytes;
+    readonly GameFileSystem _files = GameFileSystem.OpenBundles(dir, oodle);
 
-    public string Dir { get; }
+    public string Dir => dir;
 
-    public Poe2Files(string dir, IOodleDecoder oodle)
-    {
-        Dir = dir;
-        _oodle = oodle;
-        _index = GameIndex.Parse(BundleFile.DecompressWhole(File.ReadAllBytes(Path.Combine(dir, "_.index.bin")), oodle));
-    }
+    public IEnumerable<string> Paths() => _files.EnumeratePaths();
 
-    public IEnumerable<string> Paths() => _index.Paths(BundleFile.DecompressWhole(_index.PathTableBundle, _oodle));
-
-    public byte[]? Read(string path)
-    {
-        if (!_index.TryGetFile(path, out var loc)) return null;
-        return BundleFile.DecompressSlice(Bundle(loc.BundleIndex), loc.Offset, loc.Size, _oodle);
-    }
-
-    byte[] Bundle(int i)
-    {
-        if (_cache.TryGetValue(i, out var b)) { _lru.Remove(i); _lru.AddFirst(i); return b; }
-        b = File.ReadAllBytes(Path.Combine(Dir, "..", _index.BundleFiles[i]));
-        _cache[i] = b;
-        _lru.AddFirst(i);
-        _bytes += b.Length;
-        while (_bytes > 1L << 30 && _lru.Last is { } last && last.Value != i)
-        {
-            _lru.RemoveLast();
-            if (_cache.Remove(last.Value, out var old)) _bytes -= old.Length;
-        }
-        return b;
-    }
+    public byte[]? Read(string path) => _files.TryReadFile(path, out var data) ? data : null;
 }
 
 /// <summary>PoE2's WorldAreas / Topologies rows (Data/Balance/*.datc64, offsets from data/schema/schema.min.json's

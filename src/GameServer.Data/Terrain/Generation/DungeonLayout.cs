@@ -443,7 +443,6 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         foreach (var row in used) pool.Remove(row, true);
         if (waiting.Count == 0 || share == 0) return;
         if (share < waiting.Count) throw new NotSupportedException("more extra feature rooms than the share (0x14212dec0's shuffle) is not ported");
-        if (waiting.Any(w => w.Row.Tiles.Count != 0)) throw new NotSupportedException("extra feature tiles (the pool's tile store, +0x90) are not ported");
 
         var saved = Save();
         int left = waiting.Count;
@@ -1393,11 +1392,25 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
     /// "size:" description's size, else all of one size ("Multiple room sizes found for template node");
     /// <c>Next(total weight)</c> picks one, anchored as a room (<c>0x1421062e0</c>), then the node door type. The blank
     /// (<c>0x142100650</c>: no room, orientation 8, kind 0, type +0x40 the first such type or rooms.et, flag 4) takes
-    /// the picked room's exits whose being rooms.et matches the type's. A node without edges (a fixed-size blank at
-    /// its clamped corner, <c>0x1421069d0</c>) is not ported.</summary>
+    /// the picked room's exits whose being rooms.et matches the type's. A node without edges (PoE2
+    /// <c>0x14248ec90</c>'s first branch; <see cref="EstatePlugin"/> adds such) takes a blank of its "size:" at its
+    /// anchor, over free cells and no other node's, without a type and without a draw.</summary>
     void PlaceTemplate(GraphNode n, List<GraphEdge> edges, bool flag2)
     {
-        if (edges.Count == 0) throw new NotSupportedException($"{n}: template nodes without edges (0x142107840) are not ported");
+        if (edges.Count == 0)
+        {
+            var (bw, bh) = SizeDescription(n) ?? throw new InvalidOperationException($"Template node at location {n} has no edges!");
+            var (cx, cy) = Cell(n.X, n.Y);
+            var (bx, by) = Anchor(graphOrientation, cx, cy, bw, bh);
+            bool free = !graph.Nodes.Any(o => o != n && Cell(o.X, o.Y) is var (ox, oy) && ox >= bx && ox < bx + bw && oy >= by && oy < by + bh);
+            for (int v = 0; v < bh; v++)
+                for (int u = 0; u < bw; u++)
+                    free &= map[bx + u, by + v] == 0;
+            if (!free) throw new InvalidOperationException($"Failed to add empty Template node at location {n}");
+            var blank = map.Place(null, 0, bw, bh, bx, by, (sbyte)n.Height, [], null, Accessible(n, edges), flag2, 3, 0, NodeDoorType(n));
+            notes.Add($"dungeon node {n}: empty template {blank}");
+            return;
+        }
         var sides = TemplateSides(n) ?? throw new InvalidOperationException($"Failed to calculate edge layout for template node at location {n}");
         var template = new RoomExit[4];
         var types = new List<string>();

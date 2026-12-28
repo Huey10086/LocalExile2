@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// or another skill. Overreach's counts within two metres of the player only.</summary>
 public class CombatRulesPoe2TestsAccuracy
 {
-    const uint Supported = InstanceGemsPoe2.FirstGemSkillId, Other = Supported + 1;
+    static readonly uint Supported = InstanceGemsPoe2.FirstGemSkillId, Other = InstanceGemsPoe2.GemSkillId(1);
     const string Always = "support_test_accuracy_rating_+%_final", Close = "support_reach_accuracy_within_2m_+%_final",
         IfEmpowered = "support_discount_accuracy_rating_+%_final_if_empowered";
     // Cells from the player: about 1.1 m and 3.3 m.
@@ -124,7 +124,7 @@ public class CombatRulesPoe2TestsAccuracy
     {
         var session = new Archer(Near, (Always, 50), (Close, -80)).Session;
         double rating = session.PlayerAccuracy(0);
-        Assert.Equal(6 + 8 * session.Sheet.Dexterity, rating, 6);
+        Assert.Equal(Poe2OffenceCalc.GlobalAccuracyFlat(0, 6, 1, 6 * session.Sheet.Dexterity), rating, 6);   // the client's own: 6 a level after the first, 6 a point of dexterity
 
         double twoMetres = InstanceSessionPoe2.AreaCells(20);
         Assert.Equal(rating * 1.5 * 0.2, session.PlayerAttackAccuracy(Supported, 0, 0), 6);

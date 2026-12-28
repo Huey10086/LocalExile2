@@ -37,17 +37,34 @@ events (StandardEventType, the name the action classes look up by hash 0x9b8d, 0
 
 Out:
   "build", "animations": {Animation Id: [row, additive (+0x1a: plays on layer 0xa, 0x141a4853d)]},
-  "effects": {GrantedEffects Id: Animation Id} (player effects with an animation),
+  "forms": {GrantedEffects Id: ACT file} (the skills of a ShapeShiftForms row, ActiveSkills ShapeShiftForm: their clips are in
+            the form's ACT, under "characters" too),
+  "effects": {GrantedEffects Id: Animation Id} (player effects with an animation; "Id|end" and "Id|perfect": what its
+  channel ends with; also the basic actions MountMinion and DismountMinion),
   "stances": [ItemStances rows: [Id, off-hand flag (+8), alternative row (+9) or null]],
   "classes": {Characters Id: ACT file},
   "characters": {ACT file: {stance: {key: index into "chains"}}},
   "chains": [[[{"clip": "timeline|clip", "min_duration", ..., "hand": 1|2|3 when the part names one}, ...] per chain
   part (`then`)], ...],
+  (a key "Melee|moving" or "MeleeSword|moving" is its moving_animation MeleeWithStep; the other skills' are not written)
   "stanceParents": {ACT file: {stance: parent stance}},
   "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...], "contactAt": [x, y, z],
-            "travel": {"still": [world units, ...], "step": [...], "moving": [...]}}}
+  "repeatZone": [from ms, to ms], "slowZone": [from ms, to ms], "perfect": [leeway ms, max_stage ms],
+  "stages": [ms of each gain_stage event], "steps": [ms of each footstepleft / footstepright event],
+  "moves": [[from ms, to ms, x, y, collision], ...] (how its MoveEventType events move the player, moves_of),
+  "glides": [{"from", "to", "units", ...}, ...] (how its PathfindActionComponentType events carry him, animation_clips.glide_of),
+  "dodge": [[from ms, to ms], ...] (its ActiveDodgeEventType events),
+  "root": [units, ...] (the clips of a heavy stun only: how far the clip has moved its root ahead, evenly spaced, root_of),
+  "cooldownMark", "dashStart", "leaveGround": ms (the first such event, which may start the cooldown before the contact does),
+  "patterns": [...],
+  "travel": {"still": [world units, ...], "step": [...], "moving": [...]}}}
   (lock: the clip's lock_cancelling windows, within which the client does not let another action cancel this one;
   contactAt: the first contact event's model-space "position", where a projectile skill's projectiles start;
+  repeatZone, slowZone: the clip's first barrage_repeat_zone and unleashed_slow_zone, where an attack that Barrage
+  empowers repeats;
+  patterns: the animation's own melee_data damage_patterns, what a melee swing covers, as animation_clips.py writes them,
+  with "fixed" when fixed_length is set and "excludes" = previous_patterns_to_exclude_from: how many patterns before it
+  keep whom they struck from it, so that they are one hit;
   travel: how far the clip and its "_step" and "_moving" variants carry the character by each twentieth of their length,
   for the clips that move it a cell or more),
   "gaps": [...].
@@ -69,17 +86,18 @@ import animation_clips as ac  # noqa: E402
 
 ac.BUNDLES = dat.BUNDLES
 OUT = os.environ.get("POE2_PLAYER_CLIPS_OUT", os.path.join(REPO, "data", "poe2", "player-clips.json"))
-BUILD = "26744644"
+BUILD = ac.BUILD
 GAPS = []
 
 # ---- ACT language -------------------------------------------------------------------------------------------------
 
-TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"[^"]*"|::\w+|[A-Za-z_][A-Za-z_0-9]*(?:::\w+)?|-?\d+(?:\.\d+)?|[{};=]', re.S)
+TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"[^"]*"|::\w*|[A-Za-z_][A-Za-z_0-9]*(?:::\w+)?|-?\d+(?:\.\d+)?|[{};=]', re.S)
 # Modifiers with their argument counts (the value parser 0x142936380 reads these after a value); only timeline, tag and
 # replace change what is timed.
-MODIFIER_ARGS = {"timeline": 1, "tag": 1, "replace": 2, "base_layer_override": 2, "fixed_run_muting": 1,
-                 "moving_animation": 1}
+MODIFIER_ARGS = {"timeline": 1, "tag": 1, "replace": 2, "base_layer_override": 2, "fixed_run_muting": 1}
 # The hand modifiers and the part's +0x224 they set (0x1429364e7, 0x14293652b, 0x14293656e -> 0x141d35f50).
+# The animation of a weapon's own strike out of a walk: it glides on towards the enemy.
+STEP = "MeleeWithStep"
 HANDS = {"with_main_hand": 1, "with_off_hand": 2, "with_both_hands": 3}
 
 
@@ -92,6 +110,9 @@ def tokens(text):
         if t.startswith("::") and out:
             out[-1] += t   # "ScatteringCalamity ::alternating"
             continue
+        if out and out[-1].endswith("::") and not out[-1].startswith('"') and re.match(r"\w", t):
+            out[-1] += t   # "Template:: blade_of_night"
+            continue
         out.append(t)
     return out
 
@@ -99,11 +120,11 @@ def tokens(text):
 class Part:
     """One part of a key's chain: an animation string (a pool), its timeline and its tags."""
 
-    def __init__(self, pool, timeline=None, tags=(), ref=None, delete=False, hand=0):
-        self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand = pool, timeline, set(tags), ref, delete, hand
+    def __init__(self, pool, timeline=None, tags=(), ref=None, delete=False, hand=0, moving=None):
+        self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand, self.moving = pool, timeline, set(tags), ref, delete, hand, moving
 
     def copy(self):
-        return Part(self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand)
+        return Part(self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand, self.moving)
 
     def replace(self, a, b):
         if self.pool is not None:
@@ -150,6 +171,10 @@ def parse_value(toks, i, keys, where):
             for p in parts:
                 p.hand = HANDS[m]
             i += 1
+        elif m == "moving_animation":
+            for p in parts:
+                p.moving = toks[i + 1]
+            i += 2
         elif m in MODIFIER_ARGS:
             i += 1 + MODIFIER_ARGS[m]
         else:
@@ -325,7 +350,8 @@ def atl(path):
         v = a.get("view") or {}
         anims[a["name"]] = {"of": v.get("of"), "begin": v.get("begin"), "end": v.get("end"),
                             "exclude": v.get("exclude") or [],
-                            "inherit": v.get("inherit_animation_events") or [], "events": a.get("events") or []}
+                            "inherit": v.get("inherit_animation_events") or [], "events": a.get("events") or [],
+                            "melee": a.get("melee_data") or {}}
     _atl[path] = (anims, amd)
     return _atl[path]
 
@@ -337,6 +363,91 @@ def amd_clips(amd):
     if amd not in _amd:
         _amd[amd] = ac.amd_clips(amd)
     return _amd[amd]
+
+
+_motion = {}
+
+
+# What the client plays for a player's heavy stun: struck from the front (it takes HeavyStun without that one), from behind.
+STUNS = ("HeavyStun", "HeavyStunBack", "HeavyStunForward")
+
+
+def plain_clip():
+    """A rig clip no timeline names: the client plays it as it is (the bow's stagger_bow_01, seen in the real client)."""
+    return {"of": None, "begin": None, "end": None, "exclude": [], "inherit": [], "events": [], "melee": {}}
+
+
+def root_of(timeline, clip):
+    """How far a clip has moved its root ahead (world units, - is back) at evenly spaced moments of its whole length; None
+    without a root motion, or for a view of only a part of its source, which none of the stuns' clips is."""
+    anims, amd = atl(timeline) or ({}, None)
+    a = anims.get(clip) or plain_clip()
+    if not amd or a["begin"] is not None or a["end"] is not None:
+        return None
+    if amd not in _motion:
+        _motion[amd] = ac.amd_motion(amd)
+    root = _motion[amd].get(a["of"] or clip)
+    return [round(v - root[0], 3) for v in root] if root and len(root) > 1 and any(v != root[0] for v in root) else None
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+SAME_WAY = 0.02    # of the root's way: how far a move event's own may be from it and still be it (ours; the client's differ by none or by 3 % and more)
+
+
+def moves_of(events, amd, source, begin, length):
+    """How a clip's MoveEventType events move the player (0x142333a70): [from ms, to ms, x, y, collision, end], x and y the way in
+    world units from the event's start to its end, where -y is ahead (model space). An event with a position goes that way,
+    one without it the way the rig clip moves its root meanwhile. The root's course follows as a seventh value (as a glide's "course": the
+    shares of the way at even steps of the time; none for a root that hardly moves), also for a position that is the root's own way: in the
+    real client Gathering Storm's charge and its run-out, which have one, went at the root's pace (2026-12-27). How one with another way than
+    its root's goes is not read; without a course the server takes it evenly. Both times the event's own factor, the eighth word of
+    its data (read by 0x1420806d0); the fourth is what stops it (LeapOver, Everything, ...). `end` is how the client takes the
+    way (0x142334060): "step" (the fifth word) is no way at all but a step towards the target, as long as the action's step
+    distance; "target" (the third) goes the way but no further than into reach of it; "way" goes all of it."""
+    if amd not in _motion:
+        _motion[amd] = ac.amd_motion(amd)
+    root, out = _motion[amd].get(source[0]), []
+
+    def ahead(ms):
+        at = min(max(ms / source[1], 0), 1) * (len(root) - 1)
+        i = min(int(at), len(root) - 2)
+        return root[i] + (root[i + 1] - root[i]) * (at - i)
+
+    for e in events:
+        if e.get("type") != "MoveEventType" or not number(e.get("time")) or not number(e.get("end_time")):
+            continue
+        words = (e.get("data") or "").split()
+        if len(words) < 8:
+            continue
+        start, end = float(e["time"]) * 1000, min(float(e["end_time"]) * 1000, length)
+        way, course = e.get("position") or [0, 0, 0], []
+        given = any(way)
+        if not given and root is None:
+            continue
+        if root is not None:
+            zero = ahead(begin + start)
+            whole = ahead(begin + end) - zero
+            if not given:
+                way = [0, -whole, 0]
+            if (not given or not way[0] and abs(way[1] + whole) <= abs(whole) * SAME_WAY) and abs(whole) >= ac.LEAST_COURSE and end > start:
+                course = [[round((ahead(begin + start + (end - start) * k / ac.COURSE) - zero) / whole, 3) + 0.0 for k in range(ac.COURSE + 1)]]
+        factor = float(words[7])
+        if end > start and any(way):
+            out.append([int(round(start)), int(round(end)), round(way[0] * factor, 3), round(way[1] * factor, 3), words[3],
+                        "target" if words[2] == "1" else "step" if words[4] == "1" else "way", *course])
+    return sorted(out)
+
+
+def view_length(anims, name, rig):
+    """The length (ms) of a timeline animation: its view's end less its begin, or the rig clip's; None when unknown."""
+    a = anims.get(name)
+    if a is None or rig is None:
+        return None
+    end = a["end"] if a["end"] is not None else rig.get(a["of"] or name, (None,))[0]
+    return float(end) - float(a["begin"] or 0) if end is not None else None
 
 
 _travel = {}
@@ -380,12 +491,14 @@ def travel_of(anims, amd, clip):
     return found if "still" in found else None
 
 
-def events_of(anims, name, depth=0, deletes=True):
+def events_of(anims, name, depth=0, deletes=True, rig=None):
     """The events of a timeline animation, at times relative to its own start. First those of the animation it is a view
     of (lightning_arrow_bow_01 of attack_bow_01_additive, whose contact is the arrow's release): without the event types
     the view excludes, moved back by the view's `begin` (milliseconds) and cut to the view. Then the inherited animations'
     in order and its own, which are relative to the view already, replacing by id; an own {"id", "delete": true} removes
-    the event."""
+    the event. An inherited animation's events are stretched by this animation's length over that one's (0x14207cf13:
+    both lengths +0x20, 0x14207d5f0: time × ratio, cut to this length): the spear throws inherit the contact of a 1500 ms
+    clip in clips down to 416 ms. `rig` is the .amd's clips, for the lengths."""
     a = anims.get(name)
     if a is None or depth > 16:
         return None
@@ -397,13 +510,10 @@ def events_of(anims, name, depth=0, deletes=True):
             order.append(key)
         merged[key] = {**merged.get(key, {}), **e}
 
-    def number(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
-
     if a["of"] and a["of"] != name:
         begin = float(a["begin"] or 0) / 1000
         length = float(a["end"]) / 1000 - begin if a["end"] is not None else None
-        for e in events_of(anims, a["of"], depth + 1, deletes) or []:
+        for e in events_of(anims, a["of"], depth + 1, deletes, rig) or []:
             if e.get("type") in a["exclude"]:
                 continue
             e = dict(e)
@@ -416,7 +526,11 @@ def events_of(anims, name, depth=0, deletes=True):
                     e["end_time"] -= begin
             add(e)
     for parent in a["inherit"]:
-        for e in events_of(anims, parent, depth + 1, deletes) or []:
+        own, theirs = view_length(anims, name, rig), view_length(anims, parent, rig)
+        ratio = own / theirs if own and theirs else 1
+        for e in events_of(anims, parent, depth + 1, deletes, rig) or []:
+            if ratio != 1:
+                e = {**e, **{k: min(e[k] * ratio, own / 1000) for k in ("time", "end_time") if number(e.get(k))}}
             add(e)
     for e in a["events"]:
         if deletes or not e.get("delete"):
@@ -424,13 +538,41 @@ def events_of(anims, name, depth=0, deletes=True):
     return [merged[k] for k in order if not merged[k].get("delete")]
 
 
-def clip_timing(timeline, clip):
-    """{"length", "contact"} of a clip in a timeline, or a gap reason."""
+def name_hash(name):
+    """The client's hash of an event's name (0x14207fae0): FNV-1 of the text before a '#', folded to 15 bits, the top bit set."""
+    h = 0
+    for b in (name or "").split("#")[0].encode("utf-8"):
+        h = (h * 0x1000193 & 0xffffffff) ^ b
+    return (h >> 16 ^ h) & 0xffff | 0x8000
+
+
+def patterns_of(melee):
+    """The damage patterns of an animation's melee_data (the client's parser 0x14207e490 in 1.0), as animation_clips.py
+    writes a monster's; fixed_length (+0xab) makes the pattern's own length its range (0x141d562f0)."""
+    out = []
+    for p in melee.get("damage_patterns") or []:
+        out.append({"shape": p.get("shape"), "direction": p.get("direction", "Forward"),
+                    "rotation": float(p.get("rotation", 0)), "angle": float(p.get("angle", 0)),
+                    "length": float(p.get("length", 0)), "width": float(p.get("width", 0)),
+                    "xScale": float(p.get("x_axis_scale", 1)),
+                    "offset": [float(x) for x in p.get("offset", [0, 0])],
+                    "localOffset": [float(x) for x in p.get("local_offset", [0, 0])],
+                    "keys": [[float(a), float(b)] for a, b in (p.get("key_frames") or []) if isinstance(a, (int, float))],
+                    **({"fixed": True} if p.get("fixed_length") else {}),
+                    **({"excludes": p["previous_patterns_to_exclude_from"]} if p.get("previous_patterns_to_exclude_from") else {})})
+    return out
+
+
+def clip_timing(timeline, clip, unnamed=False):
+    """{"length", "contact"} of a clip in a timeline, or a gap reason; unnamed: also of a rig clip the timeline does not name."""
     t = atl(timeline)
     if t is None:
         return None, f"timeline {timeline} missing"
     anims, amd = t
     a = anims.get(clip)
+    if a is None and unnamed:
+        a = plain_clip()
+        anims = {**anims, clip: a}
     if a is None:
         return None, f"clip {clip} not in {timeline}"
     if not amd:
@@ -444,10 +586,10 @@ def clip_timing(timeline, clip):
     length = rig[source][0]
     begin = int(round(float(a["begin"]))) if a["begin"] is not None else 0
     end = int(round(float(a["end"]))) if a["end"] is not None else length
-    events = events_of(anims, clip) or []
+    events = events_of(anims, clip, rig=rig) or []
     if not any(e.get("name") == "contact" for e in events):
         # A few views delete the contact they inherit and name no other: its time is still the best known for the hit.
-        kept = events_of(anims, clip, deletes=False) or []
+        kept = events_of(anims, clip, deletes=False, rig=rig) or []
         events += [e for e in kept if e.get("name") == "contact"]
     contact = sorted({int(round(float(e["time"]) * 1000)) for e in events
                      if e.get("name") == "contact" and isinstance(e.get("time"), (int, float))})
@@ -460,6 +602,44 @@ def clip_timing(timeline, clip):
     for e in events:
         if e.get("name") == "lock_cancelling" and not isinstance(e.get("end_time"), (int, float)):
             GAPS.append({"where": f"{timeline}|{clip}", "reason": "a lock_cancelling event without an end_time"})
+    # The windows an attack that Barrage empowers repeats in (0x141d7ca50): a bow clip's first barrage_repeat_zone, which
+    # the client plays again for each repeat (event types 0x27 / 0x28), or a spear clip's unleashed_slow_zone, over which it
+    # spreads them (0x25 / 0x26). Later zones of a clip are not used (the state is 3 by then).
+    zones = {}
+    for key, name in (("repeatZone", "barrage_repeat_zone"), ("slowZone", "unleashed_slow_zone")):
+        found = sorted([int(round(float(e["time"]) * 1000)), int(round(float(e["end_time"]) * 1000))]
+                       for e in events if e.get("name") == name
+                       and isinstance(e.get("time"), (int, float)) and isinstance(e.get("end_time"), (int, float)))
+        if found and found[0][1] > found[0][0]:
+            zones[key] = found[0]
+    # Perfect Timing (0x141ed7e30, 0x141ed7d60): let go from "leeway" on, and for the skill's window after "max_stage", counts.
+    marks = [min((int(round(float(e["time"]) * 1000)) for e in events if e.get("name") == name and isinstance(e.get("time"), (int, float))), default=None)
+             for name in ("leeway", "max_stage")]
+    if None not in marks:
+        zones["perfect"] = marks
+    # A channel that gains stages (Detonating Arrow): one at each "gain_stage" (0x8c2d), up to the skill's most (0x14166c8a0,
+    # 0x14166add0).
+    stages = sorted(int(round(float(e["time"]) * 1000)) for e in events if e.get("name") == "gain_stage" and isinstance(e.get("time"), (int, float)))
+    if stages:
+        zones["stages"] = stages
+    # What besides the contact spends the skill's use (0x141c25860 looks each up by its name's hash; the name of 0xf41f is not
+    # known, so an event is found as the client finds it).
+    for key, hashed in (("cooldownMark", 0xf41f), ("dashStart", 0x8a9b), ("leaveGround", 0xf1d5)):
+        at = [int(round(float(e["time"]) * 1000)) for e in events if number(e.get("time")) and name_hash(e.get("name")) == hashed]
+        if at:
+            zones[key] = min(at)
+    # The steps the player takes in the clip, which Stomping Ground sends its shockwaves from.
+    steps = sorted({int(round(float(e["time"]) * 1000)) for e in events if e.get("name") in ("footstepleft", "footstepright") and isinstance(e.get("time"), (int, float))})
+    if steps:
+        zones["steps"] = steps
+    # An attack that fires all along a stretch of its clip (Spiral Volley): "contact_start" to "contact_end".
+    window = [min((int(round(float(e["time"]) * 1000)) for e in events if e.get("name") == name and isinstance(e.get("time"), (int, float))), default=None)
+              for name in ("contact_start", "contact_end")]
+    # Whirling Blades throws from its contact to "contact_end" (0x141eb5c00, name hash 0x96d0).
+    if window[0] is None and len(contact) == 1:
+        window[0] = contact[0]
+    if None not in window and window[1] > window[0]:
+        zones["volley"] = window
     # Where the contact is (model space, world units): the StandardEventType's "position", which the client's projectile
     # contact (0x141b193e3) reads as the event's +0x48 vector, turns by the caster's facing and adds to its cell centre
     # when the skill has projectile_uses_contact_position (0x141b19860 → 0x141b19bd0). The first timed contact's.
@@ -467,9 +647,29 @@ def clip_timing(timeline, clip):
                 key=lambda e: float(e["time"]), default=None)
     at = first.get("position") if first is not None else None
     contact_at = [float(v) for v in at] if isinstance(at, list) and len(at) == 3 else None
+    moves = moves_of(events, amd, (source, length), begin, end - begin)
+    if moves:
+        zones["moves"] = moves
+    glides = []
+    for e in events:
+        if e.get("type") == "PathfindActionComponentType" and number(e.get("time")):
+            try:
+                if (glide := ac.glide_of(e, _motion[amd].get(source) or [], length, begin)) is not None:
+                    glides.append(glide)
+            except ValueError as bad:
+                GAPS.append({"where": f"{timeline}|{clip}", "reason": str(bad)})
+    if glides:
+        zones["glides"] = sorted(glides, key=lambda g: g["from"])
+    # While the player dodges what strikes at him (Disengage's jump).
+    dodge = sorted([int(round(float(e["time"]) * 1000)), int(round(float(e["end_time"]) * 1000))] for e in events
+                   if e.get("type") == "ActiveDodgeEventType" and number(e.get("time")) and number(e.get("end_time")))
+    if dodge:
+        zones["dodge"] = dodge
+    patterns = patterns_of(a["melee"])
     travel = travel_of(anims, amd, clip)
-    return {"length": end - begin, **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}),
-            **({"contactAt": contact_at} if contact_at is not None else {}), **({"travel": travel} if travel else {})}, None
+    return {"length": end - begin, **({"patterns": patterns} if patterns else {}), **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}),
+            **({"contactAt": contact_at} if contact_at is not None else {}),
+            **({"travel": travel} if travel else {}), **zones}, None
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------
@@ -481,16 +681,54 @@ def main():
     characters = dat.table("Characters")
     out = {"build": BUILD,
            "animations": {r["Id"]: [i, bool(r["_5"])] for i, r in enumerate(animation)},
-           "effects": {}, "stances": [[r["Id"], bool(r["_1"]), r["_2"]] for r in stance_rows],
+           "effects": {}, "forms": {}, "stances": [[r["Id"], bool(r["_1"]), r["_2"]] for r in stance_rows],
            "classes": {c["Id"]: c["ACTFile"] for c in characters if c["ACTFile"]},
            "characters": {}, "stanceParents": {}, "chains": [], "clips": {}, "gaps": GAPS}
     chain_index = {}
     wanted = {"Melee"}
+    skills = dat.table("ActiveSkills")
+    forms = dat.table("ShapeShiftForms")
     for e in effects:
         if e["Animation"] is not None and ("Player" in e["Id"] or e["Id"] in ("MeleeUnarmedPlayer",)):
             out["effects"][e["Id"]] = animation[e["Animation"]]["Id"]
-            wanted.add(animation[e["Animation"]]["Id"])
-    acts = sorted({c["ACTFile"] for c in characters if c["ACTFile"]})
+            key = animation[e["Animation"]]["Id"]
+            wanted.add(key)
+            form = skills[e["ActiveSkill"]]["ShapeShiftForm"] if e["ActiveSkill"] is not None else None
+            if form and forms[form]["AOFile"]:
+                out["forms"][e["Id"]] = forms[form]["AOFile"]
+            # The clips a channel ends with, by their names (SnipeChannelEnd, SnipeChannelEndPerfect; PerfectStrikePerfectEnd).
+            for suffix, names in (("end", ("End",)), ("perfect", ("EndPerfect", "PerfectEnd"))):
+                for name in names:
+                    if key + name in out["animations"]:
+                        out["effects"][e["Id"] + "|" + suffix] = key + name
+                        wanted.add(key + name)
+    # What the dagger strikes play when they dash to their target, and Viper Strike from Stealth (0x142002eb0, 0x141fe50a0).
+    for effect in ("MeleeDaggerPlayer", "MeleeDaggerDaggerPlayer", "BladeOfNightPlayer", "ShadowAssaultPlayer", "ViperStrikePlayer"):
+        for suffix, name in (("dash", "Dash"), ("hidden", "Hidden"), ("dashhidden", "DashHidden")):
+            if (key := out["effects"].get(effect)) and key + name in out["animations"]:
+                out["effects"][f"{effect}|{suffix}"] = key + name
+                wanted.add(key + name)
+    # Flicker Strike's first strike, which the ones its Power Charges add do not play (seen in the client's record: row 258, FlickerStrikeFirst).
+    for suffix, name in (("first", "First"), ("firstmoving", "FirstMoving")):
+        if (key := out["effects"].get("FlickerStrikePlayer")) and key + name in out["animations"]:
+            out["effects"]["FlickerStrikePlayer|" + suffix] = key + name
+            wanted.add(key + name)
+    # Eviscerate's strikes, one of three each (0x141d4b9f0), and its end.
+    for name, key in (("strike1", "KillZoneStrike1"), ("strike2", "KillZoneStrike2"), ("strike3", "KillZoneStrike3"), ("end", "KillZoneEnd")):
+        out["effects"]["EvisceratePlayer|" + name] = key
+        wanted.add(key)
+    # Two of every character's basic actions, by their ActionTypes Id: the client asks for these rows by number (0x22e at
+    # 0x141c61cfe, 0x22f at 0x141c7fcac in build 27491293) and at the clip's own speed (duration -1).
+    for action, key in (("MountMinion", "Mount"), ("DismountMinion", "Dismount")):
+        if key in out["animations"]:
+            out["effects"][action] = key
+            wanted.add(key)
+    # What a skill plays instead when it is used from Ready Stance.
+    wanted |= {k + "Readied" for k in wanted} & set(out["animations"])
+    wanted |= set(STUNS)
+    wanted.add(STEP)
+    acts = sorted({c["ACTFile"] for c in characters if c["ACTFile"]} | set(out["forms"].values()))
+    wanted = sorted(wanted)   # the chains are numbered in this order: a set's differs from run to run
     parsed = {act: read_act(act) for act in acts}
     # Fetch every timeline the wanted keys name, their extends chains and rigs, one steamdump run per level.
     timelines = {p.timeline for st in parsed.values() for s in st.values() for k in wanted
@@ -535,12 +773,14 @@ def main():
                             clip = e["clip"]
                             ckey = e["clip"] = f"{p.timeline}|{clip}"
                             if ckey not in out["clips"]:
-                                timing, gap = clip_timing(p.timeline, clip)
+                                timing, gap = clip_timing(p.timeline, clip, unnamed=k in STUNS)
                                 if timing:
                                     out["clips"][ckey] = timing
                                 else:
                                     out["clips"][ckey] = None
                                     GAPS.append({"where": f"{act} {name} {k}", "reason": gap})
+                            if k in STUNS and out["clips"][ckey] and (root := root_of(p.timeline, clip)):
+                                out["clips"][ckey]["root"] = root
                     chain.append(entries)
                 if chain:   # chains are shared: most stances and the class ACTs repeat them
                     text = json.dumps(chain, sort_keys=True)
@@ -548,6 +788,12 @@ def main():
                         chain_index[text] = len(out["chains"])
                         out["chains"].append(chain)
                     keys[k] = chain_index[text]
+            # What a weapon's own strike plays when it begins while its user moves, under "Key|moving" (moving_animation; the real client did so in
+            # all 12 recorded strikes out of a walk with a mace or a sword, and in none of the 12 beside the enemy).
+            if STEP in keys:
+                for k in list(keys):
+                    if (s["keys"].get(k) or [None])[0] and s["keys"][k][0].moving == STEP:
+                        keys[k + "|moving"] = keys[STEP]
             table[name] = keys
         out["characters"][act] = table
         out["stanceParents"][act] = parents
@@ -563,4 +809,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__, taken=1)     # the bundles' folder
     main()

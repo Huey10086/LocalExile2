@@ -19,7 +19,7 @@ EXTRA = "display_travellers_wisdom_extra_attribute_options"
 
 def skill(row, graph, name, stats=(), variant=None, attribute=False):
     return {"_row": row, "PassiveSkillGraphId": graph, "Id": name, "Name": name, "IsJustIcon": False, "Stats": list(stats),
-            "Stat1Value": 5, "SkillPointsGranted": 0, "IsAttribute": attribute, "Ascendancy": None, "VariantType": variant}
+            "Stat1Value": 5, "SkillPointsGranted": 0, "IsAttribute": attribute, "Ascendancy": None, "VariantType": variant, "GrantedSkill": None, "_72": None}
 
 
 TABLES = {
@@ -32,7 +32,11 @@ TABLES = {
     "PassiveSkillVariantTypes": [{"_row": 0, "Id": "GenericAttribute"}, {"_row": 1, "Id": "PathfinderAlternateAttribute"},
                                  {"_row": 2, "Id": "SkillSelection"}],
     "PassiveSkillVariants": [{"Type": 0, "Variant": 4}, {"Type": 0, "Variant": 5}, {"Type": 1, "Variant": 6}, {"Type": 2, "Variant": 7}],
+    "SkillGems": [], "BaseItemTypes": [],
     "GoldRespecPrices": [{"Level": 1, "Cost": 15}],
+    "AttackSkillDamageScalingType": [{"_row": 0, "Id": "Low"}, {"_row": 1, "Id": "Standard"}],
+    "FlatPhysicalDamageValues": [{"ScalingType": 1, "GemLevel": 2, "MinPhys": 18, "MaxPhys": 27}, {"ScalingType": 0, "GemLevel": 1, "MinPhys": 1, "MaxPhys": 2},
+                                 {"ScalingType": 1, "GemLevel": 1, "MinPhys": 11, "MaxPhys": 17}],
 }
 
 
@@ -41,10 +45,13 @@ class Choices(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "passives.json")
             with mock.patch.object(passives.dat, "table", TABLES.__getitem__), mock.patch.object(passives, "OUT", out), \
-                    mock.patch.object(passives, "PRICES_OUT", os.path.join(d, "prices.json")), contextlib.redirect_stderr(io.StringIO()):
+                    mock.patch.object(passives, "PRICES_OUT", os.path.join(d, "prices.json")), \
+                    mock.patch.object(passives, "FLAT_DAMAGE_OUT", os.path.join(d, "damage.json")), contextlib.redirect_stderr(io.StringIO()):
                 passives.main()
             with open(out, encoding="utf-8") as f:
                 nodes = {n["graphId"]: n for n in json.load(f)}
+            with open(os.path.join(d, "damage.json"), encoding="utf-8") as f:
+                self.assertEqual([[1, 11, 17], [2, 18, 27]], json.load(f))
         self.assertEqual({100: [200, 201], 101: [203]}, {g: n["choices"] for g, n in nodes.items() if "choices" in n})
         self.assertEqual({103: [202]}, {g: n["attributeChoices"] for g, n in nodes.items() if "attributeChoices" in n})
         self.assertEqual([["base_strength", 1, 5]], nodes[102]["stats"])

@@ -53,7 +53,7 @@ public class CraftingPoe2TestsForesight
     };
 
     // A context whose own chance must not be asked: on a locked item the lock settles the result.
-    sealed class NoChance : Random
+    sealed class NoChance : SteadyRandom
     {
         protected override double Sample() => throw new InvalidOperationException("the server's chance was used");
         public override int Next() => throw new InvalidOperationException("the server's chance was used");
@@ -63,7 +63,7 @@ public class CraftingPoe2TestsForesight
     }
 
     static Poe2Crafting.Outcome? Use(string currency, Item item, Random? random = null, bool locks = true) =>
-        Poe2Crafting.Apply(currency, item, Cuirass, new(Table, random ?? new NoChance()) { Locks = locks, Unique = (_, r) => r.Next(2) == 0 ? null : Rare with { ItemLevel = (byte)r.Next(1, 80) } });
+        Poe2Crafting.Apply(currency, item, Cuirass, new(Table, random ?? new NoChance()) { Locks = locks, Unique = (_, r) => Rare with { ItemLevel = (byte)r.Next(1, 80) } });
 
     // ---- The lock and the chance it settles ---------------------------------------------------------------------------
 
@@ -328,22 +328,33 @@ public class CraftingPoe2TestsForesight
         Refused(5, Preview(session, 5, Exalt, Main, IdOf(session, Exalt)));                     // on itself
         Refused(6, Preview(session, 6, Chance, Main, target));                                  // not on a rare item
         Refused(7, session.Handle(Convert.FromHexString("02CE000007" + Four(Main, 9999, Main, target)), 0));
-        // The two forms whose use the server does not know: with a second item, and by the currency's type.
+        // The form whose use the server does not know: with a second item.
         Refused(8, session.Handle(Convert.FromHexString("02CF000008" + Four(Main, IdOf(session, Exalt), Main, open) + Main.ToString("X8") + target.ToString("X8")), 0));
-        Refused(9, session.Handle(Convert.FromHexString("02D0000009" + Exalt.Hash.ToString("X8") + "0000000100000000" + Main.ToString("X8") + target.ToString("X8") + "00"), 0));
+        // By the currency's type: the same answer as by the item.
+        var byItem = Answer(Preview(session, 9, Exalt, Main, target));
+        var byType = Answer(session.Handle(Convert.FromHexString("02D000000A" + Exalt.Hash.ToString("X8") + "0000000100000000" + Main.ToString("X8") + target.ToString("X8") + "00"), 0));
+        Assert.Equal((0u, 0u), (byItem.Code, byType.Code));
+        Assert.Equal(byItem.Items.Single(), byType.Items.Single());
         Assert.Equal(before, State(session));
     }
 
     [Fact]
     public void An_item_that_would_be_destroyed_is_foreseen_as_nothing()
     {
-        var normal = new SavedItem(Main, 2, 0, Cuirass.Hash, 1, ItemLevel: 80, Craft: new(Foresight: Seed));
-        var session = InWorld([Stack(Chance, 0), normal], unique: (_, _) => null);
-        var (_, code, items) = Answer(Preview(session, 1, Chance, Main, IdOf(session, Cuirass)));
-        Assert.Equal((0u, 0), (code, items.Count));
-        Assert.Equal(Seed, ItemOf(session, Cuirass).Foresight);
-        Spend(session, Chance, Main, IdOf(session, Cuirass));
-        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Cuirass.Hash);
+        // Some locks settle on the unique, some on nothing; each time what is shown comes.
+        int destroyed = 0;
+        for (uint seed = 1; seed <= 20; seed++)
+        {
+            var normal = new SavedItem(Main, 2, 0, Cuirass.Hash, 1, ItemLevel: 80, Craft: new(Foresight: seed));
+            var session = InWorld([Stack(Chance, 0), normal], unique: (_, _) => Rare with { Rarity = ItemRarity.Unique });
+            var (_, code, items) = Answer(Preview(session, 1, Chance, Main, IdOf(session, Cuirass)));
+            Assert.Equal(0u, code);
+            Assert.Equal(seed, ItemOf(session, Cuirass).Foresight);
+            Spend(session, Chance, Main, IdOf(session, Cuirass));
+            Assert.Equal(items.Count, session.MainInventory.Count(e => e.Item.TypeHash == Cuirass.Hash));
+            if (items.Count == 0) destroyed++;
+        }
+        Assert.InRange(destroyed, 1, 19);
     }
 
     [Fact]

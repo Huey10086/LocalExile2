@@ -54,6 +54,28 @@ public class BossesLateScriptsPoe2Tests
         Assert.Equal((BossShape.Summon, "Metadata/Monsters/Clone", 30.0), (summon.Shape, summon.Variety, summon.CooldownSeconds));
     }
 
+    // The client refuses every walk of Connal until his state fight is 1 (lab, 2026-12-27: 87 of 87), while the server walked him.
+    [Theory]
+    [InlineData(InstanceSessionPoe2.Connal, 1)]
+    [InlineData("Metadata/Monsters/YamaBoss/YamaBoss", 0)]
+    public void Connals_fight_sets_him_free_to_walk(string id, int fight)
+    {
+        string[] states = ["boss_life_bar", "first_aggro", "dead", "fight"];
+        var variety = new Poe2Monsters.Variety(id, 210, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: states,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 24, MaxAgroRange: 60, AttackEffect: 100, AttackLevels: [[1, 500, 600]]);
+        var monster = new Poe2Monster(id, 210, 2, new MonsterObjectPoe2(230, 200, 1000, variety.Components, SharedStates: states), variety, Levels[1],
+            Poe2Monsters.AttackOf(variety, Levels[1]));
+        var table = Poe2Bosses.Parse("{\"bosses\":[{\"id\":\"" + id + "\",\"row\":210,\"name\":\"Boss\",\"areas\":[{\"area\":\"MapWillow\",\"level\":2}],\"bar\":true,\"skills\":[]}]}");
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1)) { BossTable = table };
+        session.OverrideBoss(id, InstanceSessionPoe2.LateScript(Yama() with { Id = id }, Levels));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        Assert.Equal(0, session.CurrentObject(0).State("fight"));
+        for (int k = 0; k < 40; k++) session.Tick(k * 0.05);
+        Assert.Equal(1, session.CurrentObject(0).State("first_aggro"));
+        Assert.Equal(fight, session.CurrentObject(0).State("fight"));
+    }
+
     [Fact]
     public void An_action_deals_the_hit_it_triggers()
     {
@@ -121,6 +143,62 @@ public class BossesLateScriptsPoe2Tests
         Assert.InRange(5000 - session.PlayerLife, expected.Min, expected.Max);
     }
 
+    // Yama's Soulrend has no hit, only a damage over time for 4 s, which an ordinary monster's leaves too.
+    [Fact]
+    public void A_boss_s_soulrend_leaves_its_damage_over_time()
+    {
+        var boss = new Poe2BossesLate.Boss(Beira, 237, "Beira", [new("G1_2", "Clearfell", 2, "act4")], DamageMultiplier: 133, AttackDistance: [0, 6],
+            Skills: [Skill("YamaSoulrend", "monster_soulrend", "Spell", 2000, 1000, 20000,
+                new Poe2BossesLate.StatSet("YamaSoulrend", 40, 0.0175, DotPerMinute: new() { ["chaos"] = 1 }, Shape: new() { ["base_skill_effect_duration"] = 4000 }))]);
+        var move = Poe2BossesLate.Moves(boss)[0];
+        var attack = Poe2Monsters.AttackOf(BeiraVariety, Level2)!;
+        var monster = new Poe2Monster(Beira, 237, 2, new MonsterObjectPoe2(215, 200, 1000, BeiraVariety.Components,
+            SharedStates: BeiraVariety.SharedStates, Skills: Poe2Bosses.SkillsFor(Table.Find(Beira)!, 2, attack)), BeiraVariety, Level2, attack);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [InstanceSessionPoe2.LateMove(boss, move, [move], [Level2, Level2])!] }] });
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        for (double t = 0; t <= 0.95; t += 0.05) session.Tick(t);
+        Assert.Equal(5000, session.PlayerLife);
+        for (double t = 1.0; t <= 6.5; t += 0.05) session.Tick(t);
+        double hit = (attack.MinimumDamage + attack.MaximumDamage) / 2.0 / (Level2.Damage * 1.33);
+        double expected = Poe2BossesLate.SpellAt(move, 2).Single().PerSecond * hit * 4;
+        Assert.InRange(5000 - session.PlayerLife, expected * 0.9 - 2, expected * 1.1 + 2);
+    }
+
+    // Yama's Soulrend: four more projectiles than one, 700 units a second, not to the target only (data: YamaSoulrend, VoidMageSoulrend's row).
+    [Fact]
+    public void A_boss_s_soulrend_flies_as_the_fan_its_data_has()
+    {
+        var table = Poe2Bosses.Parse("""
+            {"bosses": [{"id":"Metadata/Monsters/Hags/UrchinHagBoss","row":237,"name":"Beira","areas":[{"area":"G1_2","level":2}],
+              "bar":true,"lifeMultiplier":98,"damageMultiplier":133,
+              "skills":[{"effect":100,"id":"MeleeAtAnimationSpeedCarrionCrone","active":"melee","castMs":1000,"levels":[[1,500,600]]},
+                        {"effect":101,"id":"YamaSoulrend","active":"monster_soulrend","castMs":1000,"levels":[[1,510,610]],"cooldownMs":12500,
+                         "stats":{"base_skill_effect_duration":4000,"number_of_additional_projectiles":4},
+                         "flags":["base_is_projectile","projectile_uses_contact_position","projectile_uses_contact_direction","projectiles_not_offset"],
+                         "projectile":{"id":"Metadata/Projectiles/YamaSoulrend","speed":700,"radius":2,"useTarget":false},"types":["Spell","Projectile"]}]}]}
+            """);
+        var boss = new Poe2BossesLate.Boss(Beira, 237, "Beira", [new("G1_2", "Clearfell", 2, "act4")], DamageMultiplier: 133, AttackDistance: [0, 6],
+            Skills: [Skill("YamaSoulrend", "monster_soulrend", "Spell", 2000, 1000, 20000,
+                new Poe2BossesLate.StatSet("YamaSoulrend", 40, 0.0175, DotPerMinute: new() { ["chaos"] = 1 }, Shape: new() { ["base_skill_effect_duration"] = 4000 }))]);
+        var move = Poe2BossesLate.Moves(boss)[0];
+        var attack = Poe2Monsters.AttackOf(BeiraVariety, Level2)!;
+        var monster = new Poe2Monster(Beira, 237, 2, new MonsterObjectPoe2(230, 200, 1000, BeiraVariety.Components,
+            SharedStates: BeiraVariety.SharedStates, Skills: Poe2Bosses.SkillsFor(table.Find(Beira)!, 2, attack)), BeiraVariety, Level2, attack);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1)) { BossTable = table };
+        session.OverrideBoss(Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [InstanceSessionPoe2.LateMove(boss, move, [move], [Level2, Level2])!] }] });
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        for (double t = 0; t < 3 && session.MonsterShotsFlying.Count == 0; t += 0.02) session.Tick(t);
+        var shots = session.MonsterShotsFlying;
+        Assert.Equal(5, shots.Count);
+        Assert.All(shots, s => Assert.Equal("Metadata/Projectiles/YamaSoulrend", s.Projectile));
+        Assert.Equal(5, shots.Select(s => s.Flight!.End).Distinct().Count());
+        Assert.All(shots, s => Assert.InRange(Math.Sqrt(Math.Pow(s.Flight!.End.X - s.Flight.Start.X, 2) + Math.Pow(s.Flight.End.Y - s.Flight.Start.Y, 2)) / s.Flight.Seconds,
+            700 * Poe2Projectiles.CellsPerUnit * 0.97, 700 * Poe2Projectiles.CellsPerUnit * 1.03));
+    }
+
     [Fact]
     public void Every_boss_of_the_data_file_gets_a_script_with_moves()
     {
@@ -134,5 +212,7 @@ public class BossesLateScriptsPoe2Tests
         Assert.True(added >= bosses.Count * 95 / 100, $"{added} of {bosses.Count}");
         Assert.All(r.Keys, id => Assert.Contains(r.Find(id)!.Phases, p => p.Moves.Count > 0));
         Assert.NotNull(r.Find("Metadata/Monsters/AtlasBosses/DemonClawBoss/DemonClawBoss"));
+        var pit = r.RewardsOf("Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultist_NecromancerBossMAP")!;   // MapSulphuricCaverns
+        Assert.Equal((25, 7500), (pit.MapKeyChance, pit.ExperiencePercent));
     }
 }

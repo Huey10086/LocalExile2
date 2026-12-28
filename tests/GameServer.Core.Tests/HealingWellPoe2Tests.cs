@@ -47,7 +47,7 @@ public class HealingWellPoe2Tests
     {
         Assert.True(Well(0, 0).IsHealingWell);
         Assert.False(new ServerObjectPoe2(ServerObjectPoe2.StashPath, 0, 0, ["Positioned"]).IsHealingWell);
-        Assert.True(ServerObjectPoe2.CanSerialize(ServerObjectPoe2.HealingWellPath, Well(0, 0).Components));
+        Assert.True(ServerObjectPoe2.CanSerialize(Well(0, 0).Components));
     }
 
     [Fact]
@@ -80,14 +80,14 @@ public class HealingWellPoe2Tests
     [Fact]
     public void A_far_well_is_walked_to_first()
     {
-        var session = InWorld(wellX: 230);
+        var session = InWorld(wellX: 240);
         session.Handle(Convert.FromHexString("008C0000000000"), 0);
         uint well = session.ServerObjectId(0);
 
-        session.Handle(Click(well, 230, 200), 0);
+        session.Handle(Click(well, 240, 200), 0);
 
-        // 30 cells away, stopping 6 short at 10 cells a second: there 2.4 seconds later.
-        Assert.DoesNotContain(session.Tick(1), m => m[0] == 0x00 && m[1] == 0xde);
+        // 40 cells away, in range from 28 (1.0: 32) at 10 cells a second: there 1.2 (0.8) seconds later.
+        Assert.DoesNotContain(session.Tick(0.5), m => m[0] == 0x00 && m[1] == 0xde);
         Assert.Contains(session.Tick(2.5), m => m[0] == 0x00 && m[1] == 0xde);
         Assert.Equal(60, session.Flasks.Single(f => f.X == 0).Item.Charges);
     }

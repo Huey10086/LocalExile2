@@ -1,7 +1,7 @@
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A tile object the server creates itself: an area transition or a waypoint, at a grid cell, with its
-/// object type (.ot), its virtual model, its angle, its height (the record's z, negative is up), its tile's
+/// object type (.ot), its model, its angle, its height (the record's z, negative is up), its tile's
 /// orientation code and a room line's <c>transition</c> value (<see cref="Poe2Teleports"/>).</summary>
 public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null);
 
@@ -47,17 +47,40 @@ public static class AreaObjects
         "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1",
         "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2",
         "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3",
+        WoundedMan,
+        SunkenDoor,
+        // The shrine of the Sisters of Garukhan (G2_9_2) and the relic altar of the Valley of the Titans (G2_6).
+        "Metadata/Terrain/Gallows/Act2/2_9_2/Objects/KinarhaActivator",
+        "Metadata/Terrain/Gallows/Act2/2_6/Objects/MedallionUI",
+        // The bells of Arastas (G4_8b) and the Domes (G5_15), and the Waterwheel of the Cisterns (G5_3_1) with the nests on it.
+        "Metadata/Terrain/Gallows/Act4/4_8b/Objects/BellExalted", "Metadata/Terrain/Gallows/Act4/4_8b/Objects/BellRegal",
+        "Metadata/Terrain/Gallows/Act4/4_8b/Objects/BellCosmeticAnimated",
+        "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellChance", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellAlchemy",
+        "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellRegal", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellCosmeticAnimated",
+        "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelCosmetic", "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelBlockerCosmetic",
     };
+
+    /// <summary>The Ziggurat Encampment's door to the Temple of Kopec (Act 3), which a tile of the town places.</summary>
+    public const string SunkenDoor = "Metadata/Terrain/Gallows/Act3/3_town/Objects/SunkenDoor";
+
+    /// <summary>The wounded man of the Riverbank (1.0): the only object of
+    /// <c>Art/Models/Terrain/Woods/Tiles/MudStreambank/ZombieIntroFeature.tmd</c>, cell (7, 18), angle -1.77948. The tile is the
+    /// one entrance_intro.arm asks for with its "intro_feature" slot, so every topology and seed has it once.</summary>
+    public const string WoundedMan = "Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie";
 
     /// <summary>The <see cref="Poe2QuestTileTypes"/> objects of a generated grid, placed as <see cref="Transitions"/>.</summary>
     public static List<PlacedTileObject> Poe2QuestTiles(TerrainCache files, GenerationResult result) =>
         Place(files, result, Poe2QuestTileTypes.Contains, _ => false);
 
+    public const string GargoyleGlyph = "Metadata/Monsters/Gargoyle/GargoyleBoss/GargoyleGlyph";
+
     /// <summary>Whether a tile object is a PoE2 NPC the server creates from a tile (<see cref="Poe2TileNpcs"/>): a type
     /// under <c>Metadata/NPC/</c> (not one of its .ao models, which some .tmd records name as their type, nor a
     /// <see cref="Poe2QuestTileTypes"/> one). Which of them the Gateway serves is server-objects.json's (types with
-    /// InteractionAction: the story glyphs, not the Ogham arena's ExecutedMaleNPC).</summary>
+    /// InteractionAction: the story glyphs, not the Ogham arena's ExecutedMaleNPC). The Ogham Manor's
+    /// <see cref="GargoyleGlyph"/> is a story glyph too (it extends StoryGlyphBase), under the boss's folder.</summary>
     public static bool IsPoe2TileNpc(string type) =>
+        type.Equals(GargoyleGlyph, StringComparison.OrdinalIgnoreCase) ||
         type.StartsWith("Metadata/NPC/", StringComparison.OrdinalIgnoreCase) && !type.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
         && !Poe2QuestTileTypes.Contains(type);
 
@@ -68,11 +91,29 @@ public static class AreaObjects
     /// stones (GrimTangleGlyph1–3, <c>Woods/GrimTangle/thickwall/CcSS_glyph_01/02</c>, <c>StMM_glyph_01</c> and the
     /// RootShadow_glyph_1 / thinwall boss_01 meshes). A walk-map capture records room lines only, so no capture has
     /// them; kept apart from <see cref="Poe2Level.Objects"/>, which a capture is compared with. The model is the one
-    /// the client built for the record when it loaded the tile (<see cref="TileObject.ClientModel"/>): the camp notice's
+    /// the client holds for the record while the tile is loaded (<see cref="TileObject.ClientModel"/>): the camp notice's
     /// <c>…/Encampment_01_notice.fmt;…/Encampment_01_notice.ao</c>; Root Hollow's stone the record's own
     /// <c>GraveEdge04.ao</c>.</summary>
     public static List<PlacedTileObject> Poe2TileNpcs(TerrainCache files, GenerationResult result) =>
-        Place(files, result, IsPoe2TileNpc, _ => false, (o, tdt) => o.ClientModel(tdt));
+        Place(files, result, IsPoe2TileNpc, _ => false);
+
+    /// <summary>Whether a tile object is a chest only the server creates: a type under <c>Metadata/Chests/</c>, or one of
+    /// the two chests that keep their .ot with their area (both extend <c>Metadata/Chests/Chest</c>).</summary>
+    public static bool IsPoe2TileChest(string type) =>
+        type.StartsWith("Metadata/Chests/", StringComparison.OrdinalIgnoreCase) && !type.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("Metadata/Terrain/Gallows/Act1/1_5/Objects/T2_WeaponDrop", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("Metadata/Terrain/Gallows/Act2/2_7/Objects/LandmarkSwordChest", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The chests a generated grid's tiles place (the Grim Tangle's boulders, the Tomb of the Consort's wall
+    /// coffins, the Red Vale's Refined Arms ...; Agents/docs/poe2-tile-objects.md), with the model the client holds for the
+    /// record (<see cref="TileObject.ClientModel"/>).</summary>
+    public static List<PlacedTileObject> Poe2TileChests(TerrainCache files, GenerationResult result) =>
+        Place(files, result, IsPoe2TileChest, _ => false);
+
+    /// <summary>Every object a generated grid's tiles place, whatever its type (`poe2 tileobjects`: the search for types
+    /// the server does not create).</summary>
+    public static List<PlacedTileObject> AllTileObjects(TerrainCache files, GenerationResult result) =>
+        Place(files, result, _ => true, _ => true);
 
     /// <summary>Every <see cref="IsPoe2TileNpc"/> type a tile of the generated records' TileSets (master "TileSet",
     /// includes followed) can place, whether this seed's tiling picked the tile or not: the types server_objects.py
@@ -172,9 +213,8 @@ public static class AreaObjects
         Place(files, result, QuestTypes.Contains, _ => false);
 
     // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect. The model is
-    // the record's own .ao, else its virtual one, unless model says otherwise.
-    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has,
-        Func<TileObject, string, string>? model = null)
+    // the one the client holds for the record (TileObject.ClientModel).
+    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has)
     {
         var grid = result.Grid;
         var records = result.Records;
@@ -194,8 +234,7 @@ public static class AreaObjects
                 {
                     if (!keep(o.Type)) return;
                     var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
-                    string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own
-                        : model is not null ? model(o, tile.Path) : o.OwnModel(tile.Path);
+                    string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own : o.ClientModel(tile.Path, files.Exists);
                     placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
                         TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
                 }

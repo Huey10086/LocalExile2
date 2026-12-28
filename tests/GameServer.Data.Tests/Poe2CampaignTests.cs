@@ -124,6 +124,25 @@ public class Poe2CampaignTests
     }
 
     [Fact]
+    public void The_quest_flags_that_raise_an_areas_level_are_read_from_a_1_0_row()
+    {
+        var dat = new Dat(0x2e0);
+        var r = dat.Row();
+        dat.String(r, 0, "G2_4_1");
+        dat.String(r, 8, "Keth");
+        BinaryPrimitives.WriteInt32LittleEndian(r.AsSpan(0x26), 21);
+        dat.List(r, 0x60, 16, 0);
+        dat.List(r, 0x272, 16, 1, 0);
+        dat.List(r, 0x4c, 16, 1);
+
+        var (areas, _) = Poe2Campaign.Load(path => path.Contains("WorldAreas") ? dat.ToArray() : path.Contains("QuestFlags") ? QuestFlags() : null);
+
+        Assert.Equal(["CaravanToTraitorsPassage", "Visited-G1_2"], Assert.Single(areas).LevelFlags!);
+        Assert.Equal(22, areas[0].AtLevel(["Visited-G1_2"]).Level);
+        Assert.Equal([areas[0].LevelFlags![0]], areas[0].RequiredFlags!);
+    }
+
+    [Fact]
     public void Later_campaign_areas_leave_out_act_one_world_maps_and_areas_without_topologies()
     {
         var areas = Poe2Campaign.LaterActs(Poe2Campaign.WorldAreas(WorldAreas()));
@@ -132,6 +151,21 @@ public class Poe2CampaignTests
         var town = areas[1];
         Assert.Equal(((ushort)0x6a61, (byte)22, true, 2), (town.Hash, town.Level, town.Town, town.Act));
         Assert.Equal(["G2_1", "G2_2", "G2_1", "G2_2"], town.Connections);
+    }
+
+    /// <summary>The way to the Well of Souls is served with the campaign; the league's other areas are not.</summary>
+    [Fact]
+    public void The_way_to_the_Well_of_Souls_belongs_to_the_later_campaign()
+    {
+        var dat = new Dat(0x130);
+        foreach (string id in new[] { "Abyss_Intro", "Abyss_Hub", "Abyss_Hub2", "Abyss_Other", "MapAbyss_Hub" })
+        {
+            var r = dat.Row();
+            dat.String(r, 0, id);
+            dat.String(r, 8, id);
+            dat.List(r, 0x60, 16, 0);
+        }
+        Assert.Equal(["Abyss_Intro", "Abyss_Hub"], Poe2Campaign.LaterActs(Poe2Campaign.WorldAreas(dat.ToArray())).Select(a => a.Id));
     }
 
     [Fact]

@@ -26,12 +26,13 @@ public sealed class Poe2MonsterEmerge
     /// out of reach until it rises. Otherwise it waits visible, frozen in the clip's first frame ("lurking") and rises
     /// when hit.</param>
     /// <param name="Via">"transitionable" (rises with the Transitionable stepped to 2), "state" (rises with
-    /// <paramref name="State"/> set to 1) or "aggro" (no emerge; the Transitionable steps to 2 on aggro).</param>
+    /// <paramref name="State"/> set to 1), "pose" (visible in the pose of its Stance column, which the action ends; the
+    /// Transitionable steps only with <paramref name="OnTransition"/>) or "aggro" (no emerge; the Transitionable steps to 2 on aggro).</param>
     /// <param name="EmergeMs">The emerge clip's last event (ms): a lower bound of its length, or null.</param>
     public sealed record Entry(string? Action = null, int Hash16 = 0, ushort SkillId = 0, bool Hidden = false,
         string Via = ViaTransitionable, string? State = null, bool OnTransition = false, string? Clip = null, int? EmergeMs = null)
     {
-        public bool Emerges => Via is ViaTransitionable or ViaState && Action is not null && SkillId != 0;
+        public bool Emerges => Via is ViaTransitionable or ViaState or ViaPose && Action is not null && SkillId != 0;
 
         /// <summary>The id the 0x1c8 names: the action's HASH16 with bit 29 (<see
         /// cref="Protocol.Instance.ActorSkillsPoe2.BasicActionId"/>, Emerge → 0x20004101). The table's
@@ -44,7 +45,7 @@ public sealed class Poe2MonsterEmerge
         public double RiseSeconds => Math.Max(MinimumRiseSeconds, (EmergeMs ?? 0) / 1000.0 + ClipTail);
     }
 
-    public const string ViaTransitionable = "transitionable", ViaState = "state", ViaAggro = "aggro";
+    public const string ViaTransitionable = "transitionable", ViaState = "state", ViaAggro = "aggro", ViaPose = "pose";
 
     public const double MinimumRiseSeconds = 1.0, ClipTail = 0.3;
 

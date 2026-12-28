@@ -41,6 +41,16 @@ public class LevelGenerationTests
         Assert.Equal(4123659995u, r.NextRaw());
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("G5_11", false)]
+    [InlineData("G5_11, g1_4", true)]
+    public void Every_area_lays_the_projectile_shapes_alone_on_the_projectile_grid_unless_switched_off(string? setting, bool on) =>
+        Assert.Equal(on, Poe2Level.ShotShapesIn("G1_4", setting));
+
     [Fact]
     public void NextIsMsvcUniformInt()
     {
@@ -150,11 +160,13 @@ public class LevelGenerationTests
 
     [Theory]
     [InlineData("Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao", "Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao")]
-    [InlineData("", "Metadata/Terrain/Woods/Manor/Interior/Features/Manor_Entrance_01_exact_Waypoint.ao")]
+    [InlineData("", "Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01_exact_Waypoint.fmt;" +
+        "Metadata/Terrain/Woods/Manor/Interior/Features/Manor_Entrance_01_exact_Waypoint.ao")]
     public void A_waypoint_a_tile_places_has_its_records_own_model(string ao, string model)
     {
-        // Ogham Manor's Manor_Entrance_01.tmd (build 27491293): a name, a mesh and an .ao of its own. A record without one
-        // (mudburrow_waypoint_v01_01.tmd) has the virtual .ao of its name.
+        // Ogham Manor's Manor_Entrance_01.tmd (build 27491293): a name, a mesh and an .ao of its own, which is a file:
+        // the only one of four names the client took (tried live). Without one the client builds a virtual .ao from the mesh
+        // (TileObject.ClientModel, read from the client; no waypoint of that form was tried).
         const string tgt = "Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01.tgt";
         string tmd = $"version 8\r\n57 42 1 625 464.833 9.97616 1.5708 -0 0 0.707107 0.707107 0 1 \"{ao}\" \"Manor_Entrance_01_exact_Waypoint\" " +
             "\"Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01_exact_Waypoint.fmt\" \"Metadata/MiscellaneousObjects/Waypoint\"\r\n";
@@ -162,6 +174,7 @@ public class LevelGenerationTests
         {
             "Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01.tmd" => [0xff, 0xfe, .. Encoding.Unicode.GetBytes(tmd)],
             "Metadata/MiscellaneousObjects/Waypoint.ot" => Encoding.UTF8.GetBytes("version 2\nextends \"nothing\"\nInteractionAction\n{\n\taction_name = \"waypoint\"\n}\n"),
+            "Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao" => [],
             _ => null,
         });
         var grid = new TileGrid(3, 2);

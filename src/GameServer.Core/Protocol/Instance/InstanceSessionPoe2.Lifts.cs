@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </list>
 /// From the click to the teleport, moves and uses are not answered: the client asks for them but plays the action on, and
 /// a lift that went without its teleport leaves the player below the floor (live).
-/// Walking near a lift does nothing: <see cref="ExitTick"/> leaves it out.
+/// Walking near a lift does nothing, and <see cref="ExitIndex"/> leaves it out.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -42,10 +42,7 @@ public sealed partial class InstanceSessionPoe2
         if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: { } lift, InAreaTarget: not null } exit) return null;
         if (LeavingTo is not null || _playerLife <= 0) return [];
         CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelChestAction(now);
-        CancelPortalWalk(now);
+        EndObjectWalks(now);
         _held = null;
         var from = Walk.Cell(now);
         Walk.Place(from.X, from.Y, now);   // a direction still held walks no further

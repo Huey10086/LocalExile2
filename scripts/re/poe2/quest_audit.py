@@ -2,6 +2,7 @@
 server. The source of Agents/docs/poe2-quests-act1-2.md's "Set by" columns.
 
     python scripts/re/poe2/quest_audit.py [Quest row,...]          (default: the Act 1 and Act 2 quests)
+    python scripts/re/poe2/quest_audit.py --markdown <rows>        the steps as markdown table rows (poe2-quests-act3-4.md)
 
 Setters searched, in this order:
 - npc / later / qobj: an NPCTalk option of a served NPC (data/poe2/server-objects.json, server-objects-later.json,
@@ -80,7 +81,46 @@ def setters():
     return found, code
 
 
+def source_of(srcs, files):
+    """Where a flag's setter comes from: the client's tables (an option, an area, an item, an offer, a boss), the
+    quest markers (Poe2QuestMarkers: paired by the client's names, the steps' wording on poe2wiki.net), other server
+    code, or nothing."""
+    if srcs:
+        return "client"
+    if "Poe2QuestMarkers.cs" in files:
+        return "client names + web"
+    if files:
+        return "server code"
+    return "none"
+
+
+def markdown(quests, found, code, qt, st, ft):
+    """The steps as the rows of Agents/docs/poe2-quests-act3-4.md's tables: n, step, needs, set by, source, status."""
+    for qi in quests:
+        rows = sorted((r for r in st if r["Quest"] == qi), key=lambda r: -r["Order"])
+        print(f"\n### {qt[qi]['Name'] or qt[qi]['Id']} (Quest {qi}, {qt[qi]['Id']})\n")
+        print("| n | Step | Needs | Set by | Source | Status |")
+        print("|---|---|---|---|---|---|")
+        for r in rows:
+            text = re.sub(r"\s+", " ", r["Text"]).replace("|", "/")
+            text = text if len(text) <= 90 else text[:87] + "…"
+            for f in (ft[i]["Id"] for i in r["FlagsPresent"]):
+                s, c = sorted(found.get(f, ())), sorted(code.get(f, ()))
+                src = source_of(s, c)
+                setby = "; ".join(s[:2]) if s else (", ".join(x.removesuffix(".cs") for x in c[:2]) if c else "–")
+                status = {"client": "works (data)", "client names + web": "works (marker, tests)",
+                          "server code": "works (code)", "none": "open"}[src]
+                print(f"| {r['_row']} | {text} | {f} | {setby} | {src} | {status} |")
+                text = "″"
+
+
 def main():
+    if "--markdown" in sys.argv:
+        sys.argv.remove("--markdown")
+        quests = [int(x) for x in sys.argv[1].split(",")] if len(sys.argv) > 1 else ACT1_2
+        found, code = setters()
+        markdown(quests, found, code, dat.table("Quest"), dat.table("QuestStates"), dat.table("QuestFlags"))
+        return
     quests = [int(x) for x in sys.argv[1].split(",")] if len(sys.argv) > 1 else ACT1_2
     found, code = setters()
     qt, st, ft = dat.table("Quest"), dat.table("QuestStates"), dat.table("QuestFlags")

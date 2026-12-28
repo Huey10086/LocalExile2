@@ -6,6 +6,6 @@ namespace GameServer.Core.Protocol.Instance;
 // monster (Poe2MonsterRarity.With); their item quantity and rarity go into the drop's context (DropLoot, wave 67).
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>The rarity of the i-th monster.</summary>
-    public MonsterRarity MonsterRarityOf(int i) { lock (_lock) return _monsters[i].Rolled?.Rarity ?? MonsterRarity.Normal; }
+    /// <summary>The rarity of the i-th monster: what it was rolled to, else what it was placed with (a boss).</summary>
+    public MonsterRarity MonsterRarityOf(int i) { lock (_lock) return _monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity; }
 }

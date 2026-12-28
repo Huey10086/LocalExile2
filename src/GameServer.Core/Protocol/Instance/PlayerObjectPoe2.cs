@@ -9,7 +9,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// and the Player component's name, class and experience are mapped; everything else is sent as zeros, which the client
 /// accepts (the HUD shows the three pools).
 /// </summary>
-/// <param name="ClassRow">Characters.datc64 row (<see cref="Accounts.Poe2Classes"/>); 1 is the Witch.</param>
+/// <param name="ClassRow">Characters.datc64 row (<see cref="Accounts.Poe2Classes"/>); 1 is the Witch. In the blob the ascendancy may be
+/// packed on top (<see cref="InstancePassivesPoe2.ClassByte"/>): the client unpacks both.</param>
 /// <param name="Experience">The client derives the level from it (0x141dd1360 → +0x204), as PoE1 does.</param>
 /// <param name="Stats">Final stat values by client key (<see cref="Poe2CharacterStats"/>): the character panel and the
 /// HUD's maximums show them.</param>
@@ -26,6 +27,20 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
     /// <summary>The Player component's second flag set, taken to be the league quest flags as PoE1's (bits, id − 1:
     /// <see cref="World.Poe2Benches.LeagueBits"/>; wave 106, not seen live). Null or empty: an empty set.</summary>
     public IReadOnlyCollection<int>? LeagueQuestFlags { get; init; }
+
+    /// <summary>The Runic Ward: full, the maximum among <see cref="Stats"/>.</summary>
+    public uint Ward => (uint)Math.Max(0, (Stats ?? []).FirstOrDefault(s => s.Key == Poe2CharacterStats.MaximumWard).Value);
+
+    /// <summary>The Divinity: full, as the ward.</summary>
+    public uint Divinity => (uint)Math.Max(0, (Stats ?? []).FirstOrDefault(s => s.Key == Poe2CharacterStats.MaximumDivinity).Value);
+
+    /// <summary>The stats that differ between the weapon sets, one list per set
+    /// (<see cref="World.Poe2Equipment.WieldableStats"/>). Null: none.</summary>
+    public IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? WeaponSetStats { get; init; }
+
+    // The stats of a set's list: the base's and the set's own; a value of 0 is left out, as the base leaves them out.
+    IReadOnlyList<(uint Key, int Value)>? StatsOf(int set) => WeaponSetStats is { } own && set < own.Count
+        ? [.. Stats ?? [], .. own[set].Where(s => s.Value != 0)] : Stats;
 
     /// <summary>The blob's length with an empty name, no skills and nothing worn; each name character adds two bytes.</summary>
     public static int BlobLength => Poe2Build.Is100 ? 269 : 246;
@@ -49,8 +64,8 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // lists (0x141e0baf0), so a later 0x1d3 reaches the maximums (with none, life, mana and shield maximums moved
         // only on the next entry, live 2026-11-29; 0x141d99a00 → each pool's +0x38), and the gems' attribute check read
         // an empty one as no intelligence. Every player 0x1d3 goes to all three (InstanceCombatPoe2.PlayerStatsUpdate).
-        w.Stats(Stats).U8(WeaponSet).U8(0).U8(0).U8(0).U8(0).U8(2);
-        foreach (byte list in InstanceCombatPoe2.WeaponSetLists) w.U8(list).Stats(Stats);
+        w.Stats(StatsOf(WeaponSet)).U8(WeaponSet).U8(0).U8(0).U8(0).U8(0).U8((byte)Math.Max(InstanceCombatPoe2.WeaponSetLists.Length, WeaponSetStats?.Count ?? 0));
+        for (int set = 0; set < Math.Max(InstanceCombatPoe2.WeaponSetLists.Length, WeaponSetStats?.Count ?? 0); set++) w.U8(InstanceCombatPoe2.WeaponSetList(set)).Stats(StatsOf(set));
         w.U32(0).U8(0).U8(0);
         w.U16(0);           // Buffs (0x141db5080): count
         // Life (0x141d8c260): pool +0x1a8 (life; current life is the first u32, ≤ 0 runs the death path 0x141d87120),
@@ -62,8 +77,10 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // ward pool left the orb at 0, regenerating by itself (live 2026-11-29).
         Pool(w, Life); ShortPool(w, Mana);
         Pool(w, EnergyShield); w.Zeros(14);
-        Pool(w, 0); Pool(w, 0);
-        w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
+        // 1.0 (0x1421edba0): a short pool more (+0x2e0) after rage, then ward (+0x330) and divinity (+0x380).
+        w.Zeros(Poe2Build.LifeExtra);
+        Pool(w, Ward); Pool(w, Divinity);
+        w.Zeros(3 * 6).Zeros(6).U8(0);
         w.U8(0);            // Animated (0x141da66c0): flags
         // Player (0x141dcf4a0): u32-counted UTF-16 name (0x1421c04a0 → +0x1b0), u8 Characters row (PlayerClass +0x158),
         // u32 experience, u32 +0x1d0, u32 +0x1d4, u16 +0x200, u16 +0x202, two flag sets (0x141deebf0, u16 count), 5 raw
@@ -88,7 +105,10 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // hands' weapon types (+0x2c8 main, +0x2cc off, stride 0x28): ItemClasses row + 1, what a skill's
         // WeaponRequirements are checked against (0x141e859c0 → 0x141e85dc0). The first is the one used without weapon
         // sets. Sending the club's 13 here (or in all three) did not make Mace Strike usable (live 2026-11-04).
-        w.U8(MainHandType).U8(0).WStr32("").Zeros(12).U8(0);
+        // One for each weapon set: the client looks into the active set's. With set I's alone a copy of the player made in set II (Mirage
+        // Deadeye) had empty hands and used none of the shots it was sent (lab 2026-12-27: 0 of 116, in set I 115 of 115).
+        for (int set = 0; set < 3; set++) w.U8(HandType(set)).U8(0).WStr32("");
+        w.U8(InstanceGemsPoe2.ActorKeepsAim);
         ActorSkillsPoe2.WriteList(w, Skills ?? []);
         w.Zeros(14);
         w.U8(0);            // tasks (0x141e7dd60)
@@ -96,7 +116,10 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
     }
 
     /// <summary>The main hand's weapon type (<see cref="VisibleItem.Type"/>), 0 without a weapon.</summary>
-    public byte MainHandType => Visible?.FirstOrDefault(v => v.Slot == Login.CharacterPreviewPoe2.Weapon1)?.Type ?? 0;
+    public byte MainHandType => HandType(0);
+
+    // Weapon1, Weapon2 and Weapon3 are the visual slots 0, 2 and 4.
+    private byte HandType(int set) => Visible?.FirstOrDefault(v => v.Slot == Login.CharacterPreviewPoe2.Weapon1 + 2 * set)?.Type ?? 0;
 
     private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
 

@@ -43,6 +43,10 @@ public static class Poe2Projectiles
     /// <summary>How far out a fanned projectile aims without UseTargetLocation (world units, 0x143623888).</summary>
     public const float FanAimDistance = 150f;
 
+    /// <summary>The full turn a nova's projectiles share, the first along the aim (virtual_projectiles_nova, 0x141d13b10;
+    /// the client's constant, a little less than 2π).</summary>
+    public const float NovaTurn = 6.2831802f;
+
     /// <summary>The default spread width a (0x143623600 in 0x141b2d1b0).</summary>
     public const float DefaultSpread = 60f;
 
@@ -141,8 +145,88 @@ public static class Poe2Projectiles
         return (cell.X - (int)sx, cell.Y - (int)cy);
     }
 
+    /// <summary>The direction of a volley's projectile <paramref name="index"/> with random_projectile_direction (0x141d09a4e): the angle
+    /// drawn as for an aim at the own cell, with the projectile's own clone index, 2 for the first.</summary>
+    public static (double X, double Y) RandomDirection(ushort sequence, int index, uint caster)
+    {
+        float angle = new Poe2TinyMt(sequence, (byte)(2 + index), 0, 0, caster).Uniform(0f, OwnCellTurn);
+        return (MathF.Sin(angle), MathF.Cos(angle));
+    }
+
+    /// <summary>
+    /// The directions of a crossbow's burst (build 27491293, 0x141d13d40 and 0x141d12d60; used by 0x141d0b200 when the skill is a
+    /// crossbow's and one of the projectiles_normal_distribution_* stats is set). Every pellet draws first its height, then its
+    /// spread, each from its own normal distribution in degrees; a value more than two deviations off is drawn again, five draws at
+    /// most. The aim is turned by the spread, then by the height about the world's x axis, which on the map shortens its y.
+    /// The seed's eight words are the release's, a zero (the action's virtual +0x990), the action's shot counter (+0x590, which its
+    /// start 0x141cf3aa0 raises: 1 for the first) and a zero.
+    /// </summary>
+    public static (double X, double Y)[] Burst((double X, double Y) way, int count, float heightMean, float heightDeviation,
+        float spreadMean, float spreadDeviation, FireSeed seed, uint shot = 1)
+    {
+        var mt = new Poe2TinyMt(seed.Sequence, seed.CloneIndex, seed.Repeats, seed.HitCount, seed.CasterId, 0, shot, 0);
+        var height = new NormalDraw(mt, heightMean, heightDeviation);
+        var spread = new NormalDraw(mt, spreadMean, spreadDeviation);
+        var made = new (double X, double Y)[count];
+        for (int k = 0; k < count; k++)
+        {
+            float h = height.Within() * DegreesToRadians, s = spread.Within() * DegreesToRadians;
+            double x = way.X * MathF.Cos(s) - way.Y * MathF.Sin(s), y = (way.X * MathF.Sin(s) + way.Y * MathF.Cos(s)) * MathF.Cos(h);
+            double length = Math.Sqrt(x * x + y * y);
+            made[k] = length > 0 ? (x / length, y / length) : way;
+        }
+        return made;
+    }
+
+    /// <summary>Where a projectile with a random angle by distance goes in place of its aim (build 27491293, 0x141cfd6aa-0x141cfd878): the
+    /// aim turned round the caster's cell. The angle's whole width is <paramref name="percent"/> of 100 less the distance in cells,
+    /// at least 5 degrees; it is the mean of one to three draws over that width.</summary>
+    public static (int X, int Y) Scattered((int X, int Y) own, (int X, int Y) aim, int percent, FireSeed seed)
+    {
+        var origin = CentreOf(own);
+        var way = CentreOf(aim) - origin;
+        float length = way.Length;
+        if (percent == 0 || length < 0.1f) return aim;
+        var mt = new Poe2TinyMt(seed.Sequence, seed.CloneIndex, seed.HitCount, seed.Repeats, seed.CasterId);
+        float width = MathF.Max(5f, (100f - length * 0.092f) * percent / 100f), sum = 0;
+        int draws = mt.Range(1, 3);
+        for (int k = 0; k < draws; k++) sum += mt.Uniform(width * -0.5f, width * 0.5f);
+        float angle = sum / draws * DegreesToRadians, sin = MathF.Sin(angle), cos = MathF.Cos(angle);
+        return CellOf(origin + new Point(cos * way.X - sin * way.Y, sin * way.X + cos * way.Y));
+    }
+
+    private const float DegreesToRadians = 0.01745329238474369f;   // 0x143bd5668
+
+    // MSVC's normal_distribution<float> (0x141d18bb0): the polar method, whose second value is the next draw's.
+    private sealed class NormalDraw(Poe2TinyMt mt, float mean, float deviation)
+    {
+        private float? _kept;
+
+        private float Next()
+        {
+            if (_kept is { } kept) { _kept = null; return kept * deviation + mean; }
+            float a, b, sum;
+            do
+            {
+                a = mt.Next() / 4294967296f; a = a + a - 1f;
+                b = mt.Next() / 4294967296f; b = b + b - 1f;
+                sum = b * b + a * a;
+            } while (sum >= 1f || a == 0f || b == 0f);
+            float scale = MathF.Sqrt(MathF.Log(sum) * -2f / sum);
+            _kept = b * scale;
+            return a * scale * deviation + mean;
+        }
+
+        public float Within()
+        {
+            float low = mean - deviation * 2f, high = mean + deviation * 2f, drawn = Next();
+            for (int tries = 1; low != high && tries < 5 && (drawn < low || drawn > high); tries++) drawn = Next();
+            return drawn;
+        }
+    }
+
     /// <summary>A hostile object the release's corridor may find (<see cref="Between"/>): its index (the caller's), its
-    /// cell (Positioned +0x444) and its targeting size (+0x1fa; a monster's ObjectSize, <see cref="Poe2ClientReach.Body"/>).</summary>
+    /// cell (Positioned +0x444) and its targeting size (+0x1fa, <see cref="Poe2ClientReach.Body"/>).</summary>
     public readonly record struct Candidate(int Index, (int X, int Y) Cell, int TargetingSize);
 
     /// <summary>
@@ -344,7 +428,8 @@ public static class Poe2Projectiles
 
     /// <summary>The fan's values of a skill (stats; 0 when absent) and its Projectiles row's UseTargetLocation.</summary>
     public sealed record FanStats(int SpreadOverride = 0, int SpreadPercent = 0, int FixedSpreadDegrees = 0,
-        bool RemoveDefaultSpread = false, int MinimumSpreadDegrees = 0, bool UseTargetLocation = false, bool ReverseSpread = false);
+        bool RemoveDefaultSpread = false, int MinimumSpreadDegrees = 0, bool UseTargetLocation = false, bool ReverseSpread = false,
+        bool Nova = false);
 
     /// <summary>
     /// Where each of <paramref name="n"/> projectiles of a release aims, in the client's firing order (0x141b359d0 →
@@ -362,6 +447,7 @@ public static class Poe2Projectiles
         float step = FanStep(a, m, distance, n, fixedDegrees, (float)s.MinimumSpreadDegrees * Degree);
         float first = (float)(n - 1) * 0.5f * -step;
         float reach = s.UseTargetLocation || s.ReverseSpread ? distance : FanAimDistance;
+        if (s.Nova) (step, first) = (NovaTurn / (float)n, 0f);
         var points = new Point[n];
         for (int k = 0; k < n; k++)
         {
@@ -416,4 +502,16 @@ public static class Poe2Projectiles
         long dx = other.X - cell.X, dy = other.Y - cell.Y;
         return dx * dx + dy * dy < (long)reach * reach;
     }
+
+    /// <summary>
+    /// Whether an object holds the cell a projectile is made in. The client asks this once, as it makes the projectile (<c>0x141cfd2c0</c>
+    /// at <c>0x141cfe174</c>: <c>0x141d12260</c>), with the object's own size and none of the projectile's: d² &lt; (max(s + 1, 1) − 1)²
+    /// (<c>0x141d12470</c>). The first found is struck there and then, by the same collision call as a step's (<c>0x141cfe34e</c>). The way
+    /// from the caster to that cell is not asked, but for skills with check_for_targets_between_initiator_and_projectile_source
+    /// (<see cref="Between"/>). A leg that a chain or a return begins is no new projectile and asks nothing at its start (<c>0x141d00a00</c>).
+    /// </summary>
+    public static bool StartTouches((int X, int Y) cell, (int X, int Y) other, int otherSize) => Touches(cell, StartRadius, other, otherSize);
+
+    /// <summary>The collision radius that counts in the cell a projectile starts in.</summary>
+    public const int StartRadius = 0;
 }

@@ -24,4 +24,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

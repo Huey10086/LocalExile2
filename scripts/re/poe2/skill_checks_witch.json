@@ -1,0 +1,372 @@
+{
+ "AbyssalPactPlayer": {
+  "server": [
+   "WeaponCasterSkillsPoe2Tests.Abyssal_pact_takes_a_share_of_the_maximum_life_of_a_minion_that_can_be_damaged",
+   "WeaponCasterSkillsPoe2Tests.The_weapon_brings_the_skill"
+  ],
+  "note": "not seen in the real client"
+ },
+ "BindSpectrePlayer": {
+  "server": [
+   "BindSpectrePoe2Tests.The_spirit_of_a_corpse_is_in_the_gem",
+   "BindSpectrePoe2Tests.A_living_a_unique_and_an_unbindable_monster_leave_the_gem_as_it_is",
+   "BindSpectrePoe2Tests.Binding_costs_its_mana_and_takes_three_seconds",
+   "BindSpectrePoe2Tests.Its_damage_has_the_gems_own_factors"
+  ],
+  "note": "not seen in the real client"
+ },
+ "BoneCagePlayer": {
+  "client": "seen",
+  "note": "lab: ring of bone spikes, before the server had the ring and pin; a pinned monster not seen",
+  "server": [
+   "CasterSkillsPoe2Tests.Bone_cage_strikes_who_touches_its_ring_once",
+   "CasterSkillsPoe2Tests.Bone_cage_stands_for_its_duration",
+   "CasterSkillsPoe2Tests.A_bone_cage_pins",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchGapsPoe2Tests.A_spell_hits_critically_as_often_as_its_text_says",
+   "WitchGapsPoe2Tests.A_hit_deals_what_its_text_says",
+   "WitchGapsPoe2Tests.A_bone_cage_pins_as_for_half_as_much_damage_again",
+   "WitchGapsPoe2Tests.A_bone_cages_ring_is_1_8_metres_wide",
+   "WitchNumbersPoe2Tests.Bone_cages_quality_pins_more",
+   "WitchNumbersPoe2Tests.Only_one_bone_cage_stands"
+  ]
+ },
+ "BoneOfferingPlayer": {
+  "open": "whether the client draws the shield's explosion",
+  "server": [
+   "CasterSpellsPoe2Tests.Bone_offering_shields_until_it_absorbs_a_hit",
+   "MinionGapsPoe2Tests.Bone_offerings_shield_explodes_when_it_takes_a_large_hit",
+   "WitchQualityPoe2Tests.Bone_offerings_reduction_lingers_two_seconds_longer",
+   "PuppetsAndSpikesPoe2Tests.An_offerings_spike_can_be_killed_and_its_buff_goes",
+   "WitchNumbersPoe2Tests.An_offering_costs_its_mana_and_its_one_spike_stands_its_time",
+   "WitchNumbersPoe2Tests.Bone_offering_absorbs_a_hit_over_5_percent",
+   "WitchNumbersPoe2Tests.As_many_offerings_stand_as_the_client_allows",
+   "WitchNumbersPoe2Tests.The_newest_of_two_bone_offerings_shields"
+  ],
+  "note": "ours: the 5 % is measured after the reduction and the minion's resistances"
+ },
+ "BonestormPlayer": {
+  "note": "lab: the spikes land from the aim onwards on a line of 40 cells, the bursts are where they are drawn; the target shows Impaled with its count; ours: a spike strikes what it meets on its way, and one younger than 0.65 s at the release leaves when it is old enough; its animation's speed is in the record (skill_animation_duration_multiplier_override); its mana a second while it channels is on integ/skills-joined (ChannelCost)",
+  "server": [
+   "CasterSpellsPoe2Tests.Bonestorm_gathers_spikes_and_each_impales",
+   "CasterSpellsPoe2Tests.Bonestorm_bursts_wider_with_power_charges",
+   "CasterSpellsPoe2Tests.Bonestorms_spikes_share_out_the_line",
+   "WitchQualityPoe2Tests.Bonestorm_gathers_a_tenth_faster",
+   "WitchNumbersPoe2Tests.Its_critical_chance_is_the_texts",
+   "WitchNumbersPoe2Tests.A_bonestorm_spike_bursts_as_wide_as_its_charges_say",
+   "WitchNumbersPoe2Tests.A_bonestorm_spike_comes_every_eighth_second_and_impales_once"
+  ]
+ },
+ "ContagionPlayer": {
+  "client": "seen",
+  "note": "lab: purple cloud on the target, spreads",
+  "server": [
+   "CasterSkillsPoe2Tests.Contagion_deals_more_with_each_spread",
+   "CasterSkillsPoe2Tests.Contagion_takes_curses_essence_drain_and_a_poison_along",
+   "CasterSpellsPoe2Tests.Chaos_over_time_puts_decay_on",
+   "WitchQualityPoe2Tests.Contagion_afflicts_two_more",
+   "WitchGapsPoe2Tests.Detonating_a_corpse_with_contagion_spreads_it",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.Contagion_lasts_five_seconds",
+   "WitchNumbersPoe2Tests.Spell_damage_raises_its_damage_over_time"
+  ]
+ },
+ "DarkEffigyPlayer": {
+  "server": [
+   "DarkEffigyPoe2Tests.It_fires_once_for_each_debuff_of_chaos_damage_over_time",
+   "DarkEffigyPoe2Tests.It_lasts_its_eight_seconds_and_only_one_stands",
+   "DarkEffigyPoe2Tests.Its_spell_has_a_projectile_record_with_its_time",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.A_dark_effigy_has_its_gems_resistances_and_level"
+  ],
+  "note": "not seen in the real client"
+ },
+ "DarkPactPlayer": {
+  "server": [
+   "WeaponCasterSkillsPoe2Tests.Dark_pact_takes_a_minions_life_and_deals_it_as_chaos_damage",
+   "WeaponCasterSkillsPoe2Tests.The_weapon_brings_the_skill"
+  ],
+  "note": "not seen in the real client; inferred: its share is of the life the minion has"
+ },
+ "DespairPlayer": {
+  "server": [
+   "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
+   "WitchQualityPoe2Tests.Curses_have_10_percent_more_effect",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time"
+  ]
+ },
+ "DetonateDeadPlayer": {
+  "note": "lab: the corpse bursts when the explosion is drawn; ours: a corpse's Contagion counts as spread once more",
+  "server": [
+   "CasterSpellsPoe2Tests.Detonate_dead_adds_a_share_of_the_corpses_life",
+   "WitchQualityPoe2Tests.Detonate_dead_reaches_4_units_farther",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchGapsPoe2Tests.A_spell_hits_critically_as_often_as_its_text_says",
+   "WitchGapsPoe2Tests.Detonate_dead_reaches_2_6_metres",
+   "WitchGapsPoe2Tests.Detonating_a_corpse_with_contagion_spreads_it",
+   "WitchNumbersPoe2Tests.A_detonated_corpses_contagion_spreads_2_6_metres",
+   "WitchNumbersPoe2Tests.A_detonated_corpses_contagion_spreads_no_farther_with_a_larger_explosion",
+   "WitchNumbersPoe2Tests.A_detonated_corpse_burns"
+  ]
+ },
+ "EnfeeblePlayer": {
+  "client": "seen",
+  "note": "lab: green curse cloud, marks over the monsters",
+  "server": [
+   "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
+   "WitchQualityPoe2Tests.Curses_have_10_percent_more_effect",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time"
+  ]
+ },
+ "EssenceDrainPlayer": {
+  "client": "seen",
+  "note": "lab: purple bolt and cloud on the target",
+  "server": [
+   "CasterSkillsPoe2Tests.Essence_drain_drains_for_four_seconds",
+   "CasterSpellsPoe2Tests.Chaos_over_time_puts_decay_on",
+   "WitchQualityPoe2Tests.Essence_drain_lasts_a_second_longer",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchGapsPoe2Tests.A_spell_hits_critically_as_often_as_its_text_says",
+   "WitchGapsPoe2Tests.A_hit_deals_what_its_text_says",
+   "CasterSkillsPoe2Tests.Essence_drain_drains_with_the_players_increases"
+  ]
+ },
+ "HexblastPlayer": {
+  "client": "seen",
+  "note": "lab: a purple burst on the enemies cursed with Despair, all of them hit; ours: which curse goes first with more than one",
+  "server": [
+   "CasterSpellsPoe2Tests.Hexblast_bursts_each_curse_and_more_when_it_is_half_over",
+   "WitchQualityPoe2Tests.Hexblast_deals_half_as_much_again_to_an_old_curse",
+   "CasterSpellsPoe2Tests.Hexblast_bursts_ten_curses_at_most",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.Its_critical_chance_is_the_texts",
+   "WitchNumbersPoe2Tests.Hexblast_reaches_2_metres_and_deals_what_its_text_says",
+   "WitchNumbersPoe2Tests.Hexblast_looks_2_metres_round_the_aim"
+  ]
+ },
+ "PainOfferingPlayer": {
+  "server": [
+   "CasterSpellsPoe2Tests.Pain_offering_drives_the_minions_round_it",
+   "WitchQualityPoe2Tests.Pain_offering_reaches_24_units_farther",
+   "PuppetsAndSpikesPoe2Tests.An_offerings_spike_can_be_killed_and_its_buff_goes",
+   "MinionItemStatsPoe2Tests.Offerings_reach_farther",
+   "WitchNumbersPoe2Tests.An_offering_costs_its_mana_and_its_one_spike_stands_its_time",
+   "WitchNumbersPoe2Tests.Pain_offering_reaches_6_metres",
+   "WitchNumbersPoe2Tests.As_many_offerings_stand_as_the_client_allows"
+  ]
+ },
+ "ProfaneRitualPlayer": {
+  "note": "ours: a ritual ended by the limit, or whose corpse is gone, gives no charge; the buff ritual_of_power_damage on the corpse is not sent",
+  "server": [
+   "CasterSpellsPoe2Tests.Profane_ritual_burns_round_a_corpse_and_gives_a_power_charge",
+   "CasterSpellsPoe2Tests.Profane_rituals_take_a_corpse_each_and_five_at_a_time",
+   "CasterSpellsPoe2Tests.A_corpse_may_outlast_its_use",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.Profane_rituals_quality_keeps_the_corpse",
+   "WitchNumbersPoe2Tests.Spell_damage_raises_its_damage_over_time"
+  ]
+ },
+ "RaiseHuskPlayer": {
+  "server": [
+   "MinionGapsPoe2Tests.A_spell_that_kills_a_minion_raises_a_husk",
+   "MinionGapsPoe2Tests.A_husk_loses_6_percent_a_second_and_half_as_much_more_each_second",
+   "MinionGapsPoe2Tests.At_most_ten_husks_stand",
+   "MinionGapsPoe2Tests.A_killed_husk_leaves_a_poison_cloud",
+   "MinionGapsPoe2Tests.A_husks_cloud_lasts_four_seconds",
+   "MinionGapsPoe2Tests.A_husks_cloud_grows_a_fifth_a_second_up_to_four_fifths"
+  ],
+  "note": "not seen in the real client; the skill of Grasp of Undeath, triggered at level 7; inferred: the Husk rises where the minion fell",
+  "open": "the quality (one more Husk at 10 %) is not tested: the wand gives the skill none"
+ },
+ "RaiseZombiePlayer": {
+  "note": "lab: with a Power Charge and no corpse three zombies rise, one of them looks empowered and is faster; inferred: with a corpse and a charge the corpse goes first; inferred from its text: the quality scales hit, damage taken and walk of the empowered one",
+  "server": [
+   "CasterSkillsPoe2Tests.Raise_zombie_from_a_power_charge_gives_an_empowered_and_two_plain_ones",
+   "CasterSkillsPoe2Tests.Raise_zombie_takes_a_corpse_before_a_charge_and_nothing_without_both",
+   "WitchQualityPoe2Tests.Empowerment_has_a_quarter_more_effect",
+   "WitchGapsPoe2Tests.A_zombie_from_a_corpse_with_contagion_spreads_it_with_its_hits",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.Ten_zombies_stand_for_twenty_seconds"
+  ]
+ },
+ "SoulExtractionPlayer": {
+  "note": "lab: the purple cracks of Decay on a target, which the server sends now; ours: the extra damage is scaled as its own damage over time is",
+  "server": [
+   "CasterSpellsPoe2Tests.Soul_extraction_feeds_on_decay",
+   "WitchQualityPoe2Tests.Soul_extractions_cone_is_a_fifth_wider",
+   "CasterSpellsPoe2Tests.Soul_extraction_slows_more_the_longer_it_lasts",
+   "CasterSpellsPoe2Tests.The_client_is_told_the_decay_on_a_monster",
+   "WitchNumbersPoe2Tests.Soul_extractions_cone_is_as_wide_as_its_text_says",
+   "WitchNumbersPoe2Tests.Spell_damage_raises_its_damage_over_time"
+  ]
+ },
+ "SoulOfferingPlayer": {
+  "note": "lab: the buff Mystic Potency on the player",
+  "server": [
+   "CasterSpellsPoe2Tests.Soul_offering_raises_the_players_spell_damage",
+   "WitchQualityPoe2Tests.Soul_offering_lasts_a_second_longer",
+   "PuppetsAndSpikesPoe2Tests.An_offerings_spike_can_be_killed_and_its_buff_goes",
+   "WitchNumbersPoe2Tests.An_offering_costs_its_mana_and_its_one_spike_stands_its_time",
+   "WitchNumbersPoe2Tests.As_many_offerings_stand_as_the_client_allows"
+  ]
+ },
+ "SoulrendPlayer": {
+  "open": "how far a projectile looks for an enemy (30 cells is ours)",
+  "server": [
+   "SoulrendPoe2Tests.It_fires_three_times_and_each_goes_through",
+   "SoulrendPoe2Tests.Its_three_hits_leave_one_debuff",
+   "SoulrendPoe2Tests.Its_record_has_its_repeats",
+   "SoulrendPoe2Tests.It_turns_to_an_enemy_beside_its_way_only_when_it_seeks",
+   "SoulrendPoe2Tests.It_seeks_the_next_after_the_one_it_pierced"
+  ],
+  "note": "ours: it looks 30 cells far, not through walls"
+ },
+ "SummonSkeletalArsonistsPlayer": {
+  "note": "lab on an older build: it stood inside the character and no fire was seen; both are fixed since, to be looked at again",
+  "server": [
+   "CasterSkillsPoe2Tests.Skeletons_come_at_the_gems_level_and_shoot",
+   "MinionCommandsPoe2Tests.The_gem_gives_a_command_that_costs_mana_and_takes_a_ready_minion",
+   "MinionCommandsPoe2Tests.Explosive_demise_detonates_a_weak_minion",
+   "MinionHitsPoe2Tests.The_arsonists_bomb_bursts_two_seconds_later_in_an_area",
+   "MinionPlacesPoe2Tests.A_minion_appears_beside_the_player_not_inside",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionHitSupportsPoe2Tests.Concentrated_area_makes_a_bomb_smaller",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest",
+   "MinionCommandsPoe2Tests.Explosive_demise_finds_within_3_metres_and_bursts_over_2_4",
+   "MinionCommandsPoe2Tests.An_arsonists_bomb_reaches_1_6_metres"
+  ]
+ },
+ "SummonSkeletalBrutesPlayer": {
+  "note": "ours: Bonebreaker is used whenever it is ready and the enemy is Primed; ours: of the ready minions the one nearest the aim obeys; lab: a second skill icon; Command: the roar, and bursts on frozen enemies",
+  "server": [
+   "MinionCommandsPoe2Tests.The_gem_gives_a_command_that_costs_mana_and_takes_a_ready_minion",
+   "MinionCommandsPoe2Tests.Shattering_roar_intimidates_and_bursts_the_frozen",
+   "MinionCommandsPoe2Tests.A_brute_breaks_primed_enemies_with_a_shockwave",
+   "WitchQualityPoe2Tests.Brutes_build_up_40_percent_more_stun",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest",
+   "MinionCommandsPoe2Tests.A_roar_reaches_4_metres_and_its_bursts_2_4",
+   "MinionCommandsPoe2Tests.Bonebreakers_wave_reaches_2_metres_every_4_seconds"
+  ]
+ },
+ "SummonSkeletalClericsPlayer": {
+  "note": "ours: it revives before it heals, and what the Reviving timer has left stays; lab: its heal's green buff on a hurt minion, and a fallen Skeleton gets up beside it",
+  "server": [
+   "CasterSpellsPoe2Tests.A_cleric_regenerates_a_hurt_minions_life_for_four_seconds",
+   "CasterSpellsPoe2Tests.A_cleric_revives_fallen_skeletons_where_they_fell",
+   "WitchQualityPoe2Tests.A_revived_skeleton_is_immune_for_three_seconds",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionCommandsPoe2Tests.A_cleric_heals_in_a_second_and_revives_in_1_2"
+  ]
+ },
+ "SummonSkeletalFrostMagesPlayer": {
+  "note": "ours: of the ready minions the one nearest the aim obeys; lab: a second skill icon; Command on a minion: ice round those near it",
+  "server": [
+   "MinionCommandsPoe2Tests.The_gem_gives_a_command_that_costs_mana_and_takes_a_ready_minion",
+   "MinionCommandsPoe2Tests.Ice_armour_shields_minions_and_strikes_back",
+   "WitchQualityPoe2Tests.Minions_deal_20_percent_more_damage",
+   "MinionHitsPoe2Tests.A_frost_mages_hit_chills",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest",
+   "MinionCommandsPoe2Tests.Ice_armour_reaches_4_metres_and_lasts_4_seconds",
+   "MinionCommandsPoe2Tests.A_mages_own_spell_has_its_damage_and_its_cast_time"
+  ]
+ },
+ "SummonSkeletalReaversPlayer": {
+  "note": "ours: of the ready minions the one nearest the aim obeys; lab: a second skill icon; Command: all Reavers glow and lose life",
+  "server": [
+   "MinionCommandsPoe2Tests.The_gem_gives_a_command_that_costs_mana_and_takes_a_ready_minion",
+   "MinionCommandsPoe2Tests.Enrage_costs_life_and_gives_rage",
+   "WitchQualityPoe2Tests.Reavers_have_20_percent_more_from_rage",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest"
+  ]
+ },
+ "SummonSkeletalSnipersPlayer": {
+  "client": "seen",
+  "note": "lab: sniper stands beside her and shoots; lab: plus and minus in the skill panel change how many stand there, also after a new login; lab: with Multishot two more arrows leave her bow",
+  "server": [
+   "CasterSkillsPoe2Tests.Skeletons_come_at_the_gems_level_and_shoot",
+   "MinionCountPoe2Tests.The_chosen_number_rises_and_each_reserves",
+   "MinionCountPoe2Tests.As_many_as_the_spirit_is_enough_for",
+   "WitchQualityPoe2Tests.Minions_deal_20_percent_more_damage",
+   "MinionCommandsPoe2Tests.A_snipers_gas_arrow_leaves_a_cloud_that_a_detonator_sets_off",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionHitSupportsPoe2Tests.A_minions_hit_has_the_supports_damage",
+   "MinionHitSupportsPoe2Tests.Multishot_gives_a_sniper_two_more_arrows",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest",
+   "MinionCommandsPoe2Tests.A_gas_arrow_strikes_within_1_4_metres_and_its_cloud_stays_8_seconds",
+   "MinionHitSupportsPoe2Tests.A_minions_projectile_goes_on_as_its_supports_say"
+  ]
+ },
+ "SummonSkeletalStormMagesPlayer": {
+  "note": "ours: of the ready minions the one nearest the aim obeys; lab: a second skill icon; Command at fallen Skeletons: a bolt and shocked ground on each",
+  "server": [
+   "MinionCommandsPoe2Tests.The_gem_gives_a_command_that_costs_mana_and_takes_a_ready_minion",
+   "MinionCommandsPoe2Tests.Death_storm_strikes_at_every_fallen_skeleton",
+   "WitchQualityPoe2Tests.Storm_mages_have_a_fifth_of_their_life_as_energy_shield_too",
+   "MinionHitsPoe2Tests.Every_skill_of_a_skeleton_tells_the_client_how_long_it_takes",
+   "MinionHitsPoe2Tests.A_skeletons_hit_has_the_types_of_its_skill",
+   "WitchGapsPoe2Tests.Each_skeleton_reserves_its_spirit_and_has_the_gems_minion_level",
+   "MinionCommandsPoe2Tests.A_command_takes_its_time_and_its_rest",
+   "MinionCommandsPoe2Tests.Death_storm_reaches_2_metres_and_shocks_the_ground_for_6_seconds",
+   "MinionCommandsPoe2Tests.A_mages_own_spell_has_its_damage_and_its_cast_time",
+   "MinionHitSupportsPoe2Tests.A_storm_mages_arc_chains"
+  ]
+ },
+ "SummonSpectrePlayer": {
+  "server": [
+   "BindSpectrePoe2Tests.The_saved_gem_summons_the_monster_and_it_fights",
+   "BindSpectrePoe2Tests.An_empty_gem_summons_and_reserves_nothing",
+   "BindSpectrePoe2Tests.The_Spirit_of_a_spectre_is_the_clients",
+   "BindSpectrePoe2Tests.A_spectre_reserves_its_spirit_and_has_the_gems_level",
+   "BindSpectrePoe2Tests.Its_damage_has_the_gems_own_factors",
+   "BindSpectrePoe2Tests.A_fallen_spectre_revives_after_eight_seconds"
+  ],
+  "note": "not seen in the real client"
+ },
+ "TemporalChainsPlayer": {
+  "note": "the pose of an electrocution is sent with its plain length",
+  "server": [
+   "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
+   "CasterSkillsPoe2Tests.Temporal_chains_keeps_other_effects_on_longer",
+   "WitchQualityPoe2Tests.Curses_have_10_percent_more_effect",
+   "CasterSkillsPoe2Tests.Temporal_chains_keeps_an_electrocution_on_longer",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time"
+  ]
+ },
+ "UnearthPlayer": {
+  "client": "seen",
+  "note": "lab: dust and small bone minions",
+  "open": "which corpses count is ours (50 cells, 45 degrees, wider than the spikes)",
+  "server": [
+   "CasterSkillsPoe2Tests.Unearth_strikes_a_cone_and_raises_the_dead",
+   "MinionGapsPoe2Tests.A_larger_corpse_gives_more_constructs",
+   "MinionGapsPoe2Tests.Unearths_constructs_look_farther_by_the_gems_stat",
+   "WitchQualityPoe2Tests.Constructs_stand_five_seconds_longer",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time",
+   "WitchNumbersPoe2Tests.Its_critical_chance_is_the_texts",
+   "WitchNumbersPoe2Tests.Unearths_quality_makes_the_constructs_walk_faster"
+  ]
+ },
+ "VulnerabilityPlayer": {
+  "note": "the armour it takes counts for attacks",
+  "server": [
+   "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
+   "WitchQualityPoe2Tests.Curses_have_10_percent_more_effect",
+   "WitchGapsPoe2Tests.A_cast_costs_its_mana_and_takes_its_time"
+  ]
+ }
+}

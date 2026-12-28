@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
     public IReadOnlyList<uint> UnopenedMysteryBoxes { get { lock (_lock) return [.. _mysteryBoxes.Select(b => b.Hash)]; } }
 
     /// <summary>Rolls a box's prize; tests set a seeded one.</summary>
-    public Random MysteryBoxRandom { get; set; } = Random.Shared;
+    public Random MysteryBoxRandom { get; set; } = ServerRandom.Create();
 
     // The unopened boxes as owned records, for the owned list (0x227).
     private IEnumerable<InstanceMicrotransactions.Record> MysteryBoxRecords() =>

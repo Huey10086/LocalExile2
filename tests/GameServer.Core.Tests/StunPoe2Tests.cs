@@ -33,6 +33,145 @@ public class StunPoe2Tests
         Assert.Equal(300, StunPoe2.StunDamage(100, 200, physical: false, melee: false, byPlayer: true), 6);
     }
 
+    // 100 damage, 40 of it physical: 60 + 40 x 1.5 = 120 from the player, 60 + 40 x 2 = 140 from a monster (1.0 client: the physical
+    // multiplier of stun is the physical part's own).
+    [Fact]
+    public void Only_the_physical_part_of_a_hit_stuns_more()
+    {
+        Assert.Equal(120, StunPoe2.StunDamage(100, 0, 0.4, melee: false, byPlayer: true), 6);
+        Assert.Equal(180, StunPoe2.StunDamage(100, 0, 0.4, melee: true, byPlayer: true), 6);
+        Assert.Equal(140, StunPoe2.StunDamage(100, 0, 0.4, melee: false, byPlayer: false), 6);
+
+        double Built(double? physical)
+        {
+            var s = Fight(4, stuns: true);
+            s.StunRandom = new Random(0);
+            WornStats.Set(s, "_playerHitElements", Poe2SkillKinds.Element.Fire);   // a fire gem, as Oil Grenade has no physical element
+            WornStats.Set(s, "_hitPhysicalShare", physical!);
+            WornStats.Call(s, "StunMonster", 0, 10, 0, 0.0);
+            return s.MonsterStunShare(0);
+        }
+        double none = Built(null);
+        Assert.True(none > 0);
+        Assert.Equal(1.5, Built(1) / none, 6);
+        Assert.Equal(1.2, Built(0.4) / none, 6);
+
+        // A minion's hit has its own share, not that of the player's hit it comes in (HitWith), and takes the one given with it.
+        double OfMinion(double? own)
+        {
+            var s = Fight(4, stuns: true);
+            s.StunRandom = new Random(0);
+            WornStats.Set(s, "_hitPhysicalShare", 1.0);
+            Func<IEnumerable<byte[]>> stun = () => (IEnumerable<byte[]>)WornStats.Call(s, "StunMonster", 0, 10, 0, 0.0)!;
+            Func<IEnumerable<byte[]>> hit = own is null ? stun : () => (IEnumerable<byte[]>)WornStats.Call(s, "WithChaosShare", 0.0, 10.0, stun, own * 10)!;
+            WornStats.Call(s, "HitWith", Poe2SkillKinds.Element.Fire, null, hit);
+            return s.MonsterStunShare(0);
+        }
+        Assert.Equal(none, OfMinion(null), 6);
+        Assert.Equal(1.2, OfMinion(0.4) / none, 6);
+
+        double Taken(params (Poe2DamageType, int)[] parts)
+        {
+            var s = Fight(4, stuns: true);
+            s.PlayerHeavyStunnableOverride = true;
+            s.StunRandom = new Random(0);
+            WornStats.Set(s, "_playerHitParts", parts);
+            WornStats.Call(s, "StunPlayer", 0, 4, new Poe2Monsters.Attack(4, 4, 2000, 7, 21391, 26777), 0.0);
+            return s.PlayerStunShare;
+        }
+        double whole = Taken((Poe2DamageType.Physical, 4));
+        Assert.True(whole > 0);
+        Assert.Equal(0.5, Taken((Poe2DamageType.Fire, 4)) / whole, 6);
+        Assert.Equal(0.75, Taken((Poe2DamageType.Fire, 2), (Poe2DamageType.Physical, 2)) / whole, 6);
+    }
+
+    // 40 on 67 life are 60 %, though only 28 % of the poise threshold of 142; 6000 on 214000 life are 3 %, none, though 19 % of 31000.
+    [Theory]
+    [InlineData(67, 142, 40, 0.4, true)]
+    [InlineData(214_000, 31_000, 6000, 0.1, false)]
+    public void A_monsters_light_stun_chance_is_by_its_maximum_life(int life, int poise, int damage, double roll, bool stunned)
+    {
+        var s = Fight(4, stuns: true);
+        var monster = ((IReadOnlyList<Poe2Monster>)WornStats.Get(s, "_monsters")!)[0];
+        WornStats.Set(s, "_monsters", new List<Poe2Monster> { monster with { Object = new MonsterObjectPoe2(205, 200, (uint)life, MonsterObjectPoe2.BaseComponents) } });
+        WornStats.SetMonsterLife(s, 0, life);
+        (s.StunBar, s.LightStunScale, s.StunRandom) = (true, false, new FixedRandom(roll));
+        s.HitTypes = new([.. Enumerable.Repeat((poise, poise / 2), 100)], new Dictionary<string, Poe2HitTypes.VarietyHits>());
+        WornStats.Set(s, "_playerHitElements", Poe2SkillKinds.Element.Fire);
+        WornStats.Call(s, "StunMonster", 0, damage, 0, 0.0);
+        Assert.Equal(stunned, s.MonsterStunned(0, 0.1));
+        Assert.False(s.MonsterHeavyStunned(0, 0.1));
+        Assert.Equal(damage * 0.58 / poise, s.MonsterStunShare(0), 6);   // the heavy stun's bar is by the poise threshold
+    }
+
+    // The table's scale is for the chance and the minimum of 15 % for what comes out. On a monster (58): 25 % of the threshold is
+    // 14.5 %, none; 26 % is 15.08 %. On a player (44): 34 % is 14.96 %, none; 35 % is 15.4 %.
+    [Fact]
+    public void The_minimum_light_stun_chance_is_for_the_scaled_chance()
+    {
+        const double Monster = Poe2AilmentConstants.LightStunRatioScale, OnPlayer = Poe2AilmentConstants.LightStunRatioScalePlayer;
+        Assert.Equal(0, StunPoe2.LightStunChance(25, 100, Monster));
+        Assert.Equal(0.1508, StunPoe2.LightStunChance(26, 100, Monster), 6);
+        Assert.Equal(0, StunPoe2.LightStunChance(34, 100, OnPlayer));
+        Assert.Equal(0.154, StunPoe2.LightStunChance(35, 100, OnPlayer), 6);
+    }
+
+    // A fire hit of 10 on the zombie's 20 life: 50 %, scaled 29 %. The zombie's 10 on the player's 58 life: 10 x 2 x 1.33 = 26.6, 45.9 %,
+    // scaled 20.2 %, with the 29 % more of level 65 26.0 %. The heavy stun's bar takes neither.
+    [Fact]
+    public void The_light_stun_scale_is_off_by_default_and_leaves_the_heavy_stun_alone()
+    {
+        if (Environment.GetEnvironmentVariable("Game_POE2_LIGHT_STUN_SCALE") != "1") Assert.False(Fight(10, stuns: true).LightStunScale);
+        (bool Stunned, double Bar) OnMonster(bool scale)
+        {
+            var s = Fight(10, stuns: true);
+            (s.LightStunScale, s.StunRandom) = (scale, new FixedRandom(0.4));
+            WornStats.Set(s, "_playerHitElements", Poe2SkillKinds.Element.Fire);
+            bool stunned = ((IEnumerable<byte[]>)WornStats.Call(s, "StunMonster", 0, 10, 0, 0.0)!).Any();
+            return (stunned, s.MonsterStunShare(0));
+        }
+        var (whole, scaled) = (OnMonster(false), OnMonster(true));
+        Assert.Equal((true, false), (whole.Stunned, scaled.Stunned));
+        Assert.True(whole.Bar > 0);
+        Assert.Equal(whole.Bar, scaled.Bar);
+
+        (bool Stunned, double Bar) OnPlayer(bool scale, int more)
+        {
+            var s = Fight(10, stuns: true, new Poe2Monsters.LevelStats(65, 20, 10, 0, 0, 0, 0, LightStunDamage: more));
+            (s.LightStunScale, s.PlayerHeavyStunnableOverride, s.StunRandom) = (scale, true, new FixedRandom(0.23));
+            foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(s, "StunPlayer", 0, 10, new Poe2Monsters.Attack(10, 10, 2000, 7, 21391, 26777), 0.0)!) { }
+            return (s.PlayerStunned(0.1), s.PlayerStunShare);
+        }
+        Assert.Equal((true, false, true), (OnPlayer(false, 29).Stunned, OnPlayer(true, 0).Stunned, OnPlayer(true, 29).Stunned));
+        Assert.Equal(26.6 / 58, OnPlayer(false, 0).Bar, 6);
+        Assert.Equal(26.6 / 58, OnPlayer(true, 29).Bar, 6);
+    }
+
+    // KeywordPopups rows 57 and 58: "Any Hit has a chance to cause a Light Stun"; the client keeps one off for the energy shield only
+    // with a stat of its own (0x142778880).
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    public void A_hit_the_energy_shield_takes_whole_stuns_as_any_other(int shield)
+    {
+        var s = Fight(10, stuns: true);
+        s.StunRandom = new FixedRandom(0.1);
+        WornStats.Set(s, "_maximumEnergyShield", shield);
+        WornStats.Set(s, "_playerEnergyShield", shield);
+        int life = s.PlayerLife;
+        WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(20, 20, 2000, 7, 21391, 26777), 0.0, 0, false);
+        Assert.Equal(shield > 0, s.PlayerLife == life);
+        Assert.True(s.PlayerStunned(0.1));
+    }
+
+    [Fact]
+    public void The_level_stats_have_the_inherent_light_stun_damage()
+    {
+        Assert.True(PresetWorldPoe2.Ready);
+        var levels = Poe2Monsters.LoadLevels(PresetWorldPoe2.Table("default-monster-stats.json"));
+        Assert.Equal((0, 2, 29, 59), (levels[0].LightStunDamage, levels[4].LightStunDamage, levels[64].LightStunDamage, levels[79].LightStunDamage));
+    }
+
     static double Never() => 1;
     static double Always() => 0;
 
@@ -93,17 +232,32 @@ public class StunPoe2Tests
     {
         Assert.Equal(Convert.FromHexString("01FC" + "00000042" + "00000000" + "00" + "0000" + "40000000" + (Poe2Build.Is101 ? "00FB00" : Poe2Build.Is100 ? "00FA00" : "00E7")),
             StunPoe2.ActorAnimation(0x42, 2f, StunPoe2.HeavyStunAnimation));
+        // 1.0's last byte is the interruption's kind, by the client's own numbers.
+        if (!Poe2Build.Is100) return;
+        foreach (var (kind, last) in new[] { (StunPoe2.Interruption.HeavyStun, 1), (StunPoe2.Interruption.Electrocution, 2), (StunPoe2.Interruption.LightStun, 3) })
+            Assert.Equal(last, StunPoe2.ActorAnimation(0x42, 2f, StunPoe2.HeavyStunAnimation, kind)[^1]);
+    }
+
+    [Fact]
+    public void A_heavy_stun_with_a_knockback_fills_the_stun_byte_and_not_the_distance()
+    {
+        // The knockback's u16 comes after the four build-up bytes.
+        var hit = InstanceSkillsPoe2.ActionHit(0x42, Player, InstanceSkillsPoe2.MeleeHitFlags, 0x80, sequence: null, knockback: 35);
+        var heavy = StunPoe2.WithHeavyStun(hit);
+        Assert.Equal([HitBuildupPoe2.Full, 0, 0, 0], HitBuildupPoe2.Of(heavy));
+        Assert.Equal(hit[..^6], heavy[..^6]);
+        Assert.Equal([0, 0, 0, 0, 35], heavy[^5..]);
     }
 
     // The player (life 58) at (200, 200), a zombie in reach at (205, 200) that swings every 2 s for `damage`, hitting at 1 s.
-    static InstanceSessionPoe2 Fight(int damage, bool stuns)
+    static InstanceSessionPoe2 Fight(int damage, bool stuns, Poe2Monsters.LevelStats? level = null)
     {
         var skills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
             [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
         var attack = new Poe2Monsters.Attack(damage, damage, 2000, 7, 21391, 26777);
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
-            variety, null, attack);
+            variety, level, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: skills),
             monsters: [zombie], random: new Random(1)) { StunMessages = stuns };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
@@ -254,7 +408,7 @@ public class StunPoe2Tests
         Assert.Equal([true, false, true, false, true], stuns);
     }
 
-    sealed class FixedRandom(double value) : Random
+    sealed class FixedRandom(double value) : SteadyRandom
     {
         public override double NextDouble() => value;
     }
@@ -269,6 +423,27 @@ public class StunPoe2Tests
         Assert.Equal(18, session.PlayerLife);
         Assert.DoesNotContain(hit, m => m[0] == 0x01 && m[1] == 0xfc);
         Assert.False(session.PlayerStunned(1.5));
+    }
+
+    // The client logs an error for a row the Actor has no animation of (0x142223250), so a stun names one it has.
+    [Theory]
+    [InlineData("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", null)]
+    [InlineData("Metadata/Monsters/Daemon/NotInTheClipsFile", null)]
+    [InlineData("TakeHit, no HeavyStun", (int)StunPoe2.TakeHitAnimation)]
+    [InlineData("neither", (int)StunPoe2.IdleAnimation)]
+    public void A_stun_names_an_animation_the_monster_has(string which, int? instead)
+    {
+        if (!File.Exists(PresetWorldPoe2.Table("animation-clips.json"))) return;
+        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        string id = which.StartsWith("Metadata") ? which : System.Text.Json.JsonDocument.Parse(File.ReadAllText(PresetWorldPoe2.Table("animation-clips.json")))
+            .RootElement.GetProperty("varieties").EnumerateObject().Select(v => v.Name).First(v => clips.VarietyOf(v)!.Stances is null
+                && clips.PlayedKey(v, "HeavyStun") is null && clips.PlayedKey(v, "Idle") is not null && clips.PlayedKey(v, "TakeHit") is null == (which == "neither"));
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Witch, [], [new Poe2Monster(id, 1736, 60,
+            new MonsterObjectPoe2(210, 200, 1000, MonsterObjectPoe2.BaseComponents))]);
+        s.AnimationClips = clips;
+        ushort Row(bool heavy) => (ushort)WornStats.Call(s, "StunAnimation", s.MonsterId(0), heavy)!;
+        Assert.Equal(instead ?? StunPoe2.HeavyStunAnimation, Row(true));
+        Assert.Equal(which == "neither" ? StunPoe2.IdleAnimation : StunPoe2.TakeHitAnimation, Row(false));
     }
 
     [Fact]

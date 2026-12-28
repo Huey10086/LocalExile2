@@ -1,0 +1,3 @@
+# The tests of the nodes on plants; the format is in item-stat-marks.tsv, read by scripts/re/poe2/passive_stat_coverage.py.
+overgrow_plants_in_presence_on_flask_use	server	EntanglePoe2Tests.A_flask_overgrows_what_grows_in_the_presence
+chance_for_plants_to_be_overgrown_%	server	EntanglePoe2Tests.Plants_overgrow_at_once_by_their_chance

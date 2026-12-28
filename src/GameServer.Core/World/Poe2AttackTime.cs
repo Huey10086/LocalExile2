@@ -33,6 +33,9 @@ public static class Poe2AttackTime
     public static uint MainHandAttackSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x11du) : 0x11cu;
     public static uint OffHandAttackSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x11eu) : 0x11du;
 
+    /// <summary>combined_cast_speed_+% (virtual), which a spell's action reads (1.0: 0x141d8619a); 0 where not decoded.</summary>
+    public static uint CombinedCastSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1c58) : 0u;
+
     /// <summary>main_hand_total_base_attack_duration_ms and off_hand_total_base_attack_duration_ms (Stats rows 8058,
     /// 8059 + 1, virtual).</summary>
     public static uint MainHandTotalBaseAttackDurationStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1f15u) : 0x1f7bu;

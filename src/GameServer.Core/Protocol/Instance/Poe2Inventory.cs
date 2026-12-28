@@ -67,6 +67,12 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
             [.. added.Select(e => new InventoryItem(e.Id, e.X, e.Y, e.Item))]);
     }
 
+    /// <summary>How much of one stack of a type <see cref="Add"/> has room for now: all of it with a free cell, else what
+    /// its stacks here still take.</summary>
+    public int RoomFor(uint typeHash, byte itemWidth, byte itemHeight, int maxStack) =>
+        FreeCell(itemWidth, itemHeight) is not null ? maxStack
+            : Math.Min(maxStack, _items.Where(e => e.Item.TypeHash == typeHash && e.Item.StackSize < maxStack).Sum(e => maxStack - e.Item.StackSize));
+
     /// <summary>The entry with this id, or null.</summary>
     public Entry? Find(uint itemId) => _items.FirstOrDefault(e => e.Id == itemId);
 
@@ -83,10 +89,20 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     public byte[]? Replace(uint itemId, Item item)
     {
         if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return null;
+        // "The Lock is removed when this item is modified" (ItemPopupHinekorasLockFunctionText): a flask's charges and a price do not count.
+        if (item.Foresight != 0 && item.Foresight == entry.Item.Foresight && item != entry.Item with { Charges = item.Charges, Note = item.Note })
+            item = item with { Foresight = 0 };
         int at = _items.IndexOf(entry);
         var renewed = entry with { Id = _nextId++, Item = item };
         _items[at] = renewed;   // the order stays: the flask bar's slots are read by position
         return Change([entry.Id], [new InventoryItem(renewed.Id, renewed.X, renewed.Y, item)]);
+    }
+
+    /// <summary>Keeps a change the client makes by itself: the item stays where it is under its id, and nothing is sent.</summary>
+    internal void Keep(uint itemId, Item item)
+    {
+        int at = _items.FindIndex(e => e.Id == itemId);
+        if (at >= 0) _items[at] = _items[at] with { Item = item };
     }
 
     /// <summary>Puts a saved item back at its cell when the cell is free; null when it is not (nothing changes).</summary>
@@ -203,6 +219,9 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     }
 
     /// <summary>The first cell, row by row, where an item of this size fits, or null.</summary>
+    /// <summary>How many cells hold nothing.</summary>
+    public int FreeCells => width * height - _items.Sum(e => e.Width * e.Height);
+
     public (byte X, byte Y)? FreeCell(byte itemWidth, byte itemHeight)
     {
         for (int y = 0; y + itemHeight <= height; y++)

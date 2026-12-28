@@ -73,7 +73,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ITEM-05](https://ehco.github.io/LocalExile2/#ITEM-05) | P1 | Live check | Validate quality gains by rarity and gear type | — |
 | [ITEM-06](https://ehco.github.io/LocalExile2/#ITEM-06) | P1 | Regression | Distinguish unique augment permissions from socket effects | — |
 | [ITEM-07](https://ehco.github.io/LocalExile2/#ITEM-07) | P2 | Investigation | Classify special essence effects before applying them | — |
-| [ITEM-08](https://ehco.github.io/LocalExile2/#ITEM-08) | P2 | Investigation | Define the Hinekora’s Lock preview lifecycle | — |
+| [ITEM-08](https://ehco.github.io/LocalExile2/#ITEM-08) | P2 | Live check | See the Hinekora’s Lock preview in the real client | — |
 | [ITEM-09](https://ehco.github.io/LocalExile2/#ITEM-09) | P2 | Live check | Verify active omen feedback in the inventory | — |
 | [ITEM-10](https://ehco.github.io/LocalExile2/#ITEM-10) | P0 | Regression | Keep a rolled jewel intact across a sword save | — |
 | [ITEM-11](https://ehco.github.io/LocalExile2/#ITEM-11) | P1 | Regression | Redirect a pending chest opening to a second chest | — |
@@ -480,3 +480,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [CLIENT-30](https://ehco.github.io/LocalExile2/#CLIENT-30) | P1 | Regression | Re-aim a held action after the target disappears | CLIENT-29 |
 | [CLIENT-31](https://ehco.github.io/LocalExile2/#CLIENT-31) | P1 | Investigation | Trace a sprint preference change during a held roll | — |
 | [CLIENT-32](https://ehco.github.io/LocalExile2/#CLIENT-32) | P1 | Regression | Apply town flask refill without changing field behavior | — |
+
+## Open points from the 0.5.5 work
+
+These have no tracker entry yet. [Status](Status.md) describes what is already there.
+
+- **Map encounters:** ritual altars and abysses. The server has no code for either encounter, only skills, monsters, items and
+  the Well of Souls of those names ([what the client holds of an abyss](docs/poe2-crafting-systems.md)). Their packs come one after
+  another, as a strongbox's do: from a tester, who knows the official game.
+- **Gems:** meta gems and their energy, combos and seals, granted buffs (Ice Bite, Innervate, Arcane Surge), reservation
+  efficiency ([gem mechanics](docs/poe2-gem-mechanics.md)).
+- **Supports in 1.0:** the renamed chain penalty, Brutality, surpassing charge chances and the 99 new supports.
+- **Offence:** a roll per damage type, added damage effectiveness, armour against elemental damage
+  ([formulas](docs/poe2-offence-calc.md), "Not done").
+- **Passives:** the keystones and ascendancy mechanics listed as open in the [passive tree](docs/poe2-passive-tree.md),
+  and the keystones 1.0 added (Arcane Archery, Embrace the Night, Emergency Aid, Indomitable Will, Trarthan Ingenuity,
+  Withering Disintegration).
+- **Crafting:** the Orb of Chance's odds, the open rows of the [crafting systems](docs/poe2-crafting-systems.md), the item fields for sanctified
+  and foreseeing items ([crafting](docs/poe2-items-crafting.md), "Open").
+- **Boss movement:** TableCharge, MinotaurBurrow, the clips' MoveEvents, Geonor's wolf shapeshift
+  ([boss notes](docs/poe2-boss-fights-web.md), "Still open").
+- **Monster weapons:** the crossbow layout, `.ot` `main_hand_unarmed_type`, and bow monsters without a skill kit.
+- **Quests:** the Red Vale's "seen" flags, rewards that no NPC offers, the summon-ally points and the permanent-reward
+  shrines ([Acts 3 and 4](docs/poe2-quests-act3-4.md)).

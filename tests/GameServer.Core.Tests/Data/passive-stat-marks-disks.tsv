@@ -1,0 +1,3 @@
+# The tests of the nodes on Sand Disks; the format is in item-stat-marks.tsv, read by scripts/re/poe2/passive_stat_coverage.py.
+sand_disk_movement_speed_+%	server	SandDisksPoe2Tests.The_players_own_stats_change_the_disks
+sand_disk_area_of_effect_+%	server	SandDisksPoe2Tests.The_players_own_stats_change_the_disks

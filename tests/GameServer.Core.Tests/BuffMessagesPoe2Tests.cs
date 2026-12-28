@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -110,17 +111,285 @@ public class BuffMessagesPoe2Tests
         Assert.True(s.BuffsWithheld > 0);
     }
 
+    // The gems whose buff goes out with its list (InstanceSessionPoe2.BuffLists.cs), by the gem's own level.
+    [Theory]
+    [InlineData("AttritionPlayer", 1, "attrition_reservation", 2, null)]
+    [InlineData("PyromanticPactPlayer", 1, "pyromantic_pact_reservation", 1, null)]
+    [InlineData("ShardScavengerPlayer", 1, "shard_despoiler_reservation", 4, null)]
+    [InlineData("TimeOfNeedPlayer", 1, "time_of_need_reservation", 3, "base_cooldown_modifiable_repeat_interval_ms")]
+    [InlineData("TimeOfNeedPlayer", 20, "time_of_need_reservation", 3, "base_cooldown_modifiable_repeat_interval_ms")]
+    [InlineData("HollowFocusPlayer", 1, "spectral_bells_buff", 1, "base_cooldown_modifiable_repeat_interval_ms")]
+    [InlineData("HollowFocusPlayer", 20, "spectral_bells_buff", 1, "base_cooldown_modifiable_repeat_interval_ms")]
+    [InlineData("ArcticArmourPlayer", 1, "arctic_armour_stationary_stage", 3, "maximum_number_of_arctic_armour_stationary_stacks")]
+    [InlineData("ArcticArmourPlayer", 20, "arctic_armour_stationary_stage", 3, "maximum_number_of_arctic_armour_stationary_stacks")]
+    public void A_persistent_gems_buff_carries_the_list_its_client_object_reads(string effect, int level, string buff, int count, string? stat)
+    {
+        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        var gem = SkillsWestWorldPoe2.Gem(effect);
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new SavedGem(gem.Hash, level, 0)], []);
+        s.Buffs = PresetWorldPoe2.BuffRows;
+        s.BonusSpirit += 1000;
+        s.Untried = InstanceSessionPoe2.UntriedFrom(buff);
+        var add = SkillsWestWorldPoe2.Run(s, 0.1, 4).Select(m => m.Message).First(m => Id(m) == "01EB" && RowOf(m) == s.Buffs.Find(buff)!.Row);
+
+        uint[] list = [.. Enumerable.Range(0, count).Select(k => BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count - k))))];
+        Assert.Equal((uint)count, BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count + 1))));
+        uint value = stat is null ? 0 : (uint)gem.Effect.Stat(gem.At(level)!.Combat!, 0, stat);
+        if (stat is not null) Assert.True(value > 0);
+        Assert.Equal(buff == "arctic_armour_stationary_stage" ? [0, value, uint.MaxValue] : [value, .. new uint[count - 1]], list);
+        Assert.Equal(0, s.BuffsWithheld);
+    }
+
+    // Sorcery Ward's two buffs name their row of AegisVariations, SorceryWard: 6. Elemental Conflux' object also reads the list of the
+    // active element's buff: which of the skill's effects, in the order of its SkillArtVariations row.
+    [Theory]
+    [InlineData("aegis_spell_buff", "0000000100000006")]
+    [InlineData("aegis_spell_depleted", "0000000100000006")]
+    [InlineData("elemental_conflux_reservation", "00000003000000000000000000000000")]
+    [InlineData("elemental_conflux_active_fire", "0000000100000000")]
+    [InlineData("elemental_conflux_active_lightning", "0000000100000001")]
+    [InlineData("elemental_conflux_active_cold", "0000000100000002")]
+    [InlineData("shadow_dark_whispers", "000000050000000000000000000000000000000000000000")]
+    public void A_buff_with_the_same_list_for_every_level_carries_it(string buff, string list)
+    {
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = PresetWorldPoe2.BuffRows;
+        s.Untried = InstanceSessionPoe2.UntriedFrom(buff.StartsWith("elemental_conflux") ? "elemental_conflux_reservation" : buff);
+        var add = Assert.Single(s.ApplyBuff(Player, buff, 5, 0), m => Id(m) == "01EB");
+        Assert.EndsWith(list, Convert.ToHexString(add));
+        Assert.Equal(0, s.BuffsWithheld);
+    }
+
+    // Iron Ward's and Plague Bearer's store: on with the skill, its percent of the most in the list, the same instance as it grows
+    // (the client takes a known instance's new list and lets its effect go on, 0x1420cc40d), gone with the skill.
+    [Theory]
+    [InlineData("IronWardPlayer", 1, "warding_steel_buff", "StoreInIronWard", 3)]
+    [InlineData("IronWardPlayer", 20, "warding_steel_buff", "StoreInIronWard", 3)]
+    [InlineData("PlagueBearerPlayer", 1, "plague_bearer_buff", "StorePlague", 8)]
+    [InlineData("PlagueBearerPlayer", 20, "plague_bearer_buff", "StorePlague", 8)]
+    public void A_store_shows_what_it_holds(string effect, int level, string buff, string store, int count)
+    {
+        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        var gem = SkillsWestWorldPoe2.Gem(effect);
+        InstanceSessionPoe2 World(string untried)
+        {
+            var w = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new SavedGem(gem.Hash, level, 0)], []);
+            w.Buffs = PresetWorldPoe2.BuffRows;
+            w.BonusSpirit += 1000;
+            w.Untried = InstanceSessionPoe2.UntriedFrom(untried);
+            return w;
+        }
+        var s = World(buff);
+        ushort row = (ushort)s.Buffs.Find(buff)!.Row;
+        int most = gem.Effect.Stat(gem.At(level)!.Combat!, 0, effect == "IronWardPlayer"
+            ? "warding_steel_maximum_stored_mitigated_physical_damage" : "plague_bearer_maximum_stored_poison_damage");
+        Assert.True(most > 0);
+        List<byte[]> Shown(double from, double to) => [.. SkillsWestWorldPoe2.Run(s, from, to).Select(m => m.Message)
+            .Where(m => Id(m) == "01EB" && RowOf(m) == row)];
+        static ushort Instance(byte[] m) => BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(13));
+        uint[] List(byte[] add)
+        {
+            Assert.Equal((uint)count, BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count + 1))));
+            return [.. Enumerable.Range(0, count).Select(k => BinaryPrimitives.ReadUInt32BigEndian(add.AsSpan(add.Length - 4 * (count - k))))];
+        }
+        uint[] Holding(int stored) => effect == "IronWardPlayer" ? [(uint)stored, (uint)most, 0] : [(uint)stored, (uint)most, 0, 0, 0, 473, 0, 0];
+        void Store(double amount) => WornStats.Call(s, store, effect == "IronWardPlayer" ? (int)amount : (object)amount);
+        int Stored() => effect == "IronWardPlayer" ? s.IronWardStored : s.PlagueStored;
+
+        var on = Assert.Single(Shown(0.1, 1));               // empty, and only once
+        Assert.Equal(Holding(0), List(on));
+        Store(50);
+        Assert.InRange(Stored(), 1, most);
+        int some = Stored();
+        var grown = Assert.Single(Shown(1, 1.5));
+        Assert.Equal(Holding(some), List(grown));
+        Assert.Equal(Instance(on), Instance(grown));
+        Store(1e7);
+        var after = SkillsWestWorldPoe2.Run(s, 1.5, 2).Select(m => m.Message).ToList();
+        if (some < most) Assert.Equal(Holding(most), List(Assert.Single(after, m => Id(m) == "01EB" && RowOf(m) == row)));
+        Assert.DoesNotContain(after, m => Id(m) == "01EC" && Instance(m) == Instance(on));
+        if (effect == "PlagueBearerPlayer") Assert.Contains("plague_bearer_at_max_damage", s.BuffsOn(s.PlayerId));
+        Assert.Contains(s.BuffInstancesShown, b => b.Instance == Instance(on));
+
+        WornStats.Set(s, "_playerLife", 0);
+        var dead = SkillsWestWorldPoe2.Run(s, 2, 2.2).Select(m => m.Message).ToList();
+        Assert.Contains(dead, m => Id(m) == "01EC" && Instance(m) == Instance(on));
+        Assert.DoesNotContain(s.BuffsOn(s.PlayerId), b => b == buff || b == "plague_bearer_at_max_damage");
+
+        // Closed, the client is not sent any.
+        s = World("-all");
+        Assert.Empty(Shown(0.1, 1));
+        Assert.Contains(buff, s.BuffsOn(s.PlayerId));
+    }
+
+    // A stage more is news of the same buff.
+    [Fact]
+    public void Arctic_Armours_stages_count_up_on_one_instance()
+    {
+        if (!SkillsWestWorldPoe2.Ready || !Poe2Build.Is100) return;
+        var gem = SkillsWestWorldPoe2.Gem("ArcticArmourPlayer");
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new SavedGem(gem.Hash, 20, 0)], []);
+        s.Buffs = PresetWorldPoe2.BuffRows;
+        s.BonusSpirit += 1000;
+        s.Untried = InstanceSessionPoe2.UntriedFrom("arctic_armour_stationary_stage");
+        int row = s.Buffs.Find("arctic_armour_stationary_stage")!.Row;
+        var stages = SkillsWestWorldPoe2.Run(s, 0.1, 6).Select(m => m.Message).Where(m => Id(m) == "01EB" && RowOf(m) == row).ToList();
+        Assert.Equal(5, stages.Count);
+        Assert.Single(stages.Select(m => BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(13))).Distinct());
+    }
+
+    static ushort RowOf(byte[] add) => BinaryPrimitives.ReadUInt16BigEndian(add.AsSpan(15));
+
+    // The shipped table (scripts/re/poe2/buff-lists.json, measured on client 27491293): the client reads these rows' list
+    // without looking at its length, and the server has nothing to put into it, or its list was never sent to a client (Untried).
+    [Theory]
+    [InlineData("aegis_spell_buff")]
+    [InlineData("aegis_spell_depleted")]
+    [InlineData("attrition_reservation")]
+    [InlineData("time_of_need_reservation")]
+    [InlineData("spectral_bells_buff")]
+    [InlineData("pyromantic_pact_reservation")]
+    [InlineData("elemental_conflux_reservation")]
+    [InlineData("shard_despoiler_reservation")]
+    [InlineData("shadow_dark_whispers")]
+    [InlineData("arctic_armour_stationary_stage")]
+    [InlineData("leech_bearer_buff")]
+    [InlineData("stealth_reservation")]
+    [InlineData("tempest_bell_combo_tracker")]   // ended the real client: registered twice, and only one factory reads the list
+    [InlineData("corrupted_blood")]   // follows another pointer of the buff
+    public void A_buff_that_would_end_the_client_stays_on_the_server(string buff)
+    {
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = PresetWorldPoe2.BuffRows;
+        s.Untried = InstanceSessionPoe2.UntriedFrom("-all");
+        Assert.NotNull(s.Buffs.Find(buff));
+
+        Assert.Empty(s.ApplyBuff(Player, buff, 5, 0));
+        Assert.Equal(1, s.BuffsWithheld);
+        Assert.True(s.HasBuff(Player, buff, 1));                         // its effects are the server's
+        Assert.DoesNotContain(s.Tick(6), m => Id(m) == "01EC");
+    }
+
+    // Its list is read from the client's code (InstanceSessionPoe2.CorruptedBlood.cs) and no client has been sent it: whoever puts it on and
+    // whatever list comes with it, it stays on the server until it is opened (Untried), and without a list also then.
+    [Fact]
+    public void Corrupted_blood_is_not_sent_until_it_is_opened()
+    {
+        Assert.Contains("corrupted_blood", InstanceSessionPoe2.UntriedNames);
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = PresetWorldPoe2.BuffRows;
+        foreach (uint on in new[] { Player, s.MonsterId(0) })
+        {
+            Assert.Empty(s.ApplyBuff(on, "corrupted_blood", 5, 0, data: [1, 0, 0]));
+            Assert.True(s.HasBuff(on, "corrupted_blood", 1));
+            Assert.Empty(s.RemoveBuff(on, "corrupted_blood"));
+        }
+        s.Untried = InstanceSessionPoe2.UntriedFrom("corrupted_blood");
+        Assert.Empty(s.ApplyBuff(Player, "corrupted_blood", 5, 2));
+    }
+
+    // The client finds the buff to remove by its number on the object: a number still on it must not be given again.
+    [Fact]
+    public void Buff_numbers_that_start_again_pass_over_the_ones_still_on_the_object()
+    {
+        var other = ChilledRow with { Id = "other", Row = 2 };
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = new Poe2Buffs([ChilledRow, other]);
+        var sent = new List<byte[]>(s.ApplyBuff(Player, "chilled", double.PositiveInfinity, 0));   // an aura: on to the end
+        ushort aura = Assert.Single(s.BuffInstancesShown).Instance;
+        for (int n = 0; n < 65540; n++) sent.AddRange(s.ApplyBuff(Player, "other", double.PositiveInfinity, 0));
+
+        Assert.Equal(2, CheckBookkeeping(sent).Count);   // no number twice at a time, nor one taken off that the other has
+        Assert.Contains((Player, aura), s.BuffInstancesShown);
+        Assert.DoesNotContain(sent, m => BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(13)) == 0);
+    }
+
+    // Seven implementations (eight rows) read nothing by the measurement; nobody has checked that (buff_impls.py, UNVERIFIED).
+    [Fact]
+    public void The_unverified_rows_stay_withheld()
+    {
+        string[] unverified = ["GolemBallPet", "PenanceBrandCharge", "DelveAntiLightAura", "VaalRighteousFireDurationBuff", "StormBarrierBuff",
+            "MtxCorpsebloomVisuals", "VaalRejuvenationTotemBuff"];
+        var rows = Enumerable.Range(0, ushort.MaxValue).Select(PresetWorldPoe2.BuffRows.FindRow).OfType<Poe2Buffs.Buff>().Where(b => unverified.Contains(b.Implementation)).ToList();
+        Assert.Equal(8, rows.Count);
+        Assert.DoesNotContain(rows, b => b.Sendable());
+    }
+
+    [Theory]
+    [InlineData("frozen")]
+    [InlineData("parried")]
+    [InlineData("blood_boil_stack")]
+    [InlineData("bloodstained_banner_buff_aura")]
+    [InlineData("curse_vulnerability")]
+    public void A_buff_that_lives_with_an_empty_list_is_still_sent(string buff)
+    {
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = PresetWorldPoe2.BuffRows;
+
+        Assert.Single(s.ApplyBuff(Player, buff, 5, 0), m => Id(m) == "01EB");
+        Assert.Equal(0, s.BuffsWithheld);
+    }
+
+    // A table whose lists are not proven to be this client's: rows with an object on the client stay on the server, the others go out.
+    const string Old = """
+        [{"id":"contagion","row":499,"visual":520,"values":0,"extra":false,"stats":[],"implementation":"ContagionDebuff","list":0},
+         {"id":"tempest_bell_combo_tracker","row":2,"values":0,"extra":false,"stats":[],"implementation":"TempestBellComboTracker","list":0},
+         {"id":"plain","row":3,"values":0,"extra":false,"stats":[],"implementation":"","list":0}]
+        """;
+
+    [Theory]
+    [InlineData("{0}", "does not say which client")]                                                      // from before the stamp: every list 0
+    [InlineData("{{\"rows\":{0}}}", "does not say which client")]
+    [InlineData("{{\"client\":\"1-2\",\"checked\":3,\"rows\":{0}}}", "measured on client 1-2")]
+    [InlineData("{{\"client\":\"{1}\",\"checked\":2,\"rows\":{0}}}", "only 2 of its 3 rows")]
+    [InlineData("{{\"client\":\"{1}\",\"rows\":{0}}}", "only 0 of its 3 rows")]
+    public void An_unproven_table_withholds_every_buff_with_an_object(string form, string reason)
+    {
+        var table = LoadText(string.Format(form, Old, Poe2Buffs.Client));
+        Assert.Contains(reason, table.Unsafe);
+        var s = SpellsPoe2Tests.InWorld(Contagion, 10, (240, 200));
+        s.Buffs = table;
+        Assert.Empty(s.ApplyBuff(Player, "contagion", 5, 0));
+        Assert.Empty(s.ApplyBuff(Player, "tempest_bell_combo_tracker", 5, 0));
+        Assert.Equal(2, s.BuffsWithheld);
+        Assert.Single(s.ApplyBuff(Player, "plain", 5, 0), m => Id(m) == "01EB");
+    }
+
+    [Fact]
+    public void A_missing_table_is_unsafe_and_sends_nothing()
+    {
+        var table = Poe2Buffs.Load(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
+        Assert.Contains("missing", table.Unsafe);
+        Assert.Equal(0, table.Count);
+    }
+
+    // The table in data/ and the one in the repository were measured on the client the server is for.
+    [Fact]
+    public void The_shipped_table_is_proven()
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        Assert.Null(PresetWorldPoe2.BuffRows.Unsafe);
+        Assert.Equal((8, 2), (PresetWorldPoe2.BuffRows.Find("contagion")!.List, PresetWorldPoe2.BuffRows.Find("tempest_bell_combo_tracker")!.List));
+    }
+
+    static Poe2Buffs LoadText(string text)
+    {
+        string path = Path.GetTempFileName();
+        try { File.WriteAllText(path, text); return Poe2Buffs.Load(path); }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void Load_reads_the_implementation_and_the_list()
     {
         string path = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(path, """
-                [
+            File.WriteAllText(path, $$"""
+                {"client":"{{Poe2Buffs.Client}}","checked":2,"rows":[
                  {"id":"contagion","row":499,"invisible":false,"visual":520,"values":0,"extra":false,"stats":[],"implementation":"ContagionDebuff","list":8},
                  {"id":"old","row":3,"values":0,"extra":false,"stats":[]}
-                ]
+                ]}
                 """);
             var table = Poe2Buffs.Load(path);
             Assert.Equal(("ContagionDebuff", (int?)8), (table.Find("contagion")!.Implementation, table.Find("contagion")!.List));

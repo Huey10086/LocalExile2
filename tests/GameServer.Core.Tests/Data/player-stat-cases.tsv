@@ -1,0 +1,1228 @@
+# What a stat of the player does, one case a line; PlayerStatCasesPoe2Tests measures each with PlayerStatBenchPoe2, and
+# scripts/re/poe2/passive_stat_coverage.py counts a stat as confirmed on the server only with a case here.
+# stat, value, probe, scene in which it holds, scene in which it must do nothing (- if it has no condition), amount:
+# add = +value; increased = x (1 + value/100); faster = / (1 + value/100); life per minute = value % of the maximum life in 60 seconds;
+# of N = + value % of N; each N = + value x N; armour N = value % of N armour against a hit of 1000; area = a radius x sqrt(1 + value/100);
+# permyriad = value/100 whatever it was; unresisted N = / (1 - N/100); fasterby N = / (1 + N x value/100); evasion, ofarmour = + value % of the scene's evasion or armour;
+# less = x (1 - value/100); increasedby N = x (1 + N x value/100); recouped = + five eighths of value % of the hit taken; worn = + value % of what the piece itself adds (against the last scene).
+armour_+%_while_surrounded	40	armour	five enemies near	four enemies near	increased
+armour_+%_while_stationary	40	armour	plain	moving	increased
+armour_+%_while_bleeding	40	armour	bleeding	just hit	increased
+armour_+%_while_ignited	40	armour	ignited	just hit	increased
+armour_+%_if_consumed_endurance_charge_in_past_8_seconds	40	armour	endurance charge consumed	frenzy charge consumed	increased
+armour_+%_if_have_been_hit_recently	40	armour	just hit	hit five seconds ago	increased
+armour_+%_if_you_havent_been_hit_recently	40	armour	hit five seconds ago	just hit	increased
+armour_and_evasion_on_low_life_+%	40	armour	low life	above low life	increased
+armour_and_evasion_on_low_life_+%	40	evasion	low life	above low life	increased
+evasion_rating_+%_while_moving	40	evasion	moving	plain	increased
+evasion_rating_+%_while_surrounded	40	evasion	five enemies near	four enemies near	increased
+evasion_+%_if_hit_recently	40	evasion	just hit	hit five seconds ago	increased
+evasion_rating_+%_if_have_not_been_hit_recently	40	evasion	hit five seconds ago	just hit	increased
+evasion_rating_+%_if_you_have_hit_an_enemy_recently	40	evasion	hit an enemy	plain	increased
+evasion_rating_+%_while_you_have_energy_shield	40	evasion	plain	no energy shield	increased
+evasion_rating_+%_when_on_full_life	40	evasion	plain	low life	increased
+evasion_rating_+%_if_used_life_flask_in_past_8_seconds	40	evasion	life flask used	life flask used nine seconds ago	increased
+stun_threshold_+%_when_not_stunned_recently	40	stun threshold	plain	-	increased
+stun_threshold_+%_when_on_full_life	40	stun threshold	plain	low life	increased
+stun_and_ailment_threshold_+%_while_surrounded	40	stun threshold	five enemies near	four enemies near	increased
+stun_and_ailment_threshold_+%_while_surrounded	40	ailment threshold	five enemies near	four enemies near	increased
+stun_threshold_+%_for_each_time_hit_recently_up_to_100%	40	stun threshold	just hit	hit five seconds ago	increased
+life_regeneration_rate_+%_while_stationary	40	life in a second	plain	moving	increased
+life_regeneration_rate_+%_while_moving	40	life in a second	moving	plain	increased
+life_regeneration_rate_+%_while_on_low_life	40	life in a second	very low life	above low life	increased
+life_regeneration_rate_per_minute_%_while_stationary	600	life in a second, bare	plain	moving	life per minute
+life_regeneration_rate_per_minute_%_if_have_been_hit_recently	600	life in a second, bare	just hit	hit five seconds ago	life per minute
+mana_regeneration_rate_+%_while_stationary	40	mana in a second	plain	moving	increased
+mana_regeneration_rate_+%_while_moving	40	mana in a second	moving	plain	increased
+mana_regeneration_rate_+%_while_not_on_low_mana	40	mana in a second	plain	low mana	increased
+mana_regeneration_rate_+%_on_full_life	40	mana in a second	plain	low life	increased
+mana_regeneration_rate_+%_while_shocked	40	mana in a second	shocked	plain	increased
+movement_speed_+%_if_enemy_killed_recently	20	movement	killed	killed five seconds ago	add
+movement_speed_+%_while_you_have_energy_shield	20	movement	plain	no energy shield	add
+physical_damage_reduction_rating_+%	20	armour	plain	-	increased
+evasion_rating_+%	20	evasion	plain	-	increased
+evasion_and_physical_damage_reduction_rating_+%	20	armour	plain	-	increased
+evasion_and_physical_damage_reduction_rating_+%	20	evasion	plain	-	increased
+global_armour_evasion_energy_shield_+%	20	armour	plain	-	increased
+global_armour_evasion_energy_shield_+%	20	evasion	plain	-	increased
+global_armour_evasion_energy_shield_+%	20	energy shield	plain	-	increased
+maximum_energy_shield_+%	20	energy shield	plain	-	increased
+maximum_life_+%	20	life	plain	-	increased
+maximum_mana_+%	20	mana	plain	-	increased
+maximum_life_mana_and_energy_shield_+%	20	life	plain	-	increased
+maximum_life_mana_and_energy_shield_+%	20	mana	plain	-	increased
+maximum_life_mana_and_energy_shield_+%	20	energy shield	plain	-	increased
+stun_threshold_+%	20	stun threshold	plain	-	increased
+ailment_threshold_+%	20	ailment threshold	plain	-	increased
+freeze_threshold_+%	20	freeze threshold	plain	-	increased
+life_regeneration_rate_+%	20	life in a second	plain	-	increased
+mana_regeneration_rate_+%	20	mana in a second	plain	-	increased
+base_maximum_life	20	life	plain	-	add
+base_maximum_mana	20	mana	plain	-	add
+base_maximum_energy_shield	20	energy shield	plain	-	add
+base_strength	20	strength	plain	-	add
+base_dexterity	20	dexterity	plain	-	add
+base_intelligence	20	intelligence	plain	-	add
+additional_all_attributes	20	strength	plain	-	add
+additional_all_attributes	20	dexterity	plain	-	add
+additional_all_attributes	20	intelligence	plain	-	add
+base_strength_and_dexterity	20	strength	plain	-	add
+base_strength_and_dexterity	20	dexterity	plain	-	add
+base_strength_and_intelligence	20	strength	plain	-	add
+base_strength_and_intelligence	20	intelligence	plain	-	add
+base_dexterity_and_intelligence	20	dexterity	plain	-	add
+base_dexterity_and_intelligence	20	intelligence	plain	-	add
+base_spirit	20	spirit	plain	-	add
+base_movement_velocity_+%	20	movement	plain	-	add
+light_radius_+%	20	light	plain	-	add
+base_physical_damage_reduction_rating	20	armour	plain	-	add
+base_evasion_rating	20	evasion	plain	-	add
+base_fire_damage_resistance_%	20	fire resistance	plain	-	add
+base_cold_damage_resistance_%	20	cold resistance	plain	-	add
+base_lightning_damage_resistance_%	20	lightning resistance	plain	-	add
+base_chaos_damage_resistance_%	20	chaos resistance	plain	-	add
+base_resist_all_elements_%	20	fire resistance	plain	-	add
+base_resist_all_elements_%	20	cold resistance	plain	-	add
+base_resist_all_elements_%	20	lightning resistance	plain	-	add
+base_reduce_enemy_fire_resistance_%	20	fire penetration	plain	-	add
+base_reduce_enemy_cold_resistance_%	20	cold penetration	plain	-	add
+base_reduce_enemy_lightning_resistance_%	20	lightning penetration	plain	-	add
+reduce_enemy_elemental_resistance_%	20	fire penetration	plain	-	add
+reduce_enemy_elemental_resistance_%	20	cold penetration	plain	-	add
+reduce_enemy_elemental_resistance_%	20	lightning penetration	plain	-	add
+base_critical_strike_multiplier_+	20	critical bonus	plain	-	add
+energy_shield_delay_-%	50	shield delay	plain	-	faster
+life_regeneration_rate_per_minute_%	600	life in a second, bare	plain	-	life per minute
+strength_+%	20	strength	a hundred more of each attribute	-	increased
+all_attributes_+%	20	strength	a hundred more of each attribute	-	increased
+dexterity_+%	20	dexterity	a hundred more of each attribute	-	increased
+all_attributes_+%	20	dexterity	a hundred more of each attribute	-	increased
+intelligence_+%	20	intelligence	a hundred more of each attribute	-	increased
+all_attributes_+%	20	intelligence	a hundred more of each attribute	-	increased
+accuracy_rating	100	accuracy	plain	-	add
+accuracy_rating_+%	100	accuracy	plain	-	increased
+block_chance_+%	50	block	with a shield	-	increased
+block_chance_+%_while_surrounded	50	block	with a shield, five enemies near	with a shield	increased
+base_deflection_rating_%_of_evasion_rating	20	deflection	plain	-	of 1007
+deflection_rating_+%	40	deflection	deflecting	-	increased
+deflection_rating_+%_while_moving	40	deflection	deflecting, moving	deflecting	increased
+deflection_rating_+%_while_surrounded	40	deflection	deflecting, five enemies near	deflecting	increased
+deflection_rating_+%_if_used_life_flask_in_past_8_seconds	40	deflection	deflecting, life flask used	deflecting	increased
+critical_strike_chance_+%	100	critical chance	plain	-	increased
+attack_critical_strike_multiplier_+	20	critical bonus	plain	-	add
+attack_speed_+%	25	mace seconds	plain	-	faster
+attack_speed_+%	25	bow seconds	plain	-	faster
+skill_speed_+%	25	mace seconds	plain	-	faster
+skill_speed_+%	25	bow seconds	plain	-	faster
+skill_speed_+%	25	spell seconds	plain	-	faster
+base_cast_speed_+%	25	spell seconds	plain	-	faster
+bow_attack_speed_+%	25	bow seconds	plain	-	faster
+hit_damage_stun_multiplier_+%	50	stun build-up	plain	-	increased
+hit_damage_freeze_multiplier_+%	50	freeze build-up	plain	-	increased
+ignite_chance_+%	50	flammability	plain	-	increased
+ailment_chance_+%	50	flammability	plain	-	increased
+chill_effect_+%	20	chill	plain	-	increased
+shock_effect_+%	20	shock	plain	-	increased
+base_ignite_effect_+%	20	ignite a second	plain	-	increased
+ailment_effect_+%	20	chill	plain	-	increased
+ailment_effect_+%	20	shock	plain	-	increased
+ailment_effect_+%	20	ignite a second	plain	-	increased
+ailment_effect_+%	20	poison a second	plain	-	increased
+ailment_effect_+%	20	bleeding a second	plain	-	increased
+non_damaging_ailment_effect_+%	20	chill	plain	-	increased
+non_damaging_ailment_effect_+%	20	shock	plain	-	increased
+base_damaging_ailment_effect_+%	20	ignite a second	plain	-	increased
+base_damaging_ailment_effect_+%	20	poison a second	plain	-	increased
+base_damaging_ailment_effect_+%	20	bleeding a second	plain	-	increased
+base_poison_effect_+%	20	poison a second	plain	-	increased
+base_bleeding_effect_+%	20	bleeding a second	plain	-	increased
+shock_duration_+%	50	shock seconds	plain	-	increased
+ignite_duration_+%	50	ignite seconds	plain	-	increased
+chill_duration_+%	50	chill seconds	plain	-	increased
+ignite_shock_chill_duration_+%	50	shock seconds	plain	-	increased
+ignite_shock_chill_duration_+%	50	ignite seconds	plain	-	increased
+ignite_shock_chill_duration_+%	50	chill seconds	plain	-	increased
+base_elemental_status_ailment_duration_+%	50	shock seconds	plain	-	increased
+base_elemental_status_ailment_duration_+%	50	ignite seconds	plain	-	increased
+base_elemental_status_ailment_duration_+%	50	chill seconds	plain	-	increased
+damaging_ailment_duration_+%	50	ignite seconds	plain	-	increased
+damaging_ailment_duration_+%	50	poison seconds	plain	-	increased
+damaging_ailment_duration_+%	50	bleeding seconds	plain	-	increased
+chill_and_freeze_duration_+%	50	chill seconds	plain	-	increased
+base_poison_duration_+%	50	poison seconds	plain	-	increased
+base_bleed_duration_+%	50	bleeding seconds	plain	-	increased
+faster_burn_%	50	ignite a second	plain	-	increased
+faster_burn_%	50	ignite seconds	plain	-	faster
+damaging_ailments_deal_damage_+%_faster	50	ignite a second	plain	-	increased
+damaging_ailments_deal_damage_+%_faster	50	ignite seconds	plain	-	faster
+faster_poison_%	50	poison a second	plain	-	increased
+faster_poison_%	50	poison seconds	plain	-	faster
+damaging_ailments_deal_damage_+%_faster	50	poison a second	plain	-	increased
+damaging_ailments_deal_damage_+%_faster	50	poison seconds	plain	-	faster
+faster_bleed_%	50	bleeding a second	plain	-	increased
+faster_bleed_%	50	bleeding seconds	plain	-	faster
+damaging_ailments_deal_damage_+%_faster	50	bleeding a second	plain	-	increased
+damaging_ailments_deal_damage_+%_faster	50	bleeding seconds	plain	-	faster
+ignite_effect_on_self_+%	50	ignite on you	plain	-	increased
+shocked_effect_on_self_+%	50	shock on you	plain	-	increased
+armour_%_applies_to_fire_cold_lightning_damage	100	fire damage taken	armour on elements	-	armour 3000
+armour_%_applies_to_fire_cold_lightning_damage	100	cold damage taken	armour on elements	-	armour 3000
+armour_%_applies_to_fire_cold_lightning_damage	100	lightning damage taken	armour on elements	-	armour 3000
+base_armour_%_applies_to_fire_damage	100	fire damage taken	armour on elements	-	armour 3000
+base_armour_%_applies_to_cold_damage	100	cold damage taken	armour on elements	-	armour 3000
+base_armour_%_applies_to_lightning_damage	100	lightning damage taken	armour on elements	-	armour 3000
+base_armour_%_applies_to_chaos_damage	100	chaos damage taken	armour on elements	-	armour 3000
+physical_hit_and_dot_damage_%_taken_as_fire	40	physical damage taken	plain	-	of 500
+physical_damage_from_hits_%_taken_as_random_element	40	physical damage taken	plain	-	of 500
+base_damage_removed_from_mana_before_life_%	20	mana taken by a hit	plain	-	of 1000
+damage_removed_from_mana_before_life_%_if_used_mana_flask_in_past_8_seconds	20	mana taken by a hit	mana flask used	plain	of 1000
+damage_taken_goes_to_life_over_4_seconds_%	40	life back in two seconds	plain	-	of 250
+recoup_speed_+%	100	life back in two seconds	recouping a fifth	-	increased
+flask_life_to_recover_+%	100	life from a flask	plain	-	increased
+flask_life_and_mana_to_recover_+%	100	life from a flask	plain	-	increased
+life_recovery_+%_from_flasks_while_on_low_life	100	life from a flask on low life	plain	-	increased
+flask_mana_to_recover_+%	100	mana from a flask	plain	-	of 50
+flask_life_and_mana_to_recover_+%	100	mana from a flask	plain	-	of 50
+endurance_charge_duration_+%	50	endurance charge seconds	plain	-	increased
+charge_duration_+%	50	endurance charge seconds	plain	-	increased
+max_endurance_charges	2	most endurance charges	plain	-	add
+base_frenzy_charge_duration_+%	50	frenzy charge seconds	plain	-	increased
+charge_duration_+%	50	frenzy charge seconds	plain	-	increased
+max_frenzy_charges	2	most frenzy charges	plain	-	add
+power_charge_duration_+%	50	power charge seconds	plain	-	increased
+charge_duration_+%	50	power charge seconds	plain	-	increased
+max_power_charges	2	most power charges	plain	-	add
+base_skill_area_of_effect_+%	100	nova reach	plain	-	area
+spell_area_of_effect_+%	100	nova reach	plain	-	area
+base_mana_cost_efficiency_+%	25	fireball cost	plain	-	faster
+recover_%_maximum_life_on_kill	20	life on a kill	plain	-	of 1126
+recover_%_maximum_mana_on_kill	5	mana on a kill	plain	-	of 5404
+base_life_gained_on_enemy_death	50	life on a kill	plain	-	add
+stun_threshold_+_per_strength	2	stun threshold	plain	-	each 15
+stun_threshold_+_per_dexterity	2	stun threshold	plain	-	each 7
+ailment_threshold_+_per_dexterity	2	ailment threshold	plain	-	each 7
+ailment_threshold_+_per_dexterity	2	freeze threshold	plain	-	each 7
+add_%_maximum_energy_shield_to_stun_threshold	20	stun threshold	plain	-	of 500
+add_%_maximum_energy_shield_to_ailment_threshold	20	ailment threshold	plain	-	of 500
+add_%_maximum_energy_shield_to_ailment_threshold	20	freeze threshold	plain	-	of 500
+add_%_maximum_energy_shield_to_freeze_threshold	20	freeze threshold	plain	-	of 500
+maximum_life_%_to_convert_to_maximum_energy_shield	10	energy shield	plain	-	of 2126
+maximum_life_%_to_convert_to_maximum_energy_shield	10	life	plain	-	of -2126
+spirit_+%	20	spirit	with a hundred Spirit	-	increased
+spell_damage_+%	50	fire spell hit	plain	-	increased
+spell_damage_+%	50	cold spell hit	plain	-	increased
+spell_damage_+%	50	lightning spell hit	plain	-	increased
+damage_+%	50	fire spell hit	plain	-	increased
+damage_+%	50	bow hit	plain	-	increased
+elemental_damage_+%	50	fire spell hit	plain	-	increased
+elemental_damage_+%	50	cold spell hit	plain	-	increased
+elemental_damage_+%	50	lightning spell hit	plain	-	increased
+fire_damage_+%	50	fire spell hit	plain	-	increased
+cold_damage_+%	50	cold spell hit	plain	-	increased
+lightning_damage_+%	50	lightning spell hit	plain	-	increased
+attack_damage_+%	100	bow hit	plain	-	increased
+physical_damage_+%	100	bow hit	plain	-	increased
+bow_damage_+%	100	bow hit	plain	-	increased
+base_self_ignite_duration_-%	50	ignite on you, seconds	plain	-	less
+base_self_shock_duration_-%	50	shock on you, seconds	plain	-	less
+base_all_ailment_duration_on_self_+%	50	ignite on you, seconds	plain	-	increased
+base_all_ailment_duration_on_self_+%	50	shock on you, seconds	plain	-	increased
+debuff_time_passed_+%	50	ignite on you, seconds	plain	-	faster
+debuff_time_passed_+%	50	shock on you, seconds	plain	-	faster
+minion_damage_+%	50	minion damage	plain	-	increased
+minion_maximum_life_+%	50	minion life	plain	-	increased
+totem_damage_+%	50	totem damage	plain	-	increased
+totem_life_+%	50	totem life	plain	-	increased
+summon_totem_cast_speed_+%	50	totem seconds	plain	-	faster
+curse_effect_+%	50	enfeebled	plain	-	increased
+curse_effect_+%	50	despaired	plain	-	increased
+curse_effect_+%	15	slowed by a curse	plain	-	increased
+base_debuff_slow_magnitude_+%	15	slowed by a curse	plain	-	increased
+base_debuff_slow_magnitude_+%	15	chill	plain	-	increased
+base_curse_duration_+%	50	curse seconds	plain	-	increased
+skill_effect_duration_+%	50	curse seconds	plain	-	increased
+curse_delay_+%	50	curse delay	plain	-	increased
+curse_area_of_effect_+%	100	curse reach	plain	-	enfeeble_radius
+base_skill_area_of_effect_+%	100	curse reach	plain	-	enfeeble_radius
+base_skill_area_of_effect_+%	100	slam reach	plain	-	area
+attack_area_of_effect_+%	100	slam reach	plain	-	area
+chaos_damage_+%	50	chaos spell hit	plain	-	increased
+cold_damage_+%	50	cold bow hit	plain	-	increased
+base_life_leech_amount_+%	50	life leeched	very low life	-	increased
+base_mana_leech_amount_+%	50	mana leeched	low mana	-	increased
+armour_break_amount_+%	50	armour broken	plain	-	increased
+base_cooldown_speed_+%	50	frost bomb cooldown	plain	-	faster
+base_cooldown_speed_+%	50	warcry cooldown	plain	-	faster
+base_cooldown_speed_+%	50	grenade cooldown	plain	-	faster
+warcry_cooldown_speed_+%	50	warcry cooldown	plain	-	faster
+grenade_skill_cooldown_speed_+%	50	grenade cooldown	plain	-	faster
+placing_traps_cooldown_recovery_+%	50	trap cooldown	plain	-	faster
+warcry_speed_+%	50	warcry seconds	plain	-	faster
+flask_charges_gained_+%	50	flask charges from a rare kill	plain	-	increased
+life_flask_charges_gained_+%	50	flask charges from a rare kill	plain	-	increased
+thorns_damage_+%	50	thorns	plain	-	increased
+life_recovery_rate_+%	50	life in a second	plain	-	increased
+life_recovery_rate_+%	50	life from a flask	plain	-	increased
+life_recovery_rate_+%	50	life back in two seconds	recouping a fifth	-	increased
+base_skill_cost_life_instead_of_mana_%	50	fireball life cost	plain	-	of 104
+base_skill_cost_life_instead_of_mana_%	50	fireball cost	plain	-	of -104
+base_life_cost_+%	50	fireball life cost	half the cost as life	-	increased
+base_projectile_speed_+%	50	fireball's flight	plain	-	faster
+one_handed_melee_attack_speed_+%	50	attack seconds	with a mace	with a two-hand mace	faster
+one_handed_attack_speed_+%	50	attack seconds	with a one-hand axe	with a two-hand axe	faster
+axe_attack_speed_+%	50	attack seconds	with a one-hand axe	with a mace	faster
+axe_attack_speed_+%	50	attack seconds	with a two-hand axe	with a two-hand mace	faster
+sword_attack_speed_+%	50	attack seconds	with a one-hand sword	with a mace	faster
+sword_attack_speed_+%	50	attack seconds	with a two-hand sword	with a two-hand mace	faster
+dagger_attack_speed_+%	50	attack seconds	with a dagger	with a mace	faster
+spear_attack_speed_+%	50	attack seconds	with a spear	with a mace	faster
+quarterstaff_attack_speed_+%	50	attack seconds	with a quarterstaff	with a mace	faster
+flail_attack_speed_+%	50	attack seconds	with a flail	with a mace	faster
+crossbow_attack_speed_+%	50	attack seconds	with a crossbow	with a bow	faster
+melee_attack_speed_+%	50	attack seconds	with a mace	with a bow	faster
+attack_speed_while_dual_wielding_+%	50	attack seconds	with two maces	with a mace	faster
+attack_speed_+%_while_holding_shield	50	attack seconds	with a shield	with a mace	faster
+attack_and_cast_speed_+%_with_lightning_skills	50	spark seconds	plain	-	faster
+attack_and_cast_speed_+%_with_lightning_skills	50	lightning arrow seconds	plain	-	faster
+attack_and_cast_speed_+%_with_elemental_skills	50	spell seconds	plain	-	faster
+attack_and_cast_speed_+%_with_elemental_skills	50	lightning arrow seconds	plain	-	faster
+cast_speed_for_cold_skills_+%	50	ice nova seconds	plain	-	faster
+quarterstaff_accuracy_rating_+%	40	accuracy	with a quarterstaff	with a mace	increased
+spear_accuracy_rating_+%	40	accuracy	with a spear	with a mace	increased
+bow_accuracy_rating_+%	40	accuracy	with a bow	with a mace	increased
+armour_evasion_energy_shield_+%_while_wielding_quarterstaff	40	armour	with a quarterstaff	with a mace	increased
+armour_evasion_energy_shield_+%_while_wielding_quarterstaff	40	evasion	with a quarterstaff	with a mace	increased
+armour_evasion_energy_shield_+%_while_wielding_quarterstaff	40	energy shield	with a quarterstaff	with a mace	increased
+two_handed_melee_area_of_effect_+%	100	slam reach	with a two-hand mace	with a mace	area
+projectile_speed_+%_with_daggers	100	fireball's flight	with a dagger	with a wand	faster
+spell_skill_projectile_speed_+%	100	fireball's flight	plain	-	faster
+base_skill_cost_efficiency_+%	25	fireball cost	plain	-	faster
+base_attack_skill_cost_efficiency_+%	25	lightning arrow cost	plain	-	faster
+base_mana_cost_efficiency_+%_of_mark_skills	-50	mark cost	plain	-	faster
+melee_accuracy_rating_+%	40	accuracy	with a mace	with a bow	increased
+one_handed_melee_accuracy_rating_+%	40	accuracy	with a mace	with a two-hand mace	increased
+accuracy_rating_while_dual_wielding_+%	40	accuracy	with two maces	with a mace	increased
+damage_+%_with_two_handed_weapons	100	attack hit	with a two-hand mace	with a mace	increased
+damage_+%_with_one_handed_weapons	100	attack hit	with a mace	with a two-hand mace	increased
+spear_damage_+%	100	attack hit	with a spear	with a mace	increased
+sword_damage_+%	100	attack hit	with a one-hand sword	with a mace	increased
+flail_damage_+%	100	attack hit	with a flail	with a mace	increased
+damage_while_dual_wielding_+%	100	attack hit	with two maces	with a mace	increased
+melee_damage_+%	100	attack hit	with a mace	with a bow	increased
+projectile_damage_+%	100	attack hit	with a bow	with a mace	increased
+elemental_damage_with_attack_skills_+%	100	cold bow hit	plain	-	increased
+attack_skills_damage_+%_while_holding_shield	100	attack hit	with a shield	with a mace	increased
+attack_damage_+%_while_moving	100	attack hit	moving, with a mace	with a mace	increased
+attack_damage_+%_while_surrounded	100	attack hit	five enemies near, with a mace	with a mace	increased
+attack_area_damage_+%	100	earthquake hit	with a mace	-	increased
+area_damage_+%	100	earthquake hit	with a mace	-	increased
+spell_area_damage_+%	100	cold spell hit	plain	-	increased
+empowered_attack_damage_+%	100	attack hit	after a warcry	with a mace	increased
+plant_skill_damage_+%	100	vine arrow hit	plain	-	increased
+grenade_skill_damage_+%	100	grenade hit	plain	-	increased
+fissure_skill_damage_+%	100	sunder hit	with a mace	-	increased
+fragment_skill_damage_+%	100	ice fragments hit	plain	-	increased
+damage_+%_with_shield_skills	100	shield charge hit	with a shield	-	increased
+damage_+%_if_consumed_frenzy_charge_in_past_8_seconds	100	attack hit	frenzy charge consumed, with a mace	with a mace	increased
+damage_+%_if_consumed_frenzy_charge_in_past_8_seconds	100	fire spell hit	frenzy charge consumed	plain	increased
+fire_damage_+%_if_consumed_endurance_charge_in_past_8_seconds	100	fire spell hit	endurance charge consumed	plain	increased
+spell_damage_+%_while_wielding_martial_weapon	100	fire spell hit	with a mace	with a wand	increased
+attack_damage_+%_while_ally_in_presence	100	attack hit	with a cleric beside	with a mace	increased
+gain_attack_damage_+%_for_each_your_minion_in_presence_capped	40	attack hit	with a cleric beside	with a mace	increased
+damage_+%_with_two_handed_melee_weapons	100	attack hit	with a two-hand mace	with a bow	increased
+damage_+%_with_one_handed_melee_weapons	100	attack hit	with a mace	with a wand	increased
+spell_damage_+%_if_used_mana_flask_in_past_8_seconds	100	fire spell hit	mana flask used	plain	increased
+damage_+%_if_used_life_flask_in_past_8_seconds	100	attack hit	life flask used, with a mace	with a mace	increased
+damage_+%_if_used_life_flask_in_past_8_seconds	100	fire spell hit	life flask used	plain	increased
+elemental_damage_with_attack_skills_+%_if_used_flask_in_past_8_seconds	100	cold bow hit	life flask used	life flask used nine seconds ago	increased
+attack_damage_+%_when_on_low_life	100	attack hit	low life, with a mace	with a mace	increased
+attack_damage_+%_when_on_full_life	100	attack hit	with a mace	low life, with a mace	increased
+spell_damage_+%_while_es_full	100	fire spell hit	with an energy shield	part of the energy shield	increased
+damage_+%_if_have_crit_in_past_8_seconds	100	attack hit	hit an enemy critically	always critical	increased
+spell_damage_+%_if_have_crit_recently	100	fire spell hit	hit an enemy critically	plain	increased
+damage_+%_if_enemy_killed_recently	100	fire spell hit	killed another	killed another five seconds ago	increased
+accuracy_rating_+%_while_moving	40	accuracy	moving	plain	increased
+accuracy_rating_+%_while_surrounded	40	accuracy	five enemies near	four enemies near	increased
+accuracy_rating_+%_if_used_life_flask_in_past_8_seconds	40	accuracy	life flask used	life flask used nine seconds ago	increased
+one_handed_melee_critical_strike_multiplier_+	40	critical bonus	with a mace	with a two-hand mace	add
+two_handed_melee_critical_strike_multiplier_+	40	critical bonus	with a two-hand mace	with a mace	add
+gain_x_rage_on_melee_hit	3	rage from a hit	with a mace	with a bow	add
+gain_x_rage_on_hit_with_axes	3	rage from a hit	with a one-hand axe	with a mace	add
+gain_x_rage_on_melee_hit_if_consumed_frenzy_charge_recently	3	rage from a hit	frenzy charge consumed, with a mace	with a mace	add
+rage_gained_on_life_flask_use	5	rage from a life flask	plain	-	add
+gain_x_rage_when_you_summon_a_totem	5	rage from a totem	plain	-	add
+maximum_rage	7	most rage	plain	-	add
+maximum_rage_+_while_wielding_axe	7	most rage	with a two-hand axe	with a mace	add
+armour_+%_per_rage	2	armour	with twenty Rage	plain	increasedby 20
+stun_threshold_+%_per_rage	2	stun threshold	with twenty Rage	plain	increasedby 20
+presence_area_+%	100	presence	plain	-	area
+shield_armour_evasion_energy_shield_+%	100	armour	with a shield	with a mace	worn
+physical_damage_taken_recouped_as_life_%	20	life back in five seconds	plain	-	of 625
+elemental_damage_taken_%_recouped_as_life	20	fire life back in five seconds	plain	-	recouped
+recoup_%_elemental_damage_as_energy_shield	20	fire shield back in five seconds	plain	-	recouped
+rage_decay_speed_+%	100	thirty rage lost in five seconds	plain	-	increased
+rage_loss_delay_ms_+	1000	thirty rage lost in five seconds	plain	-	each -0.005
+gain_x_rage_when_hit	5	rage from being hit	plain	-	add
+gain_X_rage_on_ignite_hit	5	rage from an ignite	plain	-	add
+gain_max_rage_on_rage_gain_from_hit_%_chance	100	rage from a hit	raging hits	-	each 0.27
+shock_chance_+%	100	shock chance	plain	-	increased
+projectile_ailment_chance_+%	100	arrow shock chance	plain	-	increased
+charges_gained_+%	100	flask charges from a rare kill	plain	-	increased
+mana_flask_charges_gained_+%	100	mana flask charges from a rare kill	plain	-	increased
+generate_x_charges_for_life_flasks_per_minute	60	life flask charges in ten seconds	plain	-	each 0.1666667
+generate_x_charges_for_mana_flasks_per_minute	60	mana flask charges in ten seconds	plain	-	each 0.1666667
+flask_charges_used_+%	50	life flask charges a drink	plain	-	increased
+flask_mana_charges_used_+%	50	mana flask charges a drink	plain	-	increased
+damage_taken_goes_to_mana_%	20	physical mana back in five seconds	plain	-	recouped
+base_life_leech_rate_+%	100	life leech a second	wounded	-	increased
+leech_rate_+%	100	life leech a second	wounded	-	increased
+channelled_skill_damage_+%	50	flameblast hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_cold	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_lightning	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_chaos	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_chaos_with_attacks	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_chaos_with_spells	50	chaos spell hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire_if_consumed_endurance_charge_in_past_8_seconds	50	attack hit	endurance charge consumed, with a mace	with a mace	increased
+critical_hit_damage_bonus_+%_if_consumed_power_charge_in_past_8_seconds	50	critical bonus	power charge consumed	plain	increased
+damage_+%_while_leeching	50	attack hit	leeching	with a mace	increased
+damage_+%_while_life_leeching	50	attack hit	leeching	with a mace	increased
+armour_evasion_+%_while_leeching	50	armour	leeching	with a mace	increased
+elemental_damage_+%_if_enemy_shocked_recently	50	fire spell hit	shocked an enemy	plain	increased
+elemental_damage_+%_if_enemy_chilled_recently	50	fire spell hit	chilled an enemy	plain	increasedby 0.1666667
+mana_regeneration_rate_+%_if_enemy_shocked_recently	100	mana in a second	shocked an enemy	plain	increased
+damage_+%_vs_enemies_affected_by_status_ailments	50	attack hit	shocked an enemy, with a mace	shock possible, with a mace	increased
+hit_damage_+%_vs_enemies_affected_by_ailments	50	attack hit	shocked an enemy, with a mace	shock possible, with a mace	increased
+damage_+%_per_enemy_elemental_ailment	50	attack hit	shocked an enemy, with a mace	shock possible, with a mace	increased
+damage_+%_to_rare_and_unique_enemies	50	attack hit	a rare target, with a mace	with a mace	increased
+damage_+%_to_rare_and_unique_enemies	50	attack hit	a unique target, with a mace	with a mace	increased
+damage_+%_while_affected_by_a_herald	50	attack hit	with Herald of Ash	with a mace	increased
+fire_damage_+%_while_affected_by_herald_of_ash	50	fire spell hit	with Herald of Ash	plain	increased
+cold_damage_+%_while_affected_by_herald_of_ice	50	cold spell hit	with Herald of Ice	plain	increased
+lightning_damage_+%_while_affected_by_herald_of_thunder	50	arc hit	with Herald of Thunder	plain	increased
+spell_damage_+%_per_rage	2	fire spell hit	with twenty Rage	plain	increasedby 20
+fire_damage_+%_per_rage	2	fire spell hit	with twenty Rage	plain	increasedby 20
+fire_damage_resistance_%_while_totem_active	20	fire resistance	with a totem	plain	add
+cold_damage_resistance_%_while_totem_active	20	cold resistance	with a totem	plain	add
+lightning_damage_resistance_%_while_totem_active	20	lightning resistance	with a totem	plain	add
+chaos_damage_resistance_%_while_totem_active	20	chaos resistance	with a totem	plain	add
+life_regenerate_rate_per_second_%_while_totem_active	10	life in a second, bare	with a totem	plain	life per second
+non_skill_base_all_damage_%_to_gain_as_fire_while_totem_active	50	attack hit	with a totem	with a mace	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_while_totem_active	50	attack hit	with a totem	with a mace	increased
+life_regeneration_rate_per_minute_%_when_on_low_life	600	life in a second, bare	low life and dry	plain	life per minute
+energy_shield_delay_-%_when_not_on_full_life	50	shield delay	wounded	plain	faster
+movement_speed_+%_while_dual_wielding	20	movement	with two maces	with a mace	add
+body_armour_+%	100	armour	with a body armour	with a mace	worn
+body_armour_evasion_rating_+%	100	evasion	with evasion body armour	with a mace	worn
+maximum_energy_shield_from_body_armour_+%	100	energy shield	with energy shield body armour	with a mace	worn
+shield_armour_evasion_energy_shield_+%	100	evasion	with a buckler	with a mace	worn
+energy_shield_from_focus_+%	100	energy shield	with a focus	with a wand	worn
+allies_in_presence_damage_+%	50	minion damage	plain	-	increased
+two_handed_melee_accuracy_rating_+%	40	accuracy	with a two-hand mace	with a mace	increased
+projectile_ailment_chance_+%	100	shock chance	plain	-	increased
+leech_rate_+%	100	mana leech a second	low mana	-	increased
+base_spell_critical_strike_multiplier_+	50	fire spell critical hit	plain	-	increasedby 0.5
+attack_damage_vs_bleeding_enemies_+%	50	attack hit	a bleeding target, with a mace	bleeding possible, with a mace	increased
+damage_vs_enemies_on_low_life_+%	50	attack hit	a target on low life, with a mace	a target just above low life, with a mace	increased
+damage_vs_enemies_on_low_life_+%	50	fire spell hit	a target on low life	plain	increased
+damage_+%_vs_enemies_affected_by_status_ailments	50	arc hit	shocked an enemy	-	increased
+projectile_damage_+%_vs_enemies_further_than_6m_distance	50	bow hit	a target far away	a target near	increased
+base_penetrate_elemental_resistances_%	10	fire penetration	plain	-	add
+base_penetrate_elemental_resistances_%	10	cold penetration	plain	-	add
+base_penetrate_elemental_resistances_%	10	lightning penetration	plain	-	add
+base_culling_strike_threshold_+%	50	culled from	plain	-	increased
+broken_armour_and_sundered_armour_debuff_effect_+%	100	heavy attack hit	broken armour, with a mace	whole armour, with a mace	increasedby 0.2
+hit_damage_immobilisation_multiplier_+%	50	freeze build-up	plain	-	increased
+hit_damage_immobilisation_multiplier_+%	50	stun build-up	plain	-	increased
+ascendancy_tactician_suppressing_fire_hit_damage_immobilisation_multiplier_+%_final	40	freeze build-up	plain	-	increased
+ascendancy_tactician_suppressing_fire_hit_damage_immobilisation_multiplier_+%_final	40	stun build-up	plain	-	increased
+ascendancy_tactician_suppressing_fire_hit_damage_immobilisation_multiplier_+%_final	40	electrocute build-up	plain	-	increased
+ascendancy_tactician_suppressing_fire_hit_damage_immobilisation_multiplier_+%_final	40	pin build-up	plain	-	increased
+non_damaging_ailment_effect_+%_with_critical_strikes	50	shock	always critical, bare	plain	increased
+critical_hit_bleeding_effect_+%	50	bleeding a second	always critical, bare	plain	increased
+reservation_efficiency_+%_of_herald_skills	25	Spirit reserved	with Herald of Ash	with Cast on Shock	faster
+base_spirit_reservation_efficiency_+%	25	Spirit reserved	with Herald of Ash	-	faster
+reservation_efficiency_+%_of_non_minion_skills	25	Spirit reserved	with Herald of Ash	with Skeletal Snipers	faster
+reservation_efficiency_+%_of_minion_skills	100	Spirit reserved	with Skeletal Snipers	with Herald of Ash	faster
+base_minion_duration_+%	50	Raging Spirits' seconds	plain	-	increased
+chill_effectiveness_on_self_+%	30	chill on you	plain	-	increased
+crossbow_damage_+%	50	grenade hit	plain	-	increased
+dagger_damage_+%	50	attack hit	with a dagger	with a mace	increased
+hit_damage_+%_vs_unique_enemies	40	fire spell hit	a unique target	a rare target	increased
+hit_damage_+%_vs_unique_enemies	40	attack hit	a unique target, with a mace	a rare target, with a mace	increased
+critical_strike_multiplier_+_vs_unique_enemies	40	fire spell critical hit	a unique target	a rare target	increasedby 0.5
+critical_strikes_ignore_positive_elemental_resistances	1	fire spell critical hit	a target resisting 40	a target resisting -40	unresisted 40
+critical_strikes_ignore_positive_elemental_resistances	1	fire spell critical hit	a target resisting 40	a target resisting 40, never critical	unresisted 40
+gain_guard_equal_to_%_of_damage_blocked_on_block	40	guard on a block	plain	-	of 1000
+energy_shield_+%_if_consumed_power_charge_recently	40	energy shield	power charge consumed, sheet made	power charge consumed five seconds ago	increased
+chance_to_gain_1_more_frenzy_charge_%	40	another frenzy charge	plain	-	add
+chance_to_gain_1_more_power_charge_%	40	another power charge	plain	-	add
+skill_glory_gain_per_2_seconds	3	glory in ten seconds	with War Banner	-	each 5
+knight_damage_+%_final_while_surrounded	40	fire spell hit	five enemies near	four enemies near	increased
+knight_damage_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence	40	fire spell hit	a rare target	two rare targets	increased
+knight_damage_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence	40	fire spell hit	a unique target	a magic target	increased
+knight_damage_taken_+%_final_while_surrounded	-40	physical damage taken	five enemies near	two enemies near	increased
+knight_damage_taken_+%_final_when_there_is_exactly_one_rare_or_unique_enemy_in_your_presence	-40	fire damage taken	a rare target	two rare targets	increased
+titan_maximum_life_+%_final	40	life	plain	-	increased
+base_all_attributes	40	strength	plain	-	add
+base_all_attributes	40	dexterity	plain	-	add
+base_all_attributes	40	intelligence	plain	-	add
+energy_shield_recharge_rate_+%	40	shield in a second	plain	-	increased
+spell_critical_strike_chance_+%	40	fire spell critical chance	plain	-	increased
+base_spell_critical_strike_chance_override_permyriad	1500	fire spell critical chance	plain	-	permyriad
+maximum_ward_+%	40	ward	with a hundred Runic Ward	-	increased
+ascendancy_energy_generated_+%_final	40	energy from a kill	with Reaper's Invocation	-	increased
+reservation_efficiency_+%_of_meta_skills	100	Spirit reserved	with Reaper's Invocation	with Herald of Ash	faster
+base_deflection_rating_%_of_armour	40	deflection	plain	-	ofarmour
+evasion_rating_%_to_gain_as_ailment_threshold	100	ailment threshold	plain	-	evasion
+strength_skill_gem_level_+	2	armour breaker level	plain	-	add
+dexterity_skill_gem_level_+	2	lightning arrow level	plain	-	add
+intelligence_skill_gem_level_+	2	fireball level	plain	-	add
+slam_skill_area_of_effect_+%	100	slam reach	plain	-	area
+hazard_damage_+%	40	trap hit	plain	-	increased
+hit_damage_pin_multiplier_+%	40	pin build-up	plain	-	increased
+added_cooldown_count_if_not_instant	1	frost bomb uses	plain	-	add
+base_should_have_arcane_surge_from_stat	1	mana in a second	plain	-	increasedby 20
+base_should_have_arcane_surge_from_stat	1	spell seconds	a moment later	-	fasterby 15
+arcane_surge_effect_on_self_+%_per_10%_missing_mana	20	mana in a second	Arcane Surge, a fifth of the mana	-	increasedby 1.1666666667
+titan_maximum_life_+%_final	15	life	plain	-	increased
+attack_speed_+%_if_used_flask_in_past_8_seconds	50	mace seconds	life flask used, with a mace	with a mace	faster
+attack_speed_+%_while_totem_active	50	attack seconds	with a totem	with a mace	faster
+attack_speed_+%_if_rare_or_unique_enemy_nearby	50	attack seconds	a rare enemy in Presence, with a mace	a rare enemy out of Presence, with a mace	faster
+attack_speed_+%_if_have_been_hit_recently	50	bow seconds	just hit	hit five seconds ago	faster
+attack_speed_+%_while_leeching	50	attack seconds	leeching	with a mace	faster
+attack_speed_+%_per_enemy_in_close_range	10	attack seconds	three enemies within two metres, with a mace	-	fasterby 3
+attack_speed_+%_if_enemy_killed_recently	50	attack seconds	killed another	killed another five seconds ago	faster
+attack_speed_+%_while_surrounded	50	attack seconds	five enemies near, with a mace	with a mace	faster
+attack_speed_+%_while_not_on_low_mana	50	attack seconds	with a mace	low mana, with a mace	faster
+attack_speed_+%_per_20_dex_up_to_12%	1	bow seconds	a hundred more of each attribute	-	by_dexterity
+sword_notable_attack_speed_+%_per_enemy_killed_recently_with_cap	10	attack seconds	two kills with a sword	killed another	fasterby 1.5
+sword_notable_attack_speed_+%_per_enemy_killed_recently_with_cap	5	attack seconds	two kills with a sword	killed another	fasterby 2
+attack_and_cast_speed_+%_on_placing_totem	50	attack seconds	with a totem	with a mace	faster
+cast_speed_+%_for_4_seconds_on_attack	50	spell seconds	an attack made	plain	faster
+cast_speed_+%_when_on_full_life	50	spell seconds	plain	low life	faster
+cast_speed_+%_when_on_low_life	50	spell seconds	low life	above low life	faster
+cast_speed_+%_while_ignited	50	spell seconds	ignited, with much life	plain	faster
+cast_speed_+%_while_chilled	50	spell seconds	chilled, with much life	plain	faster
+cast_speed_+%_while_on_full_mana	50	spell seconds	plain	low mana	faster
+cast_speed_+%_if_have_crit_recently	50	spell seconds	hit an enemy critically	an attack made	faster
+cast_speed_+%_if_you_have_used_a_mana_flask_in_past_8_seconds	50	spell seconds	mana flask used	life flask used	faster
+cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds	25	spell seconds	two spells cast	-	fasterby 2
+skill_speed_+%_if_consumed_frenzy_charge_in_past_8_seconds	50	spell seconds	frenzy charge consumed	plain	faster
+skill_speed_+%_with_channelling_skills	50	flameblast seconds	plain	-	faster
+projectile_damage_+%_vs_enemies_within_2m_distance	50	bow hit	a target within two metres	a target at three metres	increased
+melee_damage_+%_at_close_range	50	attack hit	with a mace	-	increased
+damage_+%_vs_burning_enemies	50	attack hit	ignited an enemy, with a mace	with a mace	increased
+hit_damage_+%_vs_ignited_enemies	50	attack hit	ignited an enemy, with a mace	with a mace	increased
+hit_damage_+%_vs_ignited_enemies	50	fire spell hit	ignited an enemy	plain	increased
+damage_vs_shocked_enemies_+%	50	attack hit	shocked an enemy, with a mace	with a mace	increased
+hit_damage_+%_vs_chilled_enemies	50	fire spell hit	chilled an enemy	plain	increasedby 0.1666667
+attack_damage_+%_vs_maimed_enemies	50	attack hit	maimed an enemy	maim possible	increased
+attack_damage_+%_vs_rare_or_unique_enemy	50	attack hit	a rare target, with a mace	with a mace	increased
+damage_+%_against_enemies_with_fully_broken_armour	50	attack hit	broken armour, with a mace	whole armour, with a mace	increased
+critical_strike_multiplier_+_vs_unique_enemies	50	attack hit	a unique target, always critical	always critical	increasedby 0.5
+critical_strike_damage_+%_against_low_life_monsters	50	attack hit	a target on low life, always critical	always critical	increasedby 0.5
+critical_strike_damage_+%_against_enemies_with_fully_broken_armour	50	attack hit	broken armour, always critical	always critical	increasedby 0.5
+critical_strike_multiplier_+_vs_bleeding_enemies	50	attack hit	a bleeding target, always critical	always critical	increasedby 0.5
+critical_hit_damage_bonus_+%_vs_enemies_within_2m_distance	50	bow hit	within two metres, always critical	three metres, always critical	increasedby 0.5
+critical_hit_damage_bonus_+%_vs_enemies_further_than_6m_distance	50	bow hit	far away, always critical	three metres, always critical	increasedby 0.5
+area_of_effect_+%_while_totem_active	100	curse reach	with a totem	with a mace	enfeeble_radius
+chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks	100	arrows	plain	-	of 1
+chance_to_fire_1_additional_projectile_%_with_rollover	200	arrows	plain	-	of 1
+hit_damage_electrocute_multiplier_+%	50	electrocute build-up	plain	-	increased
+electrocuted_enemy_damage_taken_+%	50	fire spell hit	electrocuted an enemy, with a crossbow	with a crossbow, electrocution possible	increased
+electrocuted_enemy_damage_taken_+%	50	grenade hit	electrocuted an enemy, with a crossbow	with a crossbow, electrocution possible	increased
+damage_+%_vs_immobilised_enemies	50	fire spell hit	electrocuted an enemy, with a crossbow	with a crossbow, electrocution possible	increased
+maim_on_hit_%	40	maim chance	plain	-	add
+energy_shield_recharge_rate_+%	50	shield in a second	plain	-	increased
+chance_to_gain_1_more_endurance_charge_%	100	endurance charges from one	plain	-	of 1
+chance_to_gain_1_more_frenzy_charge_%	100	frenzy charges from one	plain	-	of 1
+chance_to_gain_1_more_power_charge_%	100	power charges from one	plain	-	of 1
+gain_maximum_endurance_charges_on_endurance_charge_gained_%_chance	100	endurance charges from one	plain	-	of 2
+gain_maximum_frenzy_charges_on_frenzy_charge_gained_%_chance	100	frenzy charges from one	plain	-	of 2
+gain_maximum_power_charges_on_power_charge_gained_%_chance	100	power charges from one	plain	-	of 2
+additional_infusion_gain_chance_%	100	infusions from one	plain	-	of 1
+infusion_duration_+%	50	infusion seconds	plain	-	increased
+chance_%_to_create_additional_remnant	100	remnants from one	plain	-	of 1
+remnant_pickup_range_+%	100	remnant reach	plain	-	increased
+projectile_hit_damage_stun_multiplier_+%	50	arrow stun build-up	plain	-	increased
+quarterstaff_hit_damage_stun_multiplier_+%	50	stun build-up	with a quarterstaff	with a mace	increased
+quarterstaff_hit_damage_freeze_multiplier_+%	50	staff freeze build-up	plain	with a mace	increased
+recover_%_life_per_endurance_charge_consumed	10	life for a charge	plain	-	add
+recover_x%_of_maximum_mana_when_you_consume_a_power_charge	10	mana for a charge	plain	-	add
+armour_break_and_sundered_armour_duration_+%	50	armour broken for	plain	-	increased
+armour_break_+%_on_critical_strikes	50	armour broken	critical with a mace	plain	increased
+base_mana_cost_-%	50	fireball cost	plain	-	less
+lich_mana_cost_+%_final_if_you_have_no_energy_shield	50	fireball cost	plain	with an energy shield	increased
+spells_cost_life_instead_of_mana_%	50	fireball life cost	plain	-	of 104
+spear_critical_strike_multiplier_+	50	attack hit	with a spear, always critical	with a crossbow, always critical	increasedby 0.5
+crossbow_critical_strike_multiplier_+	50	attack hit	with a crossbow, always critical	with a spear, always critical	increasedby 0.5
+cold_attack_damage_+%	50	cold bow hit	plain	-	increased
+non_skill_base_physical_damage_%_to_gain_as_chaos	50	bow hit	plain	-	increased
+fire_damage_+%_while_ignited	50	fire spell hit	ignited, with much life	chilled, with much life	increased
+damage_+%_vs_frozen_enemies	50	mace hit	froze an enemy, with a mace	freeze possible, with a mace	increased
+damage_+%_vs_frozen_enemies	50	fire spell hit	froze an enemy, with a mace	freeze possible, with a mace	increased
+melee_damage_+%_vs_immobilised_enemies	50	mace hit	froze an enemy, with a mace	freeze possible, with a mace	increased
+melee_damage_+%_vs_heavy_stunned_enemies	50	mace hit	heavily stunned an enemy	heavy stun possible	increased
+projectile_damage_+%_against_heavy_stunned_enemies	50	fire spell hit	heavily stunned an enemy	plain	increased
+critical_strike_multiplier_+_vs_stunned_enemies	50	mace critical hit	heavily stunned an enemy, always critical	heavy stun possible, always critical	increasedby 0.5
+elemental_damage_+%_if_enemy_ignited_recently	50	fire spell hit	ignited an enemy	plain	increased
+damage_+%_per_warcry_used_recently	50	fire spell hit	after a warcry	plain	increased
+damage_+%_per_different_warcry_used_recently	50	fire spell hit	after a warcry	plain	increased
+critical_strike_multiplier_+_if_gained_power_charge_recently	50	fire spell critical hit	power charge consumed	plain	increasedby 0.5
+additional_maximum_infusion_stacks	1	most cold infusions	plain	-	add
+additional_maximum_infusion_stacks	1	most fire infusions	plain	-	add
+maximum_cold_infusion_stacks	1	most cold infusions	plain	-	add
+maximum_fire_infusion_stacks	1	most fire infusions	plain	-	add
+maximum_lightning_infusion_stacks	1	most lightning infusions	plain	-	add
+mark_use_speed_+%	50	mark use seconds	plain	-	faster
+grenade_skill_area_of_effect_+%	50	grenade reach	plain	-	area
+detonator_skill_area_of_effect_+%	50	grenade reach	plain	-	area
+buff_time_passed_+%_only_buff_category	-10	guard seconds	plain	-	faster
+fragment_skill_area_of_effect_+%	50	fragment reach	plain	-	area
+warcry_skill_area_of_effect_+%	50	warcry reach	plain	-	area
+energy_generated_+%	50	energy from a critical hit	with Cast on Critical	-	increasedby 0.63694267515
+triggered_spell_spell_damage_+%	50	triggered hit	with Cast on Critical	-	increased
+damage_+%_if_triggered_skill_recently	50	fire spell hit	triggered a spell	plain	increased
+spell_damage_+%_for_each_different_non_instant_attack_youve_used_in_the_past_8_seconds	50	fire spell hit	an attack made	plain	increased
+attack_damage_+%_for_each_different_non_instant_spell_youve_cast_in_the_past_8_seconds	50	mace hit	two spells cast	plain	increasedby 1
+projectile_damage_+%_if_youve_dealt_melee_hit_recently	50	fire spell hit	an attack made	plain	increased
+melee_damage_+%_if_youve_dealt_projectile_attack_hit_recently	50	attack hit	threw a spear	struck with a spear	increased
+spell_damage_+%_per_100_maximum_mana	5	fire spell hit	much mana	-	per_mana 100
+damage_+%_per_15_strength	5	fire spell hit	much Strength	-	per_strength 15
+spell_damage_+%_per_10_strength	5	fire spell hit	much Strength	-	per_strength 10
+spell_damage_+%_with_spells_that_cost_life	50	fire spell hit	half the cost as life	plain	increased
+bow_critical_strike_multiplier_+	50	bow hit	with a bow, always critical	with a crossbow, always critical	increasedby 0.5
+quarterstaff_critical_strike_multiplier_+	50	attack hit	with a quarterstaff, always critical	with a spear, always critical	increasedby 0.5
+critical_strike_multiplier_with_dagger_+	50	attack hit	with a dagger, always critical	with a spear, always critical	increasedby 0.5
+opening_strike_damage_+%	50	fire spell hit	a target at 66 % life	a target at 64 % life	increased
+opening_strike_damage_+%	50	fire spell hit	a rare target at 91 % life	a rare target at 89 % life	increased
+opening_strike_critical_damage_bonus_+	50	fire spell critical hit	a target at 66 % life	a target at 64 % life	increasedby 0.5
+hit_damage_+%_against_pinned_enemies	50	fire spell hit	pinned an enemy	much damage	increasedby 0.0322580645
+fragment_skill_hit_damage_freeze_multiplier_+%	50	fragment freeze build-up	plain	-	increased
+gain_arcane_surge_on_crit_%_chance	100	arcane surge	always critical, bare	plain	of 1
+arcane_surge_effect_on_self_+%	50	spell seconds	Arcane Surge from a critical hit	plain	fasterby 0.121739130
+spell_damage_+%_while_you_have_arcane_surge	50	fire spell hit	Arcane Surge from a critical hit	a spell's critical hit	increased
+offering_duration_+%	50	offering seconds	plain	-	increased
+area_of_effect_+%_if_enemy_stunned_with_two_handed_melee_weapon_recently	100	nova reach	heavily stunned an enemy with a two-hand mace	heavily stunned an enemy	area
+area_of_effect_+%_if_have_stunned_an_enemy_recently	100	nova reach	heavily stunned an enemy	plain	area
+cast_speed_+%_if_have_crit_recently	50	spell seconds	a spell's critical hit	an attack made	faster
+# While a companion is in the Presence: the client's virtual_..._from_presence_of_companion (0x142801c60 to 0x142801e40)
+attack_speed_+%_while_in_presence_of_companion	50	attack seconds	with a companion	with a mace	faster
+damage_+%_while_in_presence_of_companion	50	fire spell hit	with a companion	with a mace	increased
+damage_+%_per_different_companion_in_presence	50	fire spell hit	with a companion	with a mace	increased
+spell_damage_+%_while_companion_in_presence	50	fire spell hit	with a companion	with a mace	increased
+global_armour_evasion_energy_shield_while_in_presence_of_companion_+%	50	armour	with a companion	with a mace	increased
+global_armour_evasion_energy_shield_while_in_presence_of_companion_+%	50	evasion	with a companion	with a mace	increased
+life_recovery_rate_while_in_presence_of_companion_+%	50	life in a second	with a companion	with a mace	increased
+block_chance_+%_while_companion_in_presence	50	block	with a companion and a shield	with a shield	increased
+mana_recovery_rate_+%_while_companion_in_presence	50	mana in a second	with a companion	with a mace	increased
+# you_are_inside_X_of_your_storms
+skill_speed_+%_while_in_storm_skills_you_use_yourself	50	attack seconds	in an own storm	with a mace	faster
+blind_effect_+%	50	evasion lost to Blind	plain	-	increased
+blind_duration_+%	50	seconds of Blind	plain	-	increased
+daze_duration_+%	50	seconds of Daze	plain	-	increased
+daze_magnitude_+%	50	stun build-up	dazed an enemy	plain	increasedby 0.33333333333
+damage_+%_vs_blinded_enemies	50	fire spell hit	blinded an enemy	plain	increased
+hit_damage_+%_vs_blinded_enemies	50	fire spell hit	blinded an enemy	plain	increased
+damage_+%_vs_dazed_enemies	50	fire spell hit	dazed an enemy	plain	increased
+hit_damage_pin_multiplier_+%	50	pin build-up	plain	-	increased
+pin_duration_+%	50	pin seconds	plain	-	increased
+exposure_effect_+%	50	Exposure	plain	-	increased
+damage_+%_while_shapeshifted	50	bear hit	as a druid	-	increased
+physical_damage_+%_while_shapeshifted	50	bear hit	as a druid	-	increased
+skill_speed_+%_while_shapeshifted	50	bear seconds	as a bear	-	faster
+armour_+%_while_shapeshifted	50	armour	as a bear	as a druid	increased
+stun_threshold_+%_while_shapeshifted	50	stun threshold	as a bear	as a druid	increased
+life_regeneration_rate_+%_while_shapeshifted	50	life in a second	as a bear	as a druid	increased
+mana_regeneration_rate_+%_while_shapeshifted	50	mana in a second	as a bear	as a druid	increased
+energy_shield_delay_-%_while_shapeshifted	50	shield delay	as a bear	as a druid	faster
+energy_shield_recharge_rate_+%_while_shapeshifted	50	shield in a second	as a bear	as a druid	increased
+accuracy_rating_+%_while_shapeshifted	50	accuracy	as a bear	as a druid	increased
+maximum_rage_+_while_shapeshifted	7	most rage	as a bear	as a druid	add
+hit_damage_stun_multiplier_+%_while_shapeshifted	50	bear stun build-up	as a druid	-	increased
+life_leech_amount_+%_while_shapeshifted	50	bear life leeched	as a druid, very low on life	-	increased
+maximum_fire_damage_resistance_+%_while_shapeshifted	5	fire resistance	as a bear, resisting all	as a druid, resisting all	add
+maximum_cold_damage_resistance_+%_while_shapeshifted	5	cold resistance	as a bear, resisting all	as a druid, resisting all	add
+maximum_lightning_damage_resistance_+%_while_shapeshifted	5	lightning resistance	as a bear, resisting all	as a druid, resisting all	add
+damage_+%_while_shapeshifted	50	bear hit	as a bear	-	increased
+movement_speed_penalty_+%_while_performing_action	50	walk lost to an action	plain	-	increased
+knockback_distance_+%	100	knocked back	plain	-	increased
+glory_generation_+%	50	glory from a heavy stun	plain	-	increased
+hazard_damage_+%	50	fire trap hit	plain	-	increased
+hazard_area_of_effect_+%	300	fire trap reach	plain	-	area
+detonator_skill_area_of_effect_+%	300	grenade reach	plain	-	area
+mark_skill_duration_+%	50	mark seconds	plain	-	increased
+chance_to_not_consume_infusion_%	100	infusion kept	plain	-	add
+spell_damage_+%_if_have_consumed_infusion_recently	50	fire spell hit	consumed an infusion	cast an Ice Nova	increased
+recover_X_life_on_block	500	life from a block	plain	-	add
+life_gained_on_block	500	life from a block	plain	-	add
+mana_gained_on_block	500	mana from a block	plain	-	add
+additional_maximum_block_%	5	block	blocking all	-	add
+freeze_duration_+%	50	freeze seconds	plain	-	increased
+stun_threshold_+%_while_channelling	50	stun threshold	channelling	plain	increased
+stun_threshold_+%_if_stunned_recently	50	stun threshold	stunned	plain	increased
+evasion_rating_+%_if_you_dodge_rolled_recently	50	evasion	dodge rolled	plain	increased
+movement_speed_+%_if_pinned_enemy_recently	50	movement	pinned an enemy	plain	add
+base_maximum_cold_damage_resistance_%	5	cold resistance	as a druid, resisting all	-	add
+base_maximum_fire_damage_resistance_%	5	fire resistance	as a druid, resisting all	-	add
+base_maximum_lightning_damage_resistance_%	5	lightning resistance	as a druid, resisting all	-	add
+elemental_damage_+%_while_shapeshifted	50	bear fire hit	as a druid	-	of 290000
+attack_damage_+%_if_youve_shapeshifted_to_animal_recently	50	bear hit	as a bear	-	increased
+hit_damage_stun_multiplier_+%_if_youve_shapeshifted_to_animal_recently	5	bear stun build-up	as a bear	-	increased
+spell_damage_+%_if_youve_reverted_recently	50	fire spell hit	reverted from a bear	as a druid	increased
+evasion_rating_+%_if_sprinting	50	evasion	sprinting	moving	increased
+cold_ailment_duration_+%	50	freeze seconds	plain	-	increased
+armour_evasion_energy_shield_+%_while_channelling	50	armour	channelling	plain	increased
+armour_evasion_energy_shield_+%_while_channelling	50	evasion	channelling	plain	increased
+physical_attack_damage_+%	50	attack hit	the middle roll, with a mace	-	increased
+melee_hit_damage_stun_multiplier_+%	50	mace stun build-up	plain	-	increased
+mace_hit_damage_stun_multiplier_+%	50	mace stun build-up	plain	-	increased
+base_intimidate_effect_+%	50	intimidated by	plain	-	increased
+freeze_applies_cold_resistance_+	-50	frozen, cold hit	plain	-	less
+grenade_fuse_duration_+%	50	grenade seconds	plain	-	of 3
+jagged_ground_effect_+%	50	slowed by jagged ground	plain	-	increased
+jagged_ground_duration_+%	50	seconds of jagged ground	plain	-	increased
+non_skill_base_lightning_damage_%_to_gain_as_cold	50	lightning spell hit	the middle roll	-	increased
+non_skill_base_all_damage_%_to_gain_as_physical	50	fire spell hit	the middle roll	-	increased
+non_skill_base_physical_damage_%_to_gain_as_fire	50	attack hit	the middle roll, with a mace	-	increased
+non_skill_base_physical_damage_%_to_gain_as_lightning	50	attack hit	the middle roll, with a mace	-	increased
+non_skill_base_cold_damage_%_to_gain_as_lightning	50	cold spell hit	the middle roll	-	increased
+non_skill_base_elemental_damage_%_to_gain_as_fire	50	lightning spell hit	the middle roll	-	increased
+non_skill_base_elemental_damage_%_to_gain_as_cold	50	lightning spell hit	the middle roll	-	increased
+non_skill_base_elemental_damage_%_to_gain_as_lightning	50	cold spell hit	the middle roll	-	increased
+physical_bow_damage_+%	50	bow hit	plain	-	increased
+trap_damage_+%	50	fire trap hit	plain	-	increased
+movement_speed_+%_if_used_a_mark_recently	20	movement	used a mark	with a bow, no mark used	add
+movement_speed_+%_while_surrounded	20	movement	five enemies near	four enemies near	add
+area_of_effect_+%_while_you_have_arcane_surge	300	nova reach	Arcane Surge from a critical hit	plain	area
+evasion_rating_+%_per_rage	2	evasion	with twenty Rage	plain	increasedby 20
+armour_+%_if_hit_enemy_with_melee_attack_recently	50	armour	struck with a mace	with a mace	increased
+gain_accuracy_rating_equal_to_intelligence	1	accuracy	plain	-	add_intelligence
+gain_accuracy_rating_equal_to_strength	1	accuracy	plain	-	add_strength
+evasion_+%_per_10_intelligence	10	evasion	a hundred more of each attribute	-	per_ten_intelligence
+remove_ignite_on_mana_flask_use	1	ignited after a mana flask	ignited	-	of -10000
+remove_shock_on_mana_flask_use	1	shocked after a mana flask	shocked	-	of -10000
+remove_chill_on_mana_flask_use	1	chilled after a mana flask	chilled	-	of -10000
+remove_bleed_on_life_flask_use	1	bleeding after a life flask	bleeding	-	of -10000
+remove_poison_on_life_flask_use	1	poisoned after a life flask	poisoned	-	of -10000
+immune_to_poison	1	poisoned	poisoned	-	of -10000
+recover_%_maximum_life_on_mana_flask_use	10	life from a mana flask	plain	-	add
+glory_generation_+%_for_banners	50	glory for a banner	plain	-	increased
+glory_generation_+%	50	glory for a banner	plain	-	increased
+banner_area_of_effect_+%	300	banner reach	plain	-	area
+banner_duration_+%	50	banner seconds	plain	-	increased
+aura_effect_+%	100	fire resistance of an aura	plain	-	increased
+aura_effect_+%	50	accuracy of a banner	plain	-	increased
+banner_aura_effect_+%	50	accuracy of a banner	plain	-	increased
+warcry_monster_power_+%	100	attacks a warcry empowers	plain	-	increased
+fragment_skill_detonation_time_+%	40	fragments' seconds	plain	-	increased
+remnant_effect_+%	100	life from a life remnant	plain	-	increased
+created_remnants_have_%_chance_to_duplicate_pick_up_results	100	life from a life remnant	plain	-	increased
+recover_%_life_per_minute_while_you_have_picked_up_a_remnant_recently	600	life in a second, bare	collected a remnant	plain	life per minute
+base_mana_leech_rate_+%	100	mana leech a second	low mana	-	increased
+flasks_%_chance_to_not_consume_charges	100	life flask charges a drink	plain	-	less
+sprint_movement_speed_+%	20	sprint speed	plain	-	add
+totem_skill_attack_speed_+%	100	totem attack seconds	plain	-	faster
+minion_attack_and_cast_speed_+%	100	minion attack seconds	plain	-	faster
+minion_attack_speed_+%	100	minion attack seconds	plain	-	faster
+one_handed_attack_ailment_chance_+%	50	mace shock chance	plain	-	increased
+warcry_duration_+%	50	warcry lasts	plain	-	increased
+base_chance_to_pierce_%	100	monsters an arrow hits	plain	-	of 1
+totem_duration_+%	50	totem lasts	plain	-	increased
+armour_break_amount_+%_vs_enemies_affected_by_ailments	50	armour broken	shocked an enemy, with a mace	plain	increased
+stun_threshold_+%_per_number_of_times_stunned_recently	50	stun threshold	stunned	plain	increased
+penetrate_elemental_resistance_%_while_shapeshifted	20	fire penetration of a hit	as a bear	as a druid	add
+life_regeneration_rate_per_minute_%_if_used_life_flask_in_past_10_seconds	600	life in a second, bare	life flask used	plain	life per minute
+life_regeneration_rate_+%_if_used_life_flask_in_past_8_seconds	50	life in a second	life flask used	life flask used nine seconds ago	increased
+life_regeneration_rate_per_minute_%_while_affected_by_damaging_ailment	600	life in a second, bare	ignited	plain	life per minute
+parried_magnitude_+%	50	more taken by a parried one	plain	-	increased
+parry_skill_effect_duration_+%	50	seconds of Parried	plain	-	increased
+parry_duration_ms_+	1000	seconds of Parried	plain	-	of 0.1
+parry_damage_+%	50	parry's hit	heavy hits	-	increased
+parry_stun_threshold_+%_during_parry	50	stun threshold	raising a buckler	with a buckler	increased
+parry_evasion_rating_+%_during_parry	50	evasion	raising a buckler	with a buckler	increased
+parry_movement_speed_+%_if_youve_parried_recently	20	movement	parried a blow	with a buckler	add
+your_slam_aftershock_chance_%	100	aftershocks	plain	-	of 1
+your_mace_slam_aftershock_chance_%	100	aftershocks	plain	-	of 1
+additional_combo_gain_chance_%	100	combo from a strike	plain	-	of 1
+ancestral_boosted_attack_damage_+%	50	boosted slam hit	plain	-	increased
+ancestral_boosted_area_of_effect_+%	100	boosted slam reach	plain	-	of 9
+base_maximum_number_of_blade_pillars_allowed	1	blades standing	plain	-	add
+damage_+%_while_blade_pillar_in_presence	50	attack hit	a buried blade stands	no buried blade	increased
+gain_x_rage_on_melee_hit_while_buried_blade_in_presence	3	rage from a hit	a buried blade stands	no buried blade	add
+damage_+%_with_invocated_spells	50	invoked hit	plain	-	increased
+mark_effect_+%	50	electrocution a Voltaic Mark adds	plain	-	increased
+attack_minimum_added_lightning_damage	1000	attack hit	lightning on attacks	-	each 0.5
+attack_maximum_added_lightning_damage	1000	attack hit	lightning on attacks	-	each 0.5
+hit_damage_stun_multiplier_+%_vs_enemies_at_close_range	50	mace stun build-up	plain	-	increased
+charm_charges_used_+%	-50	charm charges spent	plain	-	increased
+charms_%_chance_to_not_consume_charges	100	charm charges spent	plain	-	less
+charm_charges_gained_+%	100	charm charges from a unique kill	plain	-	increased
+generate_x_charges_for_charms_per_minute	60	charm charges in ten seconds	plain	-	of 16.6666666667
+charm_duration_+%	50	charm lasts	plain	-	increased
+charm_effect_+%	100	fire resistance of a charm	plain	-	increased
+recover_%_maximum_mana_on_charm_use	20	mana from a charm	plain	-	add
+damage_+%_while_using_charm	50	attack hit	a charm at work	a charm at rest	increased
+movement_speed_+%_while_using_charm	20	movement	a charm at work	a charm at rest	add
+damage_+%_if_you_have_consumed_a_corpse_recently	50	attack hit	consumed a corpse	consumed no corpse	increased
+x%_of_armour_applies_to_elemental_damage_while_shapeshifted	100	fire damage taken	as a bear, with armour	-	bear_armour 3900
+damage_+%_vs_immobilised_enemies_while_shapeshifted	50	frozen, bear hit	as a bear	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire_while_shapeshifted	50	bear hit	as a bear, the middle roll	-	increased
+non_skill_base_all_damage_%_to_gain_as_cold_while_shapeshifted	50	bear hit	as a bear, the middle roll	-	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_while_shapeshifted	50	bear hit	as a bear, the middle roll	-	increased
+reservation_efficiency_+%_of_meta_skills	25	Spirit reserved	with an Invocation	with Herald of Ash	faster
+shapeshift_slam_skill_aftershock_chance_%	100	aftershocks as a bear	plain	-	of 1
+# Archon buffs, curses on the player, Darkness, Shades and the life, mana and energy shield families (PlayerStatBenchPoe2.Debuffs.cs)
+archon_effect_on_you_+%	40	fire spell hit	as an Elemental Archon	plain	increasedby 0.2
+archon_effect_on_you_+%_final_from_passive	-66	fire spell hit	as an Elemental Archon	plain	increasedby 0.206060606
+archon_duration_+%	40	Archon seconds	as an Elemental Archon	-	increased
+archon_delay_expires_x%_faster	40	Archon recovery seconds	as an Elemental Archon	-	faster
+archon_no_recovery_period	1	Archon recovery seconds	as an Elemental Archon	-	each -20
+archon_grants_movement_speed_+%	10	movement	as an Elemental Archon	plain	add
+archon_grants_all_elemental_resistance_+%	20	fire resistance	as an Elemental Archon	plain	add
+archon_grants_all_elemental_resistance_+%	20	lightning resistance	as an Archon of Undeath	plain	add
+archon_grants_base_critical_strike_multiplier_+	30	critical bonus	as an Elemental Archon	plain	add
+energy_shield_delay_-%_while_affected_by_archon	30	shield delay	as an Elemental Archon	plain	faster
+immune_to_ignite_while_archon	1	immune to Ignite	as an Elemental Archon	plain	each 1
+immune_to_shock_while_archon	1	immune to Shock	as an Elemental Archon	plain	each 1
+immune_to_freeze_chill_while_archon	1	immune to Chill and Freeze	as an Elemental Archon	plain	each 1
+immune_to_bleeding_while_archon	1	immune to Bleeding	as an Elemental Archon	plain	each 1
+gain_archon_elemental_when_you_ignite_enemy_chance_%	30	Elemental Archon's chance on an Ignite	plain	-	add
+gain_archon_elemental_when_energy_shield_recharge_starts	1	Elemental Archon from the recharge	plain	-	each 1
+curse_effect_on_self_+%	50	fire spell hit	enfeebled	plain	increasedby -0.25
+curse_effect_on_self_+%	50	armour	cursed with Vulnerability	plain	each -2
+curse_effect_on_self_+%	-50	action speed lost	cursed with Temporal Chains	-	increased
+curse_effect_on_self_+%	50	fire resistance	cursed with Elemental Weakness	plain	of -30
+curse_effect_on_self_+%	50	chaos resistance	cursed with Despair	plain	of -30
+damage_+%_per_active_curse_on_self	40	fire spell hit	enfeebled	plain	increased
+base_slow_potency_+%	-50	movement	hindered	plain	of -30
+base_slow_potency_+%	-50	action speed lost	cursed with Temporal Chains	-	increased
+monster_slow_potency_+%_final	-50	action speed lost	cursed with Temporal Chains	-	increased
+slow_potency_+%_while_totem_active	-50	movement	hindered with a totem	hindered	of -30
+immune_to_hinder	1	Hinder on you	plain	-	each -30
+immune_to_maim	1	Maim on you	plain	-	each -30
+cannot_be_blinded	1	Blind on you	plain	-	each -1
+cannot_be_blinded_while_on_full_life	1	Blind on you	plain	low life	each -1
+blind_reflected_to_self	1	blinded by your own Blind	plain	-	each 1
+remove_curse_on_mana_flask_use	1	curses after a mana flask	enfeebled	-	each -1
+remove_x_curses_after_channelling_for_2_seconds	1	curses after channelling	enfeebled	-	each -1
+non_damaging_ailment_effect_+%_on_self	-20	shock on you	plain	-	increased
+non_damaging_ailment_effect_+%_on_self	20	chill on you	plain	-	increased
+base_bleeding_magnitude_+%_on_self	-20	bleeding on you	plain	-	increased
+cannot_have_more_than_1_damaging_ailment	1	damaging ailments on you	bleeding and poisoned	-	each -1
+base_self_freeze_duration_-%	30	Freeze on you, seconds	frozen, with much life	-	less
+shock_duration_on_self_+%_while_totem_active	-30	Shock on you, seconds	shocked with a totem	shocked	increased
+chill_duration_on_self_+%_while_totem_active	-30	Chill on you, seconds	chilled with a totem	chilled	increased
+ignite_duration_on_self_+%_while_totem_active	-30	Ignite on you, seconds	ignited with a totem	ignited	increased
+spells_chance_to_hinder_on_hit_%	30	Hinder's chance with a spell	plain	-	add
+hinder_duration_+%	50	seconds of Hinder	plain	-	increased
+damage_+%_vs_hindered_enemies	50	fire spell hit	hinders	plain	increased
+# By the gear, the socketed supports, the gems and the flasks.
+mana_recovery_rate_+%	15	mana from a flask	plain	-	increased
+mana_recovery_rate_+%	15	mana in a second	plain	-	increased
+mana_recovery_rate_+%_if_used_mana_flask_in_past_8_seconds	50	mana in a second	mana flask used	plain	increased
+life_recovery_from_flasks_also_recovers_mana_%	50	mana from a life flask	plain	-	flask_life
+mana_recovery_from_flasks_also_recovers_life_%	50	life from a mana flask in all	plain	-	flask_mana
+gain_%_of_total_life_recovery_as_guard_for_4_seconds_on_life_flask_use	50	Guard from a life flask	plain	-	flask_life
+onslaught_for_X_ms_on_flask_use	4000	Onslaught's seconds	plain	-	thousandths
+mana_flasks_generate_x_charges_per_minute_while_below_10_charges	30	mana flask's charges in ten seconds	mana flask at nine charges	mana flask at ten charges	each 0.0333333333
+skill_mana_costs_converted_to_life_costs_%_if_used_life_flask_in_past_8_seconds	50	life paid for a fireball	life flask used	plain	half_cost
+life_flask_recovery_amount_%_to_recover_instantly_while_on_low_life	50	life from a life flask at once	plain	-	flask_life
+flask_life_and_mana_recovery_+%_while_using_charm	50	life from a flask	a charm at work	a charm at rest	increased
+attack_damage_+%_when_no_remaining_life_flask_uses	50	attack hit	life flasks empty, with a great mace	with a great mace	increased
+attack_damage_+%_for_4_seconds_on_cast	50	attack hit	a spell cast	with a great mace	increased
+evasion_rating_+%_if_energy_shield_recharge_started_in_past_2_seconds	50	evasion	recharge begun	recharge begun three seconds ago	increased
+leech_amount_+%_if_used_life_flask_in_past_8_seconds	50	life leeched	life flask used, very low	very low life	increased
+energy_shield_gained_on_block	25	shield from a block	plain	-	add
+maximum_life_+%_if_10_red_supports_socketed	10	life	ten red supports	nine red supports	increased
+maximum_mana_+%_if_10_blue_supports_socketed	10	mana	ten blue supports	nine blue supports	increased
+movement_speed_+%_if_10_green_supports_socketed	10	movement	ten green supports	nine green supports	add
+maximum_fire_resistance_+%_if_at_least_5_red_supports_socketed	2	most fire resistance	five red supports	four red supports	add
+maximum_cold_resistance_+%_if_at_least_5_blue_supports_socketed	2	most cold resistance	five blue supports	four blue supports	add
+maximum_lightning_resistance_+%_if_at_least_5_green_supports_socketed	2	most lightning resistance	five green supports	four green supports	add
+additional_maximum_all_elemental_resistances_%_if_at_least_5_red_green_blue_supports_socketed	1	most cold resistance	five supports of each colour	five, five and four supports	add
+immune_to_ignite_if_majority_red_supports_socketed	1	immune to Ignite	most supports red	as many red as green supports	each 1
+immune_to_shock_if_majority_green_supports_socketed	1	immune to Shock	most supports green	as many red as green supports	each 1
+immune_to_chill_if_majority_blue_supports_socketed	1	immune to Chill	most supports blue	as many blue as green supports	each 1
+all_skill_gem_quality_+	5	fireball's quality	plain	-	add
+cold_skill_gem_level_+	1	ice nova's level	plain	-	add
+chaos_skill_gem_level_+	1	essence drain's level	plain	-	add
+trap_skill_gem_level_+	1	fire trap's level	plain	-	add
+lose_%_of_life_and_energy_shield_when_you_use_a_chaos_skill	3	life lost to a chaos skill	plain	-	add
+lose_%_of_life_and_energy_shield_when_you_use_a_chaos_skill	3	shield lost to a chaos skill	plain	-	add
+defend_with_%_armour_against_ranged_attacks	120	armour met by a projectile	plain	-	defends
+defend_with_%_armour_against_hits_from_distance_greater_than_6m	150	armour met by a hit from seven metres	plain	-	defends
+defend_with_%_of_armour_while_not_on_low_energy_shield	120	armour met by a hit	armoured, with an energy shield	armoured, energy shield low	defends
+chance_to_double_armour_effect_on_hit_%	100	armour met by a hit	plain	-	each 0.01
+evasion_rating_%_to_gain_as_armour	8	armour	plain	-	of_evasion
+stun_threshold_based_on_%_energy_shield_instead_of_life	30	stun threshold	with much energy shield	-	of_shield
+X_life_per_4_dexterity	1	life	a hundred more of each attribute	-	per_four_dexterity
+damage_+%_per_5_of_your_lowest_attribute	1	attack hit	a hundred more of each attribute, with a great mace	-	per_five_lowest
+energy_shield_+_per_8_helmet_armour	1	energy shield	with a strong helmet	with an agile helmet	gear armour/8
+energy_shield_from_helmet_+%	70	energy shield	with a wise helmet	with a strong helmet	gear% energy_shield
+evasion_rating_+_per_1_armour_on_gloves	1	evasion	with strong gloves	with a strong helmet	gear armour
+evasion_rating_+_per_1_helmet_energy_shield	1	evasion	with a wise helmet	with wise boots	gear energy_shield
+armour_+_per_1_boots_energy_shield	2	armour	with wise boots	with a wise helmet	gear energy_shield
+armour_+_from_%_strength_requirements_from_boots_gloves_helmets	150	armour	with strong gloves	with wise boots	strength_asked
+maximum_energy_shield_+1_per_x_body_armour_evasion_rating	12	energy shield	with evasion body armour	with a body armour	by_gear evasion
+add_%_base_armour_on_equipment_to_stun_threshold	30	stun threshold	with a strong helmet	with wise boots	gear% armour
+immune_to_bleeding_if_helmet_grants_higher_armour_than_evasion	1	immune to Bleeding	with a strong helmet	with an agile helmet	each 1
+immune_to_poison_if_helmet_grants_higher_evasion_than_armour	1	immune to Poison	with an agile helmet	with a strong helmet	each 1
+# By the state the enemy is in.
+physical_damage_%_to_gain_as_lightning_vs_electrocuted	25	attack hit	the enemy electrocuted, with a great mace	with a great mace	increased
+physical_damage_%_to_gain_as_fire_vs_heavy_stunned	25	attack hit	the enemy heavily stunned, with a great mace	with a great mace	increased
+non_skill_base_physical_damage_%_to_gain_as_cold_vs_dazed_enemies	15	attack hit	the enemy dazed, with a great mace	with a great mace	increased
+non_skill_base_physical_damage_%_to_gain_as_lightning_vs_dazed_enemies	15	attack hit	the enemy dazed, with a great mace	with a great mace	increased
+non_skill_base_physical_damage_%_to_gain_as_lightning_vs_chilled_enemies	8	attack hit	the enemy chilled, with a great mace	with a great mace	increased
+non_skill_base_physical_damage_%_to_gain_as_cold_vs_shocked_enemies	8	attack hit	the enemy shocked, with a great mace	with a great mace	increased
+non_skill_base_all_damage_%_to_gain_as_physical_against_pinned_enemies	15	attack hit	the enemy pinned, with a great mace	with a great mace	increased
+non_skill_base_all_damage_%_to_gain_as_physical_against_pinned_enemies	15	cold spell hit	the enemy pinned, the middle roll	the middle roll	increased
+non_skill_cold_damage_%_to_gain_as_fire_vs_frozen_enemies	25	cold spell hit	the enemy frozen, the middle roll	the middle roll	increased
+damage_+%_per_active_curse_on_self	30	attack hit	cursed, with a great mace	with a great mace	increased
+damage_+%_for_4_seconds_when_you_kill_a_bleeding_enemy	30	attack hit	killed a bleeding enemy	killed an enemy	increased
+ailment_chance_+%_vs_rare_or_unique_enemy	30	shock chance	a rare enemy	plain	increased
+ailment_chance_+%_vs_exposed	20	shock chance	the enemy exposed	plain	increased
+ailment_duration_+%_vs_exposed	20	shock seconds	the enemy exposed	plain	increased
+ailment_duration_+%_vs_exposed	20	poison seconds	the enemy exposed	plain	increased
+ailment_duration_+%_vs_cursed_enemy	20	shock seconds	the enemy cursed	plain	increased
+ailment_magnitude_+%_vs_marked_enemies	25	ignite a second	the enemy marked	plain	increased
+ailment_magnitude_+%_vs_marked_enemies	25	shock	the enemy marked	plain	increased
+poison_effect_+%_vs_non_poisoned_enemies	60	poison a second	plain	the enemy poisoned	increased
+poison_duration_+%_against_slowed_enemies	40	poison seconds	the enemy chilled	plain	increased
+base_chance_to_poison_on_hit_%_vs_non_poisoned_enemies	50	poison chance	plain	the enemy poisoned	add
+ignite_magnitude_+%_against_poisoned_enemies	35	ignite a second	the enemy poisoned	plain	increased
+hit_damage_electrocute_multiplier_+%_vs_shocked_enemies	50	electrocute build-up	the enemy shocked	plain	increased
+shock_chance_+%_vs_electrocuted_enemies	50	shock chance	the enemy electrocuted	plain	increased
+maim_bleeding_enemies_on_hit_%	10	maim chance	the enemy bleeding	plain	add
+maim_on_hit_%_vs_poisoned_enemies	25	maim chance	the enemy poisoned	plain	add
+knockback_chance_%_against_bleeding_enemies_with_hits	100	the enemy knocked back	the enemy bleeding	plain	each 0.01
+bleeding_magnitude_+%_for_each_time_you_have_hit_recently_up_to_50%	5	bleeding a second	plain	-	increased
+culling_strike_vs_marked_enemy	1	culled	the enemy marked, with a great mace	with a great mace	each 350
+bow_attacks_have_culling_strike	1	culled	with a strong bow	with a great mace	each 350
+heavy_stuns_have_culling_strike	30	culled by a heavy stun	with a great mace	-	each 11.6666667
+freeze_applies_cold_damage_taken_+%	20	cold spell hit	the enemy frozen	plain	increased
+fully_broken_armour_and_sundered_armour_you_inflict_also_applies_to_fire_damage	1	fire spell hit	the enemy broken	plain	increasedbyone 25
+fully_broken_armour_and_sundered_armour_you_inflict_also_applies_to_cold_and_lightning_damage	1	cold spell hit	the enemy broken	plain	increasedbyone 25
+pinned_enemies_have_damage_+%	-25	damage the enemy deals	the enemy pinned	plain	increased
+withered_enemies_deal_+%_damage	-1	damage the enemy deals	the enemy withered	plain	increased
+enemies_you_curse_have_15%_hinder	1	walk the enemy keeps	the enemy cursed	plain	increasedbyone -15
+enemies_intimidated_x_seconds_when_immobilised	4	the enemy intimidated	the enemy frozen	plain	each 0.25
+enemies_intimidated_x_seconds_when_immobilised	4	the enemy intimidated	the enemy pinned	plain	each 0.25
+enemies_are_maimed_for_x_seconds_after_becoming_unpinned	4	the enemy maimed after its pin	plain	-	each 0.25
+recover_%_life_on_heavy_stunning_rare_or_unique_enemy	50	life from a heavy stun	a unique enemy	plain	life_share
+gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy	1	endurance charges from a heavy stun	a rare enemy	plain	add
+gain_x_rage_on_kill_bleeding_enemy	3	rage from a bleeding kill	killed a bleeding enemy	killed an enemy	add
+# The player's own hits and the hits it takes.
+thorns_damage_has_%_chance_to_ignore_armour	100	thorns through armour	plain	-	to 1000
+base_life_leech_from_all_thorns_damage_permyriad	1000	life leeched by Thorns	plain	-	each 0.1
+base_body_armour_permyriad_to_gain_as_physical_thorns_damage	1000	thorns, bare	with a body armour	with evasion body armour	permyriad_gear armour
+chance_for_extra_damage_roll_%	100	average roll of 1000	plain	-	to 33
+chance_for_extra_damage_roll_with_lightning_damage_%	100	average roll of 1000 lightning	plain	-	to 33
+damage_with_hits_is_lucky_vs_heavy_stunned_enemies	1	average roll of 1000	the enemy heavily stunned	plain	to 33
+non_skill_base_all_damage_%_to_gain_as_cold_with_empowered_attacks	16	earthquake hit	an Empowered Attack next, with a great mace	a warcry's enemy, with a great mace	increased
+non_skill_base_physical_damage_%_to_gain_as_fire_with_empowered_attacks	15	earthquake hit	an Empowered Attack next, with a great mace	a warcry's enemy, with a great mace	increased
+empowered_attack_hit_damage_stun_multiplier_+%	50	mace stun build-up	an Empowered Attack next, with a plain mace	a warcry's enemy, with a plain mace	increased
+passive_overwhelming_strike_hit_damage_stun_multiplier_+%_final_with_crits	30	mace stun build-up	always critical	plain	increased
+lightning_penetration_%_while_on_low_mana	10	lightning penetration	low mana	plain	add
+electrocute_duration_+%	20	seconds of electrocution	plain	-	increased
+marked_enemy_damage_taken_+%	10	attack hit	the enemy marked, with a great mace	with a great mace	increased
+marked_enemy_damage_taken_+%	10	cold spell hit	the enemy marked	plain	increased
+marked_enemy_accuracy_rating_+%	-15	accuracy of the enemy	the enemy marked	plain	increased
+cannot_be_light_stunned_if_have_not_been_hit_recently	1	times stunned by one hit	plain	-	each -1
+cannot_be_light_stunned_if_you_have_been_stunned_recently	1	times stunned by two hits	plain	-	each -1
+chance_to_avoid_death_%	100	life left by a deadly hit	plain	-	each 0.01
+shock_enemies_in_150cm_radius_on_shock_chance_%	100	shocked beside the target	with a great mace	-	each 0.01
+inflict_withered_for_x_seconds_on_unwithered_enemies_when_they_enter_your_presence	8	Withered near you	plain	-	each 0.125
+area_skill_knockback_chance_%	100	the enemy knocked back by an area	plain	-	each 0.01
+attack_area_of_effect_+%_per_enemy_ignited_last_8_seconds	40	slam reach	an enemy just ignited	plain	area
+skill_effect_duration_+%_per_enemy_frozen_last_8_seconds	8	curse seconds	the enemy frozen	plain	increased
+extra_life_loss_+%_from_corrupted_blood	-20	Corrupted Blood's life loss	plain	-	increased
+corrupted_blood_%_max_life_removal_per_minute	1200	Corrupted Blood gone in a second	plain	-	each 0.0166666667
+remove_corrupted_blood_on_life_flask_use	1	Corrupted Blood after a life flask	plain	-	to 0
+armour_break_taken_+%	-50	armour broken off you	plain	-	increased
+ignites_reflected_to_self	1	ignited by your own ignite	plain	-	add
+base_unaffected_by_bleeding	1	bleeding on you, life lost	plain	-	to 0
+buff_time_passed_+%_only_buff_category	-50	a buff's seconds	plain	-	faster
+ignites_apply_fire_resistance_+	-5	fire spell hit	the enemy burning	plain	less
+enemies_chaos_resistance_%_while_cursed	-3	chaos spell hit	the enemy cursed	plain	less
+enemies_in_ignited_ground_take_+%_cold_damage	25	cold spell hit	standing on Ignited Ground	standing on Chilled Ground	increased
+enemies_in_chilled_ground_take_+%_fire_damage	25	fire spell hit	standing on Chilled Ground	standing on Ignited Ground	increased
+exposure_you_inflict_lowers_affected_resistance_by_extra_%	5	Exposure on the enemy	the enemy exposed	plain	add
+exposure_does_not_expire_on_enemies_affected_by_elemental_ailments	1	Exposure after forty seconds	the enemy burning	plain	add
+maximum_elemental_resistance_+%_of_each_elemental_damage_type_youve_been_hit_with_recently	1	most fire resistance	just hit by fire	just hit by cold	add
+maximum_elemental_resistance_+%_of_each_elemental_damage_type_youve_been_hit_with_recently	1	most fire resistance	just hit by fire	hit by fire five seconds ago	add
+chance_to_gain_onslaught_on_kill_with_axes_%	50	Onslaught's chance on a kill	with a two-hand axe	with a great mace	add
+stun_threshold_+%_during_empowered_attacks	100	stun threshold in a swing	an Empowered Attack next, with a plain mace	a warcry's enemy, with a plain mace	increased
+non_skill_base_all_damage_%_to_gain_as_cold_while_on_ground_ice_chill	15	attack hit	on Chilled Ground, with a great mace	on Ignited Ground, with a great mace	increased
+non_skill_base_all_damage_%_to_gain_as_fire_while_on_ground_fire_burn	15	attack hit	on Ignited Ground, with a great mace	on Chilled Ground, with a great mace	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_while_on_ground_lightning_shock	15	attack hit	on Shocked Ground, with a great mace	on Chilled Ground, with a great mace	increased
+axe_damage_+%	10	heavy attack hit	with a two-hand axe	with a great mace	increased
+hits_ignore_elemental_resistances_vs_frozen_enemies	1	cold spell hit	a resisting enemy, frozen	a resisting enemy	increasedby 100
+base_attack_damage_penetrates_elemental_resist_%	15	cold of a hit that a resisting enemy takes	with a great mace	-	add
+hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies	1	share of a hit that armour takes	the enemy pinned, with a great mace	with a great mace	to 0
+physical_damage_reduction_rating_while_frozen	500	armour	frozen, with much life	plain	add
+poison_duration_+%_per_poison_applied_recently	50	poison seconds	the enemy poisoned	plain	increased
+culling_strike_threshold_+%_vs_rare_or_unique_monsters	40	culled from	a rare enemy	plain	increased
+culling_strike_threshold_+%_vs_immobilised_enemies	40	culled from	the enemy pinned	plain	increased
+maim_enemy_on_full_armour_break	1	maimed by an armour break	plain	-	add
+avoid_stun_%_while_channelling	100	times stunned by one hit	channelling	plain	each -0.01
+impale_magnitude_+%	50	an Impale stores	plain	-	increased
+spell_impale_magnitude_+%	50	a spell's Impale stores	plain	-	increased
+number_of_additional_maximum_impale_stacks	3	the most Impales	plain	-	add
+surpassing_chance_%_to_extract_up_to_an_additional_impale_stack	100	Impales extracted	plain	-	of 1
+impale_magnitude_+%_per_impale_extracted_last_8_seconds_up_to_40%	5	an Impale stores	extracted two Impales	plain	increasedby 2
+impale_magnitude_+%_per_impale_extracted_last_8_seconds_up_to_40%	10	an Impale stores	extracted ten Impales	plain	increasedby 4
+pinned_enemies_have_impale_magnitude_on_self_+%	50	an Impale stores	pinned an enemy	much damage	increased
+damage_+%_if_extracted_impale_past_8_seconds	50	attack hit	extracted two Impales	with a mace	increased
+poison_effect_+%_per_impale_on_target	2	poison a second	ten Impales on the target	plain	increasedby 9
+curse_magnitude_+%_per_stack_of_impale_on_target_up_to_20%	1	despaired	ten Impales on the target	plain	increasedby 10
+curse_magnitude_+%_per_stack_of_impale_on_target_up_to_20%	5	despaired	ten Impales on the target	plain	increasedby 4
+decay_inflicted_+%	50	Decay inflicted	plain	-	increased
+inflict_%_of_killed_targets_decay_to_another_target	20	Decay passed on	plain	-	add
+damage_+%_if_you_have_used_a_skill_from_readied_stance_recently	50	attack hit	used a skill from Ready Stance	with a sword	increased
+non_skill_base_all_damage_%_to_gain_as_physical_if_used_from_readied	50	attack hit	Readied	with a sword	increased
+critical_strike_multiplier_+_if_used_from_readied	50	critical bonus	Readied	with a sword	increased
+base_leech_amount_+%_if_used_from_readied	50	life leeched by a swing	Readied	with a sword	increased
+base_bleeding_effect_+%_if_used_from_readied	50	bleeding from a swing	Readied	with a sword	increased
+energy_generated_+%_if_crit_recently	50	energy from a critical hit	with Cast on Critical, crit recently	with Cast on Critical	increasedby 0.63694267515
+base_self_critical_strike_multiplier_-%	50	the enemy's critical bonus	hit critically by enemies	-	less
+base_damage_%_deflected_vs_crit	20	physical damage taken	critically hit, deflected	hit by enemies, deflected	increasedby -1.6666667
+defend_with_%_armour_against_critical_strikes	200	physical damage taken	hit critically, armoured	hit, armoured	armour_twice 5000
+skill_area_of_effect_+%_if_used_from_readied	50	nova reach	Readied	with a sword	area
+enemies_you_blind_have_critical_strike_chance_+%	50	the enemy's critical chance	blinded the enemy	plain	increased
+shock_effect_+%_with_critical_strikes	50	shock from a critical hit	plain	-	increased
+base_damage_%_deflected	20	physical damage taken	hit by enemies, deflected	-	increasedby -1.6666667
+warcry_damage_+%	50	warcry hit	plain	-	increased
+melee_damage_+%_with_spears_while_surrounded	50	attack hit	five enemies near, with a spear	with a spear	increased
+physical_damage_+%_per_10_rage	10	heavy attack hit	with twenty Rage and a mace	with a mace	increasedby 2
+minion_attack_speed_+%_per_five_rage	10	minion attack seconds	with twenty Rage	plain	fasterby 4
+chaos_damage_+%_while_affected_by_herald_of_plague	50	chaos spell hit	with Herald of Plague	plain	increased
+physical_damage_+%_while_affected_by_herald_of_blood	50	attack hit	with Herald of Blood	with a mace	increased
+physical_damage_+%_per_blind_enemy_in_your_presence	10	heavy attack hit	blinded an enemy, with a mace	with a mace	increased
+attack_damage_+%_per_active_totem_in_presence	10	heavy attack hit	with a totem	with a mace	increased
+non_skill_base_physical_damage_%_to_gain_as_fire_with_empowered_attacks	50	attack hit	after a warcry	with a mace	increased
+life_regeneration_rate_per_minute_%_while_surrounded	600	life in a second, bare	five enemies near	plain	life per minute
+base_self_freeze_duration_-%	50	freeze on you, seconds	plain	-	less
+heavy_stun_poise_decay_rate_+%	50	heavy stun build-up lost in a second	plain	-	increased
+parry_heavy_stun_poise_decay_rate_+%_if_youve_successfully_parried_recently	50	heavy stun build-up lost in a second	parried a blow	plain	increased
+passive_overwhelming_strike_hit_damage_stun_multiplier_+%_final_with_crits	50	mace stun build-up, critical	plain	-	increased
+attack_mana_cost_efficiency_+%_if_used_mana_flask_in_past_8_seconds	100	lightning arrow cost	mana flask used	plain	faster
+totem_damage_+%_per_rage	5	totem's first hit	with lasting Rage	plain	increasedby 20
+minion_fire_damage_resistance_%	20	a minion's fire resistance	plain	-	add
+minion_cold_damage_resistance_%	20	a minion's cold resistance	plain	-	add
+minion_lightning_damage_resistance_%	20	a minion's lightning resistance	plain	-	add
+minion_elemental_resistance_%	20	a minion's fire resistance	plain	-	add
+minion_chaos_resistance_%	20	a minion's chaos resistance	plain	-	add
+totem_chaos_resistance_%	20	a totem's chaos resistance	plain	-	add
+totem_elemental_resistance_%	20	a totem's fire resistance	with gems of level 1	-	add
+minion_additional_physical_damage_reduction_%	10	a blow of 1,000 on a minion	plain	-	of -1000
+minion_critical_strike_multiplier_+	50	a minion's critical bonus	plain	-	increased
+minion_movement_speed_+%	20	a minion's walk	plain	-	increased
+minion_movement_speed_+%_if_crit_recently	20	a minion's walk after a critical hit	plain	-	increased
+allies_in_presence_attack_speed_+%	20	a minion's attack speed	plain	-	increased
+allies_in_presence_cast_speed_+%	20	a minion's cast speed	plain	-	increased
+minion_cast_speed_+%	20	a minion's cast speed	plain	-	increased
+minions_are_gigantic	1	minion life	plain	-	increasedby 20
+minion_resummon_speed_+%	50	a minion's return	plain	-	faster
+num_charm_slots	1	charm slots	plain	-	add
+withered_magnitude_+%	50	more taken by a withered one	plain	-	increased
+grenade_skill_cooldown_count_+	1	grenades ready	plain	-	add
+warcry_empowers_next_x_melee_attacks	1	attacks a warcry empowers	plain	-	add
+base_number_of_traps_allowed	1	most traps	plain	-	add
+gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy	1	endurance charges from stunning a rare one	plain	-	add
+gain_a_power_charge_when_you_consume_an_elemental_infusion	1	power charges from an infusion	plain	-	add
+totem_placement_range_+%	50	how far a totem goes	plain	-	of 55
+x%_of_armour_applies_to_elemental_damage_while_totem_active	100	fire damage taken	with a totem and armour	armour on elements	armour 3000
+critical_strike_multiplier_+_per_enemy_pinned_in_past_8_seconds	10	critical bonus	pinned an enemy	much damage	increased
+skill_area_of_effect_+%_if_enemy_killed_recently	100	nova reach after a kill	plain	-	area
+detonator_skill_damage_+%	50	grenade hit	plain	-	increased
+detonator_skill_damage_+%	50	detonating arrow hit	plain	-	increased
+jagged_ground_enemy_damage_taken_+%	10	more taken on jagged ground	plain	-	of 100
+ignore_armour_movement_penalties	1	movement	with the heaviest armour	plain	as_without
+attack_damage_+%_per_75_armour_or_evasion_on_shield	2	heavy attack hit	with a mace and the best shield	with a mace	per_75_of_the_shield
+non_skill_base_all_damage_%_to_gain_as_fire_per_different_grenade_type_fired_in_past_8_seconds	10	grenade hit	threw a grenade	with a crossbow	increased
+damage_+%_per_hazard_triggered_in_last_8_seconds_up_to_50%	10	heavy attack hit	triggered a hazard	with a mace	increased
+non_skill_base_all_damage_%_to_gain_as_fire_while_on_ground_fire_burn	10	heavy attack hit	on Ignited Ground	on Shocked Ground	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_while_on_ground_lightning_shock	10	heavy attack hit	on Shocked Ground	on Ignited Ground	increased
+boosted_skills_damage_+%	50	boosted slam hit	plain	-	increased
+damage_+%_vs_hindered_enemies	50	attack hit	hindered an enemy	with a mace	increased
+charge_skip_consume_chance_%	100	charges left after a use	plain	-	of 1
+rage_loss_delay_recovery_rate_+%	50	thirty Rage hold	plain	-	faster
+base_mana_cost_efficiency_+%_of_channelling_skills	50	volcano cost	plain	-	faster
+base_mana_cost_efficiency_+%_while_on_low_mana	50	fireball cost	low mana	plain	faster
+charm_effect_+%_per_empty_charm_slot	25	fire resistance of a charm	three charm slots	plain	increasedby 2
+lightning_skill_additional_chain_chance_%	100	an arrow's chains	plain	-	of 1
+seal_gain_frequency_+%	50	seconds a seal takes	plain	-	faster
+pinned_enemies_cannot_crit	1	a pinned one's critical chance	plain	-	increasedby -100
+marked_enemies_cannot_deal_critical_strikes	1	a marked one's critical chance	plain	-	increasedby -100
+knockback_on_crit_with_quarterstaff	1	knocked back by a critical staff	plain	-	add
+sword_notable_attack_speed_+%_per_enemy_killed_recently_cap	15	attack seconds	two kills with a sword, uncapped	-	faster
+spell_damage_+%_if_minion_died_recently	50	fire spell hit	a minion was killed	plain	increased
+projectile_speed_+%_with_crossbow_skills	50	a bolt's flight	plain	-	faster
+number_of_additional_poison_stacks	2	poisons at once	plain	-	add
+base_maximum_fire_damage_resistance_%_while_ignited	5	fire resistance	ignited, resisting fire	resisting fire	add
+movement_speed_penalty_+%_while_raising_shield	20	walk lost raising a shield	plain	-	add
+melee_range_+	3	melee reach	with a mace	-	add
+melee_range_+	3	a slam's reach to a target	with a mace	-	add
+melee_range_+_with_one_handed	2	melee reach	with a mace	with a two-hand mace	add
+melee_range_+_with_two_handed	3	melee reach	with a two-hand mace	with a mace	add
+melee_range_+_with_sword	1	melee reach	with a one-hand sword	with a mace	add
+melee_range_+_with_dagger	4	melee reach	with a dagger	with a mace	add
+parry_hit_damage_stun_multiplier_+%	50	parry's stun build-up	plain	-	increased
+parry_attack_speed_+%_if_youve_parried_recently	20	attack seconds	parried a blow	plain	faster
+parry_cannot_be_critically_hit_during_parry	1	critical hits taken while parrying	plain	-	increasedby -100
+parry_successfully_parrying_melee_attack_gives_damage_+%_to_your_next_ranged_attack	50	the projectile after a parry	plain	-	increased
+boosted_skills_%_chance_to_intimidate_on_hit	100	a boosted slam intimidates	plain	-	add
+boosted_skills_area_of_effect_+%	100	boosted slam reach	plain	-	of 9
+hazard_duration_+%	50	seconds a caltrop lies	plain	-	increased
+projectile_chance_to_piece_vs_enemies_within_3m_distance_of_player	100	the enemies a near arrow goes through	plain	-	of 2
+projectile_damage_+%_per_pierced_enemy	50	the second one an arrow goes through	plain	-	increased
+arrow_base_number_of_targets_to_pierce	1	monsters an arrow hits	plain	-	add
+minion_maximum_all_elemental_resistances_%	2	a minion's fire resistance	minions resisting all	-	add
+minion_base_maximum_fire_damage_resistance_%	3	a minion's fire resistance	minions resisting all	-	add
+minion_base_maximum_cold_damage_resistance_%	3	a minion's cold resistance	minions resisting all	-	add
+minion_base_maximum_lightning_damage_resistance_%	3	a minion's lightning resistance	minions resisting all	-	add
+totem_maximum_all_elemental_resistances_%	2	a totem's fire resistance	totems resisting all	-	add
+minion_evasion_rating_+%	50	a minion's evasion	plain	-	increased
+enemies_you_heavy_stun_while_shapeshifted_are_intimidated_for_x_seconds	4	a bear's heavy stun intimidates	as a bear	-	each 25
+gain_arcane_surge_on_reverting_if_you_were_shapeshifted_x_seconds	2	arcane surge	as a bear	as a bear for a second and a half	of 50
+gain_spell_damage_+%_for_each_second_shapeshifted_capped_when_reverting_for_duration	100	fire spell hit	reverted from a bear	as a druid	increasedby 0.8
+gain_physical_thorns_damage_equal_to_x%_of_maximum_life_while_shapeshifted	50	thorns in percent of the life	as a bear	as a druid	add
+non_skill_base_all_damage_%_to_gain_as_random_element_while_shapeshifted	50	bear hit	as a bear, the middle roll	-	increased
+immune_to_bleeding_while_shapeshifted	1	bleeds from a blow	as a bear	as a druid	increasedby -100
+elemental_ailment_chance_+%_if_youve_shapeshifted_to_animal_recently	100	freeze build-up	just turned into a bear	as a druid	increased
+critical_strike_multiplier_+_if_have_not_dealt_critical_strike_recently	50	attack hit	always critical	-	increasedby 0.5
+critical_hit_damage_+%_against_enemies_exited_your_presence_recently	50	attack hit	an enemy left the presence, always critical	an enemy stayed in the presence, always critical	increasedby 0.5
+hit_damage_freeze_multiplier_+%_with_empowered_attacks	50	freeze build-up of a swing	after a warcry	with a mace	increased
+totem_skill_area_of_effect_+%	300	the radius of a totem's slam	plain	-	area
+totem_additional_physical_damage_reduction_%	10	a blow of 1,000 on a totem	plain	-	of -1000
+invocation_spell_critical_strike_multiplier_+	50	invoked critical hit	plain	-	increasedby 0.5
+attack_damage_+%	50	heavy attack hit	with a crossbow	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire	50	heavy attack hit	with a crossbow	-	increased
+explode_enemies_for_10%_life_as_fire_on_kill_with_empowered_attacks_chance_%	100	an explosion beside a kill	a warcry before, a weak enemy, with a great mace	a weak enemy, with a great mace	of 100
+explode_burning_enemies_for_10%_life_as_fire_on_kill_chance_%	100	an explosion beside a kill	a weak enemy burning, with a great mace	a weak enemy, with a great mace	of 100
+enemies_killed_by_your_melee_totems_explode_for_25%_of_their_maximum_life_as_fire_chance_%	100	an explosion beside a totem's kill	plain	-	of 250
+reload_speed_+%	50	reload seconds	plain	-	faster
+%_chance_for_crossbow_reload_to_be_instant	100	reload seconds	plain	-	less
+crossbow_attack_%_chance_to_not_consume_ammo_if_reloaded_recently	100	bolts left after a shot	plain	-	each 0.01
+crossbow_damage_+%_per_ammo_type_fired_in_past_10_seconds	50	a bolt's hit	plain	-	increased
+melee_strike_range_+_if_youve_dealt_projectile_attack_hit_recently	10	melee reach after a shot	plain	-	add
+withered_effect_on_self_+%	-50	an ignite once Withered	plain	-	of 250
+immune_to_exposure	1	fire resistance after an exposing hit	plain	-	each 30
+gain_archon_elemental_after_spending_100%_of_your_maximum_mana	1	Elemental Archon once all the mana is spent	plain	-	each 1
+hits_cannot_be_evaded_vs_heavy_stunned_enemies	1	a swing's hits in ten	a heavily stunned, nimble enemy	a nimble enemy	to 10
+aggravate_bleeding_older_than_ms_on_hit	1000	the enemy's older bleeding	with a great mace	-	each 0.001
+aggravate_bleeding_when_inflicted_vs_enemies_on_jagged_ground_chance_%	100	aggravated by a swing	on Jagged Ground	with a great mace	each 0.01
+jagged_ground_enemy_damage_taken_+%	50	attack hit	on Jagged Ground	with a great mace	increased
+reapply_enemy_shock_on_consuming_enemy_shock_chance_%	100	shock left once it is consumed	plain	-	each 0.01
+non_skill_all_damage_%_as_fire_if_heat_is_consumed	50	a hot grenade's fire	with Heat	plain	increasedby 1
+pinned_enemies_have_hex_time_does_not_tick	1	seconds of a curse on a pinned enemy	plain	-	each 3
+immune_to_maim_while_shapeshifted	1	Maim on you	as a bear	as a druid	each -30
+deflected_hits_cannot_directly_inflict_maim_on_self	1	Maim from a hit	hit by enemies, deflected	plain	each -30
+deflected_hits_cannot_inflict_bleeding_on_self	1	Bleeding from a hit	hit by enemies, deflected	plain	each -100
+explode_enemies_for_10%_life_as_fire_on_kill_with_empowered_attacks_chance_%	100	effects shown for an explosion	a warcry before, a weak enemy, with a great mace	a weak enemy, with a great mace	each 0.01
+damage_against_undead_+%	50	attack hit	an undead target, with a mace	a demon target, with a mace	increased
+damage_against_undead_+%	50	fire spell hit	plain	a demon target	increased
+damage_+%_vs_demons	50	attack hit	a demon target, with a mace	with a mace	increased
+damage_+%_vs_demons	50	fire spell hit	a demon target	plain	increased
+ailment_duration_+%_vs_beasts	50	shock seconds	a beast target	plain	increased
+ailment_duration_+%_vs_beasts	50	poison seconds	a beast target	plain	increased
+ailment_duration_+%_vs_beasts	50	freeze seconds	a beast target	plain	increased
+ailment_duration_+%_vs_exposed	20	freeze seconds	the enemy exposed	plain	increased
+hit_damage_immobilisation_multiplier_+%_vs_constructs	50	mace stun build-up	a construct target	plain	increased
+hit_damage_immobilisation_multiplier_+%_vs_constructs	50	freeze build-up	a construct target	plain	increased
+recover_%_maximum_life_on_kill_if_used_life_flask_in_past_8_seconds	20	life on a kill	life flask used	life flask used nine seconds ago	of 1126
+recover_maximum_life_on_enemy_killed_chance_%	100	life on a kill	plain	-	of 563
+recover_%_maximum_life_on_killing_poisoned_enemy	20	life on killing one hit before	poison possible, with a mace	with a mace	of 1126
+recover_permyriad_maximum_life_on_killing_bleeding_enemy	2000	life on killing one hit before	bleeding possible, with a mace	with a mace	of 11.26
+damage_taken_goes_to_life_mana_es_over_4_seconds_%	20	life back in five seconds	plain	-	of 625
+damage_taken_goes_to_life_mana_es_over_4_seconds_%	20	fire shield back in five seconds	plain	-	recouped
+damage_taken_goes_to_life_mana_es_over_4_seconds_%	20	physical mana back in five seconds	plain	-	recouped
+x%_of_damage_taken_while_channelling_recouped_as_life	20	life back in five seconds	channelling	plain	of 625
+deflected_hit_damage_taken_%_recouped_as_life	20	life back in five seconds	hit by enemies, deflected	plain	recouped_here
+physical_damage_prevented_recouped_as_life_%	50	life back in five seconds	hit, armoured	-	prevented
+base_all_damage_bypass_energy_shield_%	40	life lost behind an energy shield	plain	-	of 1000
+flask_life_recovery_rate_+%	100	life from a flask in its first second	plain	-	increased
+energy_shield_delay_-%_if_stunned_recently	50	shield delay	stunned just now	stunned five seconds ago	faster
+attack_damage_+%_if_been_heavy_stunned_recently	50	attack hit	heavily stunned just now, with a mace	heavily stunned five seconds ago, with a mace	increased
+thorns_damage_+%_if_blocked_recently	50	thorns	blocked just now	plain	increased
+life_regeneration_rate_+%_while_ignited	50	life in a second	ignited	plain	of_without
+recover_%_mana_per_minute_while_you_have_picked_up_a_remnant_recently	600	mana in a second	collected a remnant	plain	mana_per_minute
+enemy_extra_damage_rolls_chance_%	100	average hit on you	plain	-	to 17
+base_cannot_be_electrocuted	1	immune to Electrocute	plain	-	each 1
+unaffected_by_chill_during_dodge_roll	1	action speed lost	rolling, chilled	chilled, with much life	to 0
+attack_area_of_effect_+%_while_wielding_quarterstaff	50	falling thunder reach	plain	-	area
+sword_notable_area_of_effect_+%_per_enemy_killed_recently_with_cap	50	earthrend reach	two kills noted, with a sword	no kill, with a sword	like_attack_area2
+damage_+%_with_herald_skills	50	Herald of Ice's burst	plain	-	increased
+hits_cannot_be_evaded_vs_heavy_stunned_enemies	1	swings that hit a nimble one	the enemy heavily stunned	plain	to 8
+aggravate_bleeding_older_than_ms_on_hit	2500	old bleeding aggravated	an enemy bleeding for three seconds, with a mace	an enemy bleeding for one second, with a mace	to 1
+gain_random_infusion_on_mana_flask_use_%_chance	100	infusions from a mana flask	plain	-	to 1
+pinned_enemies_have_hex_time_does_not_tick	1	seconds a pin of three adds to a curse	plain	-	to 3
+life_regeneration_rate_+%_per_hazard_triggered_last_8_seconds_up_to_30%	10	life in a second	two hazards triggered just now	two hazards triggered nine seconds ago	increasedby 2
+life_regeneration_rate_+%_per_hazard_triggered_last_8_seconds_up_to_30%	20	life in a second	two hazards triggered just now	-	increasedby 1.5
+additional_maximum_all_elemental_resistances_%_while_totem_active	1	most fire resistance	with a totem	with a mace	add
+non_skill_base_all_damage_%_to_gain_as_cold_while_totem_active	50	mace hit	with a totem	with a mace	increased
+armour_and_evasion_rating_+%_per_active_totem_in_presence	100	armour	with a totem	with a mace	increased
+block_chance_+%_if_blocked_with_active_block_recently	50	block	blocked with a raised shield just now	with a shield	increased
+movement_speed_+%_for_4_seconds_on_block	10	movement	blocked twice just now	blocked twice eleven seconds ago	each 2
+%_attack_damage_per_glory_consumed_for_6_seconds_up_to_100	1	heavy attack hit	twenty Glory consumed, with a mace	twenty Glory consumed seven seconds ago, with a mace	increasedby 20
+%_attack_damage_per_glory_consumed_for_6_seconds_up_to_100	4	heavy attack hit	twenty Glory consumed, with a mace	-	increasedby 15
+damage_penetrates_x%_of_elemental_resistances_per_glory_skill_used_in_last_6_seconds	10	fire penetration	two Glory skills used	two Glory skills used seven seconds ago	each 2
+restore_life_and_mana_on_warcry_%	10	life after a warcry	plain	-	of 1126
+restore_life_and_mana_on_warcry_%	10	mana after a warcry	plain	-	mana_share
+warcries_have_minimum_10_power	20	rage from a warcry	one enemy near, with Raging Cry	ten enemies near, with Raging Cry	as_without
+remove_ignite_on_warcry	1	ignited after a warcry	ignited	-	of -10000
+chance_to_gain_3_additional_exerted_attacks_%	100	attacks a warcry empowers	plain	-	of 3
+banner_buff_lingers_for_X_seconds_after_leaving_area	2	seconds a banner lingers	plain	-	add
+base_banner_resist_all_elements_%_to_apply	25	resistance a banner adds	plain	-	add
+on_banner_expiry_recover_%_of_required_glory	15	Glory once a banner has gone	plain	-	of 100
+consume_rage_when_reverting_to_recover_x%_maximum_life_per_rage	1	life from the human form	plain	-	each 20
+damage_+%_per_1%_block_chance	1	heavy attack hit	a mace and a shield	with a mace	per_block
+passive_tree_mace_damage_+%_final_vs_heavy_stunned_enemies	20	heavy attack hit	the enemy heavily stunned, with a one-hand mace	with a mace	increased
+chance_to_not_consume_glory_%	100	Glory kept by its skill	plain	-	of 20
+gain_X_glory_every_2_seconds_per_rare_unique_monster_in_presence	1	Glory in five seconds	a rare enemy in Presence, with a mace	a rare enemy out of Presence, with a mace	each 2
+active_skill_generates_X_glory_per_boosted_skill_use	3	Glory from a boosted skill	plain	-	add
+boosted_skills_grant_onslaught_on_killing_blow_for_x_ms	8000	Onslaught's seconds from a boosted kill	plain	-	thousandths
+projectiles_fork_chance_%_if_youve_dealt_melee_hit_recently	100	arrows in flight	a melee hit just now	a melee hit nine seconds ago	of 1
+projectiles_pierce_enemies_with_fully_broken_armour	100	monsters an arrow hits	the enemy's armour broken	plain	of 1
+totems_regenerate_%_life_per_minute	120	life a totem gets back in ten seconds	plain	-	of_totem
+totems_cannot_die_if_summoned_recently	1	life left to a totem	plain	-	to 1
+recover_%_maximum_life_when_you_place_a_banner	10	life from a banner	plain	-	of 1126
+recover_%_maximum_mana_when_you_place_a_banner	10	mana from a banner	plain	-	mana_share
+evasion_rating_%_to_gain_as_armour	50	armour	half as much armour again	-	of_evasion_by_half
+evasion_rating_%_to_gain_as_armour	50	armour	evasion body armour with twice its armour	-	of_evasion_body_twice
+armour_from_equipped_boots_+%_final_while_totem_active	50	armour	with a totem, in boots	in boots, with a mace	of_boots
+charge_skip_consume_chance_%	40	chance: charges left after a use	plain	-	to 40
+charms_%_chance_to_not_consume_charges	40	chance: charm charges spent	plain	-	to 40
+lightning_skill_additional_chain_chance_%	40	an arrow's chance to chain once more	plain	-	to 40
+shapeshift_slam_skill_aftershock_chance_%	40	aftershock chance of a bear's slam	plain	-	to 40
+surpassing_chance_%_to_extract_up_to_an_additional_impale_stack	40	chance: Impales extracted	plain	-	to 40
+base_stun_recovery_+%	50	seconds of a light stun	plain	-	faster
+max_rage_+_if_glory_skill_used_in_last_20_seconds	10	most rage	two Glory skills used	two Glory skills used twenty-one seconds ago	add
+combo_falloff_speed_+%	50	seconds Combo lasts	plain	-	less
+combo_finisher_damage_+%_up_to_40%	5	the bell's hit after four Combo	plain	-	increasedby 4
+combo_finisher_damage_+%_up_to_40%	20	the bell's hit after four Combo	plain	-	increasedby 2
+effect_of_initimidate_applied_by_boosted_skills_+%	50	percent a boosted slam intimidates by	plain	-	increased
+damage_+%_with_shield_skills_per_2%_attack_block	4	shield charge hit	with a shield	-	per_two_block
+warcries_debilitate_enemies_for_1_second	1	damage an enemy deals after a warcry	plain	-	each -100
+warcries_debilitate_enemies_for_1_second	1	walk an enemy keeps after a warcry	plain	-	each -200
+treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance	100	fire spell hit	a resisting enemy	plain	increasedby 2
+treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance	40	chance: resistances turned by a fire spell	a resisting enemy	-	add
+non_skill_base_all_damage_%_to_gain_as_cold_with_skills_that_have_consumed_frenzy_charges	50	lightning spear hit	a Frenzy Charge held	plain	increased
+orb_skill_limit_+	1	orbs of storms standing	plain	-	add
+orb_skill_limit_+	1	frost bombs standing	plain	-	add
+temporary_minion_limit_+	2	raging spirits at once	plain	-	add
+skill_effect_duration_+%_when_using_shapeshift_skills	50	length of a bear's skill	plain	-	increased
+plant_skill_effect_duration_+%	50	length of a plant skill	plain	-	increased
+regenerate_%_life_over_1_second_when_stunned	10	life in a second, bare	stunned just now	stunned five seconds ago	life per second
+movement_speed_penalty_+%_while_performing_fire_skills	50	walk lost to a fireball	plain	-	increased
+movement_speed_penalty_+%_while_performing_cold_skills	50	walk lost to a frostbolt	plain	-	increased
+remove_all_damaging_ailments_when_you_place_a_banner	1	ignited after a banner	ignited	-	of -10000
+while_curse_is_50%_expired_curse_effect_+%	50	what Enfeeble gains with time	plain	-	add
+next_attack_is_ancestrally_boosted_for_x_seconds_on_heavy_stunning_unique_or_rare_enemy	4	lightning arrow hit after a rare one's heavy stun	plain	-	increasedbyone 30
+hazard_damage_+%_per_second_while_armed_up_to_100%	10	hit of a trap armed five seconds	plain	-	increasedby 5
+hazard_damage_+%_per_second_while_armed_up_to_100%	5	hit of a trap armed forty seconds	plain	-	increasedby 20
+hazard_critical_damage_bonus_+_per_second_while_armed_up_to_100%	10	critical hit of a trap armed five seconds	plain	-	increasedby 2.5
+fragment_skills_fire_X_additional_projectiles	2	ice fragments at once	plain	-	add
+mana_regeneration_rate_+%_per_hazard_triggered_last_8_seconds_up_to_30%	10	mana in a second	two hazards triggered just now	two hazards triggered nine seconds ago	increasedby 2

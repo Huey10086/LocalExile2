@@ -8,8 +8,8 @@ namespace GameServer.Core.Tests;
 /// <summary>A node picked on the client's own Atlas (WORLD-10): its Location names no node of the server's layout, so it
 /// never opens a map or takes a waystone. The same choices by /atlas run for comparison. Poe2Endgame and the served areas
 /// are global, as in <see cref="EndgamePoe2Tests"/>.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]
-public sealed class EndgamePoe2TestsAtlasLocations : IDisposable
+[Collection(SharedState.Name)]
+public sealed class EndgamePoe2TestsAtlasLocations : SharedState
 {
     static readonly Poe2Areas.Area Hub = new("G_Endgame_Town", 6510, 65, [], Town: true, Act: 10);
     static readonly Poe2Areas.Area Savanna = new("MapSavanna", 0x2345, 65, [], Act: 10);
@@ -36,11 +36,12 @@ public sealed class EndgamePoe2TestsAtlasLocations : IDisposable
             select (r, l)).First();
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         Poe2Endgame.Reset();
         Poe2Areas.ServeEndgame([]);
         (Poe2Endgame.Rules, Poe2Endgame.Enabled, Poe2Endgame.OpenToAll) = (null, false, false);
+        base.Dispose();
     }
 
     [Fact]

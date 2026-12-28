@@ -20,8 +20,8 @@ PLAYER = (0, 4, 3)   # Character.ot Positioned: object_size, secondary_object_si
 MAX_PARAMETER = 0x400
 
 
-def body_monster(size):
-    return (size, 0, size)
+def body_monster(size, secondary=0, targeting=0):
+    return (size, secondary, targeting or max(size, secondary))
 
 
 def size_of(b):
@@ -79,7 +79,7 @@ def main():
 
     changed = []
     for v in vs.values():
-        me = body_monster(v.get('objectSize', 0))
+        me = body_monster(v.get('objectSize', 0), v.get('secondarySize', 0), v.get('targetingSize', 0))
         mx = melee_max(v.get('maximumAttackDistance', 0), 0, me, PLAYER)
         old, new = v.get('maximumAttackDistance', 0) + 2, reach(mx, me, PLAYER)
         lo = max(v.get('minimumAttackDistance', 0), 1) - 1
@@ -111,7 +111,7 @@ def main():
         x, i = compact(h, i); y, i = compact(h, i); tx, i = compact(h, i); ty, i = compact(h, i)
         v = vs.get(kinds[obj])
         if v is None: continue
-        me = body_monster(v.get('objectSize', 0))
+        me = body_monster(v.get('objectSize', 0), v.get('secondarySize', 0), v.get('targetingSize', 0))
         d2 = (tx - x) ** 2 + (ty - y) ** 2
         mx = melee_max(v.get('maximumAttackDistance', 0), 0, me, PLAYER)
         verdict = in_range(d2, v.get('minimumAttackDistance', 0), mx, me, PLAYER)

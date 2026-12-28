@@ -3,7 +3,7 @@
 // the generating thread, then the finished tile grid, the seeds and the tile hash. poe2_walkmap.py writes them as
 // data/walkability/<area>_seed<seed>.gen.json in the PoE1 trace format (and .doodads.json).
 //
-// Steam build 26744644 (PathOfExileSteam.exe sha256 dfc10ef7…10dcca). Every address is checked against its first 16
+// Steam build 27491293 (PoE2 1.0; ported from 26744644 with scripts/re/poe2/port_sites.py). Every address is checked against its first 16
 // bytes; on another build nothing is hooked ('refused'). Read-only: nothing in the client is written or called except
 // ntdll!NtQueryInformationThread (to find the generating thread's TLS block, once per load).
 //
@@ -11,45 +11,45 @@
 // stage and doodad hooks are attached when the generator starts and detached when it returns. The RNG hooks run
 // in JS on the generating thread only (a thread-id compare elsewhere), a 24-byte record per draw.
 //
-//   0x14200d7c0 generate(gen): "Generating terrain..."; gen +0x28 tile grid (+0x18 / +0x20 u64 w, h in tiles, +0x28
+//   0x142452f30 generate(gen): "Generating terrain..."; gen +0x28 tile grid (+0x18 / +0x20 u64 w, h in tiles, +0x28
 //     entries of 0x38: +0 tile, +8 def (+8 wstring .tdt), +0x30 i16 height, +0x34 / +0x35 flags, +0x36 rotation),
-//     gen +0x30 params (+4 u32 seed asked, +8 u32 seed used: the RNG's seed after retries), gen +0x38 world (+0xa0
-//     WorldAreas row, row +0 → id; +0xc4 u8 area level; +0x11c tile hash, 0x141d21350).
+//     gen +0x30 params (+4 u32 seed asked, +8 u32 seed used: the RNG's seed after retries), gen +0x38 world (+0xa8
+//     WorldAreas row, row +0 → id; +0xcc u8 area level; +0x12c tile hash, 0x142190090).
 //   RNG: TLS[0] +0x20190 → { u32 seed; u8 disabled; mt19937 at +8 (MSVC double-buffer, 0x1390 bytes) }, seeded by
-//     0x141faad90(seed, disabled). The LCG (MSVC rand) state is TLS[0] +0x170, set to the tile hash after the layout.
+//     0x141faad90 in 26744644 (seed, disabled). The LCG (MSVC rand) state is TLS[0] +0x170, set to the tile hash after the layout.
 //   draws [kind, caller VA, argument, result(, extra)]:
-//     'n' Next(n)        0x141faafe0: Uniform(max(n, 1)); 0 without a draw when the RNG is disabled.
-//     'u' Uniform(urng,n) 0x141f1c020 called directly (MSVC _Rng_from_urng; n <= 1 draws nothing).
-//     'g' Range(lo, hi)  0x141fab0b0: lo + Uniform(hi - lo + 1); lo without a draw when disabled. Written as
+//     'n' Next(n)        0x1423f8d60: Uniform(max(n, 1)); 0 without a draw when the RNG is disabled.
+//     'u' Uniform(urng,n) 0x1410b2400 called directly (MSVC _Rng_from_urng; n <= 1 draws nothing).
+//     'g' Range(lo, hi)  0x1423f8e30: lo + Uniform(hi - lo + 1); lo without a draw when disabled. Written as
 //                        ['g', caller, n = hi - lo + 1 (0: all 2^32), result - lo, lo], so [2] / [3] read like 'u'.
-//     'i' IntRange(&{a,b}, urng) 0x141f196f0 (uniform_int_distribution<int>): ['i', caller, n, result - a, a].
-//     'r' a raw mt19937 draw (0x140a65f30) not made inside the helpers above (e.g. the reseed 0x141faaf00 on a retry).
-//     'l' LcgBelow(n)    0x14102ec20: LCG bits until < n (the PoE2 client has no LcgBits; PickIndex inlines the LCG).
+//     'i' IntRange(&{a,b}, urng) 0x142296e10 (uniform_int_distribution<int>): ['i', caller, n, result - a, a].
+//     'r' a raw mt19937 draw (0x140bb6f20) not made inside the helpers above (e.g. the reseed, 0x141faaf00 in 26744644, on a retry).
+//     'l' LcgBelow(n)    0x1411ef0b0: LCG bits until < n (the PoE2 client has no LcgBits; PickIndex inlines the LCG).
 //     'L' the LCG state changed outside 'l' since the last record (inlined LCG code): ['L', caller of the next record,
 //         state before, state after].
 const IMAGE_BASE = ptr('0x140000000');
-const BUILD = 'Steam 26744644';
+const BUILD = 'Steam 27491293';
 const FN = {
-  generate: ['0x14200d7c0', '4c8bdc49894b08535657415441554156', 0xa44],
-  next: ['0x141faafe0', '48895c24084889742410574883ec3065', 0xcc],
-  range: ['0x141fab0b0', '48895c2408488974241048897c241841', 0xc2],
-  intRange: ['0x141f196f0', '48895c2408574883ec30448b01bf0000', 0x89],
-  uniform: ['0x141f1c020', '48895c240848896c2410488974241848', 0x99],
-  raw: ['0x140a65f30', '448b1941b9700200004c8bc1453bd975', 0x40],
-  lcgBelow: ['0x14102ec20', '40578d51ff8bf983f902730433c05fc3', 0xb5],
+  generate: ['0x142452f30', '4c8bdc49894b08535657415441554156', 0xa34],
+  next: ['0x1423f8d60', '48895c24084889742410574883ec3065', 0xcc],
+  range: ['0x1423f8e30', '48895c2408488974241048897c241841', 0xc2],
+  intRange: ['0x142296e10', '48895c2408574883ec30448b01bf0000', 0x89],
+  uniform: ['0x1410b2400', '48895c240848896c2410488974241848', 0x99],
+  raw: ['0x140bb6f20', '448b1941b9700200004c8bc1453bd975', 0x40],
+  lcgBelow: ['0x1411ef0b0', '40578d51ff8bf983f902730433c05fc3', 0xb5],
   // Doodad creation (PoE1 0x142042360, same prologue, beside "Generating doodads..." 0x1420042d0): (gen, record),
   // record +0 i32 x, +4 y (grid cells), +0x14 f32 angle, +0x30 type handle, +0x38 .ao handle.
-  doodad: ['0x142004050', '4c8bdc49895310535657415441554156', 0x27d],
+  doodad: ['0x142449b50', '4c8bdc49895310535657415441554156', 0x27d],
 };
 // Tile graph stage boundaries (PoE1 §3e/§3f). Matched by prologue and position to the PoE1 functions; the graph is
 // found among the argument's candidate pointers by its shape (edges vector +0x10, nodes +0x28), see graphOf.
 //   [name, va, first bytes, on entry only, confidence]
 const STAGES = [
-  ['special', '0x1420da030', '48895c24184889742420555741544156', false, 'high: calls relax'],
-  ['relax', '0x1420db450', '488bc448895810448840184889480855', true, 'high: unique PoE1 prologue, 0x98-byte records'],
-  ['route', '0x1420dd220', '48895c24185556574154415541564157', false, 'medium: PoE1 offset from relax'],
-  ['virtualNode', '0x1420d62c0', '4885d20f842201000048894c24085553', false, 'high: node edge slots +0x58..+0x70'],
-  ['corners', '0x1420ccc40', '48895c2410488974241855574156488d', false, 'low: PoE1 prologue, offset off by 0x2c0'],
+  ['special', '0x1424a9410', '48895c24184889742420555741544156', false, 'high: calls relax'],
+  ['relax', '0x1424aa830', '488bc448895810448840184889480855', true, 'high: unique PoE1 prologue, 0x98-byte records'],
+  ['route', '0x1424ac600', '48895c24185556574154415541564157', false, 'medium: PoE1 offset from relax'],
+  ['virtualNode', '0x1424a5650', '4885d20f842201000048894c24085553', false, 'high: node edge slots +0x58..+0x70'],
+  ['corners', '0x14249be40', '48895c2410488974241855574156488d', false, 'low: PoE1 prologue, offset off by 0x2c0'],
 ];
 const RECORD = 24, CAPACITY = 1 << 21;   // 48 MB of draws; more is counted in `dropped`
 const MAX_NODES = 20000, MAX_POINTS = 4096, MAX_DOODADS = 400000;
@@ -223,7 +223,7 @@ function install() {
   // extra); poe2_walkmap.py turns them into [kind, caller VA, argument, result(, extra)].
   function sendTrace(type) {
     const world = gen.add(0x38).readPointer();
-    const row = world.add(0xa0).readPointer();
+    const row = world.add(0xa8).readPointer();
     let area = '';
     try { area = row.isNull() ? '' : row.readPointer().readUtf16String(); } catch (e) { area = ''; }
     const grid = gen.add(0x28).readPointer();
@@ -247,8 +247,8 @@ function install() {
       rng = r.isNull() ? null : { seed: r.readU32(), disabled: r.add(4).readU8() };
     } catch (e) { rng = null; }
     const n = drawCount();
-    send({ type, client: 'poe2', build: BUILD, area, level: world.add(0xc4).readU8(), seed, finalSeed: params.add(8).readU32(),
-           params0, rng, tileHash: world.add(0x11c).readU32(), w, h, tiles, records: n, dropped,
+    send({ type, client: 'poe2', build: BUILD, area, level: world.add(0xcc).readU8(), seed, finalSeed: params.add(8).readU32(),
+           params0, rng, tileHash: world.add(0x12c).readU32(), w, h, tiles, records: n, dropped,
            base: exe.base.toString(), imageBase: IMAGE_BASE.toString(), graphs, relaxRecords,
            doodads: { models: Array.from(doodadModels.keys()), doodads }, seconds: (Date.now() - started) / 1000 },
          buffer.readByteArray(n * RECORD));

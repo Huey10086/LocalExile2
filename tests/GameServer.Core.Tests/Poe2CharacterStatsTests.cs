@@ -71,6 +71,27 @@ public class Poe2CharacterStatsTests
         Assert.DoesNotContain(sheet.Stats, s => s.Key == 0x81);
     }
 
+    // The client multiplies the armour's slowdown on; it is not one of the increases, but the sprint is. The values are the
+    // 1.0 client's own code run on these stats (0x14263dc90, 0x142640f50, 0x142641cd0, 0x14263d700): whole percents, the
+    // armour's factor rounded first, halves away from zero.
+    [Theory]
+    [InlineData(0, -500, -500, 4300)]
+    [InlineData(30, -500, 2400, 7100)]
+    [InlineData(25, -450, 1900, 6600)]
+    [InlineData(0, -150, -200, 4700)]
+    [InlineData(0, -450, -500, 4300)]
+    [InlineData(0, -650, -700, 4000)]
+    [InlineData(10, 0, 1000, 6000)]
+    public void Worn_armour_slows_by_a_modifier_of_its_own(int increase, int armour, int permyriad, int sprinting)
+    {
+        var sheet = Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Witch), 1,
+            [("base_movement_velocity_+%", 0xad, increase), (Poe2CharacterStats.ArmourMovementStat, 0, armour)]);
+        Assert.Equal(permyriad, sheet.MovementPermyriad);
+        Assert.Equal(sprinting, sheet.MovementPermyriadWith(50));
+        Assert.Contains((Poe2CharacterStats.MovementVelocityPermyriad, permyriad), sheet.Stats);
+        Assert.DoesNotContain(sheet.Stats, s => s.Key == 0);
+    }
+
     // The client walks at the final movement_velocity_+permyriad; the base stat alone changed nothing (live 2026-11-29).
     [Fact]
     public void A_movement_speed_increase_goes_out_as_the_final_permyriad()

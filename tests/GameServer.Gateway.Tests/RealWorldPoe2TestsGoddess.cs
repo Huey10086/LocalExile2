@@ -16,11 +16,9 @@ public sealed class RealWorldPoe2TestsGoddess(LocalBundles bundles) : IClassFixt
     {
         public GoddessStageTheoryAttribute()
         {
-            string? stage = Environment.GetEnvironmentVariable("LE2_STAGE");
-            Skip = string.IsNullOrWhiteSpace(stage) ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-                : !Poe2Build.Is100 ? "The staged data is for the PoE2 1.0 profile."
-                : !File.Exists(Path.Combine(stage, Poe2ServerObjects.LaterPath)) ? "The stage has no server-objects-later.json."
-                : Poe2QuestObjects.Load(Path.Combine(stage, Poe2QuestObjects.DefaultPath)).ContainsKey(Poe2LaterQuests.GoddessBurn) ? null
+            Skip = RealWorldPoe2Tests.SkipReason is { } reason ? reason
+                : !LocalStage.Has(Poe2ServerObjects.LaterPath) ? "The stage has no server-objects-later.json."
+                : Poe2QuestObjects.Load(LocalStage.Of(Poe2QuestObjects.DefaultPath)).ContainsKey(Poe2LaterQuests.GoddessBurn) ? null
                 : "The stage's quest-objects.json is older than the Water Goddess' object (scripts/re/poe2/quest_objects.py).";
         }
     }
@@ -38,7 +36,6 @@ public sealed class RealWorldPoe2TestsGoddess(LocalBundles bundles) : IClassFixt
     [InlineData(8)]
     public void Her_shrine_gives_the_essence(uint seed)
     {
-        string stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
         Program.UsePoe2LaterActs(ServerLevelsPoe2.ReadGameFile);
         var area = Poe2Areas.ById("G2_4_3")!;
         var level = bundles.Generate(area.Id, seed);
@@ -46,9 +43,9 @@ public sealed class RealWorldPoe2TestsGoddess(LocalBundles bundles) : IClassFixt
 
         // The types as the Gateway merges them, with the default Game_POE2_LATER_OBJECTS.
         var notes = new List<string>();
-        var types = Poe2QuestObjects.Merge(Poe2ServerObjects.WithLater(Poe2ServerObjects.Load(Path.Combine(stage, Poe2ServerObjects.DefaultPath)),
-            Poe2ServerObjects.LoadLater(Path.Combine(stage, Poe2ServerObjects.LaterPath)), liveLayoutsOnly: true, notes),
-            Poe2QuestObjects.Load(Path.Combine(stage, Poe2QuestObjects.DefaultPath)));
+        var types = Poe2QuestObjects.Merge(Poe2ServerObjects.WithLater(Poe2ServerObjects.Load(LocalStage.Of(Poe2ServerObjects.DefaultPath)),
+            Poe2ServerObjects.LoadLater(LocalStage.Of(Poe2ServerObjects.LaterPath)), liveLayoutsOnly: true, notes),
+            Poe2QuestObjects.Load(LocalStage.Of(Poe2QuestObjects.DefaultPath)));
         var layout = ServerLevelsPoe2.From(level);
         var (_, objects) = Program.Poe2Layout("test", area.Hash, seed, layout);
         var placed = Poe2ServerObjects.InArea(Poe2Areas.WithTileNpcs(objects, layout.TileNpcs), types, notes);
@@ -59,12 +56,12 @@ public sealed class RealWorldPoe2TestsGoddess(LocalBundles bundles) : IClassFixt
         Assert.False(walkable(placed[burn].GridX, placed[burn].GridY));
 
         // From the shrine's way in, 40 cells before her.
-        var items = Poe2Items.Load(Path.Combine(stage, Poe2Items.DefaultPath));
+        var items = Poe2Items.Load(LocalStage.Of(Poe2Items.DefaultPath));
         (int X, int Y) start = (placed[goddess].GridX, placed[goddess].GridY - 40);
         Assert.True(walkable(start.X, start.Y));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: start.X, GridY: start.Y, Life: 5000, ClassRow: 6), walkSpeed: 10,
             walkable: walkable, itemTypes: items, serverObjects: placed, questFlags: ["WaterGoddessIntroSeen"],
-            quests: Poe2Quests.Load(Path.Combine(stage, Poe2Quests.DefaultPath)), area: area) { LaterActsTravel = true };
+            quests: Poe2Quests.Load(LocalStage.Of(Poe2Quests.DefaultPath)), area: area) { LaterActsTravel = true };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
 
         void Use(uint id, double at)

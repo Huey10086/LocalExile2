@@ -59,6 +59,35 @@ public class Poe2LeagueFeatureTests
         }
     }
 
+    /// <summary>1.0's own roll: the supply site stands before every other feature, and its chance of 100 draws nothing. Without the
+    /// league (this server) the rolls are the same without it.</summary>
+    [Fact]
+    public void The_conquerors_leagues_site_comes_first_and_without_a_draw()
+    {
+        var leagues = new byte[4 + 14 * 254 + 8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(leagues, 14);
+        for (int row = 0; row < 14; row++) System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(leagues.AsSpan(4 + row * 254 + 0x8a), 1);
+        leagues.AsSpan(4 + 14 * 254).Fill(0xbb);
+        byte[]? Read(string path) => path == "Data/Balance/CoreLeagues.datc64" ? leagues : null;
+        // Shrines 100, stone circles 50 (one draw), the league 100.
+        var map = new AreaInfo("Map", false, [], LeagueChance: at => at switch { 0x24 or 0x74 => 100, 0x64 => 50, _ => 0 });
+        (List<string> Features, long Draws) Rolled(AreaInfo area, uint seed)
+        {
+            var random = new LevelRandom(seed);
+            return ([.. Poe2LeagueFeatures.Roll(area, random, Read).Select(f => $"{f.Name} {f.Count}")], random.Draws);
+        }
+        for (uint seed = 1; seed < 20; seed++)
+        {
+            var (plain, draws) = Rolled(map, seed);
+            Assert.Equal("(shrines) 1", plain[0]);
+            var (league, same) = Rolled(map with { Conquerors = "ConquerorsSuppliesNoMonsters" }, seed);
+            Assert.Equal(["ConquerorsSuppliesNoMonsters 1", .. plain], league);
+            Assert.Equal((1L, 1L), (draws, same));
+        }
+        // A town has none.
+        Assert.Empty(Rolled(map with { IsTown = true, Conquerors = "ConquerorsSuppliesNoMonsters" }, 1).Features);
+    }
+
     [Fact]
     public void The_extra_chance_rolls_last_and_the_base_adds()
     {

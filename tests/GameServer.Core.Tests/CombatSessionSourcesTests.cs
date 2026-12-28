@@ -14,8 +14,13 @@ public partial class MonsterSkillsPoe2Tests
             return [.. new[] { s.CombatRandom, s.AilmentRandom, s.StunRandom, s.ChargeRandom, s.SalvageRandom }
                 .SelectMany(stream => Enumerable.Range(0, 12).Select(_ => stream.Next()))];
         }
-        foreach (var pair in Sample(null).Chunk(12).Zip(Sample(null).Chunk(12)))
-            Assert.NotEqual(pair.First, pair.Second);
+        TestSupport.SeededRandom.Unseeded = true;     // as the server runs: the tests' own seed is off on this thread
+        try
+        {
+            foreach (var pair in Sample(null).Chunk(12).Zip(Sample(null).Chunk(12)))
+                Assert.NotEqual(pair.First, pair.Second);
+        }
+        finally { TestSupport.SeededRandom.Unseeded = false; }
         Assert.Equal(Sample(new Random(1)), Sample(new Random(1)));
     }
 

@@ -5,11 +5,15 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>A crossbow gem's load of 0.8 s and its shot, with early uses and weapon swaps in between: a use before the load
-/// is done starts nothing, costs nothing and takes no bolt, and the loaded bolt is fired and paid for once.</summary>
+/// <summary>A crossbow gem's reload of 0.8 s and its shot, with early uses and weapon swaps in between: a use before the reload
+/// is done starts nothing, costs nothing and takes no bolt, and the loaded bolt is fired and paid for once. The bolt is there at the
+/// reload's end; a reload that is cut has loaded nothing (InstanceSessionPoe2.Ammunition.cs).</summary>
 public class AttackSkillsPoe2TestsCrossbow
 {
-    const uint Rounds = InstanceGemsPoe2.FirstGemSkillId, Punch = 0x102, Weapon1 = 3, Weapon2 = 15;
+    const uint Punch = 0x102, Weapon1 = 3, Weapon2 = 15;
+    static readonly uint Rounds = InstanceGemsPoe2.FirstGemSkillId;
+    // The reload the tests are about begins here: the first load is the ammunition switch, of AmmoSwitchMs and not of the crossbow.
+    const double B = 3;
     const int Cost = 5, Life = 100_000;
     const double Loaded = 0.8;
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
@@ -82,17 +86,36 @@ public class AttackSkillsPoe2TestsCrossbow
             if (Session.PlayerMana < mana) Debits.Add(Now);
         }
 
-        // The load from 0 to 0.8 s, let go at once.
-        public void Load()
+        // The shot of the ammunition by its own id, or what the client asks for with the bolts there are (a reload without any).
+        public void Shoot(double at, bool release = true, bool asked = false)
+        {
+            Until(at);
+            Send(at, Use(asked ? Session.NextAmmoUse(Rounds) : Rounds | 1u << 12, 5));
+            if (release) Send(at, Release);
+        }
+
+        // The switch and its one bolt fired, then the reload from B to B + 0.8 s, let go at once (or held).
+        public void Load(bool release = true)
         {
             Send(0, Use(Rounds, 5), Release);
             Assert.Equal([0.0], Starts);
+            Assert.Equal(0, Session.LoadedBolts(Rounds));
+            Until(InstanceSessionPoe2.AmmoSwitchMs / 1000.0);
             Assert.Equal(1, Session.LoadedBolts(Rounds));
-            Starts.Clear(); Debits.Clear();
+            Shoot(1);
+            Until(B);
+            Assert.Equal([0.0, 1.0], Starts);
+            Assert.Equal(0, Session.LoadedBolts(Rounds));
+            Send(B, Use(Rounds, 5));
+            if (release) Send(B, Release);
+            Assert.Equal([0.0, 1.0, B], Starts);
+            Assert.Equal(0, Session.LoadedBolts(Rounds));
+            Starts.Clear(); Debits.Clear(); Hits.Clear();
         }
 
         public void AssertShots(params double[] at)
         {
+            at = [.. at.Select(t => Math.Round(B + t, 2))];
             Assert.Equal(at, Starts);
             Assert.Equal(at, Debits);
             Assert.Equal(at.Length, Hits.Count);
@@ -111,63 +134,64 @@ public class AttackSkillsPoe2TestsCrossbow
     {
         var range = new Range();
         range.Load();
-        range.Send(pressed, Use(Rounds, 5), Release);
-        range.Until(3);
+        range.Shoot(B + pressed);
+        range.Until(B + 3);
         range.AssertShots(fired is double at ? [at] : []);
         Assert.Equal(fired is null ? 1 : 0, range.Session.LoadedBolts(Rounds));
     }
 
-    // A swing of 0.3 s has taken the load's place as the player's action, so nothing holds the early use back but the load.
+    // A swing of 0.3 s takes the reload's place as the player's action: nothing is loaded, also not later, and the next use of the
+    // crossbow reloads from the start. Held on, it then fires.
     [Theory]
-    [InlineData(0.2, 0.3, false)]
     [InlineData(0.2, 0.55, false)]
     [InlineData(0.2, 0.79, false)]
     [InlineData(0.2, 0.8, false)]
-    [InlineData(0.2, 0.3, true)]
+    [InlineData(0.2, 1.5, false)]
     [InlineData(0.2, 0.55, true)]
     [InlineData(0.2, 0.79, true)]
     [InlineData(0.2, 0.8, true)]
-    [InlineData(0.48, 0.79, true)]                                        // the swing ends just before the load
-    public void A_use_before_the_deadline_is_refused_after_the_load_was_cut(double cut, double pressed, bool holds)
+    [InlineData(0.48, 0.79, true)]                                        // the swing ends just before the reload would have
+    public void A_reload_that_was_cut_has_loaded_nothing_and_starts_over(double cut, double pressed, bool holds)
     {
         var range = new Range();
         range.Load();
-        range.Send(cut, Swap(1), Use(Punch, 1), Release);
-        Assert.Equal([cut], range.Starts);
+        range.Send(B + cut, Swap(1), Use(Punch, 1), Release);
+        Assert.Equal([B + cut], range.Starts);
         range.Starts.Clear();
-        range.Send(pressed, Swap(0));
-        var answer = range.Send(pressed, Use(Rounds, 5));
-        bool ready = pressed >= Loaded;
-        Assert.Equal(ready, answer.Count > 0);
-        Assert.Equal(ready ? 0 : 1, range.Session.LoadedBolts(Rounds));
-        if (!holds) range.Send(pressed, Release);
-        range.Until(Loaded + 0.1);
+        range.Send(B + pressed, Swap(0));
+        Assert.Equal(0, range.Session.LoadedBolts(Rounds));
+        range.Shoot(B + pressed, release: !holds);
+        Assert.Equal([Math.Round(B + pressed, 2)], range.Starts);         // the reload
+        Assert.Equal(range.Starts, range.Debits);                         // this gem has a cost of its own beside the shot's
+        range.Starts.Clear(); range.Debits.Clear();
+        range.Until(B + pressed + Loaded - 0.01);
+        Assert.Equal(0, range.Session.LoadedBolts(Rounds));
+        range.Until(B + pressed + Loaded + 0.1);
         if (holds) range.Send(range.Now, Release);
-        range.Until(3);
-        range.AssertShots(ready || holds ? [Loaded] : []);
-        Assert.Equal(ready || holds ? 0 : 1, range.Session.LoadedBolts(Rounds));
+        range.Until(B + 4);
+        range.AssertShots(holds ? [pressed + Loaded] : []);
+        Assert.Equal(holds ? 0 : 1, range.Session.LoadedBolts(Rounds));
     }
 
-    // The club neither fires the bolt nor loses it, before the deadline and after; the crossbow then fires it.
+    // The club neither fires the loaded bolt nor loses it; the crossbow then fires it.
     [Theory]
-    [InlineData(0.4)]
-    [InlineData(0.8)]
+    [InlineData(0.9)]
     [InlineData(1.5)]
     public void Another_weapon_does_not_fire_the_loaded_bolt(double tried)
     {
         var range = new Range();
         range.Load();
-        range.Send(0.3, Swap(1));
-        range.Send(tried, Use(Rounds, 5));
-        range.Until(3);
+        range.Send(B + 0.85, Swap(1));
+        range.Shoot(B + tried, release: false, asked: true);
+        range.Until(B + 3);
         range.AssertShots();
-        Assert.Equal(1, range.Session.LoadedBolts(Rounds));
 
-        range.Send(3, Swap(0));
-        range.Until(4);
+        range.Send(B + 3, Swap(0));
+        Assert.Equal(1, range.Session.LoadedBolts(Rounds));
+        range.Until(B + 4);
         range.AssertShots();                                              // the refused use left no hold behind
-        range.Send(4, Use(Rounds, 5), Release);
-        range.Until(6);
+        range.Shoot(B + 4);
+        range.Until(B + 6);
         range.AssertShots(4);
         Assert.Equal(0, range.Session.LoadedBolts(Rounds));
     }
@@ -177,25 +201,24 @@ public class AttackSkillsPoe2TestsCrossbow
     {
         var range = new Range();
         range.Load();
-        range.Send(0.2, Swap(1), Use(Punch, 1), Release);
+        range.Send(B + 0.85, Swap(1), Use(Punch, 1), Release);
         range.Starts.Clear();
-        Assert.Empty(range.Send(0.55, Use(Rounds, 5)));                   // the swing is over, the load is not
-        range.Send(0.6, Swap(0));
-        range.Until(3);
+        Assert.Empty(range.Send(B + 1.2, Use(range.Session.NextAmmoUse(Rounds), 5)));
+        range.Send(B + 1.25, Swap(0));
+        range.Until(B + 3);
         range.AssertShots();
         Assert.Equal(1, range.Session.LoadedBolts(Rounds));
     }
 
     [Fact]
-    public void A_held_load_ends_with_the_swap_and_keeps_its_bolt()
+    public void A_held_reload_ends_with_the_swap_and_keeps_its_bolt()
     {
         var range = new Range();
-        range.Send(0, Use(Rounds, 5));
-        range.Starts.Clear(); range.Debits.Clear();
-        range.Send(0.3, Swap(1));
-        range.Until(2);
-        range.Send(2, Swap(0));
-        range.Until(3);
+        range.Load(release: false);
+        range.Send(B + 0.3, Swap(1));
+        range.Until(B + 2);
+        range.Send(B + 2, Swap(0));
+        range.Until(B + 3);
         range.AssertShots();
         Assert.Equal(1, range.Session.LoadedBolts(Rounds));
     }

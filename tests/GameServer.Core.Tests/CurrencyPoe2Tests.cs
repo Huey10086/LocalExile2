@@ -148,7 +148,7 @@ public class CurrencyPoe2Tests
     public void An_orb_on_the_equipped_wand_makes_it_magic_and_spends_one_orb()
     {
         var saved = new List<IReadOnlyList<SavedItem>>();
-        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 3)], saved);
+        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 3), new SavedItem(Weapon1, 0, 0, Wand.Hash, 1)], saved);
         uint orb = session.MainInventory.Single().Id, wand = session.Weapon1.Single().Id;
 
         var reply = session.Handle(UseOn(Main, orb, Weapon1, wand), 0);
@@ -169,7 +169,8 @@ public class CurrencyPoe2Tests
     [Fact]
     public void The_last_orb_leaves_the_inventory_and_a_refused_use_spends_nothing()
     {
-        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 1), new SavedItem(Main, 1, 0, Wisdom.Hash, 1)]);
+        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 1), new SavedItem(Main, 1, 0, Wisdom.Hash, 1),
+            new SavedItem(Weapon1, 0, 0, Wand.Hash, 1)]);
         uint orb = session.MainInventory[0].Id, scroll = session.MainInventory[1].Id, wand = session.Weapon1.Single().Id;
 
         Assert.Empty(session.Handle(UseOn(Main, scroll, Weapon1, wand), 0));    // a scroll does nothing to an identified wand
@@ -237,8 +238,8 @@ public class CurrencyPoe2Tests
     [Fact]
     public void Plain_items_save_as_before()
     {
-        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 3)]);
-        // the equipment is saved too (wave 40): the starting wand in the main hand, plain as before
+        var session = InWorld([new SavedItem(Main, 0, 0, Transmute.Hash, 3), new SavedItem(Weapon1, 0, 0, Wand.Hash, 1)]);
+        // the equipment is saved too (wave 40): the wand in the main hand, plain as before
         Assert.Equal([new SavedItem(Main, 0, 0, Transmute.Hash, 3), new SavedItem(Weapon1, 0, 0, Wand.Hash, 1)], session.SavedItems);
     }
 
@@ -249,7 +250,7 @@ public class CurrencyPoe2Tests
         var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [wand.Id] = wand };
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
                 Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch), wand)), itemTypes: types, weapon: wand,
-            items: [new SavedItem(Main, 0, 0, Transmute.Hash, 2)], mods: new Poe2ModTable([SpellDamage]), random: new Random(1));
+            items: [new SavedItem(Main, 0, 0, Transmute.Hash, 2), new SavedItem(Weapon1, 0, 0, wand.Hash, 1)], mods: new Poe2ModTable([SpellDamage]), random: new Random(1));
         session.Handle(AreaGenerated, 0);
         Assert.Equal((5, 9), (session.WeaponSpell!.MinimumDamage, session.WeaponSpell.MaximumDamage));
 
@@ -350,7 +351,7 @@ public class CurrencyPoe2Tests
     [Fact]
     public void A_gamepad_uses_the_first_orb_of_a_type_on_an_item()
     {
-        var session = InWorld([new(Main, 0, 0, Transmute.Hash, 2)]);
+        var session = InWorld([new(Main, 0, 0, Transmute.Hash, 2), new(Weapon1, 0, 0, Wand.Hash, 1)]);
         uint wand = session.Weapon1.Single().Id;
         byte[] Use(uint type) => Convert.FromHexString("009000" + type.ToString("X8") + Weapon1.ToString("X8") + wand.ToString("X8") + "000000000100010000");
 

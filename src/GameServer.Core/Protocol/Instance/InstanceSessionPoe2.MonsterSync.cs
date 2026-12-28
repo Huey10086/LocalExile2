@@ -15,13 +15,11 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>The other monsters are bodies to a monster's client path walk: its path search goes round them and its
     /// walk stops at a step into one (<see cref="Poe2Bodies"/>), the rule the client's code applies to a `blocking`
-    /// object (Monster.ot) whose team word has the mover's bit 15. Off by default: the client's own drawing contradicts
-    /// it (distinct Rotting Guards on one cell while walking, and replaying the 2026-12-01 log with it puts the estimates
-    /// further from the client's cells; PORTING-POE2.md, "Monster bodies on the client"), so something must make the
-    /// client skip them. Env Game_POE2_MONSTER_BODIES=1 turns it on for that investigation; it needs the client path walk
-    /// (<see cref="MonsterClientPathEnabled"/>). Wave 85's circles, routing and pushes (Game_POE2_MONSTER_CROWD) are
-    /// gone: they moved the estimates where the client never put its monsters.</summary>
-    public bool MonsterBodiesEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_BODIES") == "1";
+    /// object (Monster.ot) whose team word has the mover's bit 15. On by default: client 1.0 keeps monsters apart by
+    /// their full bodies (PORTING-POE2.md, "Monster bodies on the client"; build 0.5.5 drew them overlapping). Env
+    /// Game_POE2_MONSTER_BODIES=0 turns it off; it needs the client path walk
+    /// (<see cref="MonsterClientPathEnabled"/>).</summary>
+    public bool MonsterBodiesEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_BODIES") != "0";
 
     /// <summary>A monster's melee reach is its MaximumAttackDistance in world units between the two bodies' edges
     /// (<see cref="MonsterCrowd.MeleeReach"/>), not that number in cells from centre to centre plus
@@ -73,11 +71,16 @@ public sealed partial class InstanceSessionPoe2
     public bool MonsterClientReach { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CLIENT_REACH") != "0";
 
     // The i-th monster's Positioned body on the client.
-    private Poe2ClientReach.Body MonsterBody(int i) => Poe2ClientReach.Body.Monster(_monsters[i].Variety?.ObjectSize ?? 0);
+    private Poe2ClientReach.Body MonsterBody(int i) => BodyOf(_monsters[i].Variety);
+
+    // The size its body keeps others off with (tests).
+    internal int BodySizeOf(int i) => MonsterBody(i).Size;
+
+    private static Poe2ClientReach.Body BodyOf(Poe2Monsters.Variety? variety) => variety?.Body ?? Poe2ClientReach.Body.Monster(0);
 
     // The body of what a monster swings at: a minion's (a monster variety), else the player's.
     private Poe2ClientReach.Body TargetBody(uint? target) =>
-        target is uint id && FindMinion(id) is { } m ? Poe2ClientReach.Body.Monster(m.Monster.Variety?.ObjectSize ?? 0) : Poe2ClientReach.Player;
+        target is uint id && FindMinion(id) is { } m ? BodyOf(m.Monster.Variety) : Poe2ClientReach.Player;
 
     // Whether the i-th monster, at the whole cell `at`, starts its melee swing at `foe` now (the client's test, or the
     // reach as before when MonsterClientReach or MonsterBodyReach say so).
@@ -88,13 +91,50 @@ public sealed partial class InstanceSessionPoe2
         int max = Poe2ClientReach.MeleeMaximumDistance(_monsters[i].Attack?.Reach ?? 1, 0, self, body), min = _monsters[i].Variety?.MinimumAttackDistance ?? 0;
         // Too close: the client steps it out to its minimum first, then swings; the server does not walk that step, so it
         // swings from here rather than stand (its chase would not move it away).
-        return Poe2ClientReach.InRange(at, foe, min, max, self, body) || Poe2ClientReach.TooClose(at, foe, min, body);
+        return Poe2ClientReach.InRange(at, foe, min, max, self, body, lineBlockedAt: MonsterStartLine ? LineBlockedAt : null) || Poe2ClientReach.TooClose(at, foe, min, body);
     }
 
     // The next leg of a chase on the walk map: round the walls, keeping the body clear of them. The bodies are the client
     // walk's (ClientPathOf), not the server's leg's.
     private (int X, int Y) ChaseStep(int i, Func<int, int, bool> walkable, (int X, int Y) at, (int X, int Y) goal, double stop) =>
-        GridPath.Next(walkable, at, goal, stop, body: BodyRadius(_monsters[i].Variety));
+        WideStep(BodyOf(_monsters[i].Variety).ObjectSize, ref _monsterStates[i].NarrowSteps, GroundOf(i, walkable), at, goal, stop)
+        ?? GridPath.Next(GroundOf(i, walkable), at, goal, stop, body: BodyRadius(_monsters[i].Variety));
+
+    /// <summary>A walker's way keeps to the cells the client lets it into, those whose walk value is above its object size, so that it rounds a
+    /// corner as widely as its body needs (env <c>Game_POE2_WIDE_WAY</c>, on unless "0"). Without it the way passes the corner of a door or a
+    /// wall within three cells; the client finds no way there for a large body, and it stands at the door.</summary>
+    public bool WideWay { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WIDE_WAY") != "0";
+
+    // Ours: how many legs one that finds no way wide enough takes by the old rule before it is looked for again (a search without an end is long),
+    // and how far from a goal at a wall the place is looked for that it can stand on (no walk value asks for more).
+    private const int NarrowStepsKept = 8, WideCells = 5;
+
+    // The next leg on such a way, or null when there is none: from a place it does not fit itself, or up to a door too narrow for it.
+    private (int X, int Y)? WideStep(int size, ref int narrow, Func<int, int, bool> ground, (int X, int Y) at, (int X, int Y) goal, double stop)
+    {
+        if (!WideWay || size <= 0 || WalkArea is not { } area) return null;
+        if (narrow > 0) { narrow--; return null; }
+        bool Fits(int x, int y) => ground(x, y) && area.Walk(x, y) > size;
+        if (!Fits(goal.X, goal.Y))
+        {
+            (int X, int Y)? near = null;
+            for (int dy = -WideCells; dy <= WideCells; dy++)
+                for (int dx = -WideCells; dx <= WideCells; dx++)
+                    if ((goal.X + dx, goal.Y + dy) is var c && (near is not { } n || Distance(c, goal) < Distance(n, goal)) && Fits(c.Item1, c.Item2)) near = c;
+            if (near is not { } place) return null;
+            if (Distance(place, goal) > stop) (goal, stop) = (place, 0);
+        }
+        var next = GridPath.Next(Fits, at, goal, stop);
+        if (next != at || Distance(at, goal) <= stop) return next;
+        narrow = NarrowStepsKept;
+        return null;
+    }
+
+    // The same for one that sees its goal and walks into range: not to a place in range from which it would no longer see it (ours: it would come out
+    // from behind the wall there and turn back in for good).
+    private (int X, int Y) ChaseInSight(int i, Func<int, int, bool> walkable, (int X, int Y) at, (int X, int Y) goal, double stop) =>
+        ChaseStep(i, walkable, at, goal, stop) is var leg && (stop <= 1 || leg == at || StartLineClear(i, leg, goal, TargetBody(null), named: false))
+            ? leg : ChaseStep(i, walkable, at, goal, 1);
 
     // A monster that has stopped: the teleport that puts the client's object on the estimate when its drift has reached
     // MonsterResyncCells.
@@ -145,6 +185,7 @@ public sealed partial class InstanceSessionPoe2
         if (!MonsterAnchorEnabled || use.TargetId is not uint id || use.SkillId == InstanceNpcsPoe2.InteractSkillId) return;
         if (MonsterIndex(id) is not int i || WaitingToEmerge(i)) return;
         var s = _monsterStates[i];
+        if (now < s.FreeAt && s.MovesIn == s.SwingSequence) return;      // its clip moves it: where the clip has it counts
         var (bx, by) = MonsterPosition(i, now);
         s.Walk.Anchor((use.X, use.Y), now);
         if (s.Hit is not null && !s.Throw) s.SwingFrom = (use.X, use.Y);
@@ -174,8 +215,8 @@ public sealed partial class InstanceSessionPoe2
                 if (value is not null)
                     // Terrain +0x138: at least 3 (0x141d18111), raised by every blocking object to its largest size + 1
                     // (0x141d1ccf0); the player's is 5 (Character.ot: secondary_object_size 4).
-                    value.LargestBody = Math.Max(Math.Max(value.LargestBody, Poe2ClientReach.Player.Size + 1),
-                        _monsters.Count == 0 ? 0 : _monsters.Max(m => (m.Variety?.ObjectSize ?? 0) + 1));
+                    value.LargestBody = Math.Max(Math.Max(value.LargestBody, Math.Max(Poe2ClientReach.Player.Size, LargestStandingBody) + 1),
+                        _monsters.Count == 0 ? 0 : _monsters.Max(m => BodyOf(m.Variety).Size + 1));
                 for (int i = 0; i < _monsterStates.Length; i++)
                     _monsterStates[i].Walk.ClientPath = value is not null && MonsterClientPathEnabled ? ClientPathOf(i, value) : null;
             }
@@ -183,43 +224,143 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The i-th monster's path as the client walks it: a monster's Move from `from` to `aim` (min/max range 0), its size
-    // MonsterVarieties ObjectSize, round the bodies of the player and the minions where the estimates have them at `t`
+    // the body's, round the bodies of the player and the minions where the estimates have them at `t`
     // (with MonsterBodiesEnabled also the other living monsters', the walk cut where it steps into one of them).
     private Func<double, (int X, int Y), (int X, int Y), IReadOnlyList<(int X, int Y)>> ClientPathOf(int i, Poe2Pathfinder.Area area) =>
         (t, from, aim) =>
         {
-            int size = _monsters[i].Variety?.ObjectSize ?? 0;
-            var bodies = new List<Poe2Pathfinder.Body>(_minions.Count + 1 + (MonsterBodiesEnabled ? _monsters.Count : 0));
-            if (_playerLife > 0)
-            {
-                var (px, py) = Walk.Cell(t);
-                bodies.Add(new(px, py, Poe2ClientReach.Player.Size));
-            }
+            // Walls ask only its object size, bodies the larger of the two (as for the player: 0 and 4).
+            int size = MonsterBody(i).Size, walls = MonsterBody(i).ObjectSize;
+            var bodies = BodiesRound(i, t);
+            // Without the way out (MonsterWayOut) a body it already stands in is left out until they are apart again: inside it no step is
+            // free, so the estimate would stand for good.
+            if (!MonsterWayOut) bodies.RemoveAll(b => Poe2Bodies.Blocks(from, size, b));
             foreach (var m in _minions)
-            {
-                var c = m.Walk.Cell(t);
-                int ms = m.Monster.Variety?.ObjectSize ?? 0;
-                bodies.Add(new(c.X, c.Y, ms));
-                if (ms + 1 > area.LargestBody) area.LargestBody = ms + 1;
-            }
-            if (MonsterBodiesEnabled)
-                for (int j = 0; j < _monsters.Count; j++)
-                {
-                    if (j == i || _monsterLife[j] <= 0 || WaitingToEmerge(j)) continue;
-                    // Where the paths it already has put it (a search of its own from here could ask this one back).
-                    var c = _monsterStates[j].Walk.KnownCell(t);
-                    bodies.Add(new(c.X, c.Y, _monsters[j].Variety?.ObjectSize ?? 0));
-                }
+                if (BodyOf(m.Monster.Variety).Size is var ms && ms + 1 > area.LargestBody) area.LargestBody = ms + 1;
             // A unique monster's older search may take 1000 expansions (ObjectMagicProperties rarity 3), another's 100.
             int limit = _monsters[i].Object.Rarity == MonsterRarity.Unique ? 1000 : 100;
-            var path = Poe2Pathfinder.Find(area, from, aim, size, size, bodies, monster: true,
+            var path = Poe2Pathfinder.Find(area, from, aim, walls, size, bodies, monster: true,
                 fallback: (a, s, g, sz, bs, b, coarse) => Poe2Pathfinder.Older(a, s, g, sz, bs, b, coarse, limit));
-            var walked = MonsterBodiesEnabled ? Poe2Bodies.WalkUntilBlocked(path.Waypoints, size, bodies) : path.Waypoints;
+            // A start the client's older search calls blocked (0x1421bd45e): too narrow for the mover, or inside a body. With a
+            // way to walk, the client lets it out. A re-path due since the last tick can begin on a cell that KeepOff has not
+            // asked yet: the client asks every cell before it searches again, so a start inside a body there is no way out.
+            var walk = _monsterStates[i].Walk;
+            bool blocked = MonsterWayOut && (from.X < 0 || from.Y < 0 || from.X >= area.Width || from.Y >= area.Height || area.Walk(from.X, from.Y) <= walls
+                || Poe2Bodies.Blocked(from, size, bodies));
+            if (blocked && path.Waypoints.Count > 0 && walk.LetInto == from) walk.WayOut = true;
+            var walked = MonsterBodiesEnabled ? Poe2Bodies.WalkUntilBlocked(path.Waypoints, size, bodies, walk.WayOut) : path.Waypoints;
             var end = walked.Count > 0 ? walked[^1] : from;
             MonsterTrace?.Invoke(FormattableString.Invariant(
                 $"path {MonsterId(i)} from {from.X},{from.Y} to {aim.X},{aim.Y} end {end.X},{end.Y} n {path.Waypoints.Count} reached {(path.Reached ? 1 : 0)}{(path.Fallback ? " older" : "")}{(ReferenceEquals(walked, path.Waypoints) ? "" : " blocked")}"));
             return walked;
         };
+
+    /// <summary>Whether a monster whose walk begins inside another's body walks out through bodies as the client's does
+    /// (<see cref="Poe2Bodies.WalkUntilBlocked"/>, wayOut; env <c>Game_POE2_MONSTER_WAY_OUT=1</c>). Off: the lab's film of 2026-12-26 does
+    /// not show yet that client and server stay closer together with it.</summary>
+    public bool MonsterWayOut { get; init; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_WAY_OUT") == "1";
+
+    // The walking monsters' steps since the last tick, each asked against the bodies where they are now, as the client's walk asks
+    // every cell it enters (MonsterWalk.KeepOff).
+    private void KeepMonstersApart(double now)
+    {
+        if (!MonsterBodiesEnabled) return;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_monsterLife[i] <= 0 || WaitingToEmerge(i)) continue;
+            List<Poe2Pathfinder.Body>? bodies = null;
+            int size = MonsterBody(i).Size, k = i;
+            var walk = _monsterStates[i].Walk;
+            if (MonsterWayOut) walk.KeepOff(now, cell => Poe2Bodies.Blocked(cell, size, bodies ??= BodiesRound(k, now)));
+            // Out of a body it already stands in, a step that does not lead nearer is free.
+            else walk.KeepOff(now, (leaves, enters) =>
+            {
+                foreach (var b in bodies ??= BodiesRound(k, now))
+                {
+                    if (!Poe2Bodies.Blocks(enters, size, b)) continue;
+                    if (!Poe2Bodies.Blocks(leaves, size, b) || Squared(enters, b) < Squared(leaves, b)) return true;
+                }
+                return false;
+            });
+        }
+        static long Squared((int X, int Y) c, Poe2Pathfinder.Body b) => (long)(c.X - b.X) * (c.X - b.X) + (long)(c.Y - b.Y) * (c.Y - b.Y);
+    }
+
+    // The bodies in the i-th monster's way at `t`: the player's, the checkpoints', the minions' and (with MonsterBodiesEnabled) the other living
+    // monsters'.
+    private List<Poe2Pathfinder.Body> BodiesRound(int i, double t)
+    {
+        var bodies = new List<Poe2Pathfinder.Body>(_minions.Count + 1 + (MonsterBodiesEnabled ? _monsters.Count : 0));
+        if (_playerLife > 0)
+        {
+            // Only looked at: a projectile asks where a monster will be, and that must not walk the player there already.
+            var (px, py) = Walk.Peek(t).Cell;
+            bodies.Add(new(px, py, Poe2ClientReach.Player.Size));
+        }
+        bodies.AddRange(FixedBodiesRound(i, t));
+        bodies.AddRange(MinionBodies(t));
+        if (MonsterBodiesEnabled)
+            for (int j = 0; j < _monsters.Count; j++)
+            {
+                if (j == i || _monsterLife[j] <= 0 || WaitingToEmerge(j)) continue;
+                // The cell its walk was last let into (a search of its own from here could ask this one back).
+                var c = _monsterStates[j].Walk.StandsOn(t);
+                bodies.Add(new(c.X, c.Y, MonsterBody(j).Size));
+            }
+        return bodies;
+    }
+
+    private (double At, Poe2Pathfinder.Body[] Bodies) _standsAt = (double.NaN, []);
+
+    // What stands in the area, asked once for all who walk at that time.
+    private Poe2Pathfinder.Body[] StandingAt(double t)
+    {
+        if (_standsAt.At != t) _standsAt = (t, [.. StandingBodies()]);
+        return _standsAt.Bodies;
+    }
+
+    // Those no push moves.
+    private IEnumerable<Poe2Pathfinder.Body> FixedBodiesRound(int i, double t)
+    {
+        // Checkpoint.ot is blocking, object_size 2 (Siro's melee ended a step before one in the client, look-join-boss2-rec2 53.4 s; ours went on).
+        // The other blocking things (people, chests, the stash, essence crystals, quest blockers) by the same rule: inferred from it, no film of one.
+        if (CheckpointsBlockWalk && StandingBodiesOn) foreach (var b in StandingAt(t)) yield return b;
+        else if (CheckpointsBlockWalk) foreach (int k in _checkpoints) yield return new(_objects[k].GridX, _objects[k].GridY, CheckpointFootprint);
+        foreach (var b in IceBefore(i, t)) yield return b;
+        foreach (var b in WallBefore(i, t)) yield return b;
+        foreach (var b in CrystalsBefore(i)) yield return b;
+    }
+
+    private IEnumerable<Poe2Pathfinder.Body> MinionBodies(double t)
+    {
+        foreach (var m in _minions)
+        {
+            if (m.Ridden) continue;     // out of the body grid
+            var c = m.Walk.Cell(t);
+            yield return new(c.X, c.Y, BodyOf(m.Monster.Variety).Size);
+        }
+    }
+
+    /// <summary>Where the k-th monster appears for a spawn at <paramref name="cell"/>: the nearest cell it can walk from. The
+    /// client's path search opens a cell only when its walk value is above the object_size (<see cref="Poe2Pathfinder"/>), so
+    /// one put at a wall's foot (value 1) finds no way out (two of the Miller's Drowned, live 2026-12-25), and one that starts
+    /// inside another's body walks through bodies until it is out (<see cref="Poe2Bodies.WalkUntilBlocked"/>). That the official server moves the summoned monster to the nearest such
+    /// cell is not known.</summary>
+    internal (int X, int Y) StandingCell(int k, (int X, int Y) cell, double now)
+    {
+        int size = MonsterBody(k).Size, walls = MonsterBody(k).ObjectSize;
+        var bodies = new List<Poe2Pathfinder.Body>();
+        for (int j = 0; MonsterBodiesEnabled && j < _monsters.Count; j++)
+        {
+            if (j == k || _dormant[j] || !MeetsShots(j) || WaitingToEmerge(j)) continue;     // (a form that gave way: the next one stands on its cell)
+            var c = _monsterStates[j].Walk.KnownCell(now);
+            bodies.Add(new(c.X, c.Y, MonsterBody(j).Size));
+        }
+        bool Free(int x, int y) => WalkableCell(x, y)
+            && (_walkArea is not { } area || x >= 0 && y >= 0 && x < area.Width && y < area.Height && area.Walk(x, y) > walls)
+            && !bodies.Any(b => Poe2Bodies.Blocks((x, y), size, b));
+        return Free(cell.X, cell.Y) ? cell : NearestOpen(cell, Free) ?? cell;
+    }
 
     // Centre distance from the i-th monster's estimate (fractional) to a cell.
     private double DistanceFrom(int i, (int X, int Y) to, double now)

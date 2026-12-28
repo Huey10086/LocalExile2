@@ -5,7 +5,8 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 monsters' ranged attacks: the Vile Imp's sling (PORTING-POE2.md, wave 45).</summary>
-public class RangedMonstersPoe2Tests
+[Collection(SharedState.Name)]
+public class RangedMonstersPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -15,7 +16,7 @@ public class RangedMonstersPoe2Tests
     // SlingUrchin1 as monster_varieties.py writes it: its combo melee (five additional stat sets) and its sling,
     // UrchinSlingProjectile (GrantedEffects 1732: SlingUrchinProjectile, 2250 units/s, radius 2, −40 % action distance,
     // the shot leaving at 896 ms of its 1320 ms attack).
-    static readonly Poe2Monsters.Variety SlingImp = new("Metadata/Monsters/Urchins/SlingUrchin1", 234,
+    internal static readonly Poe2Monsters.Variety SlingImp = new("Metadata/Monsters/Urchins/SlingUrchin1", 234,
         [.. MonsterObjectPoe2.BaseComponents], Name: "Vile Imp", AttackSpeed: 1320, MinimumAttackDistance: 4,
         MaximumAttackDistance: 6, MovementSpeed: 37, ObjectSize: 2, MaxAgroRange: 105, AttackEffect: 1204,
         AttackLevels: [[1, 21399, 26781, 26782, 26783, 26784, 26785, 26786]],
@@ -81,6 +82,18 @@ public class RangedMonstersPoe2Tests
     }
 
     [Fact]
+    public void The_lab_is_told_of_a_shot_that_hits()
+    {
+        var session = InWorld(220);
+        var told = new List<string>();
+        session.MonsterTrace = l => { if (l.StartsWith("blow ", StringComparison.Ordinal)) told.Add(l); };
+        for (double t = 0; t <= 1.3; t += 0.05) session.Tick(t);
+        string line = Assert.Single(told);
+        Assert.Contains(" kind=shot at=220,200 shape=path ", line);
+        Assert.EndsWith("inside=1 result=hit", line);
+    }
+
+    [Fact]
     public void The_generators_ranged_entry_loads()
     {
         string path = Path.GetTempFileName();
@@ -99,6 +112,117 @@ public class RangedMonstersPoe2Tests
             Assert.False(v.AttackMinion);
         }
         finally { File.Delete(path); }
+    }
+
+    // A later act's monster without a kit, its skill with the fields monster_varieties.py writes for the record (the
+    // numbers are the test's): its projectiles are shared between its clip's contacts.
+    static readonly Poe2Monsters.Variety Spitter = SlingImp with
+    {
+        Ranged = SlingImp.Ranged! with
+        {
+            Active = "monster_projectile_spell", UseTarget = true, SkillId = 1001, Types = ["Spell", "Projectile"], Spell = new(1, 0, 0.8, 1.2), ContactsMs = [500, 800, 1100], ReleaseMs = 500,
+            Stats = new Dictionary<string, int> { ["number_of_additional_projectiles"] = 3 },
+            Flags = ["base_is_projectile", "distribute_projectiles_over_contact_points"],
+        },
+    };
+
+    [Fact]
+    public void Without_a_kit_the_record_still_makes_the_client_fire()
+    {
+        var keys = Poe2SkillStatKeys.ByName;
+        var stats = Poe2Monsters.Skill(Poe2Monsters.RangedOf(Spitter, Level1)!).RecordStats!.ToDictionary(s => s.Key, s => s.Value);
+
+        Assert.Equal(1, stats[keys["skill_fires_projectiles"]]);
+        Assert.Equal(1, stats[keys["virtual_base_number_of_projectiles"]]);
+        Assert.Equal(1001, stats[keys["skill_behaviour_variation"]]);
+        Assert.Equal(4, Poe2Monsters.RangedOf(Spitter, Level1)!.Projectile!.Volley!.Count);
+        // A file written before the fields: the record as before, one projectile.
+        Assert.Null(Poe2Monsters.Skill(Poe2Monsters.RangedOf(SlingImp, Level1)!).SkillStats);
+    }
+
+    // The releases of a variety's throws until a time, ticked every 10 ms.
+    static List<(double At, int[] Clones)> Releases(Poe2Monsters.Variety variety, double until)
+    {
+        var session = InWorld(220, variety: variety);
+        var releases = new List<(double At, int[] Clones)>();
+        var last = session.LastMonsterVolley;
+        for (int n = 0; n <= until * 100; n++)
+        {
+            session.Tick(n / 100.0);
+            if (ReferenceEquals(last, session.LastMonsterVolley)) continue;
+            last = session.LastMonsterVolley;
+            releases.Add((n / 100.0, [.. last.Select(f => (int)f.CloneIndex)]));
+        }
+        return releases;
+    }
+
+    [Fact]
+    public void Without_a_kit_contacts_past_the_attack_time_still_release_one_by_one()
+    {
+        // The Surgical Experimentalist's case: its clip's contacts begin after its AttackSpeed (1.32 s here).
+        var releases = Releases(Spitter with { Ranged = Spitter.Ranged! with { ReleaseMs = 2000, ContactsMs = [2000, 2300, 2600] } }, 4.5);
+
+        Assert.Equal([[2, 3], [4], [5]], releases.Select(r => r.Clones));     // no second throw before the last contact
+        Assert.Equal([2.0, 2.3, 2.6], releases.Select(r => r.At), (a, b) => Math.Abs(a - b) < 0.011);
+        // Without the list of contacts: the whole volley at the known release, not half-way through the attack time.
+        Assert.Equal(2.0, Releases(Spitter with { Ranged = Spitter.Ranged! with { ReleaseMs = 2000, ContactsMs = null } }, 2.5).Single().At, 0.011);
+    }
+
+    [Fact]
+    public void Contacts_due_in_one_tick_release_in_that_tick()
+    {
+        var session = InWorld(220, variety: Spitter with { Ranged = Spitter.Ranged! with { ContactsMs = [500, 500, 500, 500] } });
+        session.Tick(0);
+        session.Tick(0.51);
+
+        Assert.Equal(5, session.LastMonsterVolley.Single().CloneIndex);         // the fourth of four
+    }
+
+    [Fact]
+    public void Without_a_kit_a_projectile_deals_its_own_skills_damage()
+    {
+        static Poe2Monsters.ShotProjectile Shot(Poe2Monsters.RangedSkill r) => Poe2Monsters.RangedOf(SlingImp with { Ranged = r }, Level1)!.Projectile!;
+        var hand = Poe2Monsters.RangedOf(SlingImp, Level1)!;
+        var spell = new Poe2MonsterSkills.SpellData(2, 0, 0.8, 1.2);
+        var weapon = SlingImp.Ranged! with { Active = "monster_projectile_weapon", Multiplier = -2500 };
+
+        Assert.Equal((hand.MinimumDamage, hand.MaximumDamage), hand.Projectile!.Damage);    // a file without the fields
+        Assert.Equal(Poe2MonsterSkills.Scaled(hand, 0.75), Shot(weapon).Damage);
+        Assert.Equal(Poe2MonsterSkills.SpellHit(spell, 0, 1), Shot(weapon with { Active = "monster_projectile_spell", Multiplier = 0, Spell = spell }).Damage);
+        // The hand's numbers stay in the record.
+        Assert.Equal(hand.MaximumDamage, Poe2Monsters.RangedOf(SlingImp with { Ranged = weapon }, Level1)!.MaximumDamage);
+        // base_deal_no_damage: nothing of its own, only its part's.
+        var harmless = weapon with { Flags = ["base_deal_no_damage"], Spell = spell };
+        Assert.True(Shot(harmless).DealsNothing);
+        var burst = Shot(harmless with { Part = new("GSBurst", "geometry_spell", 0, spell) });
+        Assert.False(burst.DealsNothing);
+        Assert.Equal(Poe2MonsterSkills.SpellHit(spell, 0, 1), burst.Damage);
+    }
+
+    [Fact]
+    public void Without_a_kit_the_hit_takes_the_projectiles_damage()
+    {
+        int Taken(Poe2Monsters.RangedSkill r)
+        {
+            var session = InWorld(220, variety: SlingImp with { Ranged = r });
+            for (int n = 0; n <= 125; n++) session.Tick(n / 100.0);
+            return 58 - (int)session.PlayerLife;
+        }
+        var spell = SlingImp.Ranged! with { Active = "monster_projectile_spell", UseTarget = true, Types = ["Spell", "Projectile"], Flags = ["base_is_projectile"],
+            Spell = new(4, 0, 1, 1) };
+
+        Assert.Equal(Poe2MonsterSkills.SpellHit(spell.Spell!, 0, 1).Max, Taken(spell));
+        Assert.Equal(0, Taken(spell with { Flags = ["base_is_projectile", "base_deal_no_damage"] }));
+    }
+
+    [Fact]
+    public void Without_a_kit_it_releases_at_every_contact_too()
+    {
+        var releases = Releases(Spitter, 1.25);
+
+        // 4 projectiles over 3 contacts: 2, 1, 1.
+        Assert.Equal([[2, 3], [4], [5]], releases.Select(r => r.Clones));
+        Assert.Equal([0.5, 0.8, 1.1], releases.Select(r => r.At), (a, b) => Math.Abs(a - b) < 0.011);
     }
 
     [Fact]
@@ -131,20 +255,20 @@ public class RangedMonstersPoe2Tests
         // 500 ms), before the life update (InstanceSessionPoe2.Stun.cs).
         var imp = new Poe2Monster(SlingImp.Id, SlingImp.Row, 1, new MonsterObjectPoe2(220, 200, 20, MonsterObjectPoe2.BaseComponents),
             SlingImp, Level1, Poe2Monsters.AttackOf(SlingImp, Level1), Poe2Monsters.RangedOf(SlingImp, Level1));
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 12, Skills: WarriorSkills),
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 24, Skills: WarriorSkills),
             monsters: [imp], random: new Random(1)) { StunMessages = true };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         session.Tick(0);
         session.Tick(0.95);
         var hit = session.Tick(1.0);
 
-        // 4 damage: 8 stun (physical, not melee) against 12 life: 67 %; the stun roll's first draw (seed 82) is 0.57.
-        Assert.Equal(8, session.PlayerLife);
+        // 9 damage (10 ± 20 %, the first draw of seed 1): 18 stun (physical, not melee) against 24 life: 75 %; the stun roll's first draw (seed 82) is 0.57.
+        Assert.Equal(15, session.PlayerLife);
         Assert.True(session.PlayerStunned(1.0));
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
         var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
             InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone);
-        Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 8)], hit);
+        Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 15)], hit);
     }
 
     [Fact]

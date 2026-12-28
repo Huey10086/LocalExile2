@@ -64,7 +64,8 @@ public static class Poe2ProjectileCount
         int spiral = stat("base_number_of_projectiles_in_spiral_nova");
         int attacks = stat("skill_is_attack") != 0 ? stat("attacks_number_of_additional_projectiles") : 0;
         int melee = stat("skill_is_melee_skill") != 0 ? stat("melee_attacks_number_of_additional_projectiles") : 0;
-        int totem = stat("skill_is_totemified") != 0 ? stat("totem_number_of_additional_projectiles") : 0;
+        // 1.0 (0x14278e11b) reads skill_used_by_totem where build 26744644 read skill_is_totemified.
+        int totem = stat("skill_is_totemified") != 0 || stat("skill_used_by_totem") != 0 ? stat("totem_number_of_additional_projectiles") : 0;
         int spells = stat("casting_spell") != 0 ? stat("spells_number_of_additional_projectiles") : 0;
         int hit = stat("number_of_times_have_been_hit_recently") != 0 ? stat("number_of_additional_projectiles_if_you_have_been_hit_recently") : 0;
         int moved = stat("have_used_movement_skill_recently") != 0 ? stat("number_of_additional_projectiles_if_you_have_used_movement_skill_recently") : 0;
@@ -84,6 +85,19 @@ public static class Poe2ProjectileCount
         int accuracy = stat("main_hand_accuracy_rating") >= 3000 ? stat("number_of_additional_arrows_while_main_hand_accuracy_is_3000_or_more") : 0;
         return unchecked(accuracy + dash + UnscaledAdditionalProjectiles(stat) + stat("number_of_additional_arrows"));
     }
+
+    /// <summary><c>combined_projectile_count_+permyriad_final</c> as 1.0's calculator 0x14278f040 makes it: the finals multiplied, twice as
+    /// many or a skill's own final with a weapon in each hand; rounded to the nearest.</summary>
+    public static int CombinedFinal(Func<string, int> stat)
+    {
+        static float Factor(int percent) => Math.Max(0f, (percent + 100) / 100f);
+        bool dual = stat(Poe2PassiveStats.DualWielding) != 0;
+        float x = Factor(stat("number_of_projectiles_+%_final_from_skill")) * 10000f * Factor(stat("support_auto_shotgun_projectile_count_+%_final"));
+        x = x * Factor(dual ? stat(DualWieldingFinal) : 0) * (dual && stat("double_number_of_projectiles_from_dual_wielding") != 0 ? 2 : 1) - 10000f;
+        return (int)(x + (x > 0 ? 0.5f : -0.5f));
+    }
+
+    public const string DualWieldingFinal = "active_skill_projectile_count_+%_final_while_dual_wielding";
 
     /// <summary>0x141b1b230: the count <paramref name="baseCount"/> with the additional projectiles and the final
     /// permyriad (<paramref name="applyModifiers"/> = the third argument, <paramref name="extraPercent"/> the fifth).
@@ -122,6 +136,46 @@ public static class Poe2ProjectileCount
         return Math.Max(minimum, n);
     }
 
+    /// <summary>The record's stat with the chance of <see cref="ExtraChance"/>.</summary>
+    public const string ExtraChanceStat = "virtual_chance_to_fire_1_additional_projectile_%_with_rollover";
+
+    /// <summary>The player's chance (percent, over 100 rolls over) to fire one more projectile with a skill: the tree's and
+    /// the items' chance_to_fire_1_additional_projectile_%_with_rollover, and for a bow's skill the bow attacks' own.</summary>
+    public static int ExtraChance(IReadOnlyDictionary<string, int>? player, bool bow) => player is null ? 0 :
+        Math.Max(0, player.GetValueOrDefault("chance_to_fire_1_additional_projectile_%_with_rollover")
+            + (bow ? player.GetValueOrDefault("chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks") : 0));
+
+    /// <summary>The projectiles that chance adds to a volley, as the 1.0 client rolls them (build 27491293, 0x141d7c04f): one
+    /// for every whole 100, and one more when the rest is over a roll of 0 to 99 of TinyMT seeded with the action's sequence,
+    /// clone index, caster, its hit count and repeats, 0x145ea and two zeros. A use the server starts has the same sequence
+    /// every time, so with it the client's roll is the same every time too.</summary>
+    public static int RolledExtra(int chance, uint sequence, uint caster) => Rolled(chance, sequence, caster, 0x145ea);
+
+    /// <summary>The record's stats a volley's further rolls and its rain's arrows are read from.</summary>
+    public const string TwoMoreChance = "virtual_chance_to_fire_2_additional_projectiles_%", MergingDoubles = "merging_skills_%_chance_to_fire_doubled_amount_of_projectiles",
+        DaggerDoubles = "dagger_skills_%_chance_to_fire_doubled_amount_of_projectiles",
+        BowRainArrows = "bow_rain_skills_number_of_arrows_+%", RepeatChance = "repeatable_attacks_repeat_chance_%",
+        ChainChance = "additional_chain_chance_%", WeaponChainChance = "main_hand_local_additional_attack_chain_chance_%";
+
+    /// <summary>Whether an action's projectiles chain once more: one roll for all of them (0x141d7c27a to 0x141d7c329), at most one.</summary>
+    public static bool ChainsOnceMore(int chance, uint sequence, uint caster) => Rolled(Math.Clamp(chance, 0, 100), sequence, caster, 0) > 0;
+
+    /// <summary>All an action rolls of its volley, from the one source (0x141d7bfc0 to 0x141d7c27a) in the client's order: one more,
+    /// two more (virtual_chance_to_fire_2_additional_projectiles_%), and the doubled count of a dagger's (0x141d7c1ac) or a Merging skill. Each draws only when its
+    /// chance is not 0.</summary>
+    public static (int Extra, bool Doubled) RolledVolley(int chance, int two, int doubles, uint sequence, uint caster, int dagger = 0)
+    {
+        var mt = new Poe2TinyMt(sequence, 0, caster, 0, 0, 0x145ea, 0, 0);
+        int extra = chance <= 0 ? 0 : chance / 100 + (chance % 100 > mt.Range(0, 99) ? 1 : 0);
+        if (two > 0 && two > mt.Range(0, 99)) extra += 2;
+        bool doubled = dagger > 0 && dagger > mt.Range(0, 99);
+        return (extra, doubles > 0 && doubles > mt.Range(0, 99) || doubled);
+    }
+
+    /// <summary>How often a chance that rolls over 100 % comes in one action, with the salt the client seeds that roll with.</summary>
+    public static int Rolled(int chance, uint sequence, uint caster, uint salt) => chance <= 0 ? 0
+        : chance / 100 + (chance % 100 > new Poe2TinyMt(sequence, 0, caster, 0, 0, salt, 0, 0).Range(0, 99) ? 1 : 0);
+
     /// <summary>The volley's count (0x141b19bd0): <c>number_of_projectiles_override</c>, else the action's vtable +0x918
     /// (<see cref="Count"/>; 1 for a MonsterMortar whose row's byte +0x38 is set, <paramref name="mortarSingle"/>).</summary>
     public static int Volley(Func<string, int> stat, ActionKind kind, bool mortarSingle = false)
@@ -130,6 +184,16 @@ public static class Poe2ProjectileCount
         if (over != 0) return over;
         return mortarSingle ? 1 : Count(stat, kind);
     }
+
+    internal static readonly string[] KeepsCount =
+    [
+        "number_of_projectiles_cannot_be_modified", "modifiers_to_projectile_count_do_not_apply",
+        "modifiers_to_number_of_projectiles_instead_apply_to_splitting",
+        "modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces",
+        "modifiers_to_number_of_projectiles_instead_apply_to_terrain_only_chains", "spectral_spiral_weapon_base_number_of_bounces",
+        "base_modifiers_to_number_of_projectiles_instead_apply_to_repeats",
+        "base_modifiers_to_number_of_projectiles_instead_apply_to_number_of_impales_inflicted",
+    ];
 
     /// <summary>
     /// A skill's stats with the virtual stats a record carries filled in (the record's lookup 0x1426bf120 runs no
@@ -144,8 +208,13 @@ public static class Poe2ProjectileCount
         int virtualBase = !fires ? 0
             : stat("lightning_strike_base_number_of_projectiles_per_power_charge") != 0 ? Math.Max(0, b) : Math.Max(1, b);
         int projectiles = UnscaledAdditionalProjectiles(stat), arrows = UnscaledAdditionalArrows(stat);
+        // 1.0's number_of_projectiles_does_not_get_modified (0x14278ee60).
+        bool kept = Protocol.Poe2Build.Is100 && KeepsCount.Any(n => stat(n) != 0);
+        int final = Protocol.Poe2Build.Is100 ? CombinedFinal(stat) : 0;
         return name => name switch
         {
+            "combined_projectile_count_+permyriad_final" => final != 0 ? final : stat(name),
+            "number_of_projectiles_does_not_get_modified" => kept ? 1 : stat(name),
             "skill_fires_projectiles" => fires ? 1 : 0,
             "virtual_base_number_of_projectiles" => virtualBase,
             "unscaled_number_of_additional_projectiles" => projectiles,

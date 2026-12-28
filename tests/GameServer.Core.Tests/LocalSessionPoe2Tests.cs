@@ -84,17 +84,17 @@ public class LocalSessionPoe2Tests
             var entry = Send(session, (current ? "00A6" : "009A") + "003533F5D53A64F181", 0);
             Assert.True(session.InWorld);
             int[] expected = Poe2Build.Is101
-                ? [0x29, 0x31b, 0xec, 0xeb, 0x28, 0x319, 0x71, 0x75, 0x3f, 0x2fc]
+                ? [0x29, 0x31b, 0xec, 0xeb, 0x3f, 0x28, 0x319, 0x71, 0x75, 0x2fc]
                 : current
-                ? [0x29, 0x31b, 0xec, 0xeb, 0x28, 0x319, 0x71, 0x3f, 0x2fc]
-                : [0x24, 0x2fa, 0xdf, 0xde, 0x23, 0x2f8, 0x66, 0x3a, 0x2db];
+                ? [0x29, 0x31b, 0xec, 0xeb, 0x3f, 0x28, 0x319, 0x71, 0x2fc]
+                : [0x24, 0x2fa, 0xdf, 0xde, 0x3a, 0x23, 0x2f8, 0x66, 0x2db];
             Assert.Equal(expected, entry.Select(m => (int)Id(ids.ToWire(m))));
             const int width = InstanceInventoriesPoe2.AddInventoryLength;
-            var grids = ids.ToWire(entry[2], width);
+            var grids = ids.ToWire(entry[2]);
             Assert.Equal(((Poe2Build.Is101 ? 138 : current ? 134 : 121) + 4) * width, grids.Length);
             for (int i = 0; i < grids.Length; i += width)
                 Assert.Equal(expected[2], (int)BinaryPrimitives.ReadUInt16BigEndian(grids.AsSpan(i)));
-            Assert.Equal(33, entry[5][2]);
+            Assert.Equal(33, entry[6][2]);
             Send(session, current ? "023C00" : "022100", 0.01);
             var frame = ids.ToWire(Assert.Single(new Poe2FrameClock(0).End(0.033)));
             Assert.Equal(current ? 0x318 : 0x2f7, (int)Id(frame));
@@ -256,7 +256,7 @@ public class LocalSessionPoe2Tests
         public string Saved()
         {
             var r = Handle(new() { Op = "resolve" });
-            return State(r.Experience, r.Gold, r.Items!, r.Stash!);
+            return State(r.Experience, r.Gold, r.Items ?? [], r.Stash!);
         }
 
         public static string State(uint experience, uint gold, IEnumerable<SavedItem> items, IEnumerable<SavedItem> stash) =>

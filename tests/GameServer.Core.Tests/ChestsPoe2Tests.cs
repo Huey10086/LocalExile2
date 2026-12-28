@@ -37,10 +37,11 @@ public class ChestsPoe2Tests
     sealed class Saved { public IReadOnlyList<int>? Opened; }
 
     // The player at (200, 200) walking 10 cells/s; no monsters, exits or server objects: chest i is 0x1001 + i.
-    static InstanceSessionPoe2 Session(Saved saved, IReadOnlyList<ChestObjectPoe2> chests, IEnumerable<int>? opened = null)
+    static InstanceSessionPoe2 Session(Saved saved, IReadOnlyList<ChestObjectPoe2> chests, IEnumerable<int>? opened = null,
+        Func<int, int, bool>? walkable = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
-            walkSpeed: 10, random: new Random(3), chests: chests, openedChests: opened, onChests: list => saved.Opened = list,
+            walkSpeed: 10, random: new Random(3), walkable: walkable, chests: chests, openedChests: opened, onChests: list => saved.Opened = list,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom });
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -101,6 +102,20 @@ public class ChestsPoe2Tests
         Assert.Contains(notes, n => n.Contains("HagCauldron"));
     }
 
+    [Theory]
+    [InlineData("Metadata/Chests/MossyChest11", 0)]
+    [InlineData("magic:Metadata/Chests/MossyChest11", 1)]
+    [InlineData("magic Metadata/Chests/MossyChest11", 1)]
+    [InlineData("magicMetadata/Chests/MossyChest11", 1)]
+    [InlineData("rare:Metadata/Chests/MossyChest11", 2)]
+    [InlineData("rareMetadata/Chests/MossyChest11", 2)]
+    public void A_rooms_named_point_places_a_chest_of_the_rarity_before_its_name(string point, byte rarity)
+    {
+        var chest = Assert.Single(Poe2Chests.FromLevel([new(point, null, null, 5, 6, 0), new(point, null, null, 5, 6, 0), new("mapboss", null, null, 1, 1, 0)],
+            Poe2Chests.Parse([Mossy], []), new Random(1)));
+        Assert.Equal((Mossy.Id, 5, 6, rarity), (chest.TypePath, chest.GridX, chest.GridY, chest.Rarity));
+    }
+
     [Fact]
     public void The_pool_is_scattered_on_open_ground_away_from_the_arrival()
     {
@@ -116,6 +131,28 @@ public class ChestsPoe2Tests
         Assert.All(chests.Where(c => c.TypePath == Mossy.Id), c =>
             Assert.True(Math.Abs(c.GridX - 200) + Math.Abs(c.GridY - 200) >= Poe2Chests.ClearOfArrival));
         Assert.Equal(chests.Select(c => (c.TypePath, c.GridX, c.GridY)), again.Select(c => (c.TypePath, c.GridX, c.GridY)));
+    }
+
+    [Fact]
+    public void A_chest_can_give_a_unique_that_no_monster_alone_drops()
+    {
+        var ring = new Poe2Items.ItemType("Metadata/Items/Rings/FourRing1", 2583, "Iron Ring", 77, 1, 1, 1, 5, ["Base", "Mods"], ItemClass: 5, ClassName: "Ring");
+        var words = new HashSet<uint>();
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills), walkSpeed: 10, random: new Random(seed),
+                chests: [Poe2Chests.Of(Mossy, 205, 200) with { ItemRarity = 100_000_000 }], itemTypes: new Dictionary<string, Poe2Items.ItemType> { [ring.Id] = ring })
+            {
+                Uniques = new([new("Any", ring.Id), new("Boss's", ring.Id, OnlyFrom: ["Boss"])],
+                    (u, level, _) => Poe2Items.Create(ring) with { Rarity = ItemRarity.Unique, ItemLevel = (byte)level, NameWords = [u.Name == "Any" ? 1u : 2u] }),
+            };
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            session.Handle(Click(session.ChestId(0)), 0);
+            for (double t = 1; t < 6; t++) session.Tick(t);
+            Assert.True(session.Chests[0].Opened);
+            words.UnionWith(session.GroundItems.Values.SelectMany(g => g.Item.NameWords ?? []));
+        }
+        Assert.Equal([1u], words);
     }
 
     [Fact]
@@ -135,24 +172,56 @@ public class ChestsPoe2Tests
     {
         var saved = new Saved();
         var session = Session(saved, [Poe2Chests.Of(Mossy, 230, 200)]);
+        session.DropFlight = true;
 
         var echo = session.Handle(Click(0x1001), 0);
         Assert.Single(echo);
         Assert.Equal(InstanceSkillsPoe2.ActionStartedId, (ushort)(echo[0][0] << 8 | echo[0][1]));
-        Assert.Empty(session.Tick(2.0));                              // 30 cells off, reach 3 + 1: 2.6 s of walking
+        Assert.Empty(session.Tick(1.1));                              // 30 cells off, in range from 14 (1.0: 18)
         var opened = session.Tick(2.7);
 
         // The chest the client has opens (0x1e4, the player the opener: its open clip plays); it is not created again.
         Assert.Equal(ChestObjectPoe2.OpenedMessage(0x1001, InstanceSessionPoe2.DefaultPlayerId), opened[0]);
         Assert.DoesNotContain(opened, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)));
         Assert.True(opened.Count > 1);                                // then the drops
-        Assert.All(session.GroundItems, g => Assert.Equal((230, 200), (g.Value.GridX, g.Value.GridY)));
+        var cells = session.GroundItems.OrderBy(g => g.Key).Select(g => (X: g.Value.GridX, Y: g.Value.GridY)).ToList();
+        Assert.Equal((230, 200), cells[0]);
+        Assert.Equal(cells.Count, cells.Distinct().Count());
+        Assert.All(cells, c => Assert.InRange(Math.Sqrt((c.X - 230) * (c.X - 230) + (c.Y - 200) * (c.Y - 200)), 0, Poe2DropCells.Radius));
+        Assert.All(session.GroundItems, g => Assert.Contains(opened, m => m.SequenceEqual(DropFlightPoe2Tests.Created(g.Key, g.Value, falling: true))));
         Assert.All(session.GroundItems.Keys, id => Assert.True(id >= 0x1002));
         Assert.Equal([0], saved.Opened);
         Assert.True(session.Chests[0].Opened);
 
         Assert.Empty(session.Handle(Click(0x1001), 3));               // opened: nothing more
         Assert.Empty(session.Tick(10));
+    }
+
+    [Fact]
+    public void Chests_opened_beside_each_other_put_every_item_on_a_cell_of_its_own()
+    {
+        var session = Session(new(), [.. Enumerable.Range(0, 6).Select(k => Poe2Chests.Of(Mossy, 210, 200 + k % 2))]);
+        session.LayDown(Poe2Items.Create(Wisdom, 1), 210, 200);
+        for (uint k = 0; k < 6; k++) { session.Handle(Click(0x1001 + k), 3 * k); session.Tick(3 * k + 2.9); }
+
+        Assert.All(session.Chests, c => Assert.True(c.Opened));
+        Assert.True(session.GroundItems.Count > 6);
+        Assert.Equal(session.GroundItems.Count, session.GroundItems.Values.Select(g => (g.GridX, g.GridY)).Distinct().Count());
+    }
+
+    // The tiles' coffins and cadavers stand up to 9 cells inside their wall.
+    [Fact]
+    public void A_chest_in_a_wall_is_opened_from_the_open_ground_before_it()
+    {
+        var session = Session(new(), [Poe2Chests.Of(Mossy, 230, 200)], walkable: (x, _) => x <= 221);
+        session.Handle(Click(0x1001), 0);
+        session.Tick(4);
+
+        Assert.True(session.Chests[0].Opened);
+        Assert.Equal((221, 200), session.PlayerCellAt(4));
+        Assert.NotEmpty(session.GroundItems);
+        Assert.Equal((221, 200), session.GroundItems.OrderBy(g => g.Key).Select(g => (g.Value.GridX, g.Value.GridY)).First());
+        Assert.All(session.GroundItems, g => Assert.True(g.Value.GridX <= 221));
     }
 
     [Fact]

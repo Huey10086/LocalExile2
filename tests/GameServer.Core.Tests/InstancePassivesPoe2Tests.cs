@@ -49,7 +49,7 @@ public class InstancePassivesPoe2Tests
 
     // The base list and the two weapon-set lists (InstanceCombatPoe2.PlayerStatsUpdate).
     static byte[][] Stats(params (ushort Node, ushort Choice)[] allocations) =>
-        [.. InstanceCombatPoe2.PlayerStatsUpdate(Player, Poe2CharacterStats.For(Warrior, 1, Nodes.Modifiers(allocations)).Stats)];
+        [.. InstanceCombatPoe2.PlayerStatsUpdate(Player, [.. Poe2CharacterStats.For(Warrior, 1, Nodes.Modifiers(allocations)).Stats, .. QuiverPoe2Tests.EmptyHands])];
 
     static byte[] Gold(uint amount) => InstancePassivesPoe2.Gold(amount);
 
@@ -238,6 +238,19 @@ public class InstancePassivesPoe2Tests
         var entering = session.EnterWorld();
         Assert.Contains(Tree(1, [(Attribute, Strength)]), entering);
         Assert.Contains(Gold(40), entering);
+    }
+
+    // The client's HUD looks at the tree while it handles enter area (0x23): a tree sent later is seen as empty, and a
+    // character above level 7 gets the "no passive skills allocated" notice (live 2026-12-10).
+    [Fact]
+    public void The_tree_is_sent_before_enter_area()
+    {
+        var entering = InWorld(1, passives: [Poe2Passives.Encode(Attribute, Strength)]).EnterWorld().ToList();
+
+        static ushort Id(byte[] m) => (ushort)(m[0] << 8 | m[1]);
+        int tree = entering.FindIndex(m => Id(m) == InstancePassivesPoe2.CharacterPassivesId);
+        int area = entering.FindIndex(m => Id(m) == InstanceProtocolPoe2.EnterAreaId);
+        Assert.InRange(tree, 0, area - 1);
     }
 
     [Fact]

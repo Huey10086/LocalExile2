@@ -70,9 +70,13 @@ public static class Poe2ClientMessages
     public const ushort AimAtObjectId = 0x1aa;
     public const int AimAtObjectLength = 11;
 
-    /// <summary>C→S 0x200 (builder 0x140a6d6f0, "FourSocialFriendAccept"): a friend request's answer. u8 route, wstr
-    /// account name, u8, u8.</summary>
-    public const ushort FriendAnswerId = 0x200;
+    /// <summary>C→S 0x9d (vtable 0x1434fc678, writer 0x141f4b310; builder 0x140a6d6f0, "FourSocialFriendAccept", and five
+    /// others): a friend request's answer. u8 route, wstr account name, u8, u8. Wave 87 had it as 0x200: the old
+    /// catalogue took a u16 field of the message (+0x38, the two u8, 0x100) for its id; the class-by-class catalogue of
+    /// wave 110 (msg_catalogue.py) stores 0x9d next to the vtable. 0x200 is another message (u8 route, u8: vtable
+    /// 0x14339fd58, sent by the game application's slot 48 0x14164a8e0 when a state byte changes), framed by the
+    /// catalogue.</summary>
+    public const ushort FriendAnswerId = 0x9d;
 
     /// <summary>C→S 0x2e8 (builders 0x141016430 / 0x14101c320, the options' "sprint_continues_with_move_input", stored
     /// at local player +0x20a): u8 route, u8 on. Sent on entering and when the option changes. Live:
@@ -149,7 +153,7 @@ public static class Poe2ClientMessages
         new(0x20d, "Shop0x20d", "u8 route, u32", Handling.Ignored),
         new(0x211, "Shop0x211", "u8 route, u32", Handling.Ignored),
         new(InstanceAsyncTradePoe2.HistoryRequestId, "SalesHistoryRequest", "u8 route", Handling.Handled),
-        new(InstanceAsyncTradePoe2.WithdrawEarningsId, "WithdrawEarnings", "u8 route, u32 currency, u32 amount, u8, u8", Handling.Ignored),
+        new(InstanceAsyncTradePoe2.WithdrawEarningsId, "WithdrawEarnings", "u8 route, u32 currency, u32 amount, u8, u8", Handling.Handled),
         new(SprintWithMoveSettingId, "SprintContinuesWithMoveSetting", "u8 route, u8 on", Handling.Recorded),
         new(CrossplaySettingId, "CrossplaySetting", "u8 route, u8 allowed", Handling.Ignored),
         new(ClientErrorId, "ClientErrorReport", "u8 route, u16 n, n ASCII bytes", Handling.Handled),
@@ -188,6 +192,8 @@ public static class Poe2ClientMessages
             FriendAnswerId => FriendAnswerLength(data),
             0x20b or 0x20d or 0x211 => 7,
             SprintWithMoveSettingId or CrossplaySettingId or CheckpointTravelId => 4,
+            // 1.0 writes n × (u8, u16 m, m × (wstr, wstr)) in place of the event bytes (writer 0x14216f010).
+            ShopEventsId when Poe2Build.Is100 => Poe2ClientLayouts.Length(data),
             InstanceAsyncTradePoe2.WithdrawEarningsId => InstanceAsyncTradePoe2.WithdrawEarningsLength,
             ClientErrorId or LeavingId or ShopEventsId => data.Length < 5 ? More : 5 + BinaryPrimitives.ReadUInt16BigEndian(data[3..]),
             CommandId => CommandLength(data),

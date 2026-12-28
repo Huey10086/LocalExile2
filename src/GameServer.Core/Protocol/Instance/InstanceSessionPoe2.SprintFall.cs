@@ -19,64 +19,35 @@ namespace GameServer.Core.Protocol.Instance;
 /// the contact waits for the clip's end, when the player may be immune again, and the client walked on through 13 of the 14
 /// falls recorded live on 2026-12-26. So this one is played when it arrives (<see cref="InstanceSkillsPoe2.PlayedNow"/>).</item>
 /// </list>
-/// It needs no switch: Game_POE2_STUN turns on the stuns by a hit's size only.
+/// It needs no switch: Game_POE2_STUN turns on the stuns by a hit's size, whose heavy one falls the same way (FallDown). When a
+/// hit fells the player is <see cref="SprintStunnable"/> (InstanceSessionPoe2.Sprint.cs).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How long a hit does not knock the player down once the sprint has started, and how long it still does after
-    /// the sprint's end, in seconds (Character.ot).</summary>
-    public const double SprintMinimumSeconds = 0.1, SprintStunLingerSeconds = 0.2;
-
-    /// <summary>Unwavering Stance (KeywordPopups): "Hits taken while Sprinting only cause 35% Heavy Stun buildup".</summary>
-    public const double UnwaveringStanceSprintBuildup = 0.35;
-
-    // From when a hit knocks the sprinting player down, and until when after the sprint's end; whether the client has
-    // all_hits_stun_you (from the fall's hit until the player stands again).
-    private double _sprintFallFrom, _sprintFallUntil;
-    private bool _allHitsStunShown;
-
-    // Whether a hit knocks the player down now. A roll started while sprinting has its dodge window and its own sprint_start.
-    private bool FallsWhenHit(double now) =>
-        (_sprinting ? now >= _sprintFallFrom : now < _sprintFallUntil)
-        && now >= _rolledAt + SprintStartDelay + SprintMinimumSeconds;
-
-    // What keeps a sprinting player on its feet. `hitBefore`: the last hit before this one ("if you've been Hit Recently").
+    // What keeps a sprinting player on its feet beside SprintStunnable. `hitBefore`: the last hit before this one ("if you've been
+    // Hit Recently").
     private bool KeepsFeetWhenHit(Dictionary<string, int> stats, double hitBefore, double now) =>
         PlayerHeavyStunnableOverride == false || PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)
-        || S(stats, "cannot_be_heavy_stunned") != 0 || S(stats, "cannot_be_heavy_stunned_while_sprinting") != 0
-        || S(stats, "cannot_be_heavy_stunned_while_sprinting_if_hit_recently") != 0 && now - hitBefore < RecentSeconds;
+        || S(stats, "cannot_be_heavy_stunned") != 0 || S(stats, SprintStunImmuneStat) != 0
+        || S(stats, "cannot_be_heavy_stunned_while_sprinting_if_hit_recently") != 0 && now - hitBefore < RecentlySeconds;
 
     // A monster's hit that landed on the player at `now` (DamageCarryingStun): the fall, put on the hit's 0x1cd as a heavy
-    // stun, with what else the client is told. Empty when the player stays up.
+    // stun, with what else the client is told. Empty when the player stays up, or lies there already by the hit's own size.
     private List<byte[]> SprintFall(double hitBefore, double now)
     {
-        if (_playerLife <= 0 || !FallsWhenHit(now)) return [];
+        if (_playerLife <= 0 || _playerHitStun == StunPoe2.Outcome.Heavy || !SprintStunnable(now)) return [];
         var stats = CombatStatsLocked(now);
         if (KeepsFeetWhenHit(stats, hitBefore, now)) return [];
         // A full bar whatever the damage (none while the player already lies there).
-        double threshold = Math.Max(1, _maximumLife);
-        double share = S(stats, "keystone_unwavering_stance") != 0 ? UnwaveringStanceSprintBuildup : 1;
-        if (_playerPoise.Hit(threshold * share, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now, canLightStun: false,
-            heavySeconds: StunPoe2.PlayerHeavyStunSeconds) != StunPoe2.Outcome.Heavy) return [];
-        _playerStunTimes.Add(now);
-        (_playerHitStun, _allHitsStunShown) = (StunPoe2.Outcome.Heavy, true);
-        var sent = new List<byte[]>(EndSprint(now));
-        (_rollHeldSince, _sprintFallUntil) = (null, now);
-        // As StunPlayer: the actions go, the player stays where it is, its direction kept.
-        EndRollForSprint(now);
-        InterruptAttack(now);
-        HoldWalk(_playerPoise.StunnedUntil, now);
-        sent.AddRange(InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.IsHeavyStunnedKey, 1)]));
-        _heavyStunShown[PlayerId] = _playerPoise.StunnedUntil;   // off again in StunTick
-        return sent;
-    }
-
-    // The player stands again (or its stun was lifted): all_hits_stun_you off.
-    private IEnumerable<byte[]> SprintFallTick(double now)
-    {
-        if (!_allHitsStunShown || _playerPoise.HeavyStunned(now)) return [];
-        _allHitsStunShown = false;
-        return InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, 0)]);
+        double threshold = Math.Max(1, PlayerStunThreshold(now) * HeavyThresholdInAction(now));
+        double share = S(stats, Poe2PassiveStats.UnwaveringStance) != 0 ? UnwaveringSprintBuildup : 1;
+        if (_playerPoise.Hit(threshold, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now, canLightStun: false,
+            heavySeconds: StunPoe2.PlayerHeavyStunSeconds / StunRecovery(now), fills: share) != StunPoe2.Outcome.Heavy) return [];
+        // The hit may have stunned lightly by its size already: one hit is one stun taken.
+        bool counted = _playerHitStun != StunPoe2.Outcome.None;
+        (_playerHitStun, _allHitsStunShown) = (StunPoe2.Outcome.Heavy, true);   // CarryPlayerStun tells the client
+        // A sprinting player falls ahead, also shortly after the sprint.
+        return [.. FallDown(FallOf(-1, now) is { } fall ? (fall.Facing, true) : null, counted, now)];
     }
 
     // A resurrected player is not stunned any more; its stats go off in the next frame.

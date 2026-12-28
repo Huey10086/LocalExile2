@@ -76,37 +76,79 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
     /// with bit 1 (its own mesh), each sub-tile's middle byte only with bit 8 (its own key). Act 3 / 4 tiles and the
     /// Doryani arena's Abyss tiles (own 0x12: a size and a hull over <c>NextAbyss</c> base tiles) read misaligned
     /// otherwise.</remarks>
-    public static TileWalk? Parse(byte[] data)
+    public static TileWalk? Parse(byte[] data) => Read(data, out _, out _);
+
+    /// <summary>The offset of a .tdt's vertex block, right after its sub-tile records (PoE2 1.0 <c>0x142d93f40</c>, which
+    /// reads the file front to back), or -1 for a tile over a base tile without a key of its own (flags bit 3), which has
+    /// none, and for a file that does not read. The block is (w + 1) x (h + 1) u32 ground strings with flags word bit 2,
+    /// then as many i8 heights with bit 1; then come, each for a tile without a base tile or with the bit in its own
+    /// flags byte: bit 1 the .tmd, bit 2 another string, bit 5 the unique-mesh data, bit 4 more cell maps (from version
+    /// 11), and from version 15 with bit 6 a counted list of string pairs, which the client reads and drops.</summary>
+    public static int VerticesAt(byte[] data)
     {
+        Read(data, out int end, out _);
+        return end;
+    }
+
+    /// <summary>The byte after the .tdt's last two strings (tile data +0x170; 1.0's reader <c>0x142d93f40</c> at <c>0x142d94cb6</c>): the tile's turn
+    /// when objects that keep apart are placed, the highest first (<see cref="DoodadStage"/>). Null for a tile that leaves it to its base tile.</summary>
+    public static byte? LayerOf(byte[] data)
+    {
+        Read(data, out int vertices, out int at);
+        if (at < 0) return null;
+        int flagsAt = FlagsAt(data, out var baseTile, out byte own);
+        if (baseTile is not null && (own & 0x20) == 0) return null;
+        if (vertices >= 0)
+        {
+            int flags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(flagsAt)), n = (data[flagsAt - 30] + 1) * (data[flagsAt - 29] + 1);
+            at = vertices + ((flags & 2) != 0 ? 4 * n : 0) + ((flags & 1) != 0 ? n : 0);
+        }
+        if (baseTile is null || (own & 2) != 0) at += 4;
+        if (baseTile is null || (own & 4) != 0) at += 4;
+        return at < data.Length ? data[at] : (byte)0;
+    }
+
+    // end: after the sub-tile records of a tile with a key of its own (its vertex block); tail: after them in every tile.
+    static TileWalk? Read(byte[] data, out int end, out int tail)
+    {
+        end = tail = -1;
         try
         {
             int version = (int)BinaryPrimitives.ReadUInt32LittleEndian(data);
             int p = FlagsAt(data, out var baseTile, out byte own);
-            if (baseTile is not null && (own & 0x10) == 0) return null;
+            bool ownHull = baseTile is null || (own & 0x10) != 0;
             int flags = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(p));
             p += 2;
             if (version < 14) flags &= ~0x100;
             if (version < 13) flags &= ~0x200;
             if (version > 9 && (baseTile is null || (own & 0x20) != 0)) p++;
             byte[] masks = [0];
-            if (version >= 10)
+            if (version >= 10 && ownHull)
             {
                 int planes = data[p++];
                 if (planes >= 2) { masks = data[p..(p + planes)]; p += planes; }
             }
             // PoE2: a tile over a base tile reads its own fields only where its flags byte has them (0x142927f70).
             bool ownMesh = baseTile is null || (own & 1) != 0, ownKey = baseTile is null || (own & 8) != 0;
-            if ((flags & 0x200) != 0 && ownMesh) p++;
+            bool parts = (flags & 0x200) != 0 && ownMesh;
+            if (parts) p++;
+            if (!ownHull && !ownKey) { tail = p; return null; }   // no sub-tile records, no vertex block
             int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(p));
             p += 2;
             var subs = new SubTileWalk[count];
             for (int i = 0; i < count; i++)
             {
-                byte f = data[p++], g = version >= 10 ? data[p++] : (byte)0;
+                byte f = 0, g = 0;
+                if (ownHull || parts)
+                {
+                    f = data[p++];
+                    if (version >= 10) g = data[p++];
+                }
                 if (ownKey) p++;
                 // The three extra bytes: mesh index, placement code, height step (+0x37 low nibble and 0x10, not ported).
                 int mesh = 0, code = 0;
-                if ((flags & 0x200) != 0 && ownMesh) { mesh = data[p]; code = data[p + 1] & 7; p += 3; }
+                if (parts) { mesh = data[p]; code = data[p + 1] & 7; p += 3; }
+                if (!ownHull) continue;
                 byte[] heights = [];
                 if ((f & 4) == 0)
                 {
@@ -144,7 +186,9 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
                 }
                 subs[i] = new SubTileWalk(f, g, hull) { Mesh = mesh, Code = code, Heights = heights };
             }
-            return new TileWalk(masks, subs);
+            tail = p;
+            if (ownKey) end = p;
+            return ownHull ? new TileWalk(masks, subs) : null;
         }
         catch (ArgumentOutOfRangeException) { return null; }
         catch (IndexOutOfRangeException) { return null; }
@@ -170,6 +214,8 @@ public sealed partial class Walkability
     public int Height { get; }
     public byte[] Walk { get; }
     public byte[] Projectile { get; }
+    /// <summary>The doodads' hulls close the projectile grid with their projectile shapes only (<see cref="Poe2Level.ShotShapesIn"/>).</summary>
+    public bool OwnShapes { get; set; }
 
     Walkability(int w, int h)
     {

@@ -13,7 +13,7 @@ public class SkillEnginePoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WitchSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
-    const uint SparkId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint SparkId = InstanceGemsPoe2.FirstGemSkillId;
     const uint Player = InstanceSessionPoe2.DefaultPlayerId;
 
     // A Spark-like gem: 700 ms cast, 5 mana, 30 lightning damage, 4 projectiles; and a support gem whose behaviour the

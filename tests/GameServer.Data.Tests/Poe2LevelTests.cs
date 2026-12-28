@@ -49,6 +49,21 @@ public class Poe2LevelTests
         Assert.Equal("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", Poe2Objects.Bare("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed@0"));
     }
 
+    [Fact]
+    public void Of_the_servers_own_league_only_the_admitted_types_are_created()
+    {
+        static string Of(string league) => $"version 3\nextends \"nothing\"\nBaseEvents\n{{\n\tserver_only = true\n\tleague_category = \"{league}\"\n}}\n";
+        string verisium = Poe2Objects.LeagueTypes.First();
+        var files = new Dictionary<string, string>
+        {
+            [verisium + ".ot"] = Of("Standard"), [verisium + "ForbiddenRites.ot"] = Of("ForbiddenRites"), ["Metadata/Other.ot"] = Of("Standard"),
+        };
+        Assert.False(Poe2Objects.IsServerType(verisium, files.GetValueOrDefault));
+        Assert.True(Poe2Objects.IsServerType(verisium, files.GetValueOrDefault, leagueObjects: true));
+        Assert.False(Poe2Objects.IsServerType(verisium + "ForbiddenRites", files.GetValueOrDefault, leagueObjects: true));
+        Assert.False(Poe2Objects.IsServerType("Metadata/Other", files.GetValueOrDefault, leagueObjects: true));
+    }
+
     static (string, IReadOnlyList<string>) Room(string path, params string[] descriptions) => (path, descriptions);
 
     [Fact]
@@ -155,17 +170,16 @@ public class Poe2LevelTests
     }
 
     [Fact]
-    public void A_version_6_tmd_record_has_a_quaternion_and_a_flip_byte()
+    public void A_version_6_tmd_record_has_three_turns_a_scale_and_a_flip_byte()
     {
-        // Two records as in the Grimtangle's CvWW_01.tmd: x, y, z, (qx, qy, qz, qw), name, mesh, type, .ao offsets, a byte.
+        // Two records as in the Grimtangle's CvWW_01.tmd: x, y, z, three turns, the scale, name, mesh, type, .ao offsets, a byte.
         string table = "name\0mesh.sm\0Metadata/Type\0";
         var data = new List<byte> { 6 };
         data.AddRange(BitConverter.GetBytes(2u));
         void F(float f) => data.AddRange(BitConverter.GetBytes(f));
         void U(uint u) => data.AddRange(BitConverter.GetBytes(u));
         F(333); F(97); F(-203); F(0); F(0); F(0); F(1); U(0); U(5); U(13); U(uint.MaxValue); data.Add(0);
-        float half = MathF.PI / 4;
-        F(23); F(46); F(8); F(0); F(0); F(MathF.Sin(half)); F(MathF.Cos(half)); U(0); U(5); U(13); U(uint.MaxValue); data.Add(1);
+        F(23); F(46); F(8); F(0); F(0); F(MathF.PI / 2); F(1.5f); U(0); U(5); U(13); U(uint.MaxValue); data.Add(1);
         U((uint)table.Length);
         data.AddRange(Encoding.Unicode.GetBytes(table));
 
@@ -177,6 +191,7 @@ public class Poe2LevelTests
         Assert.False(objects[0].Mirror);
         Assert.Equal(MathF.PI / 2, objects[1].Angle, 4);
         Assert.True(objects[1].Mirror);
+        Assert.Equal((1f, 1.5f), (objects[0].Scale, objects[1].Scale));
         Assert.Equal((2, 4), (objects[1].CellX, objects[1].CellY));
     }
 }

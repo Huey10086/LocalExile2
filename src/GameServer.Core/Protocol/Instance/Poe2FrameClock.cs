@@ -86,4 +86,13 @@ public sealed class Poe2FrameClock
         sent.AddRange(End(now));
         return sent;
     }
+
+    /// <summary>
+    /// The frame in progress ends just past the player's due work that sent nothing, at <paramref name="now"/>: an arrow's or a bolt's
+    /// release. The client's clip reaches its contact, and makes the projectile, when it plays the frame that covers it; in the lab
+    /// (2026-12-27) that was seen at the end of a whole beat, up to 33 ms after the release that the server counts the flight from. The
+    /// millisecond past now covers the contact itself: the action began at most 1 ms before the server's time. Nothing when the last end
+    /// is less than 2 ms ago.
+    /// </summary>
+    public IReadOnlyList<byte[]> Mark(double now) => ElapsedMs(now) + 1 - _worldMs < 2 ? [] : End(now + 0.001);
 }

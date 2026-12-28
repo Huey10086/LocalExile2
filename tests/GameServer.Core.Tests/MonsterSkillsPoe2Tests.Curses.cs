@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-// BOSS-06: a monster's timed curse on the player (InstanceSessionPoe2.MonsterCurses.cs), with the Gemling Mage's
+// BOSS-06: a monster's timed curse on the player (InstanceSessionPoe2.PlayerDebuffs.cs), with the Gemling Mage's
 // Elemental Weakness: 1.0 s cast (its contact at 0.6), 1.5 s delay, 26 units, 8 s, -30 % to the elemental resistances.
 public partial class MonsterSkillsPoe2Tests
 {
@@ -65,28 +65,35 @@ public partial class MonsterSkillsPoe2Tests
 
         Assert.Equal((MonsterMoveKind.Curse, CurseSkill, 8.0, 1.0, Contact), (move.Kind, move.SkillId, move.CooldownSeconds, move.ActionSeconds, move.DelaySeconds));
         Assert.Equal(21, move.MaxCells);                                    // 30 cells less 30 %
-        Assert.Equal(new MonsterCurse("curse_elemental_weakness", 1.5, InstanceSessionPoe2.AreaCells(26), 8, -30), move.Curse);
+        var curse = move.Curse!;
+        Assert.Equal(("curse_elemental_weakness", 8.0, 1.5, false), (curse.Buff, curse.Seconds, curse.DelaySeconds, curse.Aura));
+        Assert.Equal(("elemental_resistance_%_from_curse", -30), Assert.Single(curse.Stats));
+        Assert.Equal(InstanceSessionPoe2.AreaCells(26), move.RadiusCells, 6);
     }
 
+    // Without a radius of its own a curse has the areas' default; one without an end is its caster's aura (curse_apply_as_aura).
     [Fact]
-    public void A_curse_whose_data_leaves_its_time_or_radius_open_is_only_played()
+    public void A_curse_whose_data_leaves_its_radius_open_has_the_default_one_and_an_aura_has_no_end()
     {
         const string ribrattle = "Metadata/Monsters/PitifulFabrications/Canopy/PitifulFabrication02", shaman = "Metadata/Monsters/SerpentClanMonster/SerpentClanCaster";
-        foreach (var id in new[] { ribrattle, shaman })
-        {
-            var move = Assert.Single(Curser(id, 215).Kit!.Moves);
-            Assert.Equal((MonsterMoveKind.Curse, 30.0, null), (move.Kind, move.MaxCells, move.Curse));
-        }
-        // Elemental Weakness itself without its duration or its radius.
-        var mage = Cursers.Find(MageId)!.Skills[0];
-        foreach (var stat in new[] { "base_skill_effect_duration", "active_skill_base_area_of_effect_radius", "base_skill_buff_all_elements_resistance_%_to_apply" })
-            Assert.Null(Poe2MonsterSkills.CurseOf(mage with { Stats = mage.Stats!.Where(s => s.Key != stat).ToDictionary() }));
+        (MonsterMove Move, MonsterCurse Curse) Of(string id) => Assert.Single(Curser(id, 215).Kit!.Moves) is var move ? (move, move.Curse!) : default;
+        double area = InstanceSessionPoe2.AreaCells(Poe2MonsterSkills.DefaultAreaUnits);
+        var (despair, aura) = Of(ribrattle);
+        Assert.Equal((MonsterMoveKind.Curse, 30.0, InstanceSessionPoe2.DespairCurse, double.PositiveInfinity, true), (despair.Kind, despair.MaxCells, aura.Buff, aura.Seconds, aura.Aura));
+        Assert.Equal(area * 2, despair.RadiusCells, 6);
+        var (hex, timed) = Of(shaman);
+        Assert.Equal((MonsterMoveKind.Curse, 30.0, InstanceSessionPoe2.VulnerabilityCurse, 4.0, false), (hex.Kind, hex.MaxCells, timed.Buff, timed.Seconds, timed.Aura));
+        Assert.Equal(area * 1.09, hex.RadiusCells, 6);
 
         var session = Cursed(true, Curser(ribrattle, 215));
         double cast = CastAt(session);
-        var sent = Run(session, cast + 5, from: cast + Step);
-        Assert.Equal(Baseline, Resistances(session, cast + 5));
-        Assert.DoesNotContain(sent, s => s.Message.AsSpan(0, 2).SequenceEqual(InstanceBuffsPoe2.AddBuff(1, 1, 1).AsSpan(0, 2)));
+        Run(session, cast + Contact - Step, from: cast + Step);
+        Assert.Equal(Baseline, Resistances(session, cast + Contact - Step));
+        Run(session, cast + 20, from: cast + Contact);
+        Assert.Equal((0, 0, 0, -30), Resistances(session, cast + 20));
+        Kill(session, cast + 20);
+        session.Tick(cast + 20.1);
+        Assert.Equal(Baseline, Resistances(session, cast + 20.1));
     }
 
     [Fact]
@@ -109,7 +116,7 @@ public partial class MonsterSkillsPoe2Tests
         Assert.Equal(Weakened, Resistances(session, cast + Lands + Lasts - Step));
         var end = Run(session, cast + Lands + Lasts + Step, from: cast + Lands + Lasts);
         Assert.Equal(Baseline, Resistances(session, cast + Lands + Lasts + Step));
-        Assert.Null(session.PlayerCurse(cast + Lands + Lasts + Step));
+        Assert.Empty(session.PlayerCurses(cast + Lands + Lasts + Step));
         Assert.Contains(end, s => s.Message.SequenceEqual(InstanceBuffsPoe2.RemoveBuff(on, instance)));
         Assert.Empty(session.BuffInstancesShown);
     }
@@ -172,7 +179,7 @@ public partial class MonsterSkillsPoe2Tests
         for (double t = cast + Step; t < cut; t += Step) session.Tick(t);
 
         if (how == "killed") Kill(session, cut);
-        else if (how == "stunned") session.DamageMonsterQuietly(0, 60, cut).ToList();
+        else if (how == "stunned") WornStats.Call(session, "StunMonster", 0, 60, 0, cut);
         // 0.3 s: thawed again before the contact would have come.
         else typeof(InstanceSessionPoe2).GetMethod("SpellFreeze", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(session, [0, cut + 0.3]);
@@ -182,7 +189,7 @@ public partial class MonsterSkillsPoe2Tests
         Assert.Equal(cursed ? Weakened : Baseline, Resistances(session, cast + Lands + 0.5));
     }
 
-    sealed class AlwaysZero : Random { public override double NextDouble() => 0; }
+    sealed class AlwaysZero() : Random(1) { public override double NextDouble() => 0; }
 
     [Fact]
     public void A_mage_out_of_its_curses_reach_does_not_cast_it()
@@ -234,7 +241,7 @@ public partial class MonsterSkillsPoe2Tests
 
         Run(session, cast + 4, from: cast + Step);
 
-        Assert.Null(session.PlayerCurse(cast + 4));
+        Assert.Empty(session.PlayerCurses(cast + 4));
         Assert.Empty(session.BuffInstancesShown);
     }
 

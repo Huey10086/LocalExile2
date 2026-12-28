@@ -18,7 +18,11 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The boss scripts, built once from each agent's partial method (B1 Act 1, B2 Acts 2â€“3, B3 Act 4,
     /// the interludes, the trials and the endgame).</summary>
-    public static BossRegistryPoe2 BossScripts { get; } = BuildBossScripts();
+    public static BossRegistryPoe2 BossScripts { get; private set; } = BuildBossScripts();
+
+    /// <summary>Builds the scripts again after a switch they are built with has changed (<see cref="BossPartsPoe2.Enabled"/>,
+    /// <c>Game_POE2_LASER_SPOTS</c>). A boss that stands already keeps its script.</summary>
+    public static void RebuildBossScripts() => BossScripts = BuildBossScripts();
 
     static BossRegistryPoe2 BuildBossScripts()
     {
@@ -38,7 +42,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>Gives this session a script for a variety, in place of the registry's (tests, live experiments). Set
     /// before the player enters the world.</summary>
-    public void OverrideBoss(string varietyId, BossScriptPoe2 script) { lock (_lock) _bossOverrides[varietyId] = script; }
+    public void OverrideBoss(string varietyId, BossScriptPoe2 script) { lock (_lock) { _bossOverrides[varietyId] = script; _playableScripts.Remove(varietyId); } }
 
     /// <summary>The bosses the session knows (data/poe2/bosses.json); <see cref="Poe2Bosses.Empty"/>: no boss framework,
     /// every monster fights generically.</summary>
@@ -50,13 +54,33 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The script a variety fights with: the session's override, the registry's, else its data's; null when it
     /// is no boss of <see cref="BossTable"/>.</summary>
-    public BossScriptPoe2? ScriptFor(string varietyId) =>
+    /// Without the moves the client has no animation for (<see cref="Poe2ActionStart"/>).
+    public BossScriptPoe2? ScriptFor(string varietyId)
+    {
+        if (_playableScripts.TryGetValue(varietyId, out var known) && known.Clips == AnimationClips) return known.Script;
+        if (WholeScriptFor(varietyId) is not { } whole) return null;
+        if (BossBodyMovesPoe2.Enabled && !BossBodyMovesPoe2.ShieldChargeStarts && BossTable.Find(varietyId) is { } data)
+        {
+            bool Charge(BossMovePoe2 m) => m.BodyMove && data.Skills.FirstOrDefault(k => k.Id == (m.Effect ?? m.Name)) is { } skill
+                && BossBodyMovesPoe2.KindOf(skill.Active) == BossBodyMoveKind.ShieldCharge;
+            if (whole.Phases.Any(p => p.Moves.Any(Charge)))
+                whole = whole with { Phases = [.. whole.Phases.Select(p => p with { Moves = [.. p.Moves.Where(m => !Charge(m))] })] };
+        }
+        var (script, dropped) = Poe2ActionStart.Of(AnimationClips, BossTable.Find(varietyId), whole);
+        Poe2ActionStart.Note(varietyId, dropped.Select(d => $"{d.Effect} ({d.Phase}: {d.Why})"));
+        _playableScripts[varietyId] = (AnimationClips, script);
+        return script;
+    }
+
+    private readonly Dictionary<string, (Poe2AnimationClips Clips, BossScriptPoe2 Script)> _playableScripts = new(StringComparer.OrdinalIgnoreCase);
+
+    private BossScriptPoe2? WholeScriptFor(string varietyId) =>
         _bossOverrides.TryGetValue(varietyId, out var own) ? own
         : BossScripts.Find(varietyId) ?? (BossTable.Find(varietyId) is { } b ? BossScriptPoe2.FromData(b) : null);
 
     // ---- State -------------------------------------------------------------------------------------------------------
 
-    private sealed class BossState
+    private sealed partial class BossState
     {
         public required BossScriptPoe2 Script;
         public required Poe2Bosses.Boss? Data;
@@ -67,23 +91,57 @@ public sealed partial class InstanceSessionPoe2
         public bool Fighting, Dead;
         public int Phase;
         public int? PendingPhase;
+        // Until when the change he is in (or his entrance) plays, and how often a change cut an action of his short.
+        public double ChangingUntil = double.NegativeInfinity;
+        public int Cuts;
         public double UntargetableUntil = double.NegativeInfinity, OutSince = double.NaN;
-        public readonly Dictionary<BossMovePoe2, double> Ready = [];
+        // (By the move itself, not field by field as records are: a tenth of the time, measured 27 Dec 2026.)
+        public readonly Dictionary<BossMovePoe2, double> Ready = new(ReferenceEqualityComparer.Instance);
         public BossMoveCastPoe2? Current;
+        // The move a chained move asked for next (BossMovePoe2.FollowUp), picked before any other.
+        public BossMovePoe2? Queued;
+        // The move the fight begins with, until it is used (BossScriptPoe2.Opens).
+        public BossMovePoe2? Opening;
+        // A boss that keeps its heading: the way it faces (a unit vector; null until its first walk shows it), where it stood when it
+        // last chose, and the way a turn left it, which a short walk gives the client's object too.
+        public (double X, double Y)? Heading, Turned;
+        public (int X, int Y) HeadsFrom;
+        // The move it has picked and walks into the client's distance for (BossGround), and since when.
+        public (BossMovePoe2 Move, double Since)? Approach;
+        // Something has moved it since the client's object was last brought to the server's cell (SettleBoss), and when that was.
+        public bool MayDiffer;
+        public double SettledAt = double.NegativeInfinity;
+        // Where its walk has it and since when: a walk that goes nowhere on the server may go on on the client.
+        public ((int X, int Y) Cell, double Since) Stands;
         // Bumped by a reset: a hit or a script step scheduled in an earlier attempt finds it changed and does nothing.
         public int Attempt;
+        // Its bar was taken away because the player is far off (BarByDistance).
+        public bool BarAway;
         // The monsters this fight woke (summons, a hand-over): a reset puts them back (dormant, removed), killed ones too.
         public readonly List<int> Woken = [];
         // The fight left the stance the variety is created in (its intro stance change was sent).
         public bool LeftCreationStance;
+        // A move of the fight has put it into another stance than the phase's (Balbala's hiding): a reset leaves that too.
+        public bool OtherStance;
         // It has risen from the waiting state it is created hidden in (BossRise).
         public bool Risen;
+        // One that cannot die took the hit that would have killed it (BossScriptPoe2.CannotDie).
+        public bool Beaten;
+        // The kneel that waits for a ballista's bolt (InstanceSessionPoe2.BallistaKneel.cs).
+        public BallistaKneel? Kneel;
         // It turned into its next form and its object is gone (LeaveFight): kept back until a reset puts it back.
         public bool Away;
+        // Until when the line of his that runs on the client may last, and its priority (InstanceSessionPoe2.BossVoices.cs).
+        public double SpeaksUntil = double.NegativeInfinity, HeldSince = double.NaN;
+        public readonly HashSet<BossMovePoe2> HeldBack = [];
+        public int SpeaksPriority;
+        // An attack was started whose pause is not drawn yet; the random part of the last pause, and until when he rests.
+        public bool Rested;
+        public double Rest, RestsUntil = double.NegativeInfinity;
     }
 
     private readonly Dictionary<int, BossState> _bosses = [];
-    private bool[] _dormant = [];
+    internal bool[] _dormant = [];
 
     /// <summary>Whether the i-th monster is a boss the framework runs.</summary>
     public bool IsBoss(int i) { lock (_lock) return _bosses.ContainsKey(i); }
@@ -107,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
         _dormant = [.. _monsters.Select(m => m.Dormant)];
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_dormant[i]) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
+            if (_dormant[i] || _monsters[i].Killed) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
         }
     }
 
@@ -120,14 +178,25 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (ScriptFor(_monsters[i].VarietyId) is not { } script) continue;
-            var o = _monsters[i].Object;
-            foreach (var (state, value) in script.Intro?.StartStates ?? []) o = o.WithState(state, value);
-            _bosses[i] = new BossState { Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o, Initial = o };
+            _bosses[i] = NewBossState(i, script);
         }
+        FindArenaDoors();
+    }
+
+    // The i-th monster's boss state before any fight: its object with the script's start states.
+    private BossState NewBossState(int i, BossScriptPoe2 script, int attempt = 0)
+    {
+        var o = _monsters[i].Object;
+        foreach (var (state, value) in script.Intro?.StartStates ?? []) o = o.WithState(state, value);
+        return new BossState
+        {
+            Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o, Initial = o, Attempt = attempt,
+            Dead = _monsters[i].Killed,
+        };
     }
 
     // The creation blob of the i-th monster: a boss's with its current states.
-    private MonsterObjectPoe2 CurrentObject(int i) =>
+    internal MonsterObjectPoe2 CurrentObject(int i) =>
         _bosses.TryGetValue(i, out var b) ? b.Object : _addObjects.TryGetValue(i, out var add) ? add : _monsters[i].Object;
 
     // ---- The fight ---------------------------------------------------------------------------------------------------
@@ -165,39 +234,181 @@ public sealed partial class InstanceSessionPoe2
             }
             else b.OutSince = double.NaN;
         }
-        if (now < s.FreeAt) yield break;
-        if (b.PendingPhase is int next)
+        else foreach (var m in BarByDistance(i, b, d, now)) yield return m;
+        if (b.Script.KeepsHeading) (b.Heading, b.HeadsFrom) = (WalksTo(s) ?? b.Heading, at);
+        if (now < s.FreeAt)
         {
-            foreach (var m in EnterPhase(i, b, next, at, player, now)) yield return m;
+            if (b.PendingPhase is null || !MayCut(i, b, now)) yield break;
+            if (s.Walk.Stop(now) is { } halt) yield return SendWalk(MonsterId(i), s.Walk, halt, now);
+            foreach (var m in EnterPhases(i, b, at, player, now)) yield return m;
             yield break;
         }
-        var move = PickMove(i, b, d, now);
+        if (BossesPause) Rests(b, s.FreeAt);
+        if (!s.Walk.Walking || at != b.Stands.Cell) b.Stands = (at, now);
+        if (!s.Walk.Walking && b.MayDiffer || now - b.Stands.Since > StuckSeconds)
+            if (SettleBoss(i, b, now) is { Count: > 0 } settled) { foreach (var m in settled) yield return m; yield break; }
+        b.PendingPhase ??= PartnerPhase(b);
+        if (b.PendingPhase is not null)
+        {
+            foreach (var m in EnterPhases(i, b, at, player, now)) yield return m;
+            yield break;
+        }
+        if (b.Script.KeepsHeading && (b.Turned is not null || b.Heading is null))
+        {
+            foreach (var m in LineUp(i, b, b.Turned, at, player, now)) yield return m;
+            yield break;
+        }
+        if (b.Approach is { } walked && (now - walked.Since > BossStepSeconds || b.Phase >= b.Script.Phases.Count || !b.Script.Phases[b.Phase].Moves.Contains(walked.Move)))
+        {
+            b.Approach = null;
+            b.Ready[walked.Move] = Math.Max(b.Ready.GetValueOrDefault(walked.Move), now + StepPauseSeconds);
+        }
+        bool rests = BossesPause && now < b.RestsUntil;
+        if (rests) s.NextDecision = Math.Min(s.NextDecision, b.RestsUntil);
+        if (b.Approach is { } waits && StopsHisLine(i, b, waits.Move, now)) b.Approach = null;
+        var move = rests ? null : b.Approach?.Move ?? PickMove(i, b, at, player, now);
+        var place = move is null ? at : BossPlace(i, b, move, at, player);
+        bool near = place == at;
+        if (move is not null && (!near || !BossLineClear(i, b, move, at, player)))
+        {
+            // The client starts it from nearer (or farther) only, or on a clear line, and would walk the boss there after the action's message.
+            if ((near ? StepToLine(i, at, player, cell => BossLineClear(i, b, move, cell, player)) : StepInto(i, at, player, StartsWithin(i, b, move, at, place, player), now)) is { } leg)
+            {
+                b.Approach ??= (move, now);
+                s.Walk.Speed = variety.MovementSpeed * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
+                if (TooShortALeg(s, leg, now)) leg = at;
+                if (s.Walk.Go(leg, now, MonsterCorrectionSeconds, onlyWithAWay: true) is { } step) { b.MayDiffer = true; yield return SendWalk(MonsterId(i), s.Walk, step, now); }
+                yield break;
+            }
+            b.Ready[move] = Math.Max(b.Ready.GetValueOrDefault(move), now + StepPauseSeconds);       // no way there: something else first
+            (b.Approach, move) = (null, PickMove(i, b, at, player, now, here: true));
+        }
+        else if (move is not null && b.Approach is not null && !BossShapeReaches(i, b, move, at, player)) (b.Approach, move) = (null, PickMove(i, b, at, player, now, here: true));
+        // At the edge of his reach, and she runs on: a little nearer first, and he keeps to the move.
+        if (move is not null && !b.Script.KeepsHeading && SkillOf(b, move)?.Active == "melee" && BossGround(i, b, move) is { } edge && !InReachToo(i, at, player, edge.Far, now))
+        {
+            b.Approach ??= (move, now);
+            move = null;
+        }
+        // A walk the move would cut off: the two come together first, and he keeps to the move.
+        if (move is not null && b.MayDiffer && SettleBoss(i, b, now) is { Count: > 0 } together)
+        {
+            b.Approach ??= (move, now);
+            foreach (var m in together) yield return m;
+            yield break;
+        }
         if (move is not null)
         {
+            b.Approach = null;
             foreach (var m in StartMove(i, b, move, at, player, now)) yield return m;
             yield break;
         }
-        if (b.Script.Immobile) yield break;
+        if (b.Script.KeepsHeading && d <= MonsterReach(i))
+        {
+            // In reach but not before it, and no turn is ready: it steps towards the player.
+            foreach (var m in LineUp(i, b, null, at, player, now)) yield return m;
+            yield break;
+        }
+        if (d <= MonsterReach(i) && TurnsWhileWaiting(i, b, at, player, now))
+        {
+            foreach (var m in LineUp(i, b, null, at, player, now)) yield return m;
+            yield break;
+        }
+        // MonsterVarieties MovementSpeed 0 (the King in the Mists): it changes place by its skills only.
+        if (b.Script.Immobile || variety.MovementSpeed <= 0) yield break;
         // No move fits: on towards the player (round the walls with the walk map).
         double stopAt = Math.Max(1, MonsterReach(i) - 1);
+        if (ChaseLegsJoin && PlayerMoves(now))
+        {
+            // One that has come near enough waits until she is some way off again; one that walks goes on, nearer than where it would stop
+            // for one who stands: with nothing to strike with yet, each step of hers was a walk and a stop of his.
+            if (!s.Walk.Walking && d <= stopAt + RechaseCells && now - s.Walk.Arrive < CaughtUpSeconds) yield break;
+            stopAt = Math.Clamp(Math.Max(MonsterBody(i).Size + Poe2ClientReach.Player.Size + 2, variety.MinimumAttackDistance), 1, stopAt);
+            player = PlayerAhead(player, now);
+            d = Distance(at, player);
+        }
         (int X, int Y) target;
-        if (_walkable is { } walkable) target = GridPath.Next(walkable, at, player, stopAt, body: BodyRadius(variety));
+        if (_walkable is { } walkable) target = ChaseStep(i, walkable, at, player, stopAt);
         else
         {
             double share = d <= 0 ? 0 : Math.Max(0, (d - stopAt) / d);
             target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
         }
-        s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-        if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+        s.Walk.Speed = variety.MovementSpeed * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
+        target = FreeLeg(i, at, target, now);
+        if (TooShortALeg(s, target, now)) target = at;
+        if (s.Walk.Go(target, now, MonsterCorrectionSeconds, onlyWithAWay: true) is { } order) { b.MayDiffer = true; yield return SendWalk(MonsterId(i), s.Walk, order, now); }
     }
 
     private BossContextPoe2 Context(int i) => new(this, i);
+
+    // How far a boss that keeps its heading walks to face another way (ours: enough for the client's object to turn).
+    private const double LineUpCells = 4;
+
+    private static (double X, double Y)? Unit(double x, double y) => Math.Sqrt(x * x + y * y) is > 0 and var length ? (x / length, y / length) : null;
+
+    private static (double X, double Y)? WalksTo(MonsterState s) => s.Walk.Walking ? Unit(s.Walk.Direction.X, s.Walk.Direction.Y) : null;
+
+    // A boss that keeps its heading faces another way: a short walk that way (null: towards the player), which turns the client's object as
+    // every walk does. No message says a facing alone.
+    private IEnumerable<byte[]> LineUp(int i, BossState b, (double X, double Y)? way, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        var s = _monsterStates[i];
+        var to = way ?? Unit(player.X - at.X, player.Y - at.Y) ?? (0, 1);
+        (b.Heading, b.Turned) = (to, null);
+        double speed = (_monsters[i].Variety?.MovementSpeed ?? 0) * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
+        if (b.Script.Immobile || speed <= 0) yield break;
+        s.FreeAt = Math.Max(s.FreeAt, now + LineUpCells / speed);
+        s.Walk.Speed = speed;
+        (int X, int Y) target = ((int)Math.Round(at.X + to.X * LineUpCells), (int)Math.Round(at.Y + to.Y * LineUpCells));
+        if (s.Walk.Go(target, now, MonsterCorrectionSeconds, onlyWithAWay: true) is { } order) { b.MayDiffer = true; yield return SendWalk(MonsterId(i), s.Walk, order, now); }
+    }
+
+    // Whether the client leaves the boss facing as it does for this move (action_do_not_face_target; read from the stat's name).
+    private static bool Holds(BossState b, BossMovePoe2 move) => b.Script.KeepsHeading && b.Heading is not null
+        && SkillOf(b, move)?.Flags?.Contains("action_do_not_face_target", StringComparer.Ordinal) == true;
+
+    /// <summary>The i-th monster's heading when it is a boss that keeps one (tests).</summary>
+    public (double X, double Y)? BossHeading(int i) { lock (_lock) return _bosses.GetValueOrDefault(i)?.Heading; }
+
+    // The cell a boss's part strikes at now: the player's, or as far away along the heading it keeps.
+    internal (int X, int Y) BossStrikesAt(int i, double now)
+    {
+        var (at, player) = (MonsterCell(i, now), Walk.Cell(now));
+        return _bosses.TryGetValue(i, out var b) && b is { Script.KeepsHeading: true, Heading: { } way } ? Along(at, way, Distance(at, player)) : player;
+    }
+
+    private static (int X, int Y) Along((int X, int Y) from, (double X, double Y) way, double cells) =>
+        ((int)Math.Round(from.X + way.X * Math.Max(1, cells)), (int)Math.Round(from.Y + way.Y * Math.Max(1, cells)));
+
+    /// <summary>How far from a boss without an arena of its script the player is, and for how long, before the big life bar goes. Ours,
+    /// the numbers of most arenas of Act 1: the game takes the boss itself out of the client's sight, which this server does not.</summary>
+    public const double BarCells = 80, BarSeconds = 8;
+
+    // A boss that has no arena fights on when the player leaves; without this his bar stayed on the screen for as long as the player was in the
+    // area (seen on 2026-12-27: Jamanra, the Risen King, 1300 cells away). Near again it is back; life and fight stay as they are.
+    private IEnumerable<byte[]> BarByDistance(int i, BossState b, double distance, double now)
+    {
+        if (distance <= BarCells)
+        {
+            b.OutSince = double.NaN;
+            if (!b.BarAway) return [];
+            b.BarAway = false;
+            return Context(i).SetState("disable_life_bar", 0);
+        }
+        if (double.IsNaN(b.OutSince)) b.OutSince = now;
+        if (b.BarAway || now - b.OutSince < BarSeconds || b.Object.State("boss_life_bar") != 1 || b.Object.State("disable_life_bar") == 1) return [];
+        b.BarAway = true;
+        return Context(i).SetState("disable_life_bar", 1);
+    }
 
     private IEnumerable<byte[]> StartFight(int i, BossState b, (int X, int Y) at, (int X, int Y) player, double now)
     {
         var s = _monsterStates[i];
         b.Fighting = true;
         s.Aggro = true;
+        (b.Heading, b.Turned) = (null, null);
+        b.Opening = BossWebMovesPoe2.Enabled && b.Script.Opens is { } opens && b.Script.Phases is [var first, ..] ? first.Moves.FirstOrDefault(m => m.Effect == opens) : null;
         var ctx = Context(i);
         if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
         // BossBase.ot's introsequence: a boss created in a stance of its own (MonsterVarieties Stance: Beira's "stance2",
@@ -218,28 +429,193 @@ public sealed partial class InstanceSessionPoe2
         if (b.Object.State("disable_life_bar") == 1) foreach (var m in ctx.SetState("disable_life_bar", 0)) yield return m;
         if (b.Script.ShowBar) foreach (var m in ctx.SetState("boss_life_bar", 1)) yield return m;
         foreach (var m in ctx.SetState("first_aggro", 1)) yield return m;
-        foreach (var m in BossSeenFlags(b.Data?.KillFlag is { } k ? [k, .. b.Script.KillFlags] : b.Script.KillFlags)) yield return m;   // wave 97
+        if (b.Object.StateHeight is float z) foreach (var m in ctx.SetState("height", (int)MathF.Round(z))) yield return m;
+        foreach (var m in BossSeenFlags(FightKillFlags(i))) yield return m;   // wave 97
         if (LaterBossSeenFlags(i).ToList() is { Count: > 0 } laterSeen) foreach (var m in SetQuestFlags(laterSeen)) yield return m;   // wave 103
         if (b.Script.Arena is { DoorType: > 0 } arena) foreach (var m in ctx.SetState("door_type", arena.DoorType)) yield return m;
+        foreach (var m in CloseArenaDoors(i, ctx)) yield return m;
         if (b.Script.OnAggro is { } onAggro) foreach (var m in onAggro(ctx, now)) yield return m;
         if (b.Phase == 0 && b.Script.Phases.Count > 0)
             foreach (var (state, value) in b.Script.Phases[0].States) foreach (var m in ctx.SetState(state, value)) yield return m;
+        foreach (var move in b.Script.Phases.SelectMany(p => p.Moves).Where(m => m.FirstAfterSeconds > 0)) b.Ready[move] = now + move.FirstAfterSeconds;
+        b.ChangingUntil = s.FreeAt;
         foreach (var m in AlertMinions(i, now)) yield return m;
     }
 
-    private BossMovePoe2? PickMove(int i, BossState b, double distance, double now)
+    // The kill flags of the i-th boss's fight: its own and those of every later form. Only the last form of Count Geonor and of
+    // the King in the Mists has one, but the quest has seen them when the first form's fight starts.
+    private IEnumerable<string> FightKillFlags(int i)
     {
+        var forms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (string? id = _monsters[i].VarietyId; id is not null && forms.Add(id);)
+        {
+            var script = ScriptFor(id);
+            if (BossTable.Find(id)?.KillFlag is { } kill) yield return kill;
+            foreach (string flag in script?.KillFlags ?? []) yield return flag;
+            id = script?.NextVariety;
+        }
+    }
+
+    // From how far the client starts a spell (BossGround).
+    private const int SpellCells = 120;
+
+    // How long a boss walks for a move before it leaves it for another (ours).
+    private const double BossStepSeconds = 4;
+
+    // From which distances of the aimed cell the client starts a boss's attack at the ground (KitGround's rule: the hand's minimum - 1 to its
+    // maximum + what the record adds - 1); a melee, which names the player, from the hand's minimum by the rule of a target that has a size up to
+    // its reach (nearer, the client walks him away from her first: Siro and the Precursor Separator, 16 cells); a charge from the table by its row. Null: it starts from anywhere (spells: 120 cells),
+    // or moves the boss itself. For a boss that never walks only the attacks at the ground are known: the client begins none from farther off
+    // and, as he has no way there, drops it (the King in the Mists' GAVoodooKingVineSlam, 15 at most: refused at 19.8 and 20.2 cells, no swing and
+    // no step until his next action; played at 11.2). So he uses it only from where it starts (PickMove).
+    private (int Near, int Far)? BossGround(int i, BossState b, BossMovePoe2 move)
+    {
+        if (!Poe2GeometryAttack.StartDistance || move.BodyMove || SkillOf(b, move) is not { } skill
+            || NeverWalks(i, b) && (skill.Active is "melee" or "table_charge" or DriveByCharge)) return null;
+        if (skill.Active is "table_charge" or DriveByCharge) return ChargeStarts(i, skill);
+        int known = Poe2SkillRecordStats.KnownDistanceBonus(skill.RecordStats());
+        if (skill.Active == "melee")
+        {
+            int least = LeastFrom(_monsters[i].Variety?.MinimumAttackDistance ?? 0), reach = (int)MonsterReach(i) + known;
+            return (Math.Min(least, reach), reach);
+        }
+        if (!skill.Active.StartsWith("geometry_attack", StringComparison.Ordinal) && !skill.Active.StartsWith("empty_action_attack", StringComparison.Ordinal)
+            && skill.Active != "effect_driven_attack") return null;     // (the three classes' slot +0x278 is the same function, 0x141d812f0)
+        // (Where the two bodies touch before that, from there: AimOf then aims short, KitFarthest.)
+        int near = KitMinimum(i), far = BossHand(i, skill), touch = MonsterBody(i).Size + Poe2ClientReach.Player.Size;
+        if (KitWalksOn) far = (int)OrTouching(far, touch);
+        return near <= far ? (near, far) : null;
+    }
+
+    private bool NeverWalks(int i, BossState b) => b.Script.Immobile || _monsters[i].Variety is not { MovementSpeed: > 0 };
+
+    // From which distances of the player the client starts a charge from the table: those of its row, by the rule of a target that has a size
+    // (Poe2ClientReach.InRange). Nearer than that it runs the boss away from her first (Rathbreaker's, row 23, from 60: he turned at 56.3 and
+    // 56.6 cells). Null: a file without them.
+    // A drive_by_charge's are its class's own: 30 cells (0x1415dde40) to 75 (0x14169fc80; the stat 0x10cb that lengthens it is not in the
+    // data of these bosses). Recorded: beside her Rathbreaker was refused at 23.3 cells and began at 26.6 (tour-RathbreakerMA, 10.00 s).
+    private (int Near, int Far)? ChargeStarts(int i, Poe2Bosses.Skill skill)
+    {
+        if (skill.Active == DriveByCharge) return (LeastFrom(30), Poe2ClientReach.Reach(75, MonsterBody(i), Poe2ClientReach.Player));
+        if (!AnimationClips.TableCharges.TryGetValue(skill.SkillId.ToString(System.Globalization.CultureInfo.InvariantCulture), out var row)
+            || row is not { Near: int least, Far: int most }) return null;
+        return (LeastFrom(least), Poe2ClientReach.Reach(most, MonsterBody(i), Poe2ClientReach.Player));
+    }
+
+    // The nearest to the player the client starts an action at her with this least distance (Poe2ClientReach.InRange).
+    private static int LeastFrom(int minimum) => minimum <= 1 ? 0 : Math.Max(0, minimum - 1 - Poe2ClientReach.Player.TargetingSize);
+
+    // How far from it the client lets the aimed cell of a boss's attack at the ground be.
+    private int BossHand(int i, Poe2Bosses.Skill skill) =>
+        (_monsters[i].Variety?.MaximumAttackDistance ?? 0) + Poe2SkillRecordStats.KnownDistanceBonus(skill.RecordStats()) - 1;
+
+    private (int X, int Y) BossStartAim(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) aim) =>
+        BossGround(i, b, move) is { } from && Distance(at, aim) <= from.Far && SkillOf(b, move) is { Active: not "melee" and not "table_charge" and not DriveByCharge } skill ? StartAim(at, aim, BossHand(i, skill)) : aim;
+
+    // Where the boss will stand when a move starts: here, or on the line to the player at the distance the client starts it from. (A move
+    // aimed at itself or ahead of it has its aim within that distance: AimOf.)
+    private (int X, int Y) BossPlace(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player)
+    {
+        var place = GroundPlace(i, b, move, at, player);
+        // A shown part strikes in its own shape, which may end short of where the client starts the action (the Queen of Filth's slams: she stops 30 cells
+        // off and they take her from 13 or 20). He comes as near as it takes, else he would never use it. Ours: the client starts it from farther off.
+        if (move.Aim != BossAim.Target || ShownPart(b, move) is null || NeverWalks(i, b) || b.Script.KeepsHeading || BossShapeReaches(i, b, move, place, player)) return place;
+        for (int cells = (int)Math.Ceiling(Distance(place, player)) - 1, least = MonsterBody(i).Size + Poe2ClientReach.Player.Size; cells >= least; cells--)
+            if (BossToward(player, at, cells) is var nearer && BossShapeReaches(i, b, move, nearer, player)) return nearer;
+        return place;
+    }
+
+    // The distances he walks into for a move that he starts from `place`.
+    private (int Near, int Far) StartsWithin(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) place, (int X, int Y) player) =>
+        place == GroundPlace(i, b, move, at, player) && BossGround(i, b, move) is { } from ? from : (0, Math.Max(1, (int)Distance(place, player)));
+
+    // The same by the client's rule alone.
+    private (int X, int Y) GroundPlace(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player)
+    {
+        double d = Distance(at, player);
+        if (move.Aim != BossAim.Target && !MeleeAtItself(b, move) || BossGround(i, b, move) is not { } from || d >= from.Near && d <= from.Far) return at;
+        double radius = StepRadius(d, from), share = d <= 0 ? 0 : radius / d;
+        return d <= 0 ? (player.X + (int)Math.Ceiling(radius), player.Y)
+            : ((int)Math.Round(player.X + (at.X - player.X) * share), (int)Math.Round(player.Y + (at.Y - player.Y) * share));
+    }
+
+    // Whether the client starts a move at the player from here as far as the line to her goes (StartLineClear). Not asked of a move whose
+    // movement is the server's own (BodyMove: its class is not read), nor of a boss that never walks, nor of a skill whose class or flag needs none
+    // (Poe2StartLine). A move aimed ahead of him names no target: its line goes to the cell it is aimed at.
+    private bool BossLineClear(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player) =>
+        !MonsterStartLine || move is { BodyMove: true, UnlessClipMoves: false } || move.Aim == BossAim.Self && !MeleeAtItself(b, move) || SkillOf(b, move) is not { } skill
+        || !Poe2StartLine.Asks(skill.Active, skill.Flags) || b.Script.Immobile || _monsters[i].Variety is not { MovementSpeed: > 0 }
+        || (move.Aim == BossAim.Ahead ? StartLineClear(i, at, AimOf(i, b, move, at, player), Poe2ClientReach.Player, named: false)
+            : StartLineClear(i, at, player, Poe2ClientReach.Player, Poe2StartLine.OverGround(skill.Active), NamesPlayer(i, b, move, at, player)));
+
+    // Whether the message of a move at the player will name her: not when the server turns its clip (StartMove, ActionStarted).
+    private bool NamesPlayer(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player) =>
+        SkillOf(b, move) is not { } skill || IsTableCharge(b, move) || move.OwnClock
+        || ClipMoveFor(i, NextChainPart(i, KeyOfSkill(i, skill)), at, player, (int)Math.Round((move.ActionSeconds ?? 1) * 1000), UpcomingSequence(MonsterId(i)), true)
+            is not { Move.Steered: true };
+
+    // The class of RathbreakerCharge (1.0 client: vtable 0x143888100).
+    private const string DriveByCharge = "drive_by_charge";
+
+    private static bool IsTableCharge(BossState b, BossMovePoe2 move) => SkillOf(b, move)?.Active == "table_charge";
+
+    // A melee skill whose shape the script puts round the boss itself: the client's action still needs the player as its target.
+    private bool MeleeAtItself(BossState b, BossMovePoe2 move) => move.Aim == BossAim.Self && SkillOf(b, move)?.Active == "melee";
+
+    // `here`: only what starts from where it stands.
+    private BossMovePoe2? PickMove(int i, BossState b, (int X, int Y) at, (int X, int Y) player, double now, bool here = false)
+    {
+        here |= NeverWalks(i, b);
+        bool Reaches(BossMovePoe2 m) => BossPlace(i, b, m, at, player) is var place && (!here || place == at && BossLineClear(i, b, m, at, player)) && BossShapeReaches(i, b, m, place, player);
+        bool Has(BossMovePoe2 m) => HasOpened(i, b, m);
+        double distance = Distance(at, player);
         if (b.Phase >= b.Script.Phases.Count) return null;
+        // A chained move goes first when it reaches (its range, not its cooldown); else it is dropped, as it is when the
+        // move that chained it only on a miss hit the player.
+        if (b.Queued is { } queued)
+        {
+            b.Queued = null;
+            bool hit = b.Current is { Move.FollowUpOnMiss: true, Landed: true };
+            double reach = MostCells(i, b, queued);
+            if (!hit && Has(queued) && b.Script.Phases[b.Phase].Moves.Contains(queued) && distance >= queued.MinCells && distance <= reach && Reaches(queued))
+            {
+                if (!StopsHisLine(i, b, queued, now)) return queued;
+                b.Queued = queued;      // when his line has ended; a silent attack may come first
+            }
+        }
+        if (b.Opening is { } opening && !(b.Phase == 0 && StopsHisLine(i, b, opening, now)))
+        {
+            if (b.Phase > 0) b.Opening = null;
+            else if (distance >= opening.MinCells && distance <= opening.MaxCells && Reaches(opening)) return opening;
+            else if (distance > Math.Max(opening.MaxCells, MonsterReach(i))) return null;   // on towards the player first
+            else b.Opening = null;
+        }
         var choices = new List<BossMovePoe2>();
         foreach (var move in b.Script.Phases[b.Phase].Moves)
         {
-            if (move.Weight <= 0 || (b.Ready.TryGetValue(move, out double ready) && now < ready)) continue;
-            double max = move.Shape == BossShape.Melee && double.IsPositiveInfinity(move.MaxCells) ? MonsterReach(i) : move.MaxCells;
+            if (move.Where is { } where && b.Heading is { } way)
+            {
+                double dx = player.X - at.X, dy = player.Y - at.Y;
+                if (!where(dx * way.X + dy * way.Y, dy * way.X - dx * way.Y)) continue;
+            }
+            if (move.Weight <= 0 || !Has(move) || (b.Ready.TryGetValue(move, out double ready) && now < ready)) continue;
+            double max = MostCells(i, b, move);
             if (distance < move.MinCells || distance > max) continue;
             // A summon (or a triggered move that wakes monsters) with none of its variety left kept back.
-            if (move.Variety is not null && DormantOf(move.Variety).Count == 0) continue;
+            if (move.Variety is not null && DormantOf(move.Variety).Count + (move.WholeGroup ? DeadSummons(b, move.Variety).Count : 0)
+                < (move.WholeGroup ? move.Count : 1)) continue;
+            if (DaemonsAllOut(move.Effect) || !Reaches(move) || StopsHisLine(i, b, move, now)) continue;
             choices.Add(move);
         }
+        return PickByWeight(choices);
+    }
+
+    // Whether his life is down to the share from which he uses the move (BossAttackStepsPoe2). One he is not yet hurt enough for is not picked.
+    private bool HasOpened(int i, BossState b, BossMovePoe2 move) => move.OpensBelow >= 1 || !BossAttackStepsPoe2.Enabled
+        || _monsterLife[i] <= move.OpensBelow * Math.Max(1, (int)b.Object.Life);
+
+    private BossMovePoe2? PickByWeight(List<BossMovePoe2> choices)
+    {
         if (choices.Count == 0) return null;
         int roll = _random.Next(choices.Sum(m => m.Weight));
         foreach (var m in choices)
@@ -248,6 +624,94 @@ public sealed partial class InstanceSessionPoe2
             roll -= m.Weight;
         }
         return choices[^1];
+    }
+
+    // The farthest a move is picked from. A melee's without a range of its own is the boss's reach, also when its parts strike for it. No other's ends before
+    // that reach, where the boss stops to walk (BossDecide): else he would stand there and never do it. The client has no such gap: it takes the action it is
+    // told and walks on until its own test holds (0x1421fec50); BossPlace walks that way first where the class's distance is known.
+    // A teleport is a spell (ActiveSkills' types), which the client starts from 120 cells: the only way back to her for a boss that never walks, once his
+    // dashes have left her beyond all else he does (the King in the Mists: his next action never came). One without a distance leaves him where he is.
+    private double MostCells(int i, BossState b, BossMovePoe2 move) => move.BodyMove && NeverWalks(i, b) && SkillOf(b, move) is { } skill
+        && BossBodyMovesPoe2.KindOf(skill.Active) == BossBodyMoveKind.Teleport && skill.Stat(TeleportDistance) != 0 ? Poe2Spells.ActionRange
+        : double.IsPositiveInfinity(move.MaxCells)
+        && (move.Shape == BossShape.Melee || move.Shape == BossShape.Nothing && SkillOf(b, move)?.Active == "melee") ? MonsterReach(i)
+        : _monsters[i].Variety is { MovementSpeed: > 0 } && !b.Script.Immobile ? Math.Max(move.MaxCells, MonsterReach(i)) : move.MaxCells;
+
+    // Where a move aims from `at`: the player, the point its radius ahead (no farther than the client starts it from), or the boss's own cell.
+    private (int X, int Y) AimOf(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player) => move.Aim switch
+    {
+        BossAim.Self => at,
+        BossAim.Target when !move.AtPlayer && at == b.HeadsFrom && Holds(b, move) => Along(at, b.Heading!.Value, Distance(at, player)),
+        BossAim.Ahead => ShortOfWall(i, b, move, at, player, BossToward(at, player, BossGround(i, b, move) is { } from ? Math.Min(move.RadiusCells, from.Far) : move.RadiusCells)),
+        _ => BossStartAim(i, b, move, at, player),
+    };
+
+    // A cell ahead of the boss that lies past the player and past a wall behind her: the last one before that wall (ours, as the cell itself is; the
+    // client would walk him to where he sees the far one). With the wall between the two it stays, and the move waits for a clear line.
+    private (int X, int Y) ShortOfWall(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player, (int X, int Y) ahead)
+    {
+        if (!MonsterStartLine || SkillOf(b, move) is not { } skill || !Poe2StartLine.Asks(skill.Active, skill.Flags)
+            || StartLineClear(i, at, ahead, Poe2ClientReach.Player, named: false) || Distance(at, ahead) <= Distance(at, player)
+            || LineBlockedAt(at, player) is not null || LineBlockedAt(at, ahead) is not { } wall) return ahead;
+        double cells = Distance(at, wall);
+        for (double near = cells - 1; near > 0; near--)
+            if (BossToward(at, player, near) is var cell && StartLineClear(i, at, cell, Poe2ClientReach.Player, named: false)) return cell;
+        return ahead;
+    }
+
+    // Where the shape of a boss's move starts with this clip (Poe2GeometryAttack.StrikeAt), used from its least to its most distance.
+    private StrikePlace? BossStrikeAt(int i, BossState b, BossMovePoe2 move, Poe2Bosses.Skill skill, Poe2AnimationClips.SwingTiming? clip, string? key, int attackMs,
+        ushort sequence)
+    {
+        var contactAt = clip?.ContactAt;
+        if (skill.GeometryShape is not { } g) return contactAt;
+        var (least, most, ahead) = BossRange(i, b, move);
+        var strikeAt = Poe2GeometryAttack.StrikeAt(skill.Id, g, null, BossScale(i), contactAt, least, most, ahead);
+        return clip is null ? strikeAt : CarriedStrikeAt(i, key, attackMs, sequence, clip.ContactSeconds, skill, g, strikeAt, (least, most, ahead));
+    }
+
+    // The least and the most distance a boss uses a move from, and how far ahead of it the move is aimed (null: at the player).
+    private (int Least, int Most, int? Ahead) BossRange(int i, BossState b, BossMovePoe2 move)
+    {
+        int bodies = MonsterBody(i).Size + Poe2ClientReach.Player.Size, least = (int)Math.Max(bodies, Math.Ceiling(move.MinCells)),
+            most = (int)Math.Min(double.IsPositiveInfinity(move.MaxCells) ? MonsterReach(i) : move.MaxCells, 200);
+        // (Picked from farther off than the client starts it, it starts at the end of that walk: BossPlace.)
+        if (move.Aim == BossAim.Target && BossGround(i, b, move) is { } from) (least, most) = (least <= from.Far ? least : bodies, Math.Min(most, from.Far));
+        return (least, most, move.Aim switch { BossAim.Self => 0, BossAim.Ahead => (int)Math.Round(move.RadiusCells), _ => null });
+    }
+
+    private double BossScale(int i) => _monsters[i].Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
+
+    // Whether a move started now takes a player who stays: its skill's shape from the contact of the clip its action will play. Yes for a
+    // move without a shape of its own, for one that moves the boss, and with the rule off. Yes too for a shape that takes nobody who stays from
+    // any distance the move is used from: a ring round the player, whose middle is safe (Aurelian's donut), is there to keep him in it.
+    private bool BossShapeReaches(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player)
+    {
+        if (!Poe2GeometryAttack.StartDistance || !Poe2GeometryAttack.HitsEnabled || !move.OwnShape && move.Shape is not (BossShape.Circle or BossShape.Cone or BossShape.Line)
+            || StrikesWith(b, move) is not { GeometryShape: { } shape } skill
+            || move.BodyMove && BossBodyMovesPoe2.Enabled) return true;
+        var aim = AimOf(i, b, move, at, player);
+        bool scripted = move.DelaySeconds is > 0;
+        string? played = NextChainPart(i, KeyOfSkill(i, ShownPart(b, move) is null ? skill : SkillOf(b, move)!));   // (a shown part has no clip: the move's)
+        var clip = !move.OwnClock && (!scripted || BossClipTimes) && played is { } key
+            && ClockedSwing(_monsters[i], key, at, aim, (int)Math.Round((move.ActionSeconds ?? 1) * 1000), false, UpcomingSequence(MonsterId(i))) is { } clocked
+            && (!scripted || clocked is { Source: "contact" or "sweep", ContactSeconds: > 0 }) ? clocked : null;
+        // A breath that sweeps strikes who stands in any of its contacts' shapes; its first one is often to the side.
+        if (clip is { ContactsAt.Count: > 1 } && Poe2GeometryAttack.StrikesEach(skill.Id))
+        {
+            if (clip.ContactsAt.Any(place => Poe2GeometryAttack.Reaches(shape, null, at, aim, player, BossScale(i), place))) return true;
+            var (near, far, before) = BossRange(i, b, move);
+            if (double.IsPositiveInfinity(move.MaxCells) && BossGround(i, b, move) is null) far = SpellCells;
+            return clip.ContactsAt.All(place => Poe2GeometryAttack.StartsFrom(shape, null, BossScale(i), place, near, far, before) is null);
+        }
+        int attackMs = (int)Math.Round((move.ActionSeconds ?? 1) * 1000);
+        var strikeAt = BossStrikeAt(i, b, move, skill, clip, played, attackMs, UpcomingSequence(MonsterId(i)));
+        var (least, most, ahead) = BossRange(i, b, move);
+        if (move.Aim == BossAim.Target && BossGround(i, b, move) is { } from) least = Math.Min(least, Math.Max(1, from.Near));   // nearer than its body: it still starts there
+        if (clip is not null && ReachesAfterClipMove(i, played!, at, aim, player, attackMs, clip.ContactSeconds,
+                skill, shape, strikeAt, (least, most, ahead)) is { } carried) return carried;
+        if (Poe2GeometryAttack.Reaches(shape, null, at, aim, player, BossScale(i), strikeAt)) return true;
+        return Poe2GeometryAttack.StartsFrom(shape, null, BossScale(i), strikeAt, least, most, ahead) is null;
     }
 
     // The damage range of one of the boss's hits: its melee's (level Damage Ã— DamageMultiplier Ã— the rarity, wave 23 / 66)
@@ -264,27 +728,95 @@ public sealed partial class InstanceSessionPoe2
     private static Poe2Bosses.Skill? SkillOf(BossState b, BossMovePoe2 move) =>
         move.Effect is { } e ? b.Data?.Skills.FirstOrDefault(s => s.Id == e) : null;
 
+    private static int CooldownGroupOf(BossState b, BossMovePoe2 move) => move.CooldownGroup > 0 ? move.CooldownGroup : SkillOf(b, move)?.CooldownGroup ?? 0;
+
+    // A use starts the skill's cooldown, so on every move of the script that is the same skill (the phases each have moves of their own, equal ones
+    // too: the change of the phase forgot the cooldown), and on those of its group.
+    private static void StartsCooldown(BossState b, BossMovePoe2 move, double now)
+    {
+        double ready = b.Ready[move] = now + move.CooldownSeconds;
+        if (move.CooldownSeconds <= 0) return;
+        int group = SharedCooldowns ? CooldownGroupOf(b, move) : 0;
+        foreach (var other in b.Script.Phases.SelectMany(p => p.Moves))
+            if (!ReferenceEquals(other, move) && other.CooldownSeconds > 0 && (move.Effect is not null && other.Effect == move.Effect || group > 0 && CooldownGroupOf(b, other) == group))
+                b.Ready[other] = Math.Max(b.Ready.GetValueOrDefault(other), ready);
+    }
+
+    // The skill whose shape a move strikes with: its own, or the part its action fires when that strikes at every contact of the clip
+    // (the Vermin Lord's EAARatKingRollingSlam fires GARatKingRollingSlam; both play GroundSlam).
+    private static Poe2Bosses.Skill? StrikesWith(BossState b, BossMovePoe2 move) =>
+        move.HitEffect is { } part && part != move.Effect && move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && Poe2GeometryAttack.StrikesEach(part)
+            && b.Data?.Skills.FirstOrDefault(s => s.Id == part) is { GeometryShape: not null } fired ? fired
+        : move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && ShownPart(b, move) is { GeometryShape: not null } shown && !Leaps(SkillOf(b, move)) ? shown : SkillOf(b, move);
+
     // The Actor skill id a move's action names: the effect's place among the boss's skills, else the first skill.
     private static uint SkillIdOf(BossState b, string? effect) =>
         effect is not null && b.Data?.SkillId(effect) is uint id ? id : ActorSkillsPoe2.FirstSkillId;
 
+    /// <summary>Whether the clip a boss plays also times the moves whose script gives a time of its own (env
+    /// <c>Game_POE2_BOSS_CLIP_TIMES</c>, on unless "0"): a melee and the move's own GeometryAttack shape strike at the clip's
+    /// contact, that shape from where the contact is; everything else (what the move triggers) not before it.</summary>
+    public static bool BossClipTimes { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_CLIP_TIMES") != "0";
+
+    /// <summary>Whether the end of a monster's or boss's channelled skill (active skill <c>..._channelled</c>) is told to the client
+    /// (S→C 0x1cc, env <c>Game_POE2_MONSTER_CHANNEL_ENDS</c>, on unless "0"; seen in the real client on 2026-12-27 with the King). Without it the client loops
+    /// the skill's Channel clip for good and plays no later action: the King in the Mists stood so for 15 and for 25 s of two films.</summary>
+    public static bool MonsterChannelEnds { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CHANNEL_ENDS") != "0";
+
+    private static bool Channels(string active) => active.EndsWith("_channelled", StringComparison.Ordinal);
+
+    // The client is told at `at` that the i-th monster's channel is over, unless another channel has begun before that time: the message ends
+    // whichever runs. An action begun at that time or later waits on the client behind the looping one, so the end is sent all the same.
+    private void EndsChannel(int i, ushort sequence, double now, double at)
+    {
+        var s = _monsterStates[i];
+        (double Began, ushort Sequence) mine = s.Channel = (now, sequence);
+        Schedule(at, _ => MonsterAlive(i) && (s.Channel == mine || s.Channel.Began >= at) ? [InstanceSkillsPoe2.FinishChannel(MonsterId(i), sequence)] : []);
+    }
+
+    // Moves whose clip has its contact at 0 ms and which keep the time they have without one, until the real client has been seen (open):
+    // the Queen of Filth's curses and the auras she summons.
+    private static readonly HashSet<string> NotAtTheStart = new(StringComparer.Ordinal)
+    {
+        "GSAntiAttackDebuff", "GSAntiCasterDebuff", "GSAntiMinionDebuff",
+        "SSMQueenOfFilthVulnerability", "SSMQueenOfFilthEnfeeble", "SSMQueenOfFilthTempChains",
+    };
+
+    // Combos whose clip names no stat set for its sweeps, and which strike with each of them all the same: Jamanra's three slashes, 1.6 and 1.2 s apart.
+    // (The client notes whom a pattern takes once for each pattern, 0x141a166c0. That the official server deals each is inferred, as for the named ones.)
+    private static readonly HashSet<string> EachSweepStrikes = new(StringComparer.Ordinal)
+    {
+        "MAASPerennialKingTripleSlash",
+        // The other combos of the campaign's bosses whose patterns are blows of their own by the data: none of them leaves out whom the one before
+        // struck (previous_patterns_to_exclude_from), or a turn of several patterns does so within itself only (the Forsaken Son's five, the Husband's and the Wife's pairs).
+        "MAASBaronBossSword", "BitterGuySweepMelee", "CrowbellMeleeCombo", "CrowbellMeleeBellCombo", "CrowbellMeleeComboEnraged", "MAASExecutionerBoss",
+        "HusbandMonsterComboAttack", "WifeMonsterComboAttack", "ForsakenCyclone", "EAAQuadrillaBossSpin", "MAASTitanBossArmSweepSlam", "MAASTitanBossArmSweepSlamLeft",
+        "MAASViperNapuatziStepSweep", "MeleeAtAnimationSpeedMutantBirdFace", "MAASFallenGodSwipeCombo", "MAASSharkBossMeleeCombo", "MAASSharkBossMeleeCombo2",
+    };
+
+    // Whether a skill's action lasts the attack time where the clip does not decide it. Measured on the client (2026-12-27, Geonor and Tavakai,
+    // attack time 1.5 s): melee, geometry_attack and monster_projectile_weapon 1.48 s; empty_action_attack 0.98 s, its cast time.
+    // geometry_projectiles_attack is inferred from its like.
+    private static bool TakesAttackTime(Poe2Bosses.Skill skill) =>
+        skill.Active is "melee" or "geometry_attack" or "monster_projectile_weapon" or "geometry_projectiles_attack";
+
     private IEnumerable<byte[]> StartMove(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player, double now)
     {
         var s = _monsterStates[i];
+        if (b.Script.KeepsHeading) (b.Heading, b.HeadsFrom) = (WalksTo(s) ?? b.Heading, at);
+        if (move == b.Opening) b.Opening = null;
         if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
-        double slow = MonsterActionSpeed(i, now);
+        double slow = MonsterActionSpeed(i, now) * MonsterAttackSpeed(i);
         var attack = _monsters[i].Attack ?? _monsters[i].Ranged;
         var skill = SkillOf(b, move);
-        double seconds = (move.ActionSeconds ?? (skill is { CastMs: > 0 } k ? k.CastMs / 1000.0 : (attack?.AttackMs ?? Poe2Monsters.DefaultAttackMs) / 1000.0)) / slow;
+        // An actor that does not time its actions by their clips attacks in its attack time (Count Geonor and Tavakai, but for their skills' own flags).
+        bool byClip = _monsters[i].Variety is not { } kind || AnimationClips.TimesByClip(kind.Id, skill?.Played ?? DefaultMeleeKey);
+        double seconds = (move.ActionSeconds ?? (skill is { CastMs: > 0 } k && (byClip || !TakesAttackTime(k)) ? k.CastMs / 1000.0
+            : (attack?.AttackMs ?? Poe2Monsters.DefaultAttackMs) / 1000.0)) / slow;
         double delay = (move.DelaySeconds is double given && given > 0 ? given
-            : move.Shape == BossShape.Melee && attack is { ContactMs: > 0 } a ? a.ContactMs / 1000.0
+            : move.Shape == BossShape.Melee && attack is { ContactMs: > 0 } a && a.ContactMs < a.AttackMs ? a.ContactMs / 1000.0
             : seconds * slow * 0.6) / slow;
-        var aim = move.Aim switch
-        {
-            BossAim.Self => at,
-            BossAim.Ahead => BossToward(at, player, move.RadiusCells),
-            _ => player,
-        };
+        var aim = AimOf(i, b, move, at, player);
         // A body move (a leap, a teleport): the client's action moves the boss; its 0x1c8 aims where the AI sends it.
         var body = PlanBodyMove(i, b, move, skill, at, player, slow);
         if (body is not null) aim = body.Aim;
@@ -292,49 +824,143 @@ public sealed partial class InstanceSessionPoe2
         // its melee sweep), which also gives its length when the move has none. The action's own sequence seeds the clip.
         s.SwingSequence = NextActionSequence(MonsterId(i));
         IReadOnlyList<double>? contacts = null;
-        if (move.DelaySeconds is not > 0 && skill?.Animation is { } key
+        SweptSwing? sweep = null;
+        StrikePlace? contactPoint = null;
+        IReadOnlyList<StrikePlace?>? eachAt = null;
+        // (A skill whose GrantedEffects row names no Animation plays Melee, row 1: DefaultMeleeKey.)
+        // (A drive_by_charge plays the charge's three rows of its own: StartTableCharge.)
+        string? clipKey = TakeChainPart(i, move.OwnClock ? null : (skill is null ? null : KeyOfSkill(i, skill, body is not null)) ?? (skill is not null && move.Shape == BossShape.Melee ? DefaultMeleeKey : null), now);
+        // A scripted time is kept where the clip says nothing: no contact, or one at 0 (the Queen of Filth's curse).
+        bool scripted = move.DelaySeconds is > 0, needsLater = scripted || NotAtTheStart.Contains(skill?.Id ?? "");
+        if (!move.OwnClock && (!scripted || BossClipTimes && body is null) && skill is not null && (BossClipTimes || skill.Played is not null ? clipKey : null) is { } key
             && ClockedSwing(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee,
-                s.SwingSequence) is { } clocked)
+                s.SwingSequence, near: !scripted) is { } clocked && (!needsLater || clocked is { Source: "contact" or "sweep", ContactSeconds: > 0 }))
         {
-            if (move.ActionSeconds is null) seconds = clocked.DurationSeconds / slow;
-            delay = Math.Min(clocked.ContactSeconds / slow, seconds);
-            if (move.HitPerContact) contacts = [.. clocked.ContactsSeconds.Select(c => now + Math.Min(c / slow, seconds))];
+            if (scripted && move.Shape != BossShape.Melee)
+            {
+                bool own = skill.GeometryShape is not null && Poe2GeometryAttack.HitsEnabled;
+                delay = (own ? clocked.ContactSeconds : Math.Max(move.DelaySeconds!.Value, clocked.ContactSeconds)) / slow;
+                contactPoint = own ? BossStrikeAt(i, b, move, skill, clocked, key, (int)Math.Round(seconds * slow * 1000), s.SwingSequence) : null;
+            }
+            else
+            {
+                // A combo's strikes have their own shares, unless the script says what the move deals or how often it hits.
+                sweep = SweepOf(clocked, key, at, aim, (int)Math.Round(seconds * slow * 1000), s.SwingSequence,
+                    AnimationClips.SweepHits && EachSweepStrikes.Contains(skill.Id) ? [.. clocked.SweepSets.Select(_ => 1.0)]
+                    : (move.DamageMore is null || move.OwnDamage) && move.Hits <= 1 && !move.HitPerContact ? AnimationClips.StrikeShares(skill.Id, clocked.SweepSets) : null);
+                if (move.ActionSeconds is null) seconds = clocked.DurationSeconds / slow;
+                // (Its hits come within the move's time, as the delay below.) A body move's hit is not its sweep's.
+                sweep = body is null && sweep is not null ? sweep with { Rate = slow, Lasts = Math.Min(sweep.Lasts, seconds * slow) } : null;
+                delay = Math.Min(clocked.ContactSeconds / slow, seconds);
+                contactPoint = BossStrikeAt(i, b, move, skill, clocked, key, (int)Math.Round(seconds * slow * 1000), s.SwingSequence);
+                if (clocked.ContactAt is null && skill.GeometryShape?.Data is { } g && (g.Origin == 3 || g.From == 3 || g.To == 3))
+                    Poe2AnimationClips.NoteGap($"{b.Data?.Id} {key} {clocked.Clip}",
+                        "no contactAt (regenerate animation-clips.json): the skill's shape is placed at the caster's cell");
+                if (move.HitPerContact) contacts = [.. clocked.ContactsSeconds.Select(c => now + Math.Min(c / slow, seconds))];
+            }
+        }
+        // Every contact a blow (StrikesEach): at the clip's own times, whatever time the script gave the move.
+        if (contacts is null && body is null && StrikesWith(b, move) is { GeometryShape: not null } strikes && move.Hits <= 1 && Poe2GeometryAttack.StrikesEach(strikes.Id)
+            && (move.OwnShape || move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line) && clipKey is { } blows
+            && ClockedSwing(_monsters[i], blows, at, aim, (int)Math.Round(seconds * slow * 1000), false, s.SwingSequence)
+                is { Source: "contact", ContactsSeconds.Count: > 1 } each)
+        {
+            contacts = [now + delay, .. each.ContactsSeconds.Skip(1).Select(c => now + c / slow)];
+            eachAt = [.. Enumerable.Range(0, each.ContactsSeconds.Count).Select(n => BlowAt(strikes.Id, each.ContactsAt, n))];
         }
         // The action lasts at least its clip on the client: Metadata/Monsters/Monster.ot sets
         // action_attack_or_cast_time_uses_animation_length = 1. A walk sent before the clip ends is not walked: with an
         // action current, a direction that does not turn back leaves the object where it is (Actor 0x141e5e000, the
         // dot-product test at 0x141e5e341) and the next stop clears it (live 2026-12-01: the Carnivorous Plant Eater
         // stood at (884, 1278) while the server walked it 30 cells, its 0x105 clip still playing).
-        // (A skill whose GrantedEffects row names no Animation plays Melee, row 1: DefaultMeleeKey.)
-        string? clipKey = skill?.Animation ?? (skill is not null && move.Shape == BossShape.Melee ? DefaultMeleeKey : null);
         double clip = ClipSecondsOf(i, clipKey, seconds * slow, s.SwingSequence) / slow;
+        // (A table charge's parts play at their own length for every actor.)
+        if (!byClip && skill is { Active: "table_charge" or DriveByCharge } && clipKey is not null && Poe2AnimationClips.Enabled
+            && AnimationClips.PlayedClip(_monsters[i].Variety!.Id, clipKey, s.SwingSequence, _monsters[i].Object.Model, seconds * slow) is { } part)
+            clip = part.Clip.Length / 1000.0 / slow;
         double busy = Math.Max(seconds, clip);
+        ChainEnds(i, now + (clip > 0 ? clip : busy));
+        // A channelled skill's action has no end of its own on the client: after its first clip it loops until the server ends it.
+        // (Ours: it ends with that first clip. Neither the skills' data nor a guide says how long a boss channels.)
+        double? channelEnds = MonsterChannelEnds && skill is not null && Channels(skill.Active) ? now + busy : null;
+        if (channelEnds is not null) busy += ClipSecondsOf(i, "ChannelEnd", seconds * slow, s.SwingSequence) / slow;
         uint skillId = SkillIdOf(b, move.Effect);
         // A leap's hit lands when it lands (hit_ground); a teleport's keeps the move's own time, at its target cell.
         if (body is { Kind: BossBodyMoveKind.DashToTarget }) delay = Math.Min(body.Land, busy);
+        // The dash of a script that does not move the boss (the map copies') strikes when its clip lands too.
+        else if (body is null && !scripted && !move.OwnClock && skill is not null && BossBodyMovesPoe2.KindOf(skill.Active) == BossBodyMoveKind.DashToTarget
+                 && Context(i).SkillEventSeconds(move.Effect ?? move.Name, BossBodyMovesPoe2.HitGround) is [var lands, ..])
+            delay = Math.Min(lands / slow, busy);
+        // A charge keeps the boss busy for its run and hits when it runs into the player (its collision callback
+        // 0x141c7cce0: the target object hit in passing, the run going on), else at its end.
+        if (body is { Kind: BossBodyMoveKind.ShieldCharge, End: { } chargeEnd })
+        {
+            busy = Math.Max(busy, body.Land);
+            delay = BossBodyMovesPoe2.ShieldChargeContact(at, chargeEnd, player, body.Speed, MonsterReach(i)) ?? body.Land;
+        }
         var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
         var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move))
         {
-            HitTimes = hitTimes, Sequence = s.SwingSequence,
+            HitTimes = hitTimes, Sequence = s.SwingSequence, Sweep = sweep, ContactAt = contactPoint, EachAt = eachAt,
             Shot = skill?.Flags?.Contains("base_is_projectile", StringComparer.Ordinal) == true,
             Body = body is null ? null : new BossBodyMoveState { Kind = body.Kind, From = at },
         };
         b.Current = cast;
+        b.MayDiffer = true;
+        StartsCooldown(b, move, now);
+        // A move the fight chains after this one (the Miller's swipe after his charge: web:poe2wiki.net): the next pick.
+        b.Queued = BossWebMovesPoe2.Enabled && move.FollowUp is { } then && b.Phase < b.Script.Phases.Count
+            ? FollowUpOf(b.Script.Phases[b.Phase], then) : b.Queued == move ? null : b.Queued;    // (one that waits for his line stays)
+        b.Rested = true;
+        Speaks(i, move.Effect ?? move.Name, VoiceOf(i, move.Effect, s.SwingSequence), now, s.SwingSequence, Waited(b, now));
         if (move.ChargeLine)
             measure?.Emit("boss_charge_start", now, MonsterId(i), PlayerId, new
             {
                 effect = move.Effect, sequence = cast.Sequence, from = new { at.X, at.Y },
                 aim = new { aim.X, aim.Y }, scheduled_s = cast.HitAt
             }, skillId);
-        b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + busy;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
-        // A teleport names no target object: it ends on the 0x1c8's target cell (0x141517c10).
+        s.ClipMove = null;
+        // (The client's melee needs a target outside its least distance: aimed at its own cell it walks away from it and looks
+        // back, the Miller's trample on 2026-12-26. It names the player.)
+        bool faces = MeleeAtItself(b, move);
+        if (faces) aim = player;
+        bool holds = Holds(b, move);
+        if (b.Script.KeepsHeading)
+        {
+            if (!holds) b.Heading = Unit(aim.X - at.X, aim.Y - at.Y) ?? b.Heading;
+            if (move.TurnsDegrees != 0 && b.Heading is { } was)
+            {
+                var (sin, cos) = Math.SinCos(move.TurnsDegrees * Math.PI / 180);
+                b.Turned = (was.X * cos - was.Y * sin, was.X * sin + was.Y * cos);
+            }
+        }
+        if (body is null && StartTableCharge(i, skill, at, aim, s.SwingSequence, slow, now)) s.ClipMove!.Hits = cast;
+        else if (body is null) StartClipMove(i, clipKey, at, aim, (int)Math.Round(seconds * slow * 1000), s.SwingSequence, slow, now, steer: true);
+        if (holds) aim = player;     // the action names the player and does not turn to it
+        // A teleport to the 0x1c8's target cell names no target object (0x141517c10); one with a rule of its own does. Nor does a clip the server turns.
+        // (Without one the client's test of the least distance is to that cell, and it would walk back first: farther on, the same way.)
+        if (s.ClipMove is { Move.Steered: true } && Distance(at, aim) < KitMinimum(i) + 1) aim = BossToward(at, aim, KitMinimum(i) + 1);
+        TurnsTo(i, aim.X - at.X, aim.Y - at.Y);
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
-            move.Aim == BossAim.Target && body is not { Kind: BossBodyMoveKind.Teleport } ? PlayerId : null, s.SwingSequence);
+            (move.Aim == BossAim.Target || faces) && body is not { Kind: BossBodyMoveKind.Teleport, Variation: 0 }
+                && s.ClipMove is not { Move.Steered: true } ? PlayerId : null, s.SwingSequence);
+        // (Not through the context: a fight that was reset leaves the client's action looping all the same.)
+        if (channelEnds is { } over) EndsChannel(i, s.SwingSequence, now, over);
         var ctx = Context(i);
         if (body is not null) StartBodyMove(i, b, cast, body, skill!, now);
-        foreach (double hitAt in cast.HitTimes) ScheduleBossHit(i, b, cast, hitAt);
+        // A charge whose skill deals no damage (base_deal_no_damage: the Miller's three) hits nothing itself, unless the
+        // script gives it the damage of a part it triggers (the Crowbell's CrowbellBellChargeTriggerGA).
+        bool harmless = move.Harmless || body is { Kind: BossBodyMoveKind.ShieldCharge } && move.DamageMore is null
+            && skill?.Flags?.Contains("base_deal_no_damage", StringComparer.Ordinal) == true;
+        string? deals = move.HitEffect ?? move.Effect;
+        if (!holds && s.ClipMove is not { Move.Steered: true }) FollowAim(i, b, cast, clipKey, seconds * slow, slow, now);   // before its hits
+        bool daemons = false;
+        if (LaserSpots && body is null) WithBossHit(deals, () => { daemons = ShowDaemons(ctx, cast, harmless); return []; });
+        bool points = !daemons && !harmless && FiresAtPoints(i, b, cast);
+        if (!daemons && !points && !harmless) ShowPart(i, b, cast);
+        if (!daemons && !points && !harmless && s.ClipMove?.Hits is null) WithBossHit(deals, () => { for (int n = 0; n < cast.HitTimes.Count; n++) ScheduleBossHit(i, b, cast, cast.HitTimes[n], n); return []; });
         BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
         {
@@ -343,12 +969,20 @@ public sealed partial class InstanceSessionPoe2
             if (move.HitPerContact && contacts is { Count: > 0 })
                 foreach (double contactAt in contacts.Take(Math.Max(1, move.Count)))
                     ctx.Schedule(contactAt, t => MonsterAlive(i) && b.Fighting
-                        ? ctx.Summon(variety, 1, aim, 8, t, move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null)
+                        ? ctx.Summon(variety, 1, aim, 8, t, move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null, skill: skill)
                         : []);
             else foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now,
-                move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null)) yield return m;
+                move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null, move.WholeGroup, skill)) yield return m;
         }
-        if (move.Use is { } use) foreach (var m in use(ctx, cast)) yield return m;
+        if (!daemons && !points && move.Use is { } use) foreach (var m in WithBossHit(deals, () => use(ctx, cast))) yield return m;
+    }
+
+    // The move a FollowUp names in the phase: its Effect (else Name), or for AnyMelee one of the phase's melee moves by
+    // their weights.
+    private BossMovePoe2? FollowUpOf(BossPhasePoe2 phase, string then)
+    {
+        if (then != BossMovePoe2.AnyMelee) return phase.Moves.FirstOrDefault(m => (m.Effect ?? m.Name) == then);
+        return PickByWeight([.. phase.Moves.Where(m => m.Shape == BossShape.Melee && m.Weight > 0)]);
     }
 
     private static (int X, int Y) BossToward((int X, int Y) from, (int X, int Y) to, double cells)
@@ -359,7 +993,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A move's hit at its time, by its shape; dropped when the boss died, was reset or (for a melee) was stunned off it.
-    private void ScheduleBossHit(int i, BossState b, BossMoveCastPoe2 cast, double at)
+    private void ScheduleBossHit(int i, BossState b, BossMoveCastPoe2 cast, double at, int blow = 0)
     {
         var ctx = Context(i);
         var move = cast.Move;
@@ -367,12 +1001,18 @@ public sealed partial class InstanceSessionPoe2
         // and fights.
         // An area, cone or line move whose skill is a geometry skill hits in the client's shape (Poe2GeometryAttack),
         // whatever radius its script gave it; the boss must live and fight at the contact.
-        if (move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && SkillOf(b, move) is { GeometryShape: not null } geometry
+        if (move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && StrikesWith(b, move) is { GeometryShape: not null } geometry
             && Poe2GeometryAttack.HitsEnabled)
         {
+            var goesOn = cast.EachAt is not null && blow > 0 ? StillActs(i, cast.Start) : null;
+            var strikeAt = cast.EachAt is { } places ? places[blow] : cast.ContactAt;
             ctx.Schedule(at, t =>
             {
-                if (MonsterAlive(i) && b.Fighting) ctx.HitGeometry(geometry, cast.From, cast.At, cast.Damage, t, cast.Shot ? cast.Sequence : null);
+                if (MonsterAlive(i) && b.Fighting && goesOn?.Invoke(t) != false)
+                {
+                    var (from, to, facing) = HitsFrom(i, cast);
+                    ctx.HitGeometry(geometry, from, to, cast.Damage, t, cast.Shot ? cast.Sequence : null, strikeAt, cast.From, facing: facing, takes: cast.Takes(geometry.Id), of: cast);
+                }
                 return [];
             });
             return;
@@ -380,37 +1020,40 @@ public sealed partial class InstanceSessionPoe2
         switch (move.Shape)
         {
             case BossShape.Melee:
-                ctx.Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t)
-                    ? BossHitPlayer(i, p => Distance(cast.From, p) <= MonsterReach(i) + DodgeSlack, cast.Damage, t)
-                    : []);
+                IEnumerable<byte[]> Strike(double t, double share) => cast.IsOf(b.Current) && MonsterAlive(i) && !IsMonsterFrozen(i, t) && !IsTimeStopped(i, t)
+                    ? Landed(cast, BossHitPlayer(i, p => Distance(HitsFrom(i, cast).From, p) <= MonsterReach(i) + DodgeSlack, ShareOf(cast.Damage, share), t,
+                        shape: new("melee", "reach", HitsFrom(i, cast).From, MonsterReach(i) + DodgeSlack), action: cast.Sequence, skill: move.HitEffect ?? move.Effect)) : [];
+                // A swept one strikes when one of its sweeps comes to where the player is then (SweptSwing).
+                if (cast.Sweep is { } sweep)
+                    ScheduleSweep(i, sweep, at - (cast.HitAt - cast.Start), 0, MonsterReach(i) + DodgeSlack, ctx.Schedule,
+                        t => cast.IsOf(b.Current) && MonsterAlive(i) ? InSwing(i, cast, Walk.Cell(t)) : null, (t, _, share) => Strike(t, share),
+                        missed: t => TraceBlow(i, move.HitEffect ?? move.Effect, cast.Sequence, new("melee", "reach", HitsFrom(i, cast).From, MonsterReach(i) + DodgeSlack), t, inside: false));
+                else ctx.Schedule(at, t => Strike(t, 1));
                 break;
             case BossShape.Circle:
                 // A body move's circle is where the boss lands (a leap's landing is known once it leaves the ground).
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    ? ctx.HitCircle(cast.Body?.Landing ?? cast.At, move.RadiusCells, cast.Damage, t) : []);
+                    ? Landed(cast, ctx.HitCircle(cast.Body?.Landing ?? cast.AimNow, move.RadiusCells, cast.Damage, t)) : []);
                 break;
             case BossShape.Cone:
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    ? ctx.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t,
-                        cast.Shot ? cast.Sequence : null) : []);
+                    ? Landed(cast, ctx.HitCone(cast.From, (cast.AimNow.X - cast.From.X, cast.AimNow.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t,
+                        cast.Shot ? cast.Sequence : null)) : []);
                 break;
             case BossShape.Line:
                 // A body move's line is its course, from where it left to the cell it dashed at (it lands short of it,
                 // its cut reaching on: Draven's dash_cleave after hit_ground).
                 ctx.Schedule(at, LineHit);
-                IEnumerable<byte[]> LineHit(double t)
+                List<byte[]> LineHit(double t)
                 {
-                    if (!MonsterAlive(i) || !b.Fighting) yield break;
-                    string? refusal = !move.ChargeLine ? null : b.Current != cast ? "interrupted"
+                    if (!MonsterAlive(i) || !b.Fighting) return [];
+                    // A charge needs its wind-up whole and an open way to the player.
+                    string? refusal = !move.ChargeLine ? null : !cast.IsOf(b.Current) ? "interrupted"
                         : ShotLineClear(cast.From, Walk.Cell(t)) ? null : "blocked";
                     int before = _playerLife;
-                    if (refusal is null)
-                    {
-                        var hits = cast.Body is { Landing: { } landing } course
-                            ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
-                            : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t);
-                        foreach (var hit in hits) yield return hit;
-                    }
+                    List<byte[]> hits = refusal is not null ? [] : Landed(cast, cast.Body is { Landing: { } landing } course
+                        ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
+                        : ctx.HitLine(cast.From, BossToward(cast.From, cast.AimNow, move.RadiusCells), move.WidthCells, cast.Damage, t));
                     if (move.ChargeLine && measure is not null)
                     {
                         var boss = MonsterCell(i, t);
@@ -423,16 +1066,27 @@ public sealed partial class InstanceSessionPoe2
                             landing = cast.Body?.Landing is { } cell ? new { cell.X, cell.Y } : null
                         }, cast.SkillId);
                     }
+                    return hits;
                 }
                 break;
             case BossShape.Projectile:
                 ctx.Schedule(at, t =>
                 {
-                    if (MonsterAlive(i) && b.Fighting) ctx.Shoot(move.Effect ?? move.Name, cast.At, move.SpeedCells, move.WidthCells, move.RadiusCells, cast.Damage, t);
-                    return [];
+                    if (!MonsterAlive(i) || !b.Fighting) return [];
+                    var shown = ShownShot(i, move, cast.AimNow);
+                    ctx.Shoot(move.Effect ?? move.Name, cast.AimNow, move.SpeedCells, move.WidthCells, move.RadiusCells, cast.Damage, t, shown?.Sequence);
+                    return shown is { } shot ? [shot.Message] : [];
                 });
                 break;
         }
+    }
+
+    // A move's hit messages, marking the cast as having reached the player when there are any (a FollowUpOnMiss reads it).
+    private static List<byte[]> Landed(BossMoveCastPoe2 cast, IEnumerable<byte[]> hit)
+    {
+        var sent = hit.ToList();
+        if (sent.Count > 0) cast.Landed = true;
+        return sent;
     }
 
     // Whether a step scheduled in attempt `attempt` of the i-th boss's fight still applies: the fight not reset since.
@@ -446,74 +1100,219 @@ public sealed partial class InstanceSessionPoe2
         if (_bosses.TryGetValue(boss, out var b) && !b.Woken.Contains(k)) b.Woken.Add(k);
     }
 
+    private bool BossTakesNone(int i, double now) => _daemons.Contains(i) || BossUntargetable(i, now);
+
     // Damage on a boss before it lands (from DamageMonster): none while it is untargetable or dormant, and not past the
     // next phase's threshold before that phase is entered.
     private int BossAdjustDamage(int i, int damage, double now)
     {
         // A boss's daemon takes none (InvisibleFire.ot: base_cannot_be_damaged = 1).
-        if (_daemons.Contains(i)) return 0;
-        if (!_bosses.TryGetValue(i, out var b) || b.Dead) return damage;
-        if (now < b.UntargetableUntil) return 0;
-        int max = (int)Math.Max(1, b.Object.Life);
-        int next = b.PendingPhase ?? b.Phase + 1;
-        if (next < b.Script.Phases.Count)
+        if (_daemons.Contains(i) || MonsterImmune(i, now)) return 0;
+        if (!_bosses.TryGetValue(i, out var b)) return damage;
+        if (now < b.UntargetableUntil) return 0;   // first: a form that gave way stays out of the fight after its end too
+        if (b.Dead) return damage;
+        for (int next = b.PendingPhase ?? b.Phase + 1; next < b.Script.Phases.Count; next++)
         {
             var phase = b.Script.Phases[next];
-            int floor = (int)Math.Ceiling(phase.EnterBelow * max);
-            if (_monsterLife[i] - damage <= floor)
-            {
-                b.PendingPhase = next;
-                if (phase.HoldAtThreshold) damage = Math.Max(0, _monsterLife[i] - Math.Max(1, floor));
-            }
+            if (phase.PartnerDies is not null) continue;
+            int floor = FloorOf(b, next);
+            if (_monsterLife[i] - damage > floor) break;
+            b.PendingPhase ??= next;
+            if (HoldsAt(phase)) damage = Math.Max(0, _monsterLife[i] - Math.Max(1, floor));
+            if (PhaseFlow && phase.IsChange && i < _monsterStates.Length && MayCut(i, b, now)) _monsterStates[i].NextDecision = Math.Min(_monsterStates[i].NextDecision, now);
+            if (!PhaseFlow || phase.IsChange) break;
+        }
+        if (b.Script.CannotDie && damage >= _monsterLife[i])
+        {
+            b.Beaten = true;
+            damage = _monsterLife[i] - 1;
         }
         return damage;
     }
 
-    private IEnumerable<byte[]> EnterPhase(int i, BossState b, int next, (int X, int Y) at, (int X, int Y) player, double now)
+    // Whether a phase holds him at its threshold and may cut his action short (BossPhasePoe2.IsChange): a step that only adds moves does neither.
+    private bool HoldsAt(BossPhasePoe2 phase) => phase.HoldAtThreshold && (!PhaseFlow || phase.IsChange);
+
+    /// <summary>Whether a phase that is no real change lets hits through, a real one cuts the boss's action short instead of waiting for its
+    /// end, and a boss takes no damage in his entrance (env <c>Game_POE2_BOSS_PHASE_FLOW=0</c>: as before 2026-12-27, held at every
+    /// threshold until his action is over).</summary>
+    public static bool PhaseFlowDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_PHASE_FLOW") != "0";
+
+    /// <summary>This session's <see cref="PhaseFlowDefault"/>.</summary>
+    public bool PhaseFlow { get; set; } = PhaseFlowDefault;
+
+    // Whether the change may cut short what the boss does now. The client allows it: a 0x1c8 of the server becomes the current action at once
+    // (flag 0x8000, StartAction 0x141e4d4d0 and its queue's test 0x141e4e340; InstanceSessionPoe2.ActionQueue.cs). Not while he is stunned or
+    // changes already, nor in a leap, a teleport or a charge: the two sides would leave him at two places. (A clip's own moves stop
+    // where the server has followed them to.)
+    private bool MayCut(int i, BossState b, double now) =>
+        PhaseFlow && b.Current is { Body: null } && now >= b.ChangingUntil && PoiseOf(i).StunnedUntil <= now
+        && _monsterStates[i].ClipMove is not { Done: false, Move: Poe2TableCharge };
+
+    // The phases whose thresholds his life has passed, one after the other as far as the first real change. A change whose own action starts
+    // ends the one in progress and the hits still to come of it; a step, or a change without an action, leaves him to finish it.
+    private List<byte[]> EnterPhases(int i, BossState b, (int X, int Y) at, (int X, int Y) player, double now)
     {
+        var s = _monsterStates[i];
+        var sent = new List<byte[]>();
+        while (b.PendingPhase is int next)
+        {
+            bool change = !PhaseFlow || b.Script.Phases[next].IsChange;
+            var (cast, free, decides) = (b.Current, s.FreeAt, s.NextDecision);
+            bool cuts = change && now < free;
+            if (cuts) (b.Current, s.FreeAt) = (null, now);
+            sent.AddRange(EnterPhase(i, b, next, at, player, now));
+            if (cuts && s.FreeAt <= now && b.Kneel is null) (b.Current, s.FreeAt, s.NextDecision) = (cast, free, Math.Max(decides, free));
+            else if (cuts)
+            {
+                if (cast is not null) cast.CutAt = now;
+                b.Cuts++;
+                b.Approach = null;
+                s.Hit = null;
+                if (s.ClipMove is { Done: false }) (s.ClipMove, b.MayDiffer) = (null, true);
+                ChainCut(i, now);
+            }
+            if (b.PendingPhase is not null) break;     // (a kneel first)
+            if (change) { b.ChangingUntil = s.FreeAt; break; }
+            int after = next + 1;
+            if (after < b.Script.Phases.Count && b.Script.Phases[after].PartnerDies is null && _monsterLife[i] <= FloorOf(b, after)) b.PendingPhase = after;
+        }
+        return sent;
+    }
+
+    // The phase that the death of the other boss of his fight brings (BossPhasePoe2.PartnerDies), or null: also after a reset, with that one still dead.
+    private int? PartnerPhase(BossState b)
+    {
+        for (int next = b.Phase + 1; next < b.Script.Phases.Count; next++)
+            if (b.Script.Phases[next].PartnerDies is { } partner
+                && _bosses.Any(o => o.Value.Dead && _monsters[o.Key].VarietyId.StartsWith(partner, StringComparison.OrdinalIgnoreCase))) return next;
+        return null;
+    }
+
+    private static int FloorOf(BossState b, int phase) => (int)Math.Ceiling(b.Script.Phases[phase].EnterBelow * Math.Max(1, (int)b.Object.Life));
+
+    /// <summary>Whether the i-th boss is out of the fight's damage now: in his entrance, a change, a flight (tests).</summary>
+    public bool BossUnhurt(int i, double now) { lock (_lock) return BossTakesNone(i, now); }
+
+    // The cast whose scheduled part runs now (the context's Schedule): one cut short before its last hit was due deals nothing more.
+    private BossMoveCastPoe2? _castRunning;
+    private bool _inSchedule;
+
+    internal BossMoveCastPoe2? CastOf(int i) => _inSchedule ? _castRunning : _bosses.GetValueOrDefault(i)?.Current;
+
+    internal List<byte[]> AsPartOf(BossMoveCastPoe2? cast, Func<IEnumerable<byte[]>> run)
+    {
+        var outer = (_castRunning, _inSchedule);
+        (_castRunning, _inSchedule) = (cast, true);
+        try { return [.. run()]; }
+        finally { (_castRunning, _inSchedule) = outer; }
+    }
+
+    private bool CutShort => _castRunning is { } cast && cast.CutAt < cast.LastHitAt;
+
+    // Whether anything may be aimed at the i-th monster: it lives, is no daemon (InvisibleFire.ot: untargetable_by_monster_ai)
+    // and no boss that takes no damage now: one in a transformation, beaten, or given way to its next form.
+    private bool MonsterTargetable(int i, double now) => _monsterLife[i] > 0 && !BossTakesNone(i, now);
+
+    // Whether a shot, a chain or a single strike may meet the i-th monster: it lives, and is no form of a boss that has given
+    // way to the next or is beaten, though its object may still stand there. A boss that is away for a moment is still met.
+    private bool MeetsShots(int i) => MonsterAlive(i) && !(_bosses.TryGetValue(i, out var b) && double.IsPositiveInfinity(b.UntargetableUntil));
+
+    private IEnumerable<byte[]> EnterPhase(int i, BossState b, int next, (int X, int Y) at, (int X, int Y) player, double now, bool struck = false)
+    {
+        if (!struck && Kneels(b.Script.Phases[next]))
+        {
+            // He kneels already, until his kneel's own end.
+            if (b.Kneel is null) foreach (var m in KneelDown(i, b, next, player, now)) yield return m;
+            yield break;
+        }
         b.Phase = next;
         b.PendingPhase = null;
         var phase = b.Script.Phases[next];
         var ctx = Context(i);
         if (phase.UntargetableSeconds > 0) b.UntargetableUntil = now + phase.UntargetableSeconds;
         foreach (var (state, value) in phase.States) foreach (var m in ctx.SetState(state, value)) yield return m;
-        foreach (var m in BossPhaseBasicAction(i, phase, next, now)) yield return m;
-        if (phase.EnterEffect is { } effect) foreach (var m in ctx.Action(effect, player, now, phase.EnterSeconds)) yield return m;
+        // Struck by a ballista he changes his stance by the effect of that (BoltStrikes).
+        if (!struck) foreach (var m in BossPhaseBasicAction(i, phase, next, now)) yield return m;
+        if (phase.EnterEffect is { } effect)
+        {
+            foreach (var m in ctx.Action(effect, player, now, phase.EnterSeconds)) yield return m;
+            if (b.Script.Phases.SelectMany(p => p.Moves).FirstOrDefault(m => m.Effect == effect && m.CooldownSeconds > 0) is { } used) StartsCooldown(b, used, now);
+        }
         if (phase.OnEnter is { } onEnter) foreach (var m in onEnter(ctx, now)) yield return m;
     }
 
-    // After a hit on a monster (from DamageMonster): a boss's death.
+    // Whether the hit being dealt beat the i-th monster, a boss that cannot die (from DamageMonster).
+    private bool BossBeaten(int i) => _bosses.TryGetValue(i, out var b) && b is { Beaten: true, Dead: false };
+
+    // After a hit on a monster (from DamageMonster): a boss's death, or the end of one that cannot die.
     private IEnumerable<byte[]> BossAfterDamage(int i, double now)
     {
-        if (!_bosses.TryGetValue(i, out var b) || b.Dead || _monsterLife[i] > 0) yield break;
+        if (!_bosses.TryGetValue(i, out var b) || b.Dead || _monsterLife[i] > 0 && !b.Beaten) yield break;
         b.Dead = true;
         b.Current = null;
         var ctx = Context(i);
-        foreach (var m in ctx.SetState("dead", 1)) yield return m;
+        if (b.Beaten)
+        {
+            // Alive but out of the fight for good: no more damage, no decision, nothing it still had scheduled.
+            b.UntargetableUntil = double.PositiveInfinity;
+            b.Attempt++;
+            var s = _monsterStates[i];
+            double free = Math.Max(now, s.FreeAt);
+            (s.Aggro, s.Hit, s.FreeAt, s.NextDecision) = (false, null, double.PositiveInfinity, double.PositiveInfinity);
+            if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+            // Nor do his daemons fly on: what would have ended their ways is dropped with the rest.
+            foreach (int k in b.Woken.Where(_daemons.Contains).ToList()) foreach (var m in ReleaseDaemon(k, now)) yield return m;
+            foreach (var (state, value) in b.Script.BeatenStates) foreach (var m in ctx.SetState(state, value)) yield return m;
+            if (b.Script.Flight is { } flight) TakeFlight(i, b, flight, free, now);
+        }
+        else foreach (var m in ctx.SetState("dead", 1)) yield return m;
+        foreach (var m in OpenArenaDoors(i, ctx)) yield return m;
         var flags = new List<string>(b.Script.KillFlags);
         if (b.Data?.KillFlag is { } kill) flags.Insert(0, kill);
         flags.AddRange(LaterBossKillFlags(i));   // wave 103: the Act 2/3 quests' kill flags
         if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
-        OnBossKilled?.Invoke(_monsters[i].Placement ?? _monsters[i].VarietyId);
-        FinishFirstForm(i);
+        foreach (var m in GuardedObeliskFreed(i)) yield return m;
+        foreach (var m in OpenWays(_monsters[i].VarietyId)) yield return m;
+        FightWon(i, b);
+        if (Poe2BossesLate.RefillsFlasks.Contains(_monsters[i].VarietyId) && _playerLife > 0) foreach (var m in RefillFlaskCharges()) yield return m;
         if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
         if (b.Script.NextVariety is { } nextVariety) foreach (var m in ctx.HandOver(now, nextVariety)) yield return m;
     }
 
-    // A boss that turned into the one just killed while it was alive (Count Geonor, the King in the Mists) goes with it:
-    // it is only hidden, so a later Resurrect at Checkpoint would start its fight again and the next entry place it again.
-    // It leaves no corpse; the credit is the next form's.
-    private void FinishFirstForm(int next)
+    // A beaten boss's way out (BossScriptPoe2.Flight), from the end of the action he is in: the client plays them one by one.
+    private void TakeFlight(int i, BossState b, BossFlightPoe2 flight, double free, double now)
     {
-        foreach (var (k, first) in _bosses)
+        var ctx = Context(i);
+        double fall = free + (b.Phase >= flight.FromPhase ? flight.StanceSeconds : 0), gone = fall + flight.Seconds;
+        ctx.Schedule(free, t => BossBasicActionsPoe2.Message(MonsterId(i), MonsterCell(i, t), flight.Stance) is { } m ? [m] : []);
+        ctx.Schedule(fall, _ =>
         {
-            if (first.Dead || !first.Woken.Contains(next)
-                || !string.Equals(first.Script.NextVariety, _monsters[next].VarietyId, StringComparison.OrdinalIgnoreCase)) continue;
-            (first.Dead, first.Current) = (true, null);
-            _monsterLife[k] = 0;
-            _usedCorpses.Add(k);
-            OnBossKilled?.Invoke(_monsters[k].Placement ?? _monsters[k].VarietyId);
-        }
+            _monsterLife[i] = 0;
+            return [InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]), InstanceCombatPoe2.LifeUpdate(MonsterId(i), 0)];
+        });
+        // Ours: his items lie there once he is gone (the client's data names no moment for them). The session may end before
+        // (TakeGroundItems).
+        if (!_noRewards.Contains(i) && DropContext(i, now, critical: false) is { } context) _dropsToCome[i] = context;
+        ctx.Schedule(gone, t => flight.GoneStates.SelectMany(s => ctx.SetState(s.State, s.Value))
+            .Concat(_dropsToCome.Remove(i, out var drops) ? DropLootNow(i, drops, t) : []).ToList());
+    }
+
+    // The boss is beaten, and with it the forms that gave way to it while alive (Count Geonor, the King in the Mists): the
+    // instance does not place them again, and Resurrect at Checkpoint does not start their fight again. Such a form leaves no
+    // corpse; the credit is the last form's.
+    private void FightWon(int i, BossState b)
+    {
+        b.Dead = true;
+        OnBossKilled?.Invoke(_monsters[i].Placement ?? _monsters[i].VarietyId);
+        foreach (var (k, before) in _bosses.ToList())
+            if (!before.Dead && before.Woken.Contains(i) && !before.Script.FightsBesideNext && string.Equals(before.Script.NextVariety, _monsters[i].VarietyId, StringComparison.OrdinalIgnoreCase))
+            {
+                before.Current = null;
+                _monsterLife[k] = 0;
+                _usedCorpses.Add(k);
+                FightWon(k, before);
+            }
     }
 
     // The fight starts again: back to the spawn, full life, phase 1, the bar and the start states as at the creation.
@@ -521,20 +1320,34 @@ public sealed partial class InstanceSessionPoe2
     {
         var s = _monsterStates[i];
         var ctx = Context(i);
-        int phaseBefore = b.Phase;
+        int phaseBefore = b.OtherStance ? Math.Max(1, b.Phase) : b.Phase;
+        b.OtherStance = false;
         bool leftStance = b.LeftCreationStance;
-        (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
-        (b.UntargetableUntil, b.LeftCreationStance) = (double.NegativeInfinity, false);
+        (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current, b.ChangingUntil) = (false, 0, null, double.NaN, null, double.NegativeInfinity);
+        (b.UntargetableUntil, b.LeftCreationStance, b.BarAway) = (double.NegativeInfinity, false, false);
         b.Attempt++;   // what the attempt scheduled (hits, telegraphs, script steps) is dropped
         b.Ready.Clear();
+        (b.Heading, b.Turned, b.Opening) = (null, null, null);
+        (b.SpeaksUntil, b.RestsUntil, b.Rested) = (double.NegativeInfinity, double.NegativeInfinity, false);
+        (b.Rest, b.HeldSince) = (0, double.NaN);
+        b.HeldBack.Clear();
+        (b.Queued, b.Approach, b.MayDiffer, b.SettledAt) = (null, null, false, double.NegativeInfinity);   // the way he was on, and what it left
+        if (b.Kneel is not null)
+        {
+            b.Kneel = null;
+            s.NextDecision = now;
+            foreach (var m in Levers(ready: false)) yield return m;
+        }
         (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, now, null, null, null, null);
+        foreach (var m in OpenArenaDoors(i, ctx)) yield return m;
         // The monsters the fight woke go back (removed, dormant again: the next attempt summons them afresh).
         foreach (var m in PutBackWoken(b, now)) yield return m;
+        foreach (var m in ForgetAgony(i)) yield return m;
         if (b.Away)
         {
             // One that turned into its next form is created again, as at the start.
             b.Away = false;
-            b.Object = b.Initial;
+            b.Object = CreatedAgain(b);
             foreach (var m in WakeDormant(i, b.Spawn, now, emerge: false)) yield return m;
             s.Aggro = false;
             yield break;
@@ -544,59 +1357,114 @@ public sealed partial class InstanceSessionPoe2
             if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
             s.Walk.Place(b.Spawn, now);
             yield return InstanceMovementPoe2.Teleport(MonsterId(i), b.Spawn.X, b.Spawn.Y);
-            int full = (int)b.Object.Life;
-            if (_monsterLife[i] != full) { _monsterLife[i] = full; yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), full); }
+            foreach (var m in EndFightEffects(i)) yield return m;   // else the lost attempt's burning goes on, and its curses
+            foreach (var m in FillLife(i)) yield return m;
             foreach (var m in BossResetBasicAction(i, phaseBefore, leftStance, now)) yield return m;
         }
         // The big bar goes: BossBase.ot has no handler for boss_life_bar 0 (the client keeps the bar it showed: live
         // 2026-12-01, Beira's bar stayed after the player's death); disable_life_bar 1 runs
         // SetStaticLifeBarVisibilty( False ). Every other shared state goes back to its value at the creation (the
-        // phases' states, first_aggro, door_type, the intro states); the checkpoint state "dead" stays as it is.
+        // phases' states, first_aggro, door_type, the intro states); the checkpoint states stay as they are.
         foreach (var m in RestoreBossStates(i, b)) yield return m;
     }
 
+    // A living boss's shield and life are full again.
+    internal IEnumerable<byte[]> FillLife(int i)
+    {
+        if (_monsterLife[i] <= 0) yield break;
+        foreach (var m in FillShield(i)) yield return m;
+        int full = (int)BossMaxLifeOf(i);
+        if (_monsterLife[i] == full) yield break;
+        _monsterLife[i] = full;
+        yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), full);
+    }
+
     // A reset's states: the creation's (the server's start states; every other one back to the type's .ot default), with
-    // disable_life_bar 1 and the checkpoint state "dead" as it is; one StateMachine update.
+    // disable_life_bar 1 and the checkpoint states as they are; one StateMachine update.
     private IEnumerable<byte[]> RestoreBossStates(int i, BossState b)
     {
-        var restored = b.Initial with { GridX = b.Object.GridX, GridY = b.Object.GridY };
-        if (b.Object.State("dead") is int dead && dead != 0) restored = restored.WithState("dead", dead);
-        restored = restored.WithState("disable_life_bar", 1);
+        var restored = (CreatedAgain(b) with { GridX = b.Object.GridX, GridY = b.Object.GridY }).WithState("disable_life_bar", 1);
         b.Object = restored;
         int component = restored.ComponentIndex("StateMachine");
         if (component < 0 || _dormant[i] || restored.SharedStates is not { Count: > 0 }) yield break;
         yield return InstanceProgressionPoe2.ComponentUpdate(MonsterId(i), (byte)component, restored.StateMachineData());
     }
 
-    // A reset's woken monsters are removed (0x2fa) and kept back again, the killed ones too: left as corpses, the next
-    // attempt had that many fewer to wake. A woken boss's own fight is cleared with them (Count Geonor's wolf form goes
-    // back, and Geonor fights again); one defeated stays so.
+    // The boss's object as at its creation, but with what its type keeps for the character's checkpoint
+    // (define_shared_checkpoint_state: BossBase.ot's "dead", and the script's own).
+    private static MonsterObjectPoe2 CreatedAgain(BossState b)
+    {
+        var o = b.Initial;
+        foreach (string state in b.Script.CheckpointStates.Prepend("dead"))
+            if (b.Object.State(state) is int kept and not 0) o = o.WithState(state, kept);
+        return o;
+    }
+
+    // A reset's woken monsters: they are removed (0x2fa) and kept back again, the dead ones too, or each attempt would have
+    // fewer left to call (a boss that died stays dead: its kill counted); a woken boss's own state is as
+    // before its fight (Count Geonor's wolf form goes back, and Geonor fights again), all of it, since the next attempt
+    // creates it anew: a middle form that gave way (Tavakai, the Fallen) is otherwise still out of the fight for good and
+    // created with the states that hid it.
     private IEnumerable<byte[]> PutBackWoken(BossState b, double now)
     {
         foreach (int k in b.Woken)
         {
-            if (_dormant[k]) continue;
-            if (_bosses.TryGetValue(k, out var own) && _monsterLife[k] <= 0) continue;
+            bool away = _bosses.TryGetValue(k, out var own) && own.Away;   // a middle form whose object is gone (LeaveFight)
+            if (_dormant[k] && !away) continue;
             if (own is not null)
             {
+                if (_monsterLife[k] <= 0 && !away) continue;
                 foreach (var m in PutBackWoken(own, now)) yield return m;
-                (own.Fighting, own.Phase, own.PendingPhase, own.Current, own.LeftCreationStance) = (false, 0, null, null, false);
-                own.Attempt++;
-                own.Ready.Clear();
-                own.Woken.Clear();
+                own.Fighting = false;   // for what still holds the old state
+                _bosses[k] = NewBossState(k, own.Script, own.Attempt + 1);   // what the attempt scheduled is dropped
             }
-            _dormant[k] = true;
-            _monsterLife[k] = 0;
-            _usedCorpses.Add(k);
-            _addObjects.Remove(k);   // the next attempt creates it with its type's states again
-            var s = _monsterStates[k];
-            (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
-            if (_daemons.Remove(k)) (s.NextDecision, s.FreeAt) = (now, now);
-            s.Walk.Stop(now);
-            if (!_removedCorpses.Remove(k)) yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
+            foreach (var m in KeepBackAgain(k, now)) yield return m;
         }
         b.Woken.Clear();
     }
+
+    // The k-th monster goes back among the ones not called yet: dormant, its object removed unless a corpse skill took it.
+    private IEnumerable<byte[]> KeepBackAgain(int k, double now)
+    {
+        _dormant[k] = true;
+        _monsterLife[k] = 0;
+        _usedCorpses.Add(k);
+        _addObjects.Remove(k);   // the next call creates it with its type's states again
+        ForgetMonster(k);        // its on-death skills are not done, its aggro step (AggroStepTick) comes again
+        _agonies.Remove(k);
+        _noRewards.Remove(k);
+        var s = _monsterStates[k];
+        (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
+        if (_daemons.Remove(k)) (s.NextDecision, s.FreeAt) = (now, now);
+        s.Walk.Stop(now);
+        if (!_monsterGone.Contains(k)) yield return RemoveWorldObject(MonsterId(k));
+    }
+
+    // The monsters whose object the client no longer has (RemoveWorldObject: a raised or exploded corpse, one kept back again).
+    private readonly HashSet<int> _monsterGone = [];
+
+    // The monsters called by a skill that gives them no drops and no experience (Poe2Bosses.Skill.NoRewards).
+    private readonly HashSet<int> _noRewards = [];
+
+    // The monsters of a variety this fight called that lie dead, the first called first.
+    private List<int> DeadSummons(BossState b, string variety) => [.. b.Woken.Where(k => !_dormant[k] && _monsterLife[k] <= 0
+        && !_bosses.ContainsKey(k) && string.Equals(_monsters[k].VarietyId, variety, StringComparison.OrdinalIgnoreCase))];
+
+    // Makes `count` monsters of a variety ready for the i-th boss's call, dead ones of its earlier calls where too few are left:
+    // the data gives such a call no limit per fight, the pool's size only bounds how many live at once.
+    internal List<byte[]> CallAgain(int i, string variety, int count, double now)
+    {
+        var sent = new List<byte[]>();
+        if (!_bosses.TryGetValue(i, out var b)) return sent;
+        foreach (int k in DeadSummons(b, variety).Take(count - DormantOf(variety).Count))
+        {
+            sent.AddRange(KeepBackAgain(k, now));
+            b.Woken.Remove(k);
+        }
+        return sent;
+    }
+
+    internal void NoRewards(int k) => _noRewards.Add(k);
 
     // The i-th boss has turned into its next form (Count Geonor at his clip's remove_me): its object is removed (0x2fa)
     // and it is kept back until a reset. Hidden only, the client went on aiming at it instead of the next form in the
@@ -604,21 +1472,22 @@ public sealed partial class InstanceSessionPoe2
     internal IEnumerable<byte[]> LeaveFight(int i, double now)
     {
         if (!_bosses.TryGetValue(i, out var b) || b.Dead || b.Away || _dormant[i]) yield break;
-        (b.Away, b.Current) = (true, null);
+        (b.Away, b.Current, b.Queued, b.Approach, b.MayDiffer) = (true, null, null, null, false);
         _dormant[i] = true;
         _monsterLife[i] = 0;
         _usedCorpses.Add(i);
+        ForgetFightEffects(i);
         var s = _monsterStates[i];
         (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
         s.Walk.Stop(now);
         yield return RemoveWorldObject(MonsterId(i));
     }
 
-    // The boss whose fight a reset of the i-th one starts again: the form that turned into it, if any.
+    // The boss whose fight a reset of the i-th one starts again: the first of the forms that turned into it, if any.
     private (int I, BossState Boss) FirstForm(int i, BossState b)
     {
         foreach (var (k, first) in _bosses)
-            if (first.Away && !first.Dead && first.Woken.Contains(i)) return (k, first);
+            if (first.Away && !first.Dead && first.Woken.Contains(i)) return FirstForm(k, first);
         return (i, b);
     }
 
@@ -639,19 +1508,20 @@ public sealed partial class InstanceSessionPoe2
     // when it is a boss; its Emerge unless the caller plays its entrance itself (emerge false).
     internal IEnumerable<byte[]> WakeDormant(int k, (int X, int Y) cell, double now, bool emerge = true)
     {
-        if (k < 0 || k >= _monsters.Count || !_dormant[k]) yield break;
+        if (k >= _monsters.Count || !_dormant[k]) yield break;
         _dormant[k] = false;
         _usedCorpses.Remove(k);
+        _monsterGone.Remove(k);
         var o = CurrentObject(k) with { GridX = cell.X, GridY = cell.Y };
         if (_bosses.TryGetValue(k, out var own)) { own.Object = o; own.Initial = o; own.Spawn = cell; }
         else if (ScriptFor(_monsters[k].VarietyId) is { } script)
             _bosses[k] = new BossState { Script = script, Data = BossTable.Find(_monsters[k].VarietyId), Spawn = cell, Object = o, Initial = o };
         _monsterLife[k] = (int)o.Life;
+        _shieldLost.Remove(k);
         var s = _monsterStates[k];
         s.Walk.Place(cell, now);
         (s.Aggro, s.NextDecision, s.FreeAt) = (true, now + DecisionSeconds, now);
-        yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
-        if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), InstanceSkillsPoe2.UnarmedType);
+        foreach (var m in FreePrisoner(k, cell, o) ?? WokenObject(k, o)) yield return m;
         if (!emerge) yield break;
         // One its type hides until it rises (the Devourer's grubs); the others' Emerge as before.
         if (_monsters[k].Emerge is { Emerges: true } waits)
@@ -660,11 +1530,26 @@ public sealed partial class InstanceSessionPoe2
             BossBusy(k, now + RiseLength(k, waits));
         }
         else foreach (var m in WakeBasicAction(k, now)) yield return m;
+        foreach (var m in WakeStance(k, now)) yield return m;
+        // A fight's next form takes no damage while it rises (the Putrid Wolf, 6.8 s; the King's treant, 10.5 s), as Tavakai's later forms in their
+        // change (LaterFormArrives). Inferred: hurt then, it was held at its next threshold until it had risen, every blow for nothing (film mid6).
+        if (IsNextForm(k)) MakeUntargetable(k, s.FreeAt - now, now);
+    }
+
+    // Whether the k-th monster is the form another boss's fight goes on with, not one that joins it.
+    private bool IsNextForm(int k) => _bosses.ContainsKey(k) && _bosses.Any(b => b.Key != k && !b.Value.Script.FightsBesideNext
+        && string.Equals(b.Value.Script.NextVariety, _monsters[k].VarietyId, StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<byte[]> WokenObject(int k, MonsterObjectPoe2 o)
+    {
+        yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
+        if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), o.MainHandType, o.OffHandType);
     }
 
     internal IEnumerable<byte[]> SetBossState(int i, string state, int value)
     {
-        if (!_bosses.TryGetValue(i, out var b) || b.Object.State(state) is not int old || old == value && b.Object.StateValues is not null) yield break;
+        if (!_bosses.TryGetValue(i, out var b) || b.Object.State(state) is not int old
+            || old == value && b.Object.ServerSet.Contains(b.Object.SharedStates!.ToList().IndexOf(state))) yield break;   // one never set has the type's default, not 0
         b.Object = b.Object.WithState(state, value);
         int component = b.Object.ComponentIndex("StateMachine");
         if (component < 0 || _dormant[i]) yield break;
@@ -699,25 +1584,47 @@ public sealed partial class InstanceSessionPoe2
         InstanceSkillsPoe2.TriggeredAction(MonsterId(i), BossSkillId(i, effect), NextActionSequence(MonsterId(i)), at.X, at.Y,
             TriggeredPartFlags);
 
+    // The skill (GrantedEffects Id) whose damage types the boss hits made or scheduled now have; null: the boss's own attack.
+    private string? _bossHitEffect;
+
+    /// <summary>The skill whose hits <paramref name="run"/> makes or schedules, for <see cref="WithBossHit"/>.</summary>
+    internal string? BossHitEffect => _bossHitEffect;
+
+    /// <summary>Runs <paramref name="run"/>, whose hits are <paramref name="effect"/>'s; with a skill that deals no hit of its
+    /// own (a trigger), or none, they stay the skill's that is set.</summary>
+    internal List<byte[]> WithBossHit(string? effect, Func<IEnumerable<byte[]>> run)
+    {
+        string? outer = _bossHitEffect;
+        if (HitTypes.Knows(effect)) _bossHitEffect = effect;
+        try { return [.. run()]; }
+        finally { _bossHitEffect = outer; }
+    }
+
     // A boss hit on the player when it stands in the area at time t: the action hit (0x1cd from the boss) and the damage
     // (energy shield, life, the death screen). With shotSequence (a projectile skill's hit) the 0x1cd names that action's
     // first detached clone (MonsterProjectileHit), else no action (kind 0x01).
     internal IEnumerable<byte[]> BossHitPlayer(int i, Func<(int X, int Y), bool> inside, (int Min, int Max) damage, double now,
-        ushort? shotSequence = null)
+        ushort? shotSequence = null, BlowShape? shape = null, ushort? action = null, string? skill = null)
     {
-        if (_playerLife <= 0 || !MonsterAlive(i)) yield break;
+        if (_playerLife <= 0 || !MonsterAlive(i) || CutShort) yield break;
         var player = Walk.Cell(now);
-        if (!inside(player)) yield break;
+        if (!inside(player))
+        {
+            if (shape is { } missed) TraceBlow(i, skill ?? _bossHitEffect, action ?? shotSequence, missed, now, inside: false);
+            yield break;
+        }
         var from = MonsterCell(i, now);
         var attack = (_monsters[i].Attack ?? _monsters[i].Ranged ?? new Poe2Monsters.Attack(1, 1, 1000, 1, 0, 0)) with
         {
-            MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max),
+            MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max), Effect = _bossHitEffect,
         };
         byte angle = InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y);
         var hit = shotSequence is ushort sequence
             ? MonsterProjectileHit(i, sequence, angle)
             : InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null);
-        foreach (var m in HitOnPlayer(hit, DamagePlayer(Weakened(i, attack, now), now, i))) yield return m;
+        var sent = HitOnPlayer(hit, DamagePlayer(Weakened(i, attack, now), now, i));
+        TraceBlow(i, skill ?? _bossHitEffect, action ?? shotSequence, shape ?? new("shape", "other", from, 0), now, inside: true);
+        foreach (var m in sent.Concat(RetaliateToAnyHit(i, now))) yield return m;
     }
 
     // ---- Monsters a fight woke that are no boss (a summon's adds): their states and basic actions ----------------------
@@ -741,27 +1648,38 @@ public sealed partial class InstanceSessionPoe2
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now, ushort? sequence = null)
+        (int Min, int Max) damage, double now, ushort? sequence = null, MonsterDot? dot = null)
     {
+        if (CutShort) return;
         var from = MonsterCell(i, now);
         double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length == 0) (dx, dy, length) = (0, 1, 1);
+        string? effect = HitTypes.Knows(projectile) ? projectile : _bossHitEffect;
         // No speed of its own: the variety's projectile (its monster_projectile_variation's Projectiles row: Beira's
         // CarrionCroneIceSpear, 2100 units/s, CollisionRadius 2).
         Poe2MonsterVolley? volley = null;
         if (speedCells <= 0 && _monsters[i].Ranged?.Projectile is { } own)
-            (projectile, speedCells, widthCells, volley) = (own.Id, own.CellsPerSecond, own.Width, own.Volley);
+            (projectile, speedCells, widthCells, volley) = (own.Id, own.CellsPerSecond, own.Width, own.Volley is { } one ? one with { Count = 1, Distributes = false } : null);   // a script fires one per call
+        // A skill whose own projectile the data names (a Soulrend) fires its whole volley, from where its clip has its contact.
+        StrikePlace? contactAt = null;
+        if (_bosses.TryGetValue(i, out var b) && b.Data?.Skills.FirstOrDefault(s => s.Id == projectile) is { Projectile: { } shot } skill && skill.Volley() is { } fan)
+        {
+            if (skill.Played is { } key && _monsters[i].Variety is { } v)
+                contactAt = AnimationClips.PlayedClip(v.Id, key, sequence ?? _monsterStates[i].SwingSequence, _monsters[i].Object.Model, 0)?.Clip.Strike(0);
+            (projectile, speedCells, volley) = (shot.Id, fan.CellsPerSecond, fan);
+        }
         var attack = new Poe2Monsters.Attack(damage.Min, Math.Max(damage.Min, damage.Max), 1000, (int)rangeCells, 0, 0,
-            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells), volley));
+            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells), volley)) { Effect = effect };
         // The variety's own projectile flies as the client's (Poe2MonsterVolley: its row's range, steps and touch); a
         // script's own speed and width keep the earlier line.
-        if (LaunchVolley(i, attack, from, to, now, _monsterStates[i].SwingSequence)) return;
+        // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone; a shot of a triggered
+        // action of its own (0x1f9) names that action's.
+        ushort action = sequence ?? _monsterStates[i].SwingSequence;
+        if (LaunchVolley(i, attack, from, to, now, action, dot: dot, contactAt: contactAt) is not null) return;
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,
-            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone;
-            // a shot of a triggered action of its own (0x1f9) names that action's.
-            Sequence = sequence ?? _monsterStates[i].SwingSequence,
+            Sequence = action, Dot = dot,
         });
     }
 
@@ -774,12 +1692,26 @@ public sealed partial class InstanceSessionPoe2
     internal (int X, int Y) BossSpawnOf(int i) => _bosses.TryGetValue(i, out var b) ? b.Spawn : MonsterCell(i, 0);
     internal uint BossSkillId(int i, string? effect) => _bosses.TryGetValue(i, out var b) ? SkillIdOf(b, effect) : ActorSkillsPoe2.FirstSkillId;
     internal bool WalkableCell(int x, int y) => _walkable?.Invoke(x, y) ?? true;
+
+    /// <summary>The client's reachability test (<c>0x141d1d070</c> with the size a GeometryTrigger gives it, 1:
+    /// <c>0x141a0b1a9</c>, <c>0x141a0b5aa</c>, <c>0x141a0b73a</c>): every cell of the straight line between the two is
+    /// walkable, both ends too.</summary>
+    internal bool StraightWay((int X, int Y) from, (int X, int Y) to)
+    {
+        if (_walkable is null) return true;
+        foreach (var (x, y) in ClientPathfinder.Line(from, to))
+            if (!_walkable(x, y)) return false;
+        return true;
+    }
+
     internal bool MonsterAliveInWorld(int k) => k >= 0 && k < _monsters.Count && !_dormant[k] && MonsterAlive(k);
 
     // The named event's times (ms) in the clip the i-th boss plays for one of its skills (bosses.json Animation key).
     internal int[]? BossSkillEventMs(int i, string effect, string eventName) =>
-        _bosses.TryGetValue(i, out var b) && b.Data?.Skills.FirstOrDefault(s => s.Id == effect)?.Animation is { } key
+        _bosses.TryGetValue(i, out var b) && b.Data?.Skills.FirstOrDefault(s => s.Id == effect)?.Played is { } key
             ? AnimationClips.KeyEventMs(_monsters[i].VarietyId, key, eventName) : null;
+    // The named event's times (ms) in the clip the i-th boss plays for an ACT key of its creation stance.
+    internal int[]? BossKeyEventMs(int i, string key, string eventName) => AnimationClips.KeyEventMs(_monsters[i].VarietyId, key, eventName);
     // One of the i-th boss's skills (bosses.json), by GrantedEffects Id or row.
     internal World.Poe2Bosses.Skill? BossSkillData(int i, string effect) =>
         _bosses.TryGetValue(i, out var b) ? b.Data?.Skills.FirstOrDefault(s => s.Id == effect) : null;
@@ -812,6 +1744,10 @@ public sealed class BossContextPoe2
     public uint Id => _session.MonsterId(Index);
     public (int X, int Y) Cell(double now) => _session.MonsterCell(Index, now);
     public (int X, int Y) PlayerCell(double now) => _session.PlayerCellAt(now);
+    /// <summary>Where what it does now goes: the player's cell, or as far off along the heading it keeps.</summary>
+    public (int X, int Y) StrikesAt(double now) => _session.BossStrikesAt(Index, now);
+    /// <summary>The table charge it runs: whether the run has begun and whether its end plays; null without one that is followed.</summary>
+    public (bool Began, bool Ending)? Charge => _session.ChargeOf(Index);
     public (int X, int Y) Spawn => _session.BossSpawnOf(Index);
     public double Life => _session.BossLifeOf(Index);
     public double MaxLife => _session.BossMaxLifeOf(Index);
@@ -827,12 +1763,23 @@ public sealed class BossContextPoe2
         : (1, 1);
     public bool Walkable(int x, int y) => _session.WalkableCell(x, y);
 
+    /// <inheritdoc cref="InstanceSessionPoe2.StraightWay"/>
+    public bool StraightWay((int X, int Y) from, (int X, int Y) to) => _session.StraightWay(from, to);
+
     /// <summary>The boss's action (0x1c8) with one of its skills (GrantedEffects Id) at a cell; it is busy for
     /// <paramref name="seconds"/>.</summary>
     public IEnumerable<byte[]> Action(string effect, (int X, int Y) at, double now, double seconds)
     {
         var from = Cell(now);
         _session.BossBusy(Index, now + seconds);
+        if (SkillData(effect) is { } skill && !skill.Active.StartsWith("change_to_stance", StringComparison.Ordinal)
+            && (Poe2ActionStart.NoContact(_session.AnimationClips, _session.MonsterAt(Index).VarietyId, skill.Active, skill.Effect, skill.Animation)
+                ?? Poe2ActionStart.Refusal(_session.AnimationClips, _session.MonsterAt(Index).VarietyId, skill.Effect, skill.Animation, Poe2ActionStart.AnyStance)) is { } why)
+        {
+            Poe2ActionStart.Note($"{_session.MonsterAt(Index).VarietyId} {effect}", [why]);
+            yield break;
+        }
+        _session.BossSpeaks(Index, effect, now);
         yield return InstanceSkillsPoe2.ActionStarted(Id, from.X, from.Y, at.X, at.Y, _session.BossSkillId(Index, effect),
             InstanceSessionPoe2.MonsterActionFlags);
     }
@@ -840,7 +1787,8 @@ public sealed class BossContextPoe2
     /// <summary>At <paramref name="at"/>: the player takes a roll of <paramref name="damage"/> when within
     /// <paramref name="radiusCells"/> of <paramref name="centre"/>.</summary>
     public IEnumerable<byte[]> HitCircle((int X, int Y) centre, double radiusCells, (int Min, int Max) damage, double at) =>
-        _session.BossHitPlayer(Index, p => Dist(p, centre) <= radiusCells + InstanceSessionPoe2.AreaSlack, damage, at);
+        _session.BossHitPlayer(Index, p => Dist(p, centre) <= radiusCells + InstanceSessionPoe2.AreaSlack, damage, at,
+            shape: new("circle", "circle", centre, radiusCells + InstanceSessionPoe2.AreaSlack));
 
     /// <summary>The same in a cone from <paramref name="from"/> along <paramref name="direction"/>.</summary>
     /// <paramref name="shotSequence"/>: the cone is a projectile skill's volley (<see cref="BossMoveCastPoe2.Shot"/>), whose
@@ -854,7 +1802,7 @@ public sealed class BossContextPoe2
             double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
             if (d > rangeCells + InstanceSessionPoe2.AreaSlack) return false;
             return d <= InstanceSessionPoe2.AreaSlack || length == 0 || (dx * direction.X + dy * direction.Y) / (d * length) >= cos;
-        }, damage, at, shotSequence);
+        }, damage, at, shotSequence, new("shape", "cone", from, rangeCells + InstanceSessionPoe2.AreaSlack, Arc: 2 * halfAngle, Way: length == 0 ? default : (direction.X / length, direction.Y / length)));
     }
 
     /// <summary>The same on the segment <paramref name="from"/> â†’ <paramref name="to"/>, <paramref name="widthCells"/> either side.</summary>
@@ -865,7 +1813,7 @@ public sealed class BossContextPoe2
             double t = l2 == 0 ? 0 : Math.Clamp(((p.X - from.X) * sx + (p.Y - from.Y) * sy) / l2, 0, 1);
             double cx = from.X + sx * t - p.X, cy = from.Y + sy * t - p.Y;
             return cx * cx + cy * cy <= widthCells * widthCells;
-        }, damage, at);
+        }, damage, at, shape: new("shape", "line", from, Dist(from, to), 2 * widthCells, Way: Dist(from, to) is > 0 and var l ? ((to.X - from.X) / l, (to.Y - from.Y) / l) : default));
 
     /// <summary>
     /// A geometry skill's hit in the client's shape (<see cref="Poe2GeometryAttack"/>; PORTING-POE2.md, "GeometryAttack
@@ -874,28 +1822,97 @@ public sealed class BossContextPoe2
     /// a step of the expansion) whose shape holds the player's cell with its targeting size. False (nothing scheduled) when
     /// the skill has no shape the server tests: the caller keeps its own.
     /// </summary>
+    /// <param name="rule">The skill whose damage types and block rule the hit has, when not this one.</param>
+    /// <param name="contactAt">Where the contact event of the action's clip is, when known (<see cref="BossMoveCastPoe2.ContactAt"/>).</param>
+    /// <param name="takes">Asked when the shape has the player: false spares him.</param>
+    /// <param name="of">The cast whose own hit it is: marked when it reaches the player (<see cref="BossMoveCastPoe2.Landed"/>).</param>
     public bool HitGeometry(Poe2Bosses.Skill? skill, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double contact,
-        ushort? shotSequence = null)
+        ushort? shotSequence = null, StrikePlace? contactAt = null, (int X, int Y)? start = null,
+        (double X, double Y)? facing = null, string? rule = null, Func<double, bool>? takes = null, BossMoveCastPoe2? of = null)
     {
         if (!Poe2GeometryAttack.HitsEnabled || skill?.GeometryShape is not { } geometry) return false;
         double scale = Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
-        if (geometry.Place(from, to, scale) is not { } cast) return false;
+        if (geometry.Place(from, to, scale, contactAt, start, facing) is not { } cast) return false;
         bool done = false;
-        foreach (var (seconds, band) in Poe2GeometryAttack.Steps(cast, _session.MonsterActionSpeed(Index, contact)))
+        var steps = Poe2GeometryAttack.Steps(cast, _session.MonsterActionSpeed(Index, contact));
+        int left = steps.Count;   // lab only: after the last step the blow has missed
+        void Told(double t, double seconds, bool inside, string? result = null)
+        {
+            if (_session.MonsterAlive(Index)) _session.TraceBlow(Index, rule ?? skill.Id, of?.Sequence ?? shotSequence, InstanceSessionPoe2.BlowShape.Of(cast, seconds), t, inside, result);
+        }
+        foreach (var (seconds, band) in steps)
             Schedule(contact + seconds, t =>
             {
-                if (done || !Poe2GeometryAttack.Contains(cast, PlayerCell(t), Poe2ClientReach.Player.TargetingSize, band)) return [];
+                left--;
+                if (done || !Poe2GeometryAttack.Contains(cast, PlayerCell(t), Poe2ClientReach.Player.TargetingSize, band))
+                {
+                    if (!done && left == 0) Told(t, seconds, inside: false);
+                    return [];
+                }
                 done = true;
-                return _session.BossHitPlayer(Index, _ => true, damage, t, shotSequence).ToList();
+                if (takes?.Invoke(t) == false)
+                {
+                    Told(t, seconds, inside: true, "spared");
+                    return [];
+                }
+                var hit = _session.WithBossHit(rule ?? skill.Id, () => _session.BossHitPlayer(Index, _ => true, damage, t, shotSequence,
+                    InstanceSessionPoe2.BlowShape.Of(cast, seconds), of?.Sequence, rule ?? skill.Id));
+                if (of is not null && hit.Count > 0) of.Landed = true;
+                return hit;
             });
+        return true;
+    }
+
+    /// <summary>The hit of a cast's own skill in the client's shape, or one at each contact of its clip (<see cref="Poe2GeometryAttack.StrikesEach"/>),
+    /// while the boss still acts; false when the skill has no shape the server tests.</summary>
+    internal bool HitGeometry(Poe2Bosses.Skill? skill, BossMoveCastPoe2 cast, (int Min, int Max) damage)
+    {
+        // (With a clip that carries him or takes his aim along, from where he is and aims at the contact.)
+        bool carried = _session.HitsFrom(Index, cast).Facing is not null || cast.AimFollows;
+        if (cast.EachAt is null && !carried) return HitGeometry(skill, cast.From, cast.At, damage, cast.HitAt, contactAt: cast.ContactAt, of: cast);
+        if (!Poe2GeometryAttack.HitsEnabled || skill?.GeometryShape is not { } geometry) return false;
+        if (cast.EachAt is not { } places)
+        {
+            Schedule(cast.HitAt, t => { if (_session.MonsterAlive(Index)) Strike(t, cast.ContactAt); return []; });
+            return true;
+        }
+        var goesOn = _session.StillActs(Index, cast.Start);
+        for (int n = 0; n < places.Count; n++)
+        {
+            int blow = n;
+            Schedule(cast.HitTimes[n], t =>
+            {
+                if (blow == 0 ? _session.MonsterAlive(Index) : goesOn(t)) Strike(t, places[blow]);
+                return [];
+            });
+        }
+        return true;
+
+        void Strike(double t, StrikePlace? place)
+        {
+            var (from, to, facing) = carried ? _session.HitsFrom(Index, cast) : (cast.From, cast.At, null);
+            HitGeometry(skill, from, to, damage, t, contactAt: place, start: carried ? cast.From : null, facing: facing, takes: cast.Takes(skill.Id), of: cast);
+        }
+    }
+
+    /// <summary>The hit of what a cast's action fires at its aim: from the boss, or round the aim itself (<paramref name="atTarget"/>).</summary>
+    internal bool HitGeometry(Poe2Bosses.Skill? skill, BossMoveCastPoe2 cast, bool atTarget, (int Min, int Max) damage)
+    {
+        if (!cast.AimFollows) return HitGeometry(skill, atTarget ? cast.At : cast.From, cast.At, damage, cast.HitAt);
+        if (!Poe2GeometryAttack.HitsEnabled || skill?.GeometryShape is not { } geometry || geometry.Place(cast.From, cast.At) is null) return false;
+        Schedule(cast.HitAt, t =>
+        {
+            HitGeometry(skill, atTarget ? cast.AimNow : cast.From, cast.AimNow, damage, t);
+            return [];
+        });
         return true;
     }
 
     /// <summary>A straight shot from the boss towards <paramref name="to"/>, as a monster's (wave 45): it strikes the
     /// player within its width, stops at a wall.</summary>
     public void Shoot(string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now, ushort? sequence = null) =>
-        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now, sequence);
+        (int Min, int Max) damage, double now, ushort? sequence = null, MonsterDot? dot = null) =>
+        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now, sequence, dot);
 
     /// <summary>The boss runs one of its skills (GrantedEffects Id) as a triggered action of its own (S→C 0x1f9) at
     /// <paramref name="at"/>, at the player as its target object when <paramref name="atPlayer"/>; the message to send
@@ -904,9 +1921,10 @@ public sealed class BossContextPoe2
         _session.BossTriggeredAction(Index, effect, at, atPlayer);
 
     /// <summary>Wakes a dormant monster of <paramref name="variety"/> at <paramref name="cell"/> as the boss's daemon (no AI,
-    /// no damage taken, no Emerge): its index and the messages, or null when none is left.</summary>
-    public (int K, List<byte[]> Sent)? WakeDaemon(string variety, (int X, int Y) cell, double now) =>
-        _session.WakeDaemon(Index, variety, cell, now);
+    /// no damage taken, no Emerge): its index and the messages, or null when none is left. With <paramref name="owner"/> it is
+    /// created as that object's.</summary>
+    public (int K, List<byte[]> Sent)? WakeDaemon(string variety, (int X, int Y) cell, double now, uint? owner = null, double waits = 0) =>
+        _session.WakeDaemon(Index, variety, cell, now, owner, waits);
 
     /// <summary>How many monsters of <paramref name="variety"/> are kept back dormant (pre-placed adds not yet woken).</summary>
     public int DormantCount(string variety) => _session.DormantOf(variety).Count;
@@ -922,12 +1940,14 @@ public sealed class BossContextPoe2
 
     /// <summary>Wakes up to <paramref name="count"/> dormant monsters of <paramref name="variety"/> (pre-placed by the
     /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>. With
-    /// <paramref name="onWoken"/> each woken monster (its index, the time) is handed to it in place of its Emerge.</summary>
+    /// <paramref name="onWoken"/> each woken monster (its index, the time) is handed to it in place of its Emerge. With
+    /// <paramref name="again"/> the dead of the fight's earlier calls are called again when too few are left;
+    /// <paramref name="skill"/> is the summoning skill, which may give its monsters no drops and no experience.</summary>
     public IEnumerable<byte[]> Summon(string variety, int count, (int X, int Y) around, double radiusCells, double now,
-        Func<int, double, IEnumerable<byte[]>>? onWoken = null)
+        Func<int, double, IEnumerable<byte[]>>? onWoken = null, bool again = false, World.Poe2Bosses.Skill? skill = null)
     {
+        var sent = again ? _session.CallAgain(Index, variety, count, now) : [];
         var pool = _session.DormantOf(variety);
-        var sent = new List<byte[]>();
         for (int n = 0; n < Math.Min(count, pool.Count); n++)
         {
             double angle = (n + Random.NextDouble() * 0.5) * 2 * Math.PI / Math.Max(1, count);
@@ -937,12 +1957,16 @@ public sealed class BossContextPoe2
                 var c = ((int)Math.Round(around.X + Math.Cos(angle) * r), (int)Math.Round(around.Y + Math.Sin(angle) * r));
                 if (Walkable(c.Item1, c.Item2)) { cell = c; break; }
             }
-            sent.AddRange(_session.WakeDormant(pool[n], cell, now, emerge: onWoken is null));
+            sent.AddRange(_session.WakeDormant(pool[n], _session.StandingCell(pool[n], cell, now), now, emerge: onWoken is null));
             _session.NoteWoken(Index, pool[n]);
+            if (skill?.NoRewards == true) _session.NoRewards(pool[n]);
             if (onWoken is not null) sent.AddRange(onWoken(pool[n], now));
         }
         return sent;
     }
+
+    /// <summary>The k-th monster, one this boss woke, is removed (living or dead) and kept back for the next call.</summary>
+    public IEnumerable<byte[]> KeepBack(int k, double now) => _session.KeepBackWoken(Index, k, now);
 
     /// <summary>A shared state of the k-th monster (a woken add's; see <see cref="InstanceSessionPoe2.SetMonsterState"/>).</summary>
     public IEnumerable<byte[]> SetMonsterState(int k, string state, int value) => _session.SetMonsterState(k, state, value);
@@ -982,14 +2006,20 @@ public sealed class BossContextPoe2
     public double? KeySeconds(int k, string key) =>
         _session.AnimationClips.KeyLengthMs(_session.MonsterAt(k).VarietyId, key) is int ms ? ms / 1000.0 : null;
 
+    /// <summary>The seconds of a named event in the clip the boss plays for an ACT key of its creation stance, or null.</summary>
+    public IReadOnlyList<double>? KeyEventSeconds(string key, string eventName) =>
+        _session.BossKeyEventMs(Index, key, eventName) is { } ms ? [.. ms.Select(t => t / 1000.0)] : null;
+
     /// <summary>Wakes the variety the fight continues with (<see cref="BossScriptPoe2.NextVariety"/>, or
     /// <paramref name="variety"/>) at the boss's cell.</summary>
     public IEnumerable<byte[]> HandOver(double now, string? variety = null)
     {
         var pool = _session.DormantOf(variety ?? Monster.VarietyId);
         if (pool.Count == 0) return [];
-        var sent = _session.WakeDormant(pool[0], Cell(now), now).ToList();
+        var sent = _session.WakeDormant(pool[0], _session.StandingCell(pool[0], Cell(now), now), now).ToList();
         _session.NoteWoken(Index, pool[0]);
+        if (_session.ScriptFor(Monster.VarietyId)?.FightsBesideNext == true) return sent;
+        sent.AddRange(_session.OpenArenaDoors(Index, this));   // the fight goes on elsewhere ("Follow Tavakai")
         return sent;
     }
 
@@ -1005,12 +2035,19 @@ public sealed class BossContextPoe2
     public IEnumerable<byte[]> SetQuestFlags(params string[] flags) => _session.BossQuestFlags(flags);
 
     /// <summary>Runs <paramref name="run"/> at time <paramref name="at"/> (the session's scheduler), unless the fight was
-    /// reset in between (a telegraph or a script step of an attempt the player's death ended does nothing).</summary>
+    /// reset in between (a telegraph or a script step of an attempt the player's death ended does nothing). Its hits are those
+    /// of the skill that scheduled it (<see cref="HitAs"/>).</summary>
     public void Schedule(double at, Func<double, IEnumerable<byte[]>> run)
     {
         int attempt = _session.BossAttempt(Index);
-        _session.Schedule(at, t => _session.BossAttemptLive(Index, attempt) ? run(t) : []);
+        string? effect = _session.BossHitEffect;
+        var cast = _session.CastOf(Index);
+        _session.Schedule(at, t => _session.BossAttemptLive(Index, attempt) ? _session.WithBossHit(effect, () => _session.AsPartOf(cast, () => run(t))) : []);
     }
+
+    /// <summary>Runs <paramref name="run"/>, whose hits (scheduled ones too) have the damage types of the boss's skill
+    /// <paramref name="effect"/> (GrantedEffects Id) instead of the move's: a part the move triggers.</summary>
+    public IEnumerable<byte[]> HitAs(string? effect, Func<IEnumerable<byte[]>> run) => _session.WithBossHit(effect, run);
 
     /// <summary>The boss has turned into its next form: its object is removed (0x2fa) and it is out of the fight until a
     /// reset puts it back.</summary>
@@ -1018,6 +2055,15 @@ public sealed class BossContextPoe2
 
     /// <summary>No damage taken for <paramref name="seconds"/>.</summary>
     public void Untargetable(double seconds, double now) => _session.MakeUntargetable(Index, seconds, now);
+
+    /// <summary>Puts the boss at another place at once (0x1dd), for one that is not seen meanwhile.</summary>
+    public IEnumerable<byte[]> StandAt((int X, int Y) cell, double now) => [_session.StandBossAt(Index, cell, now)];
+
+    /// <summary>The cooldown of its move <paramref name="effect"/> begins now.</summary>
+    public void StartCooldown(string effect, double now) => _session.StartBossCooldown(Index, effect, now);
+
+    /// <summary>The boss's shield and life are full again.</summary>
+    public IEnumerable<byte[]> FillLife() => _session.FillLife(Index);
 
     /// <summary>Keeps the boss from deciding until <paramref name="until"/>.</summary>
     public void Busy(double until) => _session.BossBusy(Index, until);

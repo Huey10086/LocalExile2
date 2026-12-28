@@ -29,7 +29,9 @@ WORLD = os.path.join(REPO, "src", "GameServer.Core", "World")
 # from GrantedEffects (0x141e96660: skill_art_variation +0x9f, skill_behaviour_variation +0x9b, damage_hit_effect_index
 # +0xa3), and the virtual stats the client's projectile action reads, whose calculators are decoded
 # (skill_fires_projectiles 0x14238fd10, virtual_base_number_of_projectiles 0x142339540), with their inputs.
-EXTRA = ["skill_art_variation", "skill_behaviour_variation", "damage_hit_effect_index", "skill_fires_projectiles",
+EXTRA = ["number_of_chains", "living_lightning_beam_attack_time_ms",  # a Living Lightning's bolt (0x141d51900)
+         "virtual_chance_to_fire_1_additional_projectile_%_with_rollover",  # the extra projectile's roll (0x141d7c04f)
+         "skill_art_variation", "skill_behaviour_variation", "damage_hit_effect_index", "skill_fires_projectiles",
          "virtual_base_number_of_projectiles", "base_is_projectile", "show_number_of_projectiles",
          "base_number_of_projectiles", "lightning_strike_base_number_of_projectiles_per_power_charge",
          # The projectile count (Poe2ProjectileCount): the volley's count 0x141b1b390 / 0x141b1b230 and the calculators
@@ -51,12 +53,39 @@ EXTRA = ["skill_art_variation", "skill_behaviour_variation", "damage_hit_effect_
          "maintain_projectile_direction_when_using_contact_position", "projectiles_not_offset",
          "projectile_firing_forward_distance_override", "minimum_projectile_target_distance_+",
          "projectile_maximum_range_override", "projectile_maximum_duration_override_ms", "projectile_attack_range_+%",
+         # The arrow's art (Poe2SkillRecordStats.ArrowArtStats, 1.0 0x141d0f980).
+         "has_modular_projectiles_enabled", "skill_can_fire_arrows", "skill_is_spear_skill",
+         # Divided by without a check (0x1417015ef, 0x1417473e5).
+         "imbue_weapon_max_exerts", "awakened_forest_spawn_vines_per_X%_cast_time",
          # The Geometry action's area factor (0x14197cec0 reads total_skill_area_of_effect_radius_+%_including_final,
          # calculator 0x1422e7c70 over total_skill_area_of_effect_+%_including_final 0x1422e7b50) with their inputs,
          # and its arc stat (0x1419a0090).
          "total_skill_area_of_effect_radius_+%_including_final", "total_skill_area_of_effect_+%_including_final",
          "skill_area_of_effect_+%_final", "base_skill_area_of_effect_+%", "active_skill_area_of_effect_radius_+%_final",
-         "blight_tower_skill_area_of_effect_radius_+%_final", "geometry_attack_arc_angle"]
+         "blight_tower_skill_area_of_effect_radius_+%_final", "geometry_attack_arc_angle",
+         # The ShieldCharge action's speed (0x141a7ee30): the final movement increase, the action speed and the cap.
+         "movement_velocity_+permyriad", "virtual_action_speed_+%", "movement_velocity_cap",
+         # The sustained orbs (Poe2SkillRecordStats.PlayerOrbStats): what the StormCloud action reads from the record
+         # (constructor 0x141a03c60, release 0x141a04120, start 0x141a04830, tick 0x141a04ad0, bolt 0x141a04cf0, limit
+         # 0x141a057f0, range 0x141a040a0, chain 0x141a05540) and the SolarOrb action (constructor in the factory
+         # 0x141404d20, tick 0x1414aed70, limit 0x141af9980).
+         "skill_effect_duration", "orb_of_storms_maximum_number_of_hits", "orb_of_storms_bolt_frequency_ms",
+         "orb_of_storms_maximum_number_of_orbs", "orb_of_storms_maximum_placement_range_%",
+         "orb_of_storms_minimum_placement_range_%", "active_skill_area_of_effect_radius",
+         "active_skill_secondary_area_of_effect_radius", "active_skill_base_area_of_effect_radius",
+         "active_skill_base_secondary_area_of_effect_radius", "arc_chain_distance",
+         "unscaled_number_of_chains_for_beams_from_modifiers", "solar_orb_pulse_frequency_ms",
+         "solar_orb_maximum_number_of_orbs",
+         # The walk during a player's action (Poe2SkillRecordStats.PlayerPaceStats).
+         "can_perform_skill_while_moving", "movement_speed_+%_final_while_performing_action",
+         "movement_speed_acceleration_+%_per_second_while_performing_action",
+         "movement_speed_while_performing_action_locked_duration_%",
+         "virtual_movement_speed_penalty_%_while_performing_action"]
+
+
+# Only in the 1.0 table. Its names come from 1.0.0's data and Poe2Build.Stat turns its keys into 1.0.1's, so a stat that 1.0.1
+# is the first to use must be named here, although 1.0.0's Stats.datc64 has it already.
+LATER = ["base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked"]  # GAVQCDelayedBite, in 1.0.1's monster skills
 
 
 def names(data_dir):
@@ -86,7 +115,7 @@ def main():
     class_name = "Poe2SkillStatKeys100" if is100 else "Poe2SkillStatKeys"
     output = os.path.join(WORLD, class_name + ".cs")
     steam = "27347227, 1.0.0" if is100 else "26744644"
-    wanted = sorted(names(args.data_dir))
+    wanted = sorted(names(args.data_dir) | set(LATER if is100 else []))
     rows = {r["Id"]: i for i, r in enumerate(dat.table("Stats"))}
     # A stale extraction cache can otherwise silently replace the other client's stat keys.
     keys = tuple(rows.get(name, -1) + 1 for name in ("monster_projectile_variation", "geometry_attack_arc_angle"))

@@ -23,7 +23,7 @@ public sealed class CombatMeasurementPoe2 : IDisposable
     private bool closed;
     private readonly object gate = new();
     private readonly long origin = Stopwatch.GetTimestamp();
-    private static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
+    private static readonly JsonSerializerOptions Options = new() { IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };   // a buff without an end: "Infinity"
 
     public CombatMeasurementPoe2(string folder, string runId, string mode, object build,
         uint? entity = null, uint? skill = null, bool verbose = false, int capacity = 8192)
@@ -115,7 +115,7 @@ public sealed partial class InstanceSessionPoe2
                 life = _playerLife, mana = _playerMana, es = _playerEnergyShield, maxLife = _maximumLife,
                 maxMana = _maximumMana, maxEs = _maximumEnergyShield, player_type = _objectType, level = _level,
                 monsters = _monsters.Select((m, i) => new { id = MonsterId(i), type = m.VarietyId, life = _monsterLife[i],
-                    maximum = m.Object.Life, m.Level, m.LevelStats }).ToArray() });
+                    maximum = m.Object.Life, es = m.Object.EnergyShield, m.Level, m.LevelStats }).ToArray() });
             MeasureLoadout();
         }
     }

@@ -170,7 +170,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     /// <summary>Creates a level 1 character in <paramref name="inLeague"/> (default: the service's league).</summary>
     public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null)
     {
-        if (!ValidName(name, 3, 23)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
+        if (!ValidCharacterName(name)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
         if (!Enum.IsDefined(cls)) return Result<Character>.Fail(AuthError.InvalidClass);
         lock (_gate)
         {
@@ -247,14 +247,14 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
-    /// <summary>Replaces a PoE2 character's socketed skill gems (Poe2Gems.Encode), found by name (wave 30).</summary>
-    public Result<Character> SetGems(string characterName, IReadOnlyList<int> gems)
+    /// <summary>Replaces a PoE2 character's socketed skill gems, found by name (wave 30).</summary>
+    public Result<Character> SetGems(string characterName, IReadOnlyList<SavedGem> gems)
     {
         lock (_gate)
         {
             var c = store.FindCharacter(characterName);
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
-            var u = c with { Gems = [.. gems.Distinct().Order()] };
+            var u = c with { SkillGems = [.. gems] };
             store.UpdateCharacter(u);
             return Result<Character>.Success(u);
         }
@@ -268,6 +268,32 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             var c = store.FindCharacter(characterName);
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
             var u = c with { SkillSlots = [.. slots.Distinct().Order()] };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces a PoE2 character's saved persistent skills' switches (slot &lt;&lt; 8 | weapon sets | the minions chosen for each &lt;&lt; 16, 21, 26), found by name.</summary>
+    public Result<Character> SetSkillSwitches(string characterName, IReadOnlyList<int> switches)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Poe2SkillSwitches = [.. switches.Distinct().Order()] };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>The character died in the Hardcore league <paramref name="source"/>: it goes on in the parent league, for good. The record of
+    /// the death keeps where it came from.</summary>
+    public Result<Character> SetHardcoreDeath(string characterName, League source)
+    {
+        lock (_gate)
+        {
+            if (store.FindCharacter(characterName) is not { } c) return Result<Character>.Fail(AuthError.NotFound);
+            var u = HardcoreDeathRules.Apply(c, source, _clock.GetUtcNow());
             store.UpdateCharacter(u);
             return Result<Character>.Success(u);
         }
@@ -287,10 +313,14 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     }
 
     /// <summary>Replaces a PoE2 character's saved inventory, found by name, in one store write with whatever changed with
-    /// it: the account's stash or guild stash (an item moved between them; waves 47 and 60), and the character's experience
-    /// and gold (a vendor trade: the item and its price). What is null is left as it is.</summary>
+    /// it: the account's stash or guild stash (an item moved between them; waves 47 and 60), the character's experience and gold
+    /// (a vendor trade: the item and its price), its socketed gems (a gem cut from an uncut one, a support moved), its quest
+    /// flags (a reward taken, a quest item used), its passive nodes (a refund), its Atlas (a waystone and the map it opened), and
+    /// the account's Merchant's tabs' Earnings and sales (an item sold, its price taken out). What is null is left as it is.</summary>
     public Result<Character> SetItems(string characterName, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem>? stash = null,
-        IReadOnlyList<SavedItem>? guildStash = null, SavedProgress? progress = null)
+        IReadOnlyList<SavedItem>? guildStash = null, SavedProgress? progress = null, IReadOnlyList<SavedGem>? gems = null,
+        IReadOnlyList<string>? questFlags = null, IReadOnlyList<int>? passives = null, SavedMerchant? merchant = null,
+        SavedAtlasPoe2? atlas = null)
     {
         lock (_gate)
         {
@@ -298,7 +328,11 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
             var u = c with { Items = [.. items] };
             if (progress is not null) u = u with { Experience = progress.Experience, Gold = progress.Gold };
-            if (stash is null && guildStash is null)
+            if (gems is not null) u = u with { SkillGems = [.. gems] };
+            if (questFlags is not null) u = u with { QuestFlags = [.. questFlags.Distinct().Order()] };
+            if (passives is not null) u = u with { Passives = [.. passives.Distinct().Order()] };
+            if (atlas is not null) u = u with { Poe2Atlas = Merged(c.Poe2Atlas, atlas) };
+            if (stash is null && guildStash is null && merchant is null)
             {
                 store.UpdateCharacter(u);
                 return Result<Character>.Success(u);
@@ -306,6 +340,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             if (store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
             if (stash is not null) account = account with { Poe2Stash = [.. stash] };
             if (guildStash is not null) account = account with { Poe2GuildStash = [.. guildStash] };
+            if (merchant is not null) account = account with { Poe2Merchant = merchant };
             store.UpdateCharacterAndAccount(u, account);
             return Result<Character>.Success(u);
         }
@@ -357,34 +392,57 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
-    /// <summary>Sets the lit checkpoints of one area of a PoE2 character, found by name (the other areas' are kept).</summary>
-    public Result<Character> SetCheckpoints(string characterName, ushort area, IReadOnlyList<int> lit)
+    /// <summary>Records the area a PoE2 character is in, found by name.</summary>
+    public Result<Character> SetLastArea(string characterName, SavedAreaPoe2 area)
     {
         lock (_gate)
         {
             var c = store.FindCharacter(characterName);
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
-            var others = (c.Poe2Checkpoints ?? []).Where(e => e.Area != area);
-            var u = c with { Poe2Checkpoints = [.. others, .. lit.Count > 0 ? [new SavedCheckpointsPoe2(area, [.. lit.Distinct()])] : Array.Empty<SavedCheckpointsPoe2>()] };
+            if (c.Poe2LastArea == area) return Result<Character>.Success(c);
+            var u = c with { Poe2LastArea = area };
             store.UpdateCharacter(u);
             return Result<Character>.Success(u);
         }
     }
 
-    /// <summary>Completions only grow. A late or retried write must never undo a newer completion, reset the
-    /// layout or follow a reused character name into another save.</summary>
+    /// <summary>Records where a PoE2 character's caravan stands (the stop's WorldAreas Id), found by name.</summary>
+    public Result<Character> SetCaravanStop(string characterName, string? area)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Poe2CaravanStop = area };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    // A completed node stays completed in the same layout, also when an older write arrives late; the open map is the new one's.
+    private static SavedAtlasPoe2 Merged(SavedAtlasPoe2? kept, SavedAtlasPoe2 atlas) =>
+        atlas with { Completed = [.. atlas.Completed.Union(kept?.Seed == atlas.Seed ? kept.Completed : []).Order()] };
+
+    /// <summary>Saves a PoE2 character's endgame Atlas, found by name (wave 105): its layout seed and completed nodes.
+    /// Completions only grow. A late or retried write must never undo a newer completion, reset the layout or follow a reused
+    /// character name into another save. A write that names no open map keeps the one saved with the items (<see cref="SetItems"/>).</summary>
     public Result<Character> SetAtlas(string characterName, Guid characterId, SavedAtlasPoe2 atlas)
     {
         lock (_gate)
         {
             var c = store.FindCharacter(characterName);
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
-            if (c.Id != characterId || atlas.Seed == 0 || c.Poe2Atlas is { Seed: not 0 } old && old.Seed != atlas.Seed)
+            var kept = c.Poe2Atlas;
+            if (c.Id != characterId || atlas.Seed == 0 || kept is { Seed: not 0 } old && old.Seed != atlas.Seed)
                 return Result<Character>.Fail(AuthError.SessionInvalid);
-            var nodes = (c.Poe2Atlas?.Completed ?? []).Union(atlas.Completed).Order().ToArray();
-            if (c.Poe2Atlas is { } known && known.Seed == atlas.Seed && known.Completed.SequenceEqual(nodes))
+            var merged = Merged(kept, atlas);
+            var open = atlas.Open ?? kept?.Open;
+            if (open is not null && merged.Completed.Contains(open.Node)) open = open with { Completed = true };
+            merged = merged with { Open = open, Runs = Math.Max(atlas.Runs, kept?.Runs ?? 0) };
+            if (kept is not null && kept.Seed == merged.Seed && kept.Open == merged.Open && kept.Runs == merged.Runs
+                && kept.Completed.SequenceEqual(merged.Completed))
                 return Result<Character>.Success(c);
-            var u = c with { Poe2Atlas = new SavedAtlasPoe2(atlas.Seed, nodes) };
+            var u = c with { Poe2Atlas = merged };
             store.UpdateCharacter(u);
             return Result<Character>.Success(u);
         }
@@ -437,7 +495,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     /// own name is allowed.</summary>
     public Result<Character> RenameCharacter(Guid accountId, string oldName, string newName)
     {
-        if (!ValidName(newName, 3, 23)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
+        if (!ValidCharacterName(newName)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
         lock (_gate)
         {
             var c = store.CharactersOf(accountId).FirstOrDefault(x => string.Equals(x.Name, oldName, StringComparison.OrdinalIgnoreCase));
@@ -506,12 +564,20 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     public Result<Character> Touch(Guid accountId, Guid characterId, string areaId)
     {
-        var c = store.GetCharacter(characterId);
-        if (c is null || c.AccountId != accountId) return Result<Character>.Fail(AuthError.NotFound);
-        var u = c with { AreaId = areaId, LastPlayedUtc = _clock.GetUtcNow() };
-        store.UpdateCharacter(u);
-        return Result<Character>.Success(u);
+        // Under the lock like every other change: an earlier session of the character may still be saving.
+        lock (_gate)
+        {
+            var c = store.GetCharacter(characterId);
+            if (c is null || c.AccountId != accountId) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { AreaId = areaId, LastPlayedUtc = _clock.GetUtcNow() };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
     }
+
+    /// <summary>BackendErrors row 21, CharacterNameInvalid: "Valid names only contain letters and underscores." Characters named by
+    /// the older rule (digits, hyphens) keep their names.</summary>
+    private static bool ValidCharacterName(string? n) => ValidName(n, 3, 23) && n!.All(ch => char.IsLetter(ch) || ch == '_');
 
     private static bool ValidName(string? n, int min, int max) =>
         n is not null && n.Length >= min && n.Length <= max && n.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-');

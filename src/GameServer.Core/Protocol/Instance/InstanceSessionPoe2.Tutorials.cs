@@ -107,4 +107,16 @@ public sealed partial class InstanceSessionPoe2
     // C→S 0x23d: the tutorial's completion flag is set (saved, and sent in the Player's quest flags).
     private IReadOnlyList<byte[]> TutorialDone(byte code) =>
         TutorialFlags.TryGetValue(code, out var flag) ? [.. SetQuestFlags([flag])] : [];
+
+    private const string SkillGemTutorialFlag = "CompletedSkillGemTutorial";
+
+    // The first use of a gem's skill ends "Press Q to use your new skill". In FirstSkillGemTutorial (build 27491293,
+    // vtable 0x14365fec0, its state at +0x590) that text is state 9, and nothing on the client leaves it: no key is looked
+    // at and no 0x23d is sent. It goes when the Player's quest flags get CompletedSkillGemTutorial (0x1410eacc0, flag
+    // HASH32 0xd46b4b6f), so setting the flag is the server's part; that the official server does so at the first use is
+    // read from the text, not from a capture. A use that is refused (no mana) or waits answers nothing and does not count.
+    private IReadOnlyList<byte[]> FirstGemSkillUsed(ReadOnlySpan<byte> message, IReadOnlyList<byte[]> answer) =>
+        answer.Count > 0 && InWorld && !_questFlags.Contains(SkillGemTutorialFlag) &&
+        InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use && InstanceGemsPoe2.IsGemSkill(use.SkillId)
+            ? [.. answer, .. SetQuestFlags([SkillGemTutorialFlag])] : answer;
 }

@@ -8,7 +8,8 @@ namespace GameServer.Core.Tests;
 
 public class MovingAttacksPoe2Tests
 {
-    const uint Shot = Poe2StartingSkills.WeaponAttackId, Arrow = InstanceGemsPoe2.FirstGemSkillId;
+    const uint Shot = Poe2StartingSkills.WeaponAttackId;
+    static readonly uint Arrow = InstanceGemsPoe2.FirstGemSkillId;
     static readonly byte[] East = Convert.FromHexString("00630080B400000000");
     static readonly byte[] North = Convert.FromHexString("0063000080B4000000");
     static readonly byte[] Release = Convert.FromHexString("01AC00");
@@ -56,16 +57,33 @@ public class MovingAttacksPoe2Tests
     }
 
     [Theory]
-    [InlineData(Shot)]
-    [InlineData(Arrow)]
-    public void A_held_shot_repeats_from_the_cell_reached_while_walking(uint skill)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_held_shot_repeats_from_the_cell_reached_while_walking(bool gem)
     {
+        uint skill = gem ? Arrow : Shot;
         var session = Ranger();
         Assert.Equal((200, 200), From(session.Handle(Press(skill), 0)));
         Assert.DoesNotContain(session.Tick(0.4), Starts);
         Assert.Equal(Poe2Build.Is100 ? (215, 200) : (200, 200), session.Walk.Cell(0.4));
         Assert.Equal(Poe2Build.Is100 ? (230, 200) : (200, 200), From(session.Tick(0.81)));
         Assert.Equal(skill, session.HeldSkillId);
+    }
+
+    // A bow shoots from where he stands: at a wall too the hold goes on at its rate, standing or walking along it by the keys.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_held_shot_at_a_wall_keeps_its_rate(bool gem, bool walks)
+    {
+        var session = Ranger(walkable: (_, y) => y < 202);
+        if (!walks) session.Handle(Convert.FromHexString("0063000000000000"), 0.01);
+        uint skill = gem ? Arrow : Shot;
+        int starts = session.Handle(Convert.FromHexString($"01A500{skill:X8}0400FF000000000000000028"), 0.02).Count(Starts);
+        for (double t = 0.05; t < 4; t += 1 / 30.0) starts += session.Tick(t).Count(Starts);
+        Assert.InRange(starts, 4, 6);    // 0.8 s each
     }
 
     [Fact]
@@ -87,7 +105,7 @@ public class MovingAttacksPoe2Tests
     }
 
     [Fact]
-    public void A_roll_interrupting_a_mobile_shot_steers_only_its_remaining_distance()
+    public void A_roll_interrupting_a_mobile_shot_goes_its_way_whatever_the_keys()
     {
         var session = Ranger();
         Assert.Equal((200, 200), From(session.Handle(Press(Shot), 0)));
@@ -97,8 +115,7 @@ public class MovingAttacksPoe2Tests
         session.Handle(Convert.FromHexString("02E60000"), 0.35);
         session.Handle(North, 0.75);
         var end = session.RollEnd!.Value;
-        Assert.Equal(launch.X + 43, end.X);
-        Assert.InRange(end.Y, 211, 212);
+        Assert.Equal((launch.X + 46, 200), end);
         session.Tick(1.25);
         Assert.Equal(end, session.Walk.Cell(1.25));
         Assert.Equal((end.X, end.Y + 37), session.Walk.Cell(2.25));
@@ -108,7 +125,7 @@ public class MovingAttacksPoe2Tests
     [InlineData("straight", 215, 200, 218, 200, 237, 200)]
     [InlineData("turn", 204, 211, 206, 209, 204, 233)]
     [InlineData("wall", 210, 200, 210, 200, 210, 200)]
-    [InlineData("roll", 216, 200, null, null, 244, 200)]
+    [InlineData("roll", 227, 200, null, null, 250, 200)]     // a roll once begun goes its way, whatever the keys do
     public void Lightning_Arrow_tracks_the_same_cells_as_walking_through_release_and_recovery(
         string route, int contactX, int contactY, int? spawnX, int? spawnY, int xAtOne, int yAtOne)
     {

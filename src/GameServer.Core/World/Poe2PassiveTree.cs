@@ -17,13 +17,34 @@ namespace GameServer.Core.World;
 /// multiple choice options among them.</item>
 /// <item>Connections (0x141ebb3a0, one byte per node, a bit per weapon set): a main node must reach the class start
 /// through main nodes, a weapon set node through main nodes and nodes of its set, an ascendancy node the character's
-/// ascendancy start (a root when it is the character's, 0x141eafea0) through nodes of that ascendancy.</item>
+/// ascendancy start (a root when it is the character's, 0x141eafea0) through nodes of that ascendancy. On 1.0 (0x1422d49a0,
+/// build 27491293) only the way from a main node into an ascendancy node is closed (0x1422d4b3e): an ascendancy node opens
+/// the main nodes beside it (Path of the Warrior 57253, Path of the Sorceress 12795).</item>
+/// <item>A weapon set's ascendancy nodes (the Weapon Masteries) cost no passive or weapon set point; the two sets share
+/// their ascendancy points as the main sets share theirs (0x1422b78b0, 0x1422b7b60).</item>
+/// <item>Locks (0x1422b3b60): <see cref="Locked"/>.</item>
 /// </list>
 /// </summary>
 public sealed class Poe2PassiveTree
 {
     public sealed record Node(ushort GraphId, IReadOnlyList<ushort> Adjacent, int? Ascendancy = null, bool AscendancyStart = false,
-        int WeaponPoints = 0, int Points = 0, bool Free = false, bool Option = false, bool MultipleChoice = false);
+        int WeaponPoints = 0, int Points = 0, bool Free = false, bool Option = false, bool MultipleChoice = false)
+    {
+        /// <summary>The nodes that must all be allocated, or be a node's chosen option, for this one (UnlockedBy).</summary>
+        public IReadOnlyList<ushort> UnlockedBy { get; init; } = [];
+
+        /// <summary>The quest flag this one needs, null for none.</summary>
+        public string? QuestFlag { get; init; }
+
+        /// <summary>Whether this ascendancy node may be on a weapon set.</summary>
+        public bool OnSet { get; init; }
+
+        /// <summary>Whether it may only be on a weapon set, one such node per set (a Weapon Mastery).</summary>
+        public bool SetOnly { get; init; }
+
+        /// <summary>What an IsExpansion node's refund costs of the level's price (its own column), null for any other.</summary>
+        public int? RefundFactor { get; init; }
+    }
 
     /// <param name="ClassNo">The class byte's bits 5–7 (0x141eafea0: Characters row = bits 0–4, ClassNo = bits 5–7).</param>
     public sealed record Ascendancy(int Row, string Id, string Name, int? Character, int ClassNo, bool Disabled = false, int? Base = null);
@@ -37,6 +58,13 @@ public sealed class Poe2PassiveTree
     readonly IReadOnlyDictionary<ushort, IReadOnlyList<int>> _roots;
     readonly IReadOnlyList<Ascendancy> _ascendancies;
     readonly IReadOnlyDictionary<string, int> _pointFlags;
+
+    /// <summary>By Ascendancy row, the base ascendancy's nodes that count as another node (the Abyssal Lich's 13).</summary>
+    public IReadOnlyDictionary<int, IReadOnlyDictionary<ushort, ushort>> Overrides { get; init; } =
+        new Dictionary<int, IReadOnlyDictionary<ushort, ushort>>();
+
+    /// <summary>The jewel sockets, from the file beside the tree's.</summary>
+    public Poe2JewelSockets Jewels { get; init; } = Poe2JewelSockets.Empty;
 
     public Poe2PassiveTree(IReadOnlyDictionary<ushort, Node> nodes, IReadOnlyDictionary<ushort, IReadOnlyList<int>> roots,
         IReadOnlyList<Ascendancy>? ascendancies = null, IReadOnlyDictionary<string, int>? ascendancyPointFlags = null) =>
@@ -60,6 +88,39 @@ public sealed class Poe2PassiveTree
     /// <summary>An Ascendancy row by its index (C→S 0x40 and 0x41 send it).</summary>
     public Ascendancy? AscendancyAt(int row) => _ascendancies.FirstOrDefault(a => a.Row == row);
 
+    /// <summary>The row whose nodes the character's ascendancy has: its own, or a variant's base (the Abyssal Lich has the
+    /// Lich's nodes and start: the client looks the base up by the class byte, 0x1429236e0, in its ownership checks
+    /// 0x1422b3cbf and 0x1422b47ab). Null without an ascendancy.</summary>
+    public int? NodesRow(int characterRow, int classNo) => AscendancyOf(characterRow, classNo) is { } own ? own.Base ?? own.Row : null;
+
+    /// <summary>The node whose stats an allocated node grants: its override in a variant ascendancy
+    /// (AscendancyPassiveSkillOverrides, 0x1422bde80), else itself.</summary>
+    public ushort EffectOf(ushort graphId, int characterRow, int classNo) =>
+        AscendancyOf(characterRow, classNo) is { } own && Overrides.TryGetValue(own.Row, out var nodes) && nodes.TryGetValue(graphId, out ushort other)
+            ? other : graphId;
+
+    /// <summary>
+    /// The allocated nodes the client's check removes although they are connected (0x1422b3b60, build 27491293): one whose
+    /// UnlockedBy nodes are not all allocated or a chosen option (0x1422b3f81), whose quest flag is not set (0x1422b40a7), a
+    /// Weapon Mastery on the main tree (0x1422b3d39) and all but the first of several on one set (0x1422b3d42).
+    /// </summary>
+    /// <param name="allocations">node → weapon set byte, 0 for the main tree.</param>
+    /// <param name="choices">The options the allocated nodes were allocated as.</param>
+    public IReadOnlySet<ushort> Locked(IReadOnlyDictionary<ushort, byte> allocations, IReadOnlyCollection<ushort> choices, IReadOnlySet<string> flags)
+    {
+        var locked = new HashSet<ushort>();
+        var masteries = new HashSet<byte>();
+        foreach (var (graphId, set) in allocations.OrderBy(a => a.Key))
+        {
+            if (Find(graphId) is not { } n) continue;
+            if (!n.UnlockedBy.All(u => allocations.ContainsKey(u) || choices.Contains(u))
+                || n.QuestFlag is { } flag && !flags.Contains(flag)
+                || n.SetOnly && (set == 0 || !masteries.Add(set)))
+                locked.Add(graphId);
+        }
+        return locked;
+    }
+
     /// <summary>The ascendancy points the quest flags grant (QuestStaticRewards _5: AscendancyPoints1..4, 2 each).</summary>
     public int AscendancyPoints(IEnumerable<string> flags) => flags.Distinct().Sum(f => _pointFlags.GetValueOrDefault(f));
 
@@ -76,16 +137,20 @@ public sealed class Poe2PassiveTree
     public const string FirstTrialFlag = "G2_2SaltGolemBossKilled";
 
     /// <summary>Whether a character with these quest flags has earned its first ascendancy: the first trial done, or the
-    /// points of any trial.</summary>
+    /// points of any trial (the second is inferred).</summary>
     public bool EarnedAscendancy(IReadOnlyCollection<string> flags) => flags.Contains(FirstTrialFlag) || AscendancyPoints(flags) > 0;
 
-    /// <summary>AscendancyRespecCost (GameConstants): the refund of an ascendancy node costs this many times another's.</summary>
-    public const int AscendancyRefundFactor = 5;
+    /// <summary>AscendancyRespecCost (GameConstants): the refund of an ascendancy node costs this many times another's. The 5 is
+    /// upstream's reading of the table (61b1fd036), for a passive-tree.json from before the script wrote it.</summary>
+    public int AscendancyRefundFactor { get; init; } = DefaultAscendancyRefundFactor;
+    const int DefaultAscendancyRefundFactor = 5;
 
-    /// <summary>How many times the level's price a node's refund costs, as the client counts it (1.0, 0x1422cb420): nothing
-    /// for a free node or one that only offers options, <see cref="AscendancyRefundFactor"/> for an ascendancy's.</summary>
+    /// <summary>How many times the level's price a node's refund costs, in the client's order (0x1422cb420, build 27491293): an
+    /// IsExpansion node its own factor, a free node or one that only offers options nothing, an ascendancy's
+    /// <see cref="AscendancyRefundFactor"/>.</summary>
     public int RefundFactor(ushort graphId) => Find(graphId) switch
     {
+        { RefundFactor: { } own } => own,
         { Free: true } or { MultipleChoice: true } => 0,
         { Ascendancy: not null } => AscendancyRefundFactor,
         _ => 1,
@@ -98,11 +163,15 @@ public sealed class Poe2PassiveTree
         // that is also a multiple choice option, +0x2e0 an option outside an ascendancy.
         int total = allocations.Count, onSets = 0, ascendancy = 0, ascendancyFree = 0, ascendancyOptions = 0, options = 0;
         int granted = 0, grantedWeapon = 0;
+        int freeOfSets = 0;
         var perSet = new int[4];
+        var ascendancyPerSet = new int[4];
         foreach (var (graphId, set) in allocations)
         {
-            if (set != 0) { onSets++; perSet[Math.Min(set, (byte)3)]++; }
-            if (Find(graphId) is not { } n) continue;
+            var n = Find(graphId);
+            // The sets count their main nodes and their ascendancy nodes apart.
+            if (set != 0 && n?.Ascendancy is null) { onSets++; perSet[Math.Min(set, (byte)3)]++; }
+            if (n is null) continue;
             granted += n.Points;
             grantedWeapon += n.WeaponPoints;
             if (n.Ascendancy is not null)
@@ -110,54 +179,51 @@ public sealed class Poe2PassiveTree
                 ascendancy++;
                 if (n.Free) ascendancyFree++;
                 if (n.Option) ascendancyOptions++;
+                if (set != 0 && !n.Free) { freeOfSets++; ascendancyPerSet[Math.Min(set, (byte)3)]++; }
             }
             else if (n.Option) options++;
         }
         int largestSet = perSet.Max();
         int passive = total - onSets + largestSet - ascendancy - options;
-        return new(passive, largestSet, ascendancy - ascendancyFree - ascendancyOptions, granted, grantedWeapon);
+        return new(passive, largestSet, ascendancy - ascendancyFree - ascendancyOptions - freeOfSets + ascendancyPerSet.Max(), granted, grantedWeapon);
     }
 
     /// <summary>
     /// The allocated nodes that reach no root as the client's check would have it (<see cref="Poe2PassiveTree"/>): main
     /// nodes through main nodes from the class start, weapon set nodes through main nodes and their set's, ascendancy nodes
-    /// through their ascendancy's nodes from its start, when that ascendancy is the character's (any other is unconnected).
+    /// through their ascendancy's nodes from its start, when that ascendancy is the character's (any other is unconnected), and
+    /// main nodes beside an ascendancy node through it.
     /// Nodes the tree does not know are left out (never reported).
     /// </summary>
-    public IReadOnlySet<ushort> Unconnected(IReadOnlyDictionary<ushort, byte> allocations, int characterRow, int classNo)
+    /// <param name="free">Nodes that need no connection (the client's stat passive_can_be_allocated_without_connection). That they
+    /// do not lead on to others is inferred.</param>
+    /// <param name="otherStarts">Characters whose starting points the tree may grow from too (Split Personality).</param>
+    public IReadOnlySet<ushort> Unconnected(IReadOnlyDictionary<ushort, byte> allocations, int characterRow, int classNo,
+        IReadOnlySet<ushort>? free = null, IEnumerable<int>? otherStarts = null)
     {
         var known = allocations.Where(a => _nodes.ContainsKey(a.Key)).ToDictionary(a => a.Key, a => a.Value);
-        var reached = new HashSet<ushort>();
-        var roots = ClassRoots(characterRow).ToList();
-        // The main tree, then each weapon set over it.
-        reached.UnionWith(Reach(roots, g => known.TryGetValue(g, out byte s) && s == 0 && Find(g)!.Ascendancy is null));
-        foreach (byte set in known.Values.Where(s => s != 0).Distinct())
-            reached.UnionWith(Reach(roots, g => known.TryGetValue(g, out byte s) && (s == 0 || s == set) && Find(g)!.Ascendancy is null)
-                .Where(g => known[g] == set));   // a main node behind a weapon set node stays cut off
-        if (AscendancyOf(characterRow, classNo) is { } own)
-        {
-            var starts = _nodes.Values.Where(n => n.AscendancyStart && n.Ascendancy == own.Row).Select(n => n.GraphId).ToList();
-            reached.UnionWith(starts.Where(known.ContainsKey));
-            reached.UnionWith(Reach(starts, g => known.ContainsKey(g) && Find(g)!.Ascendancy == own.Row));
-        }
-        return known.Keys.Where(g => !reached.Contains(g)).ToHashSet();
+        int? own = NodesRow(characterRow, classNo);
+        var starts = own is null ? [] : _nodes.Values.Where(n => n.AscendancyStart && n.Ascendancy == own).Select(n => n.GraphId).ToList();
+        var reached = Reach([.. ClassRoots(characterRow), .. (otherStarts ?? []).SelectMany(ClassRoots), .. starts], known, own);
+        reached.UnionWith(starts);
+        return known.Keys.Where(g => !reached.Contains(g) && free?.Contains(g) != true).ToHashSet();
     }
 
-    // The allocated nodes (those passing allowed) reachable from the roots, the roots themselves not included.
-    HashSet<ushort> Reach(IEnumerable<ushort> roots, Func<ushort, bool> allowed)
+    // The allocated nodes reachable from the roots. A main tree node leads to any node, a set's only to its set's.
+    HashSet<ushort> Reach(IReadOnlyList<ushort> roots, IReadOnlyDictionary<ushort, byte> allocated, int? ownAscendancy)
     {
         var seen = new HashSet<ushort>();
         var queue = new Queue<ushort>(roots);
-        var visited = new HashSet<ushort>(roots);
         while (queue.Count > 0)
         {
             ushort at = queue.Dequeue();
             if (Find(at) is not { } n) continue;
+            byte from = allocated.GetValueOrDefault(at);
             foreach (ushort next in n.Adjacent)
             {
-                if (!allowed(next) || !visited.Add(next)) continue;
-                seen.Add(next);
-                queue.Enqueue(next);
+                if (!allocated.TryGetValue(next, out byte set) || (from != 0 && set != from)) continue;
+                if (Find(next)!.Ascendancy is { } ascendancy && (ascendancy != ownAscendancy || n.Ascendancy is null)) continue;
+                if (seen.Add(next)) queue.Enqueue(next);
             }
         }
         return seen;
@@ -177,7 +243,13 @@ public sealed class Poe2PassiveTree
             nodes[id] = new Node(id, [.. e.GetProperty("adj").EnumerateArray().Select(a => (ushort)a.GetUInt32())],
                 e.TryGetProperty("asc", out var asc) ? asc.GetInt32() : null, Flag(e, "ascStart"),
                 e.TryGetProperty("weaponPoints", out var w) ? w.GetInt32() : 0, e.TryGetProperty("points", out var pts) ? pts.GetInt32() : 0,
-                Flag(e, "free"), Flag(e, "option"), Flag(e, "multipleChoice"));
+                Flag(e, "free"), Flag(e, "option"), Flag(e, "multipleChoice"))
+            {
+                UnlockedBy = e.TryGetProperty("unlockedBy", out var by) ? [.. by.EnumerateArray().Select(u => (ushort)u.GetUInt32())] : [],
+                QuestFlag = e.TryGetProperty("flag", out var questFlag) ? questFlag.GetString() : null,
+                OnSet = Flag(e, "onSet"), SetOnly = Flag(e, "setOnly"),
+                RefundFactor = e.TryGetProperty("refundFactor", out var factor) ? factor.GetInt32() : null,
+            };
         }
         var roots = root.GetProperty("roots").EnumerateObject()
             .ToDictionary(p => ushort.Parse(p.Name), p => (IReadOnlyList<int>)[.. p.Value.EnumerateArray().Select(r => r.GetInt32())]);
@@ -190,7 +262,14 @@ public sealed class Poe2PassiveTree
             : [];
         var flags = root.TryGetProperty("ascendancyPointFlags", out var f)
             ? f.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt32()) : [];
-        return new(nodes, roots, ascendancies, flags);
+        var overrides = root.TryGetProperty("overrides", out var o)
+            ? o.EnumerateObject().ToDictionary(p => int.Parse(p.Name), p => (IReadOnlyDictionary<ushort, ushort>)p.Value.EnumerateObject()
+                .ToDictionary(n => ushort.Parse(n.Name), n => (ushort)n.Value.GetUInt32())) : [];
+        return new(nodes, roots, ascendancies, flags)
+        {
+            Overrides = overrides, Jewels = Poe2JewelSockets.Load(Path.Combine(Path.GetDirectoryName(path) ?? "", Poe2JewelSockets.FileName)),
+            AscendancyRefundFactor = root.TryGetProperty("ascendancyRespecCost", out var cost) ? cost.GetInt32() : DefaultAscendancyRefundFactor,
+        };
     }
 
     static bool Flag(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

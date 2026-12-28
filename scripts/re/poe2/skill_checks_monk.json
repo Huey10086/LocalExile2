@@ -1,0 +1,337 @@
+{
+ "FallingThunderPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.Falling_Thunder_fires_three_projectiles_for_each_power_charge",
+   "SkillsEastOncePoe2Tests.Once_lightning_strike_damage_final_per_power_charge",
+   "SkillsEastOncePoe2Tests.Once_lightning_strike_damage_final_when_charged",
+   "SkillsMonkObjectsPoe2Tests.Falling_Thunder_strikes_a_cone_in_front_of_the_player",
+   "SkillsMonkQualityPoe2Tests.Falling_Thunders_projectiles_gain_30_more_for_a_Power_Charge",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.Falling_Thunders_projectiles_pierce_all_and_are_lightning"
+  ],
+  "client": "",
+  "open": "",
+  "note": "ours: how the projectiles spread; inferred: the cone begins at the weapon reach"
+ },
+ "KillingPalmPlayer": {
+  "server": [
+   "SkillsEastAct1Poe2Tests.A_cull_dashes_on_to_others_that_can_be_culled",
+   "SkillsEastAct1Poe2Tests.A_kill_gives_more_charges_the_rarer_the_monster",
+   "SkillsMonkQualityPoe2Tests.Killing_Palm_recovers_4_of_the_mana_on_a_cull_over_four_seconds",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkTextPoe2Tests.Killing_and_Staggering_Palm_go_on_to_what_they_can_finish",
+   "SkillsMonkTextPoe2Tests.Killing_Palm_gives_its_charges_for_a_Unique_and_no_more"
+  ],
+  "client": "",
+  "open": "\"Can't be Evaded\" (global_always_hit) is in the joined branches, not in this one: to be measured there",
+  "note": "ours: one attack time between two dashes"
+ },
+ "StaggeringPalmPlayer": {
+  "server": [
+   "SkillsEastStabsAndPalmsPoe2Tests.Staggering_Palm_heavily_stuns_a_primed_enemy_alone_and_goes_on_to_the_next",
+   "SkillsEastStabsAndPalmsPoe2Tests.Staggering_Force_has_its_longest_time",
+   "SkillsEastStabsAndPalmsPoe2Tests.With_Staggering_Force_other_quarterstaff_attacks_fire_a_projectile",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkTextPoe2Tests.Killing_and_Staggering_Palm_go_on_to_what_they_can_finish",
+   "SkillsMonkTextPoe2Tests.Staggering_Forces_projectile_pierces_all",
+   "SkillsMonkTextPoe2Tests.Staggering_Force_fires_its_number_of_projectiles"
+  ],
+  "client": "seen",
+  "open": "\"Can't be Evaded\" (global_always_hit) is in the joined branches, not in this one: to be measured there",
+  "note": "inferred: one projectile for each attack, towards the enemy struck; lab: the strike, not the projectiles"
+ },
+ "IceStrikePlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.A_strike_with_a_sequence_goes_on_to_its_next_part_only_without_a_pause",
+   "SkillsMonkQualityPoe2Tests.Ice_Strike_is_faster",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkTextPoe2Tests.The_final_strike_converts_its_own_share_and_takes_its_own_time",
+   "SkillsMonkTextPoe2Tests.The_final_strike_reaches_farther",
+   "SkillsMonkValuesPoe2Tests.Ice_Strike_dashes_no_farther_than_its_range_and_Tempest_Flurrys_last_strike_reaches_farther"
+  ],
+  "client": "",
+  "open": "",
+  "note": "ours: 0.15 s of slack between two uses; aimed at an enemy it strikes that one alone; the client's swing strikes the others in its pattern too (PORTING-POE2.md, every strike)"
+ },
+ "VaultingImpactPlayer": {
+  "server": [
+   "SkillsEastStabsAndPalmsPoe2Tests.Vaulting_Impact_breaks_the_stance_of_a_dazed_enemy",
+   "SkillsEastStabsAndPalmsPoe2Tests.Broken_Stance_ends_after_its_hits_or_with_the_daze_and_keeps_the_enemy_from_being_dazed",
+   "SkillsMonkQualityPoe2Tests.Tempest_Flurry_reaches_farther_and_Vaulting_Impacts_debuff_takes_more_hits",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_reaches_its_radius_and_no_farther",
+   "SkillsMonkTextPoe2Tests.Vaulting_Impact_does_not_daze_with_the_staffs_chance_either",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Vaulting_Impact_is_never_quicker_than_its_least_time",
+   "SkillsMonkValuesPoe2Tests.With_quality_Broken_Stance_takes_two_hits_more"
+  ],
+  "client": "",
+  "open": "",
+  "note": ""
+ },
+ "SiphoningStrikePlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.Siphoning_Strike_consumes_a_shock_for_a_shockwave_and_a_power_charge",
+   "SkillsMonkQualityPoe2Tests.Siphoning_Strike_builds_up_more_stun",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkTextPoe2Tests.The_further_parts_convert_what_the_strike_and_they_themselves_do",
+   "SkillsMonkTextPoe2Tests.Siphoning_Strike_knocks_back_and_stuns_more_and_never_shocks",
+   "SkillsMonkTextPoe2Tests.The_client_gets_its_added_melee_range",
+   "SkillsMonkValuesPoe2Tests.Quality_raises_the_stun_of_Siphoning_Strike_and_Whirling_Assault_by_30_more",
+   "SkillsMonkValuesPoe2Tests.Siphoning_Strikes_shockwave_and_Storm_Waves_fissure_reach_their_radii"
+  ],
+  "client": "",
+  "open": "",
+  "note": "lab: without a shocked target only, its shockwave not seen yet; the message that draws it is built but off until the lab has seen it (Game_POE2_SIPHON_WAVE=1)"
+ },
+ "StormWavePlayer": {
+  "server": [
+   "SkillsEastWavesPoe2Tests.Storm_Wave_strikes_along_its_fissure_alone",
+   "SkillsEastWavesPoe2Tests.Storm_Wave_deals_its_levels_share",
+   "SkillsMonkQualityPoe2Tests.Storm_Waves_fissure_is_wider",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.It_reaches_its_radius_and_no_farther",
+   "SkillsMonkTextPoe2Tests.Storm_Wave_shocks_twice_as_often",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Siphoning_Strikes_shockwave_and_Storm_Waves_fissure_reach_their_radii",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share"
+  ],
+  "client": "",
+  "open": "",
+  "note": "inferred: the area radius is the fissure's length, the secondary radius half its width; the tertiary radius only chooses targets that are already near in the client (read), the server does not use it"
+ },
+ "GatheringStormPlayer": {
+  "server": [
+   "SkillsEastPerfectTimingPoe2Tests.Gathering_Storm_dashes_when_let_go_and_farther_with_Perfect_Timing",
+   "SkillsEastPerfectTimingPoe2Tests.Gathering_Storm_strikes_ahead_where_its_dash_ends",
+   "SkillsEastPerfectTimingPoe2Tests.Gathering_Storm_with_Perfect_Timing_releases_a_shockwave_from_each_enemy_it_passes",
+   "SkillsEastPerfectTimingPoe2Tests.Gathering_Storm_with_Perfect_Timing_bursts_the_bells_it_passes_and_leaves_Shocked_Ground",
+   "SkillsMonkQualityPoe2Tests.Gathering_Storms_window_is_a_fifth_longer",
+   "SkillsMonkTextPoe2Tests.Gathering_Storms_dash_and_shockwave_convert_what_they_say",
+   "SkillsMonkTextPoe2Tests.The_client_gets_its_added_melee_range",
+   "SkillsMonkTextPoe2Tests.Gathering_Storms_dash_shockwaves_and_bell_reach_their_radii",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Gathering_Storm_channels_and_ends_in_its_time",
+   "SkillsMonkValuesPoe2Tests.Gathering_Storm_releases_no_more_shockwaves_than_its_limit",
+   "SkillsMonkValuesPoe2Tests.Gathering_Storm_bursts_a_bell_with_its_own_share_and_shocks_the_ground_for_a_time"
+  ],
+  "client": "seen",
+  "open": "attack_speed_modifiers_apply_to_over_time_cost is in the joined branches, not in this one: to be measured there",
+  "note": "inferred: which clip event opens the window; ours: the whole dash happens at the end clip's contact, and its last strike, as far ahead as the weapon reaches, spares whom the dash struck"
+ },
+ "GaleStrikePlayer": {
+  "server": [
+   "SkillsEastStabsAndPalmsPoe2Tests.Wind_Blast_dazes_and_knocks_back_by_how_close_the_enemy_is",
+   "SkillsEastStabsAndPalmsPoe2Tests.Wind_Blast_deals_its_levels_share",
+   "SkillsMonkObjectsPoe2Tests.Wind_Blast_strikes_a_narrow_cone_in_front_of_the_player",
+   "SkillsMonkObjectsPoe2Tests.Wind_Blasts_quality_hits_what_is_near_harder",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.It_reaches_its_radius_and_no_farther",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Wind_Blast_builds_up_more_stun"
+  ],
+  "client": "seen",
+  "open": "",
+  "note": "inferred: its quality falls evenly from 1.5 m to 4 m"
+ },
+ "FrozenLocusPlayer": {
+  "server": [
+   "SkillsMonkValuesPoe2Tests.As_many_crystals_stand_as_the_gem_allows",
+   "SkillsEastObjectsPoe2Tests.Frozen_Locus_leaves_a_crystal_that_explodes_when_its_life_is_gone",
+   "SkillsEastObjectsPoe2Tests.The_crystals_explosion_deals_its_sets_share_and_a_crystal_whose_time_is_up_deals_none",
+   "SkillsEastClientObjectsPoe2Tests.A_crystal_is_made_and_goes_when_its_time_is_up",
+   "SkillsMonkObjectsPoe2Tests.An_enemys_swing_damages_the_crystal",
+   "SkillsMonkObjectsPoe2Tests.Glacial_Cascades_last_spike_shatters_a_crystal_at_once",
+   "SkillsMonkQualityPoe2Tests.Frozen_Locus_crystal_bursts_for_20_more_cold_damage",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_further_parts_convert_what_the_strike_and_they_themselves_do",
+   "SkillsMonkTextPoe2Tests.Frozen_Locus_bursts_as_far_as_its_radius",
+   "SkillsMonkValuesPoe2Tests.Wave_of_Frost_and_the_crystals_explosion_build_up_more_freeze"
+  ],
+  "client": "",
+  "open": "",
+  "note": "inferred: a crystal whose 10 seconds are over goes without an explosion, monsters do not choose it as a target; lab: the crystal appears and stands; its explosion not seen yet"
+ },
+ "GlacialCascadePlayer": {
+  "server": [
+   "SkillsEastAct1Poe2Tests.Glacial_Cascades_last_spike_consumes_a_freeze_for_much_more_damage",
+   "SkillsEastAct1Poe2Tests.Glacial_Cascade_bursts_along_its_way",
+   "SkillsMonkObjectsPoe2Tests.Glacial_Cascades_last_spike_shatters_a_crystal_at_once",
+   "SkillsMonkQualityPoe2Tests.Glacial_Cascade_gains_20_of_its_physical_damage_as_cold",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.The_further_parts_convert_what_the_strike_and_they_themselves_do",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Glacial_Cascade_never_freezes_and_its_last_spike_never_knocks_back",
+   "SkillsMonkValuesPoe2Tests.Glacial_Cascades_bursts_grow_and_its_last_spike_is_the_widest"
+  ],
+  "client": "seen",
+  "open": "",
+  "note": "places and times are the client's (read); lab: the bursts seen along the way"
+ },
+ "TempestBellPlayer": {
+  "server": [
+   "SkillsEastObjectsPoe2Tests.Tempest_Bell_needs_four_Combo_from_strikes_and_takes_them",
+   "SkillsEastObjectsPoe2Tests.Each_hit_on_the_bell_is_a_shockwave_ten_at_most_and_one_in_300_ms",
+   "SkillsEastObjectsPoe2Tests.A_melee_area_rings_the_bell",
+   "SkillsEastObjectsPoe2Tests.As_many_bells_stand_as_the_level_allows",
+   "SkillsEastClientObjectsPoe2Tests.A_bell_is_made_rung_by_a_strike_on_it_and_breaks",
+   "SkillsMonkObjectsPoe2Tests.An_ailment_on_the_bell_gives_its_shockwave_damage_of_the_type",
+   "SkillsMonkObjectsPoe2Tests.A_cold_hit_freezes_the_bell",
+   "SkillsMonkObjectsPoe2Tests.A_hit_that_knocks_back_makes_the_shockwave_larger",
+   "SkillsMonkObjectsPoe2Tests.With_quality_the_bell_deals_more_for_each_hit_it_has_taken",
+   "SkillsMonkValuesPoe2Tests.The_bell_falls_with_its_own_share_and_radius_and_rings_with_another",
+   "SkillsMonkValuesPoe2Tests.The_bells_shockwave_grows_with_the_knockback_of_the_hit",
+   "SkillsMonkValuesPoe2Tests.A_bell_lasts_its_time_and_is_left_behind_by_a_player_too_far_away",
+   "SkillsMonkValuesPoe2Tests.A_skill_that_is_no_strike_costs_its_mana_and_cools_down"
+  ],
+  "client": "seen",
+  "open": "",
+  "note": "inferred: one Combo for each strike that lands, a use takes all, a hit within the 300 ms does not count, a spell puts no ailment on it; the look of an ailment on it is built but off until the lab has seen it (Game_POE2_BELL_AILMENTS=1), as is the Combo count on the skill bar (Game_POE2_COMBO_COUNT=1); lab: it falls on the target, two plain strikes ring one shockwave each and Glacial Cascade rings it; that it goes after the tenth hit not seen yet"
+ },
+ "WaveOfFrostPlayer": {
+  "server": [
+   "SkillsEastWavesPoe2Tests.Wave_of_Frost_freezes_primed_enemies_at_once_and_flips_back",
+   "SkillsEastWavesPoe2Tests.Wave_of_Frost_deals_its_levels_share",
+   "SkillsMonkObjectsPoe2Tests.Wave_of_Frost_goes_out_in_front_of_the_player_alone",
+   "SkillsMonkQualityPoe2Tests.Wave_of_Frost_takes_20_off_the_cold_resistance",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.It_reaches_its_radius_and_no_farther",
+   "SkillsMonkValuesPoe2Tests.Wave_of_Frost_and_the_crystals_explosion_build_up_more_freeze",
+   "SkillsMonkValuesPoe2Tests.Wave_of_Frost_chills_more",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share"
+  ],
+  "client": "",
+  "open": "",
+  "note": ""
+ },
+ "TempestFlurryPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.A_strike_with_a_sequence_goes_on_to_its_next_part_only_without_a_pause",
+   "SkillsMonkQualityPoe2Tests.Tempest_Flurry_reaches_farther_and_Vaulting_Impacts_debuff_takes_more_hits",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.The_final_strike_converts_its_own_share_and_takes_its_own_time",
+   "SkillsMonkTextPoe2Tests.The_final_strike_reaches_farther",
+   "SkillsMonkTextPoe2Tests.Tempest_Flurrys_third_use_takes_its_own_time",
+   "SkillsMonkTextPoe2Tests.The_client_gets_its_added_melee_range",
+   "SkillsMonkValuesPoe2Tests.Tempest_Flurrys_bolt_shocks_twice_as_often_and_twice_as_much",
+   "SkillsMonkValuesPoe2Tests.Ice_Strike_dashes_no_farther_than_its_range_and_Tempest_Flurrys_last_strike_reaches_farther"
+  ],
+  "client": "",
+  "open": "",
+  "note": "ours: 0.15 s of slack between two uses; the third strike has three damage patterns, its fourth contact event strikes nothing; aimed at an enemy it strikes that one alone; the client's swing strikes the others in its pattern too (PORTING-POE2.md, every strike)"
+ },
+ "FreezingMarkPlayer": {
+  "server": [
+   "SkillsMonkBuffsPoe2Tests.Freezing_Mark_makes_its_target_easier_to_freeze",
+   "SkillsMonkBuffsPoe2Tests.A_frozen_target_uses_the_mark_up_for_extra_cold_damage",
+   "SkillsMonkBuffsPoe2Tests.An_enemy_has_one_mark_at_a_time",
+   "SkillsMonkValuesPoe2Tests.Freezing_Marks_target_freezes_when_hit_while_primed_and_the_mark_ends_by_itself",
+   "SkillsMonkValuesPoe2Tests.A_skill_that_is_no_strike_costs_its_mana_and_cools_down"
+  ],
+  "client": "",
+  "open": "",
+  "note": ""
+ },
+ "ChargedStaffPlayer": {
+  "server": [
+   "SkillsMonkBuffsPoe2Tests.Charged_Staff_turns_every_Power_Charge_into_a_stack_and_time",
+   "SkillsMonkBuffsPoe2Tests.Charged_Staff_adds_its_lightning_damage_for_each_stack",
+   "SkillsMonkBuffsPoe2Tests.Charged_Staff_sends_a_wave_with_each_quarterstaff_attack",
+   "SkillsMonkValuesPoe2Tests.A_skill_that_is_no_strike_costs_its_mana_and_cools_down"
+  ],
+  "client": "seen",
+  "open": "",
+  "note": "lab: the wave seen on flat ground; its exact size and its way over raised ground not judged"
+ },
+ "HandOfChayulaPlayer": {
+  "server": [
+   "SkillsMonkStrikesPoe2Tests.Hand_of_Chayula_marks_whom_it_strikes_with_more_effect",
+   "SkillsMonkStrikesPoe2Tests.Hand_of_Chayula_curses_whom_it_strikes_for_longer",
+   "SkillsMonkStrikesPoe2Tests.Hand_of_Chayula_deals_its_share",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share"
+  ],
+  "client": "",
+  "open": "\"Can't be Evaded\" (global_always_hit) is in the joined branches, not in this one: to be measured there",
+  "note": "its quality stat is dummy_stat_display_nothing; lab: the dash and the strike seen, with no Mark or Curse socketed"
+ },
+ "MantraOfDestructionPlayer": {
+  "server": [
+   "SkillsMonkBuffsPoe2Tests.Mantra_of_Destruction_needs_its_Combo_and_uses_it_up",
+   "SkillsMonkBuffsPoe2Tests.Mantra_of_Destruction_gives_the_next_attack_chaos_damage",
+   "SkillsMonkBuffsPoe2Tests.Mantra_of_Destruction_turns_kills_into_Purple_Flames",
+   "SkillsMonkBuffsPoe2Tests.Strikes_with_the_quarterstaff_build_the_Mantras_Combo",
+   "SkillsMonkValuesPoe2Tests.The_skills_record_carries_what_its_action_reads",
+   "SkillsMonkValuesPoe2Tests.Mantra_of_Destruction_takes_its_cast_time_and_one_attack"
+  ],
+  "client": "",
+  "open": "",
+  "note": ""
+ },
+ "ShatteringPalmPlayer": {
+  "server": [
+   "SkillsMonkStrikesPoe2Tests.Shattering_Palm_strikes_one_and_coats_those_around_it_in_shards",
+   "SkillsMonkStrikesPoe2Tests.Enough_damage_shatters_the_shards_in_an_explosion",
+   "SkillsMonkStrikesPoe2Tests.Shattering_Palm_deals_its_share",
+   "SkillsMonkStrikesPoe2Tests.Quality_adds_to_the_gems_own_stat",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkTextPoe2Tests.The_first_hit_converts_its_share_of_the_physical_damage",
+   "SkillsMonkTextPoe2Tests.It_dashes_as_far_as_its_range_and_walks_the_rest",
+   "SkillsMonkValuesPoe2Tests.Quality_gives_20_more_chance_of_a_critical_hit",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share"
+  ],
+  "client": "seen",
+  "open": "\"Can't be Evaded\" (global_always_hit) is in the joined branches, not in this one: to be measured there",
+  "note": "lab: the percentage on the shards not checked"
+ },
+ "WhirlingAssaultPlayer": {
+  "server": [
+   "SkillsMonkStrikesPoe2Tests.Whirling_Assault_strikes_again_and_again_on_its_way",
+   "SkillsMonkStrikesPoe2Tests.Whirling_Assault_deals_its_share",
+   "SkillsMonkStrikesPoe2Tests.Quality_adds_to_the_gems_own_stat",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkValuesPoe2Tests.Quality_raises_the_stun_of_Siphoning_Strike_and_Whirling_Assault_by_30_more",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share",
+   "SkillsMonkTextPoe2Tests.The_client_gets_its_added_melee_range"
+  ],
+  "client": "seen",
+  "open": "",
+  "note": ""
+ },
+ "FlickerStrikePlayer": {
+  "server": [
+   "SkillsMonkStrikesPoe2Tests.Flicker_Strike_strikes_twice_more_for_each_Power_Charge",
+   "SkillsMonkStrikesPoe2Tests.Flicker_Strike_finds_an_enemy_by_itself",
+   "SkillsMonkStrikesPoe2Tests.Flicker_Strike_ends_when_nobody_is_left_to_go_to",
+   "SkillsMonkStrikesPoe2Tests.Flicker_Strike_deals_its_share",
+   "SkillsMonkStrikesPoe2Tests.Quality_adds_to_the_gems_own_stat",
+   "SkillsMonkTextPoe2Tests.An_attack_costs_its_mana_and_takes_its_time",
+   "SkillsMonkValuesPoe2Tests.Quality_gives_20_more_chance_of_a_critical_hit",
+   "SkillsMonkTextPoe2Tests.The_first_hit_deals_its_levels_share"
+  ],
+  "client": "",
+  "open": "",
+  "note": "the server has no proximity shields for it to ignore; lab: seen without Power Charges only"
+ }
+}

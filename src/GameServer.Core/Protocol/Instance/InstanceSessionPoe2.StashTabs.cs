@@ -138,12 +138,16 @@ public sealed partial class InstanceSessionPoe2
 
     // C→S 0xed: a premium tab's name (a bought tab but a normal one), or a folder's; kind 2 a Merchant's tab's. The client
     // renamed its record already; the list (0x14e) of that kind answers every rename, which puts a refused one back and
-    // closes the settings (PoE1, 18 §5).
-    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, string name)
+    // closes the settings (PoE1, 18 §5). With a sub-stash key it names a page of a Map tab, never the tab (SetPage).
+    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, ulong sub, string name)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         name = name.Trim();
-        if (name.Length is > 0 and <= InstanceStashTabsPoe2.MaxNameLength)
+        if (sub != 0)
+        {
+            if (name.Length is > 0 and <= InstanceStashTabsPoe2.MaxNameLength) SetPage(kind, tab, sub, name: name);
+        }
+        else if (name.Length is > 0 and <= InstanceStashTabsPoe2.MaxNameLength)
         {
             int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
             int folder = kind == InstanceStash.Personal ? tab - PersonalTabCount : -1;
@@ -168,10 +172,16 @@ public sealed partial class InstanceSessionPoe2
     private byte[] StashList(byte kind) => kind == InstanceStashPoe2.TradeKind
         ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
 
-    // C→S 0xee: a premium tab's colour, the u32 the client keeps at the record's +0x2c and is sent back there.
-    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, uint colour)
+    // C→S 0xee: a premium tab's colour, the u32 the client keeps at the record's +0x2c and is sent back there; with a
+    // sub-stash key, a Map tab's page's (SetPage).
+    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, ulong sub, uint colour)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
+        if (sub != 0)
+        {
+            SetPage(kind, tab, sub, colour: colour);
+            return [StashList(kind)];
+        }
         int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
         if (bought >= 0 && bought < _boughtTabs.Count && InstanceStashTabsPoe2.IsPremium(_boughtTabs[bought].Type)
             && _boughtTabs[bought].Colour != colour)
@@ -194,7 +204,7 @@ public sealed partial class InstanceSessionPoe2
     // With it goes the Sales History (S→C 0x2e1, not new; wave 109), which the panel's Sales History button shows.
     private IReadOnlyList<byte[]> OpenMerchantTabs() =>
         _boughtTabs.Any(t => t.Type == InstanceStashPoe2.TradeStash)
-            ? [SalesHistory(), InstanceWaypointsPoe2.OpenUi(AsyncTradeStashUi)]
+            ? [SalesHistory(), .. (EarningsOn ? [EarningsMessage()] : Array.Empty<byte[]>()), InstanceWaypointsPoe2.OpenUi(AsyncTradeStashUi)]
             : [InstanceShopPoe2.ChatLine("No Merchant's tab: buy one in the shop (Stash Tabs), then type /merchant.")];
 
     // Where a held item placed on a stash tab goes, or null to refuse the placement. Any other inventory, and a general

@@ -19,7 +19,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// Team 0, as the minions' (Pet.ot's team 1 is the monsters' on this server). Not seen live.
 /// </summary>
 public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyList<string> Components, string? Model = null,
-    IReadOnlyList<int>? SharedStates = null, float Rotation = 0)
+    IReadOnlyList<int>? SharedStates = null, float Rotation = 0, int SharedTimers = 0)
 {
     /// <summary>The life of a pet (Pet.ot's base_maximum_life; base_cannot_be_damaged keeps it).</summary>
     public const uint Life = 100;
@@ -36,11 +36,11 @@ public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyLi
 
     static readonly HashSet<string> Supported =
         ["Positioned", "Stats", "Pathfinding", "Buffs", "Life", "Animated", "Actor", "PetAi", "Functions",
-         "StateMachine", "BaseEvents", "InteractionAction", "Preload"];
+         "StateMachine", "BaseEvents", "InteractionAction", "Preload", "NPC", "Brackets", "StatTracking"];
 
-    /// <summary>Whether <see cref="Blob"/> can write a pet type with these components and shared timers (none).</summary>
-    public static bool CanSerialize(IReadOnlyList<string> components, int sharedTimers = 0) =>
-        sharedTimers == 0 && components.Count > 0 && components[0] == "Positioned" && components.Contains("PetAi")
+    /// <summary>Whether <see cref="Blob"/> can write a pet type with these components.</summary>
+    public static bool CanSerialize(IReadOnlyList<string> components) =>
+        components.Count > 0 && components[0] == "Positioned" && components.Contains("PetAi")
         && components.All(Supported.Contains);
 
     public byte[] Blob()
@@ -66,11 +66,13 @@ public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyLi
                 case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, []); w.Zeros(14); break;
                 case "PetAi": w.U32(Owner).U32(0); break;
                 case "StateMachine":
-                    w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
+                    w.U8((byte)(SharedStates?.Count ?? 0)).U8((byte)SharedTimers);
                     foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
+                    for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
                     break;
-                case "InteractionAction": w.U8(0); break;
-                // Pathfinding, Functions, BaseEvents, Preload: no data.
+                case "InteractionAction": w.U8(Poe2Build.CanInteract); break;
+                case "NPC": w.U8(1).U8(0xff); break;       // the Raccoon, as ServerObjectPoe2
+                // Pathfinding, Functions, BaseEvents, Preload, Brackets, StatTracking: no data.
             }
         }
         w.U8(0);            // tasks

@@ -8,7 +8,8 @@ namespace GameServer.Core.Tests;
 /// what the server makes of a cast.</summary>
 public class GearSkillsPoe2Tests
 {
-    const uint Main = 1, Weapon1 = 3, Offhand1 = 4, First = InstanceGemsPoe2.FirstGemSkillId, Bolt = Poe2StartingSkills.WeaponGrantedSkillId;
+    const uint Main = 1, Weapon1 = 3, Offhand1 = 4, Bolt = Poe2StartingSkills.WeaponGrantedSkillId;
+    static readonly uint First = InstanceGemsPoe2.FirstGemSkillId;
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
     static readonly Poe2Items.ItemType Wand = new("Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1", 2154, "Withered Wand",
@@ -49,7 +50,7 @@ public class GearSkillsPoe2Tests
 
     static InstanceSessionPoe2 InWorld(Poe2Gems.Gem gem, params SavedItem[] items)
     {
-        var table = new Poe2Gems([gem], []);
+        var table = new Poe2Gems([gem], []).WithTags(new Dictionary<int, IReadOnlyList<int>> { [gem.Row] = ReferenceEquals(gem, Nova) ? [1, 4] : [3, 4] });   // cold or chaos, spell
         int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
         var witch = Poe2Classes.Of(CharacterClass.Witch);
         var starting = Poe2StartingSkills.For(witch, Wand);
@@ -65,8 +66,8 @@ public class GearSkillsPoe2Tests
         return session;
     }
 
-    static GrantedSkillPoe2 Skill(InstanceSessionPoe2 s, uint id = First) => s.PlayerSkills.Single(x => x.Id == id);
-    static int CastSpeed(GrantedSkillPoe2 skill) => (skill.Stats ?? []).Where(s => s.Key == InstanceGemsPoe2.CombinedCastSpeedStat).Sum(s => s.Value);
+    static GrantedSkillPoe2 Skill(InstanceSessionPoe2 s, uint? id = null) => s.PlayerSkills.Single(x => x.Id == (id ?? First));
+    static int CastSpeed(GrantedSkillPoe2 skill) => (skill.RecordStats ?? []).Where(s => s.Key == InstanceGemsPoe2.CombinedCastSpeedStat).Sum(s => s.Value);
 
     static void Cast(InstanceSessionPoe2 s, double now)
     {
@@ -154,7 +155,8 @@ public class GearSkillsPoe2Tests
     {
         var s = InWorld(Contagion, Item(Weapon1, Wand, (2, 20), (3, 25)));
 
-        Assert.Equal((60, 108, 600), (s.WeaponSpell!.MinimumDamage, s.WeaponSpell.MaximumDamage, s.WeaponSpell.AttackMs));
+        // The record is the gem's own; "increased Spell Damage" comes to it with the hit (OffenceOf).
+        Assert.Equal((50, 90, 600), (s.WeaponSpell!.MinimumDamage, s.WeaponSpell.MaximumDamage, s.WeaponSpell.AttackMs));
         Assert.Equal(25, CastSpeed(Skill(s, Bolt)));
         var plain = InWorld(Contagion, Item(Weapon1, Wand));
         Assert.Equal((50, 90, 750), (plain.WeaponSpell!.MinimumDamage, plain.WeaponSpell.MaximumDamage, plain.WeaponSpell.AttackMs));

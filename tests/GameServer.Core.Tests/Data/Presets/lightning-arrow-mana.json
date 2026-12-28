@@ -1,0 +1,1866 @@
+{
+  "name": "lightning-arrow-mana",
+  "class": "Ranger",
+  "level": 100,
+  "ascendancy": "Deadeye",
+  "source": "a published guide, its endgame variant",
+  "tree": "1_0",
+  "nodes": [
+    {
+      "id": 144,
+      "name": "Elemental Damage and Freeze Buildup"
+    },
+    {
+      "id": 328,
+      "name": "Bow Accuracy Rating"
+    },
+    {
+      "id": 1841,
+      "name": "Evasion"
+    },
+    {
+      "id": 2582,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 3251,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 3431,
+      "name": "Skill Speed"
+    },
+    {
+      "id": 3567,
+      "name": "Raw Mana"
+    },
+    {
+      "id": 5305,
+      "name": "Skill Speed"
+    },
+    {
+      "id": 5702,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 6772,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 7338,
+      "name": "Abasement"
+    },
+    {
+      "id": 7651,
+      "name": "Pierce the Heart"
+    },
+    {
+      "id": 8573,
+      "name": "Bow Damage"
+    },
+    {
+      "id": 8821,
+      "name": "Lightning Damage"
+    },
+    {
+      "id": 9405,
+      "name": "Evasion"
+    },
+    {
+      "id": 10131,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 10944,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 11526,
+      "name": "Sniper"
+    },
+    {
+      "id": 11604,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 11736,
+      "name": "Lightning Damage"
+    },
+    {
+      "id": 11825,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 12498,
+      "name": "Quiver Effect"
+    },
+    {
+      "id": 12611,
+      "name": "Harness the Elements"
+    },
+    {
+      "id": 13411,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 14446,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 14539,
+      "name": "Deflection and Evasion"
+    },
+    {
+      "id": 14725,
+      "name": "Skill Speed"
+    },
+    {
+      "id": 15975,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 16387,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 16460,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 17088,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 17602,
+      "name": "Stun and Ailment Threshold from Energy Shield"
+    },
+    {
+      "id": 18651,
+      "name": "Lightning Damage"
+    },
+    {
+      "id": 19355,
+      "name": "Energy Shield"
+    },
+    {
+      "id": 21112,
+      "name": "Bow Damage"
+    },
+    {
+      "id": 21336,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 21788,
+      "name": "Bow Damage"
+    },
+    {
+      "id": 24287,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 24647,
+      "name": "Attribute",
+      "attribute": "dex"
+    },
+    {
+      "id": 24825,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 25026,
+      "name": "Mana Regeneration"
+    },
+    {
+      "id": 25055,
+      "name": "Attack Damage and Movement Speed"
+    },
+    {
+      "id": 25971,
+      "name": "Tenfold Attacks"
+    },
+    {
+      "id": 26034,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 26068,
+      "name": "Attack Damage"
+    },
+    {
+      "id": 26598,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 26905,
+      "name": "Lightning Damage"
+    },
+    {
+      "id": 27500,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 27705,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 28044,
+      "name": "Coming Calamity"
+    },
+    {
+      "id": 28050,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 28061,
+      "name": "Elemental Attack Damage"
+    },
+    {
+      "id": 28835,
+      "name": "Herald Damage"
+    },
+    {
+      "id": 28975,
+      "name": "Pure Power"
+    },
+    {
+      "id": 29479,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 30341,
+      "name": "Master Fletching"
+    },
+    {
+      "id": 31433,
+      "name": "Catalysis"
+    },
+    {
+      "id": 31683,
+      "name": "[Jewel] Socket"
+    },
+    {
+      "id": 31765,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 32683,
+      "name": "Essence of the Mountain"
+    },
+    {
+      "id": 32701,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 33366,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 34015,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 34136,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 34233,
+      "name": "Flow State"
+    },
+    {
+      "id": 34324,
+      "name": "Spectral Ward"
+    },
+    {
+      "id": 35878,
+      "name": "Elemental Attack Damage"
+    },
+    {
+      "id": 35901,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 36379,
+      "name": "Mana Regeneration"
+    },
+    {
+      "id": 36479,
+      "name": "Essence of the Storm"
+    },
+    {
+      "id": 36576,
+      "name": "Attack Damage"
+    },
+    {
+      "id": 36634,
+      "name": "[Jewel] Socket"
+    },
+    {
+      "id": 36778,
+      "name": "Shock Chance"
+    },
+    {
+      "id": 37389,
+      "name": "Attack Damage"
+    },
+    {
+      "id": 37691,
+      "name": "Attack Damage"
+    },
+    {
+      "id": 38143,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 38728,
+      "name": "Deflection and Evasion"
+    },
+    {
+      "id": 39567,
+      "name": "Ingenuity"
+    },
+    {
+      "id": 40068,
+      "name": "Freeze Buildup"
+    },
+    {
+      "id": 41580,
+      "name": "Maiming Strike"
+    },
+    {
+      "id": 42750,
+      "name": "Attack Damage"
+    },
+    {
+      "id": 42794,
+      "name": "Elemental Attack Damage"
+    },
+    {
+      "id": 42805,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 43082,
+      "name": "Acceleration"
+    },
+    {
+      "id": 43746,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 44776,
+      "name": "Evasion"
+    },
+    {
+      "id": 46554,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 47976,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 48116,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 48198,
+      "name": "Step Like Mist"
+    },
+    {
+      "id": 48736,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 48773,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 49220,
+      "name": "Flow Like Water"
+    },
+    {
+      "id": 50469,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 50635,
+      "name": "Attack Speed"
+    },
+    {
+      "id": 50755,
+      "name": "Intelligence"
+    },
+    {
+      "id": 50884,
+      "name": "Primal Sundering"
+    },
+    {
+      "id": 51707,
+      "name": "Enhanced Reflexes"
+    },
+    {
+      "id": 51741,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 54984,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 55193,
+      "name": "Subterfuge Mask"
+    },
+    {
+      "id": 56045,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 56453,
+      "name": "Killer Instinct"
+    },
+    {
+      "id": 56651,
+      "name": "Projectile Damage"
+    },
+    {
+      "id": 56838,
+      "name": "Evasion and Energy Shield"
+    },
+    {
+      "id": 56847,
+      "name": "Herald Damage"
+    },
+    {
+      "id": 57821,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 59538,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 59720,
+      "name": "Beastial Skin"
+    },
+    {
+      "id": 59799,
+      "name": "Stun Threshold from Energy Shield"
+    },
+    {
+      "id": 60505,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 60764,
+      "name": "Feathered Fletching"
+    },
+    {
+      "id": 61246,
+      "name": "Elemental Damage and Freeze Buildup"
+    },
+    {
+      "id": 61356,
+      "name": "Quiver Effect"
+    },
+    {
+      "id": 61403,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 61419,
+      "name": "[Jewel] Socket"
+    },
+    {
+      "id": 62230,
+      "name": "Patient Barrier"
+    },
+    {
+      "id": 62677,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 62984,
+      "name": "Mindful Awareness"
+    },
+    {
+      "id": 63863,
+      "name": "Lightning Damage"
+    },
+    {
+      "id": 63888,
+      "name": "Attribute",
+      "attribute": "int"
+    },
+    {
+      "id": 64213,
+      "name": "Elemental Damage and Freeze Buildup"
+    },
+    {
+      "id": 30,
+      "name": "Gathering Winds"
+    },
+    {
+      "id": 3987,
+      "name": "Skill Speed"
+    },
+    {
+      "id": 5817,
+      "name": "Mirage Deadeye"
+    },
+    {
+      "id": 12033,
+      "name": "Endless Munitions"
+    },
+    {
+      "id": 39723,
+      "name": "Projectile Damage"
+    },
+    {
+      "id": 42416,
+      "name": "Projectile Proximity Specialisation",
+      "choice": 41875
+    },
+    {
+      "id": 46854,
+      "name": "Projectile Speed"
+    },
+    {
+      "id": 61461,
+      "name": "Projectile Speed"
+    }
+  ],
+  "assumptions": [
+    "The guide gives the notables and the number of points, not the nodes between them nor those it gave back: both were chosen here.",
+    "Its supports are pictures: they come from other lists of the same build.",
+    "Level 100: the points of the tree ask for it.",
+    "The third charm, a Thawing Charm, has no slot: a Heavy Belt gives one and the campaign another.",
+    "Its sixth persistent skill, Rhoa Mount, is left out: with Archmage there is no Spirit for it, and riding is not built."
+  ],
+  "skills": [
+    {
+      "gems": [
+        {
+          "name": "Lightning Arrow",
+          "skill": "LightningArrowPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gems/SkillGemLightningArrow"
+        },
+        {
+          "name": "Rapid Attacks II",
+          "skill": "SupportRapidAttacksPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+        },
+        {
+          "name": "Innervate",
+          "skill": "SupportInnervatePlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gem/SupportGemInnervate"
+        },
+        {
+          "name": "Dominus' Grasp",
+          "skill": "SupportPietysMercyPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gem/SupportGemPietysMercy"
+        },
+        {
+          "name": "Elemental Armament II",
+          "skill": "SupportElementalArmamentPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo"
+        },
+        {
+          "name": "Heavy Projectiles II",
+          "skill": "SupportProjectileDecelerationPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemDecelerationTwo"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Lightning Rod",
+          "skill": "LightningRodPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gem/SkillGemLightningRod"
+        },
+        {
+          "name": "Concentrated Area",
+          "skill": "SupportConcentratedAreaPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemConcentratedEffect"
+        },
+        {
+          "name": "Elemental Armament II",
+          "skill": "SupportElementalArmamentPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo"
+        },
+        {
+          "name": "Deliberation",
+          "skill": "SupportDeliberationPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gem/SupportGemDeliberation"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Tornado Shot",
+          "skill": "TornadoShotPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gem/SkillGemTornadoShot"
+        },
+        {
+          "name": "Rapid Attacks II",
+          "skill": "SupportRapidAttacksPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+        },
+        {
+          "name": "Overabundance II",
+          "skill": "SupportIncreaseLimitPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemOverabundanceTwo"
+        },
+        {
+          "name": "Prolonged Duration II",
+          "skill": "ProlongedDurationSupportPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Voltaic Mark",
+          "skill": "VoltaicMarkPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gem/SkillGemVoltaicMark"
+        },
+        {
+          "name": "Charged Mark",
+          "skill": "SupportChargedMarkPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemChargedMark"
+        },
+        {
+          "name": "Prolonged Duration II",
+          "skill": "ProlongedDurationSupportPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPersistenceTwo"
+        },
+        {
+          "name": "Eternal Mark",
+          "skill": "SupportEternalMarkPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemEternalMark"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Barrage",
+          "skill": "BarragePlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gems/SkillGemBarrage"
+        },
+        {
+          "name": "Cooldown Recovery II",
+          "skill": "SupportCooldownRecoveryPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Herald of Thunder",
+          "skill": "HeraldOfThunderPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gems/SkillGemHeraldOfThunder"
+        },
+        {
+          "name": "Elemental Armament II",
+          "skill": "SupportElementalArmamentPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo"
+        },
+        {
+          "name": "Concentrated Area",
+          "skill": "SupportConcentratedAreaPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemConcentratedEffect"
+        },
+        {
+          "name": "Elemental Focus",
+          "skill": "SupportElementalFocusPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemElementalFocus"
+        },
+        {
+          "name": "Electrocute",
+          "skill": "SupportElectrocutePlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemElectrocute"
+        },
+        {
+          "name": "Lightning Attunement",
+          "skill": "SupportAddedLightningDamagePlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemLightningInfusion"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Wind Dancer",
+          "skill": "WindDancerPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gem/SkillGemWindDancer"
+        },
+        {
+          "name": "Knockback",
+          "skill": "SupportKnockbackPlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemBludgeon"
+        }
+      ]
+    },
+    {
+      "gems": [
+        {
+          "name": "Ghost Dance",
+          "skill": "GhostDancePlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gems/SkillGemGhostDance"
+        },
+        {
+          "name": "Cooldown Recovery II",
+          "skill": "SupportCooldownRecoveryPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        }
+      ]
+    },
+    {
+      "grantedBy": "Tree:5817",
+      "gems": [
+        {
+          "name": "Mirage Deadeye",
+          "skill": "MetaMirageDeadeyePlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gem/SkillGemAscendancyMirageDeadeye"
+        },
+        {
+          "name": "Lightning Arrow",
+          "skill": "LightningArrowPlayer",
+          "level": 20,
+          "quality": 20,
+          "gem": "Metadata/Items/Gems/SkillGemLightningArrow"
+        },
+        {
+          "name": "Elemental Armament II",
+          "skill": "SupportElementalArmamentPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemPrimalArmamentTwo"
+        },
+        {
+          "name": "Rapid Attacks II",
+          "skill": "SupportRapidAttacksPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+        },
+        {
+          "name": "Electrocute",
+          "skill": "SupportElectrocutePlayer",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemElectrocute"
+        },
+        {
+          "name": "Cooldown Recovery II",
+          "skill": "SupportCooldownRecoveryPlayerTwo",
+          "level": 1,
+          "quality": 0,
+          "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "slot": "weapon1",
+      "base": "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow6Endgame",
+      "baseName": "Gemini Bow",
+      "rarity": "rare",
+      "itemLevel": 82,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "BowImplicitAdditionalArrows1",
+          "hash": 33396,
+          "values": [
+            50
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "LocalIncreasedPhysicalDamagePercent8",
+          "hash": 31168,
+          "values": [
+            179
+          ],
+          "text": "179% increased Physical Damage"
+        },
+        {
+          "section": "explicit",
+          "id": "LocalAddedPhysicalDamage9",
+          "hash": 29167,
+          "values": [
+            39,
+            66
+          ],
+          "text": "Adds 39 to 66 Physical Damage"
+        },
+        {
+          "section": "explicit",
+          "id": "LocalAddedLightningDamage9",
+          "hash": 58712,
+          "values": [
+            10,
+            180
+          ],
+          "text": "Adds 10 to 180 Lightning Damage"
+        },
+        {
+          "section": "explicit",
+          "id": "LocalIncreasedAttackSpeed5",
+          "hash": 19185,
+          "values": [
+            19
+          ],
+          "text": "19% increased Attack Speed"
+        },
+        {
+          "section": "explicit",
+          "id": "GlobalProjectileSkillGemLevelWeapon5",
+          "hash": 39043,
+          "values": [
+            5
+          ],
+          "text": "+5 to Level of all Projectile Skills"
+        },
+        {
+          "section": "explicit",
+          "id": "AdditionalArrowChance4",
+          "hash": 36602,
+          "values": [
+            200
+          ],
+          "text": "+200% Surpassing chance to fire an additional Projectile"
+        }
+      ],
+      "sockets": [
+        {
+          "base": "Metadata/Items/SoulCores/RuneSpecial6",
+          "name": "Saqawal's Rune of the Sky"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/RuneSpecial18",
+          "name": "Countess Seske's Rune of Archery"
+        }
+      ],
+      "name": "Dire Branch"
+    },
+    {
+      "slot": "offhand1",
+      "base": "Metadata/Items/Quivers/FourQuiver10",
+      "baseName": "Volant Quiver",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 0,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "QuiverImplicitArrowSpeed1",
+          "hash": 53779,
+          "values": [
+            30
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueGrantsArchmageSkill1",
+          "hash": 41844,
+          "values": [
+            1
+          ],
+          "text": "Grants Skill: Level 14 Archmage"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueGrantsManaTempestSkill1",
+          "hash": 15430,
+          "values": [
+            1
+          ],
+          "text": "Grants Skill: Level 14 Mana Tempest"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueIncreasedMana56",
+          "hash": 43743,
+          "values": [
+            250
+          ],
+          "text": "+(150-250) to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueIncreasedAttackSpeed18",
+          "hash": 59440,
+          "values": [
+            16
+          ],
+          "text": "(10-16)% increased Attack Speed"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueManaLeechLocal2",
+          "hash": 37764,
+          "values": [
+            1000
+          ],
+          "text": "Leeches (8-10)% of Physical Damage as Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueManaFlaskRecovery1",
+          "hash": 37371,
+          "values": [
+            100
+          ],
+          "text": "(80-100)% increased Mana Recovery from Flasks"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueArchmageAffectsAttacks1",
+          "hash": 33038,
+          "values": [
+            1
+          ],
+          "text": "Benefits granted by Archmage also apply to Attacks"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueManaLeechAlsoBasedOnLightningDamage1",
+          "hash": 63682,
+          "values": [
+            1
+          ],
+          "text": "Mana Leech recovers based on Lightning Damage as well as Physical Damage"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueManaTempestAffectsAttacks1",
+          "hash": 38766,
+          "values": [
+            1
+          ],
+          "text": "Benefits granted by Mana Tempest also apply to Attacks"
+        }
+      ],
+      "sockets": [],
+      "name": "The Thaumic Draw"
+    },
+    {
+      "slot": "helmet",
+      "base": "Metadata/Items/Armours/Helmets/FourHelmetInt8Endgame",
+      "baseName": "Ancestral Tiara",
+      "rarity": "rare",
+      "itemLevel": 81,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "LocalIncreasedEnergyShield8",
+          "hash": 30930,
+          "values": [
+            73
+          ],
+          "text": "+73 to maximum Energy Shield"
+        },
+        {
+          "section": "explicit",
+          "id": "LocalIncreasedEnergyShieldPercent7_",
+          "hash": 46788,
+          "values": [
+            100
+          ],
+          "text": "100% increased Energy Shield"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedMana10",
+          "hash": 48153,
+          "values": [
+            149
+          ],
+          "text": "+149 to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "ItemFoundRarityIncreasePrefix3",
+          "hash": 2567,
+          "values": [
+            19
+          ],
+          "text": "19% increased Rarity of Items found"
+        },
+        {
+          "section": "explicit",
+          "id": "Intelligence5",
+          "hash": 46613,
+          "values": [
+            22
+          ],
+          "text": "+22 to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "ChaosResist6",
+          "hash": 60764,
+          "values": [
+            27
+          ],
+          "text": "+27% to Chaos Resistance"
+        }
+      ],
+      "sockets": [
+        {
+          "base": "Metadata/Items/SoulCores/SoulCoreMaxMana",
+          "name": "Soul Core of Zalatl"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/RuneOlrothsLegacyGreymake",
+          "name": "Legacy of Greymake"
+        }
+      ],
+      "name": "Glyph Veil"
+    },
+    {
+      "slot": "body",
+      "base": "Metadata/Items/Armours/BodyArmours/FourBodyStrDexInt1",
+      "baseName": "Grand Regalia",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 20,
+      "corrupted": true,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "UniqueLocalArmourAndEvasionAndEnergyShield1",
+          "hash": 22540,
+          "values": [
+            400
+          ],
+          "text": "(300-400)% increased Armour, Evasion and Energy Shield"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueSpiritPerSocketable1",
+          "hash": 43041,
+          "values": [
+            14
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueBaseManaPerSocketable1",
+          "hash": 18303,
+          "values": [
+            60
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueAllResistancesPerSocketable1",
+          "hash": 35810,
+          "values": [
+            10
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "base": "Metadata/Items/SoulCores/RuneSpecial25",
+          "name": "The Greatwolf's Rune of Willpower"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/SoulCoreEnlighten",
+          "name": "Soul Core of Citaqualotl"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/SoulCoreEnlighten",
+          "name": "Soul Core of Citaqualotl"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/SoulCoreEnlighten",
+          "name": "Soul Core of Citaqualotl"
+        },
+        {
+          "base": "Metadata/Items/SoulCores/SoulCoreEnlighten",
+          "name": "Soul Core of Citaqualotl"
+        }
+      ],
+      "name": "Morior Invictus"
+    },
+    {
+      "slot": "gloves",
+      "base": "Metadata/Items/Armours/Gloves/FourGlovesDexInt3",
+      "baseName": "Spiral Wraps",
+      "rarity": "unique",
+      "itemLevel": 83,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "UniqueDexterity31",
+          "hash": 4186,
+          "values": [
+            21
+          ],
+          "text": "+(15-25) to Dexterity"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueIntelligence19",
+          "hash": 58645,
+          "values": [
+            15
+          ],
+          "text": "+(15-25) to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueIncreasedAttackSpeedPerDexterity1",
+          "hash": 4878,
+          "values": [
+            1
+          ],
+          "text": "1% increased Attack Speed per 20 Dexterity"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueLightningDamageToAttacksPerIntelligence1",
+          "hash": 47486,
+          "values": [
+            1,
+            10
+          ],
+          "text": "Adds 1 to 10 Lightning Damage to Attacks per 20 Intelligence"
+        }
+      ],
+      "sockets": [
+        {
+          "base": "Metadata/Items/SoulCores/TalismanSpecial1",
+          "name": "Idol of Sirrius"
+        }
+      ],
+      "name": "Hand of Wisdom and Action"
+    },
+    {
+      "slot": "boots",
+      "base": "Metadata/Items/Armours/Boots/FourBootsDexInt4Endgame",
+      "baseName": "Daggerfoot Shoes",
+      "rarity": "rare",
+      "itemLevel": 81,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "MovementVelocity5",
+          "hash": 36633,
+          "values": [
+            30
+          ],
+          "text": "30% increased Movement Speed"
+        },
+        {
+          "section": "explicit",
+          "id": "LocalIncreasedEvasionAndEnergyShield7",
+          "hash": 41034,
+          "values": [
+            100
+          ],
+          "text": "100% increased Evasion and Energy Shield"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedMana9",
+          "hash": 23162,
+          "values": [
+            124
+          ],
+          "text": "+124 to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "Intelligence8",
+          "hash": 5358,
+          "values": [
+            31
+          ],
+          "text": "+31 to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "ChaosResist5",
+          "hash": 36506,
+          "values": [
+            23
+          ],
+          "text": "+23% to Chaos Resistance"
+        }
+      ],
+      "sockets": [
+        {
+          "base": "Metadata/Items/SoulCores/RuneSpecial9",
+          "name": "Farrul's Rune of the Chase"
+        }
+      ],
+      "name": "Empyrean Spark"
+    },
+    {
+      "slot": "amulet",
+      "base": "Metadata/Items/Amulets/FourAmulet9",
+      "baseName": "Solar Amulet",
+      "rarity": "rare",
+      "itemLevel": 82,
+      "quality": 20,
+      "qualityType": 38530,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "AmuletImplicitBaseSpirit1",
+          "hash": 58635,
+          "values": [
+            15
+          ]
+        },
+        {
+          "section": "enchant",
+          "id": "GrantedPassive",
+          "hash": 19051,
+          "values": [
+            38535
+          ],
+          "text": "Allocates Stormcharged"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedEnergyShieldPercent6",
+          "hash": 45668,
+          "values": [
+            41
+          ],
+          "text": "49% increased maximum Energy Shield, 41 of it the affix"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedMana12",
+          "hash": 37177,
+          "values": [
+            179
+          ],
+          "text": "+179 to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedSpirit3",
+          "hash": 976,
+          "values": [
+            40
+          ],
+          "text": "+40 to Spirit"
+        },
+        {
+          "section": "explicit",
+          "id": "GlobalProjectileSkillGemLevel3",
+          "hash": 44882,
+          "values": [
+            3
+          ],
+          "text": "+3 to Level of all Projectile Skills"
+        },
+        {
+          "section": "explicit",
+          "id": "Intelligence8",
+          "hash": 5358,
+          "values": [
+            33
+          ],
+          "text": "+33 to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "ChaosResist5",
+          "hash": 36506,
+          "values": [
+            23
+          ],
+          "text": "+23% to Chaos Resistance"
+        }
+      ],
+      "sockets": [],
+      "name": "Kraken Rosary"
+    },
+    {
+      "slot": "ring1",
+      "base": "Metadata/Items/Rings/FourRingBreach",
+      "baseName": "Breach Ring",
+      "rarity": "rare",
+      "itemLevel": 82,
+      "quality": 50,
+      "qualityType": 10076,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "RingImplicitMaximumQualityAdditional1",
+          "hash": 63471,
+          "values": [
+            20
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "AddedPhysicalDamage9",
+          "hash": 38797,
+          "values": [
+            19,
+            32
+          ],
+          "text": "Adds 28 to 48 Physical Damage to Attacks, 19 to 32 of it the affix"
+        },
+        {
+          "section": "explicit",
+          "id": "AddedLightningDamage9",
+          "hash": 7732,
+          "values": [
+            4,
+            71
+          ],
+          "text": "Adds 6 to 106 Lightning damage to Attacks, 4 to 71 of it the affix"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedMana12",
+          "hash": 37177,
+          "values": [
+            179
+          ],
+          "text": "+179 to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "ItemFoundRarityIncreasePrefix3",
+          "hash": 2567,
+          "values": [
+            29
+          ],
+          "text": "29% increased Rarity of Items found"
+        },
+        {
+          "section": "explicit",
+          "id": "Intelligence7",
+          "hash": 33120,
+          "values": [
+            30
+          ],
+          "text": "+30 to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "AllResistances5",
+          "hash": 8369,
+          "values": [
+            16
+          ],
+          "text": "+16% to all Elemental Resistances"
+        }
+      ],
+      "sockets": [],
+      "name": "Torment Grip"
+    },
+    {
+      "slot": "ring2",
+      "base": "Metadata/Items/Rings/FourRing4",
+      "baseName": "Sapphire Ring",
+      "rarity": "rare",
+      "itemLevel": 82,
+      "quality": 20,
+      "qualityType": 10076,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "RingImplicitColdResistance1",
+          "hash": 13606,
+          "values": [
+            28
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "AddedPhysicalDamage9",
+          "hash": 38797,
+          "values": [
+            18,
+            32
+          ],
+          "text": "Adds 22 to 38 Physical Damage to Attacks, 18 to 32 of it the affix"
+        },
+        {
+          "section": "explicit",
+          "id": "AddedLightningDamage9",
+          "hash": 7732,
+          "values": [
+            3,
+            71
+          ],
+          "text": "Adds 4 to 85 Lightning damage to Attacks, 3 to 71 of it the affix"
+        },
+        {
+          "section": "explicit",
+          "id": "IncreasedMana12",
+          "hash": 37177,
+          "values": [
+            179
+          ],
+          "text": "+179 to maximum Mana"
+        },
+        {
+          "section": "explicit",
+          "id": "ItemFoundRarityIncreasePrefix3",
+          "hash": 2567,
+          "values": [
+            18
+          ],
+          "text": "18% increased Rarity of Items found"
+        },
+        {
+          "section": "explicit",
+          "id": "Intelligence7",
+          "hash": 33120,
+          "values": [
+            30
+          ],
+          "text": "+30 to Intelligence"
+        },
+        {
+          "section": "explicit",
+          "id": "FireResist4",
+          "hash": 32622,
+          "values": [
+            22
+          ],
+          "text": "+22% to Fire Resistance"
+        }
+      ],
+      "sockets": [],
+      "name": "Torment Loop"
+    },
+    {
+      "slot": "belt",
+      "base": "Metadata/Items/Belts/FourBelt9",
+      "baseName": "Heavy Belt",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 0,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "BeltImplicitIncreasedStunThreshold1",
+          "hash": 58995,
+          "values": [
+            30
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueIncreasedLife3",
+          "hash": 46638,
+          "values": [
+            60
+          ],
+          "text": "+(40-60) to maximum Life"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueStrength2",
+          "hash": 56973,
+          "values": [
+            40
+          ],
+          "text": "+(10-20) to Strength"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueDexterity2",
+          "hash": 3117,
+          "values": [
+            40
+          ],
+          "text": "+(10-20) to Dexterity"
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueGainRareMonsterModsOnKill1",
+          "hash": 12984,
+          "values": [
+            1
+          ],
+          "text": "When you kill a Rare monster, you gain its Modifiers for 60 seconds"
+        }
+      ],
+      "sockets": [],
+      "name": "Headhunter"
+    },
+    {
+      "slot": "flask1",
+      "base": "Metadata/Items/Flasks/FourFlaskLife9",
+      "baseName": "Ultimate Life Flask",
+      "rarity": "magic",
+      "itemLevel": 100,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "FlaskIncreasedRecoveryAmount8",
+          "hash": 31969,
+          "values": [
+            80
+          ],
+          "text": "80% increased Amount Recovered"
+        },
+        {
+          "section": "explicit",
+          "id": "FlaskChargesUsed6",
+          "hash": 34781,
+          "values": [
+            -30
+          ],
+          "text": "30% reduced Charges per use"
+        }
+      ],
+      "sockets": []
+    },
+    {
+      "slot": "flask2",
+      "base": "Metadata/Items/Flasks/FourFlaskMana9",
+      "baseName": "Ultimate Mana Flask",
+      "rarity": "magic",
+      "itemLevel": 82,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "FlaskIncreasedRecoverySpeed6",
+          "hash": 21572,
+          "values": [
+            70
+          ],
+          "text": "70% increased Recovery rate"
+        },
+        {
+          "section": "explicit",
+          "id": "FlaskExtraCharges6",
+          "hash": 11325,
+          "values": [
+            66
+          ],
+          "text": "66% increased maximum Charges"
+        }
+      ],
+      "sockets": []
+    },
+    {
+      "slot": "charm1",
+      "base": "Metadata/Items/Flasks/FourCharm6",
+      "baseName": "Stone Charm",
+      "rarity": "magic",
+      "itemLevel": 76,
+      "quality": 0,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "CharmImplicitUseOnStun1",
+          "hash": 41978,
+          "values": [
+            1
+          ]
+        }
+      ],
+      "sockets": []
+    },
+    {
+      "slot": "charm2",
+      "base": "Metadata/Items/Flasks/FourCharm12",
+      "baseName": "Golden Charm",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "implicit",
+          "id": "CharmImplicitUseOnRareUniqueKill1",
+          "hash": 16118,
+          "values": [
+            1
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueCharmCatPossess1",
+          "hash": 53419,
+          "values": [
+            20
+          ]
+        }
+      ],
+      "sockets": [],
+      "name": "Rite of Passage"
+    },
+    {
+      "slot": "jewel:31683",
+      "base": "Metadata/Items/Jewels/JewelInt",
+      "baseName": "Sapphire",
+      "rarity": "rare",
+      "itemLevel": 100,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "JewelManaonKill",
+          "hash": 45364,
+          "values": [
+            2
+          ],
+          "text": "Recover 2% of maximum Mana on Kill"
+        },
+        {
+          "section": "explicit",
+          "id": "JewelElementalDamage",
+          "hash": 12515,
+          "values": [
+            12
+          ],
+          "text": "12% increased Elemental Damage"
+        },
+        {
+          "section": "explicit",
+          "id": "JewelDamagefromMana",
+          "hash": 9356,
+          "values": [
+            6
+          ],
+          "text": "6% of Damage is taken from Mana before Life"
+        }
+      ],
+      "sockets": []
+    },
+    {
+      "slot": "jewel:36634",
+      "base": "Metadata/Items/Jewels/JewelDiamond",
+      "baseName": "Diamond",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 20,
+      "corrupted": true,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "UniqueJewelSpecificSkillLevelBonus1",
+          "hash": 17719,
+          "values": [
+            156,
+            2
+          ],
+          "text": "+2 to Level of all Lightning Arrow Skills"
+        }
+      ],
+      "sockets": [],
+      "name": "Prism of Belief"
+    },
+    {
+      "slot": "jewel:61419",
+      "base": "Metadata/Items/Jewels/JewelDiamond",
+      "baseName": "Diamond",
+      "rarity": "unique",
+      "itemLevel": 100,
+      "quality": 20,
+      "mods": [
+        {
+          "section": "explicit",
+          "id": "UniqueConquerorJewelLesserAffinity1",
+          "hash": 65054,
+          "values": [
+            15
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueConquerorJewelModerateAffinity1",
+          "hash": 9707,
+          "values": [
+            25
+          ]
+        },
+        {
+          "section": "explicit",
+          "id": "UniqueConquerorJewelGreaterAffinity1",
+          "hash": 5022,
+          "values": [
+            8
+          ]
+        }
+      ],
+      "sockets": [],
+      "name": "Pale Sovereign's Demand"
+    }
+  ],
+  "questFlags": [
+    "UnaSkillBookUsed",
+    "CrowbellSkillBookUsed",
+    "FinalLetterSkillBookUsed",
+    "SerpentClanCasterBossDropUsed",
+    "QuadrillaBossSkillBookUsed",
+    "SacrificialHeartDestroyed",
+    "A4BlindBeastSkillBookUsed",
+    "A4Tattoo4Used",
+    "CyclopsBoss-InterludePart1SkillBookUsed",
+    "DwarvenPipeBoss-InterludePart2SkillBookUsed",
+    "Oriana-InterludePart3SkillBookUsed",
+    "BeastKilled-InterludeFinalSkillBookUsed",
+    "AscendancyPoints1",
+    "AscendancyPoints2",
+    "AscendancyPoints3",
+    "AscendancyPoints4",
+    "HaveAscendancy",
+    "SpiritDraught1Used",
+    "SpiritDraught2Used",
+    "GemcrustSkullUsed",
+    "FinnPotionUsed",
+    "ManorGargoyleUsed",
+    "CroneDropUsed",
+    "SoulCoreConsumableUsed",
+    "G4_1_1-DigestedSulphitePotionUsed",
+    "MedallionHyenaActive",
+    "SnakeLadyPotionUsed2",
+    "JusticeScaleActive1",
+    "Act4KaomTotemUsed",
+    "Tattoo3_2Used",
+    "Tattoo2_2Used",
+    "Tattoo1_2Used"
+  ],
+  "bar": {
+    "1": "Lightning Arrow",
+    "2": "Lightning Rod",
+    "3": "Tornado Shot",
+    "4": "Voltaic Mark",
+    "5": "Barrage"
+  },
+  "unmapped": {
+    "approximate": [
+      {
+        "what": "+5 to Level of all Projectile Skills",
+        "why": "outside GlobalProjectileSkillGemLevelWeapon5's range [[4, 4]]; the value is kept"
+      },
+      {
+        "what": "29% increased Rarity of Items found",
+        "why": "outside ItemFoundRarityIncreasePrefix3's range [[16, 19]]; the value is kept"
+      }
+    ]
+  }
+}

@@ -6,15 +6,30 @@ using Sale = GameServer.Core.Protocol.Instance.InstanceAsyncTradePoe2.Sale;
 namespace GameServer.Core.World;
 
 /// <summary>
-/// A character's Merchant's tab sales as the Sales History shows them (S→C 0x2e1 with new = 0,
-/// <see cref="InstanceAsyncTradePoe2.SoldItems"/>): the last <see cref="InstanceAsyncTradePoe2.HistoryLength"/> sales,
-/// newest last. Kept by the Gateway for the character across its area visits (as <see cref="Poe2VendorStocks"/>); not
-/// saved with the character (a Gateway restart starts it empty).
+/// What an account's Merchant's tabs earned: the Earnings (S→C 0x2e2) and the Sales History (S→C 0x2e1 with new = 0), the last
+/// <see cref="InstanceAsyncTradePoe2.HistoryLength"/> sales, newest last. A session makes it from the account's record and
+/// saves it with the items each sale and withdrawal changes (<see cref="Saved"/>), so it never outlives a save that failed.
+/// A ledger the Gateway keeps over the area visits instead (<see cref="Poe2VendorStocks.MerchantLedger"/>, no record) takes a
+/// sale only when the write that paid for it is confirmed (<see cref="OpenVisit"/>).
 /// </summary>
 public sealed class Poe2MerchantLedger
 {
-    private readonly List<Sale> _sales = [];
+    // Of the account's record (Record) or told by the sale itself (Shown); a sale of this visit under an own ledger has both.
+    private readonly List<(SavedSale? Record, Sale? Shown)> _sales = [];
+    private readonly Dictionary<uint, uint> _earnings = [];
     private readonly object _lock = new();
+
+    public Poe2MerchantLedger(SavedMerchant? saved = null)
+    {
+        _sales = [.. (saved?.Sales ?? []).Select(s => ((SavedSale?)s, (Sale?)null))];
+        foreach (var e in saved?.Earnings ?? []) Earn(e.Currency, e.Amount);
+    }
+
+    /// <summary>The ledger as the account's record keeps it.</summary>
+    public SavedMerchant Saved => new([.. Earnings.Select(e => new SavedEarning(e.Hash, e.Amount))], Records);
+
+    /// <summary>The sales as the account's record keeps them, also those whose item the loaded data does not know.</summary>
+    public IReadOnlyList<SavedSale> Records { get { lock (_lock) return [.. _sales.Select(s => s.Record).OfType<SavedSale>()]; } }
 
     public delegate void RecordBatch(IReadOnlyList<Sale> sales, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash);
     private sealed record Pending(IReadOnlyList<Sale> Sales, IReadOnlyList<SavedItem> Items, IReadOnlyList<SavedItem> Stash, Task<bool> Saved);
@@ -22,9 +37,10 @@ public sealed class Poe2MerchantLedger
     private ulong _generation;
     private CancellationToken _closed;
 
+    /// <summary>The sales made while this ledger was open, with the item as it was sold; those of the record are <see cref="Records"/>.</summary>
     public IReadOnlyList<Sale> Sales
     {
-        get { lock (_lock) { ConfirmWrites(); return [.. _sales]; } }
+        get { lock (_lock) { ConfirmWrites(); return [.. _sales.Select(s => s.Shown).OfType<Sale>()]; } }
     }
 
     // Gateway serializes inventory writes. Observe the task for the stash removal and payout without
@@ -81,10 +97,49 @@ public sealed class Poe2MerchantLedger
 
     public void Add(Sale sale)
     {
+        lock (_lock) Add(null, sale);
+    }
+
+    private void Add(SavedSale? record, Sale shown)
+    {
+        _sales.Add((record, shown));
+        if (_sales.Count > InstanceAsyncTradePoe2.HistoryLength) _sales.RemoveRange(0, _sales.Count - InstanceAsyncTradePoe2.HistoryLength);
+    }
+
+    /// <summary>Adds a sale to the account's history under the next number, which goes out as the record's raw u64 (the client
+    /// never reads it: wave 110).</summary>
+    public Sale Add(uint currency, uint amount, SavedItem item, Item shown)
+    {
         lock (_lock)
         {
-            _sales.Add(sale);
-            if (_sales.Count > InstanceAsyncTradePoe2.HistoryLength) _sales.RemoveRange(0, _sales.Count - InstanceAsyncTradePoe2.HistoryLength);
+            ulong number = _sales.LastOrDefault(s => s.Record is not null).Record is { } last ? last.Number + 1 : 1;
+            var sale = new Sale(number, currency, amount, shown);
+            Add(new SavedSale(number, currency, amount, item), sale);
+            return sale;
+        }
+    }
+
+    /// <summary>The Earnings tab's currency (S→C 0x2e2): HASH32 → amount, in the order first earned.</summary>
+    public IReadOnlyList<(uint Hash, uint Amount)> Earnings
+    {
+        get { lock (_lock) return [.. _earnings.Where(e => e.Value > 0).Select(e => (e.Key, e.Value))]; }
+    }
+
+    /// <summary>Adds a sale's price to the Earnings.</summary>
+    public void Earn(uint hash, uint amount)
+    {
+        lock (_lock) _earnings[hash] = (uint)Math.Min(uint.MaxValue, (ulong)_earnings.GetValueOrDefault(hash) + amount);
+    }
+
+    /// <summary>Takes up to <paramref name="amount"/> of a currency out of the Earnings; returns what was taken.</summary>
+    public uint Take(uint hash, uint amount)
+    {
+        lock (_lock)
+        {
+            uint held = _earnings.GetValueOrDefault(hash);
+            uint taken = Math.Min(held, amount);
+            if (taken > 0) _earnings[hash] = held - taken;
+            return taken;
         }
     }
 }

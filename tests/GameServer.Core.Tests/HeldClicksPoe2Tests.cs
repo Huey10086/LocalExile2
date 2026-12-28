@@ -130,18 +130,25 @@ public class HeldClicksPoe2Tests
     [MemberData(nameof(Kinds))]
     public void A_click_held_during_the_walk_to_an_object_leaves_the_walk_alone(string kind)
     {
-        var (session, first, second) = Two(kind, 230, 197);
-        session.Handle(Press(Interact, first, 230, 200), 1);
+        // How near he goes is the object's own reach; the same click without what follows tells it.
+        var (alone, only, _) = Two(kind, 240, 197);
+        alone.Handle(Press(Interact, only, 240, 200), 1);
+        alone.Tick(2);
+        alone.Tick(5);
+
+        var (session, first, second) = Two(kind, 240, 197);
+        session.Handle(Press(Interact, first, 240, 200), 1);
 
         Assert.Empty(session.Handle(HeldAt(Punch, -5, 0), 1.1));
         Assert.Empty(session.Handle(HeldAt(Move, -5, 0), 1.2));
         Assert.Empty(session.Handle(HeldOn(Interact, second, 197, 200), 1.3));
         Assert.Empty(session.Tick(2));
 
-        var used = session.Tick(4);
+        var used = session.Tick(5);
         Assert.NotEmpty(used);
         Assert.DoesNotContain(used, Starts);
-        Assert.InRange(session.Walk.Cell(4).X, 220, 229);                             // beside the object clicked
+        Assert.InRange(session.Walk.Cell(5).X, 211, 239);                             // beside the object clicked
+        Assert.Equal(alone.Walk.Cell(5), session.Walk.Cell(5));
     }
 
     [Theory]
@@ -219,7 +226,7 @@ public class HeldClicksPoe2Tests
     {
         ushort manor = Poe2Areas.ById("G1_15")!.Hash;
         var session = Session(chests: [Chest(197)], exits: [new(230, 200, manor, InAreaTarget: (400, 400)), new(400, 400, manor, InAreaTarget: (230, 200))]);
-        Assert.Single(session.Handle(Press(Interact, session.ExitId(0), 230, 200), 1), Walks);
+        Assert.Single(session.Handle(Press(Interact, session.ExitId(0), 230, 200), 1), Starts);          // the client walks by its 0x1c8
 
         Assert.Empty(session.Handle(HeldAt(Punch, 2, 0), 1.1));
         Assert.Empty(session.Handle(HeldAt(Move, -5, 0), 1.2));
@@ -275,7 +282,7 @@ public class HeldClicksPoe2Tests
     public void A_click_on_the_way_to_another_area_held_starts_no_skill()
     {
         var session = Session(exits: [new(260, 200, Poe2Areas.ById("G1_town")!.Hash)]);
-        Assert.Single(session.Handle(Press(Interact, session.ExitId(0), 260, 200), 1), Walks);
+        Assert.Single(session.Handle(Press(Interact, session.ExitId(0), 260, 200), 1), Starts);
 
         Assert.Empty(session.Handle(HeldAt(Punch, 2, 0), 1.07));
         Assert.Null(session.HeldSkillId);

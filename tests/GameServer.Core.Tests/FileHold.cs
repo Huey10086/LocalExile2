@@ -4,12 +4,13 @@ namespace GameServer.Core.Tests;
 static class FileHold
 {
     /// <summary>Opens <paramref name="path"/> for reading with the given sharing and closes it after
-    /// <paramref name="ms"/> milliseconds. FileShare.ReadWrite (no Delete) lets others read but not replace the file;
+    /// <paramref name="ms"/> milliseconds, else when it is disposed. FileShare.ReadWrite (no Delete) lets others read but not replace the file;
     /// FileShare.None lets nobody even read it.</summary>
-    public static FileStream For(string path, FileShare share, int ms)
+    public static FileStream For(string path, FileShare share, int? ms = null)
     {
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, share);
-        _ = Task.Delay(ms).ContinueWith(_ => stream.Dispose());
+        // On a thread of its own: the pool's are busy with other tests, and a late release outlasts the writer's patience.
+        if (ms is int wait) new Thread(() => { Thread.Sleep(wait); stream.Dispose(); }) { IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
         return stream;
     }
 }

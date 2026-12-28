@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The item level through an Orb of Chance (ITEM-03): the unique has the base's, whatever level the unique items'
 /// code made it with, in the message, in the save and after a reload; the level requirement stays the unique's own. The
 /// orb's refusals and the destroyed item are as before.</summary>
-[Collection(nameof(Poe2Uniques))]   // a saved unique comes back through Poe2Uniques.Current
+[Collection(SharedState.Name)]   // a saved unique comes back through Poe2Uniques.Current
 public sealed class CraftingPoe2TestsChance : IDisposable
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -111,14 +111,11 @@ public sealed class CraftingPoe2TestsChance : IDisposable
     }
 
     [Fact]
-    public void A_worn_base_keeps_its_item_level_too()
+    public void A_worn_base_takes_no_orb()                       // the client's own check: "cannot be used on equipped items"
     {
         var session = InWorld([Orbs(), new SavedItem(Weapon1, 0, 0, Wand.Hash, 1, ItemLevel: 47)]);
-        Assert.NotEmpty(UseOrb(session, Weapon1, session.Weapon1.Single().Id));
-        var made = session.Weapon1.Single().Item;
-        Assert.Equal((ItemRarity.Unique, (byte)47), (made.Rarity, made.ItemLevel));
-        var again = InWorld(Reloaded(session)).Weapon1.Single().Item;
-        Assert.Equal((ItemRarity.Unique, (byte)47), (again.Rarity, again.ItemLevel));
+        Assert.Empty(UseOrb(session, Weapon1, session.Weapon1.Single().Id));
+        Assert.Equal((ItemRarity.Normal, (byte)47, 2), (session.Weapon1.Single().Item.Rarity, session.Weapon1.Single().Item.ItemLevel, OrbsLeft(session)));
     }
 
     [Fact]
@@ -130,20 +127,21 @@ public sealed class CraftingPoe2TestsChance : IDisposable
     }
 
     [Fact]
-    public void A_base_without_a_unique_is_still_destroyed_and_the_omen_keeps_it_as_it_was()
+    public void A_base_without_a_unique_takes_no_orb_and_neither_the_orb_nor_the_omen_is_spent()
     {
-        var destroyed = InWorld([Orbs(), Base(Plain, 82)]);
-        Assert.Equal(2, UseOrb(destroyed, Main, Id(destroyed, Plain)).Count);
-        Assert.DoesNotContain(destroyed.MainInventory, e => e.Item.TypeHash == Plain.Hash);
-        Assert.Equal(1, OrbsLeft(destroyed));
+        var plain = InWorld([Orbs(), Base(Plain, 82)]);
+        Assert.Empty(UseOrb(plain, Main, Id(plain, Plain)));
+        Assert.Equal((ItemRarity.Normal, 2), (ItemOf(plain, Plain).Rarity, OrbsLeft(plain)));
 
         var kept = InWorld([Orbs(), Base(Plain, 82), new SavedItem(Main, 6, 0, Omen.Hash, 1)]);
         kept.Handle(Convert.FromHexString("007000" + Main.ToString("X8") + Id(kept, Omen).ToString("X8")), 0);
         string before = Convert.ToHexString(ItemOf(kept, Plain).Payload());
-        Assert.Equal(3, UseOrb(kept, Main, Id(kept, Plain)).Count);
+        Assert.Empty(UseOrb(kept, Main, Id(kept, Plain)));
         Assert.Equal((ItemRarity.Normal, (byte)82, before),
             (ItemOf(kept, Plain).Rarity, ItemOf(kept, Plain).ItemLevel, Convert.ToHexString(ItemOf(kept, Plain).Payload())));
-        Assert.DoesNotContain(kept.MainInventory, e => e.Item.TypeHash == Omen.Hash);
+        Assert.Contains(kept.MainInventory, e => e.Item.TypeHash == Omen.Hash);
+        Assert.Equal([Omen.Id], kept.ActiveOmens);
+        Assert.Equal(2, OrbsLeft(kept));
     }
 
     [Fact]

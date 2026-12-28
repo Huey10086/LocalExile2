@@ -11,10 +11,18 @@ check an allocation the way the client does.
   point), "ascStart" IsAscendancyStartingNode (+0x76: a root when it is the character's ascendancy, 0x141eafea0),
   "weaponPoints" WeaponPointsGranted (+0x151, added to the weapon set points), "points" SkillPointsGranted (+0x87),
   "free" IsFree (+0x155), "option" IsMultipleChoiceOption (+0x8c: no point), "multipleChoice" IsMultipleChoice (+0x8b),
-  "jewel" IsJewelSocket, "attribute" IsAttribute.
+  "jewel" IsJewelSocket, "attribute" IsAttribute. And what the client's tree check (0x1422b3b60, build 27491293) removes a
+  node for: "unlockedBy" UnlockedBy (+0x147, 0x1422b3f81: the graph ids that must all be allocated or be a chosen
+  option), "flag" QuestFlag (+0x1b7, 0x1422b40a7: the QuestFlags Id that must be set), "onSet" column _70 (+0x1d8,
+  0x1422b46ab: an ascendancy node that may be on a weapon set) and "setOnly" column _73 (+0x1ea, 0x1422b3d39: a node that
+  may not be on the main tree, one per weapon set: the Weapon Masteries).
 - "ascendancies": the Ascendancy rows: Id, Name, Character (Characters row), ClassNo (the class byte's bits 5-7) and
   Disabled; BaseAscendancy for a variant (Abyssal Lich).
+- "overrides": AscendancyPassiveSkillOverrides by Ascendancy row: the base ascendancy's node (its id stays the one on the
+  wire) -> the node whose stats count instead (0x1422bde80).
 - "ascendancyPointFlags": QuestStaticRewards column _5 by quest flag (AscendancyPoints1..4: 2 each, the trials').
+- "ascendancyRespecCost": GameConstants AscendancyRespecCost, how many times another's an ascendancy node's refund costs
+  (0x1422cb420). A node with IsExpansion has a factor of its own, "refundFactor" (column _24, +0x92).
 
 The .psg (version 3, PoE2): u8 version, u8 kind, u8 n + n orbit sizes, u32 n roots of (u32 node, u32), u32 n groups of
 (f32 x, f32 y, u32, u32, u8, u32 n nodes of (u32 id, u32 orbit, u32 index, u32 n connections of (u32 id, i32 curve))).
@@ -67,6 +75,8 @@ def main():
     dat.fetch([GRAPH])
     roots, edges = read_graph(open(dat.cached(GRAPH), "rb").read())
     by_graph = {r["PassiveSkillGraphId"]: r for r in dat.table("PassiveSkills") if r["PassiveSkillGraphId"] is not None}
+    by_row = {r["_row"]: r["PassiveSkillGraphId"] for r in dat.table("PassiveSkills")}
+    flags = [q["Id"] for q in dat.table("QuestFlags")]
     nodes = {}
     for g in sorted(edges):
         r = by_graph.get(g)
@@ -75,12 +85,19 @@ def main():
             if r["Ascendancy"] is not None:
                 e["asc"] = r["Ascendancy"]
             for key, col in (("ascStart", "IsAscendancyStartingNode"), ("free", "IsFree"), ("option", "IsMultipleChoiceOption"),
-                             ("multipleChoice", "IsMultipleChoice"), ("jewel", "IsJewelSocket"), ("attribute", "IsAttribute")):
+                             ("multipleChoice", "IsMultipleChoice"), ("jewel", "IsJewelSocket"), ("attribute", "IsAttribute"),
+                             ("onSet", "_70"), ("setOnly", "_73")):
                 if r.get(col):
                     e[key] = True
             for key, col in (("weaponPoints", "WeaponPointsGranted"), ("points", "SkillPointsGranted")):
                 if r.get(col):
                     e[key] = r[col]
+            if r.get("IsExpansion"):   # its own price (0x1422cb420 reads the i32 before the flag, +0x92 and +0x96)
+                e["refundFactor"] = r["_24"]
+            if r.get("UnlockedBy"):
+                e["unlockedBy"] = [by_row[u] for u in r["UnlockedBy"]]
+            if isinstance(r.get("QuestFlag"), int):
+                e["flag"] = flags[r["QuestFlag"]]
         nodes[str(g)] = e
     root_rows = {str(g): list(by_graph[g]["Characters"] or []) for g in roots if g in by_graph}
     ascendancies = []
@@ -91,12 +108,16 @@ def main():
         if r.get("BaseAscendancy") is not None:
             a["base"] = r["BaseAscendancy"]
         ascendancies.append(a)
-    flags = [q["Id"] for q in dat.table("QuestFlags")]
+    overrides = {}
+    for r in dat.table("AscendancyPassiveSkillOverrides"):
+        overrides.setdefault(str(r["AscendancyToOverrideFor"]), {})[str(by_row[r["SkillToOverride"]])] = by_row[r["Override"]]
     points = {}
     for r in dat.table("QuestStaticRewards"):
         if r.get("_5") and isinstance(r.get("QuestFlag"), int):
             points[flags[r["QuestFlag"]]] = r["_5"]
-    out = {"roots": root_rows, "nodes": nodes, "ascendancies": ascendancies, "ascendancyPointFlags": points}
+    out = {"roots": root_rows, "nodes": nodes, "ascendancies": ascendancies, "overrides": overrides,
+           "ascendancyPointFlags": points,
+           "ascendancyRespecCost": next(r["Value"] for r in dat.table("GameConstants") if r["Id"] == "AscendancyRespecCost")}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, separators=(",", ":"), ensure_ascii=False)
@@ -106,4 +127,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

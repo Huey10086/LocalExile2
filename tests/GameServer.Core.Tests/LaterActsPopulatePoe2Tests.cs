@@ -7,8 +7,8 @@ namespace GameServer.Core.Tests;
 /// <summary>PoE2 wave 99: the later acts' server objects, vendors and monster data merged behind Act 1's, and the
 /// caravan's 26 ExitTransition objects by connection. Shares <see cref="LaterActsPoe2Tests"/>' collection: the served
 /// areas, the caravan and the vendors' shops are global.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]
-public class LaterActsPopulatePoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class LaterActsPopulatePoe2Tests : SharedState
 {
     static readonly string[] Destinations = ["G2_1", "G2_2", "G2_4_1", "G2_5_1", "G2_6", "G2_8", "G2_10_1", "G2_11", "G2_12", "G2_13", "G2_3a", "G3_1", "ExpeditionSubArea_Kalguur_Act2"];
     static readonly Poe2Areas.Area G2Town = new("G2_town", 0x6a61, 32, [.. Destinations, .. Destinations], Town: true, Act: 2);
@@ -16,10 +16,11 @@ public class LaterActsPopulatePoe2Tests : IDisposable
 
     public LaterActsPopulatePoe2Tests() => Poe2Areas.ServeLaterActs([G2Town, G2_2]);
 
-    public void Dispose()
+    public override void Dispose()
     {
         Poe2Areas.ServeLaterActs([]);
         Poe2Shops.NpcShops = new Dictionary<string, (Poe2Shops.Vendor, ushort)>(StringComparer.OrdinalIgnoreCase);
+        base.Dispose();
     }
 
     const string Exit = Poe2Travel.CaravanExitType;
@@ -59,6 +60,45 @@ public class LaterActsPopulatePoe2Tests : IDisposable
     {
         var council = Poe2Travel.CaravanExit(G2Town, Worship(), "G2_2")!;
         Assert.Equal((563, 297, G2_2.Hash, 1), (council.GridX, council.GridY, council.DestinationHash16, council.Index));
+    }
+
+    // The side ramp is the way to the Hooded One, between the Perennial King and Act 3. town_Worship.arm's lines: all at (386, 351).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true, "A2PerennialKingSlain")]
+    [InlineData(false, "A2PerennialKingSlain", "CaravanStopping")]
+    [InlineData(false, "A2PerennialKingSlain", "Visited-G3_1")]
+    public void The_caravans_side_ramp_is_open_for_the_hooded_ones_reveal_only(bool open, params string[] flags)
+    {
+        const string Objects = "Metadata/Terrain/Gallows/Act2/2_town/Objects/";
+        Placed[] ramp = [.. new[] { "CaravanBlocker", "CaravanBlocker2", "CaravanUnblocker", "CartRampSide" }.Select(o => new Placed(Objects + o, null, "town_Worship.arm", 386, 351, 0))];
+        var types = Poe2QuestBlocking.WithClientMade(new Dictionary<string, Poe2ServerObjects.ObjectType> { [Objects + "CartRampSide"] = new(Objects + "CartRampSide", []) });
+        var held = Poe2QuestBlocking.HeldIn(ramp, types);
+        Assert.Equal(3, held.Count);
+        bool travel = Poe2Travel.Enabled;
+        (Poe2Travel.Current, Poe2Travel.Enabled) = (new("G2_town", [new(0, "G2_2")]), true);
+        try
+        {
+            InstanceSessionPoe2 At(bool scene, Poe2Areas.Area area) => new(new PlayerObjectPoe2(GridX: 386, GridY: 330, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+                quests: Poe2Quests.Empty, questFlags: flags, area: area, heldBlockers: held) { LaterActsTravel = true, TownScene = scene };
+            var session = At(true, G2Town);
+            session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+            Assert.Equal(!open, session.QuestBlocked(386, 345));
+            Assert.False(session.QuestBlocked(386, 340));
+            session.Handle(HeldSkillsPoe2Tests.Move(0, 180), 1);
+            session.Tick(5);
+            Assert.Equal(open, session.Walk.Cell(5).Y > 341);
+
+            // The client draws it lowered for the reveal's scene: 0x134 before the player, and 0x1e's byte (EntryScene).
+            byte[] scene = InstanceProtocolPoe2.TownScene(13);
+            Assert.Equal("01340000000000000D", Convert.ToHexString(scene));
+            Assert.Equal(open, session.EnterWorld()[0].SequenceEqual(scene));
+            Assert.Equal(open ? 13 : 0, Poe2Travel.EntryScene(G2Town, types, flags.ToHashSet()));
+            Assert.Equal(0, Poe2Travel.EntryScene(G2_2, types, flags.ToHashSet()));
+            foreach (var other in new[] { At(false, G2Town), At(true, G2_2) })   // the switch off; another area
+                Assert.DoesNotContain(other.EnterWorld(), m => m.SequenceEqual(scene));
+        }
+        finally { (Poe2Travel.Current, Poe2Travel.Enabled) = (null, travel); }
     }
 
     [Fact]
@@ -133,7 +173,7 @@ public class LaterActsPopulatePoe2Tests : IDisposable
         Assert.Equal(4, all.Count);
         Assert.Equal(renly, all["Metadata/NPC/Four_Act1/Renly"].Components);
         // The trader's ControlZone (no data) is written now.
-        Assert.True(ServerObjectPoe2.CanSerialize(trader.Id, trader.Components));
+        Assert.True(ServerObjectPoe2.CanSerialize(trader.Components));
 
         var live = Poe2ServerObjects.WithLater(act1, [trader, alva, kanu], liveLayoutsOnly: true, notes);
         Assert.Equal(["Metadata/NPC/Four_Act1/Renly", alva.Id, kanu.Id], live.Keys.Order(StringComparer.Ordinal));

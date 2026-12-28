@@ -12,9 +12,16 @@ public sealed partial class InstanceSessionPoe2
     /// <c>Game_POE2_EXIT_TO_SELECT=0</c> leaves the client waiting as before.</summary>
     public static bool ExitToSelectOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EXIT_TO_SELECT") != "0";
 
-    /// <summary>Set when the client asked to go back to the character selection (C→S 0x173): the Gateway closes the
-    /// instance connection, and the client, still logged in, asks Auth for its character list again.</summary>
+    /// <summary>Set when the client asked to go back to the character selection (C→S 0x173): the Gateway sends
+    /// <see cref="InstanceProtocolPoe2.Disconnect"/> and closes the instance connection, and the client, still logged in, asks Auth for its character list again.</summary>
     public bool ExitRequested { get; private set; }
+
+    /// <summary>Set for a character of a Hardcore league (Game_POE2_HARDCORE_DEATHS=1): called once, at its death. It is moved to the parent
+    /// league then (ClientStrings: "A character killed in the Hardcore league is moved to the Standard league"), so it does not come
+    /// back to life in this instance ("Cannot revive in Hardcore"): the death screen's button leads to the character selection, as
+    /// Exit does. That the real server answers the button this way is inferred.</summary>
+    public Action? OnHardcoreDeath { get; set; }
+    private bool _hardcoreDead;
 
     /// <summary>Called with each error the client reports (C→S 0x31e, "Buffer Underflow" when a server message ran short).
     /// The Gateway logs them; a report says some S→C message the client just read does not match its reader.</summary>

@@ -6,7 +6,7 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>Currency paid into a full backpack: what the stacks there still take needs no cell. The disenchant's shards and
-/// the local buyer's price are paid whole or not at all.</summary>
+/// the local buyer's price (with Game_POE2_EARNINGS=0) are paid whole or not at all.</summary>
 public class SalePoe2TestsPayout
 {
     const uint Main = 1, Tab = 0x804;
@@ -40,6 +40,26 @@ public class SalePoe2TestsPayout
 
     // ---- The disenchant --------------------------------------------------------------------------------------------
 
+    // In the camp with Una's Disenchant window open.
+    static InstanceSessionPoe2 AtUna(List<SavedItem> backpack, Action? onItems = null, List<SavedItem>? stash = null)
+    {
+        var una = new ServerObjectPoe2("Metadata/NPC/Four_Act1/Una", 210, 200,
+            ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"], SharedStates: [1])
+        {
+            StateDefaults = [("visible", 1)], Talks = new Dictionary<int, NpcTalk> { [22] = new(22, "SellItems") },
+        };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, itemTypes: Types,
+            serverObjects: [una], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), mods: Mods, onItems: _ => onItems?.Invoke(),
+            items: backpack, stash: stash);
+        session.Handle(Hex("009A003533F5D53A64F181"), 0);
+        session.Handle(Hex("01A5002000C2660400FF0800001001000000D2000000C8"), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        session.Handle(Hex("00A10016"), 2);
+        Assert.True(session.Disenchanting);
+        return session;
+    }
+
     sealed class Disenchant
     {
         public readonly InstanceSessionPoe2 Session;
@@ -50,23 +70,10 @@ public class SalePoe2TestsPayout
         // A magic and a rare ring offered; two scrolls split off a stack took the cells they left.
         public Disenchant(int magicShards, int rareShards, int rareMods)
         {
-            var una = new ServerObjectPoe2("Metadata/NPC/Four_Act1/Una", 210, 200,
-                ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"], SharedStates: [1])
-            {
-                StateDefaults = [("visible", 1)], Talks = new Dictionary<int, NpcTalk> { [22] = new(22, "SellItems") },
-            };
-            Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, itemTypes: Types,
-                serverObjects: [una], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), mods: Mods, onItems: _ => Saves++,
-                items: FullBackpack(
-                    new(Main, 0, 0, Ring.Hash, 1, Rarity: 1, Mods: [new(1, [])]),
-                    new(Main, 0, 0, Ring.Hash, 1, Rarity: 2, Mods: [.. Enumerable.Range(1, rareMods).Select(k => new SavedMod((ushort)k, []))]),
-                    Stack(MagicShard, magicShards), Stack(RareShard, rareShards), Stack(Wisdom, 5)));
-            Session.Handle(Hex("009A003533F5D53A64F181"), 0);
-            Session.Handle(Hex("01A5002000C2660400FF0800001001000000D2000000C8"), 0);
-            Session.Handle(InstanceCombatPoe2Tests.Release, 0);
-            Session.Tick(1);
-            Session.Handle(Hex("00A10016"), _now);
-            Assert.True(Session.Disenchanting);
+            Session = AtUna(FullBackpack(
+                new(Main, 0, 0, Ring.Hash, 1, Rarity: 1, Mods: [new(1, [])]),
+                new(Main, 0, 0, Ring.Hash, 1, Rarity: 2, Mods: [.. Enumerable.Range(1, rareMods).Select(k => new SavedMod((ushort)k, []))]),
+                Stack(MagicShard, magicShards), Stack(RareShard, rareShards), Stack(Wisdom, 5)), () => Saves++);
             for (int k = 0; k < 2; k++)
             {
                 uint ring = Session.MainInventory.First(e => e.Item.TypeHash == Ring.Hash).Id;
@@ -131,13 +138,34 @@ public class SalePoe2TestsPayout
         Assert.Empty(sale.Session.SaleOffer);
     }
 
+    // The backpack never had a free cell: the ring comes from the stash, on the cursor.
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(10, false)]
+    public void An_item_offered_from_the_cursor_is_disenchanted_with_a_full_backpack(int shards, bool room)
+    {
+        const uint firstTab = 0x800;
+        var session = AtUna(FullBackpack(Stack(MagicShard, shards)), stash: [new(firstTab, 0, 0, Ring.Hash, 1, Rarity: 1, Mods: [new(1, [])])]);
+        var main = session.MainInventory.ToList();
+        session.Handle(Hex($"002A00{firstTab:X8}{session.StashTab(0).Single().Id:X8}000000"), 3);
+        var quote = session.Handle(Hex($"00D300{InstanceItemsPoe2.CursorInventoryId:X8}{session.Held!.Id:X8}0000FFFF3412"), 4)[^1];
+        Assert.Single(session.SaleOffer);
+
+        session.Handle(Hex($"00D700{System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(quote.AsSpan(8)):X8}"), 5);
+
+        Assert.Equal(10, Count(session, MagicShard));
+        Assert.Equal(room ? 0 : 1, session.SaleOffer.Count);
+        Assert.Equal(room ? 0 : 1, session.SavedItems.Count(s => s.TypeHash == Ring.Hash));
+        if (!room) Assert.Equal(main, session.MainInventory);
+    }
+
     // ---- The local buyer ----------------------------------------------------------------------------------------------
 
     static InstanceSessionPoe2 Listing(List<SavedItem> backpack, params string[] prices)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10, itemTypes: Types,
             items: backpack, stash: [.. prices.Select((p, k) => new SavedItem(Tab, (byte)k, 0, Ring.Hash, 1, Note: p))],
-            stashTabs: [new(InstanceStashPoe2.TradeStash, "M")]) { MerchantSales = false };
+            stashTabs: [new(InstanceStashPoe2.TradeStash, "M")]) { MerchantSales = false, EarningsOn = false };
         session.Handle(Hex("009A003533F5D53A64F181"), 0);
         Assert.Equal((Cells, prices.Length), (session.MainInventory.Count, session.StashTab(4).Count));
         return session;
@@ -230,7 +258,7 @@ public class SalePoe2TestsPayout
     public void A_stack_over_its_types_size_takes_nothing_and_costs_nothing()
     {
         var inventory = new Poe2Inventory(1, 2, 1);
-        inventory.Restore(Poe2Items.Create(Wisdom) with { StackSize = 45 }, 1, 1, 0, 0);
+        inventory.Restore(Poe2Items.Create(Wisdom, 45), 1, 1, 0, 0);
         Assert.True(inventory.CanAdd([(Wisdom.Hash, 1, 1, 40, 40)]));
         Assert.False(inventory.CanAdd([(Wisdom.Hash, 1, 1, 40, 41)]));
     }

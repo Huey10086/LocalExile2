@@ -8,7 +8,7 @@ that drive their shared states (PORTING-POE2.md, wave 27).
 - The types: every type in data/walkability/*.objects.json (scripts/walkmaps/poe2_walkmap.py) and, since 2026-12-01,
   every type the Gateway's generation places in the Act 1 areas (`lg.ps1 poe2 objects`; POE2_ACT1_GENERATED=0 skips
   it), under Metadata/NPC/ or Metadata/MiscellaneousObjects/ or an NPCs row's Id, whose components include
-  InteractionAction (NPCs, the waypoint, the stash, the well), except the exits (AreaTransition*, written by
+  InteractionAction (NPCs, the waypoint, the stash, the well) and ARENA_DOORS, except the exits (AreaTransition*, written by
   AreaTransitionObjectPoe2). The others are the client's own: live, an
   unknown type (DogTrader_Entrance, which extends "nothing") crashed the client on its 0x2f7 (type lookup 0x141693840
   found nothing), and the townspeople extend Doodad.
@@ -17,13 +17,17 @@ that drive their shared states (PORTING-POE2.md, wave 27).
 - The StateMachine's shared states with their .ot defaults, and PoE2's per_player_quest_flag_state_<state>_<value> =
   "Flag" rules: the server sets the state to the value when the player has the flag (Renly's "visible" goes to 0 with
   IronCountKilled, the injured Hooded One's to 1 with TreeOfSoulsMentorReleased).
-- The checkpoints the endgame maps place (map_checkpoints), whose areas are not generated here: MiscObjects rows
-  EndgameCheckpoint and EndgameBossCheckpoint. "baseEvents" has "bossCheckpoint" for a type whose .ot has
-  set_boss_checkpoint (PORTING-POE2.md, "Boss checkpoints").
-- An NPCs row's Id is built from its own .ot, else from the one its Metadata column names (ot_of), and
-  "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
+- The checkpoints the endgame maps place (map_checkpoints): their areas are not generated here: MiscObjects rows
+  EndgameCheckpoint and EndgameBossCheckpoint and the boss areas' own. "baseEvents" has
+  "bossCheckpoint" for a type whose .ot has set_boss_checkpoint (PORTING-POE2.md, "Boss checkpoints").
+- An NPCs row's Id is built from its own .ot when there is one, else from the one its Metadata column names (ot_of: the
+  client's type loader), and "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
 - A type's define_shared_timer count ("sharedTimers"), and for a monster-shaped NPC (a Monster component: Lachlann,
   Delwyn) its MonsterVarieties row and LifeMultiplier ("monster"; since 2026-12-01, poe2-npcs.md).
+- The sizes of the client's interaction range ("interaction"; since 2026-12-25, PORTING-POE2.md, "The walk to a clicked
+  object").
+- The body that stops the player's walk ("body": size and flags; since 2026-12-27, PORTING-POE2.md, "Bodies in the player's
+  way"); left out for a type that has none.
 - The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id, or of its base row (NPCs column
   _10) when it has none of its own; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
@@ -56,6 +60,37 @@ LATER_OUT = os.path.join(REPO, "data", "poe2", "server-objects-later.json")
 PREFIXES = ("Metadata/NPC/", "Metadata/MiscellaneousObjects/")
 # Written elsewhere: the exits and their arrival markers.
 SKIP = ("Metadata/MiscellaneousObjects/AreaTransition",)
+# The Ziggurat Encampment's waypoints (they extend MiscellaneousObjects/Waypoint; no NPCs row): its only ones.
+TOWN_WAYPOINTS = ("Metadata/Terrain/Gallows/Act3/3_town/Objects/WaypointTimePresent",
+                  "Metadata/Terrain/Gallows/Act3/3_town/Objects/WaypointTimePast")
+
+# Objects without an NPCs row that the rooms past Act 1 place: "campaign-npcs" does not run the generation that would list them.
+LATER_OBJECTS = ("Metadata/MiscellaneousObjects/CheckpointBoss", "Metadata/MiscellaneousObjects/CheckpointBoss_Blackjaw")
+# The checkpoints before the bosses of MapUberBoss_Divinity and MapUberBoss_Monolith, and of RitualLeagueBoss: no MiscObjects row.
+BOSS_AREA_CHECKPOINTS = ("Metadata/MiscellaneousObjects/Checkpoints/CheckpointBoss_PinnacleAsh",
+                         "Metadata/MiscellaneousObjects/Checkpoints/CheckpointBoss_VoodooKing")
+# The force field of a boss's arena: served though nothing interacts with it (BaseEvents server_only).
+ARENA_DOORS = ("Metadata/MiscellaneousObjects/BossForceFieldDoor",)
+
+
+def served(t, components):
+    """Whether the server creates a type with these (read) components."""
+    return "InteractionAction" in components or t in ARENA_DOORS
+
+
+# What the areas past Act 1 and the endgame hub place besides those NPCs (`lg.ps1 poe2 objects later`, seed 1, build
+# 27491293; generating them all takes too long for every installation): the towns' healing wells, the checkpoints of single
+# areas and a few people without an act or a line; of the Hooded One's five in G3_town each .ot says when he stands there (its
+# Positioned block_quest_flag and unblock_quest_flag: Poe2QuestObjects.AppearFlags, GoneFlags). Not here, because no file of the
+# client says when they stand there: AlvaEndgameZigguratTown, OswaldEndgameZigguratTown, DoryaniEndgameStabiliseSun
+# (G_Endgame_Town).
+LATER_PLACED = {"Metadata/MiscellaneousObjects/" + t for t in (
+    "CheckpointBoss", "CheckpointBoss_Blackjaw", "CheckpointGenerator", "Checkpoints/Checkpoint_DominusBusts",
+    "Checkpoints/Checkpoint_VaalWorkshopGem", "HealingWellEndgameTown", "HealingWellG2Town", "HealingWellG3Town",
+    "HealingWellG3_1", "HealingWellG4Town", "Sanctum/SanctumLocker")} | {"Metadata/NPC/" + t for t in (
+    "Four_Act2/DogTrader", "Four_Act3/ServiChildZigguratEncampment", "Four_Act5/TemplesSinShrine",
+    "Four_Endgame/AlvaZigguratEntrance")} | {"Metadata/NPC/Four_Act3/HoodedMentorZigguratEncampment" + t for t in (
+    "Water", "NearTimePortal", "AfterTimePortalEntered", "CapturedDoryani", "VisitedAct4")}
 
 
 def main():
@@ -70,13 +105,14 @@ def main():
         # no NPCs row). Some NPCs live outside the NPC folder: Lachlann in the Cemetery (row 299
         # "Metadata/Monsters/NPC/BitterGuy"), the Act 2 caravan's map table (row 329, 2_town/Objects/MapTable), Act 4's
         # arena totems.
-        return (t.startswith(PREFIXES) or t in npc_rows) and not t.startswith(SKIP)
+        return (t.startswith(PREFIXES) or t in npc_rows or t in TOWN_WAYPOINTS) and not t.startswith(SKIP)
 
     captured = {o["type"] for f in glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
                 for o in json.load(open(f, encoding="utf-8"))}
     # The Act 1 areas without a capture are generated by the Gateway (ServerLevelsPoe2): their NPCs are the ones the
     # generation places (POE2_ACT1_GENERATED=0 skips this, e.g. without the Steam bundles).
-    placed = sorted({t for t in captured | generated_types() if server_type(t)} | set(map_checkpoints(dat.table("MiscObjects"))))
+    placed = sorted({t for t in captured | generated_types() if server_type(t)} | set(ARENA_DOORS)
+                    | set(map_checkpoints(dat.table("MiscObjects"))))
     # POE2_EXTRA_OBJECTS=<file> (wave 90): more types, one "Metadata/…" token per line, as `lg.ps1 poe2 objects <area>`
     # prints them for the generated areas past Act 1 (their NPCs and waypoints); POE2_EXTRA_OBJECTS=later generates them
     # here (`lg.ps1 poe2 objects later`: every area Game_POE2_LATER_ACTS serves and the endgame hub, whose NPCs a
@@ -91,31 +127,34 @@ def main():
             # still creates only the NPCs actually placed by the running area's layout.
             speakers = {line["NPCKey"] for line in dat.table("NPCTalk")}
             words = {row["Id"] for row in npcs if row["Act"] in range(1, 7)
-                     or row["_row"] in speakers or row["QuestFlags"] is not None}
+                     or row["_row"] in speakers or row["QuestFlags"] is not None} | LATER_PLACED
         elif source == "later":
             words = generated_types("later")
         else:
             with open(source, encoding="utf-8") as extra:
                 words = {w for line in extra for w in line.split()}
-        placed = sorted(set(placed) | {w for w in words if server_type(w)})
-    files = monster_varieties.load(ot_candidates(npcs, npc_rows, placed))
+        placed = sorted(set(placed) | {w for w in words if server_type(w)} | set(TOWN_WAYPOINTS)
+                        | set(LATER_OBJECTS))
+    bases = monster_bases()
+    files = monster_varieties.load(ot_candidates(npcs, npc_rows, placed, bases))
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
+    area_ids = [r["Id"] for r in dat.table("WorldAreas")]
     shops = npc_shops() if later else []
 
     talk = {}
     for r in dat.table("NPCTalk"):
         if r["NPCKey"] is not None and r["Category"] is not None:
-            talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids))
+            talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids, area_ids))
     rows = []
     for t in placed:
-        ot = ot_of(npcs, npc_rows, t, files)
+        ot = ot_of(npcs, npc_rows, t, files, bases)
         m = ot_components.merge(ot, files, {})
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
-        if "InteractionAction" not in m["components"][:m["read"]]:
+        if not served(t, m["components"][:m["read"]]):
             continue
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
@@ -129,6 +168,7 @@ def main():
         # ExpeditionQuestCatacombsUnlocked). Its presence also tells the Gateway the file is new enough to write a type
         # whose only unwritten component was Preload (the fallen Hooded One, HoodedMentorOldForest).
         rows[-1]["baseEvents"] = base_events(m)
+        rows[-1]["interaction"] = interaction(m)
         # A monster-shaped NPC (its .ot extends Metadata/Monsters/Monster: Lachlann, NPCs 299 / MonsterVarieties 198;
         # Delwyn, 693 / 2274): its MonsterVarieties row, which the server registers at the area's level (S→C 0x21) and
         # creates the object under ("<Id>@<level>"), and its LifeMultiplier for the life it is sent with.
@@ -138,7 +178,15 @@ def main():
                 print(f"{t}: a Monster component but no MonsterVarieties row: left out", file=sys.stderr)
                 rows.pop()
                 continue
-            rows[-1]["monster"] = variety
+            rows[-1]["monster"] = {k: variety[k] for k in ("row", "lifeMultiplier")}
+            rows[-1]["interaction"]["size"] = variety["objectSize"]
+        elif m.get("maximum_life"):
+            # An NPC with a Life that is no monster (the interlude's DjinnOrder): the life it is created with.
+            rows[-1]["maximumLife"] = m["maximum_life"]
+        stands = body(m, switches_collision(m["chain"], monster_varieties.read_text),
+                      rows[-1]["interaction"]["size"] if "monster" in rows[-1] else None)
+        if stands:
+            rows[-1]["body"] = stands
         if ot != t:
             rows[-1]["ot"] = ot
         if t in npc_rows:
@@ -152,19 +200,49 @@ def main():
     print(f"{len(rows)} types -> {out}", file=sys.stderr)
 
 
+def interaction(merged):
+    """What the client's interaction range is made of (0x141c264c5): Positioned's object_size (default 0) and the
+    InteractionAction's interaction_distance_override (left out without one)."""
+    keys = {"size": int(merged["positioned"].get("object_size", 0))}
+    distance = int(merged["interaction"].get("interaction_distance_override", 0))
+    return {**keys, "distance": distance} if distance else keys
+
+
+BLOCK_KEYS = ("block_quest_flag", "unblock_quest_flag", "block_quest_flag_all", "unblock_quest_flag_all",
+              "block_league_flag", "unblock_league_flag")
+
+
+def body(merged, switched=False, size=None):
+    """The body that stops the player's walk (1.0 0x1421804c0): a blocking type that is not static, its object_size (a monster-shaped one's
+    is its MonsterVarieties row's) and its flags; None without one. A type whose script takes its collision away or gives it
+    ("switched") gets none: the server does not follow those scripts, and a wrong body would close a way the client has open."""
+    keys = merged["positioned"]
+    if switched or str(keys.get("blocking", "false")).lower() != "true" or str(keys.get("static", "false")).lower() == "true":
+        return None
+    return {"size": int(keys.get("object_size", 0)) if size is None else size, **{k: keys[k] for k in BLOCK_KEYS if k in keys}}
+
+
+def switches_collision(chain, text):
+    """Whether a script in the type's .ot chain calls RemoveCollidability or MakeCollidable."""
+    return any(re.search(r"\b(?:RemoveCollidability|MakeCollidable)\s*\(", text(p + ".ot") or "") for p in chain)
+
+
 def map_checkpoints(misc_objects):
-    """The checkpoint types of the endgame maps, by their MiscObjects rows: the ordinary one and the boss's."""
-    return [r["EffectVirtualPath"] for r in misc_objects if r["Id"] in ("EndgameCheckpoint", "EndgameBossCheckpoint")]
+    """The checkpoint types of the endgame maps: the ordinary one and the boss's by their MiscObjects rows, and the boss
+    areas' own."""
+    return [r["EffectVirtualPath"] for r in misc_objects if r["Id"] in ("EndgameCheckpoint", "EndgameBossCheckpoint")] + list(BOSS_AREA_CHECKPOINTS)
 
 
 def base_events(merged):
-    """A type's "baseEvents": the start flag, and "bossCheckpoint" only where the .ot chain sets it to true."""
+    """A row's "baseEvents" (quest_objects.py writes the same): the Gateway leaves out a type that has a Preload and no
+    "baseEvents", since such a file does not say whether the type waits for a flag. "bossCheckpoint" only where the .ot
+    chain sets it to true."""
     keys = merged["base_events"]
-    boss = keys.get("set_boss_checkpoint", "").lower() == "true"
-    return {"serialisationStartFlag": keys.get("serialisation_start_flag") or None} | ({"bossCheckpoint": True} if boss else {})
+    boss = {"bossCheckpoint": True} if keys.get("set_boss_checkpoint", "").lower() == "true" else {}
+    return {"serialisationStartFlag": keys.get("serialisation_start_flag") or None, **boss}
 
 
-def talk_option(r, categories, flag_ids, offer_ids):
+def talk_option(r, categories, flag_ids, offer_ids, area_ids=()):
     """One NPCTalk row as the server's option (quest_objects.py writes the same).
 
     - "sets": the flags of column _5 that neither start nor finish names. _5 holds every flag the option sets: it has
@@ -174,6 +252,8 @@ def talk_option(r, categories, flag_ids, offer_ids):
       and finish are NEVER_SET); "Follow the Beast's trail" (286) TravelledToPlainsOfVastiri. Set with the finish flag.
     - "voiced": the row has NPCTextAudio (its talk plays in the window). 64 rows have both NPCTextAudio and
       triggerer.FinishNPCChat() (Finn's "Ominous Altars" 208/209, 7638/7639): their talk is heard before the chat ends.
+    - "areas": the areas the client offers the row in (WorldArea1, 141 rows of build 27491293): Varek's and Farrow's lines of
+      one town, and Matiki's three "Eye of Hinekora" (1661-1663), which set another flag in each place he is freed in.
     """
     def flags(v):
         return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
@@ -190,6 +270,11 @@ def talk_option(r, categories, flag_ids, offer_ids):
         option["sets"] = sets
     if r["NPCTextAudioKeys"]:
         option["voiced"] = True
+    # The line the client writes for the option, without its markup ("<italic>{Lioneye}"); "" for a row without one.
+    text = re.sub(r"<[^<>]*>\{([^{}]*)\}", r"\1", r.get("DialogueOption") or "").strip()
+    option["text"] = text
+    if r.get("WorldArea1"):
+        option["areas"] = [area_ids[i] for i in r["WorldArea1"]]
     if r["QuestRewardOffersKey"] is not None:
         option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
     return option
@@ -245,12 +330,12 @@ _MONSTER_ROWS = None
 
 
 def monster_rows(table=None):
-    """MonsterVarieties Id -> {"row", "lifeMultiplier"}: the client's object-type register files every MonsterVarieties
+    """MonsterVarieties Id -> {"row", "lifeMultiplier", "objectSize"}: the client's object-type register files every MonsterVarieties
     row (0x406 bytes) under its Id as it does the NPCs rows (GameObjectRegister 0x141e83130), and the monster-shaped NPCs'
     NPCs Id is their MonsterVarieties Id. `table` (the rows) is for the self-check; else the game's, read once."""
     global _MONSTER_ROWS
     if table is not None:
-        return {r["Id"]: {"row": i, "lifeMultiplier": r["LifeMultiplier"]} for i, r in enumerate(table)}
+        return {r["Id"]: {"row": i, "lifeMultiplier": r["LifeMultiplier"], "objectSize": r["ObjectSize"]} for i, r in enumerate(table)}
     if _MONSTER_ROWS is None:
         _MONSTER_ROWS = monster_rows(dat.table("MonsterVarieties"))
     return _MONSTER_ROWS
@@ -265,24 +350,40 @@ def npc_shops():
     return [(r["Id"], r["Shop"]) for r in dat.table("NPCShops")]
 
 
-def ot_candidates(npcs, npc_rows, types):
-    """The types whose .ot ot_of may choose, to load first: each type's own and the one its NPCs row names."""
-    return sorted(set(types) | {npcs[npc_rows[t]]["Metadata"] for t in types if t in npc_rows and npcs[npc_rows[t]]["Metadata"]})
-
-
-def ot_of(npcs, npc_rows, type_id, files):
-    """The .ot a type is created from: its own when the game has one (files: monster_varieties.load of ot_candidates),
-    else the one its NPCs row's Metadata column names. The client's object-type register files every NPCs row under its
-    Id on that .ot (row +0x10; PoE1's Agents/docs/protocol/17-npcs.md "Types without an .ot", PoE2's GameObjectRegister
-    0x141e83130, PORTING-POE2.md wave 68), so a room may place an Id with no .ot of its own: the Grelwood's
+def ot_of(npcs, npc_rows, type_id, files, bases=None):
+    """The .ot an object type is built from, as the 1.0 client's type loader finds it (build 27491293, 0x142b0e6c0): the
+    file "<Id>.ot" when the bundles have one; only without it (or for a name with an "@") the type its GameObjectRegister
+    entry names (0x1421a5290 files every NPCs row under its Id on its Metadata column, row +0x10, and after them every
+    MonsterVarieties row on its base type, which replaces the first: the Expedition's Dannig, NPC.ot in NPCs). So a room may place an Id with no .ot of its own: the Grelwood's
     Metadata/NPC/Four_Act1/UnaTreeSummonKneeling is Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot, G1_2's
-    ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot. The object keeps the Id (its 0x2f7 type, the row the client
-    takes the dialogue from).
-    An own .ot comes first: the caravan's MarakethMatriarchWalk names MarakethMatriarchCouncil, but the client reads her
-    own .ot's Stats and Pathfinding. With the Council's components it failed on her ("Buffer Underflow") and never left
-    the loading screen (live 2026-12-24, build 27491293; with her own it enters the town)."""
+    ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot. But Corrupted Expanse's AsalaExpanse, whose Metadata says
+    Metadata/NPC/NPC, has an AsalaExpanse.ot, which adds a Transitionable and a StateMachine: built as NPC.ot it ended the
+    client with "Buffer Underflow" on entering G6_1 (2026-12-24), as the caravan's MarakethMatriarchWalk did with the Metadata's
+    MarakethMatriarchCouncil (its own .ot's Stats and Pathfinding were missing, live 2026-12-24).
+    The object keeps the Id (its 0x2f7 type, the row the client takes the dialogue from).
+    `files`: the parsed .ot files, loaded for every name (ot_candidates); `bases`: monster_bases()."""
+    if type_id in files:
+        return type_id
+    if (bases or {}).get(type_id):
+        return bases[type_id]
     row = npc_rows.get(type_id)
     return type_id if type_id in files or row is None else npcs[row]["Metadata"] or type_id
+
+
+def ot_candidates(npcs, npc_rows, types, bases=None):
+    """The .ot names ot_of chooses from, to load."""
+    return sorted(set(types) | {npcs[npc_rows[t]]["Metadata"] for t in types if t in npc_rows and npcs[npc_rows[t]]["Metadata"]}
+                  | {bases[t] for t in types if (bases or {}).get(t)})
+
+
+def monster_bases():
+    """MonsterVarieties Id -> its base type. A row with an InheritsFrom has further parents, which ot_of's single name
+    cannot say: no NPC is such a row in 1.0 (the check stops the generator if one appears)."""
+    mixed = {r["Id"] for r in dat.table("MonsterVarieties") if r["InheritsFrom"]} & {r["Id"] for r in dat.table("NPCs")}
+    mixed = {t for t in mixed if t.startswith(PREFIXES) or "/NPC/" in t}
+    if mixed:
+        raise SystemExit(f"NPCs with a MonsterVarieties InheritsFrom: {sorted(mixed)}")
+    return {r["Id"]: r["BaseMonsterTypeIndex"] for r in dat.table("MonsterVarieties")}
 
 
 def talk_fields(npcs, row, talk):

@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 namespace GameServer.Core.World;
 
 /// <summary>
-/// The characters' open town portals (PORTING-POE2.md, "Town portal"): one per character, opened by the HUD's
+/// The characters' open town portals (PORTING-POE2.md, "Town portal"): one per character (by its id, <see cref="Protocol.Instance.InstanceSessionPoe2.PortalKey"/>), opened by the HUD's
 /// "Create a Portal to Town" (C→S 0xd0) or a Portal Scroll. It stands in the area it was opened in (that instance) and
 /// leads to the act's town; the town shows a portal back beside one of its TownPortal markers. Kept in the Gateway's
 /// memory, as PoE1's OpenPortals: a Gateway restart drops the client to the login anyway.
@@ -14,6 +14,7 @@ public static class Poe2TownPortals
     /// the town it leads to.</summary>
     public sealed record Open(ushort Area, ulong Instance, int X, int Y, ushort Town)
     {
+        /// <summary>The waystone run it was cast in; null outside a map.</summary>
         public MapCast? FromMap { get; init; }
     }
 
@@ -22,6 +23,13 @@ public static class Poe2TownPortals
     public sealed class MapCast(Poe2Waystones.MapRun run)
     {
         public Poe2Waystones.MapRun Run { get; } = run;
+    }
+
+    /// <summary>The run's level was made again in <paramref name="instance"/>: the portal cast in it leads there.</summary>
+    internal static void Follow(string character, Poe2Waystones.MapRun run, ulong instance)
+    {
+        if (Of(character) is { FromMap: { } cast } portal && ReferenceEquals(cast.Run, run))
+            ByCharacter.TryUpdate(character, portal with { Instance = instance }, portal);
     }
 
     static readonly ConcurrentDictionary<string, Open> ByCharacter = new(StringComparer.Ordinal);

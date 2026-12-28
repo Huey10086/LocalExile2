@@ -58,6 +58,7 @@ public sealed partial class InstanceSessionPoe2
         var slot = InstanceNpcsPoe2.SaleOfferSlot;
         _saleMine = new(mine, slot.Width, slot.Height, InstanceNpcsPoe2.ShopManager);
         _saleTheirs = new(theirs, slot.Width, slot.Height, InstanceNpcsPoe2.ShopManager);
+        _saleQuoted = _saleMine.Revision;
         _saleNpc = npc;
         yield return InstanceInventoriesPoe2.AddInventory(mine, slot, InstanceNpcsPoe2.ShopManager);
         yield return InstanceInventoriesPoe2.AddInventory(theirs, slot, InstanceNpcsPoe2.ShopManager);
@@ -135,8 +136,10 @@ public sealed partial class InstanceSessionPoe2
     // (`shown` null) and takes the last quote.
     private IReadOnlyList<byte[]> AcceptSale(uint? shown = null)
     {
-        if (_saleMine is not { } mine || mine.Items.Count == 0) return [];
-        if (mine.Revision != _saleQuoted || (shown is { } revision && revision != _saleTheirs!.Revision)) return [.. Quote()];
+        if (_saleMine is not { } mine) return [];
+        if (mine.Revision != _saleQuoted) return [.. Quote()];   // also when the currency destroyed the last item
+        if (mine.Items.Count == 0) return [];
+        if (shown is { } revision && revision != _saleTheirs!.Revision) return [.. Quote()];
         // Revalidate every item on acceptance. The quote omits ineligible items, but accepting clears the entire grid.
         if (mine.Items.Any(e => _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is not { } type || !CanSell(e.Item, type)))
             return [];
@@ -154,21 +157,14 @@ public sealed partial class InstanceSessionPoe2
             return [.. given, InstanceNpcsPoe2.TradeClose(0, accepted: true), .. EndDialogue()];
         }
         int total = SaleTotal();
-        if (total > uint.MaxValue - _gold) return [];   // leave the offer intact until the entire quote fits
+        if (total > uint.MaxValue - _gold) return [];   // the offer stays until the whole quote fits
+        using var together = mine.Items.Any(e => IsIdol(e.Item)) ? SaveTogether() : default;   // as Sell
         _gold += (uint)total;
-        // Each item goes to the Buyback list as a quick sale does, at its own part of the total: what the quote drops by
-        // when it leaves the offer.
-        var bought = new List<SoldItem>();
-        foreach (var e in mine.Items.ToList())
-        {
-            mine.Remove(e.Id);
-            int left = SaleTotal();
-            bought.Add(new(e.Item, _itemTypesByHash[e.Item.TypeHash], total - left));
-            total = left;
-        }
+        // Each item goes to the Buyback list at its own price, as a quick sale does.
+        List<SoldItem> bought = [.. mine.Items.Select(e => (e.Item, Type: _itemTypesByHash[e.Item.TypeHash])).Select(s => new SoldItem(s.Item, s.Type, SellPrice(s.Item, s.Type)))];
         (_saleMine, _saleTheirs) = (null, null);
         TradeChanged();
-        byte[][] sold = [GoldMessage(), .. RememberSold(bought), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
+        byte[][] sold = [GoldMessage(), .. IdolsSold(mine.Items.Select(e => e.Item)), .. RememberSold(bought), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
         return _shop.Count > 0 ? [.. sold, .. OpenSale(_saleNpc)] : [.. sold, .. EndDialogue()];
     }
 

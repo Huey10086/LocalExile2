@@ -28,12 +28,25 @@ dotnet test GameServer.slnx -c Release --no-build
 
 Set `$env:Game_POE2_BUILD = '1.0'` to return to the default. For private tests, generate and verify a separate stage for each profile. Use the same profile when running the tests, Auth and Gateway.
 
+While you work, a quick set shows most mistakes in a small part of the time: it leaves out the test methods that take five seconds or more, which carry `[Trait("Speed", "Slow")]`.
+
+```powershell
+dotnet test tests/GameServer.Core.Tests -c Release --no-build --filter "Speed!=Slow"
+```
+
+The quick set proves nothing about the slow tests. Finished work and every merge still need the full unfiltered run above. `python -B scripts/dev/slow_tests.py --mark <folder with the trx files of a full run>` brings the marks in line with the measured times; without `--mark` it only lists the differences.
+
+xUnit runs the classes side by side, but the tests of one class one after another. Give a long subject several classes with a shared base (`SpiritKitPoe2`, `SkillSurveyKitPoe2`) instead of one partial class.
+
+A test result must not depend on luck or on what runs next to it. A test that sets a server switch, the served areas or an environment variable goes in a class with `[Collection(SharedState.Name)]` that derives from `SharedState` ([tests/Shared](../tests/Shared/SharedState.cs)): those run alone, and the server's static state is put back after each test. `SharedStateGuard` fails for a class that needs this and lacks it, and for a random generator without a seed. `Game_TEST_ORDER=<n>` runs the tests in the n-th random order and `Game_TEST_SEED=<n>` with other rolls.
+
 For data tools, walkmaps and contributor queue changes, run the following with Python 3.11 or newer. These tests use local synthetic inputs and simulated GitHub responses.
 
 ```powershell
 python -B -m unittest discover -s scripts/re/poe2 -p "test_*.py"
 python -B -m unittest discover -s scripts/walkmaps -p "test_*.py"
 python -B scripts/dev/test_poe2_work.py
+python -B scripts/dev/test_slow_tests.py
 ```
 
 ## Project map

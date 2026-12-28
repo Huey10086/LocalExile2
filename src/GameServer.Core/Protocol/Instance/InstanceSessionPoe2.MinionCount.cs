@@ -17,7 +17,7 @@ public sealed partial class InstanceSessionPoe2
         if ((_minions.Count == 0 && _listedMinions.Count == 0) || !Poe2Build.Is101) return null;
         var now = new Dictionary<uint, InstanceMinionListPoe2.Change>();
         foreach (var m in _minions)
-            if (InstanceMinionListPoe2.TypeOf(m.Monster.VarietyId) is { } type && PlayerHasSkill(m.SkillId))
+            if (ListedType(m) is { } type && PlayerHasSkill(m.SkillId))
                 now[m.Id] = new(m.Id, m.SkillId, type);
         var changes = new List<InstanceMinionListPoe2.Change>();
         foreach (var old in _listedMinions.Values)
@@ -28,6 +28,10 @@ public sealed partial class InstanceSessionPoe2
         _listedMinions = now;
         return InstanceMinionListPoe2.Update(PlayerId, changes);
     }
+
+    // The MinionType row of the skill's own effect (gems.json); without it by the variety.
+    private uint? ListedType(Minion m) => _deployed.TryGetValue(m.Id, out var entry) && entry.Type is > 0 and < InstanceMinionListPoe2.TypeCount
+        ? (uint)entry.Type : InstanceMinionListPoe2.TypeOf(m.Monster.VarietyId);
 
     private bool PlayerHasSkill(uint skillId)
     {

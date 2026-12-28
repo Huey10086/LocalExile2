@@ -12,7 +12,9 @@ public sealed partial class InstanceSessionPoe2
         var inventory = worn ?? (click.InventoryId == _mainInventory.InventoryId ? _mainInventory : null);
         if (inventory?.Find(click.ItemId) is not { } host
             || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type) || !Poe2Items.IsBejewelled(type)) return null;
-        if (click.Socket >= host.Item.Sockets.Count) return [];
+        // "Mirrored copies cannot be modified": a copy's jewels are its own for good (inferred for its sockets), else each
+        // Mirror would hand out the jewels again.
+        if (host.Item.Mirrored || click.Socket >= host.Item.Sockets.Count) return [];
 
         int index = (int)click.Socket;
         var sockets = host.Item.Sockets.ToArray();
@@ -21,7 +23,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (!sockets[index].IsEmpty || _cursor.Items.FirstOrDefault() is not { } held
                 || held.Item.StackSize != 1 || !_itemTypesByHash.TryGetValue(held.Item.TypeHash, out var jewel)
-                || !Poe2Items.IsJewel(jewel) || _cursor.Remove(held.Id) is not { } gone) return [];
+                || !Poe2Items.IsJewel(jewel) || !Poe2Crafting.JewelAllowed(jewel.Hash, host.Item, type, _modTable, Poe2Uniques.Current)
+                || _cursor.Remove(held.Id) is not { } gone) return [];
             sockets[index] = sockets[index] with { Gem = held.Item };
             cursor = gone;
         }

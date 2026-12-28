@@ -6,7 +6,7 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>The server's GEAL on the client's objects: a client Function's call (S→C 0x2ba) and GEAL variables
-/// (S→C 0x304), and the <c>/geal</c> test command.</summary>
+/// (S→C 0x2fe), and the <c>/geal</c> test command.</summary>
 public class GealPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -56,7 +56,7 @@ public class GealPoe2Tests
         var m = InstanceGealPoe2.SetVariables(0x1005, ("pre_fight_dialogue_1", 3));
         var hash = BitConverter.GetBytes(InstanceGealPoe2.NameHash("pre_fight_dialogue_1"));   // little-endian
 
-        Assert.Equal("0304" + "00001005" + "00000000" + "00" + "0000" + "0C" + "01" + Convert.ToHexString(hash) + "00"
+        Assert.Equal("02FE" + "00001005" + "00000000" + "00" + "0000" + "0C" + "01" + Convert.ToHexString(hash) + "00"
             + "01" + "0B" + "03000000", Convert.ToHexString(m));
     }
 
@@ -84,7 +84,7 @@ public class GealPoe2Tests
     }
 
     [Fact]
-    public void A_function_sends_its_rolled_variable_first_only_on_supported_builds()
+    public void A_function_sends_its_rolled_variable_first()
     {
         var session = Session();
         var f = Poe2ClientFunctions.Of(Poe2ClientFunctions.Geonor, "first_encounter")!;
@@ -92,12 +92,6 @@ public class GealPoe2Tests
         for (int n = 0; n < 20; n++)
         {
             var sent = session.CallClientFunction(0x1234, f).ToList();
-            if (Poe2Build.Is100)
-            {
-                // No known variable packet for 1.0. Only the call itself is sent.
-                Assert.Equal(InstanceGealPoe2.CallFunction(0x1234, "first_encounter"), Assert.Single(sent));
-                continue;
-            }
             Assert.Equal(2, sent.Count);
             Assert.Equal(InstanceGealPoe2.SetVariablesId, Id(sent[0]));
             int value = BitConverter.ToInt32(sent[0], sent[0].Length - 4);

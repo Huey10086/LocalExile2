@@ -303,6 +303,22 @@ public class GuildPoe2Tests
         Assert.Empty(saves.Moves[^1].Guild);
     }
 
+    // Shards become their orb in a guild tab once the client has it, and the guild's stash is saved.
+    [Fact]
+    public void A_full_stack_of_shards_becomes_its_orb_in_an_opened_guild_tab()
+    {
+        var saves = new Saves();
+        var session = InWorld(saves, new SavedGuild("Exiles", "EXL"), guildStash: [new(GuildTab0, 3, 1, Wisdom.Hash, 10)], objects: [GuildStash(220, 200)]);
+        session.CraftingData = new(new Dictionary<string, int>(), [], []) { Shards = new Dictionary<string, (int, string)> { [Wisdom.Id] = (10, Wisdom.Id) } };
+        session.Tick(0.1);
+        Assert.Equal(10, session.GuildStashTab(0).Single().Item.StackSize);
+        session.Handle(Click(session.ServerObjectId(0)), 0.2);
+        session.Tick(3);
+        session.Tick(3.1);
+        Assert.Equal((1, 3, 1), (session.GuildStashTab(0).Single().Item.StackSize, session.GuildStashTab(0).Single().X, session.GuildStashTab(0).Single().Y));
+        Assert.Equal([new SavedItem(GuildTab0, 3, 1, Wisdom.Hash, 1)], saves.Moves[^1].Guild);
+    }
+
     [Fact]
     public void Ctrl_click_with_the_guild_stash_open_uses_the_guild_tabs()
     {
@@ -379,6 +395,27 @@ public class GuildPoe2Tests
         Assert.Single(session.GuildStashTab(0));
         Assert.Contains(new SavedItem(GuildTab0, 0, 0, 12345, 1), session.SavedGuildStash);
         Assert.Equal(2, session.SavedGuildStash.Count);
+    }
+
+    [Fact]
+    public void A_guild_stash_stack_above_the_items_own_size_comes_back_in_stacks_of_it()
+    {
+        var saves = new Saves();
+        var guild = new SavedGuild("Exiles", "EXL");
+        var session = InWorld(saves, guild, items: [new(Main, 0, 0, Wisdom.Hash, 5)], guildStash: [new(GuildTab0, 0, 0, Wisdom.Hash, 300)], objects: [GuildStash(220, 200)]);
+        Assert.Equal([20, 40, 40, 40, 40, 40, 40, 40], session.GuildStashTab(0).Select(e => (int)e.Item.StackSize).Order());
+
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        session.Tick(3);
+        session.Handle(GridPickUp(Main, session.MainInventory.Single().Id), 3);
+        session.Handle(GridPlace(GuildTab0, 2, 2), 3);
+        Assert.Equal(305, saves.Moves[^1].Guild.Sum(i => i.Stack));
+
+        // One free cell: the rest is kept, and no other item loses its cell to it.
+        var full = InWorld(saves, guild, guildStash: [new(GuildTab0, 0, 0, Wisdom.Hash, 300), .. Enumerable.Range(1, 143).Select(i => new SavedItem(GuildTab0, (byte)(i % 12), (byte)(i / 12), Wisdom.Hash, 1))]);
+        Assert.Equal(144, full.GuildStashTab(0).Count);
+        Assert.Contains(full.SavedGuildStash, i => i.Stack == 260);
+        Assert.Equal(443, full.SavedGuildStash.Sum(i => i.Stack));
     }
 
     [Fact]

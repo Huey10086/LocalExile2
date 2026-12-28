@@ -14,7 +14,10 @@ static class Poe2Census
 {
     public sealed record Row(string Id, int Act, int Type, bool Town, int Topologies, string Kinds, string Status, string? Stage,
         string? Error, long Ms, int Width, int Height, int Walkable, int Doodads, int Exits, int ExitsIndexed, int Waypoints,
-        int Arrivals, int Checkpoints, int Connections, string[] Unreached, string[] ExitDetails, uint TileHash, string? DoodadNote);
+        int Arrivals, int Checkpoints, int Connections, string[] Unreached, string[] ExitDetails, uint TileHash, string? DoodadNote)
+    {
+        public uint Seed { get; init; }
+    }
 
     /// <summary>`poe2 tdtscan [path regex]`: every .tdt's walkability part through <see cref="TileWalk.Parse"/>, counted
     /// by version and result, with the first failures.</summary>
@@ -30,12 +33,156 @@ static class Poe2Census
             if (data is null) continue;
             int version = BitConverter.ToInt32(data, 0);
             string result;
-            try { result = TileWalk.Parse(data) is null ? "null" : "ok"; }
+            try { result = (TileWalk.Parse(data) is null ? "null" : "ok") + ", vertices " + Vertices(data); }
             catch (Exception e) { result = e.Message; if (shown++ < 15) Console.WriteLine($"{p} v{version}: {e.Message}"); }
             string k = $"v{version} {result}";
             counts[k] = counts.GetValueOrDefault(k) + 1;
         }
         foreach (var (k, n) in counts.OrderBy(k => k.Key)) Console.WriteLine($"{n,7} {k}");
+        return 0;
+    }
+
+    /// <summary>Whether the bytes at <see cref="TileWalk.VerticesAt"/> are the tile's vertex block: string offsets whose
+    /// four corners are the key's corner grounds, or heights whose corners are the key's.</summary>
+    static string Vertices(byte[] d)
+    {
+        int at = TileWalk.VerticesAt(d), flagsAt = TileWalk.FlagsAt(d, out var baseTile, out byte own);
+        if (at < 0) return baseTile is not null && (own & 8) == 0 ? "none" : "unread";
+        int key = flagsAt - 50, w = d[key + 20], h = d[key + 21], n = (w + 1) * (h + 1), table = BitConverter.ToInt32(d, 4);
+        int flags = BitConverter.ToUInt16(d, flagsAt), heights = at + ((flags & 2) != 0 ? 4 * n : 0), end = heights + ((flags & 1) != 0 ? n : 0);
+        if (end + (baseTile is null ? 8 : 0) > d.Length) return "past the end";
+        int[] corners = [0, w, n - 1, n - 1 - w];
+        bool Text(int p) => BitConverter.ToUInt32(d, p) is var o && (o == uint.MaxValue || o < table);
+        if ((flags & 2) != 0 && !Enumerable.Range(0, n).All(i => Text(at + 4 * i))) return "wrong strings";
+        if (baseTile is null && !(Text(end) && Text(end + 4))) return "wrong strings after";
+        if ((flags & 2) != 0 && corners.Where((c, i) => BitConverter.ToUInt32(d, at + 4 * c) != BitConverter.ToUInt32(d, key + 22 + 4 * i)).Any()) return "other corner grounds";
+        if ((flags & 1) != 0 && corners.Where((c, i) => d[heights + c] != d[key + 38 + i]).Any()) return "other corner heights";
+        return "ok";
+    }
+
+    /// <summary>`poe2 mappoints [seed] [area regex]`: one JSON line per map (its bosses, whether the ground by its return
+    /// portal can be walked, the points and objects that can say where a boss stands).</summary>
+    public static int MapPoints(string[] args)
+    {
+        uint seed = args.Length > 0 && uint.TryParse(args[0], out uint s) ? s : 1;
+        var filter = new Regex(args.Skip(args.Length > 0 && uint.TryParse(args[0], out _) ? 1 : 0).FirstOrDefault() ?? "^Map");
+        var read = Poe2.Open().Read;
+        if (Poe2EndgameData.Load(read) is not { } endgame) return 1;
+        var boss = new Regex("(?i)boss|Metadata/Monsters/|PathMarkers|arena");
+        foreach (string id in endgame.Areas.Select(a => a.Id).Where(id => filter.IsMatch(id)).Concat(args.Where(a => Regex.IsMatch(a, @"^G\d\w*$"))))
+        {
+            try
+            {
+                var level = Poe2Level.Generate(Poe2.Files(), read, id, seed);
+                var portal = level.Objects.FirstOrDefault(o => o.Type.EndsWith("/MapReturnPortal", StringComparison.Ordinal));
+                bool Walk(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 1;
+                int Ground(int x, int y) => Enumerable.Range(0, 200).FirstOrDefault(r => Enumerable.Range(-r, 2 * r + 1)
+                    .Any(d => Walk(x + d, y - r) || Walk(x + d, y + r) || Walk(x - r, y + d) || Walk(x + r, y + d)), -1);
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    area = id, bosses = endgame.Rules.BossesOf(id), portal = portal is null ? null : new[] { portal.X, portal.Y },
+                    portalWalkable = portal is not null && Walk(portal.X, portal.Y),
+                    points = level.Points.Where(p => boss.IsMatch(p.Name)).Select(p => $"{p.Name} ({p.X}, {p.Y}) {Path.GetFileName(p.Room)}, ground {Ground(p.X, p.Y)} cells away"),
+                    objects = level.Objects.Where(o => boss.IsMatch(o.Type)).GroupBy(o => o.Type)
+                        .Select(g => $"{g.Key} x{g.Count()} ({g.First().X}, {g.First().Y}) {Path.GetFileName(g.First().Room)}, ground {Ground(g.First().X, g.First().Y)} cells away"),
+                }));
+            }
+            catch (Exception e) { Console.WriteLine(JsonSerializer.Serialize(new { area = id, error = e.Message.Split('\n')[0] })); }
+            finally { Shared.ResetHooks(); }
+        }
+        return 0;
+    }
+
+    /// <summary>`poe2 clientlog &lt;Client.txt&gt; [area regex]`: every level the client logged ("Generating level N area
+    /// … with seed S", then "Tile hash: H") generated here at its seed, and whether the hash is the client's.</summary>
+    public static int ClientLog(string[] args)
+    {
+        var filter = new Regex(args.Length > 1 ? args[1] : "^Map");
+        var wanted = new Dictionary<(string Area, uint Seed), uint>();
+        (string Area, uint Seed)? current = null;
+        using (var log = new StreamReader(new FileStream(args[0], FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+            while (log.ReadLine() is { } line)
+                if (Regex.Match(line, @"Generating level \d+ area ""(\w+)"" with seed (\d+)") is { Success: true } g)
+                    current = (g.Groups[1].Value, uint.Parse(g.Groups[2].Value));
+                else if (current is { } at && Regex.Match(line, @"Tile hash: (\d+)") is { Success: true } h)
+                {
+                    if (filter.IsMatch(at.Area)) wanted[at] = uint.Parse(h.Groups[1].Value);
+                    current = null;
+                }
+        // --conquerors: a level that differs is tried with each feature of the Conquerors league, which the official server chooses
+        // by area stats that no log tells (Poe2LeagueFeatures).
+        var supplies = new List<string>();
+        if (args.Contains("--conquerors"))
+        {
+            var features = Poe2Area.Table(Poe2.Open().Read, "ExtraTerrainFeatures");
+            supplies.AddRange(Enumerable.Range(0, features.Count).Select(r => features.String(r, 0)).Where(id => id.StartsWith("Conquerors", StringComparison.Ordinal)));
+        }
+        string? With(string id, uint seed, uint hash)
+        {
+            var area = supplies.Count == 0 ? null : Poe2Area.Load(Poe2.Open().Read, id, 1);
+            bool Fits(AreaInfo tried)
+            {
+                try { return LevelGenerator.Generate(Poe2.Files(), tried, seed, Poe2Level.DefaultVariant, notes: []).Grid.Hash() == hash; }
+                catch (Exception e) when (e is InvalidOperationException or InvalidDataException or NotSupportedException or FileNotFoundException) { return false; }
+            }
+            foreach (string feature in supplies)
+                if (Fits(area! with { Conquerors = feature })) return feature;
+            // --chances: map mods and the Atlas change the chances of Breaches and stone circles too. A chance of 0 or in whole
+            // hundreds draws nothing, 1 and 99 stand for a roll that failed or succeeded.
+            if (supplies.Count > 0 && args.Contains("--chances"))
+                foreach (string feature in new[] { "ConquerorsSuppliesNoMonsters", "ConquerorsSuppliesEzomyte" })
+                    foreach (int breach in new[] { 99, 0, 1, 100 })
+                        foreach (int circles in new[] { -1, 0, 1, 99, 100 })
+                        {
+                            var own = area!.LeagueChance;
+                            int Chance(int at) => at switch { 0x40 => breach, 0x64 when circles >= 0 => circles, _ => own?.Invoke(at) ?? 0 };
+                            if (Fits(area with { Conquerors = feature, LeagueChance = Chance })) return $"{feature}, breach {breach}, circles {circles}";
+                        }
+            return null;
+        }
+        int same = 0, stopped = 0;
+        foreach (var ((area, seed), hash) in wanted.OrderBy(w => w.Key))
+        {
+            var row = One(area, seed);
+            bool ok = row.TileHash == hash;
+            if (!ok && With(area, seed, hash) is { } league)
+            {
+                same++;
+                Console.WriteLine($"same      {area} seed {seed}: client {hash}, with {league}");
+                continue;
+            }
+            if (ok) same++; else if (row.Error is not null) stopped++;
+            Console.WriteLine($"{(ok ? "same" : row.Error is null ? "DIFFERENT" : "STOPPED"),-9} {area} seed {seed}: client {hash}, here {row.TileHash} {row.Error}");
+        }
+        Console.WriteLine($"{wanted.Count} levels: {same} same, {wanted.Count - same - stopped} different, {stopped} stopped");
+        return 0;
+    }
+
+    /// <summary>`poe2 which &lt;area&gt; &lt;seed&gt; &lt;tile hash&gt;`: the area generated with each of its topologies in each orientation, the
+    /// world map's choice left out, to find which of them the client logged that hash for.</summary>
+    public static int Which(string[] args)
+    {
+        var (id, seed, wanted) = (args[0], uint.Parse(args[1]), uint.Parse(args[2]));
+        var files = Poe2.Files();
+        var area = Poe2Area.Load(Poe2.Open().Read, id, 1);
+        int tried = 0, found = 0;
+        foreach (var t in area.Topologies.DistinctBy(t => (t.Graph, t.Variant)))
+            for (int o = 0; o < 8; o++)
+            {
+                // Act 99 has no world map, so the one topology and orientation left is what the pick takes.
+                var one = area with { Act = 99, Topologies = [t with { Orientations = [o] }] };
+                string result;
+                try
+                {
+                    var r = LevelGenerator.Generate(files, one, seed, t.Variant, notes: []);
+                    result = r.Grid.Hash().ToString();
+                    if (r.Grid.Hash() == wanted) { result += " MATCH"; found++; }
+                }
+                catch (Exception e) { result = e.Message.Split('\n')[0]; }
+                tried++;
+                Console.WriteLine($"{Path.GetFileName(t.Graph)} v{t.Variant} o{o}: {result}");
+            }
+        Console.WriteLine($"{tried} tried, {found} match");
         return 0;
     }
 
@@ -45,18 +192,21 @@ static class Poe2Census
         var rest = args.Skip(args.Length > 0 && uint.TryParse(args[0], out _) ? 1 : 0).ToList();
         string? outFile = Option(rest, "--out");
         int timeout = int.TryParse(Option(rest, "--timeout"), out int t) ? t : 60;
+        // --seeds 1-100: each area on all of them, one after the other (the game files are read once); each line then names
+        // its seed.
+        var seeds = Option(rest, "--seeds")?.Split('-') is [var from, var to] ? (First: uint.Parse(from), Last: uint.Parse(to)) : (First: seed, Last: seed);
         var filter = rest.FirstOrDefault(a => !a.StartsWith("--")) is { } f ? new Regex(f, RegexOptions.IgnoreCase) : null;
 
         var read = Poe2.Open().Read;
         var areas = Poe2Area.Table(read, "WorldAreas");
         var ids = Enumerable.Range(0, areas.Count).Where(r => areas.RefList(r, 0x60).Length > 0).Select(r => areas.String(r, 0))
             .Where(id => filter is null || filter.IsMatch(id)).ToList();
-        Console.Error.WriteLine($"census: {ids.Count} areas with topologies, seed {seed}");
+        Console.Error.WriteLine($"census: {ids.Count} areas with topologies, seeds {seeds.First} to {seeds.Last}");
         using var writer = outFile is null ? null : new StreamWriter(outFile, append: false);
         int hangs = 0;
-        foreach (var id in ids)
+        foreach (var (id, at) in ids.SelectMany(id => Enumerable.Range(0, (int)(seeds.Last - seeds.First + 1)).Select(i => (id, seeds.First + (uint)i))))
         {
-            var task = Task.Run(() => One(id, seed));
+            var task = Task.Run(() => One(id, at));
             Row row;
             if (!task.Wait(TimeSpan.FromSeconds(timeout)))
             {
@@ -65,7 +215,7 @@ static class Poe2Census
                 if (hangs >= 4) { Console.Error.WriteLine("census: 4 hangs, stopping"); Print(row, writer); break; }
             }
             else row = task.Result;
-            Print(row, writer);
+            Print(row with { Seed = at }, writer);
         }
         return 0;
     }

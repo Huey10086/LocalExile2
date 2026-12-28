@@ -65,7 +65,7 @@ public class NpcDialoguePoe2Tests
             Assert.True(o.AwaitsSummon);
             Assert.False(o.Present(new HashSet<string> { Poe2QuestObjects.UnaTreeSummoned }));
             Assert.Equal(["spikesused", "walk"], o.InPlaceParts);
-            Assert.True(ServerObjectPoe2.CanSerialize(o.TypePath, o.Components));
+            Assert.True(ServerObjectPoe2.CanSerialize(o.Components));
             // Released: she walks to the kneeling Una (walk 1; her create_state_walk_1 hides her on a later entry).
             Assert.Equal(1, o.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).State("walk"));
         }
@@ -225,13 +225,16 @@ public class NpcDialoguePoe2Tests
 
     [Theory]
     // The endgame hub's options (NPCTalk scripts) against the client's screen table (0x142f6a750, 84 entries).
-    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 0 ); triggerer.FinishNPCChat();", 0x1e, 0u)]   // Alva, Select Hideout
-    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 1 ); triggerer.FinishNPCChat();", 0x1e, 1u)]   // Select Guild Hideout
-    [InlineData("triggerer.SendOpenScreen( AtlasPassiveTreeScreen, 1 );  triggerer.FinishNPCChat();", 0x0d, 1u)]  // Doryani, Refund Atlas Passives
-    [InlineData("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );\r\ntriggerer.FinishNPCChat();", 0x41, 1u)]
-    public void An_option_screen_is_the_client_table_kind(string script, int kind, uint argument)
+    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 0 ); triggerer.FinishNPCChat();", 0x1e, 0u, 0u, 0u)]   // Alva, Select Hideout
+    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 1 ); triggerer.FinishNPCChat();", 0x1e, 1u, 0u, 0u)]   // Select Guild Hideout
+    [InlineData("triggerer.SendOpenScreen( AtlasPassiveTreeScreen, 1 );  triggerer.FinishNPCChat();", 0x0d, 1u, 0u, 0u)]  // Doryani, Refund Atlas Passives
+    [InlineData("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );\r\ntriggerer.FinishNPCChat();", 0x41, 1u, 0u, 0u)]
+    [InlineData("triggerer.SendOpenScreen( WaypointScreen, 0, 3 ); triggerer.FinishNPCChat();", 0x00, 0u, 3u, 0u)]        // the port's ship
+    [InlineData("triggerer.SendOpenScreen( WaypointScreen, this, 3 ); triggerer.FinishNPCChat();", 0x00, 7u, 3u, 0u)]     // Makoru, Set Sail
+    [InlineData("triggerer.SendOpenScreen( WaypointScreen, 0, 9, GetObjectId() ); triggerer.FinishNPCChat();", 0x00, 0u, 9u, 7u)]
+    public void An_option_screen_is_the_client_table_kind(string script, int kind, uint a, uint b, uint c)
     {
-        Assert.Equal(((byte)kind, argument), Poe2Screens.Parse(script));
+        Assert.Equal(((byte)kind, a, b, c), Poe2Screens.Parse(script, self: 7));
     }
 
     [Fact]
@@ -282,8 +285,10 @@ public class NpcDialoguePoe2Tests
 
         var sent = session.Handle(Option(9), 1);
 
-        // One replacement (the unidentified magic wand; the identified one and the normal one stay), then the options.
-        Assert.Equal(["00DE", "00A3"], sent.Select(m => Convert.ToHexString(m, 0, 2)));
+        // One replacement (the unidentified magic wand; the identified one and the normal one stay), the chat line that counts
+        // it (ClientStrings row 7074), then the options.
+        Assert.Equal(["00DE", "0018", "00A3"], sent.Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.Equal(InstanceShopPoe2.ChatLine("1 Item identified"), sent[^2]);
         Assert.Equal(InstanceNpcsPoe2.Talk(npc), sent[^1]);
         Assert.DoesNotContain(saved[^1], s => s.Unidentified);
         Assert.Equal(npc, session.TalkingTo);

@@ -30,7 +30,7 @@ public class SprintFallPoe2Tests
         """);
 
     // Every roll the lowest: a shield blocks, and an evasion that can stop the hit does.
-    sealed class Zeros : Random { public override int Next(int maximum) => 0; }
+    sealed class Zeros : SteadyRandom { public override int Next(int maximum) => 0; }
 
     // A fight walked frame by frame: what the client got, and when.
     sealed class Fight
@@ -120,8 +120,7 @@ public class SprintFallPoe2Tests
         Assert.InRange(fight.IndexOf(StunPoe2.BaseHeavyStunDurationKey, 3000), 0, hit);
         Assert.InRange(fight.IndexOf(StunPoe2.AllHitsStunYouKey, 1), 0, hit);
         Assert.True(fight.IndexOf(StunPoe2.IsHeavyStunnedKey, 1) > 0);
-        Assert.Contains(fight.Sent, s => s.Message.SequenceEqual(InstanceCombatPoe2.StatsUpdate(Player,
-            [(InstanceSessionPoe2.IsSprintingStat, 0), (InstanceSessionPoe2.MoveSpeedFromSprintStat, 0), (Poe2CharacterStats.MovementVelocityPermyriad, 0)])));
+        Assert.Contains(fight.Sent, s => s.Message.SequenceEqual(SprintPoe2Tests.SprintStats(false)));
     }
 
     [Fact]
@@ -201,12 +200,12 @@ public class SprintFallPoe2Tests
     [Fact]
     public void A_roll_out_of_the_sprint_is_safe_too()
     {
-        var fight = new Fight().Sprint(HitAt - 0.9);
-        fight.Until(HitAt - 0.2);
+        var fight = new Fight().Sprint(HitAt + 2 - 1.4);     // by the second swing the first roll, of a second, is over
+        fight.Until(HitAt + 2 - 0.2);
         Assert.True(fight.Session.Sprinting);
         fight.Send(Roll);
-        fight.Until(After);
-        Assert.Equal(1, fight.Hits);
+        fight.Until(After + 2);
+        Assert.Equal(2, fight.Hits);
         Assert.False(fight.Fell);
         Assert.True(fight.Session.Sprinting);
     }

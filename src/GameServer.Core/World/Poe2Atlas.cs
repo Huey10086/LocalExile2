@@ -19,18 +19,26 @@ namespace GameServer.Core.World;
 /// </summary>
 public static class Poe2Atlas
 {
+    /// <summary>The objective of the claimable hideouts (1.0 ClientStrings2 row 144): "Clear out all monsters in the
+    /// Hideout".</summary>
+    public const string HideoutObjective = "QuestTrackerCompleteHideoutMap";
+
     /// <summary>A map a biome can hold: the area (WorldAreas Id) and its weight there.</summary>
     public sealed record MapChoice(string Area, IReadOnlyDictionary<string, int> Weights);
 
     /// <param name="Hub">The start node's area (G_Endgame_Town).</param>
     /// <param name="Biomes">The biomes the layout uses (EndgameMapBiomes Ids).</param>
     /// <param name="Maps">The maps and their weight per biome (EndgameMapLocations).</param>
-    /// <param name="Bosses">Each map area's bosses (WorldAreas Bosses, MonsterVarieties Ids): the map boss objective; a map
-    /// without one has the rare monsters objective (EndgameMapObjectives rows 0 MapBoss and 3 RareMonsters).</param>
+    /// <param name="Bosses">Each map area's bosses (WorldAreas Bosses, MonsterVarieties Ids): the map boss objective
+    /// (EndgameMapObjectives row 0).</param>
+    /// <param name="Objectives">The special areas' own objective text (EndgameMaps ObjectiveDescription, a ClientStrings2 Id):
+    /// the hideouts, the unique maps without a boss, the towers, ….</param>
     public sealed record Rules(string Hub, IReadOnlyList<string> Biomes, IReadOnlyList<MapChoice> Maps,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> Bosses)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> Bosses, IReadOnlyDictionary<string, string>? Objectives = null)
     {
         public IReadOnlyList<string> BossesOf(string area) => Bosses.GetValueOrDefault(area) ?? [];
+
+        public string? ObjectiveOf(string area) => Objectives?.GetValueOrDefault(area);
     }
 
     /// <summary>One Atlas node: its id (0 is the hub), its cell on the server's hexagonal grid (axial q, r), its map

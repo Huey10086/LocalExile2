@@ -59,7 +59,7 @@ public class PassiveRulesPoe2TestsRefundBudget
             Assert.Equal(2, reply.Count);
             Assert.Equal((0, InstancePassivesPoe2.CharacterPassivesId), (reply[0][0], reply[0][1]));
             Assert.Equal(InstancePassivesPoe2.Gold(gold), reply[1]);
-            Assert.Equal($"passive refused: refund of {node} would leave {why}", Log[^1]);
+            Assert.Equal($"passive refused: refund of {node}: would leave {why}", Log[^1]);
         }
 
         public void Taken(ushort node)
@@ -126,6 +126,7 @@ public class PassiveRulesPoe2TestsRefundBudget
         Assert.Equal((1, 0, Gold - 40), (character.Session.PassivePointsLeft, character.Session.WeaponSetPointsLeft, character.Session.Gold));
     }
 
+    // Nothing covers what a save spends too many.
     [Fact]
     public void An_overdrawn_save_may_only_move_towards_its_points()
     {
@@ -140,10 +141,37 @@ public class PassiveRulesPoe2TestsRefundBudget
         character.Taken(A);
         Assert.Equal((0, 0), (character.Session.PassivePointsLeft, character.Session.WeaponSetPointsLeft));
         character.Refused(Skill, "2 passive points too many spent");
+        character.Refused(Weapon, "2 weapon set points too many spent");
     }
 
     [Fact]
     public void A_refund_that_leaves_an_overdrawn_pool_as_it_was_is_taken()
+    {
+        // Set I has the three that overdraw, so the one on set II frees nothing.
+        var character = new Character(1, true, Weapon, A, B, C, D, Set(A, 1), Set(B, 1), Set(C, 1), Set(D, 2));
+        Assert.Equal(-1, character.Session.WeaponSetPointsLeft);
+
+        character.Taken(D);
+
+        Assert.Equal(-1, character.Session.WeaponSetPointsLeft);
+        Assert.Equal([Weapon, A, B, C], character.Allocated);
+    }
+
+    // The next entry used to turn the points spent too many into points of the character's own.
+    [Fact]
+    public void Points_a_node_granted_do_not_stay_after_a_refund_and_the_next_entry()
+    {
+        var character = new Character(1, true);
+        foreach (ushort n in new[] { Skill, A, B, C }) character.Allocate(n);
+        character.Refund(Skill);
+
+        var again = new Character(1, true, [.. character.Session.Passives]);
+        Assert.Equal(0, again.Session.PassivePointsLeft);
+        Assert.Equal([A, B, C], again.Allocated.Where(n => n != Skill));
+    }
+
+    [Fact]
+    public void A_node_that_shares_its_point_with_one_on_the_other_set_is_refunded_from_an_overdrawn_save()
     {
         // One on each set shares its passive point with the other, so either alone frees none.
         var character = new Character(1, true, Weapon, A, B, Set(A, 1), Set(B, 2));

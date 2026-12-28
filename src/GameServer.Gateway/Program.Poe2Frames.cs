@@ -28,6 +28,33 @@ partial class Program
         (message, (message[0] << 8 | message[1]) is InstanceProtocolPoe2.FrameEndId or InstanceProtocolPoe2.FrameLengthId
             ? null : DescribePoe2(message));
 
+    // An I/O error of the session's own work (a file it reads or saves) is not a dead connection: as it is, it would end
+    // the frame loop below without a word. Handed on as a session bug, it is logged and the frames go on.
+    internal static T SessionWork<T>(Func<T> work)
+    {
+        try { return work(); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException)
+        {
+            throw new InvalidOperationException($"{e.GetType().Name} in the session: {e.Message}", e);
+        }
+    }
+
+    /// <summary>What the log says of work that took longer than a server frame: nothing reached the client meanwhile. Null when
+    /// it did not. (PORTING-POE2.md, "The pause when a pack dies".) Game_POE2_SLOW_MS sets another limit, to measure.</summary>
+    internal static string? SlowWork(string what, double seconds, IReadOnlyCollection<byte[]> sent) => seconds * 1000 <= SlowMs ? null
+        : FormattableString.Invariant($"[gateway] slow {what}: {seconds * 1000:0} ms, {sent.Count} messages, {sent.Count(m => (m[0] << 8 | m[1]) == InstanceCombatPoe2.StatsUpdateId)} stat updates");
+
+    static double SlowMs = double.TryParse(Environment.GetEnvironmentVariable("Game_POE2_SLOW_MS"), System.Globalization.CultureInfo.InvariantCulture, out double slow) && slow > 0
+        ? slow : InstanceSessionPoe2.FrameMs;
+
+    static IReadOnlyList<byte[]> Timed(string what, Func<IReadOnlyList<byte[]>> work)
+    {
+        long start = Stopwatch.GetTimestamp();
+        var sent = work();
+        if (SlowWork(what, Stopwatch.GetElapsedTime(start).TotalSeconds, sent) is { } line) Console.WriteLine(line);
+        return sent;
+    }
+
     // The frame loop: wakes at the next beat or at the player's next due work, whichever comes first (or when the read
     // loop nudges it, to look again). On the beat: the session's tick, then the frame's end. Before it, for due work: the
     // player's work alone (DueTick), framed so the client reads it at once (Poe2FrameClock.Flush).
@@ -42,6 +69,7 @@ partial class Program
         frames.Clock = frameClock;
         double nextBeat = start + beat, ranDue = double.NegativeInfinity;
         bool due = InstanceSessionPoe2.PlayerDueDefault;
+        var beats = Poe2BeatLog.New();
         try
         {
             while (!stop.IsCancellationRequested)
@@ -61,18 +89,23 @@ partial class Program
                 {
                     if (now >= nextBeat - 0.0005)
                     {
-                        var sent = session.Tick(now);
+                        var sent = SessionWork(() => Timed("tick", () => session.Tick(now)));
+                        double ticked = clock.Elapsed.TotalSeconds;
                         await sendBatch(() => [.. sent.Select(m => (m, (string?)DescribePoe2(m))),
                             .. frameClock.End(clock.Elapsed.TotalSeconds).Select(Poe2FrameLog)]);
+                        foreach (string line in beats?.Sent(nextBeat, now, ticked, clock.Elapsed.TotalSeconds) ?? []) Console.WriteLine(line);
                         nextBeat += beat;
                         if (nextBeat <= now) nextBeat = now + beat;   // a stall: no burst of beats to catch up
                         ranDue = now;
                     }
                     else
                     {
-                        var sent = session.DueTick(now);
+                        bool releases = InstanceSessionPoe2.ReleaseFrames && session.ReleasesBy(now);
+                        var sent = SessionWork(() => Timed("due work", () => session.DueTick(now)));
                         ranDue = now;
                         if (sent.Count > 0) await sendBatch(() => frameClock.Flush(clock.Elapsed.TotalSeconds, sent).Select(Poe2FrameLog));
+                        else if (releases) await sendBatch(() => frameClock.Mark(clock.Elapsed.TotalSeconds).Select(Poe2FrameLog));
+                        beats?.DueWork(clock.Elapsed.TotalSeconds - now);
                     }
                 }
                 catch (Exception e) when (e is not (IOException or ObjectDisposedException or OperationCanceledException or SocketException))

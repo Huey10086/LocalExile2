@@ -641,24 +641,29 @@ public sealed class Poe2WorldMap
     /// <c>0x141feebb0</c>) whose exit directions fit the slots' codes turned back by the orientation: exactly
     /// (<c>0x141fb56d0</c>), else with 8 for any (<c>0x141fb57c0</c>), else also with a code next to it
     /// (<c>0x141fb58b0</c>). Each topology tries its orientations (all eight when it lists 8), or only
-    /// <paramref name="orientation"/> below 8.</summary>
+    /// <paramref name="orientation"/> below 8. The list is a sorted set (<c>0x1424066b0</c>, 1.0): by the topology's row in
+    /// its table, then by orientation, whatever order the area lists them in.</summary>
     public List<(TopologyInfo Topology, int Orientation)> Pairs(int area, IReadOnlyList<WorldMapSlot> slots, int variant, int orientation)
     {
-        var result = new List<(TopologyInfo, int)>();
-        if (slots.Count == 0) return result;
+        if (slots.Count == 0) return [];
         var tops = Choices(_areas, _topologies, area, variant);
-        if (tops.Count == 0 || _topologies.I32List(tops[0], 0x1c).Length == 0) return result;
+        if (tops.Count == 0 || _topologies.I32List(tops[0], 0x1c).Length == 0) return [];
         var req = Required(area, slots);
         if (req.Count == 0) throw new InvalidOperationException($"{_areas.String(area, 0)}: no world-map connection fits the area's (0x141fb4ec0)");
+        return [.. Fitting([.. tops.Select(t => (t, Info(t)))], req, orientation).Select(p => (Info(p.Row), p.Orientation))];
+    }
+
+    /// <summary>The first filter that anything passes, as the client's sorted set.</summary>
+    public static SortedSet<(int Row, int Orientation)> Fitting(IReadOnlyList<(int Row, TopologyInfo Info)> tops, IReadOnlyList<byte> req, int orientation = 8)
+    {
+        var result = new SortedSet<(int Row, int Orientation)>();
         for (int pass = 0; pass < 3 && result.Count == 0; pass++)
-            foreach (int t in tops)
+            foreach (var (row, info) in tops)
             {
-                var info = Info(t);
-                var dirs = info.Directions!;
                 IEnumerable<int> codes = orientation < 8 ? [orientation]
                     : info.Orientations.Contains(8) ? Enumerable.Range(0, 8) : info.Orientations;
                 foreach (int o in codes)
-                    if (Fits(req, dirs, o, pass)) result.Add((info, o));
+                    if (Fits(req, info.Directions!, o, pass)) result.Add((row, o));
             }
         return result;
     }

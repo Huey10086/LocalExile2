@@ -27,7 +27,7 @@ public static class InstanceEquipmentPoe2
     /// defaults +0x924 / +0x928 for set 0) through 0x141e93f80, which sets the skill's +0x18c / +0x191 / +0x192: what
     /// greys a skill the new hands cannot use, or lights one they can.
     /// </summary>
-    public static byte[] Worn(uint playerId, IReadOnlyList<VisibleItem> worn, IReadOnlyList<uint> recheckSkills)
+    public static byte[] Worn(uint playerId, IReadOnlyList<VisibleItem> worn, IReadOnlyList<uint> recheckSkills, byte component = InventoriesComponent)
     {
         var w = new BlobWriter().U8(checked((byte)worn.Count));
         foreach (var item in worn)
@@ -42,7 +42,7 @@ public static class InstanceEquipmentPoe2
         }
         w.U8(checked((byte)recheckSkills.Count));
         foreach (uint id in recheckSkills) w.U32(id);
-        return InstanceProgressionPoe2.ComponentUpdate(playerId, InventoriesComponent, w.ToArray());
+        return InstanceProgressionPoe2.ComponentUpdate(playerId, component, w.ToArray());
     }
 
     public const ushort SwapWeaponSetId = 0xfe, WeaponSetAnsweredId = 0xff, ActiveWeaponSetId = 0x1d5;

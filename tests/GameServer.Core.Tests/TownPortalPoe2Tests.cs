@@ -27,12 +27,12 @@ public class TownPortalPoe2Tests
     static uint ObjectOf(byte[] m) => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
 
     static InstanceSessionPoe2 Session(string character, string area = "G1_2", ulong instance = 7, (int, int, float)? spot = null,
-        IEnumerable<SavedItem>? items = null, bool cost = false)
+        IEnumerable<SavedItem>? items = null, string? key = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
             area: Poe2Areas.ById(area), itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Scroll.Id] = Scroll }, items: items)
         {
-            TownPortalOn = true, PortalCharacter = character, PortalInstance = instance, TownPortalSpot = spot, TownPortalCostsScroll = cost,
+            TownPortalOn = true, PortalCharacter = character, PortalKey = key, PortalInstance = instance, TownPortalSpot = spot,
         };
         session.Handle(AreaGenerated, 0);
         return session;
@@ -71,10 +71,10 @@ public class TownPortalPoe2Tests
     {
         var session = Session("PortalBytes" + Guid.NewGuid());
         var action = Assert.Single(session.Handle(Create, 1));
-        // 0x1c8, the player, header, flags 0x0408, from (200, 200), target (200, 200), skill 0x20009759, sequence 0xffff, 00.
+        // 0x1c8, the player, header, flags 0x0408, from (200, 200), target (200, 200), skill 0x20009759, sequence 0x8001, 00.
         string cell = Convert.ToHexString(Compact(200));
         Assert.Equal("01C8" + session.PlayerId.ToString("X8") + "00000000" + "00" + "0000" + "0408"
-            + cell + cell + cell + cell + "20009759" + "FFFF" + "00", Convert.ToHexString(action));
+            + cell + cell + cell + cell + "20009759" + "8001" + "00", Convert.ToHexString(action));
     }
 
     [Fact]
@@ -196,6 +196,79 @@ public class TownPortalPoe2Tests
         Assert.NotNull(Poe2TownPortals.Of(who));   // it stays open while the player is in town
     }
 
+    // The player (life 58) on his way from (200, 200) to a portal 80 cells east, clicked at 0.9 s; a zombie beside him whose
+    // swing lands at 1 s for `damage` (0: no zombie).
+    static InstanceSessionPoe2 WalkingToAPortal(int damage = 0, bool cast = true, double heldSince = -1)
+    {
+        string who = "PortalWalk" + Guid.NewGuid();
+        Poe2TownPortals.Set(who, new(Clearfell, 7, 280, 200, Camp));
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
+        Poe2Monster zombie = new(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(damage, damage, 2000, 7, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 30,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkSpeed: 10, area: Poe2Areas.ById("G1_2"),
+            monsters: damage > 0 ? [zombie] : [], random: new Random(1))
+        { StunMessages = true, TownPortalOn = true, TownPortalCast = cast, PortalCharacter = who, PortalInstance = 7 };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        if (heldSince >= 0)
+            session.Handle(Convert.FromHexString("01A500" + ActorSkillsPoe2.FirstSkillId.ToString("X8") + "0400FF00" + "00000005" + "00000000"), heldSince);
+        Assert.Contains(session.Handle(Click(session.TownPortal!.Value.Id), 0.9), m => Is(m, InstanceSkillsPoe2.ActionStartedId));
+        return session;
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(40)]
+    public void A_death_or_a_stun_ends_the_walk_to_the_portal(int damage)
+    {
+        var session = WalkingToAPortal(damage);
+        session.Tick(1);
+        Assert.Equal(damage == 40, session.PlayerStunned(1.1));
+        Assert.Equal(damage == 40 ? 18 : 0, session.PlayerLife);
+
+        var sent = Run(session, 1.03, 12);
+
+        Assert.Null(session.LeavingTo);
+        Assert.DoesNotContain(sent, m => Is(m, InstanceProtocolPoe2.ChangeAreaId));
+        Assert.InRange(session.Walk.Cell(12).X, 200, 203);
+    }
+
+    [Fact]
+    public void A_dodge_roll_ends_the_walk_to_the_portal()
+    {
+        var session = WalkingToAPortal();
+        Run(session, 0.93, 1.9);
+        Assert.NotEmpty(session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000007"), 1.9));
+        Run(session, 1.93, 15);
+        Assert.Null(session.LeavingTo);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_new_portal_ends_the_walk_to_the_old_one(bool cast)
+    {
+        var session = WalkingToAPortal(cast: cast);
+        Run(session, 0.93, 1.9);
+        var at = session.Walk.Cell(1.9);
+        Assert.InRange(at.X, 209, 211);
+        session.Handle(Create, 1.9);
+        Run(session, 1.93, 15);
+        Assert.Equal(at, session.Walk.Cell(15));
+        Assert.Null(session.LeavingTo);
+    }
+
+    [Fact]
+    public void A_skill_held_before_the_click_and_a_stop_after_it_do_not_end_the_walk_to_the_portal()
+    {
+        var session = WalkingToAPortal(heldSince: 0.3);
+        session.Handle(Convert.FromHexString("0063000000000000"), 0.93);
+        Run(session, 0.96, 12);
+        Assert.Equal(Camp, session.LeavingTo);
+    }
+
     static byte[] Walk(int dx)
     {
         var w = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
@@ -260,6 +333,29 @@ public class TownPortalPoe2Tests
         Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), back);
         Assert.Equal(new InstanceSessionPoe2.PortalTravel(7, (300, 310)), session.LeavingByPortal);
         Assert.Null(Poe2TownPortals.Of(who));   // the portal closes once taken back
+    }
+
+    [Fact]
+    public void A_new_character_with_a_deleted_ones_name_has_no_portal_and_a_renamed_one_keeps_its_own()
+    {
+        string who = "PortalName" + Guid.NewGuid(), id = Guid.NewGuid().ToString("N"), other = Guid.NewGuid().ToString("N");
+        var field = Session(who, key: id);
+        field.Handle(Create, 1);
+        Run(field, 1, 3.5);
+        Assert.NotNull(Poe2TownPortals.Of(id));
+
+        var replacement = Session(who, area: "G1_town", instance: 1, spot: (306, 250, 4.6f), key: other);
+        Assert.DoesNotContain(Run(replacement, 0, 1), m => Is(m, InstanceProtocolPoe2.CreateObjectId));
+        Assert.Null(replacement.TownPortal);
+
+        string renamed = "Renamed" + who;
+        var back = Session(renamed, area: "G1_town", instance: 1, spot: (306, 250, 4.6f), key: id);
+        var sent = Run(back, 0, 1);
+        Assert.Contains(TownPortalPoe2.List([new(back.TownPortal!.Value.Id, Clearfell, renamed)]), sent);
+        back.Handle(Click(back.TownPortal!.Value.Id), 2);
+        Run(back, 2, 14);
+        Assert.Equal(new InstanceSessionPoe2.PortalTravel(7, (203, 200)), back.LeavingByPortal);
+        Assert.Null(Poe2TownPortals.Of(id));
     }
 
     [Fact]
@@ -421,15 +517,13 @@ public class TownPortalPoe2Tests
     }
 
     [Fact]
-    public void With_the_scroll_cost_the_button_needs_a_scroll()
+    public void The_button_costs_nothing_and_no_monster_drops_a_scroll()
     {
-        var none = Session("PortalCostNone" + Guid.NewGuid(), cost: true);
-        Assert.Empty(none.Handle(Create, 1));
-
-        var one = Session("PortalCostOne" + Guid.NewGuid(), cost: true, items: [new SavedItem(Main, 0, 0, Scroll.Hash, 1)]);
-        var sent = one.Handle(Create, 1);
-        Assert.Contains(sent, m => Is(m, InstanceSkillsPoe2.ActionStartedId));
-        Assert.Empty(one.MainInventory);
+        // From an old save: the scroll stays in the bag.
+        var session = Session("PortalFree" + Guid.NewGuid(), items: [new SavedItem(Main, 0, 0, Scroll.Hash, 1)]);
+        Assert.Contains(session.Handle(Create, 1), m => Is(m, InstanceSkillsPoe2.ActionStartedId));
+        Assert.Single(session.MainInventory);
+        Assert.DoesNotContain(Poe2Drops.Currency, d => d.Id == TownPortalPoe2.PortalScrollType);
     }
 
     [Fact]

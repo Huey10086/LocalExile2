@@ -28,10 +28,13 @@ public class ClientMessageCatalogPoe2Tests
         var status = new Dictionary<ushort, string>();
         foreach (var line in doc[start..(end < 0 ? doc.Length : end)].Split('\n'))
         {
-            var m = Regex.Match(line, @"^\| `0x([0-9a-f]+)` \| `0x[0-9a-f]+` \|");
+            // An id 0.5.5f inserted has no code number ("-"): the code frames it as InsertedFlag | wire.
+            var m = Regex.Match(line, @"^\| (?:`0x(?<code>[0-9a-f]+)`|-) \| `0x(?<wire>[0-9a-f]+)` \|");
             if (!m.Success) continue;
             var cells = line.Split('|');
-            status[Convert.ToUInt16(m.Groups[1].Value, 16)] = cells[^2].Trim();
+            ushort id = m.Groups["code"].Success ? Convert.ToUInt16(m.Groups["code"].Value, 16)
+                : (ushort)(Poe2ClientLayouts.InsertedFlag | Convert.ToUInt16(m.Groups["wire"].Value, 16));
+            status[id] = cells[^2].Trim();
         }
         return status;
     }

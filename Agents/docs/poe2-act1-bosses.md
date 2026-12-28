@@ -44,10 +44,10 @@ clip plays; what the skill triggers is not delivered), **gap**.
 |---|---|---|---|---|
 | SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him) | built |
 | SwollenMillerSlam | `geometry_attack`, GroundSlam (slam_01 contact 1803 ms), melee_range_+ 45 | action | a 45 × 6 line | built, ours (shape) |
-| SwollenMillerChargeNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69 | body move | a line hit; the boss is not moved | gap: its start, stop and speed are measured ("Live client" below), the server does not follow them |
+| SwollenMillerChargeNear / MediumNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69, `base_deal_no_damage`, `shield_charge_continue_past_target` | body move | the run from the action's start to the player's cell + 0 / 25 / 50 cells at MovementSpeed × 1.69 (16 → 27 cells/s), no walk message, cut by the walk map; no hit of its own; a melee of his follows when it reaches ("Charges a short distance before swiping", web:poe2wiki) | built, off by default (`Game_POE2_SHIELD_CHARGE`: the client does not make the run; its start, stop and speed are measured, "Live client" below; ranges ours; [poe2-boss-fights-web.md](poe2-boss-fights-web.md), "ShieldCharge") |
 | TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: measured ("Live client" below), not followed; its side step is not decoded |
-| GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
-| Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
+| GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry); each stands on the nearest cell with room for its size (walk value above object_size, `StandingCell`), or it finds no way out | built (10 adds); the choice of the nearest cell is ours |
+| Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours (poe2wiki gives none) |
 
 ### Charge measurements (BOSS-03)
 
@@ -198,15 +198,15 @@ Carrion_Crone.act / .ao (animation-clips.json). Code: `Act1BossScripts.BeiraScri
 |---|---|---|---|---|
 | MeleeAtAnimationSpeedUnique | `melee`, attack_01 (contact 697 ms) | action | melee at the clip's contact | built |
 | HagBossIceSpearBarrage → HagBossIceSpear ("ice spears") | the barrage is `empty_action_spell`, SpellProjectileCold → ice_spear_combo_01 (contacts 502, 950, 1400, 1704, 2171 ms; `face` events between them) with on_IceSpearCombo.ao (muzzle flashes at the same five times); its stat set is empty. HagBossIceSpear (6967) is `monster_projectile_spell` with no Animation and `projectile_uses_contact_position` / `_direction`: a skill fired inside another's clip. No data links the two | action + triggered shots | the barrage's `0x1c8`; at each contact `0x1f9` of HagBossIceSpear (flags `0x0418` + `0x20`, the player as target object, a sequence of its own), the server's shot (CarrionCroneIceSpear, 2100 units/s) whose hit names that action's clone (index 2); BaseEffectiveness 4.25 | built (which skill the clip fires is the server's AI: read from the flags and the muzzle flashes) |
-| HagBossIceShard ("ice shards") | `monster_projectile_spell`, Puncture → charged_cleave_01 (13 contacts 1210–1318 ms), 13 projectiles, variation 1006, `distribute_projectiles_over_contact_points` | projectile (the client's own volley) | `0x1c8`; the record carries the stat set (13 shards); the hit names the volley's clone | built |
+| HagBossIceShard + GAHagBossIcicleCleave (Icicle Cleave: "sweeps horizontally and sends many cold projectiles in a fan", web:poe2wiki) | `monster_projectile_spell`, Puncture → charged_cleave_01 (13 contacts 1210–1318 ms), 13 projectiles, variation 1006, `distribute_projectiles_over_contact_points`; the sweep: GAHagBossIcicleCleave, GeometryAttack row 1522 (a swept arc of 194°, radius 15), BaseMultiplier −5000 | projectile (the client's own volley) + triggered part | `0x1c8`; the record carries the stat set (13 shards); the hit names the volley's clone; at the first contact `0x1f9` of GAHagBossIcicleCleave at the player and a hit in its row's shape at half her attack | built (the sweep's link to the cleave is the page's) |
 | GTCarrionCroneIceSpikeField / …EnemyTargeted ("Rotten!") | GeometryTrigger 508 / 519 → SOCarrionCroneIceSpike → SpawnObject 66 → MiscObjects CarrionCroneIceSpike (IceSpike.ot: its `on_offering_start_01` draws IceSpikeMarker.ao, the glyph, until the clip's contact at 200 ms) | spawned objects | `0x2f7` IceSpike at each point, the hit at its contact (GSCarrionCroneSpikeExplode's spell damage, BaseEffectiveness 4.5; radius 4 cells ours), removed after offering_start_01 (2000 ms) | built |
 | GTCarrionCroneWolfSummon ("Feed!") | GeometryTrigger 510 (five waves, mode 3: one per contact of raise_freeze_01; polar from her, 30 → 80 cells by the wave's share, random turns, retrying) → SSMCarrionCroneRaiseWolves (alternate_minion 1051: RottenWolfHagSummonedDead) | summon at trigger points | a wolf woken per point at each contact, created in stance5 with `raising` 1 and its ChangeToStance4 (raise_01), `raising` 0 at `stop_beams` (2424 ms), ChangeToStance2 (revive_01) at `revive_wave` (3634 ms) | built |
 | EGCarrionCroneRevive (the revive wave) | `execute_geal`, SkillID 1108 → ExecuteGEAL row 230: MiscAnimated 8331 CarrionCroneReviveWave (magic_wave.ao), MetadataIDs RottenWolfHagSummonedDead, `triggerer.DoAction(ChangeToStance2);` | triggered part | `0x1f9` at her cell at raise_freeze_01's `revive_wave` | built (the event → skill link is read from the names; the AI is server-side) |
 | GTCarrionCroneFrostWaves ("Swell!") | GeometryTrigger 518 (eight waves, mode 3: one per contact of ice_nova_01, 641–1051 ms; polar from her, 10–11 cells, random turns) → MDCarrionCroneWave (`move_daemon`, SkillID 1038) → MoveDaemon row 38 → MonsterVarieties 94 MDCarrionCroneWave (InvisibleFireMoveDaemonCarrionCroneWave.ot: frostWave.ao attached on construction, looped in `move_daemon` 1; MovementSpeed 12). ice_nova_01 also has `move_daemons` 2417, `speed_up` 2484, `speed_down` 3092 ms | daemons | a daemon woken (`0x2f7`, no AI) at each point at its contact; at `move_daemons` `move_daemon` 1 and a walk straight away from her at its speed; removed when the clip ends (3733 ms). A player within 3 cells of one takes GSCarrionCroneWaveDamageShape's hit every 0.35 s (BaseEffectiveness 1.0) | built, ours (the band and rate: GeometryAttack 10712 not decoded; the speed changes and the end of the walk: server-side) |
 | HagExpandingConeTest | `expanding_cone_waves`, SpellAreaOfEffectChaos → ice_nova_01; the client's ExpandingConeWaves action (factory `0x1413fc930`, vtable `0x1432c6a50`, contact `0x1419d9750`) draws its waves itself | action | `0x1c8`; a 35-cell cone of half-angle 30° at the clip's contact | built, ours (shape) |
-| EGCarrionCroneCorpseDetonate ("Be still!") | `execute_geal`, SpellAreaOfEffect → detonate_corpses_01 (`detonate_corpses` 614 ms); ExecuteGEAL row 235 (Id 1113) collects corpses (`this.possible_corpses += triggerer;`), HagBossDetonateDead (`monster_detonate_dead_area`, 2000 ms fuse, IceCorpse_Explode.ao) explodes them | action | `0x1c8`; three 9-cell circles exploding after 2 s round the player | gap: the corpses it picks and the explosions at them (the GEAL's target rule, columns `_2` … `_5`, is not decoded) |
-| GAHagBossIcicleCleave, GSCarrionCroneIceNova, HagBossSummonWolves, EGCarrionCroneMinionKill | in her GrantedEffects; no clip of hers or row of the others names them | — | not used | gap: which action the server's AI ties them to is not in the client |
-| Phase two at 80 % | HagBoss.ot's shared state `raising_wolves` | state | set on entering | built, threshold a guide's (maxroll) |
+| EGCarrionCroneCorpseDetonate ("Be still!") | `execute_geal`, SpellAreaOfEffect → detonate_corpses_01 (`detonate_corpses` 614 ms); ExecuteGEAL row 235 (Id 1113) collects corpses (`this.possible_corpses += triggerer;`), HagBossDetonateDead (`monster_detonate_dead_area`, 2000 ms fuse, IceCorpse_Explode.ao) explodes them | action | `0x1c8`; three 9-cell circles exploding after 2 s round her ("Small icicles will spawn from the ground around her", web:poe2wiki "Creeping Frost"; the page's name for it, the client's .ot binds the line to this skill) | built, ours (count, spread); the GEAL's target rule (columns `_2` … `_5`) and the icicles' creep forward in a line: gap |
+| GSCarrionCroneIceNova, HagBossSummonWolves, EGCarrionCroneMinionKill | in her GrantedEffects; no clip of hers or row of the others names them, nor does poe2wiki | — | not used | gap: which action the server's AI ties them to is not in the client |
+| Phase two at 80 % | HagBoss.ot's shared state `raising_wolves` | state | set on entering | built, threshold a guide's (maxroll; poe2wiki lists no phases, maxroll may not be fetched) |
 
 The spears' and the revive wave's `0x1f9` run inside her current action (flag `0x10`: the Actor handler `0x14215b000`
 skips its "can start" check and `0x141e5d780` runs the action at once: Actor `+0x350`, action `+0x3c8` `0x141981970`
@@ -227,7 +227,8 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 | GAMudBurrowerHeadSlam | `geometry_attack`, GroundSlam | action | a cone | built, ours (shape) |
 | MudBurrowerGoopGT | `geometry_trigger` 355 → MPAMudBurrowerGoopSmallBall (14 waves, one per contact of spit_epic_01) | triggered projectiles | a 45-cell cone | gap: origin 6 (ahead by row +0x40) is not decoded |
 | Start of the fight | `create_untransitioned` hides him; boss.arm's `mapboss` is at the arena's edge, 76 cells from its middle | Emerge3, then Transitionable 2 | at 85 cells (so by the middle), arena 155 cells; he does not walk (`immobile`), the NoRetarget burrow reaches any cell of it | built, ours (distances) |
-| The tail at 75 % | MudBurrowerTailBoss_ (no bosses.json row) | summon | woken, untargetable 2 s | built, threshold a guide's |
+| The tail at 75 % | MudBurrowerTailBoss_ (no area; bosses.py's PART_VARIETIES) | summon | woken, untargetable 2 s | built, threshold a guide's |
+| MudBurrowerTailSweepGA / TailSlamGA / TailSlamFarGA | `geometry_attack` rows 1015 (51 cells, 142°) / 1013 (30 cells) / 1029 (69 by 20); the slams `base multiplier` 3000 | action | the tail's own skill id each, its row's shape at its clip's contact, the slams ×1.3; both slams are placed at attack_01's contact point (origin 3; `contactAt` in animation-clips.json), 30 cells ahead: the slam covers 0 to 60 cells ahead, the far slam 30 to 99 | built (weights ours; the Acid variants' trigger is server AI) |
 
 ## The Brambleghast (G1_4, level 4)
 
@@ -241,6 +242,91 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 | GTCarnivorousPlantBossVolatileTrees | `geometry_trigger` 533 (round the player, 260°, 7–27 cells, mode 3, retry) → SOCarnivorousPlantBossVolatileTrees (SpawnObject 74, TreeVolatileSpawner, seed_drop_01 4 s), wall_02's six contacts | spawned object, then summon | a spawner `0x2f7` at each of six points; a volatile tree woken there when its clip ends | built (6 adds; the tree standing up after the spawner is inferred from the type's name) |
 | `faded` | `.ot` state | state | set at creation, cleared at aggro | built |
 
+## Where a boss stands
+
+`Poe2Bosses.SpotsOf` reads the placed rooms' named points:
+
+- `mapboss` (also `force:mapboss`, the Queen of Filth's and Diamora's rooms, and `mapbossWG`, Tavakai's, always its room's
+  only point): any boss of the area.
+- `mapbossN` (also `force:mapbossN`): the N-th entry of the area's WorldAreas `Bosses_MonsterVarietiesKeys`. Ogham Manor
+  has 1 = Candlemass in `chapel_02.arm` and 2 = Geonor in `boss.arm`; G3_10 and G6_6_2 number theirs the same way.
+- `PathMarkers/<X>Path_End`: the boss whose variety starts with X, at the end of his walk. Lachlann's human form walks
+  `BitterGuyPath_Start` → `_End` and turns into the boss there. It is the only marker both of the Cemetery's arenas have
+  (`arena.arm` is `arena_flip.arm` mirrored, without the boss icon). His map copy backs it: in `willow.arm` the `mapboss`
+  point is the cell of the human `BitterGuyMap`. The official server's own spot was not captured.
+- A room with none of these: its `BossRoomMinimapIcon`, which can be 70 cells beside the middle.
+
+- `1_5/Objects/TheRustKingInert`: the Rust King, one beside each of the Red Vale's three obelisks (below).
+
+The Rotten Druid stands at the `mapboss` point of the Grim Tangle's `boss_1.arm` (G1_6, seeds 1 to 20). WorldAreas lists
+him for Root Hollow (G1_10) too, but 1.0 does not use that area: its map pins are marked `[DNT-UNUSED]`, no area connects
+to it, no MonsterPacks row names it, and none of its rooms or tiles marks a place for a boss (the arena tile of its tile
+set, `BossArena_01.tdt`, has the key `MrBossman`, which only `boss_1.arm` of the Grim Tangle asks for). The server puts
+nothing there.
+
+## When its drops fall
+
+`set_monster_delay_item_drops_millis` of the boss's `.ot` (bosses.json `dropDelayMs`): Lachlann 5500, Asinia 3500, the Miller
+3300, Draven 3200, the Executioner 3100, Candlemass 2600, the Rust King 1950, the Devourer 1800, the Crowbell 1200, the
+King in the Mists' treant 7000. The experience and the kill flags come at once. The Putrid Wolf's 50000 goes with Sin's scene
+after the fight, which is not served: its drops fall at once.
+
+Where: a room of Acts 2, 3 and 6 can place a server-only `.../Objects/BossLootProxy` on its floor (G2_7, G3_6_2, G3_9, G3_11, G3_17,
+G6_2 to G6_4). Drops of a boss that stands within 160 cells of one fall there (`Poe2Bosses.LootCell`; 13 to 79 cells in Acts 2 and
+3); that the marker is meant for this is inferred from its name and place. The Queen of Filth (G3_11) needs it: she stands 31.8
+cells from the nearest ground and an item is picked up from 24 at most. Without a marker, drops out of that reach fall on the
+nearest ground (our choice; the Siren of G4_3_2, 42 cells). The three dreams' (G6_2 to G6_4) have
+theirs in the room of the cocoon, 9 to 51 cells from where the way out of the arena ends (`BossExitTeleport`, which the boss's
+death opens) and over 1600 from the boss: a marker by the end of a way that a boss opens is that boss's (our reading of the places).
+The drops wait there, on the way of the main quest.
+
+## The arena's force field
+
+`Metadata/MiscellaneousObjects/BossForceFieldDoor` stands in the arena's room (Draven's G1_8, G2_9_2, G4_2_2, G4_11_2). `BossBase.ot`,
+`door_type` 1: "forcefield blocks entrance on boss aggro, is removed on boss death". `InstanceSessionPoe2.ArenaDoors.cs` steps its
+Transitionable to 2 (S→C 0x2f9) when the nearest boss's fight starts and back to 1 at his death, his next form or a reset.
+
+- Components on the wire: `TriggerableBlockage` is one byte, 0 for not blocked (1.0 client: vtable `0x143a96730`, reader `0x142236b30`).
+- That component takes no update (`+0xb0` is a bare `ret`), so the field is drawn but does not stop a player. The message that
+  blocks the terrain under it is not decoded.
+- The bosses' own `door_type` values are not in the client; the nearest boss of the area is the server's rule.
+- `BossForceFieldDoorVisuals` (G4_11_2) has no known trigger and is not served.
+
+## Bosses past Act 1 that end or call differently
+
+- `CheckpointBoss`, `CheckpointBoss_Blackjaw`, `CheckpointBoss_Rustking` and `CheckpointTutorial` extend `Checkpoint` and work as one.
+  They come after the plain ones in the area's list, because the lit ones are saved by their place in it.
+- Jamanra, the Risen King (G2_3): `PerennialKingHuman.ot` sets `set_cannot_die`. The hit that would kill him leaves 1 life, counts as
+  the kill, and `end_fight` and `hide_me` take him away. His flight (clips `fly_away_left_01` / `_right_01`) is not served: which
+  message starts it is not known.
+- A boss beaten this way, or a first form whose object stays (Doryani in the campaign), keeps its life on the server but is no target:
+  minions, totems, the player's mirage and his reflection pass it over (`MonsterTargetable`), as they do any boss that takes no damage
+  for a moment, and a swing or an arrow of theirs that is on its way when that begins meets nothing. The player's shots, chains and blows go on past it (`MeetsShots`); a boss that is only away for a moment still stops them.
+- A hit on a boss that takes no damage now does nothing at all: no ailment, damage over time, curse or build-up is laid on it, and
+  what it already had goes on without damage. That goes for the minions' area hits and commanded skills as well, and
+  the player's warcries neither reach nor count him. The hit that beats him lays nothing on him either, the player's own
+  attack, spell and warcry included, and does not stun him. The hit that brings on an intermission or a change of form still lays its
+  debuffs: he goes away only at his next decision. *Inferred* from its being no target; no capture shows it.
+- His `GTPerennialKingVolatileBeetles` (GeometryTrigger row 564) brings one beetle in each of 30 waves over 15 s, also at the sandstorm.
+- Rootdredge's six calls (rows 392 to 395, 483, 484) bring 5 or 6 corpses, one per wave, a whole group or none.
+  Nothing in the data limits the calls of a fight, so a call takes the dead of earlier ones again when too few are left. Ours: 24
+  of each kind at once, and for the Risen King's beetles 60. Neither drops anything nor gives experience, as for every summon
+  whose skill has `monster_no_drops_or_experience` or `summoned_monsters_no_drops_or_experience`.
+  `EGDredgeFiendBossZombieCall` (ExecuteGEAL 1096) acts on the room's `BogZombieEmitter` objects, which are not served.
+- Iktab (G2_5_2) is not in the area's WorldAreas row: the arena's room places him by a point of his own type. `bosses.py`'s
+  `ROOM_VARIETIES` gives him the area, and `monster_mods.py` makes him unique there.
+- Tor Gul is `immobile` in his `.ot`, though his MonsterVarieties MovementSpeed is 1.
+- Quest items (`Poe2LaterQuests.BossQuestItems`): Hartlin's Verisium Ingots, the Great White One's Shark Fin (asked for or not:
+  QuestStates 442 needs only the fin), Yama's Silver Coin, the Cyclops's Veronica and the Den of Pleasure boss's book, as the tracker's steps ask.
+- The Prisoner's ballistas (G4_5_2, `InstanceSessionPoe2.BallistaKneel.cs`) lead his phases, as his `.ot` says. At 50, 25 and 10 % of his
+  life he kneels and takes no damage. These three thresholds are from the web, not from the client's files: "After reaching 50% life, he will
+  become invulnerable ... again at 25% and 10% life, and must be quickly hit by a ballista" (web:poe2wiki.net/wiki/The_Prisoner). The arena's levers light up, and a pulled one's ballista shoots a bolt. The first two
+  bolts begin the next phase, the third kills him. A kneel without a bolt ends with the healing of his `.act` (`end_full_heal`): full life,
+  same phase. A lever does nothing while he stands. Every generated arena has three levers with a ballista each, about 68 cells from its
+  middle, and each can be walked to (`PrisonerArenaTests`, 12 seeds: rooms boss_01_flip and boss_02). Ours, since no file has it: he kneels 10 s, and a spent lever is up again at his next
+  kneel. Inferred: the third bolt (`boss_aim_point` 3, the head) is the kill. Without levers in the area (or with
+  `Game_POE2_QUEST_OBJECTS` off) his phases begin as any other's. Not seen in the client.
+
 ## The Rust King (G1_5, level 5)
 
 | Skill | Data | Delivery | Server | Status |
@@ -253,9 +339,17 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 | RustKingBossSummonSkeletonsGT | `geometry_trigger` 357 → RustKingBossSummonSkeleton (alternate_minion 1011), sword_summon_01's 18 contacts | summon at trigger points | one soldier per contact for 17 waves, evenly round him 60 → 55 cells out (no reachability test: a point in a wall moves to the nearest walkable cell) | built (17 adds) |
 | `pre_emerge_hidden` | `.ot` state | state | set at creation, cleared at aggro | built |
 
-WorldAreas names him three times for the Red Vale. The server remembers each one's death by itself, but places none yet:
-the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. Its three `Encounter_*` rooms each have a
-`1_5/Objects/TheRustKingInert` point beside the obelisk instead. How he comes out of the obelisk is open.
+WorldAreas names him three times for the Red Vale. Its three `encounter_*` rooms each have an obelisk (`QuestChestBase`), a
+`ControllerSpawner`, a `CheckpointBoss_Rustking` and a `1_5/Objects/TheRustKingInert` point, on ground the player reaches.
+That object's type file preloads the variety TheRustKingBoss, plays `emerge_01` and says RustKingEmerge: it turns into
+him. QuestStates 26 says which obelisk calls him: "Destroy the Rust King guarding the final Rune of Power". So
+(Game_POE2_BOSSES with Game_POE2_QUEST_OBJECTS) one waits, kept back, at each point; the area's last closed obelisk wakes
+the one beside it, and opens and gives its rune when he dies (`InstanceSessionPoe2.QuestObjects.cs`). A character with
+TreeOfSoulsRedValeBossSlain that left the rune behind gets it without another fight (our choice).
+
+Not served: the inert object itself (he appears without its emerge clip and line), and the fights the first two obelisks
+start (`ControllerSpawner`, the control zone of radius 120, `quest_drop` after them): which monsters come, and when, is
+server code that is not shipped. Not seen live.
 
 ## The Rotten Druid (G1_6 / G1_10)
 
@@ -274,7 +368,8 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 | BitterGuyMelee / SweepMelee | `melee` | action | melee | built |
 | BitterGuySlam | `geometry_attack`, LeapSlam | action | a 12-cell circle ahead | built, ours |
 | BitterGuyBrutusSlam | `brutus_ground_slam`: a 60° cone, 3–5 effects, 1 s waves | action | a 50-cell cone | built, ours (one hit for the waves) |
-| BitterGuySummonWife / Swarm | `summon_specific_monsters_in_front` | summon | wife ghost / surge woken | built |
+| BitterGuySummonWife | `summon_specific_monsters_in_front` | summon | wife ghost woken | built |
+| BitterGuySummonSwarm | `summon_specific_monsters_in_front`: one BitterGuyWifeSurge, whose attack is BitterGuyWifeSwim (Dance = fly_away_01, 1666 ms: 15 contacts from 50 ms on, 120 ms apart, 168 to 1724 units ahead, then `disintegrate`) | summon, then her own action | she flies one line; a BitterGuyWifeDamage circle (radius 9) at each contact, then she is gone. Before, she chased the player and struck him every 1.7 s without a warning | built; that each contact strikes and that she is gone after it is inferred from the clip |
 | CGEBitterGuyColdGroundDegen | ground | ground | not used | gap |
 
 ## Draven and Asinia (G1_8, G1_9, level 8)
@@ -282,11 +377,11 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | Draven's melee, cleaves, combo | `melee` | action | melee / cones | built |
-| HusbandMonsterBlazingLance | `fire_wake_spear` | action | a 50-cell line | built, ours |
+| HusbandMonsterBlazingLance | `fire_wake_spear` (FireWakeSpear), overhead_01 (contacts 849 and 2703 ms), both spears HusbandInvisibleProj (6000 units/s): `base_skill_effect_duration` 4000, `base_fire_damage_to_deal_per_minute` factor 3.0, `fire_wake_spear_wall_speed` 1000, radii 8 and 50, 60 % to fire | action; the client draws the wall itself. First spear: a piece on both sides at 85 units and each 170 further (`0x141d39550`), at most 8 (counter 120, 15 each), for `skill_effect_duration` (`0x141d3a039`). Second spear: each piece it passes runs outwards to the secondary radius (`0x141d3a340`), hits what it meets (`0x141d3a5e0`, one list for the whole wall) and is gone | the same (Act1BossScripts.FireWake): two spears, the wall's fire a second, one hit of the wall set off | built, not seen live. Inferred: standing in it burns by the fire damage per minute, once where pieces overlap; the spears' width (2.5 cells). The client has 4 s for the wall from the main set, as the further set's list is empty (poe2-gem-mechanics.md, "Monsters and bosses"); it is set off after 1.9 s, so 4 or 8 s look the same |
 | DTTHusbandDash | `dash_attack_to_target`, ShadowDash = dash_slice_01 (leave_ground 766, hit_ground 934 ms), 46–64 cells, `walk_emerge_extra_distance` −11 | body move | the dash followed; a 5-cell line from where he left to the player's cell then, at hit_ground | built (width ours) |
 | Asinia's GSWifeMonsterBoneCone, EASWifeMonsterDelayedBlast | spells | action | a cone / three circles | built, ours |
 | GTWifeMonsterUnstableProj | `geometry_trigger` 507 → MMSWifeMonsterSpiritMortar, explode_01 (first contact 2500 ms) | triggered mortars | thirty `0x1f9` over 1.2 s at random turns round her 6–72 cells out, a 6-cell hit where each lands | built, ours (radius, flight speed) |
-| GTWifeMonsterBoneWall | `geometry_trigger` 511 → SSMWifeMonsterBoneWall (38 walls round the player) | summon at trigger points | a 9-cell circle | gap: the 38 walls (8 adds) |
+| GTWifeMonsterBoneWall | `geometry_trigger` 511 → SSMWifeMonsterBoneWall (38 walls round the player) | summon at trigger points | the 38 walls (10 s at most: ours) and the storm as a 9-cell circle | the storm's own trigger (512) |
 | Spirits at 75 % | `spirits` state | state | set | built, threshold a guide's |
 
 ## The Crowbell (G1_11, level 10)
@@ -296,8 +391,8 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 | Melee swipes, slashes, combos (and the bell's) | `melee` | action | melee | built |
 | CrowbellDoubleSlamEAA / BellSlamEAA / SlamWaveEAA / BellWhirlEAA | `empty_action_attack*` (their TriggerGA parts have no GeometryTrigger row) | action | circles / lines | built, ours |
 | DTTCrowbellLeapSlam | `dash_to_target`, LeapSlam = leapslam_01 (leave_ground 736, hit_ground 1306 ms), `walk_emerge_extra_distance` −7 | body move | the leap followed; a 12-cell circle where he lands, at hit_ground | built (radius ours) |
-| CrowbellBellCharge | `shield_charge`, `shield_charge_extra_distance` 30 | body move | a line hit | gap: ShieldCharge |
-| The bell at 50 % | ChangeToStance3 (CrowBell.act stance3 "no enrage, with bell", `grabbing_bell_01`), `with_bell` | stance + states | sent; the bell's moves (stance3's keys) | built, threshold ours. Stance2 ("enrage, no bell": `enrage_01`, the *Enraged moves) is not used: when the real fight enters it is server AI. |
+| CrowbellBellCharge | `shield_charge`, `shield_charge_extra_distance` 30, `base_movement_velocity_+%` 45, `base_deal_no_damage` | body move | the run to the player's cell + 30 at MovementSpeed × 1.45; the hit when it passes the player is CrowbellBellChargeTriggerGA's (× 1.4) | built, off by default as the Miller's (ShieldCharge) |
+| The bell at 50 % | ChangeToStance3 (CrowBell.act stance3 "no enrage, with bell", `grabbing_bell_01`), `with_bell` | stance + states | sent; the bell's moves (stance3's keys) | built, threshold web:poe2wiki ("At about half health"). Stance2 ("enrage, no bell": `enrage_01`, the *Enraged moves) is not used: when the real fight enters it is server AI. |
 
 ## The King in the Mists (G1_12, level 11) and the treant
 
@@ -310,7 +405,8 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 | EASVoodooKingSummonEffigy / DeathAuraEffigy | `empty_action_spell` | summon | totems woken | built |
 | VoodooKingTeleport | `teleport_no_los` (Teleport), teleport_01 (contact 704 ms), `teleport_additional_distance_between_self_and_target` 15 | body move | `0x1c8` aimed at his new cell, no target object; the estimate there from the contact | built; the cell is ours (the player's distance + 15, away from the player: the AI is server-side) |
 | VoodooKingDashForward / Back / Left / Right, hexes | `empty_action_spell` (move_fwd … 500 ms: a clip MoveEvent) | body move / curse | not used | gap: the clips' MoveEvents are not followed |
-| The treant at 25 % | his EASVoodooKingBecomeATree (morph_01, 10466 ms; the .ot's TransformIntoTreant line) with the treant's Emerge (morph_01 on VoodooKingBoss3.ao, 10466 ms) | transform | his action, `bb_visible` / `bb_collidable` 0, the treant woken with its Emerge and busy for it | built, threshold a guide's |
+| `emerge` | VoodooKingBoss2.ot: 0 hides him, 1 shows him; MovementSpeed 0 (MonsterVarieties row 2010) | state | set to 1 at aggro; he never walks | built |
+| The treant at 25 % | his EASVoodooKingBecomeATree (morph_01, 10466 ms; the .ot's TransformIntoTreant line) with the treant's Emerge (morph_01 on VoodooKingBoss3.ao, 10466 ms) | transform | his action, the treant woken with its Emerge and busy for it; at his clip's only event (`unhighlightable`, 4923 ms) `emerge` 0 and his object is removed | built, threshold a guide's; the moment he goes is inferred |
 
 ## The Executioner (G1_13_2, level 13)
 
@@ -318,7 +414,7 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 |---|---|---|---|---|
 | MAASExecutionerBoss / ShortRange / TriggerSlam | `melee` | action | melee / a 60-cell line ×3.3 | built, ours (line) |
 | GAExecutionerMegaSlam, EASExecutionerGuillotineDrop, EAAExecutionerLeapSlam | `geometry_attack` / empty actions | action | circles | built, ours |
-| ExecutionerChannelledSlam | `supercharged_slam`, no Animation | channel | a 16-cell circle at 3 s | gap: the channel's stages and end clip (`channel_skill_end_animation_duration_override_ms` 1866) |
+| ExecutionerChannelledSlam | `supercharged_slam` (class ChannelledSlam), no Animation | channel | never used | crashes the client: the class's start reads the position of the `contact` event of the clip that ends the channel (0x1417b01a0 → 0x1420fe9af), and a skill without an Animation has no such clip, whatever his ACT or stance. Inferred: a leftover of the data. His charged slam is GAExecutionerMegaSlam (`1h_charge_up_slam_01`) |
 | EAAExecutionerSummonTaunt | `empty_action_spell`, Taunt | summon | minions woken | built |
 | "I grow impatient!" at 50 % | EASExecutionerChangeTo2h (WeaponBuff = 1h_to_2h_taunt_01, 2033 ms; GuillotineExecutioner.act has no two-handed stance: stance2 is his pre-emerge stance, stance3 the leap's end) | action | the action, no stance change | built, threshold ours |
 
@@ -342,23 +438,23 @@ shortcuts follow the same rule (his room gives the wolf's flags).
 
 **The change into the wolf.** `EASBaronBossHumanTransformToCorruptWolf` and the wolf's Emerge start together. His `.ot`
 handles `removed` 1 with RemoveCollidability, DisableRendering and PauseAnimation, but leaves him targetable: the client
-went on aiming at the invisible Geonor, whom the server lets take no damage, and the wolf in the same place was never
-hit. The `hidden_monster` buff changed nothing. So his object is removed (`0x2fa`, `LeaveFight`) at `remove_me`
-(3434 ms), and a reset creates it again. BossBase.ot has no handler for `boss_life_bar` 0, so his bar stayed beside the
-wolf's; `disable_life_bar` 1 hides it.
+went on aiming at the invisible Geonor and the wolf in the same place was never hit. So his object is removed (`0x2fa`,
+`LeaveFight`) at `remove_me` (3434 ms), and a reset creates it again. BossBase.ot has no handler for `boss_life_bar` 0, so
+`disable_life_bar` 1 hides his bar. The `hidden_monster` buff changed nothing. Seen live on build 27491293 (below).
+The King in the Mists' clip has no `remove_me`; he leaves at its `unhighlightable` (inferred). `bb_visible` 0 did nothing for him:
+BossBase.ot reads it only with `use_shared_skill_events` 1, which no boss with a script here has. Tavakai's forms and the map copies
+([late bosses](../../PORTING-POE2.md)) leave as Geonor does (simulated only).
 
-**The end of the fight.** A death in the wolf phase, or leaving the arena for longer than its reset takes, puts the wolf
-back and starts again with Geonor. The wolf's death finishes him too (`FinishFirstForm`, the King in the Mists as well):
-otherwise a later Resurrect at Checkpoint brought him back at full life, and the next entry to the instance placed him
-again.
+**The end of the fight.** A death in the wolf phase, or leaving the arena for longer than its reset takes, puts the wolf back
+and starts again with Geonor (a pause of the client does not count). The wolf's death finishes him too (`FightWon`): Resurrect at Checkpoint does not bring him back,
+and an entry to the same instance places neither form (`MonsterBeaten`, also with the progression rules).
 
 **Seen live** (Steam build 27491293, both fights on, kill shortcuts and packs off; the bosses' life lowered in a private
 copy of the data, the player put into the arena because the boss elevator is not served). Geonor turned at a third of
 his life; the wolf's object came at once, his went 3.4 s later, and every later attack named the wolf. One bar at a
 time. The change set no kill flag. After a death in the wolf phase Geonor was back with full life and the second fight
 ran to the end. The wolf's death set `G1_15BaronBossKilled` and `IronCountKilled` once, dropped the loot and moved the
-quest on to the Hooded One; entering the same instance again placed neither form. The King in the Mists was not checked:
-his clip has no `remove_me`, and his first form's object stays.
+quest on to the Hooded One; entering the same instance again placed neither form. The King in the Mists was not checked.
 
 **Open.** At half life (`moonlight` 1) the wolf's `.ot` puts its moonlight at the closest
 `Metadata/MiscellaneousObjects/ArenaMiddle`, which the server does not send: the client logs "Expression passed to
@@ -367,14 +463,16 @@ function gave an empty result" once and the fight goes on.
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | CTS1BossFightStart | BossBase.ot starting effect | intro action | at aggro (his `.ot` plays "No noose this time") | built (his GEAL pre-fight sequence: another agent) |
-| TCBaronBossHumanImpale | `table_charge`, ChargeStart / Charge (`movespeed_1370u`) / ChargeEnd | body move | a line hit | gap: TableCharge |
+| TCBaronBossHumanImpale (Impaling Charge) | `table_charge`, ChargeStart / Charge (`movespeed_1370u`) / ChargeEnd | body move | a line hit; when it missed, MASBaronBossBackwardsChargeCleave (melee Cleave, 30 % cold) follows ("If he misses, he will follow up with a Frost Cleave", web:poe2wiki) | gap: TableCharge's run; the follow-up built |
 | GABaronHumanEpicThrust, EAABaronHumanLacerateSlam | attacks / empty actions (GTBaronHumanFrostWallL/R: no part) | action | lines / cones | built, ours |
 | His wolf form: EASBaronWolfLeapMid / Long / Long2, EAABaronWolfBloodTeleSlam, EAABaronWolfBloodBallDash, EASBaronWolfWerewolfSummon, DTTBaronWolfBloodPortalIn / Out | keys of BaronHumanFormWolf.act only (Flurry, TempestFlurry, Teleport, SpellAreaOfEffect, SummonMinion, DodgeLeft / Right); MonsterShapeShift Id 7 turns BaronBossHumanForm into BaronBossHumanFormWolf through his `transform` skills (BaronBossShapeShiftToWolf / FromWolf, ActionTypes Transform; EASBaronBossHumanShapeshiftToWolf, cd 40 s, plays the same clip) | shapeshift | not used: his human ACT has none of these keys | gap: the Transform action (factory `0x1414e9b20`) is not decoded |
 | DTTBaronBossCorruptWolfJump (the Putrid Wolf) | `dash_to_target`, DodgeForward = attack_jump_01 (leave_ground 1066, hit_ground 1499, dash_slash 1540 ms), `leap_slam_minimum_distance` 25, `walk_emerge_extra_distance` −15 | body move | the leap followed (each leap ends 15 cells short of the player); a 15-cell circle at the landing at hit_ground | built (radius: the gap the slash reaches, ours) |
 | EAABaronCorruptWolfBloodTeleSlam | `empty_action_attack`, Teleport = blood_teleport_slam_01 (tele_out 1413, tele_in 1540, reappear 2540 ms), state `tele_hide` | body move | a circle at the player | gap: an empty action does not move him; the server's own move is AI |
 | The Putrid Wolf's melee, breath, icicles, moonbeams | `melee`, `geometry_spell`, GTBaronBossIcicles (follows speed, no part), EASBaronCorruptWolfMoonbeams (empty action; GTBaronCorruptWolfMoonbeams is not linked to it in the data) | action | cones / circles | built, ours; the icicle objects (SOBaronBossIcicles) and moonbeam points are a gap |
-| The wolf at 33 % | his EASBaronBossHumanTransformToCorruptWolf (transform_to_corrupted_wolf_01, 4000 ms: `transform` 1834, `remove_me` 3434 ms) with the wolf's Emerge (the same clip on BaronPhase3.ao, 6800 ms; its root move at 3433 ms against his `remove_me` 3434: the clips start together) | transform | his action; big_wolf_time 2 then 3 (QueueTextAudio: the dialogue pair; `transform_dialogue_option` drawn 1 or 2 at aggro, ours), seen_phase_change 1; the wolf woken at his cell with its Emerge, busy 6.8 s; `removed` 1 at remove_me | built, threshold a guide's |
-| Blood Moon at 50 % | `moonlight` | state | sent | built, threshold a guide's |
+| The wolf at 50 % (web:poe2wiki: "After being reduced to 50% life, Count Geonor transforms"; was 33 %) | his EASBaronBossHumanTransformToCorruptWolf (transform_to_corrupted_wolf_01, 4000 ms: `transform` 1834, `remove_me` 3434 ms) with the wolf's Emerge (the same clip on BaronPhase3.ao, 6800 ms; its root move at 3433 ms against his `remove_me` 3434: the clips start together) | transform | his action; big_wolf_time 2 then 3 (QueueTextAudio: the dialogue pair; `transform_dialogue_option` drawn 1 or 2 at aggro, ours), seen_phase_change 1 (kept over a reset; a retry sets only big_wolf_time 3, without a dialogue: inferred from his `.ot` and the footage); the wolf woken at his cell with its Emerge, busy 6.8 s; `removed` 1 at remove_me | built, threshold web:poe2wiki |
+| The Iron Citadel's forms (MapUberBoss_IronCitadel: BaronBossHumanFormMap, BaronBossCorruptedWolfFormMap) | BaronHumanFormMap.ot preloads the map's wolf; the wolf has the campaign wolf's 27 skills, the Count MAASBaronEndgameBasic instead of his basic attack; his `.ot` plays Count_PhaseChangeMap_Random at the change only while `big_wolf_time` is 0 | as in the campaign | the same scripts, without `big_wolf_time` and without Act 1's quest flag; the map is complete when the wolf dies (the Count only hides) | built, not seen in the client; gap: GTBaronMapCorruptedBeamIntermittent, the Count's only new skill (when he uses it is not in the client files) |
+| Blood Moonbeam at 25 % (web:poe2wiki: once on reaching 25 %, then in waves; the pale Moonbeam only above 25 %; was 50 %) | `moonlight`, EASBaronCorruptWolfMoonbeamsRed | state + action | sent; the red beams open the phase, the pale ones stop | built |
+| Wolf form at 75 % (web:poe2wiki: he plants Agnar and shapeshifts periodically) | MonsterShapeShift / Transform | — | not used (the Putrid Wolf's fog circle is built: `FogCircle`) | gap: Transform not decoded; what recordings show of both (times, the cooldown match): [poe2-boss-fights-web.md](poe2-boss-fights-web.md), "Footage" |
 
 ## Body moves
 
@@ -398,7 +496,13 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
 - **Record stats**: the client reads these stats from the skill's Actor record only, so a boss skill of these classes
   carries its `leap_slam_minimum_distance`, `skill_maximum_travel_distance`, `walk_emerge_extra_distance` and
   `teleport_additional_distance_between_self_and_target` (`BossBodyMovesPoe2.RecordStats`).
-- **Not followed**: ShieldCharge (registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`). Its target:
+- **ShieldCharge** (decoded 2026-12-05; the full account is [poe2-boss-fights-web.md](poe2-boss-fights-web.md),
+  "ShieldCharge"): the run starts with the action (variation 0), ends `shield_charge_extra_distance` past the target
+  cell, at the mover's base speed × (1 + `movement_velocity_+permyriad` / 10000), and with
+  `shield_charge_continue_past_target` hits the target object in passing (`0x141c7cce0`). Not started since 2026-12-26
+  (`Game_POE2_SHIELD_CHARGE=1` starts them): the client of build 27491293 does not make the run. The notes below were the
+  starting point.
+- **Not decoded** (earlier notes on ShieldCharge: registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`). Its target:
   `0x141c7bc20` keeps the start cell (+0x180 → +0x470) and, when `shield_charge_extra_distance` (`0x1c6`) is not 0,
   moves the action's target cell (+0x150) on along the line by that many cells (the vector × max(0, (extra + d) / d),
   `0x14016cb70`): 0 / 25 / 50 cells for the Miller's Near / MediumNear / Far charges when the record carries the stat
@@ -408,9 +512,9 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
   its stop on contact and at obstacles are measured for the Miller ("Live client" above), not decoded
   (`SetupCollisionCallback`). TableCharge (`0x141477be7`, factory `0x14147acb0`; the Miller's
   and Geonor's charge loops carry a `movespeed_<n>u` event), MinotaurBurrow (`0x1414781d3`), LeapSlam
-  (`0x141477c4d`), Transform (`0x1413ebcde`), and the clips' MoveEvents (`MoveEventType` in the `.ao`, `position` in
-  units over `time`–`end_time`; the `.ao` reader's case at `0x141d4ec91`): the empty actions that move by their clip
-  (the King's dodges, Candlemass's leap, Geonor's charge ends) are not followed.
+  (`0x141477c4d`) and Transform (`0x1413ebcde`) likewise. The clips' MoveEvents are decoded (PORTING-POE2.md, "A clip that
+  moves its actor"), but the bosses' empty actions that move by their clip (the King's dodges, Candlemass's leap,
+  Geonor's charge ends) are not followed yet.
 
 ## What is not derivable from the client
 
@@ -419,7 +523,8 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
   trigger point or as a move of its own, is its row's since 2026-12-04, with bosses.json regenerated:
   `Game_POE2_GEOMETRY_HITS`, PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape"; the "ours
   (shape)" circles, cones and lines in the tables above are then replaced by the row's shape.)
-- Origin 3's locator (a point of the boss's rig: taken as its cell), origin 6, the stat-scaled rows (the Rust King's
+- A trigger's origin 3 (the contact point of the boss's clip: taken as its cell), and a geometry move's when the script gives
+  its time (only a move timed by its clip, as the Devourer's tail's, is placed at the clip's `contactAt`), origin 6, the stat-scaled rows (the Rust King's
   cascades and combos), the rows that follow the caster's speed (the Putrid Wolf's icicles).
 - Where the AI sends a teleport (the `0x1c8`'s target cell: the King's is ours), and the server-side moves of empty
   actions (the Putrid Wolf's blood teleport slam).

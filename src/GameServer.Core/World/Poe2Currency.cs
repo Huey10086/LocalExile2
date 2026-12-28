@@ -24,12 +24,14 @@ public static class Poe2Currency
     public const int MagicAffixes = 1;
 
     /// <summary>The changed item, or null when the orb does nothing to it (nothing is then spent): an item without
-    /// Mods, a corrupted or mirrored one, the wrong rarity, or no mod that fits.</summary>
+    /// Mods, a corrupted or mirrored one (but for the Scroll of Wisdom), the wrong rarity, or no mod that fits.</summary>
     public static Item? Apply(string currency, Item target, Poe2Items.ItemType targetType, Poe2ModTable mods, Random random)
     {
-        if (!target.Components.Contains("Mods") || target.Corrupted || target.Mirrored || mods.Count == 0) return null;
-        // A Scroll of Wisdom identifies a magic or rare item; the orbs leave an unidentified item alone (as the game's).
+        if (!target.Components.Contains("Mods")) return null;
+        // A Scroll of Wisdom identifies any item that is not, a corrupted one too (client 0x14214d6b0); the orbs leave an
+        // unidentified item alone (as the game's).
         if (currency == ScrollOfWisdom) return Identify(target);
+        if (target.Corrupted || target.Mirrored || mods.Count == 0) return null;
         if (!target.Identified) return null;
         return currency switch
         {
@@ -49,7 +51,7 @@ public static class Poe2Currency
     public static Item? Transmute(Item target, Poe2Items.ItemType type, Poe2ModTable mods, Random random)
     {
         if (target.Rarity != ItemRarity.Normal) return null;
-        var mod = mods.Roll(Tags(type), target.ItemLevel, null, Explicit(target), random);
+        var mod = mods.Roll(Poe2ModTable.TagsOf(target, type), target.ItemLevel, null, Explicit(target), random);
         return mod is null ? null : WithMods(target, type, mods, ItemRarity.Magic, [.. target.Mods, mod]);
     }
 
@@ -64,23 +66,29 @@ public static class Poe2Currency
     /// <summary>A rare item's most prefixes and suffixes (PoE2's, as PoE1's: three of each).</summary>
     public const int RareAffixes = 3;
 
-    /// <summary>The implicit stats that move an item's affix limits (the Penumbra Ring's +2 prefixes, -2 suffixes).</summary>
+    /// <summary>The stats that move an item's affix limits (the Penumbra Ring's implicit +2 prefixes, -2 suffixes; a Potent
+    /// Liquid Contempt's crafted modifier +1 of either).</summary>
     public const string PrefixesAllowed = "local_maximum_prefixes_allowed_+", SuffixesAllowed = "local_maximum_suffixes_allowed_+";
 
     /// <summary>The most prefixes and suffixes an item of the rarity may have: <see cref="MagicAffixes"/> or
-    /// <see cref="RareAffixes"/> each, moved by its implicits' <see cref="PrefixesAllowed"/> / <see cref="SuffixesAllowed"/>
-    /// (never below 0).</summary>
-    public static (int Prefixes, int Suffixes) AffixLimits(Item item, Poe2Items.ItemType type, ItemRarity rarity)
+    /// <see cref="RareAffixes"/> each, moved by the <see cref="PrefixesAllowed"/> / <see cref="SuffixesAllowed"/> of its
+    /// implicits and, with <paramref name="mods"/>, its explicits (never below 0).</summary>
+    public static (int Prefixes, int Suffixes) AffixLimits(Item item, Poe2Items.ItemType type, ItemRarity rarity, Poe2ModTable? mods = null)
     {
         int limit = Poe2ModTable.BaseAffixLimit(type, rarity);
         int prefixes = limit, suffixes = limit;
-        foreach (var mod in item.Mods.Where(m => m.Section == ModSection.Implicit))
-            if (type.Implicits?.FirstOrDefault(i => i.Hash == mod.Hash) is { } row)
-                foreach (var (stat, value) in row.Stats.Zip(mod.Values))
-                {
-                    if (stat.Id == PrefixesAllowed) prefixes += value;
-                    else if (stat.Id == SuffixesAllowed) suffixes += value;
-                }
+        void Count(IEnumerable<string> stats, ItemMod mod)
+        {
+            foreach (var (stat, value) in stats.Zip(mod.Values))
+            {
+                if (stat == PrefixesAllowed) prefixes += value;
+                else if (stat == SuffixesAllowed) suffixes += value;
+            }
+        }
+        foreach (var mod in item.Mods)
+            if (mod.Section == ModSection.Implicit && type.Implicits?.FirstOrDefault(i => i.Hash == mod.Hash) is { } row) Count(row.Stats.Select(s => s.Id), mod);
+            else if (mod.Section == ModSection.Explicit && mods?.ByHash(mod.Hash) is { } affix) Count(affix.Stats.Select(s => s.Id), mod);
+        suffixes += item.Sockets.Count(s => s.Gem?.TypeHash == Poe2ModTable.AdditionalSuffixRune);
         return (Math.Max(0, prefixes), Math.Max(0, suffixes));
     }
 
@@ -88,7 +96,7 @@ public static class Poe2Currency
     static ItemMod? RollOpen(Item target, Poe2Items.ItemType type, Poe2ModTable mods, Random random)
     {
         var have = Explicit(target).ToList();
-        var (maxPrefixes, maxSuffixes) = AffixLimits(target, type, target.Rarity);
+        var (maxPrefixes, maxSuffixes) = AffixLimits(target, type, target.Rarity, mods);
         int prefixes = have.Count(m => mods.KindOf(m) == Poe2ModTable.Prefix), suffixes = have.Count(m => mods.KindOf(m) == Poe2ModTable.Suffix);
         string? kind = (prefixes < maxPrefixes, suffixes < maxSuffixes) switch
         {
@@ -97,28 +105,24 @@ public static class Poe2Currency
             (false, true) => Poe2ModTable.Suffix,
             _ => "",
         };
-        return kind == "" ? null : mods.Roll(Tags(type), target.ItemLevel, kind, have, random);
+        return kind == "" ? null : mods.Roll(Poe2ModTable.TagsOf(target, type), target.ItemLevel, kind, have, random);
     }
 
-    /// <summary>The chances (percent, ours: PoE2's drop rarity is server side) that a dropped piece of equipment from a
-    /// monster without item rarity is rare or magic; the rest are normal. Item rarity multiplies both
-    /// (<see cref="DropRarityChances"/>).</summary>
-    public const int RareDropChance = 6, MagicDropChance = 24;
-
     /// <summary>A rare drop's explicit mod count, Rarity.datc64's Rare MinMods–MaxMods (4–6; the Orb of Alchemy's "4
-    /// modifiers" agrees), by weight 7 : 4 : 1 (PoE1's chaos and alchemy odds; PoE2's are not known). A magic drop has
-    /// Rarity's Magic 1–2, as likely.</summary>
-    public static readonly IReadOnlyList<(int Mods, int Weight)> RareModCounts = [(4, 7), (5, 4), (6, 1)];
+    /// modifiers" agrees), by weight 8 : 3 : 1: "Unidentifed rare items generate with 4, 5, or 6 modifiers with a ratio of
+    /// 8:3:1 respectively" (web:poe2wiki.net/wiki/Rarity; wave 67 had PoE1's 7 : 4 : 1). A magic drop has Rarity's Magic
+    /// 1–2, as likely (ours: no source gives the split).</summary>
+    public static readonly IReadOnlyList<(int Mods, int Weight)> RareModCounts = [(4, 8), (5, 3), (6, 1)];
 
-    /// <summary>The percent chances (normal, magic, rare) of a gear drop with <paramref name="rarity"/> % increased item
-    /// rarity: magic and rare × (1 + rarity / 100) (PoE1's rule, which PoE2 keeps: "+100 % rarity, twice the magic and
-    /// rare items"), rare first, normal what is left; below <paramref name="minimum"/> moves up to it, above
+    /// <summary>The percent chances (normal, magic, rare; <see cref="Poe2ItemFind.Base"/>) of a gear drop with <paramref name="rarity"/> % increased item
+    /// rarity, all groups together (<see cref="Poe2ItemFind.Together"/>): magic and rare × (1 + rarity / 100), rare first,
+    /// normal what is left; below <paramref name="minimum"/> moves up to it, above
     /// <paramref name="maximum"/> down to it.</summary>
     public static (double Normal, double Magic, double Rare) DropRarityChances(int rarity, ItemRarity minimum = ItemRarity.Normal,
         ItemRarity maximum = ItemRarity.Rare)
     {
         double boost = Math.Max(0, 1 + rarity / 100.0);
-        double rare = Math.Min(100, RareDropChance * boost), magic = Math.Min(100 - rare, MagicDropChance * boost), normal = 100 - rare - magic;
+        double rare = Math.Min(100, Poe2ItemFind.Base.Rare * boost), magic = Math.Min(100 - rare, Poe2ItemFind.Base.Magic * boost), normal = 100 - rare - magic;
         if (maximum < ItemRarity.Rare) (magic, rare) = (magic + rare, 0);
         if (maximum < ItemRarity.Magic) (normal, magic) = (normal + magic, 0);
         if (minimum >= ItemRarity.Rare) (rare, magic, normal) = (rare + magic + normal, 0, 0);
@@ -129,11 +133,13 @@ public static class Poe2Currency
     /// <summary>A dropped piece of equipment's rarity and mods (waves 42, 67): by <see cref="DropRarityChances"/> rare with
     /// <see cref="RareModCounts"/> mods and a name (<see cref="Poe2ModTable.RareName"/>), magic with 1–2, each mod rolled
     /// as the orbs roll them (<see cref="Poe2ModTable.Roll"/>, an open kind within <see cref="AffixLimits"/>). An item no
-    /// mod fits stays normal; one that gets fewer mods than drawn keeps the ones it got.</summary>
+    /// mod fits stays normal; one that gets fewer mods than drawn keeps the ones it got. A kind that is never rare
+    /// (<see cref="Poe2ModTable.AllowsRarity"/>) is magic instead.</summary>
     public static Item RollDropRarity(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Random random, int itemRarity = 0,
         ItemRarity minimum = ItemRarity.Normal, ItemRarity maximum = ItemRarity.Rare)
     {
         if (!item.Components.Contains("Mods") || item.Rarity != ItemRarity.Normal || mods.Count == 0) return item;
+        if (maximum == ItemRarity.Rare && !Poe2ModTable.AllowsRarity(type, ItemRarity.Rare)) maximum = ItemRarity.Magic;
         var (_, magicChance, rareChance) = DropRarityChances(itemRarity, minimum, maximum);
         double roll = random.NextDouble() * 100;
         var (rarity, count) = roll < rareChance ? (ItemRarity.Rare, RareMods(random))
@@ -160,7 +166,7 @@ public static class Poe2Currency
         return RareModCounts[^1].Mods;
     }
 
-    static IReadOnlyCollection<string> Tags(Poe2Items.ItemType type) => type.Tags is { } t ? t.ToHashSet() : ["default"];
+    internal static IReadOnlyCollection<string> Tags(Poe2Items.ItemType type) => type.Tags is { } t ? t.ToHashSet() : ["default"];
 
     static IEnumerable<ItemMod> Explicit(Item item) => item.Mods.Where(m => m.Section == ModSection.Explicit);
 
@@ -186,36 +192,6 @@ public static class Poe2Currency
         if (increase == 0) return spell;
         int scale(int damage) => Math.Max(0, damage * (100 + increase) / 100);
         return spell with { MinimumDamage = scale(spell.MinimumDamage), MaximumDamage = scale(spell.MaximumDamage) };
-    }
-
-    /// <summary>The item stats the character sheet folds into its numbers (<see cref="Poe2CharacterStats.For"/>), by the
-    /// Stats Id the sheet takes: an item's "additional_strength" is the sheet's flat strength, as a passive's
-    /// "base_strength". The rest of a mod's stats are not counted yet (resistances, damage, accuracy ...).</summary>
-    public static readonly IReadOnlyDictionary<string, string> SheetStats = new Dictionary<string, string>
-    {
-        ["additional_strength"] = "base_strength", ["additional_dexterity"] = "base_dexterity",
-        ["additional_intelligence"] = "base_intelligence", ["additional_all_attributes"] = "additional_all_attributes",
-        ["base_maximum_life"] = "base_maximum_life", ["maximum_life_+%"] = "maximum_life_+%",
-        ["base_maximum_mana"] = "base_maximum_mana", ["maximum_mana_+%"] = "maximum_mana_+%",
-        ["base_maximum_energy_shield"] = "base_maximum_energy_shield", ["maximum_energy_shield_+%"] = "maximum_energy_shield_+%",
-        ["base_movement_velocity_+%"] = "base_movement_velocity_+%",
-    };
-
-    /// <summary>A worn item's <see cref="SheetStats"/> (wave 42): its implicits' (the type's rows) and explicits' (the
-    /// mod table's), as (sheet Stats Id, value).</summary>
-    public static IEnumerable<(string Id, int Value)> SheetModifiers(Item item, Poe2Items.ItemType type, Poe2ModTable mods)
-    {
-        foreach (var mod in item.Mods)
-        {
-            IEnumerable<string>? ids = mod.Section switch
-            {
-                ModSection.Implicit => type.Implicits?.FirstOrDefault(i => i.Hash == mod.Hash)?.Stats.Select(s => s.Id),
-                ModSection.Explicit => mods.ByHash(mod.Hash)?.Stats.Select(s => s.Id),
-                _ => null,
-            };
-            foreach (var (id, value) in (ids ?? []).Zip(mod.Values))
-                if (SheetStats.TryGetValue(id, out var sheetId)) yield return (sheetId, value);
-        }
     }
 
     // An armour piece's own defences from its local mods: the flat ones add to the base, then the increased ones (each

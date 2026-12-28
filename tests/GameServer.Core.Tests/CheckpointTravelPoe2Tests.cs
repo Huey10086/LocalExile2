@@ -29,11 +29,12 @@ public class CheckpointTravelPoe2Tests
     // The player at (x, y) walking 10 cells/s; no monsters or exits unless given, so the first server object is 0x1001.
     static InstanceSessionPoe2 Session(Saved saved, IEnumerable<int>? activated = null, int x = 200, int y = 200,
         IReadOnlyList<Poe2Monster>? monsters = null, IReadOnlyList<AreaTransitionObjectPoe2>? exits = null,
-        bool travel = true, bool current = true, IEnumerable<string>? waypoints = null, params ServerObjectPoe2[] objects)
+        bool travel = true, bool current = true, IEnumerable<string>? waypoints = null, Func<int, int, bool>? walkable = null,
+        params ServerObjectPoe2[] objects)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: x, GridY: y, Life: 58,
                 Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            walkSpeed: 10, serverObjects: objects, monsters: monsters, exits: exits, random: new Random(1),
+            walkSpeed: 10, walkable: walkable, serverObjects: objects, monsters: monsters, exits: exits, random: new Random(1),
             checkpoints: activated, onCheckpoints: list => { saved.Checkpoints = list; saved.Saves++; },
             area: waypoints is null ? null : Poe2Areas.ById("G1_2"), waypoints: waypoints)
         { CheckpointTravel = travel, SendCurrentCheckpoint = current };
@@ -199,10 +200,10 @@ public class CheckpointTravelPoe2Tests
 
         var sent = session.Handle(Pick(2), 1);
 
-        // Beside it, on the side the player came from (4 cells toward (200, 200)), then named current.
-        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 597, 597),
+        // Beside it, on the side the player came from (toward (200, 200)), 6 cells off, where its body lets him stand; then named current.
+        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 594, 598),
             InstanceCheckpointsPoe2.CurrentCheckpoint(0x1002)], sent);
-        Assert.Equal((597, 597), session.Walk.Cell(1));
+        Assert.Equal((594, 598), session.Walk.Cell(1));
         Assert.Equal(1, session.LastCheckpoint);
         Assert.Equal([0, 1], saved.Checkpoints);
         Assert.Equal(["checkpoint travel to checkpoint 1 at (600, 600)"], logged);
@@ -235,7 +236,8 @@ public class CheckpointTravelPoe2Tests
         var sent = session.Handle(Pick(0), 1);
 
         Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 597, 597)], sent);
-        Assert.Equal(0, session.LastCheckpoint);               // a waypoint is no checkpoint: the current one stays
+        Assert.Equal(0, session.LastCheckpoint);               // the client's current checkpoint stays ...
+        Assert.True(session.WaypointReachedLast);              // ... but a respawn comes back here (KeywordPopups row 259)
 
         // Not activated: refused.
         var unlit = Session(new Saved(), activated: [0], waypoints: ["G1_town"], objects: [Checkpoint(205, 200), Waypoint(600, 600)]);
@@ -304,12 +306,215 @@ public class CheckpointTravelPoe2Tests
 
         var revive = session.Handle(Convert.FromHexString("006C0000"), 20);
 
-        var teleport = revive.Single(m => Is(m, InstanceMovementPoe2.TeleportId));
         var (x, y) = session.Walk.Cell(20);
-        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, x, y), teleport);
+        Assert.Single(revive, m => m.SequenceEqual(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, x, y)));   // the zombie goes home by one too
         Assert.InRange(Math.Max(Math.Abs(x - 600), Math.Abs(y - 600)), InstanceSessionPoe2.CheckpointRespawnOffset - 1,
             InstanceSessionPoe2.CheckpointRespawnOffset + 4);
         Assert.Equal(1, session.LastCheckpoint);
+    }
+
+    // G1_7's checkpoint (1117, 1378), seed 1: the first walkable cell beside it is in a pocket of three.
+    [Fact]
+    public void Resurrect_passes_over_a_closed_pocket_beside_the_checkpoint()
+    {
+        // The entry point is to the south-west, so the search starts at (597, 597); open ground begins at x = 606.
+        (int, int)[] pocket = [(597, 597), (596, 597), (597, 596)];
+        var session = Session(new Saved(), activated: [0], monsters: [Killer(205, 200)], objects: [Checkpoint(600, 600)],
+            walkable: (x, y) => pocket.Contains((x, y)) || x >= 606 || (x < 400 && y < 400));
+        for (int i = 0; i <= 40 && session.PlayerLife > 0; i++) session.Tick(i * 0.25);
+        Assert.Equal(0, session.PlayerLife);
+
+        session.Handle(Convert.FromHexString("006C0000"), 20);
+
+        var (cx, cy) = session.Walk.Cell(20);
+        Assert.InRange(cx, 606, 600 + InstanceSessionPoe2.CheckpointRespawnOffset + 4);
+        Assert.InRange(cy, 600 - InstanceSessionPoe2.CheckpointRespawnOffset - 4, 600 + InstanceSessionPoe2.CheckpointRespawnOffset + 4);
+    }
+
+    // G3_17's checkpoints stand 9 cells from the nearest ground, G4_14's 11.
+    [Fact]
+    public void Resurrect_finds_the_ground_of_a_checkpoint_that_stands_away_from_it()
+    {
+        Func<int, int, bool> walkable = (x, y) => x >= 611 || (x < 400 && y < 400);
+        var session = Session(new Saved(), activated: [0], monsters: [Killer(205, 200)], objects: [Checkpoint(600, 600)], walkable: walkable);
+        for (int i = 0; i <= 40 && session.PlayerLife > 0; i++) session.Tick(i * 0.25);
+        Assert.Equal(0, session.PlayerLife);
+
+        session.Handle(Convert.FromHexString("006C0000"), 20);
+
+        var (x, y) = session.Walk.Cell(20);
+        Assert.True(walkable(x, y), $"({x}, {y})");
+        Assert.InRange(Math.Sqrt((x - 600) * (x - 600) + (y - 600) * (y - 600)), 11, 13);
+    }
+
+    // The types' rows as server_objects.py writes them (components, states and "bossCheckpoint" from the .ot files of build
+    // 27491293, models cut). Only Checkpoint_Endgame_Boss.ot has set_boss_checkpoint: CheckpointBoss_Rustking, for all its
+    // name, extends the ordinary checkpoint.
+    static string TypeRow(string id, string events = "") => $$$"""
+        {"id":"Metadata/MiscellaneousObjects/{{{id}}}","components":["Positioned","BaseEvents","Animated","MinimapIcon","StateMachine","ControlZone","InteractionAction"],
+         "model":"c.ao","sharedStates":[["checkpoint_state",0],["reveal_minimap",0]],"baseEvents":{"serialisationStartFlag":null{{{events}}}},"interaction":{"size":2,"distance":10}}
+        """;
+
+    // What an area places, made server objects by those types: a checkpoint, the waypoint, the boss's checkpoint, the one that
+    // only has "Boss" in its name, a map's ordinary checkpoint.
+    static ServerObjectPoe2[] MixedArea()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"server-objects-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, $"[{TypeRow("Checkpoint")},{TypeRow("CheckpointBoss_Rustking")},{TypeRow("Checkpoints/Checkpoint_Endgame")}," +
+            TypeRow("Checkpoints/Checkpoint_Endgame_Boss", ",\"bossCheckpoint\":true") + "]");
+        try
+        {
+            const string Folder = "Metadata/MiscellaneousObjects/";
+            var notes = new List<string>();
+            var objects = Poe2ServerObjects.InArea(
+                [
+                    new(Folder + "Checkpoint", null, "r/entry.arm", 205, 200, 0),
+                    new(Folder + "Checkpoints/Checkpoint_Endgame_Boss", null, "r/boss.arm", 600, 610, 0),
+                    new(Folder + "CheckpointBoss_Rustking", null, "r/other.arm", 700, 700, 0),
+                    new(Folder + "Checkpoints/Checkpoint_Endgame", null, "r/middle.arm", 800, 820, 0),
+                ], Poe2ServerObjects.Load(file), notes);
+            Assert.Empty(notes);
+            Assert.Equal(4, objects.Count);
+            return [objects[0], Waypoint(300, 300), .. objects.Skip(1)];
+        }
+        finally { File.Delete(file); }
+    }
+
+    // The mixed area's object ids: 0x1001 on, in placing order.
+    const uint BossId = 0x1003, MapOrdinaryId = 0x1005;
+
+    static readonly InstanceCheckpointsPoe2.Destination ToWaypoint = new(0, false, 300, 300), ToOrdinary = new(1, false, 205, 200),
+        ToBoss = new(2, true, 600, 610), ToRustking = new(3, false, 700, 700), ToMapOrdinary = new(4, false, 800, 820);
+
+    static List<byte[]> Lists(IEnumerable<byte[]> sent) => [.. sent.Where(m => Is(m, InstanceCheckpointsPoe2.ListId))];
+
+    [Fact]
+    public void Only_the_boss_checkpoint_of_a_mixed_area_has_the_boss_flag()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400, GridY: 400, Life: 58), walkSpeed: 10,
+            serverObjects: MixedArea(), checkpoints: [3, 2, 1, 0], area: Poe2Areas.ById("G1_2"), waypoints: ["G1_2"]);
+
+        var list = Assert.Single(Lists(session.Handle(AreaGenerated, 0)));
+
+        Assert.Equal(InstanceCheckpointsPoe2.List([ToWaypoint, ToOrdinary, ToBoss, ToRustking, ToMapOrdinary]), list);
+        Assert.Equal("0352" + "00" + "05" + "00" + "012C" + "012C" + "01" + "00CD" + "00C8" + "82" + "0258" + "0262" + "03" + "02BC" + "02BC" + "04" + "0320" + "0334",
+            Convert.ToHexString(list));
+    }
+
+    [Fact]
+    public void A_boss_checkpoint_is_listed_only_once_it_is_lit_and_keeps_its_flag_when_the_map_opens_again()
+    {
+        var saved = new Saved();
+        var session = Session(saved, activated: [3, 0], x: 565, y: 610, objects: MixedArea());
+        Assert.Equal([InstanceCheckpointsPoe2.List([ToOrdinary, ToMapOrdinary])], session.Handle(Convert.FromHexString("035100"), 0));
+        Assert.Empty(session.Handle(Pick(2), 0));                  // no travel to it either
+
+        // Walking up to it lights it like any other.
+        session.Handle(WalkEast, 0);
+        Assert.Empty(Lists(session.Tick(0.5)));                    // at 570: 30 cells off
+        var lit = session.Tick(1);
+        var all = InstanceCheckpointsPoe2.List([ToOrdinary, ToBoss, ToMapOrdinary]);
+        Assert.Equal([all], Lists(lit));
+        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(BossId), lit);
+        // Its states, the list and the current checkpoint, in this order; the states: checkpoint_state 1, reveal_minimap 1.
+        ushort[] told = [0x02f9, InstanceCheckpointsPoe2.ListId, InstanceCheckpointsPoe2.CurrentCheckpointId];
+        Assert.Equal(told, lit.Select(m => (ushort)(m[0] << 8 | m[1])).Where(told.Contains));
+        Assert.EndsWith("0200" + "0102" + "0102", Convert.ToHexString(lit.Single(m => Is(m, 0x02f9))));
+        Assert.Equal([3, 0, 1], saved.Checkpoints);
+        Assert.Empty(Lists(session.Tick(1.1)));
+
+        // Each click opens the map there ("You are here" is number 2), the list with it.
+        var there = Session(new Saved(), activated: [0, 3, 1], x: 604, y: 610, objects: MixedArea());
+        for (int visit = 0; visit < 2; visit++)
+        {
+            there.Handle(Click(BossId), 1 + visit * 5);
+            var opened = Enumerable.Range(1, 30).SelectMany(i => there.Tick(1 + visit * 5 + i * 0.1)).ToList();
+            Assert.Equal([all], Lists(opened));
+            Assert.Contains(InstanceCheckpointsPoe2.OpenMap(BossId, 2), opened);
+        }
+
+        // Entered again with what was saved: the same list.
+        var again = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400, GridY: 400, Life: 58), walkSpeed: 10,
+            serverObjects: MixedArea(), checkpoints: there.ActivatedCheckpoints);
+        Assert.Equal([all], Lists(again.Handle(AreaGenerated, 0)));
+    }
+
+    [Fact]
+    public void Travel_and_Resurrect_go_to_the_boss_checkpoint_as_to_any_other()
+    {
+        var saved = new Saved();
+        var session = Session(saved, activated: [1, 3, 0], objects: MixedArea());
+        var sent = session.Handle(Pick(2), 1);
+        Assert.Contains(sent, m => Is(m, InstanceMovementPoe2.TeleportId));
+        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(BossId), sent);
+        Assert.InRange(Off(session.Walk.Cell(1)), InstanceSessionPoe2.CheckpointFootprint + 1, InstanceSessionPoe2.CheckpointActivationReach);
+        Assert.Equal([3, 0, 1], saved.Checkpoints);
+        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(MapOrdinaryId), session.Handle(Pick(4), 2));
+        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001), session.Handle(Pick(1), 3));
+        Assert.Empty(session.Handle(Pick(3), 4));                  // the Red Vale's is not lit
+
+        var dies = Session(new Saved(), activated: [1, 0], monsters: [Killer(603, 610)], objects: MixedArea());
+        dies.Handle(Pick(2), 0);
+        Die(dies, 0);
+        dies.Handle(Convert.FromHexString("006C0000"), 20);
+        Assert.Equal(1, dies.LastCheckpoint);
+        Assert.InRange(Off(dies.Walk.Cell(20)), InstanceSessionPoe2.CheckpointRespawnOffset - 1, InstanceSessionPoe2.CheckpointRespawnOffset + 4);
+        Assert.Equal([InstanceCheckpointsPoe2.List([ToOrdinary, ToBoss])], dies.Handle(Convert.FromHexString("035100"), 21));
+    }
+
+    // How far a cell is from the mixed area's boss checkpoint.
+    static int Off((int X, int Y) cell) => Math.Max(Math.Abs(cell.X - 600), Math.Abs(cell.Y - 610));
+
+    static void Die(InstanceSessionPoe2 session, double from)
+    {
+        for (int i = 0; i <= 40 && session.PlayerLife > 0; i++) session.Tick(from + i * 0.25);
+        Assert.Equal(0, session.PlayerLife);
+    }
+
+    [Theory]
+    [InlineData(9)]      // MapSanctuary's (upstream 049d11a09): the nearest walkable cells are 10 off
+    [InlineData(6)]
+    public void A_checkpoint_on_a_pedestal_puts_the_player_on_the_ground_beside_it(int pedestal)
+    {
+        var session = Session(new Saved(), activated: [1, 0], monsters: [Killer(600, 598)], objects: MixedArea(),
+            walkable: (x, y) => Off((x, y)) > pedestal);
+
+        Assert.Contains(session.Handle(Pick(2), 1), m => Is(m, InstanceMovementPoe2.TeleportId));
+        Assert.InRange(Off(session.Walk.Cell(1)), pedestal + 1, InstanceSessionPoe2.CheckpointActivationReach);
+
+        // And it can go on from there.
+        var travels = Session(new Saved(), activated: [1, 3, 0], objects: MixedArea(), walkable: (x, y) => Off((x, y)) > pedestal);
+        travels.Handle(Pick(2), 1);
+        Assert.Single(travels.Handle(Pick(4), 2), m => Is(m, InstanceMovementPoe2.TeleportId));
+
+        Die(session, 1);
+        session.Handle(Convert.FromHexString("006C0000"), 20);
+        Assert.InRange(Off(session.Walk.Cell(20)), pedestal + 1, InstanceSessionPoe2.CheckpointActivationReach);
+    }
+
+    // A room of this half size round the checkpoint, its wall one cell thick, open ground behind it.
+    [Theory]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void A_checkpoint_in_a_closed_room_puts_the_player_inside_it(int half)
+    {
+        var session = Session(new Saved(), activated: [1, 0], monsters: [Killer(600, 608)], objects: MixedArea(),
+            walkable: (x, y) => Off((x, y)) != half + 1);
+        session.Handle(Pick(2), 1);
+        Assert.InRange(Off(session.Walk.Cell(1)), InstanceSessionPoe2.CheckpointRespawnOffset - 1, half);
+
+        Die(session, 1);
+        session.Handle(Convert.FromHexString("006C0000"), 20);
+        Assert.InRange(Off(session.Walk.Cell(20)), InstanceSessionPoe2.CheckpointRespawnOffset - 1, half);
+    }
+
+    [Fact]
+    public void A_travel_to_a_checkpoint_without_ground_in_reach_leaves_the_player_where_it_stood()
+    {
+        var session = Session(new Saved(), activated: [1, 0], objects: MixedArea(), walkable: (x, y) => Off((x, y)) > 20);
+        session.Handle(Pick(2), 1);
+        Assert.Equal((200, 200), session.Walk.Cell(1));
     }
 
     [Fact]
@@ -322,168 +527,6 @@ public class CheckpointTravelPoe2Tests
 
         // Cells 228 to 232 are the footprint (object_size 2): the walk stops in front of it.
         Assert.Equal((227, 200), session.Walk.Cell(10));
-    }
-
-    // server-objects.json rows of the three checkpoint types and one the campaign places in the Red Vale, cut to what the
-    // checkpoints read. Only Checkpoint_Endgame_Boss.ot has set_boss_checkpoint; CheckpointBoss_Rustking.ot, for all its
-    // name, extends the ordinary checkpoint.
-    const string MapTypes = """
-        [
-         {"id":"Metadata/MiscellaneousObjects/Checkpoint","components":["Positioned","BaseEvents","Animated","MinimapIcon","StateMachine","ControlZone","InteractionAction"],
-          "model":"c.ao","sharedStates":[["checkpoint_state",0],["reveal_minimap",0]],"baseEvents":{"serialisationStartFlag":null}},
-         {"id":"Metadata/MiscellaneousObjects/CheckpointBoss_Rustking","components":["Positioned","BaseEvents","Animated","MinimapIcon","StateMachine","InteractionAction"],
-          "model":"c.ao","sharedStates":[["checkpoint_state",0],["reveal_minimap",0]],"baseEvents":{"serialisationStartFlag":null}},
-         {"id":"Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame","components":["Positioned","BaseEvents","Animated","MinimapIcon","StateMachine","ControlZone","InteractionAction"],
-          "model":"c.ao","sharedStates":[["checkpoint_state",0],["reveal_minimap",0]],"baseEvents":{"serialisationStartFlag":null}},
-         {"id":"Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss","components":["Positioned","BaseEvents","Animated","MinimapIcon","StateMachine","ControlZone","InteractionAction"],
-          "model":"c.ao","sharedStates":[["checkpoint_state",0],["reveal_minimap",0]],"baseEvents":{"serialisationStartFlag":null,"bossCheckpoint":true}},
-         {"id":"Metadata/MiscellaneousObjects/Waypoint","components":["Positioned","BaseEvents","Animated","HideoutDoodad","MinimapIcon","InteractionAction"],
-          "model":"w.ao","baseEvents":{"serialisationStartFlag":null}}
-        ]
-        """;
-
-    // What an area places, as the level gives it, made server objects by the types above. In this order: a checkpoint, the
-    // waypoint, the boss's checkpoint, the one that only has "Boss" in its name, a map's ordinary checkpoint.
-    static ServerObjectPoe2[] MixedArea()
-    {
-        string file = Path.Combine(Path.GetTempPath(), $"server-objects-{Guid.NewGuid():N}.json");
-        File.WriteAllText(file, MapTypes);
-        try
-        {
-            const string Folder = "Metadata/MiscellaneousObjects/";
-            var notes = new List<string>();
-            var objects = Poe2ServerObjects.InArea(
-                [
-                    new(Folder + "Checkpoint", null, "r/entry.arm", 205, 200, 0),
-                    new(Folder + "Waypoint", null, "r/entry.arm", 300, 300, 0),
-                    new(Folder + "Checkpoints/Checkpoint_Endgame_Boss", null, "r/boss.arm", 600, 610, 0),
-                    new(Folder + "CheckpointBoss_Rustking", null, "r/other.arm", 700, 700, 0),
-                    new(Folder + "Checkpoints/Checkpoint_Endgame", null, "r/middle.arm", 800, 820, 0),
-                ], Poe2ServerObjects.Load(file), notes);
-            Assert.Empty(notes);
-            return [.. objects];
-        }
-        finally { File.Delete(file); }
-    }
-
-    // The mixed area's object ids: 0x1001 on, in placing order.
-    const uint Ordinary = 0x1001, Boss = 0x1003, MapOrdinary = 0x1005;
-
-    static readonly InstanceCheckpointsPoe2.Destination ToWaypoint = new(0, false, 300, 300), ToOrdinary = new(1, false, 205, 200),
-        ToBoss = new(2, true, 600, 610), ToMapOrdinary = new(3, false, 800, 820);
-
-    static List<byte[]> Lists(IEnumerable<byte[]> sent) => [.. sent.Where(m => Is(m, InstanceCheckpointsPoe2.ListId))];
-
-    [Fact]
-    public void Only_the_boss_checkpoint_of_a_mixed_area_has_the_boss_flag()
-    {
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400, GridY: 400, Life: 58), walkSpeed: 10,
-            serverObjects: MixedArea(), checkpoints: [2, 1, 0], area: Poe2Areas.ById("G1_2"), waypoints: ["G1_2"]);
-
-        var list = Assert.Single(Lists(session.Handle(AreaGenerated, 0)));
-
-        // The numbers are the places among the area's checkpoints + 1, the boss's as any other. The Red Vale's type is
-        // still no checkpoint, so it takes no number.
-        Assert.Equal(InstanceCheckpointsPoe2.List([ToWaypoint, ToOrdinary, ToBoss, ToMapOrdinary]), list);
-        Assert.Equal("0352" + "00" + "04" + "00" + "012C" + "012C" + "01" + "00CD" + "00C8" + "82" + "0258" + "0262" + "03" + "0320" + "0334",
-            Convert.ToHexString(list));
-    }
-
-    [Fact]
-    public void A_boss_checkpoint_is_listed_only_once_it_is_lit()
-    {
-        var saved = new Saved();
-        var session = Session(saved, activated: [2, 0], x: 567, y: 610, objects: MixedArea());
-        Assert.Equal([InstanceCheckpointsPoe2.List([ToOrdinary, ToMapOrdinary])], session.Handle(Convert.FromHexString("035100"), 0));
-        Assert.Empty(session.Handle(Pick(2), 0));                  // no travel to it either
-
-        // Walking up to it lights it like any other: its states, the list again, then the current checkpoint.
-        session.Handle(WalkEast, 0);
-        Assert.Empty(session.Tick(0.5));                           // at 572: 28 cells off
-        var lit = session.Tick(1);
-
-        Assert.Equal([0x02f9, InstanceCheckpointsPoe2.ListId, InstanceCheckpointsPoe2.CurrentCheckpointId], lit.Select(m => m[0] << 8 | m[1]));
-        Assert.EndsWith("0200" + "0102" + "0102", Convert.ToHexString(lit[0]));   // 2 states: checkpoint_state 1, reveal_minimap 1
-        Assert.Equal(InstanceCheckpointsPoe2.List([ToOrdinary, ToBoss, ToMapOrdinary]), lit[1]);
-        Assert.Equal(InstanceCheckpointsPoe2.CurrentCheckpoint(Boss), lit[2]);
-        Assert.Equal([2, 0, 1], saved.Checkpoints);
-        Assert.Empty(session.Tick(1.1));
-    }
-
-    [Fact]
-    public void The_map_opened_again_and_a_new_session_keep_the_boss_flag()
-    {
-        var all = InstanceCheckpointsPoe2.List([ToOrdinary, ToBoss, ToMapOrdinary]);
-        // At the boss's checkpoint: each click opens the map there ("You are here" is number 2), the list with it.
-        var session = Session(new Saved(), activated: [0, 2, 1], x: 604, y: 610, objects: MixedArea());
-        for (int visit = 0; visit < 2; visit++)
-        {
-            session.Handle(Click(Boss), 1 + visit * 5);
-            var opened = Enumerable.Range(1, 30).SelectMany(i => session.Tick(1 + visit * 5 + i * 0.1)).ToList();
-            Assert.Equal([all], Lists(opened));
-            Assert.Contains(InstanceCheckpointsPoe2.OpenMap(Boss, 2), opened);
-        }
-
-        // Entered again with what was saved: the same list.
-        var again = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400, GridY: 400, Life: 58), walkSpeed: 10,
-            serverObjects: MixedArea(), checkpoints: session.ActivatedCheckpoints);
-        Assert.Equal([all], Lists(again.Handle(AreaGenerated, 0)));
-    }
-
-    [Fact]
-    public void Travel_to_the_boss_checkpoint_and_back_goes_by_its_number()
-    {
-        var saved = new Saved();
-        var session = Session(saved, activated: [1, 2, 0], objects: MixedArea());
-
-        var there = session.Handle(Pick(2), 1);
-
-        Assert.Equal(2, there.Count);
-        Assert.True(Is(there[0], InstanceMovementPoe2.TeleportId));
-        Assert.Equal(InstanceCheckpointsPoe2.CurrentCheckpoint(Boss), there[1]);
-        var (x, y) = session.Walk.Cell(1);
-        Assert.InRange(Math.Max(Math.Abs(x - 600), Math.Abs(y - 610)), InstanceSessionPoe2.CheckpointFootprint + 1, InstanceSessionPoe2.CheckpointActivationReach);
-        Assert.Equal([2, 0, 1], saved.Checkpoints);
-
-        Assert.Equal(InstanceCheckpointsPoe2.CurrentCheckpoint(MapOrdinary), session.Handle(Pick(3), 2)[1]);
-        Assert.Equal(InstanceCheckpointsPoe2.CurrentCheckpoint(Ordinary), session.Handle(Pick(1), 3)[1]);
-        Assert.Empty(session.Handle(Pick(4), 4));                  // the Red Vale's has no number
-    }
-
-    [Fact]
-    public void Resurrect_revives_beside_the_boss_checkpoint()
-    {
-        // The monster's id comes first, so the boss's checkpoint is 0x1004.
-        var session = Session(new Saved(), activated: [1, 0], monsters: [Killer(603, 610)], objects: MixedArea());
-        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(0x1004), session.Handle(Pick(2), 0));
-        for (int i = 0; i <= 40 && session.PlayerLife > 0; i++) session.Tick(i * 0.25);
-        Assert.Equal(0, session.PlayerLife);
-
-        session.Handle(Convert.FromHexString("006C0000"), 20);
-
-        var (x, y) = session.Walk.Cell(20);
-        Assert.InRange(Math.Max(Math.Abs(x - 600), Math.Abs(y - 610)), InstanceSessionPoe2.CheckpointRespawnOffset - 1,
-            InstanceSessionPoe2.CheckpointRespawnOffset + 4);
-        Assert.Equal(1, session.LastCheckpoint);
-        Assert.Equal([InstanceCheckpointsPoe2.List([ToOrdinary, ToBoss])], session.Handle(Convert.FromHexString("035100"), 21));
-    }
-
-    [Theory]
-    [InlineData(9)]      // MapSanctuary's: the nearest walkable cells are 10 off
-    [InlineData(6)]
-    public void A_checkpoint_on_a_pedestal_puts_the_player_on_the_ground_beside_it(int pedestal)
-    {
-        bool Walkable(int x, int y) => Math.Abs(x - 600) > pedestal || Math.Abs(y - 610) > pedestal;
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
-            walkable: Walkable, serverObjects: MixedArea(), checkpoints: [1, 2, 0]);
-        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
-
-        Assert.Equal(2, session.Handle(Pick(2), 1).Count);
-
-        var (x, y) = session.Walk.Cell(1);
-        Assert.True(Walkable(x, y), $"({x}, {y}) is on the pedestal");
-        Assert.InRange(Math.Max(Math.Abs(x - 600), Math.Abs(y - 610)), pedestal + 1, InstanceSessionPoe2.CheckpointActivationReach);
-        Assert.Single(session.Handle(Pick(3), 2), m => Is(m, InstanceMovementPoe2.TeleportId));   // and it can go on from there
     }
 
     static readonly Dictionary<string, string> ManorTags = new()
@@ -541,7 +584,7 @@ public class CheckpointTravelPoe2Tests
     }
 
     [Fact]
-    public void Walking_into_stairs_puts_the_player_at_their_partner()
+    public void Stairs_take_a_click_and_not_a_walk_over_them()
     {
         var manor = Poe2Areas.ById("G1_15")!;
         AreaTransitionObjectPoe2[] exits =
@@ -552,26 +595,26 @@ public class CheckpointTravelPoe2Tests
         var session = Session(new Saved(), x: 190, y: 200, exits: exits);
 
         session.Handle(WalkEast, 0);
-        Assert.Empty(session.Tick(0.5));                       // at 195: away from both
-        Assert.Empty(session.Tick(1.0));                       // at 200
-        var sent = session.Tick(1.5);                          // at 205: 15 cells off; 214 at 2.4 s
-        for (int i = 16; i <= 24 && sent.Count == 0; i++) sent = session.Tick(i * 0.1);
+        Assert.Empty(session.Tick(2));                         // on their edge
+        Assert.Empty(session.InAreaTaken);
+        session.Handle(Convert.FromHexString("0063000000000000"), 2);
+        session.Handle(Convert.FromHexString($"{InstanceSkillsPoe2.UseSkillId:X4}002000C2660408FF08{session.ExitId(0):X8}000000DC000000C8"), 2.1);
+        var sent = session.Tick(2.2);
 
-        // The walk stopped where it was (0x64), then the new cell: the client keeps a stored direction through 0x1dd.
+        // He stood already, so no stop (0x64) goes before the new cell.
         var from = Assert.Single(session.InAreaTaken).From;
-        Assert.Equal([InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y),
-            InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)], sent);
+        Assert.InRange(from.X, 205, 215);
+        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)], sent);
         Assert.Null(session.LeavingTo);
         Assert.Equal((400, 400), session.Walk.Cell(2.5));
-        session.Handle(Convert.FromHexString("0063000000000000"), 2.5);   // stop on the far stairs
-        Assert.Empty(session.Tick(3));                         // not taken back while still on them
+        Assert.Empty(session.Tick(3));                         // not taken back while on them
         Assert.Single(session.InAreaTaken);
     }
 
     static byte[] RollEast => Convert.FromHexString("01A500" + Poe2StartingSkills.DodgeRollId.ToString("X8") + "0400FF00" + "00000010" + "00000000");
 
     [Fact]
-    public void A_dodge_roll_into_stairs_ends_at_their_partner()
+    public void A_dodge_roll_over_stairs_does_not_take_them()
     {
         var manor = Poe2Areas.ById("G1_15")!;
         var session = Session(new Saved(), exits: [new(220, 200, manor.Hash, InAreaTarget: (400, 400)), new(400, 400, manor.Hash, InAreaTarget: (220, 200))]);
@@ -582,9 +625,9 @@ public class CheckpointTravelPoe2Tests
         var sent = new List<byte[]>();
         for (int i = 2; i <= 20; i++) sent.AddRange(session.Tick(i * 0.1));
 
-        Assert.Contains(sent, m => m.SequenceEqual(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)));
-        Assert.Single(session.InAreaTaken);
-        Assert.Equal((400, 400), session.Walk.Cell(2));        // not at the roll's end on the old floor
+        Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)));
+        Assert.Empty(session.InAreaTaken);                     // exits are taken by a click only
+        Assert.Equal((246, 200), session.Walk.Cell(2));        // the roll's own end
     }
 
     [Fact]

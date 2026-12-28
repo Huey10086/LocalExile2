@@ -55,8 +55,10 @@ monster outside a map.
 `Poe2Waystones.Run` combines the two stats into the run's `MonsterPotency`. Every monster of a session with a map run has it
 (`InstanceSessionPoe2.MonsterEffectiveness`), bosses and monsters they summon included:
 
-- `DamageMonster` multiplies what is left after shock, resistances and curses by the damage taken. Culling Strike still takes
-  all the life that is left.
+- `DamageMonster` multiplies what is left after shock, resistances and curses by the damage taken, before the energy shield.
+  Culling Strike still takes all the life that is left. Decimating Strike removes its share
+  of the life in full (inferred from "remove").
+  Life lost with a linked monster is not reduced again.
 - `GainExperience` multiplies the kill's experience, before the high level factor.
 - `Poe2Drops.Roll` uses the higher quantity for items and gold.
 

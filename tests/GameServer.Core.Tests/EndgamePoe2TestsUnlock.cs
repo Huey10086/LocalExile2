@@ -6,8 +6,8 @@ namespace GameServer.Core.Tests;
 /// <summary>How a character earns The Ziggurat Refuge without Game_POE2_ENDGAME_OPEN: Doryani's "A Chance to Rebuild" after
 /// the Beast (NPCTalk of build 27491293, the only option that gives one of <see cref="Poe2Endgame.UnlockFlags"/>;
 /// Agents/docs/poe2-endgame-unlock.md).</summary>
-[Collection(nameof(LaterActsPoe2Tests))]   // both change Poe2Areas' static tables
-public class EndgamePoe2TestsUnlock : IDisposable
+[Collection(SharedState.Name)]
+public class EndgamePoe2TestsUnlock : SharedState
 {
     static readonly Poe2Areas.Area Hub = new("G_Endgame_Town", 6510, 65, [], Town: true, Act: 10);
     static readonly Poe2Areas.Area Nexus = new("G6_6_2", 0xcdd8, 64, ["G6_6_1", "G_Endgame_Town"], Act: 6);
@@ -36,11 +36,12 @@ public class EndgamePoe2TestsUnlock : IDisposable
             (new("G_Endgame_Town", ["Grass"], [], new Dictionary<string, IReadOnlyList<string>>()), true, false);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         Poe2Endgame.Reset();
         Poe2Areas.ServeEndgame([]);
         (Poe2Endgame.Rules, Poe2Endgame.Enabled, Poe2Endgame.OpenToAll) = (null, false, false);
+        base.Dispose();
     }
 
     static InstanceSessionPoe2 Session(Poe2Areas.Area area, IEnumerable<string> flags, List<string[]> saved, bool endgame = true)

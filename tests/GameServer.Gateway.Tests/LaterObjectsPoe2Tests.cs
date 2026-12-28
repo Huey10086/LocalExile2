@@ -5,15 +5,16 @@ namespace GameServer.Gateway.Tests;
 /// <summary>PoE2 wave 99: the later acts' server objects file (data/poe2/server-objects-later.json, here a made-up one)
 /// joins Act 1's only with Game_POE2_LATER_ACTS on, and its vendors get their own shops. The vendors' shops are global:
 /// this class shares the later-acts collection and clears them after.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]
-public class LaterObjectsPoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class LaterObjectsPoe2Tests : SharedState
 {
     readonly string _path = Path.Combine(Path.GetTempPath(), $"server-objects-later-{Guid.NewGuid():N}.json");
 
-    public void Dispose()
+    public override void Dispose()
     {
         File.Delete(_path);
         Poe2Shops.NpcShops = new Dictionary<string, (Poe2Shops.Vendor, ushort)>(StringComparer.OrdinalIgnoreCase);
+        base.Dispose();
     }
 
     const string Later = """
@@ -48,6 +49,11 @@ public class LaterObjectsPoe2Tests : IDisposable
         Assert.Equal((ushort)16, Poe2Shops.ShopRow("Metadata/NPC/Four_Act2/MarakethMystic"));
         Assert.Equal(Poe2Shops.Vendor.Gamble, Poe2Shops.VendorOf("Metadata/NPC/Four_Act3/AlvaZigguratEncampmentNearTimePortal"));
         Assert.Equal((ushort)12, Poe2Shops.ShopRow("Metadata/NPC/Four_Act1/Renly"));
+
+        // Two of the three have layouts Act 1 lacks. By default they are served too: with "live" the Expedition's traders,
+        // the Farrows and others left the later towns once their component lists were the client's.
+        Assert.Equal(3, Program.Poe2LaterObjectTypes(Act1, _path, on: true).Count);
+        Assert.Single(Program.Poe2LaterObjectTypes(Act1, _path, on: true, mode: "live"));
 
         // Without the file nothing changes.
         File.Delete(_path);

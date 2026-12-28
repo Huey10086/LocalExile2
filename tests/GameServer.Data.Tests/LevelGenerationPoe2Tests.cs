@@ -121,6 +121,7 @@ public class LevelGenerationPoe2Tests
             BinaryPrimitives.WriteUInt16LittleEndian(row.AsSpan(0x2a), 39029);
             List(row, var, 0x60, 16, [0]);
             BinaryPrimitives.WriteInt32LittleEndian(row.AsSpan(0x1b4), 2);
+            BinaryPrimitives.WriteUInt64LittleEndian(row.AsSpan(0x1cc), 0xfefefefefefefefe);
             BinaryPrimitives.WriteUInt64LittleEndian(row.AsSpan(0x20e), 0xfefefefefefefefe);
         });
         var topologies = Table(0x44, (row, var) =>

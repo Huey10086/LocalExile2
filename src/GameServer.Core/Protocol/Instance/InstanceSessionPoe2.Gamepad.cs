@@ -28,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void NoteGamepad(ReadOnlySpan<byte> message)
     {
-        if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not Poe2StartingSkills.DodgeRollId and < 0x20000000 } use)
+        if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not (Poe2StartingSkills.DodgeRollId or InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill) } use)
             _gamepadUse = use.Sequence < PadSlotCount;
     }
 
@@ -62,10 +62,10 @@ public sealed partial class InstanceSessionPoe2
     private byte? _interactButton;
 
     private static uint SavedSkill(uint id) =>
-        id == ClickMoveSkill ? SavedMove : SavedPadActionIds.Contains(id) ? SavedPadAction | id >> 8 & 0xff : id;
+        id == ClickMoveSkill ? SavedMove : SavedPadActionIds.Contains(id) ? SavedPadAction | id >> 8 & 0xff : SavedSkillId(id);
 
     private static uint RestoredSkill(uint saved) =>
-        saved == SavedMove ? ClickMoveSkill : (saved & 0xffff00) == SavedPadAction ? PadActionId((PadAction)(saved & 0xff)) : saved;
+        saved == SavedMove ? ClickMoveSkill : (saved & 0xffff00) == SavedPadAction ? PadActionId((PadAction)(saved & 0xff)) : LoadedSkillId(saved);
 
     private void SaveSkillBar() => _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | SavedSkill(s.Value)))
         .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : []).Order()]);
@@ -79,8 +79,8 @@ public sealed partial class InstanceSessionPoe2
         _interactButton = (byte)PadButton.A;
         if (_slots.Keys.Any(slot => slot >= FirstPadSlot)) return;
         var skills = (_player.Skills ?? []).Select(s => s.Id).ToHashSet();
-        uint attack = skills.Contains(Poe2StartingSkills.WeaponAttackId) ? Poe2StartingSkills.WeaponAttackId : Poe2StartingSkills.PunchId;
-        uint gem = skills.Where(id => id >= InstanceGemsPoe2.FirstGemSkillId).Order().FirstOrDefault();
+        uint attack = WeaponSkillOf(_player.Skills ?? []) ?? Poe2StartingSkills.PunchId;
+        uint gem = skills.Where(InstanceGemsPoe2.IsGemSkill).Order().FirstOrDefault();
         void Bind(byte slot, uint id) { if (id != 0) _slots[slot] = id; }
         // Left mouse button, right mouse button and Q.
         if (_slots.Count == 0)

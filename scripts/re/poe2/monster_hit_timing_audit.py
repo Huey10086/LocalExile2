@@ -42,9 +42,7 @@ def unported(p):
     shape, direction = p.get("shape"), p.get("direction")
     if shape in ("Circle", "Cone") and (p.get("angle") or 0) <= 0:
         return f"{shape} with no angle"
-    if shape in ("Circle", "Cone") and direction in ("Left", "Right"):
-        return None
-    if shape == "Rectangle" and direction == "Forward":
+    if shape in ("Circle", "Cone", "Rectangle") and direction in ("Left", "Right", "Forward"):
         return None
     return f"{shape}/{direction}"
 

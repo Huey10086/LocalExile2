@@ -29,31 +29,37 @@ public static class InstanceSkillsPoe2
     /// 0x14214b15e): the Actor's three weapon records again, PoE2's "weapons changed". Object header, u8 (passed to the
     /// Actor's vtable +0x3d0 after the copy), then three records of u8 main hand type, u8 off hand type (ItemClasses row
     /// + 1, <see cref="NoWeaponType"/> for none) and a stance name (<see cref="LoginWriter.WStr"/>), copied to the Actor's +0x2c8,
-    /// +0x2f0 and +0x318 (stride 0x28). The skills' weapon requirements (0x141e859c0) read the first record's types
-    /// (or, with weapon sets, the set's); the client resets them to Unarmed / none after the creation blob
+    /// +0x2f0 and +0x318 (stride 0x28; 1.0 +0x2e0, +0x308, +0x330). An actor without weapon sets (a monster) has its hands in the
+    /// first record; the client resets them to Unarmed / none after the creation blob
     /// (live 2026-11-04, Frida: 37 and 0x77 whatever the blob held), so the server sends this after the skills.
     /// </summary>
     public static byte[] WeaponRecords(uint objectId, byte mainType, byte? offType = null, bool flag = false) =>
         WeaponRecords(objectId, (mainType, offType ?? NoWeaponType), (mainType, offType ?? NoWeaponType), (NoWeaponType, NoWeaponType), flag);
 
-    /// <summary>The three records as given: the hands in use (record 0, what a skill with source byte 0x40 reads), weapon
-    /// set I's and weapon set II's (wave 48: which of records 1 and 2 the client reads for what is not traced; the server
-    /// keeps every skill on record 0 and puts the active set's hands there).</summary>
-    public static byte[] WeaponRecords(uint objectId, (byte Main, byte Off) current, (byte Main, byte Off) setOne,
-        (byte Main, byte Off) setTwo, bool flag = false, string? activeStance = null)
+    /// <summary>
+    /// The three records of an actor with weapon sets: one per set, by its number (I, II and the third one that Manifold Master
+    /// gives). Build 27491293 reads them so everywhere: with the Stats component's active set as the index (+0x168: 0x141c60993,
+    /// 0x141afa824, 0x14221f859), over the sets in turn (0x141c61b80), a skill for one set (0x140bf9270) or for each of the three
+    /// (0x140bf92e0, the skill button), and by a skill's source byte (<see cref="Poe2StartingSkills.WeaponSetSource"/>).
+    /// Until 2026-12-25 the server sent the hands in use first and the sets after them, so with set II active the client judged
+    /// its skills by set I's hands: a mace's and a spear's attack was grey and never requested.
+    /// </summary>
+    public static byte[] WeaponRecords(uint objectId, (byte Main, byte Off) setOne, (byte Main, byte Off) setTwo,
+        (byte Main, byte Off) setThree, bool flag = false, string? activeStance = null, byte active = 0)
     {
         // Class 15 + 1. On 1.0 the active record needs both the stance and the
         // refresh bit at byte 13. Without it even a correct name leaves the actor
         // in "default", where the sword combos cannot be resolved.
-        string Stance((byte Main, byte Off) pair)
+        (byte Main, byte Off)[] sets = [setOne, setTwo, setThree];
+        string Stance(int set)
         {
-            if (UsesSwordStance(pair)) return "TwoHandSword";
-            return Poe2Build.Is100 && pair == current ? activeStance ?? "" : "";
+            if (UsesSwordStance(sets[set])) return "TwoHandSword";
+            return Poe2Build.Is100 && set == active ? activeStance ?? "" : "";
         }
-        flag |= Stance(current).Length != 0;
+        flag |= Stance(active).Length != 0;
         var w = new LoginWriter().U16(WeaponRecordsId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(flag ? 1 : 0));
-        foreach (var pair in new[] { current, setOne, setTwo })
-            w.U8(pair.Main).U8(pair.Off).WStr(Stance(pair));
+        for (int set = 0; set < sets.Length; set++)
+            w.U8(sets[set].Main).U8(sets[set].Off).WStr(Stance(set));
         return w.ToArray();
     }
 
@@ -76,22 +82,54 @@ public static class InstanceSkillsPoe2
     /// id (+0x20, looked up in its skill list +0xb08), u16 the action's sequence (+0x24 → action +0x122), u16 flags
     /// (+0x3c → action +0x142); flags 0x20: a u32 target object (+0x28, else the location is the target, action +0x150);
     /// 0x2000: two compact ints (+0x34, a start position, action +0x158); 0x200: a structure 0x141a4fa40 reads (not
-    /// decoded, never set here); then two compact ints, the target location (+0x2c). Bit 4 goes to +0x3e (the handler
+    /// decoded on that build); then two compact ints, the target location (+0x2c). Bit 4 goes to +0x3e (the handler
     /// then skips the actor's "can start" check) and the reader clears 0x10, 0x20 and 0x200. The handler creates the
     /// action (0x141e97b30, or 0x141e97870 with bit 8), detaches it and starts it (0x141e5d780). Decoded statically on
     /// Steam build 26744644; not sent yet: the parts built so far (SpawnObject) are the server's to create
     /// (<see cref="SpawnObjectData"/>), so the client's action would draw nothing.
     /// </summary>
+    /// <param name="data">Flag 0x200 on 1.0.0 (reader 0x14246bc40, its block 0x141d87d50, writer 0x141d87a20, build
+    /// 27491293): two flag bytes, then what they name; 0x80 of the first is a list of ints (a compact count, each
+    /// little-endian) that the action's class reads (+0x68 of the block): Gale Force's first one is Wind Dancer's stages
+    /// (0x141fe1250). The block's other fields are not sent.</param>
+    /// <param name="start">Flag 0x2000: where the action starts, which the .geal scripts' GetOriginLocation gives (0x14239dc30: action
+    /// +0x180 with the flag, else the place of its actor).</param>
     public static byte[] TriggeredAction(uint objectId, uint skillId, ushort sequence, int x, int y, ushort flags = 0,
-        uint? targetObjectId = null)
+        uint? targetObjectId = null, IReadOnlyList<int>? data = null, (int X, int Y)? start = null)
     {
         flags = (ushort)(flags & ~(0x20 | 0x200 | 0x2000));
+        if (start is not null) flags |= 0x2000;
         if (targetObjectId is not null) flags |= 0x20;
+        if (!Poe2Build.Is100 || data is { Count: 0 or > 0x7f }) data = null;
+        if (data is not null) flags |= 0x200;
         var w = new LoginWriter().U16(TriggeredActionId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence).U16(flags);
         // 1.0.0 (reader 0x142462da0): a u32 (+0x28) before the target object; not known, 0 works.
         if (Poe2Build.Is100) w.U32(0);
         if (targetObjectId is { } t) w.U32(t);
+        if (start is { } s)
+        {
+            InstanceProtocol.CompactInt(w, s.X); InstanceProtocol.CompactInt(w, s.Y);
+        }
+        if (data is not null)
+        {
+            w.U8(0x80).U8(0).U8((byte)data.Count);
+            foreach (int v in data) w.RawU32(unchecked((uint)v));
+        }
         InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
+        return w.ToArray();
+    }
+
+    public const ushort ActionDataId = 0x30e;
+
+    /// <summary>
+    /// S→C 0x30e (wire 0x334 on 1.0, reader 0x14246cc70, case 0x1425346da of the Actor's handler): bytes for an action in progress. Object header,
+    /// u16 action type (action +0x120), u32 skill id, u16 sequence (+0x124), u8 detach index (+0x126), u16 length and the bytes, which the action's
+    /// class reads itself (table slot 0x500): Blade Vortex a new blade.
+    /// </summary>
+    public static byte[] ActionData(uint objectId, ushort action, uint skillId, ushort sequence, ReadOnlySpan<byte> data, byte index = 0)
+    {
+        var w = new LoginWriter().U16(ActionDataId).U32(objectId).U32(0).U8(0).U16(0).U16(action).U32(skillId).U16(sequence).U8(index).U16((ushort)data.Length);
+        foreach (byte b in data) w.U8(b);
         return w.ToArray();
     }
 
@@ -99,7 +137,7 @@ public static class InstanceSkillsPoe2
 
     /// <summary>Action hit flags: a hit that dealt damage (0x4000, with bit 0), from the main hand (0x0200), a spell
     /// (0x0080), chaos damage (0x0010, a guess: bits 0-4 look like the damage types).</summary>
-    public const ushort MeleeHitFlags = 0x4201, SpellChaosHitFlags = 0x4090;
+    public const ushort MeleeHitFlags = 0x4201, SpellChaosHitFlags = 0x4090, KnockbackFlag = 0x800;
 
     /// <summary>
     /// S→C 0x1cd "action hit", PoE1's 0x1af (reader 0x141f785e0 → 0x1419a3de0; Actor handler case 0x14215a7c3 →
@@ -116,16 +154,33 @@ public static class InstanceSkillsPoe2
     /// hit (0x14197d780, from the contact event's 0x141a487a0 or the damage pattern's step 0x141a20110), else when the
     /// action ends (0x141e53890) or its detached clone goes (0x141e5a7c0).
     /// </summary>
+    /// <param name="knockback">The hit knocks back (flag 0x800, handler 0x14221ca64) with this distance percent: kind bit
+    /// 0x08, a u16 after the build-up bytes (reader 0x141c3b80b; bit 0x04 before it is the speed percent).</param>
     public static byte[] ActionHit(uint attacker, uint target, ushort flags, byte angle, ushort? sequence = 0xffff,
-        byte detachedClone = 0, bool applyNow = true)
+        byte detachedClone = 0, bool applyNow = true, short? knockback = null)
     {
         if (sequence is null && !applyNow) throw new ArgumentException("a queued hit names its action's sequence", nameof(applyNow));
         byte kind = (byte)((sequence is null ? 0x01 : detachedClone != 0 ? 0x31 : 0x11) & (applyNow ? 0xff : 0xfe));
+        if (knockback is not null) (flags, kind) = ((ushort)(flags | KnockbackFlag), (byte)(kind | 0x08));
         var w = new LoginWriter().U16(ActionHitId).U32(attacker).U32(0).U8(0).U16(0).U16(flags).U8(kind);
         if (sequence is { } s) w.U16(s);
         if ((kind & 0x20) != 0) w.U8(detachedClone);
         CompactUInt(w, target);
-        return w.U16(0).U8(angle).U32(0).ToArray();
+        w.U16(0).U8(angle).U32(0);
+        if (knockback is { } percent) w.U16(unchecked((ushort)percent));
+        return w.ToArray();
+    }
+
+    /// <summary>The action hit made to knock back by this distance percent (<see cref="ActionHit"/>'s knockback), before a light stun is added.</summary>
+    public static byte[] WithKnockback(byte[] actionHit, short percent)
+    {
+        var hit = new byte[actionHit.Length + 2];
+        actionHit.CopyTo(hit, 0);
+        hit[StunPoe2.ActionHitFlagsAt] |= KnockbackFlag >> 8;
+        hit[HitBuildupPoe2.KindAt] |= 0x08;
+        hit[^2] = (byte)(percent >> 8);
+        hit[^1] = unchecked((byte)percent);
+        return hit;
     }
 
     /// <summary>An action hit that the client plays when it arrives, not at its swing's contact (kind bit 0).</summary>
@@ -159,8 +214,8 @@ public static class InstanceSkillsPoe2
     /// the player's current action. Without the binding (kind 0x01, no sequence) the client plays it with no action at
     /// all (live: every player spell hit reached ProcessDamagePackageInternal with a null action).
     /// </summary>
-    public static byte[] ProjectileHit(uint attacker, uint target, ushort flags, byte angle) =>
-        ActionHit(attacker, target, flags, angle, ServerActionSequence, FirstDetachedClone);
+    public static byte[] ProjectileHit(uint attacker, uint target, ushort flags, byte angle, short? knockback = null, ushort sequence = ServerActionSequence) =>
+        ActionHit(attacker, target, flags, angle, sequence, FirstDetachedClone, knockback: knockback);
 
     // The client's compact unsigned int (0x1408746f0): 7 bits in one byte, then 0x80 + 14 bits, 0xC0 + 21, 0xE0 + 28,
     // else 0xF0 and the four bytes.
@@ -176,6 +231,81 @@ public static class InstanceSkillsPoe2
     /// <summary>The hit angle byte from the attacker towards the target: atan2(dx, −dy) as a share of a full turn.</summary>
     public static byte HitAngle(int dx, int dy) =>
         (byte)((int)Math.Round((Math.Atan2(dx, -dy) / Math.Tau * 256 % 256 + 256) % 256) & 0xff);
+
+    public const ushort DetachedActionId = 0x1fb, DetachedActionEventId = 0x30e;
+
+    /// <summary>
+    /// S→C 0x1fb (wire 0x210, reader 0x14246c530, Actor handler 0x142533d20): the client makes an action of a skill the object has, detached
+    /// from the start, unless it has one of this sequence and clone. Object header, u16 the action's id (ActionTypes HASH16), u32 the skill,
+    /// u16 the sequence, u8 the clone, then a u16 length and what the action's class reads (vtable +0x498).
+    /// </summary>
+    public static byte[] DetachedAction(uint actor, ushort action, uint skillId, ushort sequence, byte clone, byte[] data) =>
+        Detached(DetachedActionId, actor, action, skillId, sequence, clone, data);
+
+    /// <summary>S→C 0x30e (wire 0x334, reader 0x14246cc70, Actor handler 0x1425346da): something happens to such an action, or to the current
+    /// one; the same fields, the data read by the class's vtable +0x500.</summary>
+    public static byte[] DetachedActionEvent(uint actor, ushort action, uint skillId, ushort sequence, byte clone, byte[] data) =>
+        Detached(DetachedActionEventId, actor, action, skillId, sequence, clone, data);
+
+    /// <summary>Mana Tempest's data (0x1416d0e90): the centre's cell, two raw u32, and a byte (non-zero: its target is the owner).</summary>
+    public static byte[] StormData(int x, int y) => new LoginWriter().RawU32((uint)x).RawU32((uint)y).U8(0).ToArray();
+
+    /// <summary>A direction for one of Soulrend's projectiles (0x141767ef0): how many casts (u16), the cast's sequence (u16), how many of its
+    /// projectiles (a byte), and the clone index and the direction of each.</summary>
+    public static byte[] SoulrendDirection(ushort sequence, byte clone, byte direction) => new LoginWriter().Bytes([1, 0, (byte)sequence, (byte)(sequence >> 8)]).U8(1).U8(clone).U8(direction).ToArray();
+
+    /// <summary>Data of Galvanic Field's orb (0x141e489d0): a byte 1 and the monster that carries it, raw.</summary>
+    public static byte[] FieldData(uint carrier) => new LoginWriter().U8(1).RawU32(carrier).ToArray();
+
+    /// <summary>Data of Dark Pact's and Abyssal Pact's events (0x1417113b0): a byte 1 and whom the chain goes to, raw.</summary>
+    public static byte[] LifePactChain(uint target) => new LoginWriter().U8(1).RawU32(target).ToArray();
+
+    /// <summary>A byte 0, whom the blast is at, raw, and a byte that picks its effect.</summary>
+    public static byte[] LifePactBlast(uint target) => new LoginWriter().U8(0).RawU32(target).U8(0).ToArray();
+
+    /// <summary>Data of Aegis' event (0x14174c3f0): a byte 1, which of its AegisVariations row's effects (impact_physical, _cold, _fire,
+    /// _lightning, _chaos), and the angle about the up axis, a float the client adds pi to. A byte 0 alone ends the action.</summary>
+    public static byte[] WardImpact(World.Poe2DamageType type, float angle) => new LoginWriter().U8(1).U8(type switch
+    {
+        World.Poe2DamageType.Physical => 0, World.Poe2DamageType.Cold => 1, World.Poe2DamageType.Fire => 2, World.Poe2DamageType.Lightning => 3, _ => 4,
+    }).RawU32(BitConverter.SingleToUInt32Bits(angle)).ToArray();
+
+    /// <summary>Data of the orb's event (0x141715e90): the cell it stands on, raw.</summary>
+    public static byte[] FieldCell(int x, int y) => new LoginWriter().RawU32((uint)x).RawU32((uint)y).ToArray();
+
+    /// <summary>Data of a class that draws at a place on a target (Boneshatter's shockwave, 0x141c9a9a0): the cell and the target, raw, and one
+    /// u32 (+0x768) that nothing in the class reads.</summary>
+    public static byte[] WaveData(int x, int y, uint target) =>
+        new LoginWriter().RawU32((uint)x).RawU32((uint)y).RawU32(target).RawU32(0).ToArray();
+
+    /// <summary>Ancestral Warrior Totem's data (0x141780e00): the totem's object id, raw, which the client waits a second for, and the row of
+    /// SkillTotemVariations whose look it fades in there (u16, raw).</summary>
+    public static byte[] TotemLookData(uint totem, ushort look) =>
+        new LoginWriter().RawU32(totem).U8((byte)look).U8((byte)(look >> 8)).ToArray();
+
+    /// <summary>Tempest Bell's data (0x1417bd3b0, then 0x141db50d0): the bell's object id, the hits it has left, a u32 and two bytes, all raw.
+    /// What reads the u32 is not found (0 sent); nor the first byte; the second refills something of the object when it is set.</summary>
+    public static byte[] BellData(uint bell, int hits) => new LoginWriter().RawU32(bell).RawU32((uint)hits).RawU32(0).U8(0).U8(0).ToArray();
+
+    /// <summary>An offering's data (BoneOffering's 0x14173b450), raw: the skeleton's object id, a byte (1: it is impaled now, 0x14173bb50; 0: it was
+    /// before, 0x14173be90), and the object the effect of Guatelitzi's Ablation (MiscAnimated GuatelitziSpikeEffect) goes on: the spike, by that name.</summary>
+    public static byte[] OfferingData(uint skeleton, uint spike) => new LoginWriter().RawU32(skeleton).U8(1).RawU32(spike).ToArray();
+
+    /// <summary>A command's data (0x30e, CommandMinion's 0x141775ee0), raw: a count, then for each minion that obeys its entry in the deployed list
+    /// (0x324's number), its own skill, and a byte (0: the client marks it once more as the command ends, 0x14177701d).</summary>
+    public static byte[] CommandData(uint entry, uint minionSkill) => new LoginWriter().U8(1).RawU32(entry).RawU32(minionSkill).U8(0).ToArray();
+
+    /// <summary>What ends an offering's action (0x14173b830, 0x30e): its first byte 0. 1 and 2 are not sent: Ring of Bone's part and a beam to the skeleton.</summary>
+    public const byte OfferingEnds = 0;
+
+    /// <summary>The end of a Ball Lightning (0x14176dba0): a byte it skips, then the cell as two raw u32.</summary>
+    public static byte[] BallEndData(int x, int y) => new LoginWriter().U8(0).RawU32((uint)x).RawU32((uint)y).ToArray();
+
+    /// <summary>A further bolt of Lightning Conduit (0x14170faf0): the target's object id, a raw u32.</summary>
+    public static byte[] TargetData(uint target) => new LoginWriter().RawU32(target).ToArray();
+
+    private static byte[] Detached(ushort id, uint actor, ushort action, uint skillId, ushort sequence, byte clone, byte[] data) =>
+        new LoginWriter().U16(id).U32(actor).U32(0).U8(0).U16(0).U16(action).U32(skillId).U16(sequence).U8(clone).Blob(data).ToArray();
 
     public const ushort AimId = 0x1a8;
     public const int AimLength = 15;

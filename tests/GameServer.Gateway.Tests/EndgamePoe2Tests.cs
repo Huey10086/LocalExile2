@@ -10,8 +10,8 @@ namespace GameServer.Gateway.Tests;
 /// <summary>PoE2 wave 105 (Game_POE2_ENDGAME=1): the Gateway serves the hub and the maps from made-up WorldAreas and
 /// EndgameMaps tables, and a character's open map gives its waystone run in the map's area only. Poe2Endgame and the served
 /// areas are global: this class resets them when done.</summary>
-[Collection(nameof(EndgamePoe2Tests))]
-public class EndgamePoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class EndgamePoe2Tests : SharedState
 {
     static byte[] Dat(int rowSize, int count, Action<byte[][], List<byte>> fill)
     {
@@ -78,7 +78,7 @@ public class EndgamePoe2Tests : IDisposable
         using var auth = new Poe2InventorySavesTestsOverlap();
         uint ticket = await auth.Login("Shared", 0);
         var loaded = auth.Ask(new() { Op = "resolve", Ticket = ticket });
-        var request = new ControlRequest { Op = "set_atlas", Ticket = ticket, AtlasCharacterId = loaded.CharacterId, Atlas = new(777, [0, 1]) };
+        var request = new ControlRequest { Op = "set_atlas", Ticket = ticket, AtlasCharacterId = loaded.CharacterId, Session = loaded.Session, Atlas = new(777, [0, 1]) };
         uint other = await auth.Login("Shared", 1);
         Assert.False(auth.Ask(request with { Ticket = other }).Ok);
         Assert.Null(auth.Ask(new() { Op = "resolve", Ticket = other }).Atlas);
@@ -105,10 +105,10 @@ public class EndgamePoe2Tests : IDisposable
         {
             if (++calls == 1)
             {
-                if (committed) auth.Ask(request);
+                if (committed) auth.Ask(request with { Session = loaded.Session });
                 return Task.FromResult(new ControlResponse { Error = "reply lost" });
             }
-            return Task.FromResult(auth.Ask(request));
+            return Task.FromResult(auth.Ask(request with { Session = loaded.Session }));
         }, Assert.Fail);
         Assert.True(await saves.Reconnect(loaded.Atlas));
         var state = Poe2Endgame.StateOf(saves.Key)!;
@@ -140,7 +140,7 @@ public class EndgamePoe2Tests : IDisposable
             var writes = new Poe2AtlasSaves(ticket, loaded.CharacterId!.Value, loaded.Character!, (request, _) =>
             {
                 if (++attempts <= 2) throw new IOException("temporary failure");
-                return Task.FromResult(auth.Ask(request));
+                return Task.FromResult(auth.Ask(request with { Session = loaded.Session }));
             }, errors.Add);
             Assert.True(await writes.Reconnect(loaded.Atlas));
             return writes;
@@ -160,6 +160,7 @@ public class EndgamePoe2Tests : IDisposable
         uint freshTicket = await auth.Login("Shared", 0);
         int other = state.Runnable[0].Id;
         var fresh = new ControlRequest { Op = "set_atlas", Ticket = freshTicket, AtlasCharacterId = Guid.Parse(first.Key),
+            Session = auth.Ask(new() { Op = "resolve", Ticket = freshTicket }).Session,
             Atlas = new(state.Seed, [0, other]) };
         Assert.True(auth.Ask(fresh).Ok);
         await Connect(0);
@@ -170,11 +171,12 @@ public class EndgamePoe2Tests : IDisposable
         Assert.Equal(stored.Completed, state.Completed);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         Poe2Endgame.Reset();
         Poe2Areas.ServeEndgame([]);
         (Poe2Endgame.Rules, Poe2Endgame.Enabled) = (null, false);
+        base.Dispose();
     }
 
     [Theory]
@@ -240,13 +242,311 @@ public class EndgamePoe2Tests : IDisposable
 
         var (map, _) = Poe2Endgame.Activate("Exile", state.Runnable[0].Id, Poe2Waystones.Run(5, []));
 
-        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map!.Seed + 1, 7));
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map!.Seed + 1, 7));   // another run's level
         Assert.Equal(69, Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map.Seed, 7)!.AreaLevel);
         Assert.Equal(7ul, Poe2Endgame.OpenOf("Exile")!.Instance);
         Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 6510, map.Seed, 1));      // not in the map
-        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map.Seed, 8));
-        Assert.Equal(map!.Seed, Poe2Endgame.OpenOf("Exile")!.Seed);
+        Assert.Equal(map.Seed, Poe2Endgame.OpenOf("Exile")!.Seed);
         Assert.Contains("no WorldAreas", Program.UsePoe2Endgame(_ => null));
+    }
+
+    [Theory]
+    [InlineData("WorldAreas")]
+    [InlineData("EndgameMaps")]
+    [InlineData("EndgameMapLocations")]
+    [InlineData("EndgameMapBiomes")]
+    public void A_cut_table_leaves_the_endgame_off_instead_of_ending_the_gateway(string table)
+    {
+        string line = Program.TryPoe2Endgame(path => path.Contains(table + ".") ? Read(path)?[..60] : Read(path));
+
+        Assert.Contains("could not be read (InvalidDataException", line);
+        Assert.EndsWith("; no endgame", line);
+        Assert.False(Poe2Endgame.Enabled);
+        Assert.Empty(Poe2Areas.EndgameAreas);
+    }
+
+    [Theory]
+    [InlineData("EndgameMapLocations")]
+    [InlineData("EndgameMapBiomes")]
+    public void Without_a_map_to_run_the_start_line_warns(string table)
+    {
+        Assert.DoesNotContain("no map has a biome weight", Program.UsePoe2Endgame(Read));
+        Assert.Contains("WARNING: no map has a biome weight", Program.UsePoe2Endgame(path => path.Contains(table + ".") ? null : Read(path)));
+        Assert.Empty(Poe2Endgame.StateOf("Exile")!.Runnable);
+    }
+
+    [Fact]
+    public void An_older_map_of_the_same_area_has_no_run_and_leaves_the_open_ones_instance()
+    {
+        Program.UsePoe2Endgame(Read);
+        int node = Poe2Endgame.StateOf("Exile")!.Runnable[0].Id;
+        var old = Poe2Endgame.Activate("Exile", node, Poe2Waystones.Run(1, [])).Map!;
+        Assert.NotNull(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, old.Seed, 42));
+        var open = Poe2Endgame.Activate("Exile", node, Poe2Waystones.Run(5, [])).Map!;
+        Assert.Equal(69, Program.Poe2EndgameRun("test", "Exile", null, 0x4444, open.Seed, 43)!.AreaLevel);
+
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, old.Seed, 42));
+        Assert.Equal(43ul, Poe2Endgame.OpenOf("Exile")!.Instance);
+
+        // The open map's own level again, made after its instance expired.
+        var again = Program.Poe2AfterExpiry(9, 0x4444, open.Seed);
+        Assert.Equal(("transfer", 9u, (ushort)0x4444, true, open.Seed), (again.Op, again.Ticket, again.Area, again.New, again.Seed));
+        Assert.NotNull(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, again.Seed, 44));
+        Assert.Equal(44ul, Poe2Endgame.OpenOf("Exile")!.Instance);
+        // Any other town portal: the default choice of instance, as before.
+        Assert.Equal((false, 0u), (Program.Poe2AfterExpiry(9, 0x4444, 0).New, Program.Poe2AfterExpiry(9, 0x4444, 0).Seed));
+    }
+
+    [Fact]
+    public void A_login_into_the_open_map_after_a_restart_has_its_run()
+    {
+        Program.UsePoe2Endgame(Read);
+        var map = Poe2Endgame.Activate("Exile", Poe2Endgame.StateOf("Exile")!.Runnable[0].Id, Poe2Waystones.Run(5, [])).Map!;
+        var saved = Poe2Endgame.Save("Exile");
+        Poe2Endgame.Reset();
+
+        Assert.Equal(map.Run, Program.Poe2EndgameRun("test", "Exile", saved, 0x4444, map.Seed, 9));
+        Assert.Equal((map.Node, 9ul), (Poe2Endgame.OpenOf("Exile")!.Node, Poe2Endgame.OpenOf("Exile")!.Instance));
+    }
+
+    [Fact]
+    public void A_map_with_a_boss_needs_it_served_and_any_other_needs_packs()
+    {
+        const string Boss = "Metadata/Monsters/CrowBell/CrowBellBossMap_";
+        Assert.False(Program.Poe2HasEnemies([Boss], [], packs: true));    // Game_POE2_BOSSES off: the packs cannot complete it
+        Assert.False(Program.Poe2HasEnemies([Boss], ["Metadata/Monsters/Other"], packs: true));
+        Assert.True(Program.Poe2HasEnemies([Boss], [Boss.ToUpperInvariant()], packs: false));
+        Assert.True(Program.Poe2HasEnemies([], [], packs: true));
+        Assert.False(Program.Poe2HasEnemies([], [Boss], packs: false));
+        if (!Poe2Bosses.Enabled) Assert.Contains("Game_POE2_BOSSES=1", Program.UsePoe2Endgame(Read));
+    }
+
+    [Fact]
+    public void A_level_opens_only_with_a_place_for_a_listed_boss()
+    {
+        const string Boss = "Metadata/Monsters/CrowBell/CrowBellBossMap_";
+        var table = Poe2Bosses.Parse($$"""{"bosses":[{"id":"{{Boss}}","row":1,"name":"The Crowbell","areas":[{"area":"MapCrypt","level":65}],"skills":[]}]}""");
+        var varieties = new Dictionary<string, Poe2Monsters.Variety> { [Boss] = new(Boss, 1, [.. MonsterObjectPoe2.BaseComponents]) };
+        var bare = new ServerLevelsPoe2.AreaData("generated", null, 0, 0, [], new Dictionary<string, int>());
+        var room = bare with { Points = [new("mapboss", 2, 1, 0, "boss.arm")] };
+
+        Assert.True(Program.Poe2BossStands(table, "MapCrypt", [Boss], room, varieties));
+        Assert.True(Program.Poe2BossStands(table, "MapCrypt", [Boss], bare with { Objects = [new(Boss, null, null, 2, 1, 0)] }, varieties));
+        Assert.False(Program.Poe2BossStands(table, "MapCrypt", [Boss], bare, varieties));                      // no place
+        Assert.False(Program.Poe2BossStands(table, "MapCrypt", ["Metadata/Monsters/Other"], room, varieties));
+        Assert.False(Program.Poe2BossStands(table, "MapCrypt", [Boss], room, new Dictionary<string, Poe2Monsters.Variety>()));
+    }
+
+    // A wall splits the ground, the arrival is left of it. The count of packs goes by the ground they may stand on.
+    [Fact]
+    public void A_waystones_map_has_its_packs_only_where_its_player_comes()
+    {
+        var cells = Enumerable.Repeat((byte)1, 400 * 400).ToArray();
+        for (int y = 0; y < 400; y++) cells[y * 400 + 200] = 0;
+        var layout = new ServerLevelsPoe2.AreaData("generated", cells, 400, 400, [], new Dictionary<string, int>());
+        (int Packs, int Beyond) Spread(Poe2Waystones.MapRun? run, params AreaTransitionObjectPoe2[] exits)
+        {
+            var rows = new List<Poe2MonsterPacks.Pack>();
+            var placed = Program.Poe2AreaPacks([new("wolves", 2, 4, [("Metadata/Monsters/Wolves/RottenWolf1_", 1)])], layout, (50, 50), exits,
+                run, new Random(3), packRows: rows);
+            return (rows.Count, placed.Count(o => o.X > 200));
+        }
+        var map = Poe2Waystones.Run(5, []);
+
+        Assert.True(Spread(null) is (13, > 0));   // any other area
+        Assert.Equal((6, 0), Spread(map));
+        Assert.Equal((10, 0), Spread(map with { PackSize = 50 }));
+        Assert.True(Spread(map, new AreaTransitionObjectPoe2(100, 100, 0x4444, InAreaTarget: (300, 300))) is (13, > 0));
+        Assert.Empty(Program.Poe2AreaPacks([], layout with { Cells = null }, (50, 50), [], map, new Random(3)));
+    }
+
+    // With the later acts on too, whose rescue knew no town for a map and took the Act 1 camp. The hub's own player has only that camp.
+    [Fact]
+    public void A_map_without_a_level_sends_its_player_to_the_hub_also_with_the_later_acts()
+    {
+        var none = new ServerLevelsPoe2.AreaData("none", null, 0, 0, null, new Dictionary<string, int>());
+        Program.UsePoe2Endgame(Read);
+        Poe2Areas.ServeLaterActs([new("G3_town", 0xf1ed, 44, ["G3_3"], Town: true, Act: 3), new("G3_3", 0x9639, 34, ["G3_town"], Act: 3)]);
+        Poe2Travel.Enabled = true;
+        try
+        {
+            Assert.Equal((ushort)6510, Program.Poe2EndgameRescue("test", 0x4444, none));
+            Assert.Null(Program.Poe2LaterRescue("test", 0x4444, none));
+            foreach (bool laterActs in (bool[])[true, false])
+            {
+                Poe2Travel.Enabled = laterActs;
+                Assert.Equal(Poe2Areas.ById("G1_town")!.Hash, Program.Poe2LaterRescue("test", 6510, none) ?? Program.Poe2EndgameRescue("test", 6510, none));
+            }
+            Assert.Null(Program.Poe2EndgameRescue("test", 6510, none with { Source = "generated" }));
+            Poe2Travel.Enabled = true;
+            Assert.Null(Program.Poe2EndgameRescue("test", 0x9639, none));
+            Assert.Equal((ushort)0xf1ed, Program.Poe2LaterRescue("test", 0x9639, none));
+        }
+        finally
+        {
+            Poe2Areas.ServeLaterActs([]);
+            Poe2Travel.Enabled = false;
+        }
+    }
+
+    [Fact]
+    public void A_map_opens_only_with_a_level_also_when_the_generation_is_off()
+    {
+        Program.UsePoe2Endgame(Read);
+        string folder = Directory.CreateTempSubdirectory("map-levels").FullName;
+        try
+        {
+            ServerLevelsPoe2 Levels(ServerLevelsPoe2.Mode mode) => new(mode, folder, (area, seed) => seed == 1
+                ? new Poe2Level(area, seed, 3, 2, [5, 5, 0, 1, 2, 0], [], [], new Dictionary<string, Poe2Entrance>(), 7, 0, [])
+                : throw new InvalidOperationException("made up"), _ => { });
+            Assert.True(Program.Poe2MapGenerates(Levels(ServerLevelsPoe2.Mode.Fallback), "MapCrypt", 1));
+            Assert.False(Program.Poe2MapGenerates(Levels(ServerLevelsPoe2.Mode.Fallback), "MapCrypt", 2));
+            Assert.False(Program.Poe2MapGenerates(Levels(ServerLevelsPoe2.Mode.Off), "MapCrypt", 1));
+            File.WriteAllBytes(Path.Combine(folder, "MapCrypt_seed3.bin"), [1, 1, 1, 1]);
+            File.WriteAllText(Path.Combine(folder, "MapCrypt_seed3.json"), """{"w": 2, "h": 2}""");
+            Assert.True(Program.Poe2MapGenerates(Levels(ServerLevelsPoe2.Mode.Off), "MapCrypt", 3));   // a capture
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void The_atlas_and_the_open_map_go_by_the_character_not_its_name()
+    {
+        Program.UsePoe2Endgame(Read);
+        const string First = "id-1", Second = "id-2";
+        Program.Poe2EndgameRun("test", "Exile", null, 6510, 1, 1, First);
+        var state = Poe2Endgame.StateOf(First)!;
+        Assert.Equal(Poe2Atlas.SeedFor("Exile"), state.Seed);   // the layout of a first Atlas comes from the name, as before
+        var (map, _) = Poe2Endgame.Activate(First, state.Runnable[0].Id, Poe2Waystones.Run(5, []));
+        Assert.NotNull(Poe2Endgame.Complete(First, map!.Run));
+
+        // Deleted, and a new one of the same name.
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map.Seed, 7, Second));
+        Assert.Equal([0], Poe2Endgame.StateOf(Second)!.Completed);
+        Assert.Null(Poe2Endgame.OpenOf(Second));
+        Assert.Equal(state.Seed, Poe2Endgame.StateOf(Second)!.Seed);
+
+        // Renamed: the same character.
+        Assert.NotNull(Program.Poe2EndgameRun("test", "Renamed", null, 0x4444, map.Seed, 8, First));
+        Assert.Contains(map.Node, Poe2Endgame.StateOf(First)!.Completed);
+        Assert.Equal((state.Seed, 8ul), (Poe2Endgame.StateOf(First)!.Seed, Poe2Endgame.OpenOf(First)!.Instance));
+    }
+
+    static Poe2Monster Monster(int x, uint life = 20) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 65,
+        new MonsterObjectPoe2(x, 200, life, MonsterObjectPoe2.BaseComponents));
+
+    [Theory]
+    [InlineData("MapCrypt", 10, false, true)]
+    [InlineData("G1_2", 1, false, false)]
+    [InlineData("G1_2", 1, true, true)]
+    public void A_map_keeps_its_killed_monsters_without_the_progression_rules_too(string id, int act, bool rules, bool keeps)
+    {
+        Poe2ProgressionRules.Enabled = rules;
+        var area = new Poe2Areas.Area(id, 0x4444, 65, [], Act: act);
+        string key = $"{id}|{act}|{rules}";
+        int rolls = 0;
+        IReadOnlyList<Poe2Monster> Roll() { rolls++; return [Monster(230, life: 0), Monster(240)]; }      // the first one is killed there
+        var (monsters, visit) = Program.Poe2InstanceMonstersFor("test", area, key, TimeSpan.FromMinutes(8), Roll);
+        Program.Poe2LeaveInstance(visit, new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58), monsters: monsters));
+
+        var again = Program.Poe2InstanceMonstersFor("test", area, key, TimeSpan.FromMinutes(8), Roll).Monsters;
+
+        Assert.Equal((keeps ? 1 : 2, keeps, false), (rolls, again[0].Killed, again[1].Killed));
+    }
+
+    // Packs 0 to 3 have no monster: their members found a spot but cannot be written.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_areas_rare_and_magic_packs_are_packs_with_monsters(bool rules)
+    {
+        (Poe2MonsterRarity.UseAreaRules, Poe2MonsterRarity.MagicPackChance, Poe2MonsterRarity.RarePackChance) = (true, 0, 0);
+        var table = new Poe2MonsterRarity.Table(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>>(),
+            [new("TestPrefix", 0x1234, "Hardy", true, 1, ["TestPrefix"], [("maximum_life_+%", 20, 20)], [("default", 1)], false)],
+            [new(0x11111111, "Grave", [("default", 1)])], [new(0x22222222, "gnaw", [("default", 1)])], new Dictionary<string, IReadOnlyList<string>>(),
+            rules ? new Dictionary<string, Poe2MonsterRarity.AreaRules> { ["MapCrypt"] = new(1, 1, 0, 0, [], [], new HashSet<string>()) } : null);
+        var cells = Enumerable.Range(0, 8).ToDictionary(p => (X: 200 + 10 * p, Y: 200), p => p);
+        Poe2Monster[] made = [.. Enumerable.Range(4, 4).Select(p => Monster(200 + 10 * p))];
+
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var rolled = Program.Poe2RarityMonsters("test", "MapCrypt", made, cells, 8, new Random(seed), mods: table);
+            Assert.Single(rolled, m => m.Rolled?.Rarity == MonsterRarity.Rare);
+            Assert.Equal(rules ? 1 : 0, rolled.Count(m => m.Rolled?.Rarity == MonsterRarity.Magic));
+        }
+    }
+
+    // The King in the Mists stands in no WorldAreas row's bosses (G1_12 names none): he is unique all the same, as much life as his treant.
+    [Fact]
+    public void A_boss_his_areas_row_does_not_name_is_unique_like_his_next_form()
+    {
+        const string king = "Metadata/Monsters/VoodooKing/VoodooKingBoss2", treant = "Metadata/Monsters/VoodooKing/VoodooKingBoss3";
+        if (Poe2Bosses.Load().Find(king) is null || !File.Exists(Poe2MonsterRarity.DefaultPath)) return;   // data/ not generated on this machine
+        bool on = Poe2Bosses.Enabled;
+        try
+        {
+            Poe2Bosses.Enabled = true;
+            var placed = Poe2Monsters.InArea([new(king, null, null, 10, 10, 0)], Poe2Monsters.Load(), 11, Poe2Monsters.LoadLevels(), []);
+            var made = Program.Poe2BossMonsters("test", "G1_12", placed, 11, new Random(1));
+            Assert.Equal(MonsterRarity.Unique, made[0].Rolled?.Rarity);
+            Assert.True(made[0].Object.Life > 20 * placed[0].Object.Life, $"{placed[0].Object.Life} -> {made[0].Object.Life}");
+            Assert.Equal(made.Single(m => m.VarietyId == treant).Object.Life, made[0].Object.Life);
+            // Elsewhere he is no boss of the table's.
+            Assert.Equal(placed[0].Object.Life, Program.Poe2BossMonsters("test", "G1_1", placed, 11, new Random(1))[0].Object.Life);
+        }
+        finally { Poe2Bosses.Enabled = on; }
+    }
+
+    // Game_POE2_MAP_BOSS_LIFE and Game_POE2_MAP_BOSS_DAMAGE, for a map's bosses only.
+    [Fact]
+    public void A_maps_boss_enters_with_the_map_boss_settings()
+    {
+        var bosses = Poe2BossesLate.Load();
+        var table = Poe2Bosses.Load();
+        if (bosses.Count == 0 || table.Count == 0) return;   // data/ not generated on this machine
+        var boss = bosses.Values.First(b => b.Areas.Any(a => a.Kind == "map") && table.Find(b.Id) is not null);
+        string map = boss.Areas.First(a => a.Kind == "map").Area;
+        Poe2Monster[] placed = [new(boss.Id, 1, 65, new MonsterObjectPoe2(1, 1, 1000, MonsterObjectPoe2.BaseComponents), Attack: new(100, 200, 1500, 6, 1, 1)),
+            new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 2, 65, new MonsterObjectPoe2(1, 1, 1000, MonsterObjectPoe2.BaseComponents))];
+        (uint, int, int, uint) Enter(string area)
+        {
+            var made = Program.Poe2BossMonsters("test", area, placed, 65, new Random(1));
+            return (made[0].Object.Life, made[0].Attack!.MinimumDamage, made[0].Attack!.MaximumDamage, made[1].Object.Life);
+        }
+
+        var (on, life, damage) = (Poe2Bosses.Enabled, Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent);
+        try
+        {
+            (Poe2Bosses.Enabled, Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent) = (true, 0, 0);
+            Assert.Equal((1000u, 100, 200, 1000u), Enter(map));
+            (Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent) = (50, 20);
+            Assert.Equal((1500u, 120, 240, 1000u), Enter(map));
+            Assert.Equal((1000u, 100, 200, 1000u), Enter("G1_1"));
+        }
+        finally { (Poe2Bosses.Enabled, Poe2BossesLate.MapBossLifePercent, Poe2BossesLate.MapBossDamagePercent) = (on, life, damage); }
+    }
+
+    [Fact]
+    public void The_maps_varieties_and_packs_are_added_with_the_endgame_only()
+    {
+        var none = new Dictionary<string, Poe2Monsters.Variety>();
+        var noPacks = new Dictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>>();
+        Assert.Same(none, Program.Poe2EndgameVarieties(none, on: false));
+        Assert.Same(noPacks, Program.Poe2EndgamePacks(noPacks, on: false));
+        if (!File.Exists(Poe2Monsters.EndgamePath) || !File.Exists(Poe2MonsterPacks.EndgamePath)) return;   // data/ not generated on this machine
+
+        // MapCrypt's own pack (EndgameMaps.MonsterPacks) and its boss (WorldAreas), all known varieties.
+        var act1 = Poe2Monsters.Load();
+        var varieties = Program.Poe2EndgameVarieties(Poe2Monsters.WithLater(act1, Poe2Monsters.Load(Poe2Monsters.LaterPath)), on: true);
+        var packs = Program.Poe2EndgamePacks(noPacks, on: true);
+
+        Assert.True(varieties.Count > act1.Count);
+        Assert.NotEmpty(packs["MapCrypt"]);
+        Assert.All(packs.Values.SelectMany(p => p).SelectMany(p => p.Entries), e => Assert.True(varieties.ContainsKey(e.Variety), e.Variety));
+        Assert.True(packs.Count > 150, $"packs for {packs.Count} maps");
+        // No boss in WorldAreas: the megalith map has packs to defeat, a merchant's nothing at all.
+        Assert.True(packs.ContainsKey("MapUniqueMegalith"));
+        Assert.False(packs.ContainsKey("MapUniqueMerchant06"));
     }
 
     [Fact]
@@ -272,7 +572,7 @@ public class EndgamePoe2Tests : IDisposable
         Assert.True((await second).Ok);
         Assert.Equal(2, requests.Count);
         Assert.Equal((false, 42ul, 0u), (requests[1].New, requests[1].Instance, requests[1].Seed));
-        Assert.Equal(4, Poe2Endgame.OpenOf("Exile")!.PortalsLeft);
+        Assert.Equal(42ul, Poe2Endgame.OpenOf("Exile")!.Instance);
     }
 
     [Fact]
@@ -307,7 +607,7 @@ public class EndgamePoe2Tests : IDisposable
         Assert.False(result.Ok);
         Assert.NotEqual(0u, discarded);
         Assert.Empty(Assignment().Players);
-        Assert.Equal(Poe2Endgame.Portals, Poe2Endgame.OpenOf(character)!.PortalsLeft);
+        Assert.Equal(0ul, Poe2Endgame.OpenOf(character)!.Instance);   // the new run's portals lead to no level of the old one
     }
 
     [Fact]
@@ -325,6 +625,6 @@ public class EndgamePoe2Tests : IDisposable
         Assert.False((await waiting).Ok);
         Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, old.Hash, old.Seed, 42));
         Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
-        Assert.Equal(6, replacement.PortalsLeft);
+        Assert.Equal(0ul, replacement.Instance);
     }
 }

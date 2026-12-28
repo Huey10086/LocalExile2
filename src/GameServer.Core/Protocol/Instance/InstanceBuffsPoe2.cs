@@ -13,7 +13,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceBuffsPoe2
 {
-    public const ushort AddBuffId = 0x1eb, RemoveBuffId = 0x1ec;
+    public const ushort AddBuffId = 0x1eb, RemoveBuffId = 0x1ec, BuffDataId = 0x1ed;
 
     /// <summary>Flags of <see cref="AddBuff"/> (u16 BE).</summary>
     [Flags]
@@ -26,8 +26,9 @@ public static class InstanceBuffsPoe2
         Duration = 0x02,
         /// <summary>bit 2: u16 stacks (+0x70), default 1.</summary>
         Stacks = 0x04,
-        /// <summary>bit 3: u16 (+0x78, PoE1's ActionTypes HASH16), u32 skill id (+0x74), u8 (+0x7a): the skill whose icon
-        /// the buff belongs to.</summary>
+        /// <summary>bit 3: u16 (+0x78, the ActionTypes HASH16 of the skill's ActiveSkills row, the skill's +0x44:
+        /// 0x14229a7cc), u32 skill id (+0x74), u8 (+0x7a): the skill whose icon the buff belongs to. The skill panel takes a
+        /// persistent skill for on only by a skill buff (BuffDefinitions IsSkillBuff) with both (0x1420cbaf0).</summary>
         Skill = 0x08,
         /// <summary>bit 4: u16 BuffVisuals row in place of the definition's.</summary>
         Visual = 0x10,
@@ -60,7 +61,7 @@ public static class InstanceBuffsPoe2
     /// </summary>
     public static byte[] AddBuff(uint objectId, ushort instance, ushort row, uint sourceId = 0, ushort sourceSkill = 0,
         float? seconds = null, ushort? stacks = null, uint? skillId = null, ushort? visual = null, float? rate = null,
-        IReadOnlyList<int>? values = null, ushort? extra = null, IReadOnlyList<uint>? data = null)
+        IReadOnlyList<int>? values = null, ushort? extra = null, IReadOnlyList<uint>? data = null, ushort action = 0)
     {
         var flags = BuffFlags.None;
         if (seconds is not null) flags |= BuffFlags.Duration;
@@ -70,12 +71,12 @@ public static class InstanceBuffsPoe2
         if (visual is not null) flags |= BuffFlags.Visual;
         var w = new LoginWriter().U16(AddBuffId).U32(objectId).U32(0).U8(0).U16(0)
             .U16(instance).U16(row).U32(sourceId).U16(sourceSkill)
-            .Bytes(new byte[Poe2Build.Is100 ? 2 : 0])   // 1.0.0 (wire 0x200, reader 0x142465330): a u16 (+0x68) before the flags
+            .Bytes(new byte[Poe2Build.Is100 ? 2 : 0])   // 1.0.0 (wire 0x200, reader 0x14246e1d0): a u16 (+0x68) before the flags
             .U16((ushort)flags);
         if (seconds is { } s) w.U32(BitConverter.SingleToUInt32Bits(s));
         if (rate is { } r) w.U32(BitConverter.SingleToUInt32Bits(r));
         if (stacks is { } n) w.U16(n);
-        if (skillId is { } id) w.U16(0).U32(id).U8(0);
+        if (skillId is { } id) w.U16(action).U32(id).U8(0);
         if (visual is { } v) w.U16(v);
         if (extra is { } e) w.U16(e);
         foreach (int value in values ?? []) w.U32((uint)value);
@@ -92,4 +93,10 @@ public static class InstanceBuffsPoe2
     /// by the world handler (0x141e80670 finds no object).</summary>
     public static byte[] RemoveBuff(uint objectId, ushort instance) =>
         new LoginWriter().U16(RemoveBuffId).U32(objectId).U32(0).U8(0).U16(0).U16(instance).ToArray();
+
+    /// <summary>S→C 0x1ed (wire 0x202 in 1.0; build 27491293: reader 0x14246e7e0, handler 0x1420cc150): object header, u16 buff
+    /// instance, then a u16 length and that many bytes for the buff's implementation object (its vtable +0xa0). What they mean is
+    /// the implementation's own; it reads numbers of more than a byte in little-endian order.</summary>
+    public static byte[] BuffData(uint objectId, ushort instance, byte[] data) =>
+        new LoginWriter().U16(BuffDataId).U32(objectId).U32(0).U8(0).U16(0).U16(instance).U16((ushort)data.Length).Bytes(data).ToArray();
 }

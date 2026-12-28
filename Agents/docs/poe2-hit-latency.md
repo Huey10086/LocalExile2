@@ -156,7 +156,24 @@ build; "hit others only" is expected for Spark (its sparks wander) and is not by
   work is shorter than 33 ms, so a monster action started on that beat is applied later in world time than before by
   up to a beat; the queued hits are held for the client's contact and are not affected, the deferred damage
   (`DeferredDamageLeadSeconds`) may show up to a beat earlier or later than the strike in such frames.
-- An attack projectile in flight (`ProjectilesTick`) is still stepped on the beat; its touch time is not worked out
-  ahead as the spells' are.
+- What a monster's projectile meets is still found on the beat (its hits are timed against the beat's frames).
 - C→S `0x1b`'s lag frames (PoE1's world `+0xb98`; PoE2's `+0x6ac` holds the most frames behind,
   `0x14213fbec`) were not seen in the traces: the client's own view of its backlog is not logged.
+
+## 7. Arrows in flight
+
+The client flies each projectile itself, at its Projectiles row's `ProjectileSpeed` times 0.092 cells a second (measured on
+recordings of monsters' projectiles; no player's arrow has been recorded yet). The server stepped attack projectiles only on
+the 33 ms beat, and a beat's messages are read at the start of the beat's frame: a death could show up to 33 ms before the
+drawn arrow was there. `PlayerDueAt` now also gives the moment an arrow next touches a monster, closed ground or its end
+(`FlightDueAt`), so the strike runs and is shown then. `ArrowArrivalPoe2Tests` wakes a session as the Gateway does, at five
+places of the beat: strikes came 2.7 to 32.4 ms after the touch before, 0 to 1.5 ms after it now (one step of the flight, half
+a cell, is up to 1.7 ms).
+
+What stands in an arrow's way (a rod, ice, a crystal, a tornado, a conduit, a tempest) is found the same way (`MeetsAnObject`, the same tests as
+`ProjectilesTick`'s own; `ArrowMeetsObjectPoe2Tests`).
+
+`Game_POE2_RELEASE_FRAMES` (off) also ends the client's frame at a release that sends nothing (`Poe2FrameClock.Mark`), so that
+the client reaches its clip's contact, and makes the projectile, then and not with the beat's frame. That it is late without
+this is inferred from the lab's event times, which lie on whole beats; it is off until the lab has compared both. The frame
+carries no other message, and the time given to the client is the same, cut in two.

@@ -9,8 +9,8 @@ public class InstanceSessionPoe2Tests
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
     internal static string[] EntryMessages => Poe2Build.Is101
-        ? ["0024", "02F7", "00DF", "0023", "02F5", "0066", "006A", "003A", "02DB"]
-        : ["0024", "02F7", "00DF", "0023", "02F5", "0066", "003A", "02DB"];
+        ? ["0024", "02F7", "00DF", "003A", "0023", "02F5", "0066", "006A", "02DB"]
+        : ["0024", "02F7", "00DF", "003A", "0023", "02F5", "0066", "02DB"];
 
     static InstanceSessionPoe2 NewSession(double speed = 37) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: speed);
@@ -25,8 +25,8 @@ public class InstanceSessionPoe2Tests
         Assert.True(session.InWorld);
         Assert.Equal(EntryMessages, sent.Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.Equal(InstanceProtocolPoe2.SetLocalPlayer(InstanceSessionPoe2.DefaultPlayerId), sent[0]);
-        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceStashPoe2.Tabs(), InstanceSessionPoe2.DefaultPlayerId), sent[3]);
-        Assert.Equal(InstanceProtocolPoe2.FrameLength(InstanceSessionPoe2.FrameMs), sent[4]);
+        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceStashPoe2.Tabs(), InstanceSessionPoe2.DefaultPlayerId), sent[4]);
+        Assert.Equal(InstanceProtocolPoe2.FrameLength(InstanceSessionPoe2.FrameMs), sent[5]);
         Assert.Empty(session.Handle(AreaGenerated, 1));
     }
 

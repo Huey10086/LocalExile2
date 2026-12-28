@@ -7,8 +7,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-[Collection(nameof(Poe2Uniques))]
-public class ReflectionPoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class ReflectionPoe2Tests : SharedState
 {
     const uint Grant = Poe2StartingSkills.WeaponGrantedSkillId;
     static readonly byte[] Cast = Convert.FromHexString("01A500000001050400FF000000001400000000");
@@ -39,14 +39,15 @@ public class ReflectionPoe2Tests : IDisposable
          new(19, 20739, [26474, 26514, 26554, 26594, 26634, 26674], new(0, 0, [new(3400, 0)], Mana: 27, AttackSpeed: 30))],
         Weapons: [3, 8]);
 
+    static Dictionary<string, int> ManaAMinute(int mana) => new() { ["Mana"] = mana };
     static readonly string[] CycloneTypes = ["Attack", "Melee", "Area", "Movement", "Channel", "UsableWhileMoving"];
     static readonly Poe2Gems.Gem Cyclone = new("Metadata/Items/Gems/SkillGemCyclone", 5360, "Cyclone", 1234567,
         1196, 1182, 4, Poe2Gems.SkillKind, 15, 50, 50, 0, new(9490, "CyclonePlayer", 1234568, "cyclone", "Cyclone",
             CastMs: 1000, Types: CycloneTypes, Sets: [new("CyclonePlayer",
                 ["is_area_damage", "attack_speed_modifiers_apply_to_over_time_cost", "channel_start_lock_cancelling_scales_with_attack_speed"],
-                new Dictionary<string, int> { ["channel_start_lock_cancelling_of_attack_time_%"] = 230 })]),
-        [new(14, 20740, [26475], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { ManaPerMinute = 1817 }),
-         new(19, 20745, [26480], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { ManaPerMinute = 2737 })],
+                new Dictionary<string, int> { ["channel_start_lock_cancelling_of_attack_time_%"] = 230, ["movement_speed_+%_final_while_performing_action"] = -40 })]),
+        [new(14, 20740, [26475], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { PerMinute = ManaAMinute(1817) }),
+         new(19, 20745, [26480], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { PerMinute = ManaAMinute(2737) })],
         SkillTypes: CycloneTypes, Weapons: [3, 8]);
 
     // A strike and a two-hit attack with the clips of Engage (one contact) and Bloodied Blade (two), and Cyclone's: the
@@ -89,18 +90,22 @@ public class ReflectionPoe2Tests : IDisposable
         }
         """);
 
-    const uint AttackId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint AttackId = InstanceGemsPoe2.FirstGemSkillId;
     static readonly byte[] UseAttack = Convert.FromHexString($"01A500{AttackId:X8}0400FF000000000E00000000");
     static readonly byte[] ButtonUp = Convert.FromHexString("01AC00");
     static readonly byte[] KeyUp = Convert.FromHexString($"01AD00{AttackId:X8}00");
 
     readonly Poe2Uniques _previous = Poe2Uniques.Current;
     public ReflectionPoe2Tests() => Poe2Uniques.Current = new([Echo]);
-    public void Dispose() => Poe2Uniques.Current = _previous;
+    public override void Dispose()
+    {
+        Poe2Uniques.Current = _previous;
+        base.Dispose();
+    }
 
     static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false, Poe2Gems.Gem? copied = null,
         int targetX = 214, uint mana = 40, int life = 1000, Poe2Gems? table = null, int[]? gems = null,
-        Func<int, int, bool>? walkable = null, bool boss = false)
+        Func<int, int, bool>? walkable = null, bool boss = false, params (int X, int Y)[] others)
     {
         var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, ItemLevel: 90);
         if (unique) sword = sword with
@@ -114,10 +119,10 @@ public class ReflectionPoe2Tests : IDisposable
         var player = new PlayerObjectPoe2(200, 200, 58, Mana: mana, ClassRow: 1, Skills: InstanceGemsPoe2.Skills(table, gems));
         var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(targetX, 200, (uint)life, MonsterObjectPoe2.BaseComponents));
-        var session = new InstanceSessionPoe2(player, monsters: [target], random: new Random(1), gems: gems, gemTable: table,
+        var session = new InstanceSessionPoe2(player, monsters: [target, .. others.Select(c => target with { Object = target.Object with { GridX = c.X, GridY = c.Y } })], random: new Random(1), gems: gems, gemTable: table,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant], walkable: walkable);
         if (copied is not null) session.PlayerClips = SwordClips;
-        if (boss) session.OverrideBoss(target.VarietyId, new BossScriptPoe2 { Phases = [new BossPhasePoe2("arena")] });
+        if (boss) session.OverrideBoss(target.VarietyId, new() { Immobile = true, Phases = [new("one") { Moves = [] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }
@@ -172,6 +177,69 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.Equal(ruby, next.Weapon1.Single().Item.Sockets[0].Gem!.TypeHash);
     }
 
+    // One session whose data lacks the support as an item or as a gem, or has another gem for Reflection.
+    [Theory]
+    [InlineData("item type")]
+    [InlineData("gem")]
+    [InlineData("granted skill")]
+    public void A_support_of_the_inherent_skill_that_the_data_does_not_have_comes_back_in_its_socket(string gap)
+    {
+        const uint support = 7654321, other = 7654323;
+        static Poe2Gems.Gem Gem(string id, int row, uint hash) => new(id, row, id, hash, row, row, 1, Poe2Gems.SupportKind, 1, 0, 0, 0,
+            new(row, id, hash + 100, null, null), [new(1, (uint)row, [501]), new(2, (uint)row + 1, [503])]);
+        Poe2Gems.Gem lost = Gem("Support", 4100, support), second = Gem("Other", 4200, other);
+        InstanceSessionPoe2 Load(IEnumerable<SavedItem> items, string? without = null)
+        {
+            var types = new[] { lost, second }.Where(g => without != "item type" || g != lost)
+                .Select(g => new Poe2Items.ItemType(g.Id, g.Row, g.Name, g.Hash, 1, 1, 1, 9450, ["Base", "SkillGem", "Quality"])).Append(Blade);
+            var grant = without == "granted skill" ? Reflection with { Effect = Reflection.Effect with { Id = "AnotherPlayer" } } : Reflection;
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Mana: 40, ClassRow: 1), itemTypes: types.ToDictionary(t => t.Id),
+                items: items, gemTable: new(without == "gem" ? [grant, second] : [grant, lost, second], []));
+            session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+            return session;
+        }
+        var saved = new SavedItem(0, 0, 0, support, 1, GemExperience: 2, Craft: new(Quality: 7));
+        var first = Load([new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u],
+            Craft: new(InherentSupports: new Dictionary<int, SavedItem> { [2] = saved })), new(1, 0, 0, other, 1)], gap);
+        first.Handle(Convert.FromHexString("002A000000000100000001000000"), 0);
+        Assert.NotNull(first.Held);
+        uint id = first.Weapon1.Single().Id;
+        Assert.Empty(first.Handle(Convert.FromHexString(Poe2Build.Is100 ? $"00390000000003{id:X8}00000002007F7F" : $"00380000000003{id:X8}0000000200007F7F"), 0));
+        var kept = Assert.Single(first.SavedItems.Single(i => i.InventoryId == 3).Craft!.InherentSupports!);
+        Assert.Equal(2, kept.Key);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(saved), System.Text.Json.JsonSerializer.Serialize(kept.Value with { InventoryId = 0 }));   // a gem type without its gem lies in the socket as one, the others as saved
+
+        var sockets = Load(System.Text.Json.JsonSerializer.Deserialize<SavedItem[]>(System.Text.Json.JsonSerializer.Serialize(first.SavedItems))!)
+            .Weapon1.Single().Item.InherentSkill!.Sockets;
+        Assert.Equal((support, 2, (byte)7), (sockets[2].Gem!.TypeHash, sockets[2].Gem!.GemExperience, sockets[2].Gem!.Quality));
+        Assert.Single(sockets, s => s.Gem is not null);
+    }
+
+    // 1.0's 0x61 with the weapon, its granted skill 0 and no chosen socket: the support goes into the first empty one.
+    [Fact]
+    public void A_support_gem_is_cut_into_the_inherent_skill()
+    {
+        const uint support = 7654321, uncut = 7654322;
+        var gem = new Poe2Gems.Gem("Support", 4100, "Support", support, 3200, 3000, 1, Poe2Gems.SupportKind, 1, 0, 0, 0,
+            new(1000, "Support", 42, null, null), [new(1, 500, [501])]);
+        var types = new Dictionary<string, Poe2Items.ItemType>
+        {
+            [Blade.Id] = Blade,
+            [gem.Id] = new(gem.Id, gem.Row, gem.Name, gem.Hash, 1, 1, 1, 9450, ["Base", "SkillGem", "Quality"]),
+            ["Uncut"] = new("Uncut", 4922, "Uncut", uncut, 1, 1, 1, 16301, ["Base", "Usable", "Stack"], 10),
+        };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Mana: 40, ClassRow: 1), itemTypes: types,
+            items: [new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u]), new(1, 0, 0, uncut, 1)],
+            gemTable: new([Reflection, gem], [new("Uncut", 4922, "Uncut", uncut, 1, Poe2Gems.SupportKind)]));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+
+        Assert.NotEmpty(session.Handle(Convert.FromHexString("006100" + support.ToString("X8") + "00000001"
+            + session.MainInventory.Single().Id.ToString("X8") + "00000003" + session.Weapon1.Single().Id.ToString("X8") + "00FF"), 0));
+
+        Assert.Empty(session.MainInventory);
+        Assert.Equal(support, session.Weapon1.Single().Item.InherentSkill!.Sockets[0].Gem!.TypeHash);
+    }
+
     static uint Summon(InstanceSessionPoe2 session)
     {
         var start = session.Handle(Cast, 0);
@@ -183,8 +251,21 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.NotEqual(session.PlayerId, actor);
         Assert.NotEqual(session.MonsterId(0), actor);
         Assert.Contains(created, m => IsPacket(m, InstanceProtocolPoe2.CreateObjectId, actor));
-        Assert.Contains(created, m => m.SequenceEqual(InstanceSkillsPoe2.WeaponRecords(actor, 16)));
+        Assert.Contains(created, m => m.SequenceEqual(InstanceSkillsPoe2.WeaponRecords(actor, (16, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType))));
         return actor;
+    }
+
+    [Fact]
+    public void The_copy_is_put_beside_the_player_when_he_is_put_elsewhere()
+    {
+        var session = Enter();
+        uint actor = Summon(session);
+
+        session.Arrange("tp", 1.5, "600", "600");
+
+        var put = Assert.Single(session.Tick(1.53), m => IsPacket(m, InstanceMovementPoe2.TeleportId, actor));
+        Assert.InRange(BinaryPrimitives.ReadInt32BigEndian(put.AsSpan(13)), 570, 630);
+        Assert.InRange(BinaryPrimitives.ReadInt32BigEndian(put.AsSpan(17)), 570, 630);
     }
 
     [Fact]
@@ -243,6 +324,24 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.Contains(session.Tick(2.35), m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
         // Perforate level 14 + 5 from Echo, 134% of the weapon's 160–298 at first contact.
         Assert.InRange(1000 - session.MonsterLife(0), 214, 399);
+    }
+
+    // Seething Metal (gems.json, build 27491293) is a spirit gem for swords only: Echo's +5 to sword skill gems raises it too.
+    static readonly Poe2Gems.Gem SeethingMetal = new("Metadata/Items/Gems/SkillGemSeethingMetal", 5647, "Seething Metal", 1879732355,
+        1277, 1280, 4, Poe2Gems.SpiritKind, 10, 50, 50, 0, new(671, "SeethingMetalReservationPlayer", 500893952, "seething_metal", "Seething Metal",
+            Types: ["OngoingSkill", "HasReservation", "Buff", "Persistent", "Attack"]),
+        [new(14, 24095, [30953], new(0, 0, [new(0, 0)])), new(19, 24100, [30958], new(0, 0, [new(0, 0)]))], Weapons: [3, 8]);
+
+    [Theory]
+    [InlineData(true, true, 24100u, 30958u)]
+    [InlineData(false, true, 24095u, 30953u)] // the plain sword adds no levels
+    [InlineData(true, false, 24095u, 30953u)] // a gem for any weapon gets none
+    public void Echo_raises_a_spirit_gem_for_swords_only(bool echo, bool swordsOnly, uint effectRow, uint statRow)
+    {
+        var session = Enter(unique: echo, copied: swordsOnly ? SeethingMetal : SeethingMetal with { Weapons = null });
+        var skill = Assert.Single(session.PlayerSkills, s => s.Id == AttackId);
+        Assert.Equal((effectRow, statRow), (skill.EffectsPerLevelRow, skill.StatSetsPerLevelRow));
+        Assert.Equal(Poe2Gems.Encode(SeethingMetal.Row, 14, 0), Assert.Single(session.Gems));
     }
 
     // Ticks every millisecond and gives when each of the actor's hits went out (ms after the start) and the damage it did.
@@ -304,9 +403,10 @@ public class ReflectionPoe2Tests : IDisposable
     [InlineData("replaced")]
     [InlineData("target dead")]
     [InlineData("target out of range")]
+    [InlineData("target away")]
     public void The_copys_second_contact_checks_the_copy_and_its_target_again(string change)
     {
-        var session = Enter(copied: TwoHits, mana: 100);
+        var session = Enter(copied: TwoHits, mana: 100, boss: change == "target away");
         // A second cast takes a second: this one's copy replaces the first 700 ms into its swing.
         uint actor = Swing(session, change == "replaced" ? SwingAt - 0.3 : null);
         Assert.Equal([298], Contacts(session, actor, SwingAt, 700).Select(c => c.At));
@@ -315,6 +415,7 @@ public class ReflectionPoe2Tests : IDisposable
         if (change == "dismissed") session.Handle(Swap, now);
         else if (change == "replaced") Assert.NotEqual(actor, Assert.IsType<uint>(session.ReflectionId));
         else if (change == "target dead") Assert.NotEmpty(session.DamageMonsterQuietly(0, 10_000, now).ToList());
+        else if (change == "target away") session.MakeUntargetable(0, 1, now);
         else session.MonsterWalkOf(0).Place((260, 200), now);
 
         int life = session.MonsterLife(0);
@@ -333,10 +434,50 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.InRange(hit.Damage, 40, 75);
     }
 
+    // CyclonePlayer at level 19 (gems.json, build 27491293): 2737 mana a minute, 11.06 for a stroke of 242.4 ms. Without a least time,
+    // whose cost must be there before a channel starts.
+    static readonly Poe2Gems.Gem CostlyCyclone = Cyclone with
+    {
+        Effect = Cyclone.Effect with { Sets = [new("CyclonePlayer", ["is_area_damage"], new Dictionary<string, int>())] },
+    };
+
+    [Fact]
+    public void The_copys_Cyclone_pays_its_mana_a_minute_by_the_stroke()
+    {
+        var session = Enter(copied: CostlyCyclone, mana: 100);
+        Swing(session, cost: 11);
+        // One action for the whole channel, and a payment for each stroke of it.
+        int mana = session.PlayerMana, starts = 0, strokes = 0;
+        for (double t = SwingAt + 0.01; t < SwingAt + 0.7; t += 0.01)
+        {
+            int had = session.PlayerMana;
+            starts += session.Tick(t).Count(m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.ReflectionId!.Value));
+            if (had - session.PlayerMana is > 0 and var paid) { strokes++; Assert.InRange(paid, 10, 12); }
+        }
+        Assert.Equal((0, 2), (starts, strokes));      // at 242 and 485 ms
+        Assert.InRange(mana - session.PlayerMana, 2 * 11 - 3, 2 * 11 + 1);      // it regains a little
+    }
+
+    [Fact]
+    public void The_copys_Cyclone_stops_without_the_mana_for_a_stroke()
+    {
+        var session = Enter(copied: CostlyCyclone);
+        uint actor = Summon(session);
+        session.SetPools(mana: 15);
+        Assert.Single(session.Tick(SwingAt), m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+        Assert.InRange(session.PlayerMana, 4, 7);       // 11 paid, a little regained
+        var sent = new List<byte[]>();
+        for (double t = SwingAt + 0.01; t < SwingAt + 0.7; t += 0.01) sent.AddRange(session.Tick(t));
+        AssertSingleFinish(sent, actor);
+        Assert.DoesNotContain(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+        Assert.InRange(session.PlayerMana, 4, 10);
+    }
+
     static void AssertSingleFinish(IEnumerable<byte[]> messages, uint actor)
     {
         var finish = Assert.Single(messages, m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor));
-        Assert.Equal($"01CC{actor:X8}00000000000000FFFF00", Convert.ToHexString(finish));
+        // The player's actions are numbered; the clone's are not.
+        Assert.Equal($"01CC{actor:X8}00000000000000{(actor == InstanceSessionPoe2.DefaultPlayerId ? "8001" : "FFFF")}00", Convert.ToHexString(finish));
     }
 
     [Fact]
@@ -360,11 +501,12 @@ public class ReflectionPoe2Tests : IDisposable
         var session = Enter(cyclone: true);
         int mana = session.PlayerMana;
         var start = session.Handle(UseAttack, 0);
-        Assert.Equal(mana - 11, session.PlayerMana); // Level 14 + 5 from Echo: 2737 mana a minute for 242 ms.
+        Assert.Equal(mana, session.PlayerMana);   // it pays by its time: level 14 + 5 from Echo, 2737 mana a minute
         var otherKey = session.Handle(Convert.FromHexString($"01AD00{Grant:X8}00"), 0.1);
         var repeat = session.Tick(0.35);
         Assert.Equal(AttackId, session.HeldSkillId);
         Assert.True(session.PlayerMana < mana - 11);
+        Assert.Equal((ushort)0x8001, session.HeldSequence);   // the repeat goes on in the action the client has
         var held = start.Concat(otherKey).Concat(repeat);
         Assert.Single(held, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.PlayerId));
         Assert.DoesNotContain(held, m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, session.PlayerId));
@@ -373,6 +515,124 @@ public class ReflectionPoe2Tests : IDisposable
         var after = released.Concat(session.Handle(ButtonUp, 0.37)).Concat(session.Tick(1.36)).Concat(session.Tick(2));
         AssertSingleFinish(after, session.PlayerId);
         Assert.DoesNotContain(after, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.PlayerId));
+    }
+
+    [Fact]
+    public void A_held_Cyclone_slows_the_walk_until_its_channel_is_finished()
+    {
+        if (!Poe2Build.Is100) return;
+        var session = Enter(cyclone: true, targetX: 400);
+        session.Handle(Convert.FromHexString("00630080B400000000"), 0);   // east
+        session.SetPools(mana: 60);     // the channel's cost for a second; filled up again halfway
+        session.Handle(UseAttack, 0);
+        // The client's one action at 60 % (1.0 0x141c21c50; no acceleration: at once), through several spins of 242 ms.
+        for (double t = 0.05; t < 0.99; t += 0.05) session.Tick(t);
+        Assert.Equal(200 + (int)(0.5 + 37 * 0.6), session.Walk.Cell(1).X);
+        session.Handle(Convert.FromHexString("0063000080B4000000"), 1);   // a turn does not end it
+        session.SetPools(mana: 60);
+        var turned = session.Walk.Cell(1);
+        for (double t = 1.05; t < 1.99; t += 0.05) session.Tick(t);
+        var before = session.Walk.Cell(2);
+        Assert.InRange(Distance(turned, before), 21, 23.5);
+        AssertSingleFinish(session.Handle(KeyUp, 2), session.PlayerId);   // its first spin is over: finished at once
+        Assert.InRange(Distance(before, session.Walk.Cell(3)), 36, 38.5);
+
+        static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+    }
+
+    // One channel as the owner's: started once, its strokes 242.4 ms apart, ended once when no target is left, and not before the
+    // least time of its set (230% of a stroke in gems.json).
+    [Fact]
+    public void The_copys_Cyclone_is_one_channel_until_no_target_is_left()
+    {
+        var session = Enter(copied: Cyclone, mana: 1000);
+        uint actor = Swing(session, cost: 11);
+        var sent = new List<byte[]>();
+        for (int ms = 1; ms <= 600; ms++) sent.AddRange(session.Tick(SwingAt + ms / 1000.0));
+        Assert.DoesNotContain(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor) || IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor));
+        Assert.Equal(2, sent.Count(m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor)));   // at 0.12 and 0.36 s
+        Assert.NotEmpty(session.DamageMonsterQuietly(0, 10_000, SwingAt + 0.6).ToList());
+        var end = Enumerable.Range(601, 900).SelectMany(ms => session.Tick(SwingAt + ms / 1000.0)).ToList();
+        AssertSingleFinish(end, actor);
+        Assert.DoesNotContain(end, m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, session.PlayerId));
+
+        // Its target dies in the first stroke: 2.3 strokes all the same.
+        var brief = Enter(copied: Cyclone, mana: 1000);
+        uint other = Swing(brief, cost: 11);
+        Assert.NotEmpty(brief.DamageMonsterQuietly(0, 10_000, SwingAt + 0.01).ToList());
+        int ends = Enumerable.Range(11, 1000).First(ms => brief.Tick(SwingAt + ms / 1000.0).Any(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, other)));
+        Assert.InRange(ends, 557, 660);   // it looks again every tenth of a second
+    }
+
+    [Fact]
+    public void A_stroke_of_the_copys_Cyclone_hits_all_round_it_for_one_payment()
+    {
+        // A row of monsters through the edge of its radius of 25 units.
+        var session = Enter(cyclone: true, mana: 1000, others: [.. Enumerable.Range(15, 20).Select(d => (209, 200 + d))]);
+        int mana = session.PlayerMana;
+        uint actor = Swing(session, cost: 11);
+        bool[] inside = [.. Enumerable.Range(0, 21).Select(i => session.InArea(i, (209, 200), 25 * 10 / InstanceSessionPoe2.UnitsPerCell, SwingAt))];
+        Assert.InRange(inside.Count(i => i), 8, 18);   // its edge is among them
+        var sent = Enumerable.Range(1, 200).SelectMany(ms => session.Tick(SwingAt + ms / 1000.0)).ToList();
+        Assert.Equal(inside.Count(i => i), sent.Count(m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor)));
+        Assert.Equal(inside, Enumerable.Range(0, 21).Select(i => session.MonsterLife(i) < 1000));
+        Assert.InRange(session.PlayerMana, mana - 11, mana);
+    }
+
+    [Fact]
+    public void The_copy_keeps_the_cooldown_of_the_attack_it_copies()
+    {
+        int Starts(int cooldownMs)
+        {
+            var gem = OneHit with { Levels = [.. OneHit.Levels.Select(l => l with { Combat = l.Combat! with { CooldownMs = cooldownMs } })] };
+            var session = Enter(copied: gem, mana: 1000);
+            uint actor = Summon(session);
+            return Enumerable.Range(1020, 4500).Sum(ms => session.Tick(ms / 1000.0).Count(m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor)));
+        }
+        Assert.Equal(1, Starts(4400));
+        Assert.True(Starts(0) >= 2);
+    }
+
+    // Eviscerate's need: without a Frenzy Charge the copy does not begin, and nothing is paid.
+    [Fact]
+    public void The_copy_waits_for_the_charge_an_attack_needs()
+    {
+        if (!Poe2Build.Is100) return;
+        var gem = SwordAttack("EngagePlayer", 10, [new(0, 0)], [new("EngagePlayer", [], new Dictionary<string, int> { ["active_skill_requires_X_frenzy_charges"] = 1 })]);
+        var session = Enter(copied: gem, mana: 1000);
+        uint actor = Summon(session);
+        int mana = session.PlayerMana;
+        bool Starts(int from, int milliseconds) => Enumerable.Range(from, milliseconds).Any(ms => session.Tick(ms / 1000.0).Any(m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor)));
+        Assert.False(Starts(1020, 2000));
+        Assert.True(session.PlayerMana >= mana);
+        session.GainCharges(ChargeTypePoe2.Frenzy, 1, 3.02);
+        Assert.True(Starts(3021, 500));
+    }
+
+    [Fact]
+    public void The_copy_uses_no_channelled_attack_but_Cyclone()
+    {
+        var plunge = Cyclone with { Effect = Cyclone.Effect with { Id = "BladePlungePlayer" } };
+        var session = Enter(copied: plunge, mana: 1000);
+        uint actor = Summon(session);
+        Assert.DoesNotContain(Enumerable.Range(1020, 2000).SelectMany(ms => session.Tick(ms / 1000.0)), m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+    }
+
+    // A gem table that lacks the support (an older or half-made gems.json) does not take it out of the sword.
+    [Fact]
+    public void A_support_the_gem_table_does_not_have_stays_in_the_sword()
+    {
+        const uint support = 7654321;
+        var types = new Dictionary<string, Poe2Items.ItemType>
+        {
+            [Blade.Id] = Blade, ["Support"] = new("Support", 4100, "Support", support, 1, 1, 1, 9450, ["Base", "SkillGem", "Quality"]),
+        };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Mana: 40, ClassRow: 1), itemTypes: types, gemTable: new([Reflection], []),
+            items: [new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u], Craft: new(InherentSupports: new Dictionary<int, SavedItem> { [0] = new(0, 0, 0, support, 1, GemExperience: 2) }))]);
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        Assert.Equal(support, session.Weapon1.Single().Item.InherentSkill!.Sockets[0].Unresolved!.TypeHash);
+        Assert.Equal(support, session.SavedItems.Single(i => i.TypeHash == Blade.Hash).Craft!.InherentSupports![0].TypeHash);
+        Assert.Null(session.PlayerSkills.Single(s => s.Id == Grant).Supports);
     }
 
     // What a copy (or the player) does from one millisecond to another after SwingAt, every <step> ms: its action starts and
@@ -410,7 +670,7 @@ public class ReflectionPoe2Tests : IDisposable
         uint actor = Summon(session);
         Assert.Equal("0 start, 0 pay 11", Play(session, actor, 0, 50));
         session.MakeUntargetable(0, 3, SwingAt + .05);
-        Assert.Equal("243 pay 11, 485 pay 11, 728 finish", Play(session, actor, 51, 1300));
+        Assert.Equal("558 finish", Play(session, actor, 51, 1300));
     }
 
     // The 800 ms sword at +230% makes a stroke of 242.4 ms, which costs 2737 / 60 * 0.2424 = 11.06 mana and strikes at its
@@ -424,14 +684,15 @@ public class ReflectionPoe2Tests : IDisposable
             Play(session, actor, 0, 1300));
     }
 
+    // No target at the end of a stroke: no further stroke is paid, and the channel ends then, or at its least time (557.6 ms).
     [Theory]
-    [InlineData("dead", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
-    [InlineData("gone", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
-    [InlineData("out of reach", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
-    [InlineData("behind the wall", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("dead", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "558 finish")]
+    [InlineData("gone", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "558 finish")]
+    [InlineData("out of reach", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "558 finish")]
+    [InlineData("behind the wall", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "558 finish")]
     [InlineData("dead", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
     [InlineData("gone", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
-    public void The_copys_Cyclone_ends_with_the_stroke_after_its_target_is_lost_but_not_before_its_minimum(string how, int at, string before, string after)
+    public void The_copys_Cyclone_ends_with_the_stroke_its_target_is_lost_in_but_not_before_its_minimum(string how, int at, string before, string after)
     {
         // A wall south of the line between the copy at 209, 200 and its target.
         var session = Enter(cyclone: true, life: 100_000, walkable: (x, y) => x != 212 || y is < 201 or > 206);
@@ -439,10 +700,10 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.Equal(before, Play(session, actor, 0, at));
         double now = SwingAt + at / 1000.0;
         if (how == "dead") Assert.NotEmpty(session.DamageMonsterQuietly(0, 200_000, now).ToList());
-        else session.MonsterWalkOf(0).Place(how switch { "gone" => (260, 200), "out of reach" => (235, 200), _ => (214, 204) }, now);
+        else session.MonsterWalkOf(0).Place(how switch { "gone" => (260, 200), "out of reach" => (240, 200), _ => (214, 204) }, now);
         int life = session.MonsterLife(0);
         // It walks to a target it still sees and starts again there.
-        Assert.Equal(after, Play(session, actor, at + 1, how is "dead" or "gone" ? 2000 : 760));
+        Assert.Equal(after, Play(session, actor, at + 1, how is "dead" or "gone" ? 2000 : 590));
         Assert.Equal(life, session.MonsterLife(0));
     }
 
@@ -478,12 +739,12 @@ public class ReflectionPoe2Tests : IDisposable
         var sent = session.Tick(SwingAt + 0.728);
         AssertSingleFinish(sent, actor);
         var next = Assert.Single(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200, AttackId + 1, 0x400, session.MonsterId(0)), next);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200, InstanceGemsPoe2.GemSkillId(1), 0x400, session.MonsterId(0)), next);
         Assert.True(sent.ToList().FindIndex(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor)) < sent.ToList().IndexOf(next));
     }
 
     static Poe2Gems.Gem WithManaPerMinute(int mana) =>
-        Cyclone with { Levels = [.. Cyclone.Levels.Select(l => l with { Combat = l.Combat! with { ManaPerMinute = mana } })] };
+        Cyclone with { Levels = [.. Cyclone.Levels.Select(l => l with { Combat = l.Combat! with { PerMinute = ManaAMinute(mana) } })] };
 
     [Fact]
     public void The_copys_Cyclone_ends_when_the_owner_cannot_pay_its_next_stroke()
@@ -551,26 +812,32 @@ public class ReflectionPoe2Tests : IDisposable
         AssertSingleFinish(sent, actor);
         Assert.Equal(mana - 10, session.PlayerMana);
         int finish = sent.FindIndex(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor));
-        int record = sent.FindIndex(m => m.SequenceEqual(InstanceGemsPoe2.ActorSkills(actor, [skill], [])));
+        int record = sent.FindIndex(m => m.SequenceEqual(InstanceGemsPoe2.ActorSkills(actor, [skill], [], player: false)));
         int start = sent.FindIndex(m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
         Assert.True(0 <= finish && finish < record && record < start, $"{finish} {record} {start}");
         Assert.Equal("365 hit, 486 pay 11", Play(session, actor, 244, 500));
     }
 
-    // 2599 mana a minute is 10.5 a stroke: the half point goes to the next stroke of the same channel, not to the next channel.
+    // 2599 mana a minute is 43.3 a second, taken in whole points while the channel goes on (ChannelCostPoe2), whatever its strokes.
+    // What is left under a point stays with the channel and does not go to the next one.
     [Fact]
-    public void The_owners_Cyclone_pays_each_stroke_and_carries_its_fractions_within_the_channel()
+    public void The_owners_Cyclone_pays_by_its_time_and_carries_its_fractions_within_the_channel()
     {
         var session = Enter(life: 100_000, copied: WithManaPerMinute(2599));
-        int mana = session.PlayerMana;
+        session.SetPools(mana: 60);
         session.Handle(UseAttack, 0);
-        Assert.Equal(mana - 10, session.PlayerMana);
-        Assert.Equal("122 hit, 243 pay 11, 364 hit, 485 pay 10", Play(session, session.PlayerId, 1, 500, start: 0));
+        Assert.Equal(60, session.PlayerMana);
+        string played = Play(session, session.PlayerId, 1, 500, start: 0);
+        Assert.Equal("122 hit, 364 hit", string.Join(", ", played.Split(", ").Where(e => !e.Contains("pay"))));
+        Assert.InRange(60 - session.PlayerMana, 20, 21);     // 21.7, and it regains a little
         AssertSingleFinish(session.Handle(ButtonUp, 0.5), session.PlayerId);
         session.Tick(0.9);
-        mana = session.PlayerMana;
+        session.SetPools(mana: 60);
         session.Handle(UseAttack, 1);
-        Assert.Equal(mana - 10, session.PlayerMana);
+        session.Tick(1.022);                                 // 0.95 of a point: the 0.7 of the last channel is not owed
+        Assert.True(session.PlayerMana >= 60);
+        session.Tick(1.05);
+        Assert.True(session.PlayerMana < 60);
     }
 
     [Fact]
@@ -583,11 +850,11 @@ public class ReflectionPoe2Tests : IDisposable
                 {"skills": [{"id": "Cyclone", "row": 5360, "name": "Cyclone", "hash": 1, "skillGemsRow": 2, "gemEffectsRow": 3, "colour": 4,
                   "kind": "skill", "minLevel": 15, "strength": 50, "dexterity": 50, "intelligence": 0,
                   "effect": {"row": 579, "id": "CyclonePlayer", "hash": 4, "activeSkill": "cyclone", "skillName": "Cyclone"},
-                  "levels": [[1, 20441, [25896], {"attackMs": 0, "reach": 0, "hits": [[0, 0]], "manaPerMinute": 438}],
+                  "levels": [[1, 20441, [25896], {"attackMs": 0, "reach": 0, "hits": [[0, 0]], "perMinute": {"Mana": 438}}],
                              [2, 20442, [25897], {"attackMs": 0, "reach": 0, "hits": [[0, 0]], "mana": 5}]]}], "uncut": []}
                 """);
             var levels = Poe2Gems.Load(path).FindRow(5360)!.Levels;
-            Assert.Equal([(438, 0), (0, 5)], levels.Select(l => (l.Combat!.ManaPerMinute, l.Combat.Mana)));
+            Assert.Equal([(438, 0), (0, 5)], levels.Select(l => (l.Combat!.PerMinute.GetValueOrDefault("Mana"), l.Combat.Mana)));
         }
         finally { File.Delete(path); }
     }
@@ -603,12 +870,12 @@ public class ReflectionPoe2Tests : IDisposable
             m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, session.PlayerId));
     }
 
-    static void AssertStances(InstanceSessionPoe2 session, IEnumerable<byte[]> messages, string current, string one, string two)
+    static void AssertStances(InstanceSessionPoe2 session, IEnumerable<byte[]> messages, string one, string two, string three)
     {
         var hands = Assert.Single(messages, m => IsPacket(m, InstanceSkillsPoe2.WeaponRecordsId, session.PlayerId));
         var reader = new LoginReader(hands.AsSpan(13));
         Assert.Equal(Poe2Build.Is100 ? (byte)1 : (byte)0, reader.U8());
-        foreach (string stance in new[] { current, one, two })
+        foreach (string stance in new[] { one, two, three })
         {
             reader.U16(); // Main and off hand types.
             Assert.Equal(Poe2Build.Is100 ? stance : "", reader.WStr());
@@ -623,9 +890,9 @@ public class ReflectionPoe2Tests : IDisposable
         var session = Enter();
         session.PlayerClips = Poe2PlayerClips.Empty;
         var pick = Convert.FromHexString($"002A0000000003{session.Weapon1.Single().Id:X8}000000");
-        AssertStances(session, session.Handle(pick, 0.1), "Unarmed", "Unarmed", "");
+        AssertStances(session, session.Handle(pick, 0.1), "Unarmed", "", "");
         var place = Convert.FromHexString("002C00000000030000000000000000000000");
-        AssertStances(session, session.Handle(place, 0.2), "TwoHandSword", "TwoHandSword", "");
+        AssertStances(session, session.Handle(place, 0.2), "TwoHandSword", "", "");
     }
 
     [Fact]
@@ -636,15 +903,15 @@ public class ReflectionPoe2Tests : IDisposable
         session.Tick(1.10);
         session.Tick(1.85);
         var changed = session.Handle(Swap, 1.90);
-        AssertStances(session, changed, "Unarmed", "TwoHandSword", "Unarmed");
+        AssertStances(session, changed, "TwoHandSword", "Unarmed", "");
         Assert.Contains(changed, m => m.SequenceEqual(GameServer.Core.Protocol.Poe2Build.Is100
-            ? StunPoe2.ActorAnimation(actor, .75f, 470) : InstanceProtocolPoe2.RemoveObject(actor)));
+            ? StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470)) : InstanceProtocolPoe2.RemoveObject(actor)));
         Assert.Null(session.ReflectionId);
         Assert.DoesNotContain(session.PlayerSkills, s => s.Id == Grant);
         Assert.DoesNotContain(session.Tick(2.35), m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
         Assert.Equal(1000, session.MonsterLife(0));
         var back = session.Handle(Convert.FromHexString("00FE0000"), 2.4);
-        AssertStances(session, back, "TwoHandSword", "TwoHandSword", "");
+        AssertStances(session, back, "TwoHandSword", "", "");
         Assert.Single(session.PlayerSkills, s => s.Id == Grant);
         Assert.Null(session.ReflectionId);
     }
@@ -662,7 +929,7 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.NotEqual(first, second);
         if (GameServer.Core.Protocol.Poe2Build.Is100)
         {
-            Assert.Contains(changed, m => m.SequenceEqual(StunPoe2.ActorAnimation(first, .75f, 470)));
+            Assert.Contains(changed, m => m.SequenceEqual(StunPoe2.ActorAnimation(first, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470))));
             Assert.DoesNotContain(changed, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
             session.Tick(2.6);
             Assert.Contains(session.Tick(3.26), m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
@@ -682,7 +949,7 @@ public class ReflectionPoe2Tests : IDisposable
         var created = session.Tick(1.01);
         uint actor = Assert.IsType<uint>(session.ReflectionId);
         var rise = session.Tick(1.10);
-        Assert.Contains(rise, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, 468)));
+        Assert.Contains(rise, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(468))));
         var before = session.Tick(1.80);
         Assert.DoesNotContain(before, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
         var after = session.Tick(1.82);
@@ -699,7 +966,7 @@ public class ReflectionPoe2Tests : IDisposable
         var session = Enter();
         uint actor = Summon(session);
         var swap = session.Handle(Swap, 1.02);
-        Assert.Contains(swap, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, 470)));
+        Assert.Contains(swap, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470))));
         Assert.Null(session.ReflectionId);
         var late = session.Tick(1.1).Concat(session.Tick(1.76)).ToArray();
         Assert.DoesNotContain(late, m => IsPacket(m, StunPoe2.ActorAnimationId, actor)
@@ -717,6 +984,22 @@ public class ReflectionPoe2Tests : IDisposable
         session.Tick(1.01);
         Assert.Null(session.ReflectionId);
         Assert.DoesNotContain(session.PlayerSkills, s => s.Id == Grant);
+    }
+
+    // Its stun is an ally's, as a minion's is (MinionCommandsPoe2Tests.A_brutes_heavy_stun_gives_the_player_nothing).
+    [Fact]
+    public void The_copys_heavy_stun_gives_the_player_nothing()
+    {
+        var session = Enter();
+        Swing(session);
+        var poise = (StunPoe2.Poise)WornStats.Call(session, "PoiseOf", 0)!;
+        (poise.Buildup, poise.LastHit) = ((double)WornStats.Call(session, "MonsterStunThreshold", 0)! * 0.99999, SwingAt);
+        for (int k = 1; k <= 60 && !session.MonsterHeavyStunned(0, SwingAt + k / 100.0); k++) session.Tick(SwingAt + k / 100.0);
+        Assert.True(session.MonsterHeavyStunned(0, 2.5));
+        session.Tick(2.5);
+        Assert.Equal(double.NegativeInfinity, WornStats.Get(session, "_stunnedEnemyAt"));
+        WornStats.Call(session, "OnMonsterHeavyStunned", 0, 2.5);             // one of the player's own
+        Assert.Equal(2.5, WornStats.Get(session, "_stunnedEnemyAt"));
     }
 
     [Fact]

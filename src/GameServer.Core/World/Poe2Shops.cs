@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.World;
@@ -33,7 +34,7 @@ public static class Poe2Shops
     public sealed record Tab(string Name, IReadOnlyList<Offer> Offers, uint? ClientString = null);
 
     /// <summary>The vendors of the Act 1 camp, by what they sell.</summary>
-    public enum Vendor { Supplies, Weapons, Magic, Gamble }
+    public enum Vendor { Supplies, Weapons, Magic, Gamble, CampArmour, CampWeapons }
 
     /// <summary>The vendor an NPC type is: the last segment of its path starting with Renly, Una or Finn (their
     /// post-quest variants RenlyAfterIronCount, UnaHoodedOneInjured, FinnHoodedMentorInjured ... sell the same).</summary>
@@ -78,6 +79,7 @@ public static class Poe2Shops
     /// stock the client data does not name either.</summary>
     public static Vendor VendorOfShop(string shopId) =>
         shopId.EndsWith("_Gamble", StringComparison.OrdinalIgnoreCase) && !shopId.Contains("Rune", StringComparison.OrdinalIgnoreCase) ? Vendor.Gamble
+        : shopId == "DepthVendor" ? Vendor.CampArmour : shopId == "OutskirtsVendor" ? Vendor.CampWeapons
         : shopId.Contains("Weapon", StringComparison.OrdinalIgnoreCase) ? Vendor.Weapons
         : shopId.EndsWith("_Magic", StringComparison.OrdinalIgnoreCase) || shopId.Contains("Caster", StringComparison.OrdinalIgnoreCase) ? Vendor.Magic
         : Vendor.Supplies;
@@ -89,9 +91,10 @@ public static class Poe2Shops
             .ToDictionary(t => t.Id, t => (VendorOfShop(t.Shop!), (ushort)t.ShopRow!.Value), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The item classes Renly sells (poe2wiki: "martial weapons and armours": weapons, body armours, helmets,
-    /// gloves, boots, shields, quivers and belts), weapons and quivers in his first tab, the rest in the second.</summary>
+    /// gloves, boots, shields (one class before 1.0, three there), quivers and belts), weapons and quivers in his first tab, the rest in the second. The martial weapons are ActiveSkillWeaponRequirement
+    /// row 44's ("Any Martial Weapon"), of the released classes.</summary>
     public static readonly IReadOnlySet<string> RenlyWeapons = new HashSet<string>
-        { "One Hand Mace", "Two Hand Mace", "Warstaff", "Spear", "Bow", "Crossbow", "Quiver" };
+        { "One Hand Mace", "Two Hand Mace", "One Hand Sword", "Two Hand Sword", "Dagger", "Talisman", "Warstaff", "Spear", "Bow", "Crossbow", "Quiver" };
 
     public static readonly IReadOnlySet<string> RenlyArmour = new HashSet<string>
         { "Body Armour", "Helmet", "Gloves", "Boots", "Shield", "TowerShield", "CrestShield", "Targe", "Buckler", "Belt" };
@@ -153,6 +156,9 @@ public static class Poe2Shops
                 new("Armour", RollLines(types, RenlyArmour, ArmourLines, level, random, mods)),
             },
             Vendor.Magic => [new("Supplies", Supplies(types, mods, level)), new("Equipment", RollLines(types, UnaClasses, CasterLines, level, random, mods))],
+            // The Troubled Camps' Gwendolyn and Sebastian (web, Maxroll's "Campaign Secrets"): armour and martial weapons, all at least magic.
+            Vendor.CampArmour => [new("Armour", RollLines(types, RenlyArmour, ArmourLines, level, random, mods, magic: true))],
+            Vendor.CampWeapons => [new("Weapons", RollLines(types, RenlyWeapons, WeaponLines, level, random, mods, magic: true))],
             Vendor.Gamble => GambleTabs(GambleLines(types, level, mods)),
             _ => [new("Supplies", Supplies(types, mods, level))],
         };
@@ -160,12 +166,12 @@ public static class Poe2Shops
     }
 
     /// <summary>Up to <paramref name="count"/> rolled lines of different bases of the classes, item level the character's
-    /// level and bases its level reaches (and the server can write: not the belts and sceptres yet), normal or magic (<see cref="MagicLinePercent"/>), identified (the window shows
+    /// level and bases its level reaches (and the server can write), normal or magic (<see cref="MagicLinePercent"/>), identified (the window shows
     /// the mods), priced at their value.</summary>
     public static IReadOnlyList<Offer> RollLines(IReadOnlyDictionary<string, Poe2Items.ItemType> types, IReadOnlySet<string> classes, int count,
-        int level, Random random, Poe2ModTable? mods)
+        int level, Random random, Poe2ModTable? mods, bool magic = false)
     {
-        var pool = types.Values.Where(t => Poe2Items.IsGearBase(t) && t.ClassName is { } c && classes.Contains(c) && t.DropLevel <= level && Item.CanSerialize(t.Components))
+        var pool = types.Values.Where(t => Poe2Items.IsGeneralGearBase(t) && t.ClassName is { } c && classes.Contains(c) && t.DropLevel <= level && Item.CanSerialize(t.Components))
             .GroupBy(t => t.Hash).Select(g => g.First()).OrderBy(t => t.Row).ToList();
         var lines = new List<Offer>();
         while (lines.Count < count && pool.Count > 0)
@@ -173,15 +179,17 @@ public static class Poe2Shops
             int i = random.Next(pool.Count);
             var type = pool[i];
             pool.RemoveAt(i);
-            lines.Add(Line(type, RollItem(type, level, random, mods), mods, restock: false));
+            lines.Add(Line(type, RollItem(type, level, random, mods, magic), mods, restock: false));
         }
         return [.. lines.OrderBy(o => types[o.TypeId].Row)];
     }
 
-    static Item RollItem(Poe2Items.ItemType type, int level, Random random, Poe2ModTable? mods)
+    static Item RollItem(Poe2Items.ItemType type, int level, Random random, Poe2ModTable? mods, bool magic = false)
     {
         var item = Poe2Items.Create(type, 1, random) with { ItemLevel = (byte)level, RequiredLevel = type.DropLevel };
-        if (mods is not { Count: > 0 } || random.Next(100) >= MagicLinePercent) return item;
+        if (mods is not { Count: > 0 }) return item;
+        if (magic) return Poe2Currency.RollDropRarity(item, type, mods, random, 0, ItemRarity.Magic, ItemRarity.Rare) with { Identified = true };
+        if (random.Next(100) >= MagicLinePercent) return item;
         return Poe2Currency.RollDropRarity(item, type, mods, random, 0, ItemRarity.Magic, ItemRarity.Magic) with { Identified = true };
     }
 
@@ -193,10 +201,10 @@ public static class Poe2Shops
             .OrderBy(t => t.Row).Select(t => Line(t, Poe2Items.Create(t), mods, restock: false))];
 
     /// <summary>
-    /// The gamble window's tabs, named by the client's own strings: ClientStrings rows 8994 GambleTabNameWeapons
-    /// "Weapons", 8995 GambleTabNameArmour "Armour", 8996 GambleTabNameOffHands "Off-Hands", 8997 GambleTabNameJewellery
-    /// "Jewellery", 8998 GambleTabNameAugments "Augments" (build 26744644). The client code never names these rows (no
-    /// immediate 0x2322 … 0x2327 near the buy window): they reach the window only as the 0xaf tab element's
+    /// The gamble window's tabs, named by the client's own strings: ClientStrings rows 9001 GambleTabNameWeapons
+    /// "Weapons", 9002 GambleTabNameArmour "Armour", 9003 GambleTabNameOffHands "Off-Hands", 9004 GambleTabNameJewellery
+    /// "Jewellery", 9005 GambleTabNameAugments "Augments" (1.0; 8994 to 8998 on build 26744644, whose client code never
+    /// names these rows, no immediate 0x2322 … 0x2327 near the buy window): they reach the window only as the 0xaf tab element's
     /// ClientStrings row, so the server picks them, as it picks the window's lines.
     /// <para>Which base goes in which tab: GamblePrices, whose schema has each base's TabName (ClientStrings) and NewTab,
     /// is not in this build's bundles, and every gamble base's ItemClass is HiddenItem, so no table says it. The tabs
@@ -210,8 +218,11 @@ public static class Poe2Shops
             .Select(g => new Tab(g.Key.Name, [.. g], g.Key.Row))];
 
     /// <summary>ClientStrings rows of the gamble tabs (see <see cref="GambleTabs"/>).</summary>
-    public const uint GambleTabWeapons = 8994, GambleTabArmour = 8995, GambleTabOffHands = 8996, GambleTabJewellery = 8997,
-        GambleTabAugments = 8998;
+    public static uint GambleTabWeapons => Poe2Build.Is100 ? 9001u : 8994u;
+    public static uint GambleTabArmour => GambleTabWeapons + 1;
+    public static uint GambleTabOffHands => GambleTabWeapons + 2;
+    public static uint GambleTabJewellery => GambleTabWeapons + 3;
+    public static uint GambleTabAugments => GambleTabWeapons + 4;
 
     static (string Name, uint Row) GambleTabOf(string typeId)
     {
@@ -225,14 +236,17 @@ public static class Poe2Shops
 
     /// <summary>The bases a gamble base can become: the gear bases (<see cref="Poe2Items.IsGearBase"/>) whose Id is the
     /// gamble's without "Gamble" and a number (FourBodyStrGamble: FourBodyStr1, FourBodyStr2 ...; not FourBodyStrDex1),
-    /// which the level reaches.</summary>
+    /// which the level reaches. Only the file name counts: FourSceptreGamble is in the maces' folder, and FourTalismanGamble
+    /// stands for Talisman1, Talisman2 ... in another.</summary>
     public static IReadOnlyList<Poe2Items.ItemType> GambleBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Poe2Items.ItemType gamble, int level)
     {
-        string stem = gamble.Id[..^"Gamble".Length];
-        return [.. types.Values.Where(t => t.Id.Length > stem.Length && t.Id.StartsWith(stem, StringComparison.Ordinal)
-                && t.Id.AsSpan(stem.Length).IndexOfAnyExceptInRange('0', '9') < 0 && Poe2Items.IsGearBase(t) && t.DropLevel <= Math.Max(1, level)
+        string stem = Name(gamble.Id)[..^"Gamble".Length];
+        return [.. types.Values.Where(t => Name(t.Id) is var name && name.Length > stem.Length && name.StartsWith(stem, StringComparison.Ordinal)
+                && name.AsSpan(stem.Length).IndexOfAnyExceptInRange('0', '9') < 0 && Poe2Items.IsGearBase(t) && t.DropLevel <= Math.Max(1, level)
                 && Item.CanSerialize(t.Components))
             .GroupBy(t => t.Hash).Select(g => g.First()).OrderBy(t => t.Row)];
+
+        static string Name(string id) => id[(id.LastIndexOf('/') + 1)..] is var file && file.StartsWith("Four", StringComparison.Ordinal) ? file[4..] : file;
     }
 
     /// <summary>
@@ -337,7 +351,8 @@ public static class Poe2Shops
     /// <list type="number">
     /// <item>the base (0x1426fabf0): the type's GoldBaseTypePrices Cost; a skill gem's SkillGemGoldPricePerLevel price
     /// at its level plus SkillGemGoldPricePerQuality at its quality instead, a support gem
-    /// <see cref="SupportGemGoldPrice"/>; at least 1;</item>
+    /// <see cref="SupportGemGoldPrice"/>, a lineage one (SupportGems IsLineage, 1.0 0x142b93a52)
+    /// <see cref="LineageSupportGemGoldPrice"/>; at least 1; a gem the server has no row for: the type's Cost;</item>
     /// <item>an item without Mods (currency, gems): the base;</item>
     /// <item>unidentified: base × UnidentifiedMagicMultiplier (1.5) or UnidentifiedRareMultiplier (6), normal × 1;</item>
     /// <item>identified: (base + per explicit mod its GoldModPrices Value + base × BasePricePercent / 100) ×
@@ -352,7 +367,9 @@ public static class Poe2Shops
     /// (<see cref="Item.InherentSkill"/>, the first item of the Mods component's first list) adds that skill's
     /// GoldInherentSkillPricesPerLevel price at the carried skill's own level to the base itself (0x142b93a7a ..
     /// 0x142b93b9a on build 27491293), so the rarity multiplier, the mods' percentages and the quality apply to it too.
-    /// Only what is sent counts: a base's grant alone adds nothing, and an unidentified item is sent without its skill.
+    /// Only what is sent counts: an unidentified item is sent without its skill. A caller without the gem table, and the grant
+    /// of the base itself, take the price from <see cref="Poe2GrantedSkillItems.Price"/>, only while the server sends that
+    /// skill. Echo's Reflection has no row there.
     /// Item level only affects which mods roll.
     /// </summary>
     public static int ItemValue(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
@@ -360,15 +377,17 @@ public static class Poe2Shops
     {
         uint price;
         if (gem is not null && item.Components.Contains("SkillGem"))
-            price = gem.Kind == Poe2Gems.SupportKind ? SupportGemGoldPrice
-                : (uint)(GemLevelPrice[Math.Clamp(gemLevel, 1, GemLevelPrice.Length) - 1]
+            price = (uint)(gem.Kind == Poe2Gems.SupportKind ? gem.SupportData?.Lineage == true ? LineageSupportGemGoldPrice : SupportGemGoldPrice
+                : GemLevelPrice[Math.Clamp(gem.ItemLevel(item.GemExperience), 1, GemLevelPrice.Length) - 1]
                     + GemQualityPrice[Math.Clamp((int)item.Quality, 0, GemQualityPrice.Length - 1)]);
         else
         {
             price = (uint)Math.Max(0, type.Gold ?? 0);
+            // Once: by the skill the item carries, else by what its base grants while the server sends that (Poe2GrantedSkillItems).
             if (item is { Identified: true, InherentSkill: { } skill } && item.Components.Contains("Mods") &&
                 gems?.FindHash(skill.TypeHash) is { } carried)
                 price += (uint)Math.Max(0, carried.InherentPrice(carried.ItemLevel(skill.GemExperience)));
+            else price += (uint)(Poe2GrantedSkillItems.Current?.Price(item) ?? 0);
         }
         price = Math.Max(1u, price);
         if (!item.Components.Contains("Mods")) return (int)price;
@@ -393,19 +412,26 @@ public static class Poe2Shops
     }
 
     /// <summary>What a vendor pays for an item, what the client's tooltip shows with the vendor window open
-    /// (0x1426fb8e0): <see cref="ItemValue"/> × SellPriceMultiplier (0.11), at least 1, times the stack. Nothing for a
-    /// type marked not sellable (gold) or a quest item (the client gives 0 to an item with a Quest component unless its
-    /// data's +0x78 is set, not known to the server).</summary>
+    /// (0x1426fb8e0; 1.0's 0x142b943d0 with 0x142b93bd0 and 0x142b935f0 has the same rules): <see cref="ItemValue"/> × SellPriceMultiplier (0.11), at least 1, times the stack. Nothing for a
+    /// type marked not sellable (gold) or a quest item, but for the golden idols (the client gives 0 to an item with a Quest component unless its
+    /// data's +0x78 is set; of the 204 only the idols have a gold value to sell for, 27273 to 54546, so 3000 to 6000 gold, and their
+    /// text says "Can be exchanged with Oswald": that the byte is set for them is inferred).</summary>
     public static int SellPrice(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
         Poe2Gems? gems = null)
     {
-        if (type.Unsellable || type.Id == Poe2Items.GoldCoin || type.Components.Contains("Quest")) return 0;
+        if (type.Unsellable || type.Id == Poe2Items.GoldCoin
+            || type.Components.Contains("Quest") && !type.Id.StartsWith(Poe2QuestObjects.IdolItem, StringComparison.Ordinal)) return 0;
         long each = (long)(ItemValue(item, type, mods, gem, gemLevel, gems: gems) * SellPriceMultiplier);
         return (int)Math.Min(int.MaxValue, Math.Max(1L, each) * Math.Max(1, (int)item.StackSize));
     }
 
+    /// <summary>What <paramref name="pieces"/> of a line cost, as the client reckons it before it asks (1.0 0x14051d91a, single
+    /// precision): the line's gold / its stack for each, rounded up, at least 1; the line's gold for all of it.</summary>
+    public static long PriceOf(Offer line, int pieces) =>
+        pieces == line.Stack ? line.Gold : Math.Max(1L, (long)MathF.Ceiling(pieces * ((float)line.Gold / Math.Max(1, line.Stack))));
+
     /// <summary>The item a line sells, as it arrives in the inventory: its rolled item when it has one (wave 71), else a
-    /// flask full, a base at its drop level (item level and requirement, as a monster's drop of that level).</summary>
+    /// flask without charges, a base at its drop level (item level and requirement, as a monster's drop of that level).</summary>
     public static Item Create(Poe2Items.ItemType type, Offer offer) =>
         offer.Item is { } rolled ? rolled with { Price = [] }
         : type.Flask is not null ? Poe2Items.CreateFlask(type)

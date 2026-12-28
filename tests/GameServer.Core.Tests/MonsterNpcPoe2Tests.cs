@@ -47,7 +47,7 @@ public class MonsterNpcPoe2Tests
         Assert.Equal(18, o.ComponentIndex("SectorEvents"));
         Assert.Equal(12, o.ComponentIndex("StateMachine"));
         // Without the monster row the type is not written (the server-object writer has no Life or Actor).
-        Assert.False(ServerObjectPoe2.CanSerialize(Lachlann.Id, Lachlann.Components));
+        Assert.False(ServerObjectPoe2.CanSerialize(Lachlann.Components));
     }
 
     [Fact]

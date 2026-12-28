@@ -21,7 +21,7 @@ public static class Poe2ClientFunctions
     public enum Argument { None, Player }
 
     /// <summary>A client Function of the objects of <paramref name="Owner"/> (a monster variety Id or a server object's
-    /// type path). <paramref name="Rolled"/>: GEAL variables the Function reads, set first (S→C 0x304) to a value
+    /// type path). <paramref name="Rolled"/>: GEAL variables the Function reads, set first (S→C 0x2fe) to a value
     /// rolled uniformly in [Min, Max].</summary>
     public sealed record Function(string Owner, string Name, Argument Arg, IReadOnlyList<(string Variable, int Min, int Max)> Rolled);
 
@@ -44,17 +44,26 @@ public static class Poe2ClientFunctions
     /// (Huntress, Ranger, Druid, else the _Random group); <c>PlayerDeathAudio</c> takes no argument.</summary>
     public const string Delwyn = "Metadata/Monsters/NPC/Torment/TormentNPC";
 
-    /// <summary>Lachlann the Lost (NPCs 299 / MonsterVarieties 198, <c>Metadata/Monsters/NPC/BitterGuy.ot</c>): his client
+    /// <summary>Lachlann the Lost (NPCs 299 / MonsterVarieties 198, <c>Metadata/Monsters/NPC/BitterGuy.ot</c>): on 0.5.5 his client
     /// Function <c>bitterguy_interaction_start</c> (unless <c>talking</c> is 1 already: talking 1,
     /// <c>SetControlZoneRadius( 15 )</c>, <c>idle_01_01</c>) turns him to the player; his ControlZone's <c>on_exit</c>
     /// (radius 0 until then, condition "players, alive") undoes it when the player walks out of the 15 cells
     /// (<c>idle_looking_around_01</c>, talking 0).</summary>
     public const string Lachlann = "Metadata/Monsters/NPC/BitterGuy";
 
+    /// <summary>The Lachlann beside the Memorial Gate, new in 1.0 (<c>Metadata/NPC/Four_Act1/BitterGuyGate.ot</c>): there
+    /// <c>bitterguy_interaction_start</c> is his (ControlZone 30, <c>idle_01</c>), and the monster-shaped one has none and
+    /// cannot be clicked (his on_construction_complete: DisableTargetable).</summary>
+    public const string LachlannGate = "Metadata/NPC/Four_Act1/BitterGuyGate";
+
     /// <summary>Shambrin (NPCs MarakethTrader, <c>Metadata/NPC/Four_Act2/MarakethTrader.ot</c>): the same pattern,
     /// <c>shambrin_interaction_start</c> (idle_to_talk_01, talk_01; ControlZone 15) and her ControlZone's on_exit
     /// (talk_to_idle_01).</summary>
     public const string Shambrin = "Metadata/NPC/Four_Act2/MarakethTrader";
+
+    /// <summary>Alva in the Temple of Kopec (NPCTalk "Investigate Platform": <c>CallOnBoth(activate_lift)</c>): she talks the lift
+    /// up; 30 s in, the client fades the screen of those on it to black.</summary>
+    public const string ActivateLift = "activate_lift";
 
     /// <summary>The suffix of the Functions the server calls when a player starts interacting with the NPC (its dialogue
     /// opens): <c>bitterguy_interaction_start</c>, <c>shambrin_interaction_start</c>. They are the only two
@@ -64,13 +73,29 @@ public static class Poe2ClientFunctions
 
     public static readonly IReadOnlyList<Function> All =
     [
-        new(Lachlann, "bitterguy_interaction_start", Argument.None, []),
+        .. Protocol.Poe2Build.Is100 ? (Function[])[] : [new(Lachlann, "bitterguy_interaction_start", Argument.None, [])],
+        new(LachlannGate, "bitterguy_interaction_start", Argument.None, []),
         new(Shambrin, "shambrin_interaction_start", Argument.None, []),
+        // The server sends what these do itself (InstanceSessionPoe2.WoundedMan.cs); here for /geal.
+        new(Poe2QuestObjects.WoundedMan, "put_player_in_spot", Argument.Player, []),
+        new(Poe2QuestObjects.WoundedMan, "InterruptPlayer", Argument.Player, []),
+        // The Beast's end (InstanceSessionPoe2.BeastEnd.cs): his script's CallOnClientForPlayer( triggerer, StabSequence ),
+        // and Doryani's on the beach, which ends the cinematic view and the fade StabSequence leaves on.
+        new(Poe2QuestObjects.HoodedMentorBeast, "StabSequence", Argument.None, []),
+        new(Poe2QuestObjects.DoryaniAtBeach, "WakeUp", Argument.None, []),
+        new(Poe2QuestObjects.CedrusTownIntro, "intro_dialogue", Argument.None, []),
         new(Geonor, "first_encounter", Argument.None, [("pre_fight_dialogue_1", 1, 3)]),
         new(Geonor, "second_encounter", Argument.None, [("pre_fight_dialogue_2", 1, 3)]),
         new(Geonor, "third_encounter", Argument.None, []),
         new(Geonor, "listen_to_countess", Argument.None, []),
         new(Countess, "interloper", Argument.None, []),
+        // What her option "Investigate Platform" calls (InstanceSessionPoe2.TimePortalLift.cs).
+        new(Poe2QuestObjects.AlvaZiggurat, ActivateLift, Argument.None, []),
+        // The Well of Passing's end (InstanceSessionPoe2.QuestObjects.cs).
+        new(Poe2QuestObjects.WellOfPassing, "EndInteractionReal", Argument.Player, []),
+        new(Poe2QuestObjects.WellOfPassing, "ShowWeapons", Argument.Player, []),
+        // Out of his cage he can be spoken to.
+        new(Poe2QuestObjects.Risu, "enable_targetable", Argument.None, []),
         new(Delwyn, "PlayFirstEncounterLineStory", Argument.Player, []),
         new(Delwyn, "PlaySubsequentEncounterLineStory", Argument.Player, []),
         new(Delwyn, "PlayFirstEncounterLineMaps", Argument.Player, []),
@@ -80,6 +105,13 @@ public static class Poe2ClientFunctions
         new(Delwyn, "PlayFightAudio", Argument.Player, []),
         new(Delwyn, "PlayerDeathAudio", Argument.None, []),
     ];
+
+    /// <summary>The Functions called when a marker sets a flag. Cedrus' intro_dialogue starts the greeting and makes him a
+    /// target after 9.6 s.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Owner, string Name)> WithFlag = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    {
+        [Poe2QuestObjects.TownGreeting] = (Poe2QuestObjects.CedrusTownIntro, "intro_dialogue"),
+    };
 
     /// <summary>The Function <paramref name="name"/> of the objects of <paramref name="owner"/>, or null (names as the
     /// .ot spells them; owners case-insensitive).</summary>

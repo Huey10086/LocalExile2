@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -90,7 +91,7 @@ public class VendorsPoe2Tests
     {
         var finn = Poe2Shops.Stock("Metadata/NPC/Four_Act1/FinnHoodedMentorInjured", Types, 5, new Random(1), Mods);
 
-        // The gamble tabs are the client's GambleTabName strings (ClientStrings rows 8995 Armour, 8997 Jewellery), in
+        // The gamble tabs are the client's GambleTabName strings (ClientStrings, 1.0 rows 9002 Armour, 9004 Jewellery), in
         // their rows' order; a tab with nothing in it is left out (the sword gamble has no released base to become).
         Assert.Equal([("Armour", (uint?)Poe2Shops.GambleTabArmour), ("Jewellery", Poe2Shops.GambleTabJewellery)],
             finn.Select(t => (t.Name, t.ClientString)));
@@ -103,7 +104,7 @@ public class VendorsPoe2Tests
         Assert.Equal([Cuirass.Id, Plate.Id], Poe2Shops.GambleBases(Types, BodyGamble, 11).Select(t => t.Id));
     }
 
-    // The gamble bases of build 26744644 by their folders, into the five GambleTabName tabs in their rows' order.
+    // The gamble bases by their folders, into the five GambleTabName tabs in their rows' order.
     [Fact]
     public void The_gamble_tabs_follow_the_bases_folders()
     {
@@ -119,7 +120,10 @@ public class VendorsPoe2Tests
 
         var tabs = Poe2Shops.GambleTabs([.. ids.Select(Line)]);
 
-        Assert.Equal([(uint?)8994, 8995, 8996, 8997, 8998], tabs.Select(t => t.ClientString));
+        // ClientStrings GambleTabNameWeapons to GambleTabNameAugments: rows 9001 to 9005 on 1.0, where 8994 to 8998 are the
+        // Freeze, Electrocute and Pin buildup's texts and two of the gamepad's.
+        uint first = Poe2Build.Is100 ? 9001u : 8994u;
+        Assert.Equal([(uint?)first, first + 1, first + 2, first + 3, first + 4], tabs.Select(t => t.ClientString));
         Assert.Equal(["Weapons", "Armour", "Off-Hands", "Jewellery", "Augments"], tabs.Select(t => t.Name));
         string Short(Poe2Shops.Offer o) => o.TypeId[(o.TypeId.LastIndexOf('/') + 5)..^"Gamble".Length];
         Assert.Equal(["Bow", "Talisman"], tabs[0].Offers.Select(Short));
@@ -229,6 +233,16 @@ public class VendorsPoe2Tests
         var gamble = finnTabs.SelectMany(t => t.Offers).Select(o => o.TypeId).ToList();
         Assert.Contains("Metadata/Items/Rings/FourRingGamble", gamble);
         Assert.DoesNotContain("Metadata/Items/Weapons/OneHandWeapons/Claws/FourClawGamble", gamble);   // unreleased class
+        // Each gamble base of a released class has bases to become, the sceptres and talismans of other folders too.
+        Assert.Equal(["FourClawGamble", "FourFlailGamble", "FourOneHandAxeGamble", "FourTwoHandAxeGamble"], types.Values
+            .Where(t => t.Id.EndsWith("Gamble", StringComparison.Ordinal) && Poe2Shops.GambleBases(types, t, 100).Count == 0)
+            .Select(t => t.Id[(t.Id.LastIndexOf('/') + 1)..]).Order(StringComparer.Ordinal));
+        var caster = Enumerable.Range(1, 20).SelectMany(seed => Poe2Shops.RollLines(types, Poe2Shops.UnaClasses, Poe2Shops.CasterLines, 16, new Random(seed), mods))
+            .Select(o => types[o.TypeId].ClassName).ToHashSet();
+        Assert.Superset(new HashSet<string?> { "Wand", "Staff", "Sceptre" }, caster);
+        var martial = Enumerable.Range(1, 20).SelectMany(seed => Poe2Shops.RollLines(types, Poe2Shops.RenlyWeapons, Poe2Shops.WeaponLines, 16, new Random(seed), mods))
+            .Select(o => types[o.TypeId].ClassName).ToHashSet();
+        Assert.Superset(new HashSet<string?> { "One Hand Sword", "Two Hand Sword", "Dagger", "Talisman", "Quiver" }, martial);
         foreach (var npc in new[] { "Metadata/NPC/Four_Act1/Renly", "Metadata/NPC/Four_Act1/Una", "Metadata/NPC/Four_Act1/Finn" })
             foreach (int level in new[] { 1, 8, 16 })
             {

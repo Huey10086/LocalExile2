@@ -8,7 +8,8 @@ namespace GameServer.Core.Tests;
 /// gem, a projectile and a spell, each once and by its own types. Every weapon and spell here deals 100.</summary>
 public class PassiveRulesPoe2TestsAttackDamage
 {
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId, Weapon1 = 3, Weapon2 = 15;
+    const uint Weapon1 = 3, Weapon2 = 15;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 1_000_000;
     const ushort Any = 10, AnAttack = 11, Physical = 12, Melee = 13, Projectile = 14, Spell = 15, Area = 16, AttackArea = 17;
     static readonly ushort[] All = [Any, AnAttack, Physical, Melee, Projectile, Spell, Area, AttackArea];
@@ -33,7 +34,8 @@ public class PassiveRulesPoe2TestsAttackDamage
         new("Metadata/Items/Gems/Test", 700, "Test", 700, 700, 700, 1, Poe2Gems.SkillKind, 1, 0, 0, 0,
             new Poe2Gems.Effect(700, "TestAttack", 700, "test", "Test", Types: types, Sets: sets.Length > 0 ? sets : null),
             [new Poe2Gems.Level(1, 1, [1], new Poe2Gems.Combat(0, 0, [new(0, radius, Projectiles: 1, Flags: flags)]))], SkillTypes: types);
-    static readonly Poe2Gems.Gem Strike = Attack(["Attack", "Melee", "MeleeSingleTarget"]), Slam = Attack(["Attack", "Melee", "Slam", "Area"], radius: 20);
+    static readonly Poe2Gems.Gem Strike = Attack(["Attack", "Melee", "MeleeSingleTarget"]), Slam = Attack(["Attack", "Melee", "Slam", "Area"], radius: 20,
+        sets: new Poe2Gems.StatSet("TestAttack", ["is_area_damage"], new Dictionary<string, int>()));      // as every slam of the game says it
     static Poe2Gems.Gem Arrow(params Poe2Gems.StatSet[] sets) => Attack(["Attack", "Projectile", "RangedAttack"], Poe2Gems.HitFlags.Projectile, sets: sets);
     static readonly Poe2Gems.Gem Bolt = SpellsPoe2Tests.SpellGem("FrostboltPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Cold"], 800,
         [new("FrostboltPlayer", ["base_is_projectile"], [], new() { ["spell_minimum_base_cold_damage"] = 100, ["spell_maximum_base_cold_damage"] = 100 })], mana: 0);
@@ -59,6 +61,7 @@ public class PassiveRulesPoe2TestsAttackDamage
                 itemTypes: new[] { weapon, second ?? Bow }.DistinctBy(t => t.Id).ToDictionary(t => t.Id), weapon: weapon,
                 items: second is null ? null : [new(Weapon1, 0, 0, weapon.Hash, 1), new(Weapon2, 0, 0, second.Hash, 1)]) { CombatRules = rules };
             Session.SetUpPassiveRules(null, true, damage: on);
+            Session.BonusPlayerStats["global_skill_gems_no_attribute_requirements"] = 1;     // the gem is asked at each use (GemUnusable)
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         }
 
@@ -83,6 +86,7 @@ public class PassiveRulesPoe2TestsAttackDamage
         public void Swap(byte set) => Session.Handle([0x00, 0xfe, 0x00, set], _now);
     }
 
+    // A gem's arrow starts some three cells ahead of the player: its monster stands further off.
     public enum Way { Swing, SwingAtGround, BowShot, WandBolt, WandBoltAtGround, StrikeGem, SlamGem, ArrowGem, SpellGem }
 
     static int Damage(Way way, IEnumerable<ushort> nodes, bool on = true, bool rules = false, int club = 100)
@@ -94,10 +98,10 @@ public class PassiveRulesPoe2TestsAttackDamage
             Way.WandBolt or Way.WandBoltAtGround => (Wand, (Poe2Gems.Gem?)null, Poe2StartingSkills.WeaponGrantedSkillId),
             Way.StrikeGem => (Club(club), Strike, GemId),
             Way.SlamGem => (Club(club), Slam, GemId),
-            Way.ArrowGem => (Bow, Arrow(), GemId),
+            Way.ArrowGem => (Bow, Arrow(new Poe2Gems.StatSet("TestAttack", ["base_is_projectile"], new Dictionary<string, int>())), GemId),
             _ => (Club(), Bolt, GemId),
         };
-        return new Fight(weapon, gem, nodes.Select(n => (int)n), on, rules: rules).Use(skill, way is Way.SwingAtGround or Way.WandBoltAtGround);
+        return new Fight(weapon, gem, nodes.Select(n => (int)n), on, rules: rules, x: way == Way.ArrowGem ? 210 : 203).Use(skill, way is Way.SwingAtGround or Way.WandBoltAtGround);
     }
 
     [Theory]
@@ -116,7 +120,9 @@ public class PassiveRulesPoe2TestsAttackDamage
         Assert.Equal(100 + increase, Damage(way, All));
         Assert.Equal(100 + increase, Damage(way, All.Except(others)));
         Assert.Equal(100, Damage(way, others));
-        Assert.Equal(100, Damage(way, All, on: false));
+        // The switch is that of the hits outside the client's calculators: a gem's always go through them (PassiveDamage).
+        bool gem = way is Way.StrikeGem or Way.SlamGem or Way.ArrowGem or Way.SpellGem;
+        Assert.Equal(gem ? 100 + increase : 100, Damage(way, All, on: false));
     }
 
     // Before the monster's armour, as a weapon that deals that much more.
@@ -136,8 +142,9 @@ public class PassiveRulesPoe2TestsAttackDamage
     {
         var burst = Arrow(new("TestAttack", ["base_is_projectile"], new Dictionary<string, int>()),
             new("DetonatingArrowExplosionPlayer", ["is_area_damage"], new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 10 }));
-        Assert.Equal(200, new Fight(Bow, burst, []).Use(GemId));
-        Assert.Equal(296, new Fight(Bow, burst, All.Select(n => (int)n)).Use(GemId));
+        Assert.Equal(200, new Fight(Bow, burst, [], x: 210).Use(GemId));
+        // 148 of the arrow, 152 of the explosion, which is an area too.
+        Assert.Equal(300, new Fight(Bow, burst, All.Select(n => (int)n), x: 210).Use(GemId));
 
         var cloud = Arrow(new("TestAttack", ["base_is_projectile"], new Dictionary<string, int>()),
             new("TestCloudPlayer", ["display_skill_poisons_without_hit", "poison_duration_is_skill_duration"],
@@ -146,7 +153,7 @@ public class PassiveRulesPoe2TestsAttackDamage
 
         double Poison(ushort[] nodes)
         {
-            var fight = new Fight(Bow, cloud, nodes.Select(n => (int)n));
+            var fight = new Fight(Bow, cloud, nodes.Select(n => (int)n), x: 210);
             fight.Use(GemId, seconds: 1);
             return fight.Session.MonsterSpellDot(0);
         }

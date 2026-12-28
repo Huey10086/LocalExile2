@@ -19,7 +19,7 @@ public class CombatRulesPoe2TestsShield
     static readonly Poe2Buffs ChillBuff = new([new("chilled", 1, false, 3, 1, true, ["action_speed_+%_final_from_chill"])]);
 
     // The rolls of 0 to 99 in order.
-    sealed class Rolls(params int[] rolls) : Random
+    sealed class Rolls(params int[] rolls) : SteadyRandom
     {
         readonly Queue<int> _left = new(rolls);
         public int Left => _left.Count;
@@ -89,7 +89,7 @@ public class CombatRulesPoe2TestsShield
     public void Swings_are_evaded_blocked_or_landed_by_the_off_hand_in_use(bool bySet)
     {
         // The block rolls of the swings that pass the evasion with the shield: 29 is a block at 30 %, 30 is not.
-        var fight = new Encounter(Poe2DamageType.Cold, [], Block - 1, Block, 0);
+        var fight = new Encounter(Poe2DamageType.Cold, [("chill_minimum_slow_%", 30)], Block - 1, Block, 0);
         var session = fight.Session;
         uint Worn() => session.Worn[Poe2Equipment.Offhand1Row].Single().Id;
         Assert.Equal(Block, session.PlayerBlockChance(0));

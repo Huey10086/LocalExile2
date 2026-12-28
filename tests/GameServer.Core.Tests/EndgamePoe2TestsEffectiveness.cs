@@ -172,10 +172,15 @@ public class EndgamePoe2TestsEffectiveness
     [Fact]
     public void A_cull_still_takes_all_the_life_that_is_left()
     {
-        // 10400 at 88 % leave 848 of 10000, under a tenth.
-        Assert.Equal(9152, Lost(Shoot(InWorld(Run(Bleeding), Bolt(10_400)))));
-        Assert.Equal(10_000, Lost(Shoot(InWorld(Run(Bleeding), Bolt(10_400, "spells_have_culling_strike")))));
-        Assert.Equal(10_000, Lost(Shoot(InWorld(Run(Bleeding), Bolt(10_400), support: new() { ["culling_strike"] = 1 }))));
+        // In the range by the life before the hit, a twelfth: 100 at 88 % leave 712 of 800.
+        int Left(InstanceSessionPoe2 session)
+        {
+            session.SetMonsterLife(0, 800);
+            return Shoot(session).MonsterLife(0);
+        }
+        Assert.Equal(712, Left(InWorld(Run(Bleeding), Bolt(100))));
+        Assert.Equal(0, Left(InWorld(Run(Bleeding), Bolt(100, "spells_have_culling_strike"))));
+        Assert.Equal(0, Left(InWorld(Run(Bleeding), Bolt(100), support: new() { ["culling_strike"] = 1 })));
     }
 
     [Fact]

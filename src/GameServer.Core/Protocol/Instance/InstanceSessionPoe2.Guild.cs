@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -61,15 +62,29 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             for (int i = 0; i < tabs; i++) _guildTabs.Add(NewGuildTab(i));
             // As the personal stash: an item whose cell is taken goes to the first free cell of its tab, then of any tab;
             // one that fits nowhere (a tab the guild no longer has) is kept aside and saved again, never dropped.
-            foreach (var s in saved)
+            bool Placed(Poe2Items.ItemType type, SavedItem s)
             {
-                if (RestorableType(s.TypeHash) is not { } type || IsUnresolvedUnique(s)) { _guildOverflow.Add(s); continue; }
                 var item = Restored(type, s);
                 var tab = GuildTabOf(s.InventoryId, any: true);
                 byte[]? change = tab?.Restore(item, type.Width, type.Height, s.X, s.Y) ?? tab?.Add(item, type.Width, type.Height, 1)
                     ?? _guildTabs.Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
                 if (change is not null) _guildChanges.Add(change);
-                else _guildOverflow.Add(s);
+                return change is not null;
+            }
+            var oversized = new List<(Poe2Items.ItemType Type, SavedItem Saved)>();
+            foreach (var s in saved)
+            {
+                if (RestorableType(s.TypeHash) is not { } type || IsUnresolvedUnique(s)) _guildOverflow.Add(s);
+                else if (type.MaxStack > 1 && s.Stack > type.MaxStack) oversized.Add((type, s));
+                else if (s.Stack > Math.Max(1, type.MaxStack) || !Placed(type, s)) _guildOverflow.Add(s);
+            }
+            // As in the main inventory (RestoreOversized): a stack above the item's own size comes back in stacks of that size,
+            // after every other item; what finds no room is kept.
+            foreach (var (type, s) in oversized)
+            {
+                int left = s.Stack;
+                while (left > 0 && Placed(type, s with { Stack = Math.Min(left, type.MaxStack) })) left -= Math.Min(left, type.MaxStack);
+                if (left > 0) _guildOverflow.Add(s with { Stack = left });
             }
             _savedGuildStash = SaveGuildStash();
         }

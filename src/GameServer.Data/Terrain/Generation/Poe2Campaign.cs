@@ -19,7 +19,7 @@ public static class Poe2Campaign
 {
     /// <summary>One WorldAreas row.</summary>
     public sealed record AreaRow(int Row, string Id, string Name, int Act, bool IsTown, bool HasWaypoint, IReadOnlyList<string> Connections,
-        int Level, ushort Hash, int Topologies, bool IsMapArea, bool IsHideout);
+        int Level, ushort Hash, int Topologies, bool IsMapArea, bool IsHideout, IReadOnlyList<int>? QuestFlags = null, IReadOnlyList<int>? RequiredFlags = null);
 
     /// <summary>Every WorldAreas row.</summary>
     public static List<AreaRow> WorldAreas(byte[] worldAreas)
@@ -28,20 +28,29 @@ public static class Poe2Campaign
         var ids = Enumerable.Range(0, t.Count).Select(r => t.String(r, 0)).ToArray();
         return [.. Enumerable.Range(0, t.Count).Select(r => new AreaRow(r, ids[r], t.String(r, 8), t.I32(r, 0x10), t.Bool(r, 0x14), t.Bool(r, 0x15),
             [.. t.RowRefList(r, 0x16).Where(c => c >= 0 && c < ids.Length).Select(c => ids[c])], t.I32(r, 0x26), t.U16(r, 0x2a),
-            t.RefList(r, 0x60).Length, t.RowSize > 0xdc && t.Bool(r, 0xdc), t.RowSize > 0x12a && t.Bool(r, 0x12a)))];
+            t.RefList(r, 0x60).Length, t.RowSize > 0xdc && t.Bool(r, 0xdc), t.RowSize > 0x12a && t.Bool(r, 0x12a),
+            t.RowSize == RowSize100 ? t.RefList(r, 0x272) : null, t.RowSize == RowSize100 ? t.RefList(r, 0x4c) : null))];
     }
 
-    static readonly Regex CampaignId = new(@"^(G[2-9]|P\d+)_", RegexOptions.CultureInvariant);
+    /// <summary>A WorldAreas row's size in 1.0, whose QuestFlags list is at +0x272 and RequiredFlags at +0x4c (736 bytes; data/schema).</summary>
+    const int RowSize100 = 0x2e0;
 
-    /// <summary>Whether a row is a campaign area past Act 1 the server can serve: an act 2+ or interlude id (G2_…, P1_…),
+    static readonly Regex CampaignId = new(@"^((G[2-9]|P\d+)_|Abyss_(Intro|Hub)$)", RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a row is a campaign area past Act 1 the server can serve: an act 2+ or interlude id (G2_…, P1_…)
+    /// or the way from the Mastodon Badlands to the Well of Souls (Abyss_Intro, Abyss_Hub; the other Abyss_ areas want an encounter),
     /// with topologies (the level generator has something to generate), not an act's world map, a map or a hideout.</summary>
     public static bool IsLaterCampaign(AreaRow a) =>
         CampaignId.IsMatch(a.Id) && !a.Id.Contains("WorldMap", StringComparison.Ordinal) && a.Topologies > 0 && !a.IsMapArea && !a.IsHideout;
 
     /// <summary>The later campaign areas as <see cref="Poe2Areas.Area"/>s: id, HASH16, level (clamped to 1–255), connections,
-    /// town flag and act.</summary>
-    public static List<Poe2Areas.Area> LaterActs(IEnumerable<AreaRow> rows) =>
-        [.. rows.Where(IsLaterCampaign).Select(a => new Poe2Areas.Area(a.Id, a.Hash, (byte)Math.Clamp(a.Level, 1, 255), [.. a.Connections], a.IsTown, a.Act))];
+    /// town flag, act, the flags that raise its level and those travel to it needs (Ids from <paramref name="questFlags"/>, row order).</summary>
+    public static List<Poe2Areas.Area> LaterActs(IEnumerable<AreaRow> rows, IReadOnlyList<string>? questFlags = null) =>
+        [.. rows.Where(IsLaterCampaign).Select(a => new Poe2Areas.Area(a.Id, a.Hash, (byte)Math.Clamp(a.Level, 1, 255), [.. a.Connections], a.IsTown, a.Act,
+            Ids(a.QuestFlags, questFlags), Ids(a.RequiredFlags, questFlags)))];
+
+    static string[]? Ids(IReadOnlyList<int>? rows, IReadOnlyList<string>? questFlags) =>
+        rows is { Count: > 0 } && questFlags is not null ? [.. rows.Where(f => f >= 0 && f < questFlags.Count).Select(f => questFlags[f])] : null;
 
     /// <summary>The caravan's stops (CaravanStops rows in order) of the town their areas connect to (G2_town), with
     /// QuestFlags Ids from <paramref name="questFlags"/> (row order); null when the table is empty.</summary>
@@ -87,9 +96,10 @@ public static class Poe2Campaign
         byte[]? Table(string name) => read($"Data/Balance/{name}.datc64") ?? read($"Data/{name}.datc64");
         if (Table("WorldAreas") is not { } worldAreas) return ([], null);
         var rows = WorldAreas(worldAreas);
+        var flags = Table("QuestFlags") is { } table ? QuestFlags(table) : [];
         Poe2Travel.Caravan? caravan = null;
         if (Table("CaravanStops") is { } stops)
-            caravan = Caravan(stops, rows, Table("QuestFlags") is { } flags ? QuestFlags(flags) : []);
-        return (LaterActs(rows), caravan);
+            caravan = Caravan(stops, rows, flags);
+        return (LaterActs(rows, flags), caravan);
     }
 }

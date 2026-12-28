@@ -42,34 +42,49 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
     // The supports' (and the skill's own) stats the cooldown reads: the flat added time (0x171f base_cooldown_modifier_ms,
     // the client's 0x171e virtual one in 0x141e9bf30), the extra uses (base_added_cooldown_count), the fixed 4 s and the
     // override (0x141e94d90: skill_cooldown_is_4_seconds → 4000, else skill_cooldown_time_override_ms, else skill +0xe8).
-    const string AddedMs = "base_cooldown_modifier_ms", AddedUses = "base_added_cooldown_count",
-        FourSeconds = "skill_cooldown_is_4_seconds", Override = "skill_cooldown_time_override_ms";
+    /// <summary>The player's own milliseconds to every skill's cooldown (Temporalis).</summary>
+    public const string PlayerModifierMs = "unique_cooldown_modifier_ms";
+
+    const string OwnRecovery = "base_cooldown_speed_+%", AddedMs = "base_cooldown_modifier_ms", AddedUses = "base_added_cooldown_count",
+        DoubleUses = "support_double_number_of_cooldown_uses", FourSeconds = "skill_cooldown_is_4_seconds", Override = "skill_cooldown_time_override_ms";
 
     /// <summary>
     /// The cooldown of a gem level (<paramref name="combat"/>: GEPL Cooldown and StoredUses) with its supports
     /// (<paramref name="supports"/>: recovery increases and "more", Hourglass's own cooldown, added time and uses) and
     /// the player's own recovery percentage (<paramref name="playerRecoveryPercent"/>, base_cooldown_speed_+%).
-    /// A skill without a GEPL cooldown gets the supports' (Hourglass: 10 s). Increases add up; "more" multiplies the
+    /// A skill without a GEPL cooldown gets the supports' (Hourglass: 10 s; Breachlord's Amalgam: 6 s and three uses). Increases add up; "more" multiplies the
     /// rate, and the result is sent and kept as one percentage, as the client takes it.
     /// </summary>
     public static SkillCooldownPoe2 Of(Poe2Gems.Combat? combat, SkillModifiers? supports = null, int playerRecoveryPercent = 0,
-        IReadOnlyDictionary<string, int>? skillStats = null)
+        IReadOnlyDictionary<string, int>? skillStats = null, int addedUses = 0, int playerModifierMs = 0)
     {
         supports ??= new SkillModifiers();
         int Stat(string name) => supports.Stat(name) + (skillStats?.GetValueOrDefault(name) ?? 0);
         int baseMs = Stat(FourSeconds) != 0 ? 4000
             : Stat(Override) is > 0 and var o ? o
             : combat?.CooldownMs ?? 0;
-        if (baseMs <= 0) baseMs = supports.AddedCooldownMs;
+        int own = combat?.Uses ?? 0;
+        if (baseMs <= 0) (baseMs, own) = (supports.AddedCooldownMs, Math.Max(own, supports.AddedCooldownUses));
         if (baseMs <= 0) return None;
         baseMs = Math.Max(0, baseMs + Stat(AddedMs));
+        // "Skills have {0} seconds to Cooldown": never under a tenth of a second, as the client works it out.
+        if (playerModifierMs != 0 && baseMs > 0) baseMs = Math.Max(100, baseMs + playerModifierMs);
         if (baseMs <= 0) return None;
-        int uses = Math.Max(1, (combat?.Uses ?? 0) + Stat(AddedUses));
-        double rate = Math.Max(0, 1 + (supports.CooldownRecoveryIncrease + playerRecoveryPercent) / 100.0) * supports.CooldownRecoveryMore;
+        // Second Wind doubles them all, the added ones too (virtual_total_cooldown_count 0x142793cc0).
+        int uses = Math.Max(1, own + Stat(AddedUses) + supports.Stats.GetValueOrDefault(AddedUnlessInstant) + addedUses) * (Stat(DoubleUses) != 0 ? 2 : 1);
+        // The gem's own, of its quality (the grenades, Emergency Reload), is one more increase.
+        double rate = Math.Max(0, 1 + (supports.CooldownRecoveryIncrease + playerRecoveryPercent + (skillStats?.GetValueOrDefault(OwnRecovery) ?? 0)) / 100.0) * supports.CooldownRecoveryMore;
         // The client's percentage is an integer (EDX in 0x141e98600 → 0x141e9c070); bounded so 100 + it cannot overflow.
         int percent = (int)Math.Clamp(Math.Round((rate - 1) * 100, MidpointRounding.AwayFromZero), -100, 1_000_000);
         return new(baseMs, uses, percent);
     }
+
+    /// <summary>"Non-Instant Skills with Cooldowns have +{0} Cooldown Use".</summary>
+    public const string AddedUnlessInstant = "added_cooldown_count_if_not_instant";
+
+    /// <summary>The uses the player's stats add to a skill's cooldown (virtual_added_cooldown_count 0x1427d9e80).</summary>
+    public static int PlayerAddedUses(IReadOnlyDictionary<string, int>? player, Poe2Gems.Gem? gem) =>
+        gem is null || gem.Effect.Is("Instant") ? 0 : player?.GetValueOrDefault(AddedUnlessInstant) ?? 0;
 
     /// <summary>A gem level's own stats of its main stat set: the effect's constant stats plus the level's (the
     /// cooldown's fixed 4 s, override, added time and uses can be either).</summary>
@@ -174,6 +189,20 @@ public sealed class SkillCooldownsPoe2
         return true;
     }
 
+    /// <summary>A use past the cooldown (a charge or Rage paid for it): the oldest running entry starts anew with the whole time, when
+    /// that is longer than what it has left (0x1422a504e). No entry is added.</summary>
+    public void Restart(uint skillId, SkillCooldownPoe2 cooldown, double now)
+    {
+        if (cooldown.HasCooldown && Get(skillId, now) is { Entries.Count: > 0 } r && cooldown.BaseSeconds > r.Entries[0].Remaining)
+            r.Entries[0] = new Entry(cooldown.BaseSeconds, cooldown.BaseSeconds, cooldown.Rate);
+    }
+
+    /// <summary>The running cooldown stands still for so long from now on; negative: it goes on that much earlier.</summary>
+    public void Hold(uint skillId, double seconds, double now)
+    {
+        if (Get(skillId, now) is { Entries.Count: > 0 } r) r.Entries[0].Remaining += seconds * r.Entries[0].Rate;
+    }
+
     /// <summary>Gives back the newest spent use (an action the server cancelled before it ran).</summary>
     public void Refund(uint skillId, double now)
     {
@@ -188,6 +217,18 @@ public sealed class SkillCooldownsPoe2
         return e.Rate <= 0 ? double.PositiveInfinity : Math.Round(r.Clock + e.Remaining / e.Rate, 9);
     }
 
+    /// <summary>In how many seconds the skill can be used (0: now, without <see cref="Ready"/>'s grace; infinite: a
+    /// stalled use), without moving the recovery on: for a reader.</summary>
+    public double PeekReadyIn(uint skillId, SkillCooldownPoe2 cooldown, double now)
+    {
+        if (!cooldown.HasCooldown || !_records.TryGetValue(skillId, out var r)) return 0;
+        // The oldest entries end one after the other; with as many left as uses minus one, one use is free.
+        double wait = 0;
+        for (int k = 0; k <= r.Entries.Count - cooldown.Uses; k++)
+            wait += r.Entries[k].Rate <= 0 ? double.PositiveInfinity : r.Entries[k].Remaining / r.Entries[k].Rate;
+        return Math.Max(0, wait - Math.Max(0, now - r.Clock));
+    }
+
     /// <summary>The recovering uses at <paramref name="now"/>, oldest first: remaining and total base seconds, rate
     /// (as the client's entries hold them).</summary>
     public IReadOnlyList<(float Remaining, float Total, float Rate)> Entries(uint skillId, double now) =>
@@ -196,6 +237,11 @@ public sealed class SkillCooldownsPoe2
     /// <summary>The skills with recovering uses.</summary>
     public IEnumerable<uint> Skills => _records.Where(r => r.Value.Entries.Count > 0).Select(r => r.Key);
 
+    /// <summary><paramref name="seconds"/> in which the cooldowns of these skills do not recover (Stealth). A pause needs none: the game clock stands.</summary>
+    public void Shift(double seconds, Func<uint, bool>? which = null)
+    {
+        foreach (var (id, r) in _records) if (which?.Invoke(id) != false) r.Clock += seconds;
+    }
     /// <summary>Every use back at once (a skill removed, a death's reset).</summary>
     public void Clear(uint? skillId = null)
     {

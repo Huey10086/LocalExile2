@@ -19,14 +19,21 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<string> LaterBossKillFlags(int monster) =>
         LaterActsQuests ? Poe2LaterQuests.KillFlags(_monsters[monster].VarietyId) : [];
 
-    // An Act 2/3 boss's quest item, once (as Act 1's, Poe2Drops.BossQuestItem).
-    private Item? LaterBossQuestItem(string varietyId) =>
-        LaterActsQuests && Poe2LaterQuests.BossQuestItems.TryGetValue(varietyId, out var id) && _itemTypes.TryGetValue(id, out var type)
-            && !HadQuestItem(id) && !Poe2LaterQuests.HandedOver.Any(h => h.Value == id && _questFlags.Contains(h.Key)) ? Poe2Items.Create(type) : null;
+    // The quest items of a boss past Act 1, each once (as Act 1's, Poe2Drops.BossQuestItem).
+    private IEnumerable<Item> LaterBossQuestItems(string varietyId)
+    {
+        if (!LaterActsQuests) yield break;
+        foreach (var items in new[] { Poe2LaterQuests.BossQuestItems, Poe2LaterQuests.BossRewardItems })
+            if (items.TryGetValue(varietyId, out var id) && _itemTypes.TryGetValue(id, out var type)
+                && !HadQuestItem(id) && !Poe2LaterQuests.HandedOver.Any(h => h.Value == id && _questFlags.Contains(h.Key))) yield return Poe2Items.Create(type);
+    }
 
     // The flags being set with the ones they imply (Zarka's ZarkaA2RubyReceived uses the Flame Ruby ...).
     private IEnumerable<string> WithLaterImplied(IEnumerable<string> flags) =>
         LaterActsQuests ? Poe2LaterQuests.WithImplied(flags) : flags;
+
+    // The weapon pieces the character's kills have brought.
+    private IEnumerable<string> CountedFlags() => LaterActsQuests ? Poe2LaterQuests.Counted(_questFlags) : [];
 
     // Quest items a dialogue flag takes although their used flag is not that flag (the Hammer of Kamasa to Oswald).
     private List<byte[]> HandOverLaterItems(IReadOnlyList<string> added)
@@ -50,45 +57,19 @@ public sealed partial class InstanceSessionPoe2
 
     // A caravan stop with a quest flag (CaravanStops +0x28: InSandstormTown, InQuarry) sets it when the caravan goes
     // there: the flag says where the caravan stands ("You have returned to the Sandstorm. Use the Horn of the Vastiri"),
-    // and nothing else sets it.
-    private IEnumerable<byte[]> CaravanStopFlags(int stop) =>
-        Poe2Travel.Current?.At(stop) is { QuestFlag: { } flag } ? SetQuestFlags([flag]) : [];
-
-    // When the Essence of Water may fall: at once on a later entry, burn_01's length after the click that lit her.
-    private double _essenceAt;
-    private bool _essenceFell;
-
-    // "Ignite the Goddess" (Poe2LaterQuests.GoddessBurn), once, after her plea: it goes, and the flag burns her.
-    private IEnumerable<byte[]> IgniteGoddess(int i, double now)
+    // and nothing else sets it. The flag of the stop it leaves goes (Poe2Travel.Caravan.FlagsLeft).
+    private List<byte[]> CaravanStopFlags(int stop)
     {
-        var use = Poe2QuestObjects.Uses[Poe2LaterQuests.GoddessBurn];
-        if (!LaterActsQuests || !use.Requires.All(_questFlags.Contains) || use.Excludes.Any(_questFlags.Contains)) yield break;
-        _essenceAt = now + Poe2LaterQuests.GoddessBurnMs / 1000.0;
-        yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
-        foreach (var m in SetQuestFlags(use.Sets)) yield return m;
-    }
-
-    // The Essence of Water, once she has burned and the player is by her. One left on the ground is gone with the area,
-    // so a later entry drops it again until the character has had it (DropQuestItemAt).
-    private IEnumerable<byte[]> EssenceTick(double now)
-    {
-        if (!LaterActsQuests || _essenceFell || now < _essenceAt || !_questFlags.Contains(Poe2LaterQuests.GoddessBurned)) yield break;
-        if (Array.Find(_objects, o => Poe2LaterQuests.Goddesses.Contains(o.TypePath, StringComparer.OrdinalIgnoreCase)) is not { } goddess
-            || !_itemTypes.ContainsKey(Poe2LaterQuests.Essence)) yield break;
-        var player = Walk.Cell(now);
-        double dx = player.X - goddess.GridX, dy = player.Y - goddess.GridY, distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance > Poe2LaterQuests.EssenceRadius) yield break;
-        _essenceFell = true;
-        // She stands on an altar: the first walkable cell from her towards the player, else the player's own.
-        var cell = player;
-        for (int step = 0; step < distance; step++)
+        var sent = new List<byte[]>();
+        if (Poe2Travel.Current is not { } caravan || caravan.At(stop) is not { } to) return sent;
+        using var together = SaveTogether();   // the flag of the stop it leaves and the new one's
+        if (caravan.FlagsLeft(to, _questFlags) is { Count: > 0 } left)
         {
-            int x = goddess.GridX + (int)Math.Round(dx * step / distance), y = goddess.GridY + (int)Math.Round(dy * step / distance);
-            if (!WalkableCell(x, y)) continue;
-            cell = (x, y);
-            break;
+            _questFlags.ExceptWith(left);
+            QuestFlagsChanged();
+            if (_quests.FlagCount > 0) sent.Add(InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags)));
         }
-        foreach (var m in DropQuestItemAt(cell.X, cell.Y, Poe2LaterQuests.Essence)) yield return m;
-        foreach (var m in SetQuestFlags([Poe2LaterQuests.EssenceDropped])) yield return m;
+        if (to.QuestFlag is { } flag) sent.AddRange(SetQuestFlags([flag]));
+        return sent;
     }
 }

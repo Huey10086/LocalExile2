@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -11,7 +12,11 @@ public class BarksPoe2Tests
     static readonly Poe2Areas.Area Grelwood = Poe2Areas.ById("G1_4")!;
     static readonly string[] NpcComponents = ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable"];
 
-    static ServerObjectPoe2 HoodedOne(int x, int y) => new(Poe2Barks.HoodedOneInTree.TypePath, x, y, NpcComponents) { NpcRow = 300 };
+    // His NPCs row and his lines (HoodedOneHelpWild1-3): 1.0's tables have them elsewhere, and Balbala's lines at 7704-7706.
+    static int Row => Poe2Build.Is100 ? 299 : 300;
+    static int[] Lines => Poe2Build.Is100 ? [7624, 7625, 7626] : [7704, 7705, 7706];
+
+    static ServerObjectPoe2 HoodedOne(int x, int y) => new(Poe2Barks.HoodedOneInTree.TypePath, x, y, NpcComponents) { NpcRow = Row };
 
     static InstanceSessionPoe2 Session(IEnumerable<string>? flags, bool barks, params ServerObjectPoe2[] objects) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, serverObjects: objects,
@@ -51,8 +56,8 @@ public class BarksPoe2Tests
 
         var bark = Assert.Single(sent, IsBark);
         Assert.Equal(session.ServerObjectId(0), System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bark.AsSpan(2)));
-        Assert.Equal(300, bark[13] << 8 | bark[14]);
-        Assert.Contains(bark[15] << 8 | bark[16], new[] { 7704, 7705, 7706 });
+        Assert.Equal(Row, bark[13] << 8 | bark[14]);
+        Assert.Contains(bark[15] << 8 | bark[16], Lines);
         Assert.DoesNotContain(session.Tick(2), IsBark);  // still inside: no repeat
     }
 

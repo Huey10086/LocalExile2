@@ -32,8 +32,8 @@ def parse(text):
     toks = TOKEN.findall(without_comments(text))
     r = {"extends": [], "abstract": False, "sections": [], "client": [], "server": [], "version": None,
          "shared_states": [], "shared_timers": [], "transitionable": {}, "tags": [], "basic_actions": [],
-         "client_transitionable": {}, "client_targetable": None, "life": {}, "positioned": {}, "animated": {},
-         "quest_flag_states": [], "base_events": {}}
+         "client_transitionable": {}, "client_targetable": None, "life": {}, "stats": {}, "positioned": {}, "animated": {},
+         "quest_flag_states": [], "base_events": {}, "interaction": {}}
     i = 0
 
     def block(i):  # i at '{' -> index after matching '}', plus the names of sections directly inside
@@ -78,9 +78,13 @@ def parse(text):
                 elif t == "Positioned":
                     # The quest-flag blocking keys (block_quest_flag … unblock_quest_flag_all) are Positioned type data the
                     # client parses itself (0x141de43f0) and applies against the player's quest flags.
-                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag",
+                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag", "unblock_league_flag",
                                                                          "block_quest_flag", "unblock_quest_flag",
                                                                          "block_quest_flag_all", "unblock_quest_flag_all"))
+                elif t == "InteractionAction":
+                    top_level_keys(toks[i + 2:j - 1], r["interaction"], ("interaction_distance_override",))
+                elif t == "Stats":
+                    top_level_keys(toks[i + 2:j - 1], r["stats"], ("base_maximum_life", "enable_weapon_sets"))
                 elif t == "Animated":
                     top_level_keys(toks[i + 2:j - 1], r["animated"], ("animated_object",))
                 elif t == "BaseEvents":
@@ -184,6 +188,15 @@ def chain(type_path, files, seen=None):
     return out + [(type_path, f)]
 
 
+def register(files, type_path, parents):
+    """Files a type without an .ot of its own as the 1.0 client's object register does: an empty type that extends its
+    parents, in order. One with an .ot is left alone: the client's type loader (build 27491293, 0x142b0e6c0) opens
+    "<type>.ot" first and takes the register's entry only when there is none. An entry is the row's base type and, for a
+    MonsterVarieties row, the types its InheritsFrom column adds after it (0x1421a5290: +0x48, then the array +0x2eb)."""
+    if type_path not in files:
+        files[type_path] = {**parse(""), "extends": [p for p in parents if p and p != "nothing"]}
+
+
 def merge(type_path, files, otc, first=("Positioned",)):
     ch = chain(type_path, files)
     comps = list(first)
@@ -218,6 +231,7 @@ def merge(type_path, files, otc, first=("Positioned",)):
     result = {"type": type_path, "chain": [p for p, _ in ch], "missing": [p for p, f in ch if f is None],
             "abstract": bool(files.get(type_path, {}).get("abstract")), "components": comps, "read": read,
             "positioned": {k: v for _, f in ch for k, v in (f or {}).get("positioned", {}).items()},
+            "interaction": {k: v for _, f in ch for k, v in (f or {}).get("interaction", {}).items()},
             # BaseEvents' server_only, no_serialise and serialisation_start_flag (later files override): a type with a start flag is
             # sent only to a character with that flag (FarrowTreeOfSoulsSummon: ExpeditionQuestCatacombsUnlocked).
             # set_boss_checkpoint marks the endgame maps' boss checkpoint (Checkpoint_Endgame_Boss).
@@ -236,6 +250,8 @@ def merge(type_path, files, otc, first=("Positioned",)):
                                        if f and f.get("client_targetable") is not None), None),
             "transitionable": {"num_states": num_states,
                                "no_serialise": str(trans.get("no_serialise", "false")).lower() == "true"}}
+    # Stats' enable_weapon_sets: the client then reads the longer Stats and Life of a player (0x14256b9d0, 0x1421e7b43).
+    result["weapon_sets"] = {k: v for _, f in ch for k, v in (f or {}).get("stats", {}).items()}.get("enable_weapon_sets") == "true"
     if "Life" in comps[:read]:
         # Life type constructor 0x141e254f0, store 0x141e25645: e4..e7 = 00 00 00 01.
         # A missing parent can override these defaults; only subsequent explicit keys resolve that uncertainty.
@@ -248,4 +264,7 @@ def merge(type_path, files, otc, first=("Positioned",)):
         # Life finalizer 0x141e66ec0 sets config+e6 when the type's component map contains Player.
         life["corpse_use_veto"] = True if "Player" in comps else (None if result["missing"] else False)
         result["life"] = life
+        # Stats' base_maximum_life (later files override), None without one.
+        maximum = {k: v for _, f in ch for k, v in (f or {}).get("stats", {}).items()}.get("base_maximum_life")
+        result["maximum_life"] = int(maximum) if maximum is not None else None
     return result

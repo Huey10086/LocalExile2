@@ -2,6 +2,15 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
+/// <summary>The boss behaviour taken from the public boss pages because the client cannot hold it (the .ais AI is
+/// server-side; Agents/docs/poe2-boss-fights-web.md): the moves a page chains (<see cref="BossMovePoe2.FollowUp"/>) and
+/// the parts a page ties to a move (Beira's Icicle Cleave sweep). Env <c>Game_POE2_BOSS_WEB_MOVES=0</c> turns them off
+/// (the thresholds the pages give stay: they only replace other non-client values).</summary>
+public static class BossWebMovesPoe2
+{
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_WEB_MOVES") != "0";
+}
+
 /// <summary>Where a boss move is aimed: at its target's cell (the player), at the boss's own cell, or ahead of the boss
 /// towards the target (<see cref="BossMovePoe2.RadiusCells"/> in front).</summary>
 public enum BossAim { Target, Self, Ahead }
@@ -21,8 +30,25 @@ public sealed record BossMovePoe2(string Name)
 {
     /// <summary>The GrantedEffects Id the action (0x1c8) names; null: the boss's first skill.</summary>
     public string? Effect { get; init; }
+    /// <summary>The skill (GrantedEffects Id) that deals its damage when that is not <see cref="Effect"/>: it has the hit's
+    /// damage types.</summary>
+    public string? HitEffect { get; init; }
+    /// <summary>The part that is sent and strikes for it with <see cref="BossShownPartsPoe2.Enabled"/>, where the ids alone do not name it: the
+    /// skill whose damage its script gives it, or the one a map copy of the boss fires for it. Without that switch it changes nothing.</summary>
+    public string? Shown { get; init; }
+    /// <summary>Its <see cref="HitEffect"/> has only the boss's name in common with it: a guess good enough for a hit's damage, not for sending that
+    /// skill's art and shape (Viper Napuatzi's dash is no snake sacrifice).</summary>
+    public bool HitGuessed { get; init; }
+    /// <summary>What its Use deals (null: nothing), for the daemons that strike in its place (InstanceSessionPoe2.DaemonPaths.cs).</summary>
+    public Func<BossContextPoe2, (int Min, int Max)?>? SpellHit { get; init; }
     public int Weight { get; init; } = 1;
     public double CooldownSeconds { get; init; }
+    /// <summary>The cooldown group it shares with other moves; 0: its skill's (<see cref="Poe2Bosses.Skill"/>), if it has one.</summary>
+    public int CooldownGroup { get; init; }
+    /// <summary>The share of his life from which on he uses it; 1: from the start (<see cref="BossAttackStepsPoe2"/>).</summary>
+    public double OpensBelow { get; init; } = 1;
+    /// <summary>He does not use it in the first so many seconds of the fight.</summary>
+    public double FirstAfterSeconds { get; init; }
     /// <summary>The range to the target (cells) for the move to be picked; <see cref="MaxCells"/> infinity: any.</summary>
     public double MinCells { get; init; }
     public double MaxCells { get; init; } = double.PositiveInfinity;
@@ -39,6 +65,9 @@ public sealed record BossMovePoe2(string Name)
     public double? ActionSeconds { get; init; }
     /// <summary>A multiplier on the boss's hit; null: 1 + the skill's BaseMultiplier / 10000.</summary>
     public double? DamageMore { get; init; }
+    /// <summary><see cref="DamageMore"/> is what the data gives the skill's main stat set, not a script's word on the whole move:
+    /// the strikes of its combo have their own shares of it, as without one.</summary>
+    public bool OwnDamage { get; init; }
     /// <summary>Repeated hits (a barrage) <see cref="RepeatSeconds"/> apart.</summary>
     public int Hits { get; init; } = 1;
     public double RepeatSeconds { get; init; } = 0.3;
@@ -51,6 +80,9 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>Summon: the variety woken (pre-placed dormant by the Gateway from <see cref="BossScriptPoe2.Adds"/>) and how many.</summary>
     public string? Variety { get; init; }
     public int Count { get; init; } = 1;
+    /// <summary>A summon of all its <see cref="Count"/> monsters or none: picked only while so many of its variety are kept back
+    /// or lie dead from the fight's earlier calls, which are called again (the skill has no limit per fight).</summary>
+    public bool WholeGroup { get; init; }
     /// <summary>
     /// A summon move whose skill triggers its summon once per "contact" of its clip (with <see cref="HitPerContact"/>:
     /// Beira's GTCarrionCroneWolfSummon, raise_freeze_01's five contacts, each summoning one wolf) hands each woken
@@ -59,10 +91,43 @@ public sealed record BossMovePoe2(string Name)
     public Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? OnSummoned { get; init; }
     /// <summary>Custom (or extra) behaviour after the action is sent; its messages go out at once.</summary>
     public Func<BossContextPoe2, BossMoveCastPoe2, IEnumerable<byte[]>>? Use { get; init; }
+    /// <summary>The move hits nobody: its skill deals no damage (base_deal_no_damage) and nothing else is known of it.</summary>
+    public bool Harmless { get; init; }
     /// <summary>The move's skill moves the boss as the client's action for it does (<see cref="BossBodyMovesPoe2"/>: a
     /// DashToTarget leap, a Teleport): the server's estimate follows, and a circle or line hit lands where the boss lands
     /// (a leap's at its <c>hit_ground</c>). Ignored for a skill of no such class or with Game_POE2_BOSS_BODY_MOVES=0.</summary>
     public bool BodyMove { get; init; }
+    /// <summary>A <see cref="BodyMove"/> only where its clip does not carry the boss itself (moves or a root track): there
+    /// InstanceSessionPoe2.ClipMoves.cs follows the clip, and how the client adds the two is not known.</summary>
+    public bool UnlessClipMoves { get; init; }
+
+    /// <summary>Whether the move's Use strikes in the shape of its own skill (<see cref="BossContextPoe2"/>),
+    /// so that it starts from where that shape reaches, as a move of a shape does.</summary>
+    public bool OwnShape { get; init; }
+    /// <summary>The move (its Effect, else its Name, in the same phase) the boss uses next, whatever its range and
+    /// cooldown: a chain the server's AI makes (the fight guides describe it; the client data has no link), e.g. the
+    /// Miller's swipe after his charge. Null: the next move is picked as usual.</summary>
+    public string? FollowUp { get; init; }
+
+    /// <summary>A <see cref="FollowUp"/> that takes one of the phase's melee moves by their weights (a guide names the
+    /// kind of follow-up, not the skill).</summary>
+    public const string AnyMelee = "*melee";
+
+    /// <summary>The <see cref="FollowUp"/> only when none of this move's hits reached the player (Count Geonor's Frost
+    /// Cleave after an Impaling Charge that misses: web:poe2wiki.net/wiki/Count_Geonor).</summary>
+    public bool FollowUpOnMiss { get; init; }
+
+    /// <summary>The boss plays the move with the clip of a later stance, which the animation clock does not follow: the move's own
+    /// times count (<see cref="DelaySeconds"/>, <see cref="ActionSeconds"/>).</summary>
+    public bool OwnClock { get; init; }
+
+    /// <summary>For a boss that keeps its heading (<see cref="BossScriptPoe2.KeepsHeading"/>): whether it uses the move on a player who
+    /// is so many cells ahead of it and to its left (negative: behind, to its right).</summary>
+    public Func<double, double, bool>? Where { get; init; }
+    /// <summary>The move leaves such a boss turned by this (degrees, to its left; negative: to its right).</summary>
+    public double TurnsDegrees { get; init; }
+    /// <summary>The move goes to the player's cell though the boss keeps its heading (something it throws).</summary>
+    public bool AtPlayer { get; init; }
     /// <summary>A charge simulated by a line hit. It needs an uninterrupted wind-up and a clear route to the player.</summary>
     public bool ChargeLine { get; init; }
     /// <summary>A body move's target cell (the 0x1c8's; a Teleport ends on it) as the server's AI picks it, from the boss's
@@ -105,9 +170,15 @@ public sealed record BossMovePoe2(string Name)
 public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, int Y) From, (int X, int Y) At, double Start,
     double HitAt, double Seconds, (int Min, int Max) Damage)
 {
+    /// <summary>When a phase's change cut it short (never: infinity).</summary>
+    public double CutAt { get => _mark.CutAt; set => _mark.CutAt = value; }
+
     /// <summary>When each of its hits lands: <see cref="HitAt"/> + k × the move's RepeatSeconds for its Hits, or the
     /// clip's contact events for a <see cref="BossMovePoe2.HitPerContact"/> move.</summary>
     public IReadOnlyList<double> HitTimes { get; init; } = [HitAt];
+
+    /// <summary>When its last hit is due.</summary>
+    internal double LastHitAt => HitTimes[^1];
 
     /// <summary>The action sequence the move's 0x1c8 carried (the hits of a projectile skill name its detached clone).</summary>
     public ushort Sequence { get; init; } = InstanceSkillsPoe2.ServerActionSequence;
@@ -117,8 +188,44 @@ public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, i
     /// (<c>MonsterProjectileHit</c>), so the client plays them with the action that fired the shards.</summary>
     public bool Shot { get; init; }
 
+    /// <summary>Where the contact event of the clip that times the move is (model space, world units), or null: a geometry
+    /// skill of origin 3 is centred there (<see cref="Poe2GeometryAttack.ContactCell"/>).</summary>
+    public StrikePlace? ContactAt { get; init; }
+
+    /// <summary>Where each of <see cref="HitTimes"/> strikes, for an attack that strikes at every contact (<see cref="Poe2GeometryAttack.StrikesEach"/>);
+    /// null: all at <see cref="ContactAt"/>.</summary>
+    public IReadOnlyList<StrikePlace?>? EachAt { get; init; }
+
+    /// <summary>Where it aims now: at <see cref="At"/>, until its clip turns the boss after the player (<see cref="AimFollows"/>).</summary>
+    public (int X, int Y) AimNow { get; set; } = At;
+
+    /// <summary>Whether its clip takes the aim along (<see cref="World.Poe2AnimationClips.Clip.Aims"/>).</summary>
+    public bool AimFollows { get; set; }
+
     /// <summary>A body move's course (<see cref="BossMovePoe2.BodyMove"/>), or null.</summary>
     public BossBodyMoveState? Body { get; init; }
+
+    /// <summary>A melee move's sweeps, when its damage patterns timed it: they strike the player where the player is when one passes.</summary>
+    internal InstanceSessionPoe2.SweptSwing? Sweep { get; init; }
+
+    /// <summary>Whether one of its hits reached the player (<see cref="BossMovePoe2.FollowUpOnMiss"/>): one mark for the cast and every copy of
+    /// it (a table charge strikes with a copy aimed at the player's cell).</summary>
+    public bool Landed { get => _mark.Landed; set => _mark.Landed = value; }
+
+    /// <summary>Whether the other is this cast or a copy of it.</summary>
+    internal bool IsOf(BossMoveCastPoe2? other) => other is not null && ReferenceEquals(_mark, other._mark);
+
+    /// <summary>For a shape that sweeps over the contacts of its clip and takes who it meets once (<see cref="Poe2GeometryAttack.SweepsOnce"/>): asked
+    /// when it has the player, true the first time only. Null for every other skill.</summary>
+    internal Func<double, bool>? Takes(string effect) => !Poe2GeometryAttack.SweepsOnce(effect) ? null : _ =>
+    {
+        bool first = !_mark.Taken;
+        _mark.Taken = true;
+        return first;
+    };
+
+    private sealed class Mark { public bool Landed, Taken; public double CutAt = double.PositiveInfinity; }
+    private readonly Mark _mark = new();
 }
 
 /// <summary>Where a body move takes the boss: its class, the cell it leaves from and the cell it lands on (a leap's is
@@ -143,6 +250,12 @@ public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
     public Func<BossContextPoe2, double, IEnumerable<byte[]>>? OnEnter { get; init; }
     /// <summary>Seconds after entering in which the boss takes no damage (a transition).</summary>
     public double UntargetableSeconds { get; init; }
+    /// <summary>The phase begins with a kneel that only a bolt of the arena's ballistas ends (the Prisoner,
+    /// InstanceSessionPoe2.BallistaKneel.cs).</summary>
+    public bool NeedsBallista { get; init; }
+    /// <summary>The phase begins with the death of another boss of the same fight, not at a share of his own life: how that one's variety begins (its copies
+    /// for maps count too). Such a phase is entered once the action in progress is over and holds nobody.</summary>
+    public string? PartnerDies { get; init; }
     /// <summary>A hit cannot take the boss past this phase's threshold before the phase is entered.</summary>
     public bool HoldAtThreshold { get; init; } = true;
     /// <summary>An action played on entering (a stance change, a roar): its GrantedEffects Id, and how long it keeps the
@@ -150,13 +263,41 @@ public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
     public string? EnterEffect { get; init; }
     public double EnterSeconds { get; init; } = 1;
     /// <summary>A basic action played on entering (wave 89: an ActionTypes Id the variety's .ot declares, e.g.
-    /// <c>ChangeToStance2</c>); null: ChangeToStance(n + 1) for the n-th phase when the variety declares it
-    /// (<see cref="BossBasicActionsPoe2.ForPhase"/>). Sent only with Game_POE2_BOSS_BASIC_ACTIONS=1.</summary>
+    /// <c>ChangeToStance2</c>); null: none (<see cref="BossBasicActionsPoe2.ForPhase"/>). On unless Game_POE2_BOSS_BASIC_ACTIONS=0.</summary>
     public string? EnterBasicAction { get; init; }
 
     /// <summary>An <see cref="EnterBasicAction"/> that plays none (not the default ChangeToStance(n + 1): the
     /// Executioner's stance2 is his pre-emerge stance, not a phase form).</summary>
     public const string NoBasicAction = "";
+
+    /// <summary>Whether the phase is a real change of the fight, null: when something of its own happens as it begins (a clip, an
+    /// action, a time without damage, a kneel, adds or a new form). A phase that only adds or takes away moves is a step: it holds
+    /// nobody at its threshold. Given where a page names the change and the server plays nothing of it yet. The rule follows the
+    /// official 0.2.0 notes ("a boss that must do something at a life threshold becomes immune until it has done it"); which
+    /// thresholds are changes is our reading, one by one.</summary>
+    public bool? RealChange { get; init; }
+
+    /// <summary><see cref="RealChange"/>, or what the phase itself says.</summary>
+    public bool IsChange => RealChange ?? (EnterBasicAction is { Length: > 0 } || EnterEffect is not null || UntargetableSeconds > 0 || NeedsBallista || OnEnter is not null);
+
+    /// <summary>Stance changes and actions one after the other as a phase begins (basic actions of the type or skills of the boss, each
+    /// with its clip's seconds); the boss does nothing else until the last is over.</summary>
+    public static Func<BossContextPoe2, double, IEnumerable<byte[]>> OneAfterTheOther(params (string Action, double Seconds)[] parts) => (b, now) =>
+    {
+        double at = now, all = parts.Sum(p => p.Seconds);
+        var sent = new List<byte[]>();
+        foreach (var (action, seconds) in parts)
+        {
+            double left = now + all - at;
+            if (at <= now) sent.AddRange(Part(now));
+            else b.Schedule(at, t => b.MonsterAlive(b.Index) ? Part(t).ToList() : []);
+            at += seconds;
+
+            IEnumerable<byte[]> Part(double t) => b.SkillData(action) is null ? b.BasicAction(b.Index, action, t, left) : b.Action(action, b.Cell(t), t, left);
+        }
+        b.Busy(now + all);
+        return sent;
+    };
 }
 
 /// <summary>How a fight starts: the player within <see cref="TriggerCells"/> (0: the variety's MaxAgroRange), an intro
@@ -173,13 +314,21 @@ public sealed record BossIntroPoe2
 
 /// <summary>The arena: a radius round the boss's spawn. A player out of it (or dead) for <see cref="ResetAfterSeconds"/>
 /// resets the fight; <see cref="DoorType"/> is BossBase's <c>door_type</c> shared state set at aggro (1: the force field
-/// door, 2: the prisoner door; the door object itself is the level's).</summary>
+/// door, 2: the prisoner door; the door object itself is the level's).
+/// OUR CHOICE, not the game's: the radius (70-80 cells for most of Act 1's bosses), the time (8 s there) and that the boss
+/// heals when the player walks away have no recorded source; a tester does not remember what the real Lachlann does.</summary>
 public sealed record BossArenaPoe2
 {
     public double RadiusCells { get; init; } = 80;
     public double ResetAfterSeconds { get; init; } = 10;
     public int DoorType { get; init; }
 }
+
+/// <summary>The flight of a beaten boss (PORTING-POE2.md, "A beaten boss leaves"): the basic action <paramref name="Stance"/>
+/// once his current action is over, its clip <paramref name="StanceSeconds"/> long when he is in phase
+/// <paramref name="FromPhase"/> or later (before it the ACT has none and the client changes the stance at once), then his life
+/// goes to 0, which plays that stance's Death, <paramref name="Seconds"/> long, then <paramref name="GoneStates"/>.</summary>
+public sealed record BossFlightPoe2(string Stance, double StanceSeconds, int FromPhase, double Seconds, IReadOnlyList<(string State, int Value)> GoneStates);
 
 /// <summary>
 /// A boss's fight (PORTING-POE2.md, wave 75; <c>bosses/B0-framework.md</c>): phases of moves, the start, the arena, the
@@ -193,12 +342,35 @@ public sealed record BossScriptPoe2
 
     /// <summary>Its .ot's Pathfinding immobile: it never walks to the player.</summary>
     public bool Immobile { get; init; }
+
+    /// <summary>Its .ot's <c>set_cannot_die</c>: a hit that would kill it leaves it 1 life and ends the fight (the kill's
+    /// flags, experience and drops), and <see cref="BeatenStates"/> take it out of the arena.</summary>
+    public bool CannotDie { get; init; }
+    public IReadOnlyList<(string State, int Value)> BeatenStates { get; init; } = [];
+
+    /// <summary>The shared states besides BossBase's <c>dead</c> its .ot keeps for the character's checkpoint
+    /// (<c>define_shared_checkpoint_state</c>): the fight's reset leaves them as they are.</summary>
+    public IReadOnlyList<string> CheckpointStates { get; init; } = [];
+
+    /// <summary>How one that cannot die leaves after <see cref="BeatenStates"/>, or null: he is gone at once.</summary>
+    public BossFlightPoe2? Flight { get; init; }
     public BossArenaPoe2? Arena { get; init; }
     /// <summary>Monsters the boss may summon: the Gateway places this many of each variety dormant with the boss.</summary>
     public IReadOnlyList<(string Variety, int Count)> Adds { get; init; } = [];
     /// <summary>The variety the fight continues with after this one's death (Count Geonor → Geonor, the Putrid Wolf):
     /// placed dormant at the boss's spawn; <see cref="BossContextPoe2.HandOver"/> (by default at the death) wakes it.</summary>
     public string? NextVariety { get; init; }
+
+    /// <summary>The move (its Effect) the fight begins with, once the player is in its range: what the guides tell of it (web).</summary>
+    public string? Opens { get; init; }
+
+    /// <summary>Its skills with the client's <c>action_do_not_face_target</c> strike along its own heading, which only its walks, its
+    /// other actions and its turns (<see cref="BossMovePoe2.TurnsDegrees"/>) change; without this every move faces the player.</summary>
+    public bool KeepsHeading { get; init; }
+
+    /// <summary>The next variety joins this one instead of following it: both must die, in any order (the Heart of the Blight).</summary>
+    public bool FightsBesideNext { get; init; }
+
     /// <summary>Set the <c>boss_life_bar</c> shared state to 1 at aggro (BossBase.ot: "controls when to show the big life
     /// bar (also requires the checkbox in MonsterVarieties to be checked)").</summary>
     public bool ShowBar { get; init; } = true;
@@ -215,12 +387,27 @@ public sealed record BossScriptPoe2
     /// (<see cref="Poe2Bosses.Skill.IsMove"/>): <c>melee</c> → a melee swing (weight 3), a projectile skill → a shot (40
     /// cells), any other (<c>geometry_*</c>, <c>empty_action_*</c>, mortars, dashes) → an area at the target with the
     /// skill's <c>active_skill_base_area_of_effect_radius</c> (else <see cref="DefaultRadiusCells"/>), within 30 cells;
-    /// each with its GEPL cooldown, else 4 s (a melee none). Summons are left out (no adds without a script).
+    /// each with its GEPL cooldown, else 4 s (a melee none). Summons are left out (no adds without a script), and so are the
+    /// others without an animation, unless nothing else is left: the parts a move triggers (as in <see
+    /// cref="World.Poe2BossesLate.Move"/>; not a <c>table_charge</c> with a cooldown, whose action class has its own), an <c>empty_action_*</c> without a cooldown (a turn, the end of another move) and
+    /// what <see cref="World.Poe2BossesLate.LeftOut"/> names. bosses.json has no spell damage, so an area move deals the
+    /// boss's attack hit times its own multiplier, not the hit of the part it triggers; the late records have both. What the client
+    /// has no animation for falls out before the fight in any case (<see cref="Poe2ActionStart"/>). A skill that deals no damage plays without a hit.
     /// </summary>
     public static BossScriptPoe2 FromData(Poe2Bosses.Boss boss)
     {
+        var moves = DataMoves(boss.Skills.Where(s => s.IsMove && !Poe2BossesLate.LeftOut.Contains(s.Id) && (s.Active == "melee"
+            || (s.Animation is not null ? s.CooldownMs > 0 || !s.Active.StartsWith("empty_action_", StringComparison.Ordinal)
+                : s.Active == "table_charge" && s.CooldownMs > 0))));
+        if (moves.Count == 0) moves = DataMoves(boss.Skills.Where(s => s.IsMove));
+        return new BossScriptPoe2 { Phases = [new BossPhasePoe2("data") { Moves = moves }] };
+    }
+
+    static List<BossMovePoe2> DataMoves(IEnumerable<Poe2Bosses.Skill> skills)
+    {
+        var all = skills.ToList();
         var moves = new List<BossMovePoe2>();
-        foreach (var s in boss.Skills.Where(s => s.IsMove))
+        foreach (var s in all)
         {
             double cooldown = s.CooldownMs > 0 ? s.CooldownMs / 1000.0 : 4;
             if (s.Active == "melee") moves.Add(BossMovePoe2.Melee(s.Id, weight: 3, cooldown: s.CooldownMs / 1000.0));
@@ -233,7 +420,10 @@ public sealed record BossScriptPoe2
                 moves.Add(BossMovePoe2.Circle(s.Id, radius, delaySeconds: 0, cooldown: cooldown, maxCells: 30));
             }
         }
-        return new BossScriptPoe2 { Phases = [new BossPhasePoe2("data") { Moves = moves }] };
+        if (Poe2ActionStart.Enabled)
+            moves = [.. moves.Select(m => all.First(s => s.Id == m.Effect) is { GeometryShape: not null, Flags: { } f }
+                && f.Contains("base_deal_no_damage", StringComparer.Ordinal) ? m with { Harmless = true } : m)];
+        return moves;
     }
 }
 
@@ -246,6 +436,9 @@ public sealed class BossRegistryPoe2
     /// <summary>Adds a boss's script; a variety added twice throws (two agents claiming one boss).</summary>
     public BossRegistryPoe2 Add(string varietyId, BossScriptPoe2 script)
     {
+        // The daemons of its moves are kept back with its adds unless they are switched off.
+        if (InstanceSessionPoe2.LaserSpotsAsked) script = DaemonPathPoe2.WithDaemons(script);
+        script = BossAttackStepsPoe2.Apply(varietyId, script)!;
         if (!_scripts.TryAdd(varietyId, script)) throw new InvalidOperationException($"boss script '{varietyId}' registered twice");
         return this;
     }
@@ -256,6 +449,12 @@ public sealed class BossRegistryPoe2
         foreach (var id in varietyIds) Add(id, script);
         return this;
     }
+
+    readonly Dictionary<string, Poe2BossesLate.Rewards> _rewards = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a boss's own mods add to its kill, whether it has a script here or not.</summary>
+    public void AddRewards(string varietyId, Poe2BossesLate.Rewards rewards) => _rewards[varietyId] = rewards;
+    public Poe2BossesLate.Rewards? RewardsOf(string varietyId) => _rewards.GetValueOrDefault(varietyId);
 
     public BossScriptPoe2? Find(string? varietyId) => varietyId is not null && _scripts.TryGetValue(varietyId, out var s) ? s : null;
     public IEnumerable<string> Keys => _scripts.Keys;

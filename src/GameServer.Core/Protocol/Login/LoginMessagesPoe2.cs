@@ -145,10 +145,11 @@ public sealed record ResultPoe2(ushort MessageId, ushort Result, uint RecordId) 
 public readonly record struct U32Pair(uint A, uint B);
 
 /// <summary>
-/// C→S 0x0e on PoE2 (vtable 0x143506470, write 0x1420e47e0, sender 0x1420e9ff0): Play.
+/// C→S 0x0e on PoE2 (vtable 0x143506470, write 0x1420e47e0, sender 0x1420e9ff0 on the client of PORTING-POE2.md
+/// wave 15; on 1.0, build 27491293: wire 0x10, vtable 0x143ac1968, write 0x1424c6250, sender 0x1424cc000): Play.
 /// PoE2 sends one byte (bits 0–6: the realm byte at 0x143a0c068, bit 7: the sender's bool argument), then a compact count
 /// and one pair per local player slot (the screen has two): A = the character's index in the 0x15 list, B = the 0x04
-/// record id that list was sent for (0x1420e9ff0 looks the record up by B, then bounds-checks A). With one character
+/// record id that list was sent for (the 1.0 sender looks the record up by B, then bounds-checks A). With one character
 /// the client sent flags 0 and the pair (0, 0) (live 2026-11-03), then waited ("Contacting Server...") for 0x14.
 /// </summary>
 public sealed record PlayPoe2(byte Flags, IReadOnlyList<U32Pair> Pairs) : ILoginMessage

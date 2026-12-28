@@ -15,7 +15,7 @@ public sealed class ActionQueuePoe2Tests
     static readonly byte[] Release = Convert.FromHexString("01AC00");
     static readonly IReadOnlyList<GrantedSkillPoe2> WitchSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
     const string Witch = "Metadata/Characters/Int/IntFour";
-    const uint Spark = InstanceGemsPoe2.FirstGemSkillId, Bolt = InstanceGemsPoe2.FirstGemSkillId + 1, Dear = InstanceGemsPoe2.FirstGemSkillId + 2;
+    static readonly uint Spark = InstanceGemsPoe2.FirstGemSkillId, Bolt = InstanceGemsPoe2.GemSkillId(1), Dear = InstanceGemsPoe2.GemSkillId(2);
 
     static string ClipsJson(bool locks)
     {
@@ -101,6 +101,25 @@ public sealed class ActionQueuePoe2Tests
         var (old, why) = Poe2PlayerClips.Parse(ClipsJson(locks: false)).LockWindows(Witch, "SparkPlayer", null, null, 0.7);
         Assert.Null(old);
         Assert.Contains("written before", why);
+    }
+
+    [Theory]
+    [InlineData(false, -0.03, 0)]
+    [InlineData(true, -0.03, 0)]
+    [InlineData(false, 0.03, 1)]
+    [InlineData(true, 0.03, 1)]
+    public void A_stun_stops_the_shot_not_yet_released_and_no_other(bool heavy, double after, int left)
+    {
+        var (s, releases) = Caster();
+        (s.StunMessages, s.PlayerHeavyStunnableOverride) = (true, heavy);
+        s.Handle(Press(Spark, 10, 0), 0);
+        s.Handle(Release, .005);
+        Run(s, 0.01, SparkRelease + after - 0.001);
+        WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(45, 45, 2000, 7, 21391, 26777), SparkRelease + after, -1, true);
+        Assert.True(s.PlayerStunned(SparkRelease + after + 0.01));
+        Assert.Equal(heavy, s.PlayerHeavyStunned(SparkRelease + after + 0.01));
+        Run(s, SparkRelease + after, 4);
+        Assert.Equal(left, releases.Count);
     }
 
     [Fact]
@@ -221,9 +240,14 @@ public sealed class ActionQueuePoe2Tests
         var (s, releases) = Caster();
         s.Handle(Press(Spark, 10, 0), 0);
         s.Handle(Move(-180, 0), 0.3);                                      // west, against the east aim, in the lock
-        Run(s, 0.333, 1.0);
+        Run(s, 0.333, 0.64);
         Assert.Equal([Spark], releases.Select(r => r.Skill));
-        Assert.Equal((200, 200), s.Walk.Cell(0.6));                        // the walk waits for the cast's end
+        Assert.Equal((200, 200), s.Walk.Cell(0.64));                       // the walk waits
+        // The key is still held when the window is over (0.653 s; the cast lasts 0.7 s): the client asks again in every frame (0x1422210a0).
+        Run(s, 0.66, 0.69);
+        Assert.InRange(s.Walk.Cell(0.69).X, 197, 199);
+        Run(s, 0.7, 1.0);
+        Assert.Single(releases);
     }
 
     [Fact]

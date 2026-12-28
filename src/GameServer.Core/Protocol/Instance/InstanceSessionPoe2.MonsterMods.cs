@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <c>slow_potency_+%_final_from_rarity</c> and "of Freedom"'s <c>monster_slow_potency_+%_final</c> on chill and
 /// Temporal Chains, <c>stun_threshold_+%</c> and <c>poise_threshold_+%_final_from_rarity</c> on the stun threshold;</item>
 /// <item>the allied auras: every <see cref="ModTickSeconds"/> each living bearer's aura covers the monsters within its
-/// radius (the bearer too); a monster under the physical damage aura hits harder (<see cref="MonsterDamageMore"/>),
+/// radius (the bearer too, a Lightning Mirage's clone not); a monster under the physical damage aura hits harder (<see cref="MonsterDamageMore"/>),
 /// under the speed aura acts faster (<see cref="MonsterActionSpeed"/>), under the resistance aura resists more;</item>
 /// <item>the grounds: a monster with a ground-on-death mod lays it where it dies, one with a trail leaves patches
 /// behind it as it walks (through the ground effects, Game_POE2_GROUND_EFFECTS=1);</item>
@@ -39,8 +39,8 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<int, (double At, (double X, double Y) Where)> _trailLast = [];
     private double _modsNextTick;
 
-    /// <summary>The i-th monster's stat from its rarity and affixes (0 for a normal one).</summary>
-    public int MonsterModStat(int i, string stat) => i >= 0 && i < _monsters.Count ? _monsters[i].Rolled?[stat] ?? 0 : 0;
+    /// <summary>The i-th monster's stat from its rarity and affixes and from the map's modifiers.</summary>
+    public int MonsterModStat(int i, string stat) => i >= 0 && i < _monsters.Count ? (_monsters[i].Rolled?[stat] ?? 0) + (MapRun?.MonsterStat(stat) ?? 0) : 0;
 
     /// <summary>The auras on the i-th monster now (BuffDefinitions Ids).</summary>
     public IReadOnlyList<string> MonsterAuras(int i)
@@ -67,10 +67,11 @@ public sealed partial class InstanceSessionPoe2
     private int ModAndAuraStat(int i, string stat) => MonsterModStat(i, stat) + AuraStat(i, stat);
 
     /// <summary>The share of a curse's effect that lands on the i-th monster (0: hexproof).</summary>
-    public double MonsterCurseShare(int i) => Poe2MonsterModEffects.CurseEffect(s => MonsterModStat(i, s));
+    public double MonsterCurseShare(int i) => Poe2MonsterModEffects.CurseEffect(s =>
+        s == "hexproof" && Poe2PassiveStats.Enabled && S(PassiveStatBag(), "ignore_hexproof") != 0 ? 0 : MonsterModStat(i, s));
 
     /// <summary>The share of a slow (chill, Temporal Chains) that lands on the i-th monster.</summary>
-    public double MonsterSlowShare(int i) => Poe2MonsterModEffects.SlowPotency(s => MonsterModStat(i, s));
+    public double MonsterSlowShare(int i) => Poe2MonsterModEffects.SlowPotency(s => MonsterModStat(i, s)) * MadnessSlowPotency(i);
 
     /// <summary>The factor on the i-th monster's stun threshold from its mods.</summary>
     public double MonsterStunThresholdFactor(int i) => Poe2MonsterModEffects.StunThresholdFactor(s => MonsterModStat(i, s));
@@ -87,34 +88,62 @@ public sealed partial class InstanceSessionPoe2
     private double AuraSpeedMore(int i) => !_auraOn.ContainsKey(i) ? 1 : Poe2MonsterModEffects.IncreasedMore(
         MonsterModStat(i, "attack_and_cast_speed_+%") + MonsterModStat(i, "attack_speed_+%"), AuraStat(i, "attack_and_cast_speed_+%"));
 
+    private double AuraMoveMore(int i) => !_auraOn.ContainsKey(i) ? 1 : Poe2MonsterModEffects.IncreasedMore(
+        MonsterModStat(i, "base_movement_velocity_+%"), AuraStat(i, "base_movement_velocity_+%"));
+
+    /// <summary>What the i-th monster's clips are played faster by, from its modifiers and the auras on it. The client's
+    /// animation request (1.0: 0x141d7b0a0) divides the clip's length by the action's speed (0x141d860a0: 1 +
+    /// main_hand_attack_speed_+% / 100 for an attack, combined_cast_speed_+% for a spell), read from the skill's stats and
+    /// then the monster's, once at the action's start: a swing under way keeps it.</summary>
+    public double MonsterAttackSpeed(int i, bool spell = false) =>
+        Math.Max(0.01, 1 + (ModAndAuraStat(i, "attack_and_cast_speed_+%") + (spell ? 0 : ModAndAuraStat(i, "attack_speed_+%"))) / 100.0);
+
+    // The monster's speed stats for the client, its own with the auras'. They are virtual stats the client does not work
+    // out itself, and the aura's buff alone carries no value: without them it swings and walks at the plain speed.
+    // Its movement speed goes with the slows on it now (InstanceSessionPoe2.SpeedTold.cs).
+    private byte[] MonsterSpeedStats(int i)
+    {
+        int action = _speedTold.GetValueOrDefault(i).Action;
+        var speed = _speedTold[i] = MonsterSpeedNow(i, observationTime);
+        return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [.. Poe2MonsterRarity.SpeedStats(s => ModAndAuraStat(i, s), all: true)
+            .Select(s => s.Key == Poe2CharacterStats.MovementVelocityPermyriad ? (s.Key, speed.Move) : s),
+            .. action != speed.Action ? new[] { (ActionSpeedStat, speed.Action) } : []]);
+    }
+
     // 1 + (more − 1) × share: a curse's or slow's deviation from 1, scaled.
     private static double Scaled(double more, double share) => 1 + (more - 1) * share;
 
     // The glow a magic or rare monster is sent right after its creation (MonsterMessages).
     private IEnumerable<byte[]> MonsterModCreated(int i)
     {
-        if (!MonsterModVisuals) return [];
+        _decayShown.Remove(i);   // a new object: it has neither the buff nor the stat (ShowDecay)
+        _speedTold.Remove(i);
+        // Created again under an aura: its creation carries its own speeds only.
+        byte[][] speeds = [.. AuraSpeeds(i) == default ? Array.Empty<byte[]>() : [MonsterSpeedStats(i)], .. ShieldAtCreation(i)];
+        if (!MonsterModVisuals) return speeds;
         string? glow = _monsters[i].Object.Rarity switch
         {
             MonsterRarity.Magic => MagicGlowBuff,
             MonsterRarity.Rare => RareGlowBuff,
             _ => null,
         };
-        if (glow is null) return [];
+        if (glow is null) return speeds;
         uint id = MonsterId(i);
         // Created again (a second MonsterMessages): the new object has no buffs yet, so the old record goes unsent.
         if (Buffs.Find(glow) is { } def) _buffs.Remove((id, def.Row));
-        return ApplyBuff(id, glow, double.PositiveInfinity, 0, sourceId: id);
+        return [.. ApplyBuff(id, glow, double.PositiveInfinity, 0, sourceId: id), .. speeds];
     }
 
-    // The tick: the Hinder aura on the player every frame (InstanceSessionPoe2.Hinder.cs), the allied auras and the trails.
+    // The tick: the allied auras, the monsters' regeneration and the trails. The Hinder aura on the player is looked at every
+    // frame with his other debuffs (HinderAuraTick, InstanceSessionPoe2.PlayerDebuffs.cs): once, or he is slowed twice.
     private IEnumerable<byte[]> MonsterModsTick(double now)
     {
-        var sent = new List<byte[]>(HinderTick(now));
-        if (now < _modsNextTick) return sent;
+        if (now < _modsNextTick) return [];
         _modsNextTick = now + ModTickSeconds;
-        sent.AddRange(AuraTick(now));
+        var sent = new List<byte[]>(AuraTick(now));
+        sent.AddRange(MonsterRegenTick(now));
         TrailTick(now);
+        PlayerTrailTick(now);
         return sent;
     }
 
@@ -132,6 +161,7 @@ public sealed partial class InstanceSessionPoe2
                 for (int j = 0; j < _monsters.Count; j++)
                 {
                     if (!MonsterAlive(j) || _monsters[j].Object.Team != _monsters[b].Object.Team) continue;
+                    if (_mirages.ContainsKey(j)) continue;     // Clone.ot's Stats: set_immune_to_auras_from_other_entities
                     var p = MonsterPosition(j, now);
                     if ((p.X - at.X) * (p.X - at.X) + (p.Y - at.Y) * (p.Y - at.Y) > radius * radius) continue;
                     if (!want.TryGetValue(j, out var on)) want[j] = on = [];
@@ -140,6 +170,8 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         var sent = new List<byte[]>();
+        var before = _auraOn.Keys.Concat(want.Keys).Distinct().Where(MonsterAlive).Order()
+            .Select(j => (Monster: j, Speed: AuraSpeeds(j), Shield: MonsterMaximumShield(j))).ToList();
         foreach (var (j, on) in _auraOn.ToList())
             foreach (var buff in on.Keys.ToList())
             {
@@ -159,8 +191,16 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         foreach (var j in _auraOn.Where(p => p.Value.Count == 0).Select(p => p.Key).ToList()) _auraOn.Remove(j);
+        foreach (var (j, speed, shield) in before)
+        {
+            if (AuraSpeeds(j) != speed) sent.Add(MonsterSpeedStats(j));
+            sent.AddRange(ShieldMaximumChanged(j, shield, now));
+        }
         return sent;
     }
+
+    private (int, int, int) AuraSpeeds(int i) =>
+        (AuraStat(i, "attack_and_cast_speed_+%"), AuraStat(i, "attack_speed_+%"), AuraStat(i, "base_movement_velocity_+%"));
 
     // A walking monster with a trail lays a patch behind it.
     private void TrailTick(double now)
@@ -196,7 +236,7 @@ public sealed partial class InstanceSessionPoe2
             if (Poe2MonsterModEffects.Grounds.TryGetValue(id, out var g) && g.OnDeath)
             {
                 var spec = GroundOf(i, g, at, $"death:{i}", 1);
-                Schedule(now, t => AddGround(spec, t));
+                if (!GroundAnnounced(i, id, spec, now)) Schedule(now, t => AddGround(spec, t));
             }
     }
 

@@ -25,9 +25,15 @@ public class FlaskRulesPoe2Tests
     static readonly Poe2Items.ItemType ThawingCharm = new("Metadata/Items/Flasks/FourCharm1", 2641, "Thawing Charm", 2506860582, 1, 1, 12, 54965,
         ["Base", "Flask"], Flask: Thawing,
         Implicits: [new("CharmImplicitUseOnFreeze1", 26281, [new("local_flask_use_on_affected_by_freeze", 1, 1)])]);
+    static readonly Poe2Items.ItemType GoldenCharm = ThawingCharm with
+    {
+        Id = "Metadata/Items/Flasks/FourCharmOfKills", Hash = 0x0a0b0c21,
+        Implicits = [new("CharmImplicitUseOnKill", 26299, [new("local_flask_use_on_killing_rare_or_unique_enemy", 1, 1)])],
+    };
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types = new Dictionary<string, Poe2Items.ItemType>
     {
         [LifeFlask.Id] = LifeFlask, [ManaFlask.Id] = ManaFlask, [ThawingCharm.Id] = ThawingCharm,
+        [GoldenCharm.Id] = GoldenCharm,
     };
 
     static Dictionary<string, int> S(params (string Id, int Value)[] stats) => stats.ToDictionary(s => s.Id, s => s.Value);
@@ -74,7 +80,7 @@ public class FlaskRulesPoe2Tests
         var use = Poe2FlaskRules.UseOf(Life1, 20, local, S(("flask_life_to_recover_+%", 10)));
         Assert.Equal(78, use.MaxCharges);
         Assert.Equal(8, use.PerUse);                 // 10 × 0.85, rounded down
-        Assert.Equal(87.5, use.Life, 6);             // 50 × (100 + 20 + 45 + 10) %
+        Assert.Equal(87 * 1.1, use.Life, 6);         // the item's own 50 × 1.45 × 1.20 = 87, × the player's 1.10
         Assert.Equal(2.0, use.Seconds, 6);           // 3 s / 1.5
         Assert.Equal(0.2, use.Instant, 6);
     }
@@ -97,8 +103,8 @@ public class FlaskRulesPoe2Tests
     {
         var impairing = S(("local_flask_life_to_recover_+%", 61), ("local_flask_removes_%_of_life_recovery_from_mana_on_use", 15));
         var use = Poe2FlaskRules.UseOf(Life1, 0, impairing, null);
-        Assert.Equal(80.5, use.Life, 6);
-        Assert.Equal(80.5 * 0.15, use.ManaCost, 6);
+        Assert.Equal(81, use.Life, 6);               // 50 × 1.61 to the nearest whole number, as the panel shows
+        Assert.Equal(81 * 0.15, use.ManaCost, 6);
         Assert.Equal(0, use.LifeCost);
     }
 
@@ -106,7 +112,7 @@ public class FlaskRulesPoe2Tests
     public void A_charms_duration_has_its_mods_quality_and_the_players()
     {
         var use = Poe2FlaskRules.UseOf(Thawing, 10, S(("local_charm_duration_+%", 20)), S(("charm_duration_+%", 10)));
-        Assert.Equal(3 * 1.4, use.CharmSeconds, 6);
+        Assert.Equal(3.9 * 1.1, use.CharmSeconds, 6);   // the item's own 3 s × (1 + 0.20 + 0.10), × the player's 1.10
         Assert.Equal(40, use.PerUse);
         Assert.Equal(0, use.Life);
     }
@@ -138,12 +144,13 @@ public class FlaskRulesPoe2Tests
 
     // ---- The session -----------------------------------------------------------------------------------------------
 
-    static InstanceSessionPoe2 Session(MonsterRarity rarity = MonsterRarity.Normal, IEnumerable<SavedItem>? items = null, bool flasks = true)
+    static InstanceSessionPoe2 Session(MonsterRarity rarity = MonsterRarity.Normal, IEnumerable<SavedItem>? items = null, bool flasks = true,
+        IReadOnlyDictionary<string, Poe2Items.ItemType>? types = null)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents]);
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents) { Rarity = rarity }, variety);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: WarriorSkills),
-            monsters: [zombie], random: new Random(1), itemTypes: Types, items: items, startingFlasks: flasks);
+            monsters: [zombie], random: new Random(1), itemTypes: types ?? Types, items: items, startingFlasks: flasks);
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -213,7 +220,8 @@ public class FlaskRulesPoe2Tests
     public void A_charm_triggers_on_its_ailment_once_while_its_effect_lasts()
     {
         var session = Session(items: [new SavedItem(FlaskBar, 2, 0, ThawingCharm.Hash, 1)], flasks: false);
-        Assert.Empty(session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 1));   // the switch is off by default
+        session.CharmTriggers = false;
+        Assert.Empty(session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 1));   // the switch turns them off
         session.CharmTriggers = true;
         Assert.Empty(session.OnPlayerAilment(PlayerAilmentPoe2.Shock, 1));    // not its trigger
 
@@ -225,6 +233,31 @@ public class FlaskRulesPoe2Tests
         Assert.True(session.PlayerAilmentImmune(PlayerAilmentPoe2.Freeze, 3.9));
         Assert.False(session.PlayerAilmentImmune(PlayerAilmentPoe2.Freeze, 4.1));
         Assert.Empty(session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 2));   // no charges, effect on
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_running_charm_stands_while_the_client_is_paused_and_is_not_used_twice(bool ticks)
+    {
+        var two = ThawingCharm with { Flask = Thawing with { MaxCharges = 80 } };   // charges for two uses
+        var session = Session(items: [new SavedItem(FlaskBar, 2, 0, two.Hash, 1)], flasks: false,
+            types: new Dictionary<string, Poe2Items.ItemType> { [two.Id] = two });
+        session.CharmTriggers = true;
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 1);                 // 3 s
+        Assert.Equal(40, session.Flasks.Single().Item.Charges);
+
+        HeldSkillsPoe2TestsLockout.Pause(session, true, 2);
+        if (ticks) for (double t = 2.5; t < 12; t += 0.5) session.Tick(t);
+        HeldSkillsPoe2TestsLockout.Pause(session, false, 12);
+
+        Assert.Empty(session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, session.GameTime(13.9)));
+        Assert.Equal(40, session.Flasks.Single().Item.Charges);
+        Assert.True(session.CharmActive(2, 0, session.GameTime(13.9)));
+        Assert.True(session.PlayerAilmentImmune(PlayerAilmentPoe2.Freeze, session.GameTime(13.9)));
+        Assert.False(session.CharmActive(2, 0, session.GameTime(14.1)));
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, session.GameTime(14.1));
+        Assert.Equal(0, session.Flasks.Single().Item.Charges);
     }
 
     [Fact]
@@ -239,6 +272,20 @@ public class FlaskRulesPoe2Tests
         Kill(session);                                                               // a unique: Power 20, half is 10
 
         Assert.Equal(10, session.Flasks.Single().Item.Charges);
+    }
+
+    [Theory]
+    [InlineData(MonsterRarity.Normal, false)]
+    [InlineData(MonsterRarity.Magic, false)]
+    [InlineData(MonsterRarity.Rare, true)]
+    [InlineData(MonsterRarity.Unique, true)]
+    public void A_charm_is_used_when_a_rare_or_unique_enemy_is_killed(MonsterRarity rarity, bool used)
+    {
+        var session = Session(rarity, items: [new SavedItem(FlaskBar, 2, 0, GoldenCharm.Hash, 1)], flasks: false);
+        session.CharmTriggers = true;
+        Kill(session);
+        Assert.Equal(0, session.MonsterLife(0));
+        Assert.Equal(used, session.CharmActive(2, 0, 1.1));
     }
 
     // ---- Skills that grant charges ---------------------------------------------------------------------------------
@@ -300,6 +347,26 @@ public class FlaskRulesPoe2Tests
         Assert.Equal(1, session.Charges(ChargeTypePoe2.Endurance, 0.5));
     }
 
+    [Theory]
+    [InlineData(MonsterRarity.Normal, 100, 1)]
+    [InlineData(MonsterRarity.Normal, 200, 2)]      // surpassing: once for each whole 100 %
+    [InlineData(MonsterRarity.Magic, 50, 1)]        // Monster Power 2
+    [InlineData(MonsterRarity.Rare, 40, 2)]         // Monster Power 5
+    public void On_1_0_the_endurance_chances_surpass_100_percent_per_monster_power(MonsterRarity rarity, int percent, int expected)
+    {
+        var session = WithStrike(new() { ["surpassing_chance_x%_to_gain_endurance_charge_per_monster_power_on_heavy_stun"] = percent,
+            ["surpassing_chance_%_to_gain_endurance_charge_per_monster_power_on_full_armour_break"] = percent }, life: 40, rarity, multiplier: 300);
+        session.Handle(UseOn(InstanceGemsPoe2.FirstGemSkillId, session.MonsterId(0), 201, 200), 0);
+        session.Tick(0.4);
+        if (session.MonsterHeavyStunned(0, 0.4)) session.Tick(0.5);
+        int stunned = session.Charges(ChargeTypePoe2.Endurance, 0.5);
+        Assert.Equal(session.MonsterHeavyStunned(0, 0.5) ? expected : 0, stunned);
+
+        // The armour break hook (armour break itself is not on the server).
+        foreach (var _ in session.OnMonsterArmourBroken(0, 0.5)) { }
+        Assert.Equal(Math.Min(3, stunned + expected), session.Charges(ChargeTypePoe2.Endurance, 0.5));
+    }
+
     [Fact]
     public void A_skill_that_cannot_generate_a_type_grants_none()
     {
@@ -325,5 +392,31 @@ public class FlaskRulesPoe2Tests
         session.Tick(5.5);
         Assert.Equal(55, session.Flasks.Single(f => f.X == 0).Item.Charges);
         Assert.Equal(60, session.Flasks.Single(f => f.X == 1).Item.Charges);
+    }
+
+    // Ten minutes of the Esc menu: no charge comes for them, and a flask's recovery and a charm's effect go on where they were.
+    [Fact]
+    public void A_pause_gives_no_charges_and_takes_nothing_from_a_flask_in_use()
+    {
+        var session = Session(items: [new SavedItem(FlaskBar, 0, 0, LifeFlask.Hash, 1), new SavedItem(FlaskBar, 2, 0, ThawingCharm.Hash, 1)], flasks: false);
+        session.CharmTriggers = true;
+        session.BonusPlayerStats["generate_x_charges_for_life_flasks_per_minute"] = 60;
+        session.SetPools(life: 1);
+        session.Handle(Convert.FromHexString("008C0000000000"), 0);   // 60 → 50, 50 life over 3 s
+        session.OnPlayerAilment(PlayerAilmentPoe2.Freeze, 0);         // 3 s
+        session.Tick(0.5);
+        session.Tick(1);
+        int Charges() => session.Flasks.Single(f => f.X == 0).Item.Charges;
+        var (life, charges) = (session.PlayerLife, Charges());
+        session.Handle(Convert.FromHexString("01FF0001"), 1);
+        for (int now = 2; now <= 600; now++) session.Tick(now);
+        session.Handle(Convert.FromHexString("01FF0000"), 601);
+        session.Tick(601.1);
+        Assert.InRange(session.PlayerLife - life, 1, 3);
+        Assert.Equal(charges, Charges());
+        Assert.Equal((true, false), (session.CharmActive(2, 0, session.GameTime(602.9)), session.CharmActive(2, 0, session.GameTime(603.1))));
+        session.Tick(603);
+        Assert.Equal(51, session.PlayerLife);
+        Assert.InRange(Charges(), charges + 1, charges + 2);
     }
 }

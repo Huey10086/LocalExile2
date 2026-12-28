@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
@@ -154,5 +155,34 @@ public class DirectionWalkTests
     public void Speed_must_be_positive_and_finite(double speed)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new DirectionWalk(0, 0, speed));
+    }
+
+    // The session's own walk, 10 cells a second to the east, paused from 1 s to 21 s: it goes by the game's clock.
+    static InstanceSessionPoe2 PausedOnItsWay(Poe2ActionPace? pace, int atPause)
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 100, GridY: 100, Life: 100), walkSpeed: 10);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        s.Walk.Pace = pace;
+        s.Walk.Turn(180, 0, 0);
+        Assert.Equal((atPause, 100), s.Walk.Cell(1));
+        PauseTimersPoe2Tests.Pause(s, 1, 21);
+        Assert.Equal((atPause, 100), s.Walk.Cell(s.GameTime(21)));
+        return s;
+    }
+
+    [Fact]
+    public void A_walk_goes_on_after_a_pause_from_where_it_was()
+    {
+        var s = PausedOnItsWay(null, 110);
+        Assert.Equal((120, 100), s.Walk.Cell(s.GameTime(22)));
+    }
+
+    // Half its speed during an action of 2 s, a pause of 20 s in the middle of it.
+    [Fact]
+    public void A_walk_keeps_its_pace_for_the_rest_of_the_action_after_a_pause()
+    {
+        var s = PausedOnItsWay(Poe2ActionPace.Action(null, 0, 0.5, 2, -50, 0, 0), 105);
+        Assert.Equal((110, 100), s.Walk.Cell(s.GameTime(22)));
+        Assert.Equal((120, 100), s.Walk.Cell(s.GameTime(23)));
     }
 }

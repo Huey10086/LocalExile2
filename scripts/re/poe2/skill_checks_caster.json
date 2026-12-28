@@ -1,0 +1,270 @@
+{
+ "ArcPlayer": {
+  "note": "lab: the arc of an infused cast chains further",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSpellsPoe2Tests.Arc_hits_in_its_range_and_shocks_half_as_hard_again",
+   "InfusionsPoe2Tests.Arc_deals_double_and_chains_six_times_more",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterQualityPoe2Tests.It_chains_more_often"
+  ]
+ },
+ "BallLightningPlayer": {
+  "client": "seen",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "InfusionsPoe2Tests.Ball_lightning_slows_burns_and_explodes",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterFurtherSetsPoe2Tests.Ball_lightning_shocks_six_times_as_often",
+   "CasterFurtherSetsPoe2Tests.A_further_sets_critical_chance_adds_to_the_main_ones",
+   "CasterQualityPoe2Tests.Its_radius_grows",
+   "FlameWallShotsPoe2Tests.An_infused_balls_explosion_deals_the_walls_fire"
+  ]
+ },
+ "CometPlayer": {
+  "client": "seen",
+  "note": "lab: the plain comet; its echo by quality and the infused one not seen",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSpellsPoe2Tests.Comet_strikes_its_radius",
+   "InfusionsPoe2Tests.Comet_blasts_wider_with_fire_too",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterDetailsPoe2Tests.Comets_quality_echoes_one_cast_in_ten"
+  ]
+ },
+ "ElementalWeaknessPlayer": {
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
+   "CasterReachPoe2Tests.Elemental_weakness_costs_its_mana_and_takes_its_cast_time",
+   "CasterQualityPoe2Tests.Elemental_weakness_weighs_more"
+  ]
+ },
+ "EmberFusilladePlayer": {
+  "open": "ours: a beam starts at the struck enemy; that this one takes the projectile and the explosion is inferred from the stat sets, not traced",
+  "server": [
+   "CasterSpellsPoe2Tests.Embers_gather_up_to_the_limit_and_burst",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterQualityPoe2Tests.Embers_grow_more_in_sequence"
+  ]
+ },
+ "EyeOfWinterPlayer": {
+  "client": "seen",
+  "note": "ours: an orb counts within 5 cells, the first shard after one interval. lab: hits fall where the shards are drawn; the Eye changes its look over burning ground and an Orb of Storms",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSkillsPoe2Tests.Eye_of_winter_throws_shards_all_round_and_its_first_hit_is_five_times_as_hard",
+   "CasterSkillsPoe2Tests.Eye_of_winter_gains_half_its_damage_from_each_kind_of_ground",
+   "CasterSkillsPoe2Tests.Eye_of_winter_gains_lightning_from_an_orb_it_passes",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterReachPoe2Tests.Eye_of_winters_shards_have_their_damage_and_critical_chance",
+   "CasterReachPoe2Tests.Eye_of_winter_throws_twenty_shards_a_second",
+   "CasterQualityPoe2Tests.Eye_of_winter_flies_faster"
+  ]
+ },
+ "FireballPlayer": {
+  "client": "seen",
+  "note": "lab: fireballs, bursts",
+  "open": "the audit's check has not passed on this state yet; that the struck enemy takes the projectile and the explosion is inferred from the stat sets, not traced",
+  "server": [
+   "CasterSkillsPoe2Tests.Fireball_bursts_on_impact",
+   "InfusionsPoe2Tests.Fireballs_explosion_launches_a_ring",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterQualityPoe2Tests.One_cast_in_ten_fires_two_more"
+  ]
+ },
+ "FirestormPlayer": {
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSpellsPoe2Tests.Firestorm_rains_for_six_seconds_within_its_radius",
+   "InfusionsPoe2Tests.Firestorm_grows_with_each_type",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterFurtherSetsPoe2Tests.A_further_sets_critical_chance_adds_to_the_main_ones",
+   "CasterQualityPoe2Tests.Its_radius_grows"
+  ]
+ },
+ "FlameblastPlayer": {
+  "client": "seen",
+  "note": "lab: the blast is drawn and hits; the stages not looked at",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterQualityPoe2Tests.Flameblast_grows_by_its_stages",
+   "CasterQualityPoe2Tests.Flameblasts_quality_builds_its_stages_faster",
+   "FlameblastOrbPoe2Tests.It_bursts_round_the_orb_it_is_aimed_at",
+   "FlameblastOrbPoe2Tests.The_orb_stands_still_while_it_is_channelled_on",
+   "FlameblastOrbPoe2Tests.It_ends_when_the_player_is_too_far_from_the_orb"
+  ]
+ },
+ "FrostBombPlayer": {
+  "client": "seen",
+  "note": "lab: pulses for 4 s, burst; the exposure icon not looked at",
+  "open": "client: the frost was still on the ground 75 s after the burst; when it should go is not known",
+  "server": [
+   "CasterSkillsPoe2Tests.Frost_bomb_exposes_more_with_each_pulse",
+   "CasterSkillsPoe2Tests.Exposure_adds_its_percent_to_elemental_hits_up_to_the_level_limit",
+   "CasterSkillsPoe2Tests.Frost_bomb_chills_as_four_times_its_damage",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterQualityPoe2Tests.Frost_bomb_exposes_up_to_sixty"
+  ]
+ },
+ "FrostDartsPlayer": {
+  "client": "seen",
+  "note": "lab: ice darts; chunks and explosion not seen",
+  "open": "how long a dart stays lodged and a chunk flies is not known, both come with the hit (ours)",
+  "server": [
+   "CasterSkillsPoe2Tests.Frost_darts_break_on_the_chilled_and_explode_infused",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterQualityPoe2Tests.One_cast_in_ten_fires_two_more"
+  ]
+ },
+ "FrostWallPlayer": {
+  "note": "where the crystals stand (7 apart, from the middle outwards) is inferred from the client's old wall action, not read. that its length counts grid cells and grows with the area is taken over from Flame Wall",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "FrostWallPoe2Tests.A_wall_of_crystals_comes_up_and_melts",
+   "FlameblastOrbPoe2Tests.A_frost_wall_stands_where_it_is_aimed_close_by",
+   "FrostWallPoe2Tests.A_broken_crystal_explodes",
+   "FrostWallPoe2Tests.It_holds_back_who_walks",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "FrostWallPoe2Tests.An_arrow_stops_at_a_crystal",
+   "FrostWallPoe2Tests.Large_monsters_push_crystals",
+   "FrostWallPoe2Tests.A_crystal_broken_early_by_a_monster_hurts_less",
+   "FrostWallPoe2Tests.A_large_monster_walks_through_the_wall_and_a_small_one_round_it",
+   "FrostWallPoe2Tests.A_knockback_breaks_the_crystals_it_moves",
+   "CasterFurtherSetsPoe2Tests.A_broken_crystal_chills_and_freezes_more",
+   "CasterQualityPoe2Tests.Frost_wall_is_ready_sooner",
+   "CasterFurtherSetsPoe2Tests.A_further_sets_critical_chance_adds_to_the_main_ones"
+  ]
+ },
+ "FrostboltPlayer": {
+  "note": "ours: the explosion counts as Projectile Damage for the quality",
+  "open": "it bursts at the end of its range too, the text names terrain only; its Chilled Ground radius has no value in the data",
+  "server": [
+   "CasterSpellsPoe2Tests.Frostbolt_pierces_and_explodes_at_a_wall",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterDetailsPoe2Tests.Frostbolts_quality_hits_harder_after_a_pierce",
+   "CasterFurtherSetsPoe2Tests.Frostbolt_chills_more"
+  ]
+ },
+ "IceNovaPlayer": {
+  "client": "seen",
+  "note": "lab: the plain nova; its push, the start from a Frostbolt and the infused one not seen. It takes one Frostbolt, the nearest: ice_nova_number_of_frost_bolts_to_cast_on is 1 at every level and nothing in the data raises it",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSkillsPoe2Tests.Ice_nova_knocks_the_near_back_further",
+   "CasterSkillsPoe2Tests.Ice_nova_chills_more",
+   "CasterSkillsPoe2Tests.Ice_nova_starts_from_the_frostbolt_it_is_aimed_at",
+   "CasterSkillsPoe2Tests.Ice_nova_with_a_cold_infusion_blasts_harder_and_wider",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterDetailsPoe2Tests.Ice_novas_quality_hits_the_chilled_harder",
+   "CasterDetailsPoe2Tests.Ice_nova_freezes_more",
+   "CasterDetailsPoe2Tests.Ice_novas_infusion_widens_it_and_chills_the_ground"
+  ]
+ },
+ "LightningConduitPlayer": {
+  "note": "ours: whole steps of 5 % shock, the extra bolts go round from the nearest on; the shock stays (the text does not take it). lab: extra bolts on a shocked pack, the shock icon stays",
+  "open": "the audit's check has not passed on this state yet; the lab saw the cast and the lost life, but no bolts",
+  "server": [
+   "CasterSkillsPoe2Tests.Lightning_conduit_hits_shocked_enemies_harder",
+   "CasterSkillsPoe2Tests.Lightning_conduit_adds_bolts_with_a_shocked_enemy_in_its_area",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterReachPoe2Tests.Lightning_conduit_reaches_its_radius",
+   "CasterQualityPoe2Tests.Lightning_conduit_hits_harder"
+  ]
+ },
+ "LightningWarpPlayer": {
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSpellsPoe2Tests.Lightning_warp_bursts_a_dying_enemy_and_shocks_the_ground",
+   "InfusionsPoe2Tests.Lightning_warp_waits_for_the_culling_range",
+   "CasterSkillsPoe2Tests.Lightning_warp_goes_to_a_ball_lightning",
+   "CasterFurtherSetsPoe2Tests.Lightning_warp_deals_the_damage_of_its_level",
+   "CasterQualityPoe2Tests.Lightning_warp_shocks_more"
+  ]
+ },
+ "LivingBombPlayer": {
+  "note": "lab: sparks at the cast (09534a44)",
+  "open": "client: the explosion was not seen, the lab only cast it; it needs other damage on the target",
+  "server": [
+   "CasterSkillsPoe2Tests.Living_bomb_waits_for_twice_the_ailment_threshold",
+   "InfusionsPoe2Tests.Living_bomb_leaves_a_fire_infusion_when_it_explodes",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterQualityPoe2Tests.It_ignites_more_often"
+  ]
+ },
+ "ManaTempestPlayer": {
+  "note": "ours: the storm goes on for the linger time after the player left, its cooldown runs from its end, the split spark flies straight; the client's storm is not seen yet",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "ManaTempestPoe2Tests.A_spell_cast_in_the_storm_gains_lightning_damage",
+   "ManaTempestPoe2Tests.Its_projectile_splits_to_more_targets_near_the_one_struck",
+   "ManaTempestPoe2Tests.It_drains_mana_and_faster_the_more_is_spent",
+   "ManaTempestPoe2Tests.It_ends_when_left_or_out_of_mana",
+   "CasterQualityPoe2Tests.Mana_tempest_lingers_two_seconds_longer",
+   "CasterQualityPoe2Tests.Mana_tempest_takes_its_cast_time_and_cools_down_from_its_end"
+  ]
+ },
+ "OrbOfStormsPlayer": {
+  "note": "which enemy a bolt takes first is ours",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSpellsPoe2Tests.Orb_of_storms_fires_a_chaining_bolt_every_four_seconds",
+   "InfusionsPoe2Tests.Bombs_and_orbs_leave_an_infusion_taken_from_any_distance",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterReachPoe2Tests.Orb_of_storms_is_placed_within_its_range",
+   "CasterReachPoe2Tests.A_second_orb_of_storms_ends_the_first",
+   "CasterReachPoe2Tests.Orb_of_storms_strikes_within_its_radius",
+   "CasterReachPoe2Tests.Orb_of_storms_ends_after_its_sixth_bolt",
+   "CasterQualityPoe2Tests.It_chains_more_often"
+  ]
+ },
+ "SnapPlayer": {
+  "note": "lab: no effect on healthy targets, as the text has it; 'less damage from a unique enemy' has no value in this data version (snap_damage_+%_final_if_created_from_unique), so nothing to build",
+  "open": "the audit's check has not passed on this state yet; client: needs a frozen, shocked or ignited target",
+  "server": [
+   "CasterSkillsPoe2Tests.Snap_blasts_with_the_ailments_element",
+   "InfusionsPoe2Tests.Snap_needs_an_ailment_and_leaves_its_element",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterSkillsPoe2Tests.Snap_blasts_wider_from_a_frostbolt",
+   "CasterFurtherSetsPoe2Tests.Snaps_blast_deals_the_damage_of_its_element",
+   "CasterQualityPoe2Tests.Snap_leaves_a_second_remnant_one_time_in_ten",
+   "CasterFurtherSetsPoe2Tests.A_further_sets_critical_chance_adds_to_the_main_ones"
+  ]
+ },
+ "SparkPlayer": {
+  "client": "seen",
+  "note": "lab: thin blue sparks over the ground; the infused circle not seen",
+  "open": "the audit's check has not passed on this state yet",
+  "server": [
+   "CasterSkillsPoe2Tests.Sparks_of_one_cast_hit_a_target_once_a_second",
+   "InfusionsPoe2Tests.Spark_fires_a_circle",
+   "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
+   "CasterBasicsPoe2Tests.It_deals_the_damage_of_its_level",
+   "CasterBasicsPoe2Tests.It_is_critical_at_exactly_its_chance",
+   "CasterDetailsPoe2Tests.Sparks_infused_circle_deals_its_own_damage_at_its_own_chance",
+   "CasterQualityPoe2Tests.A_spark_hits_again_once_the_casts_first_second_is_over",
+   "CasterQualityPoe2Tests.Sparks_fly_faster",
+   "CasterFurtherSetsPoe2Tests.A_further_sets_critical_chance_adds_to_the_main_ones"
+  ]
+ }
+}

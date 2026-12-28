@@ -24,12 +24,19 @@ public sealed class Poe2ModTable
     public const string DefaultPath = "data/poe2/mods.json";
     public const string Prefix = "prefix", Suffix = "suffix", Corrupted = "corrupted";
 
+    /// <summary>The stats that no magnitude, catalyst or effect raises (Stats.IsScalable false), of the crafting data.</summary>
+    public IReadOnlySet<string> Unscalable { get => field ?? Poe2CraftingData.Shared.Unscalable; set; }
+
+    /// <summary>The mods without a row here (a base's own) that a catalyst of each tag raises, of the crafting data.</summary>
+    public IReadOnlyDictionary<string, IReadOnlySet<ushort>> QualityTags { get => field ?? Poe2CraftingData.Shared.QualityTags; set; }
+
     /// <summary>The pools a mod comes from (mods.json "source").</summary>
     public const string Regular = "regular", Desecrated = "desecrated", CorruptedPool = "corrupted",
-        CorruptionUpgrade = "corruption_upgrade", Essence = "essence";
+        CorruptionUpgrade = "corruption_upgrade", Essence = "essence", Coin = "coin";
 
-    /// <summary>Mods.Domain / BaseItemTypes.ModDomain: equipment, flasks and charms, jewels.</summary>
-    public const int ItemDomain = 1, FlaskDomain = 2, JewelDomain = 11, DesecratedDomain = 28;
+    /// <summary>Mods.Domain / BaseItemTypes.ModDomain: equipment, flasks and charms, jewels, waystones, sanctum relics, tablets.</summary>
+    public const int WaystoneDomain = 6, RelicDomain = 8, TabletDomain = 36;
+    public const int ItemDomain = 1, FlaskDomain = 2, JewelDomain = 11, DesecratedDomain = 28, ConquerorDomain = 30, CoinDomain = 40;
 
     /// <summary>A stat a mod sets, rolled between <paramref name="Min"/> and <paramref name="Max"/>.</summary>
     public sealed record ModStat(string Id, int Min, int Max);
@@ -47,11 +54,15 @@ public sealed class Poe2ModTable
         IReadOnlyList<string> Families, IReadOnlyList<ModStat> Stats, IReadOnlyList<(string Tag, int Weight)> SpawnWeights,
         (int Value, int BasePercent)? Gold = null, string Source = Regular, int Domain = ItemDomain,
         IReadOnlyList<string>? ModTags = null, IReadOnlyList<string>? AddsTags = null,
-        IReadOnlyList<(string Essence, IReadOnlyList<string> Classes)>? Essences = null, IReadOnlyList<string>? Guessed = null)
+        IReadOnlyList<(string Essence, IReadOnlyList<string> Classes)>? Essences = null, IReadOnlyList<string>? Guessed = null,
+        WrapMod? Wraps = null)
     {
         public bool IsAffix => Kind is Prefix or Suffix;
         public bool HasModTag(string tag) => ModTags?.Contains(tag) == true;
     }
+
+    /// <summary>What a mod is on gloves worn as Fists of Stone (<see cref="Poe2HandWraps"/>): mods.json "wraps".</summary>
+    public sealed record WrapMod(string Id, ushort Hash, IReadOnlyList<ModStat> Stats);
 
     /// <summary>Which mods a roll may draw beyond the item's own rules: the pool (<paramref name="Source"/>), a lowest mod
     /// level (<paramref name="MinimumLevel"/>: the Greater and Perfect orbs' "minimum modifier level"), a mod tag the mod
@@ -76,15 +87,19 @@ public sealed class Poe2ModTable
     public static readonly Poe2ModTable Empty = new([]);
 
     private readonly IReadOnlyList<Mod> _mods;
+    private readonly IReadOnlyDictionary<(string Source, int Domain), Mod[]> _pools;   // in the table's order
     private readonly IReadOnlyList<Word> _words;
     private readonly Dictionary<ushort, Mod> _byHash;
     private readonly Dictionary<string, Mod> _byId;
+    private readonly Dictionary<ushort, WrapMod> _wraps;
 
     public Poe2ModTable(IEnumerable<Mod> mods, IEnumerable<Word>? words = null)
     {
         _mods = [.. mods];
         _words = [.. words ?? []];
+        _pools = _mods.GroupBy(m => (m.Source, m.Domain)).ToDictionary(g => g.Key, g => g.ToArray());
         _byHash = _mods.GroupBy(m => m.Hash).ToDictionary(g => g.Key, g => g.First());
+        _wraps = _mods.Where(m => m.Wraps is not null).GroupBy(m => m.Wraps!.Hash).ToDictionary(g => g.Key, g => g.First().Wraps!);
         _byId = _mods.GroupBy(m => m.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
     }
 
@@ -93,6 +108,7 @@ public sealed class Poe2ModTable
     public IReadOnlyList<Word> Words => _words;
 
     public Mod? ByHash(ushort hash) => _byHash.GetValueOrDefault(hash);
+    public WrapMod? WrapByHash(ushort hash) => _wraps.GetValueOrDefault(hash);
     public Mod? ById(string id) => _byId.GetValueOrDefault(id);
 
     /// <summary>The mods by the file, with the rare name words of <see cref="WordsFile"/> beside it; an empty table
@@ -101,8 +117,9 @@ public sealed class Poe2ModTable
     {
         if (!File.Exists(path)) return Empty;
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        return new(doc.RootElement.EnumerateArray().Select(ReadMod).ToList(),
-            LoadWords(Path.Combine(Path.GetDirectoryName(path) ?? "", WordsFile)));
+        string directory = Path.GetDirectoryName(path) ?? "";
+        return new(Poe2ModExperiments.Switched(doc.RootElement.EnumerateArray().Select(ReadMod).ToList(), directory),
+            LoadWords(Path.Combine(directory, WordsFile)));
     }
 
     static Mod ReadMod(JsonElement m)
@@ -121,7 +138,9 @@ public sealed class Poe2ModTable
             m.TryGetProperty("domain", out var d) ? d.GetInt32() : ItemDomain,
             Strings(m, "modTags"), Strings(m, "addsTags"),
             m.TryGetProperty("essences", out var e) ? [.. e.EnumerateArray().Select(x => (x[0].GetString()!, (IReadOnlyList<string>)[.. x[1].EnumerateArray().Select(c => c.GetString()!)]))] : null,
-            [.. weights.Where(w => w.GetArrayLength() > 2).Select(w => w[0].GetString()!)]);
+            [.. weights.Where(w => w.GetArrayLength() > 2).Select(w => w[0].GetString()!)],
+            m.TryGetProperty("wraps", out var h) ? new WrapMod(h.GetProperty("id").GetString()!, (ushort)h.GetProperty("hash").GetInt32(),
+                [.. h.GetProperty("stats").EnumerateArray().Select(s => new ModStat(s[0].GetString()!, s[1].GetInt32(), s[2].GetInt32()))]) : null);
     }
 
     static List<Word> LoadWords(string path)
@@ -165,16 +184,45 @@ public sealed class Poe2ModTable
     public static int Weight(Mod mod, IReadOnlyCollection<string> tags) => WeightOf(mod.SpawnWeights, tags);
 
     /// <summary>The mod domain of an item with these tags (BaseItemTypes.ModDomain, which the tags follow): flasks and
-    /// charms ("flask") <see cref="FlaskDomain"/>, jewels ("jewel") <see cref="JewelDomain"/>, the rest
-    /// <see cref="ItemDomain"/>.</summary>
+    /// charms ("flask") <see cref="FlaskDomain"/>, jewels ("jewel") <see cref="JewelDomain"/>, waystones ("map")
+    /// <see cref="WaystoneDomain"/>, tablets ("tower_augment") <see cref="TabletDomain"/>, relics ("small_sanctum_relic" …)
+    /// <see cref="RelicDomain"/>, the rest <see cref="ItemDomain"/>.</summary>
     public static int DomainOf(IReadOnlyCollection<string> tags) =>
-        tags.Contains("flask") ? FlaskDomain : tags.Contains("jewel") ? JewelDomain : ItemDomain;
+        tags.Contains("flask") ? FlaskDomain : tags.Contains("jewel") ? JewelDomain : tags.Contains("map") ? WaystoneDomain
+        : tags.Contains("tower_augment") ? TabletDomain : tags.Any(t => t.EndsWith("_sanctum_relic", StringComparison.Ordinal)) ? RelicDomain : ItemDomain;
 
     /// <summary>The domain of an item type (<see cref="DomainOf(IReadOnlyCollection{string})"/> of its tags).</summary>
     public static int DomainOf(Poe2Items.ItemType type) => DomainOf(TagsOf(type));
 
     /// <summary>A type's tags ("default" without any).</summary>
-    public static IReadOnlyCollection<string> TagsOf(Poe2Items.ItemType type) => type.Tags is { } t ? t.ToHashSet() : ["default"];
+    public static IReadOnlyCollection<string> TagsOf(Poe2Items.ItemType type)
+    {
+        if (type.Tags is not { } own) return ["default"];
+        var tags = own.ToHashSet();
+        foreach (var made in type.Implicits ?? []) if (ImplicitTags.TryGetValue(made.Id, out var more)) tags.UnionWith(more);
+        return tags;
+    }
+
+    // Mods.Tags of the bases' implicit modifiers, which mods.json leaves out: the Grasping Mails' "Can roll Ring Modifiers". (The Twisted
+    // Empyrean maces' forbid spell modifiers that no mace has.)
+    static readonly IReadOnlyDictionary<string, string[]> ImplicitTags = new Dictionary<string, string[]>
+    {
+        ["ItemCanAlsoRollRingMods"] = ["ring", "genesis_tree_caster", "genesis_tree_minion"],
+    };
+
+    /// <summary>With the tag that a warping rune in one of the item's sockets adds: "Can roll Chronomancy modifiers" on boots and the like.</summary>
+    public static IReadOnlyCollection<string> TagsOf(Item item, Poe2Items.ItemType type) =>
+        [.. TagsOf(type), .. item.Sockets.Select(s => s.Gem is { } g ? WarpingRunes.GetValueOrDefault(g.TypeHash) : null).OfType<string>().Distinct()];
+
+    // SoulCoreStats warping_rune_add_item_tag_1 to 6, by the rune's type (Metadata/Items/SoulCores/RuneWarping...Influence) and the tag
+    // that the Mods rows of the same name (TimeInfluence..., SoulInfluence...) have their weight for.
+    static readonly IReadOnlyDictionary<uint, string> WarpingRunes = new Dictionary<uint, string>
+    {
+        [2264727243] = "chronomancy", [2451903626] = "soul", [2399985969] = "berserking", [4040050649] = "marksman", [1533964477] = "decay", [2337311683] = "destruction",
+    };
+
+    /// <summary>Serle's Triumph (RuneWarpingAdditionalSuffix): its item has local_maximum_suffixes_allowed_+ 1.</summary>
+    public const uint AdditionalSuffixRune = 3839221511;
 
     /// <summary>The tags an item with these mods has: its type's and those its mods add (<see cref="Mod.AddsTags"/>).</summary>
     public IReadOnlyCollection<string> ItemTags(IReadOnlyCollection<string> tags, IEnumerable<ItemMod> mods)
@@ -185,6 +233,13 @@ public sealed class Poe2ModTable
         all.UnionWith(adds);
         return all;
     }
+
+    // A pool's mods with a weight for these tags, in the table's order. The tags are those of the bases and what a few mods add: few sets.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (Mod Mod, int Weight)[]> _weighted = new(StringComparer.Ordinal);
+
+    private (Mod Mod, int Weight)[] PoolOf(string source, int domain, IReadOnlyCollection<string> tags) =>
+        _weighted.GetOrAdd(string.Join('|', tags.Order(StringComparer.Ordinal).Prepend(domain.ToString(System.Globalization.CultureInfo.InvariantCulture)).Prepend(source)),
+            _ => [.. (_pools.GetValueOrDefault((source, domain)) ?? []).Select(m => (m, Weight(m, tags))).Where(p => p.Item2 > 0)]);
 
     /// <summary>The mods of <paramref name="kind"/> (null: either affix kind) an item of these tags and level may gain
     /// beside <paramref name="existing"/>, with their weights: of the item's domain and the options' pool, level reached
@@ -200,17 +255,15 @@ public sealed class Poe2ModTable
         var itemTags = ItemTags(tags, existingList);
         int domain = options.Source == Desecrated ? DesecratedDomain : options.Domain ?? DomainOf(tags);
         bool corrupted = options.Source is CorruptedPool or CorruptionUpgrade;
-        foreach (var mod in _mods)
+        foreach (var (mod, weight) in PoolOf(options.Source, domain, itemTags))
         {
-            if (mod.Source != options.Source || mod.Domain != domain) continue;
             if (kind is not null ? mod.Kind != kind : corrupted ? mod.Kind != Corrupted : !mod.IsAffix) continue;
             if (mod.Level > itemLevel || mod.Level < options.MinimumLevel) continue;
             if (have.Any(h => h.Hash == mod.Hash) || mod.Families.Any(families.Contains)) continue;
             if (options.RequiredModTag is { } need && !mod.HasModTag(need)) continue;
             if (options.ExcludedModTag is { } not && mod.HasModTag(not)) continue;
             if (options.Filter is { } filter && !filter(mod)) continue;
-            int weight = Weight(mod, itemTags);
-            if (weight > 0) yield return (mod, weight);
+            yield return (mod, weight);
         }
     }
 
@@ -259,28 +312,31 @@ public sealed class Poe2ModTable
     // ---- affix limits and whole-item rolls (wave 69) ----
 
     /// <summary>A rarity's prefixes (and as many suffixes) before implicits move them: magic 1, rare 3 (Rarity.datc64's
-    /// magic 1–2 and rare 4–6 mods), a rare jewel 2 (jewels have at most four mods); flasks and charms are never rare, so
+    /// magic 1–2 and rare 4–6 mods), a rare jewel 2 (jewels have at most four mods), a rare tablet 2
+    /// ("a default maximum of 4 modifiers", web:poe2wiki.net/wiki/Precursor_tablet; the even split is inferred from the jewels); flasks and charms are never rare, so
     /// the magic limit holds for them. Any other rarity is given the magic limit (as before wave 69).</summary>
     public static int BaseAffixLimit(Poe2Items.ItemType type, ItemRarity rarity) => rarity switch
     {
         ItemRarity.Rare => DomainOf(type) switch
         {
-            JewelDomain => 2,
-            FlaskDomain => Poe2Currency.MagicAffixes,
+            JewelDomain or TabletDomain => 2,
+            FlaskDomain or RelicDomain => Poe2Currency.MagicAffixes,
             _ => Poe2Currency.RareAffixes,
         },
         _ => Poe2Currency.MagicAffixes,
     };
 
-    /// <summary>Whether an item of the type can be of the rarity: flasks and charms are normal or magic only.</summary>
+    /// <summary>Whether an item of the type can be of the rarity: flasks and charms are normal or magic only, and so are relics
+    /// (inferred: no rare one is known) and tablets: "You must unlock an Atlas Passive Skill to use this item on a Tablet"
+    /// (CurrencyPerItemClassConditions: Regal, Alchemy, Exalted and Chaos Orbs), and the server has no atlas passives.</summary>
     public static bool AllowsRarity(Poe2Items.ItemType type, ItemRarity rarity) =>
-        rarity != ItemRarity.Rare || DomainOf(type) != FlaskDomain;
+        rarity != ItemRarity.Rare || DomainOf(type) is not (FlaskDomain or TabletDomain or RelicDomain);
 
     /// <summary>The prefixes and suffixes an item still has room for under <paramref name="rarity"/>'s limits
-    /// (<see cref="Poe2Currency.AffixLimits"/>, which the implicits move).</summary>
+    /// (<see cref="Poe2Currency.AffixLimits"/>, which some modifiers move).</summary>
     public (int Prefixes, int Suffixes) OpenAffixes(Item item, Poe2Items.ItemType type, ItemRarity rarity)
     {
-        var (maxPrefixes, maxSuffixes) = Poe2Currency.AffixLimits(item, type, rarity);
+        var (maxPrefixes, maxSuffixes) = Poe2Currency.AffixLimits(item, type, rarity, this);
         var explicits = item.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
         return (maxPrefixes - explicits.Count(m => KindOf(m) == Prefix), maxSuffixes - explicits.Count(m => KindOf(m) == Suffix));
     }
@@ -300,7 +356,7 @@ public sealed class Poe2ModTable
             _ => "",
         };
         if (open == "" || kind is not null && open is not null && open != kind) return null;
-        return Roll(TagsOf(type), Math.Max(1, (int)item.ItemLevel), kind ?? open, item.Mods, random, options);
+        return Roll(TagsOf(item, type), Math.Max(1, (int)item.ItemLevel), kind ?? open, item.Mods, random, options);
     }
 
     /// <summary>Up to <paramref name="count"/> new explicit mods, one after another as <see cref="RollAffix"/> rolls them
@@ -321,7 +377,7 @@ public sealed class Poe2ModTable
     /// <summary>A corrupted implicit for the item (the Vaal Orb's outcome that adds one): from <see cref="CorruptedPool"/>
     /// by the item's tags, as an enchantment; null when none fits.</summary>
     public ItemMod? RollCorruptedImplicit(Item item, Poe2Items.ItemType type, Random random) =>
-        Roll(TagsOf(type), Math.Max(1, (int)item.ItemLevel), Corrupted, item.Mods.Where(m => m.Section == ModSection.Enchant), random,
+        Roll(TagsOf(item, type), Math.Max(1, (int)item.ItemLevel), Corrupted, item.Mods.Where(m => m.Section == ModSection.Enchant), random,
             new ModRollOptions(CorruptedPool, Domain: DomainOf(type)));
 
     /// <summary>The tiers of the mod's ladder an item of these tags can roll: the mods of its pool, kind, ModType and

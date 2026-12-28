@@ -58,9 +58,9 @@ public sealed record TriggerBeamData(int Row, int RelocateMax, int RelocateMin, 
 
 /// <summary>One type a SpawnObject row can create (a MiscObjects row): its .ot type path, the components the client
 /// deserializes, its shared states and timers, its Animated .ao and that .ao's default clip with its length and contact
-/// times (ms).</summary>
+/// times (ms), and the monster variety its type preloads, which it turns into.</summary>
 public sealed record SpawnedObjectType(string Id, string Type, string[]? Components = null, int[]? SharedStates = null,
-    int SharedTimers = 0, string? Model = null, string? Clip = null, int? ClipMs = null, int[]? ContactMs = null);
+    int SharedTimers = 0, string? Model = null, string? Clip = null, int? ClipMs = null, int[]? ContactMs = null, string? Becomes = null);
 
 /// <summary>
 /// A SpawnObject row (data/poe2/bosses.json "spawn"): the placement reference (+0x24; SpawnObject::GetPlacementReference
@@ -93,10 +93,10 @@ public sealed class GeometryTriggerRun
 {
     readonly GeometryTriggerData _d;
     readonly Random _random;
-    readonly (int X, int Y) _origin;
-    readonly (double X, double Y) _unit;
+    (int X, int Y) _origin;
+    (double X, double Y) _unit;
     // The direction as the client keeps it (+0x464, an integer grid vector): the line scales it (0x14016cc10).
-    readonly (int X, int Y) _direction;
+    (int X, int Y) _direction;
     double _anglePrevious, _distancePrevious;
 
     /// <param name="caster">The caster's cell.</param>
@@ -107,6 +107,13 @@ public sealed class GeometryTriggerRun
     {
         _d = data;
         _random = random;
+        Aim(caster, target, facing);
+    }
+
+    /// <summary>Its origin and its direction anew, for the waves that come, when the boss has turned to its target since.</summary>
+    public void Aim((int X, int Y) caster, (int X, int Y) target, (double X, double Y) facing)
+    {
+        var (data, random) = (_d, _random);
         // The origin (+0x45c, 0x141a0a7e0's table at 0x141a0aef0 on row +0x30 − 2): 2 the caster's cell (0x141a0a9ad),
         // 4 the target location (0x141a0a933), 5 the target object's cell, else that location (0x141a0a8fa: the server's
         // boss actions name no target object), 12 the action's start position, else the caster's cell (0x141a0a9a1: the

@@ -8,13 +8,21 @@ area captures place), with the components the client deserializes for them, and 
   (stride 0x19a) and files each row's Id on its InheritsFrom (+0xd1) .ot, as it files NPCs rows (+0x10). So a row
   without an .ot of its own (MossyBoulder1, the Ezomyte figurines) is created as ObjectTypeHash(Id) with the components
   of InheritsFrom's chain (Metadata/Chests/Chest: Positioned, BaseEvents, Animated, Chest, Stats,
-  ObjectMagicProperties, InteractionAction). Its model is the row's first AOFiles entry (Chest.ot has none).
+  ObjectMagicProperties, InteractionAction). A row whose Id has an .ot of its own is built from that one: the 1.0 client
+  read a StateMachine for the Grelwood's HagCauldron, which its own .ot adds and its InheritsFrom (Chest) lacks, and
+  ended with "Buffer Underflow" on the data without it (2026-12-24, 3 of 3 entries). Its model is the row's first AOFiles entry (Chest.ot has none).
 - The row's columns as read here (the schema names few of them; the rest is a reading of the values, see the wave):
   * `drops` = column _6: 1 for an urn, 0 for its "Empty" twin, 2 for a boulder or a figurine, 4 for a basket, 6 for an
     effigy, 10 for a chest or a strongbox, 20 for a large strongbox; column _42 is 100 x _6 on every ordinary row
     (an item quantity in percent). The server rolls a monster's drop that many times.
   * `breakable` = column _8: true for the urns, boulders, baskets, figurines, barrels (broken by a hit), false for the
     chests, strongboxes and the tutorial chest (opened by a click).
+  * `itemRarity` = the sum of chest_item_rarity_+% of the row's own mods (ModsKeys: 700 to 10000 on the strongboxes and
+    league chests), x their chest_item_rarity_+%_final_from_mod; in percent, null without one. chest_hidden_item_rarity_+%
+    is left out: what it does is not known.
+  * `closesGround`, written where true: the chest is a wall as long as it stands, opened or not (closes_ground below).
+    Column _1 (byte 8) is "opening destroys it": the client takes it for its opening_destroys (0x1420cd630).
+  * `blocks`: its body stops the player's walk (Chest.ot's Positioned is blocking, size 1); `destroyed`: column _1.
   * `minLevel` / `maxLevel`; `effects` the ChestEffects Id (61 "RareChest" on the mossy chests: rarity glows);
     `rarity` the .ot Chest section's rarity (Magic, Rare), "magicOrRare" for the *MagicAndRare rows.
 - Clusters: ChestClusters Id, chests, weights (_2, often empty: equal), min / max count (_3, _4), spread (_5, cells).
@@ -36,6 +44,7 @@ sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
 import dat  # noqa: E402
 import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402  (fetch and load of .ot chains from the Steam bundles)
+from server_objects import body  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "chests.json")
 # The components ChestObjectPoe2 writes.
@@ -54,6 +63,28 @@ def chest_section(text):
     return out
 
 
+def has_hull(model, text):
+    """Whether an .ao has a Hull section, its own or one of a parent's (extends)."""
+    seen, todo = set(), [model]
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        body = text(path) or ""
+        if re.search(r"^\s*Hull\s*\{", body, re.M):
+            return True
+        todo += [p if p.endswith(".ao") else p + ".ao" for p in re.findall(r'^\s*extends\s+"([^"]+)"', body, re.M) if p != "nothing"]
+    return False
+
+
+def closes_ground(components, static, destroyed, hulls):
+    """The client's rule for a chest type (1.0 build 27491293, 0x1420cd210): it becomes static when opening does not
+    destroy it, it has no TriggerableBlockage and every one of its models has a Hull. A static object without a
+    TriggerableBlockage lays its model's Hull on the ground, whatever its state is (0x1421df5c0, 0x14218be80)."""
+    return "TriggerableBlockage" not in components and (static or not destroyed) and bool(hulls) and all(hulls)
+
+
 def main():
     rows = dat.table("Chests")
     effects = [r["Id"] for r in dat.table("ChestEffects")]
@@ -64,7 +95,7 @@ def main():
     for r in rows:   # one row's InheritsFrom starts with a line break
         r["InheritsFrom"] = (r["InheritsFrom"] or "").strip()
     bases = sorted({r["InheritsFrom"] or r["Id"] for r in rows} | set(captured))
-    files = monster_varieties.load(bases)
+    files = monster_varieties.load(sorted(set(bases) | set(by_id)))
     out_types = []
 
     def chest_fields(chain):
@@ -73,10 +104,27 @@ def main():
             fields.update(chest_section(monster_varieties.read_text(p + ".ot")))
         return fields
 
+    # A strongbox also has Functions (no data) and TriggerableBlockage (written as not blocking); no other chest is let in by them.
+    strongboxes = {s["ChestsKey"] for s in dat.table("Strongboxes")}
+    mods, stat_ids = dat.table("Mods"), [r["Id"] for r in dat.table("Stats")]
+
+    def item_rarity(row):
+        plain, final = 0, 1.0
+        for m in (mods[k] for k in (row["ModsKeys"] if row is not None else None) or []):
+            for i in range(1, 9):
+                if m[f"Stat{i}"] is None:
+                    break
+                stat, value = stat_ids[m[f"Stat{i}"]], m[f"Stat{i}Value"][0]
+                if stat == "chest_item_rarity_+%":
+                    plain += value
+                elif stat == "chest_item_rarity_+%_final_from_mod":
+                    final *= max(0, 1 + value / 100)
+        return round(((1 + plain / 100) * final - 1) * 100) or None
+
     def entry(type_id, base, row):
         m = ot_components.merge(base, files, {})
         comps = m["components"][:m["read"]]
-        if m["missing"] or "Chest" not in comps or not set(comps) <= WRITABLE:
+        if m["missing"] or "Chest" not in comps or not set(comps) <= (WRITABLE | {"TriggerableBlockage", "Functions"} if row is not None and row["_row"] in strongboxes else WRITABLE):
             return None
         fields = chest_fields(m["chain"])
         rarity = fields.get("rarity", "").capitalize() or None
@@ -92,24 +140,27 @@ def main():
              "minLevel": row["MinLevel"] if row is not None else 0,
              "maxLevel": row["MaxLevel"] if row is not None else 100,
              "effects": effects[row["ChestEffectsKey"]] if row is not None and row["ChestEffectsKey"] is not None else None,
-             "rarity": rarity, "objectSize": int(size) if size and size.isdigit() else 1,
+             "rarity": rarity, "itemRarity": item_rarity(row), "objectSize": int(size) if size and size.isdigit() else 1,
+             # The player's walk stops at it (server_objects.body); opening destroys it, and the body with it.
+             "blocks": body(m) is not None,
+             "destroyed": bool(row["_1"]) if row is not None else fields.get("opening_destroys", "false").lower() == "true",
              "opensDestroys": fields.get("opening_destroys", "false").lower() == "true",
              "sharedStates": m["shared_states"]}
+        # Row byte 8 (_1) takes the place of the .ot's opening_destroys in the client (0x1420cd630).
+        models = row["AOFiles"] if row is not None and row["AOFiles"] else [m["animated_object"]] if m["animated_object"] else []
+        monster_varieties.fetch(models)
+        if closes_ground(comps, m["positioned"].get("static") == "true", row["_1"] if row is not None else e["opensDestroys"],
+                         [has_hull(p, monster_varieties.read_text) for p in models]):
+            e["closesGround"] = True
         # The per_player_quest_flag_state rules (Una's Lute Box: open 1 with UnaLuteQuestDeliveredLute): those states
         # follow the player's flags, not the opening (ChestObjectPoe2.Open / ForFlags).
         if m["quest_flag_states"]:
             e["questFlagStates"] = m["quest_flag_states"]
-        # A row whose Id has an .ot of its own with other components than InheritsFrom's (HagCauldron: its .ot adds a
-        # StateMachine, its InheritsFrom is Chest): which one the register's entry builds is not known.
-        if base != type_id and type_id in files:
-            own = ot_components.merge(type_id, files, {})
-            if own["components"][:own["read"]] != comps:
-                e["ambiguous"] = own["components"][:own["read"]]
         return e
 
     seen = set()
     for r in rows:
-        e = entry(r["Id"], r["InheritsFrom"] or r["Id"], r)
+        e = entry(r["Id"], r["Id"] if files.get(r["Id"]) else r["InheritsFrom"] or r["Id"], r)
         if e:
             out_types.append(e)
             seen.add(r["Id"])

@@ -73,9 +73,9 @@ public static class Poe2FlaskRules
     {
         int increased = Get(local, "local_charges_added_+%") + kind switch
         {
-            Kind.Life => Get(player, "flask_charges_gained_+%") + Get(player, "life_flask_charges_gained_+%"),
-            Kind.Mana => Get(player, "flask_charges_gained_+%") + Get(player, "mana_flask_charges_gained_+%"),
-            _ => Get(player, "charm_charges_gained_+%"),
+            Kind.Life => Get(player, "charges_gained_+%") + Get(player, "flask_charges_gained_+%") + Get(player, "life_flask_charges_gained_+%"),
+            Kind.Mana => Get(player, "charges_gained_+%") + Get(player, "flask_charges_gained_+%") + Get(player, "mana_flask_charges_gained_+%"),
+            _ => Get(player, "charges_gained_+%") + Get(player, "charm_charges_gained_+%"),
         };
         double more = kind switch
         {
@@ -88,12 +88,12 @@ public static class Poe2FlaskRules
     }
 
     /// <summary>The charges a flask or charm generates per minute: the item's <c>local_flask_gain_X_charges_every_minute</c>
-    /// and the player's <c>generate_x_charges_for_{life_flasks,mana_flasks,charms,any_flask}_per_minute</c>.</summary>
+    /// and the player's <c>generate_x_charges_for_{life_flasks,mana_flasks,life_and_mana_flasks,charms,any_flask}_per_minute</c>.</summary>
     public static int ChargesPerMinute(Kind kind, IReadOnlyDictionary<string, int>? local, IReadOnlyDictionary<string, int>? player) =>
         Get(local, "local_flask_gain_X_charges_every_minute") + kind switch
         {
-            Kind.Life => Get(player, "generate_x_charges_for_life_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
-            Kind.Mana => Get(player, "generate_x_charges_for_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
+            Kind.Life => Get(player, "generate_x_charges_for_life_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
+            Kind.Mana => Get(player, "generate_x_charges_for_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_life_and_mana_flasks_per_minute") + Get(player, "generate_x_charges_for_any_flask_per_minute"),
             _ => Get(player, "generate_x_charges_for_charms_per_minute"),
         };
 
@@ -101,8 +101,7 @@ public static class Poe2FlaskRules
     /// A use of a flask or charm with its mods and the player's stats.
     /// </summary>
     /// <param name="MaxCharges">The charges it holds: ComponentCharges × (100 + local_max_charges_+%) / 100.</param>
-    /// <param name="PerUse">The charges a use takes: ComponentCharges PerCharge × (100 + local_charges_used_+% + the global
-    /// and the kind's "charges used") / 100, at least 1.</param>
+    /// <param name="PerUse">The charges a use takes (<see cref="ChargesPerUse"/>).</param>
     /// <param name="Life">The life it recovers in all (0 for a mana flask or a charm).</param>
     /// <param name="Mana">The mana it recovers in all.</param>
     /// <param name="Seconds">The time the recovery takes (the life flask's 3 s, faster with recovery speed and rate).</param>
@@ -113,6 +112,32 @@ public static class Poe2FlaskRules
     public sealed record Use(int MaxCharges, int PerUse, double Life, double Mana, double Seconds, double Instant, double LifeCost,
         double ManaCost, double CharmSeconds);
 
+    /// <summary>What a flask's or charm's own stats and quality make of its base, as the client's item panel has it: the life
+    /// (0x142b39d00) and mana (0x142b39de0) recovered, base × (1 + its increases) × (1 + quality), life × its "more" too, and the
+    /// tenths of a second its recovery takes or a charm's effect lasts (0x142b39f50: a flask's × (1 + duration) / (1 + recovery
+    /// speed), a charm's × (1 + duration + quality)), each to the nearest whole number.</summary>
+    public static (int Life, int Mana, int Tenths) OwnValues(Poe2Items.FlaskValues flask, int quality, IReadOnlyDictionary<string, int>? local)
+    {
+        const float Percent = 0.01f;
+        static int Whole(float v) => (int)(v + 0.5f);
+        float fine = quality * Percent + 1;
+        if (KindOf(flask) == Kind.Charm)
+            return (0, 0, Whole(Math.Max(0, flask.RecoveryTenths * (fine + Get(local, "local_charm_duration_+%") / 100f))));
+        int amount = Get(local, "local_flask_amount_to_recover_+%");
+        float life = ((amount + Get(local, "local_flask_life_to_recover_+%")) * Percent + 1) * flask.LifePerUse
+            * (Get(local, "local_flask_life_to_recover_+%_final") * Percent + 1) * fine;
+        float mana = Get(local, "unique_local_flask_recovers_no_mana") != 0 ? 0
+            : ((amount + Get(local, "local_flask_mana_to_recover_+%")) * Percent + 1) * flask.ManaPerUse * fine;
+        float tenths = flask.RecoveryTenths * (Get(local, "local_flask_duration_+%") / 100f + 1) / Math.Max(Percent, Get(local, "local_flask_recovery_speed_+%") * Percent + 1)
+            * (Get(local, "local_flask_duration_+%_final") / 100f + 1);
+        return (Whole(Math.Max(0, life)), Whole(Math.Max(0, mana)), Whole(Math.Max(0, tenths)));
+    }
+
+    /// <summary>The charges a use takes: the base's × (1 + the player's "charges used") × (1 + the item's), rounded down (the
+    /// client's 0x142b3e350), at least 1.</summary>
+    public static int ChargesPerUse(Poe2Items.FlaskValues flask, IReadOnlyDictionary<string, int>? local, int player) =>
+        Math.Max(1, (int)((Get(local, "local_charges_used_+%") / 100f + 1) * ((player / 100f + 1) * flask.PerCharge)));
+
     /// <summary>The use of <paramref name="flask"/> (an item of quality <paramref name="quality"/>) with its local stats and
     /// the player's; <paramref name="lowLife"/> and <paramref name="lowMana"/> are the player's state when it is used.</summary>
     public static Use UseOf(Poe2Items.FlaskValues flask, int quality, IReadOnlyDictionary<string, int>? local,
@@ -120,40 +145,46 @@ public static class Poe2FlaskRules
     {
         var kind = KindOf(flask);
         int max = flask.MaxCharges * (100 + Get(local, "local_max_charges_+%")) / 100;
-        int used = Get(local, "local_charges_used_+%") + kind switch
+        var own = OwnValues(flask, quality, local);
+        int used = kind switch
         {
             Kind.Life => Get(player, "flask_charges_used_+%"),
             Kind.Mana => Get(player, "flask_charges_used_+%") + Get(player, "flask_mana_charges_used_+%"),
             _ => Get(player, "charm_charges_used_+%"),
         };
-        int perUse = Math.Max(1, flask.PerCharge * (100 + used) / 100);
+        int perUse = ChargesPerUse(flask, local, used);
         if (kind == Kind.Charm)
         {
-            int duration = 100 + Get(local, "local_charm_duration_+%") + quality + Get(player, "charm_duration_+%");
-            return new(max, perUse, 0, 0, 0, 0, 0, 0, Math.Max(0, flask.RecoveryTenths / 10.0 * duration / 100));
+            return new(max, perUse, 0, 0, 0, 0, 0, 0, own.Tenths / 10.0 * Math.Max(0, 100 + Get(player, "charm_duration_+%")) / 100);
         }
-        int common = 100 + quality + Get(local, "local_flask_amount_to_recover_+%") + Get(player, "flask_life_and_mana_to_recover_+%");
+        // The player's part is one factor of its own: the client's calculators add its increases up and multiply their "more" into
+        // one percentage (0x1427af1d0 for life), apart from the item's own amount. That the use multiplies the two is ours.
+        // "{0}% more Recovery if used while on Low Life" (or Mana) is a factor by its text; the client reads it nowhere.
+        int common = 100 + Get(player, "flask_life_and_mana_to_recover_+%");
         double life = 0, mana = 0;
         if (kind == Kind.Life && Get(player, "base_life_flasks_do_not_recover_life") == 0)
-        {
-            int more = common + Get(local, "local_flask_life_to_recover_+%") + Get(player, "flask_life_to_recover_+%")
-                + (lowLife ? Get(local, "local_flask_amount_to_recover_+%_when_on_low_life") + Get(player, "life_recovery_+%_from_flasks_while_on_low_life") : 0);
-            life = flask.LifePerUse * Math.Max(0, more) / 100.0;
-        }
+            life = own.Life * Math.Max(0, common + Get(player, "flask_life_to_recover_+%")
+                    + (lowLife ? Get(player, "life_recovery_+%_from_flasks_while_on_low_life") : 0)) / 100.0
+                * (100 + (lowLife ? Get(local, "local_flask_amount_to_recover_+%_when_on_low_life") : 0)) / 100.0
+                * Math.Max(0, 100 + Get(player, "unique_body_armour_life_flask_life_recovery_+%_final")) / 100.0;
         if (kind == Kind.Mana)
-        {
-            int more = common + Get(local, "local_flask_mana_to_recover_+%") + Get(player, "flask_mana_to_recover_+%")
-                + (lowMana ? Get(local, "local_flask_amount_to_recover_+%_when_on_low_mana") : 0);
-            mana = flask.ManaPerUse * Math.Max(0, more) / 100.0;
-        }
-        int rate = 100 + Get(local, "local_flask_recovery_speed_+%")
-            + (kind == Kind.Life ? Get(player, "flask_life_recovery_rate_+%") : Get(player, "flask_mana_recovery_rate_+%"));
-        double seconds = flask.RecoveryTenths / 10.0 * 100 / Math.Max(1, rate);
+            mana = own.Mana * Math.Max(0, common + Get(player, "flask_mana_to_recover_+%")) / 100.0
+                * (100 + (lowMana ? Get(local, "local_flask_amount_to_recover_+%_when_on_low_mana") : 0)) / 100.0;
+        // The keystones' flask factors: Oasis 30 % more, Eternal Youth 50 % less life, Vaal Pact none (Poe2PassiveStats).
+        var (lifeMore, manaMore) = Poe2PassiveStats.FlaskMore(player);
+        (life, mana) = (life * lifeMore, mana * manaMore);
+        int rate = 100 + (kind == Kind.Life ? Get(player, "flask_life_recovery_rate_+%") : Get(player, "flask_mana_recovery_rate_+%"));
+        // "{0}% increased Flask Effect Duration" (virtual_flask_duration_+%, 0x1427afc20; only the client's sheet reads it): the same recovery
+        // over a longer time, as the flask's own duration has it. That it is a factor beside the flask's own is ours.
+        double seconds = own.Tenths / 10.0 * 100 / Math.Max(1, rate) * Math.Max(0, 100 + Get(player, "flask_duration_+%")) / 100;
         bool full = Get(local, "local_flask_recovers_instantly") != 0
             || (kind == Kind.Life && (Get(player, "life_flask_recovery_is_instant") != 0
                 || (lowLife && Get(player, "life_flask_recovery_is_instant_while_on_low_life") != 0)))
             || (kind == Kind.Mana && lowMana && Get(player, "mana_flask_recovery_is_instant_while_on_low_mana") != 0);
-        double instant = full ? 1 : Math.Clamp(Get(local, "local_flask_recovery_amount_%_to_recover_instantly") / 100.0, 0, 1);
+        // The player's "of Flask Recovery applied Instantly" adds to the flask's own (by its text, the client reads neither).
+        double instant = full ? 1 : Math.Clamp((Get(local, "local_flask_recovery_amount_%_to_recover_instantly")
+            + Get(player, "flask_recovery_amount_%_to_recover_instantly")
+            + (kind == Kind.Life && lowLife ? Get(player, "life_flask_recovery_amount_%_to_recover_instantly_while_on_low_life") : 0)) / 100.0, 0, 1);
         double manaCost = life * Get(local, "local_flask_removes_%_of_life_recovery_from_mana_on_use") / 100.0;
         double lifeCost = mana * Get(local, "local_flask_removes_%_of_mana_recovery_from_life_on_use") / 100.0;
         return new(max, perUse, life, mana, seconds, instant, lifeCost, manaCost, 0);

@@ -3,9 +3,9 @@ namespace GameServer.Core.World;
 /// <summary>
 /// Server-side estimate of a PoE2 player walking in a direction (C→S 0x63, PORTING-POE2.md waves 12 and 14): in lockstep
 /// the client walks in a straight line at its walking speed from the cell of the server's last echo until the next one,
-/// and the next echo (S→C 0x64) must carry the cell it reached, or the client is put back there. With the area's
-/// walkability the walk stops at walls the way the client's does: a blocked step slides along the wall on the free axis
-/// (live 2026-11-03: a held diagonal walk ran on along x at full speed), and a step with no free axis waits there.
+/// and the next echo (S→C 0x64) must carry the cell it reached, or the client is put back there. Where a wall or a body is
+/// ahead the client walks its own path search's way, which <see cref="Steer"/> answers. Without that (no walk values for the
+/// area) a blocked step slides along the wall on the free axis, and a step with no free axis waits there; the client does neither.
 /// </summary>
 public sealed class DirectionWalk
 {
@@ -13,14 +13,45 @@ public sealed class DirectionWalk
     /// 2026-11-03: about 3.7 cells per 100 ms along an axis).</summary>
     public const double DefaultSpeed = 37;
 
+    /// <summary>The client's re-path timer for an object with a Player component (<c>0x141e50c3a</c>).</summary>
+    public const double RepathSeconds = 0.05;
+
+    /// <summary>The time between two searches: <see cref="RepathSeconds"/>, which a client rounds up to its frames (0.067 s at 30 a second).</summary>
+    public double RepathEvery { get; init; } = RepathSeconds;
+
+    /// <summary>Asked every <see cref="RepathEvery"/> of a walk in a direction, with the walker's cell, where it is while it walks
+    /// (in cells, a cell's middle at the whole number; null when it stood), its way and the time:
+    /// the cells to head for one after the other, none when there is no way (it stands), null to walk straight on.</summary>
+    public Func<(int X, int Y), (double X, double Y)?, (double X, double Y), double, IReadOnlyList<(int X, int Y)>?>? Steer { get; init; }
+
+    /// <summary>Whether a step from a cell into another is refused on a way <see cref="Steer"/> gave: by a body, as the client's step
+    /// check does. The walker then goes on along one axis, as at a closed cell's corner.</summary>
+    public Func<(int X, int Y), (int X, int Y), bool>? Refuses { get; init; }
+    private double _steerUntil = double.NegativeInfinity;
+    private IReadOnlyList<(int X, int Y)>? _steer;
+    private int _leg;
+    private bool _noWay;
+    // Whether it walks a leg now, somewhere between two cells.
+    private bool _moves;
+
     // The longest step checked against the walkability, in cells: short enough not to cross a one-cell wall corner.
     private const double MaxStep = 0.25;
 
     private double _speed;
     private double _slowdown;   // 0: none
+    // Cells a second with the slowdown of an action performed while walking.
+    private double Going => _speed * (1 - _slowdown);
     private double _remaining = double.PositiveInfinity;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
+    // The way walked now: the direction, unless a turn limit makes the walker come round to it. Degrees a second.
+    private double _headX, _headY;
+    private double? _turnRate;
+    // The places of the last moments, for Passed; none in Peek's copy.
+    private List<(double At, double X, double Y)>? _past = [];
+    private const double PastSeconds = 0.5;
+    // The cosine from which the client takes the new direction at once (0x1421ff9b3).
+    private const double TurnDone = 0.99;
 
     /// <summary>Starts standing in cell (<paramref name="x"/>, <paramref name="y"/>), at its centre. Without
     /// <paramref name="walkable"/> the walk goes through everything.</summary>
@@ -28,6 +59,21 @@ public sealed class DirectionWalk
     {
         if (!(speed > 0) || double.IsInfinity(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         (_x, _y, _speed, _walkable) = (x + 0.5, y + 0.5, speed, walkable);
+    }
+
+    /// <summary>The way so far in cells, from cell to cell, by whatever moved the walker: as the client adds up its player's cells
+    /// for <c>skill_unusable_until_moved_X_distance</c> (0x142469530, once a frame).</summary>
+    public double Moved { get; private set; }
+
+    private void MoveTo(double x, double y)
+    {
+        var from = Here;
+        _moves = true;
+        (_x, _y) = (x, y);
+        var to = Here;
+        if (to == from) return;
+        double dx = to.X - from.X, dy = to.Y - from.Y;
+        Moved += Math.Sqrt(dx * dx + dy * dy);
     }
 
     public bool Walking => _dx != 0 || _dy != 0;
@@ -47,6 +93,23 @@ public sealed class DirectionWalk
         _speed = speed;
     }
 
+    /// <summary>From <paramref name="now"/> a new direction turns the walk by at most this many degrees a second (a
+    /// sprint; client 0x1421ff900: each frame the walk turns towards the direction by the rate, the shorter way, and
+    /// takes it once within acos 0.99); null: at once.</summary>
+    public void LimitTurn(double? degreesPerSecond, double now)
+    {
+        Advance(now);
+        _turnRate = degreesPerSecond;
+        if (degreesPerSecond is null) (_headX, _headY) = (_dx, _dy);
+    }
+
+    /// <summary>The way the walker faces when a turn limit begins (the direction itself without one).</summary>
+    public void Head(double dx, double dy)
+    {
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        if (length > 0) (_headX, _headY) = (dx / length, dy / length);
+    }
+
     /// <summary>Walks <paramref name="slowdown"/> (0 to below 1) slower than <see cref="Speed"/> from <paramref name="now"/>:
     /// the penalty of an action performed while walking, apart from the speed itself.</summary>
     public void SetSlowdown(double slowdown, double now)
@@ -64,14 +127,45 @@ public sealed class DirectionWalk
         return Here;
     }
 
+    /// <summary>The place reached at <paramref name="now"/>, within its cell.</summary>
+    public (double X, double Y) Position(double now)
+    {
+        Advance(now);
+        return (_x, _y);
+    }
+
+    /// <summary>The cell <see cref="Cell"/> would give at <paramref name="now"/> and whether the walk still goes on
+    /// there, without walking on: asked by a reader, the walk's own steps stay as they were.</summary>
+    public ((int X, int Y) Cell, bool Walking) Peek(double now)
+    {
+        var copy = (DirectionWalk)MemberwiseClone();
+        copy._past = null;
+        return (copy.Cell(now), copy.Walking);
+    }
+
+    /// <summary><see cref="Peek"/> with the fraction of the cell.</summary>
+    public ((double X, double Y) Position, bool Walking) PeekPosition(double now)
+    {
+        var copy = (DirectionWalk)MemberwiseClone();
+        copy._past = null;
+        return (copy.Position(now), copy.Walking);
+    }
+
+    /// <summary>The cell for who reads a time that may lie ahead of <see cref="Clock"/>: <see cref="Peek"/> then, else <see cref="Cell"/>.</summary>
+    public (int X, int Y) Look(double now) => Clock is not null && now > Clock() + AheadTolerance ? Peek(now).Cell : Cell(now);
+
     /// <summary>Takes a new direction at <paramref name="now"/> (0, 0 stops) and returns the cell the walk reached,
     /// which the echo carries. Only the direction counts, not its length.</summary>
     public (int X, int Y) Turn(int dx, int dy, double now)
     {
         var here = Cell(now);
         _remaining = double.PositiveInfinity;
+        _steerUntil = double.NegativeInfinity;   // a new direction searches at once
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
+        bool turns = _turnRate is not null && Walking && length > 0;
         (_dx, _dy) = length > 0 ? (dx / length, dy / length) : (0, 0);
+        if (!turns) (_headX, _headY) = (_dx, _dy);
+        if (length == 0) _moves = false;
         return here;
     }
 
@@ -90,13 +184,62 @@ public sealed class DirectionWalk
     public void SetCell(int x, int y, double now)
     {
         if (Cell(now) == (x, y)) return;
-        (_x, _y, _since) = (x + 0.5, y + 0.5, Math.Max(_since, now));
+        _steerUntil = double.NegativeInfinity;
+        MoveTo(x + 0.5, y + 0.5);
+        _moves = false;
+        _since = Math.Max(_since, now);
+        Remember(now);
+    }
+
+    /// <summary>Moves the walker over, and the way it came with it: it was beside the way it was thought to go.</summary>
+    public void MoveOver(double dx, double dy, double now)
+    {
+        Advance(now);
+        for (int i = 0; i < (_past?.Count ?? 0); i++) _past![i] = (_past[i].At, _past[i].X + dx, _past[i].Y + dy);
+        MoveTo(_x + dx, _y + dy);
+        _moves = false;
+        _since = Math.Max(_since, now);
+        Remember(now);
+    }
+
+    /// <summary>Whether the walker was in a cell, or beside it, during the last <paramref name="seconds"/>.</summary>
+    public bool Passed(int x, int y, double seconds, double now) => BesideWay(x, y, seconds, now) is var (dx, dy) && Math.Max(Math.Abs(dx), Math.Abs(dy)) <= 1;
+
+    /// <summary>How far a cell's middle lies from the nearest place the walker was in during the last <paramref name="seconds"/>.</summary>
+    public (double X, double Y) BesideWay(int x, int y, double seconds, double now)
+    {
+        Advance(now);
+        double cx = x + 0.5, cy = y + 0.5;
+        if (_past is not [.., var last]) return (cx - _x, cy - _y);
+        (double X, double Y) least = (double.PositiveInfinity, double.PositiveInfinity);
+        for (int i = _past.Count - 1; ; i--)
+        {
+            // The straight way between two of its places, as far as it is recent.
+            var from = i > 0 ? _past[i - 1] : _past[i];
+            double dx = last.X - from.X, dy = last.Y - from.Y, square = dx * dx + dy * dy;
+            double oldest = last.At > from.At ? Math.Clamp((now - seconds - from.At) / (last.At - from.At), 0, 1) : 0;
+            double t = square > 0 ? Math.Clamp(((cx - from.X) * dx + (cy - from.Y) * dy) / square, oldest, 1) : 1;
+            (double X, double Y) off = (cx - from.X - dx * t, cy - from.Y - dy * t);
+            if (Math.Max(Math.Abs(off.X), Math.Abs(off.Y)) < Math.Max(Math.Abs(least.X), Math.Abs(least.Y))) least = off;
+            if (i <= 0 || from.At <= now - seconds) return least;
+            last = from;
+        }
+    }
+
+    private void Remember(double now)
+    {
+        if (_past is null) return;
+        while (_past.Count > 1 && _past[1].At < now - PastSeconds) _past.RemoveAt(0);
+        _past.Add((now, _x, _y));
     }
 
     /// <summary>Puts the walker in a cell, standing (e.g. the client reported where it is).</summary>
     public void Place(int x, int y, double now)
     {
-        (_x, _y, _since, _dx, _dy) = (x + 0.5, y + 0.5, now, 0, 0);
+        MoveTo(x + 0.5, y + 0.5);
+        _moves = false;
+        (_since, _dx, _dy) = (now, 0, 0);
+        Remember(now);
     }
 
     // A delayed tick must never carry a click past its waypoint. Keyboard turns stay unbounded.
@@ -106,16 +249,76 @@ public sealed class DirectionWalk
         double dx = x + 0.5 - _x, dy = y + 0.5 - _y;
         _remaining = Math.Sqrt(dx * dx + dy * dy);
         (_dx, _dy) = _remaining > 0 ? (dx / _remaining, dy / _remaining) : (0, 0);
+        (_headX, _headY) = (_dx, _dy);
     }
 
-    private (int X, int Y) Here => ((int)Math.Floor(_x), (int)Math.Floor(_y));
+    /// <summary>The share of the speed walked while the player acts (<see cref="Poe2ActionPace"/>), null for all of it.</summary>
+    /// <remarks>A pace carries the one before it, so taking a new one does not change the way so far.</remarks>
+    public Poe2ActionPace? Pace { get; set; }
+
+    private (int X, int Y) Here => CellOf(_x, _y);
+
+    // The way to a cell's edge adds up a hair short of it or past it, depending on the times the walk was asked at: a place that
+    // close to the edge is in the next cell either way, so looking ahead gives the cell the walk itself gets to.
+    private static (int X, int Y) CellOf(double x, double y) => ((int)Math.Floor(x + EdgeTolerance), (int)Math.Floor(y + EdgeTolerance));
+    private const double EdgeTolerance = 1e-6;
+
+    /// <summary>The owner's time while it works, infinite otherwise. Asking the walk for a later one walks it there, so the next
+    /// echo puts the player ahead of the client: who looks ahead uses <see cref="Peek"/>.</summary>
+    public Func<double>? Clock { get; init; }
+
+    /// <summary>Told of a walk asked for more than a frame later than <see cref="Clock"/>; the tests set <see cref="ThrowAhead"/> instead.</summary>
+    public Action<string>? AskedAhead { get; set; }
+    public static bool ThrowAhead { get; set; }
+    private const double AheadTolerance = 1 / 30.0;
+
+    private void NoteAhead(double now)
+    {
+        if (_past is null || Clock is null || Clock() is var clock && !(now > clock + AheadTolerance)) return;
+        if (!ThrowAhead && AskedAhead is null) return;
+        var callers = new System.Diagnostics.StackTrace(2, false).GetFrames().Select(f => f.GetMethod()?.Name).Take(6);
+        string text = FormattableString.Invariant($"the player's walk was asked {now - clock:0.000} s ahead: {string.Join(" < ", callers)}");
+        if (ThrowAhead) throw new InvalidOperationException(text);
+        AskedAhead!(text);
+    }
 
     private void Advance(double now)
     {
-        double elapsed = now - Math.Max(_since, _pausedUntil);
+        NoteAhead(now);
+        if (_past is { Count: 0 }) Remember(Math.Min(_since, now));
+        Move(now);
+        if (_past is [.., var last] && (now > last.At || (_x, _y) != (last.X, last.Y))) Remember(now);
+    }
+
+    private void Move(double now)
+    {
+        double from = Math.Max(_since, _pausedUntil), elapsed = now - from;
         _since = Math.Max(_since, now);
         if (elapsed <= 0 || !Walking) return;
-        double distance = _speed * (1 - _slowdown) * elapsed;
+        if (Steer is not null && double.IsPositiveInfinity(_remaining))
+        {
+            for (double t = from; t < now && Walking;)
+            {
+                if (t >= _steerUntil)
+                {
+                    (_steer, _steerUntil) = (Steer(Here, _moves ? (_x - 0.5, _y - 0.5) : null, (_headX, _headY), t), t + RepathEvery);
+                    _leg = 0;
+                    _noWay = _steer is { Count: 0 };
+                    if (_noWay) _moves = false;
+                }
+                double until = Math.Min(now, _steerUntil), way = Going * (Pace?.Seconds(t, until) ?? until - t);
+                double part = 1;
+                if (_steer is not null)
+                {
+                    part = HeadFor(way);
+                    if ((_headX, _headY) != (_dx, _dy)) TurnHead((until - t) * part);
+                }
+                else AdvanceDistance(way);
+                t = part >= 1 ? until : t + (until - t) * part;
+            }
+            return;
+        }
+        double distance = Going * (Pace?.Seconds(from, now) ?? elapsed);
         if (!double.IsFinite(distance)) return;
         distance = Math.Min(distance, _remaining);
         _remaining -= distance;
@@ -123,32 +326,79 @@ public sealed class DirectionWalk
         if (_remaining <= 0) (_dx, _dy) = (0, 0);
     }
 
+    // From waypoint to waypoint: the part of the distance until the last one, from where the way on is searched at once.
+    private double HeadFor(double distance)
+    {
+        if (_noWay || !(distance > 0)) return 1;
+        for (double left = distance; left > 1e-9;)
+        {
+            var cell = _steer![_leg];
+            double dx = cell.X + 0.5 - _x, dy = cell.Y + 0.5 - _y, far = Math.Sqrt(dx * dx + dy * dy);
+            if (far <= 1e-9)
+            {
+                if (++_leg < _steer.Count) continue;
+                _steerUntil = double.NegativeInfinity;
+                return 1 - left / distance;
+            }
+            double step = Math.Min(Math.Min(left, MaxStep), far);
+            left -= step;
+            (dx, dy) = (dx / far * step, dy / far * step);
+            if (_walkable is null && Refuses is null) MoveTo(_x + dx, _y + dy);
+            // The client goes from cell to cell of its line; this straight way can touch the corner of a closed one beside it.
+            else if (!Go(dx, dy) && !(Math.Abs(dx) >= Math.Abs(dy) ? Part(dx, 0) || Part(0, dy) : Part(0, dy) || Part(dx, 0))) return 1;
+        }
+        return 1;
+
+        bool Part(double x, double y) => (x != 0 || y != 0) && Go(x, y);
+        bool Go(double x, double y)
+        {
+            var next = CellOf(_x + x, _y + y);
+            if (Refuses is not null && next != Here && Refuses(Here, next)) return false;
+            if (_walkable is not null) return TryStep(x, y);
+            MoveTo(_x + x, _y + y);
+            return true;
+        }
+    }
+
     private void AdvanceDistance(double distance)
     {
-        if (_walkable is null)
-        {
-            (_x, _y) = (_x + _dx * distance, _y + _dy * distance);
-            return;
-        }
         while (distance > 0)
         {
-            double step = Math.Min(distance, MaxStep);
+            bool turning = (_headX, _headY) != (_dx, _dy);
+            double step = _walkable is null && !turning ? distance : Math.Min(distance, MaxStep);
             distance -= step;
-            if (!TryStep(_dx * step, _dy * step) && !Slide(step))
+            if (turning) TurnHead(step / Going);
+            if (_walkable is null) MoveTo(_x + _headX * step, _y + _headY * step);
+            else if (!TryStep(_headX * step, _headY * step) && !Slide(step))
             {
                 // A click has a finite destination. Stop on contact instead of walking in
                 // place until its distance budget runs out. WASD keeps the held direction.
                 if (double.IsFinite(_remaining)) _remaining = 0;
+                // A walker still coming round to its direction turns on against the wall: the client turns by its frame
+                // time (0x1421ffa01, set at 0x14220028a), not by the way gone.
+                else if (turning) continue;
                 return;
             }
         }
     }
 
+    private void TurnHead(double seconds)
+    {
+        double dot = _headX * _dx + _headY * _dy, turn = (_turnRate ?? double.PositiveInfinity) * Math.PI / 180 * seconds;
+        if (dot > TurnDone || turn >= Math.Acos(Math.Max(dot, -1)))
+        {
+            (_headX, _headY) = (_dx, _dy);
+            return;
+        }
+        var (sin, cos) = Math.SinCos(_headX * _dy - _headY * _dx < 0 ? -turn : turn);
+        (_headX, _headY) = (_headX * cos - _headY * sin, _headX * sin + _headY * cos);
+    }
+
     // Against a wall: the free axis at full speed, the walk's larger component first.
     private bool Slide(double step)
     {
-        (double X, double Y) along = (Math.Sign(_dx) * step, 0), across = (0, Math.Sign(_dy) * step);
-        if (Math.Abs(_dy) > Math.Abs(_dx)) (along, across) = (across, along);
+        (double X, double Y) along = (Math.Sign(_headX) * step, 0), across = (0, Math.Sign(_headY) * step);
+        if (Math.Abs(_headY) > Math.Abs(_headX)) (along, across) = (across, along);
         return (along != (0, 0) && TryStep(along.X, along.Y)) || (across != (0, 0) && TryStep(across.X, across.Y));
     }
 
@@ -159,13 +409,13 @@ public sealed class DirectionWalk
     {
         double x = _x + dx, y = _y + dy;
         var here = Here;
-        int nextX = (int)Math.Floor(x), nextY = (int)Math.Floor(y);
+        var (nextX, nextY) = CellOf(x, y);
         if (_walkable!(here.X, here.Y))
         {
             if ((nextX, nextY) != here && !_walkable(nextX, nextY)) return false;
             if (nextX != here.X && nextY != here.Y && !(_walkable(nextX, here.Y) && _walkable(here.X, nextY))) return false;
         }
-        (_x, _y) = (x, y);
+        MoveTo(x, y);
         return true;
     }
 }

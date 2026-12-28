@@ -28,14 +28,19 @@ public static class Poe2ServerObjects
     /// "monster"), null for any other type.</param>
     /// <param name="BaseEvents">The .ot chain's BaseEvents keys (server_objects.py's "baseEvents", written since
     /// 2026-12-01; null in an older file).</param>
+    /// <param name="MaximumLife">The .ot's Stats base_maximum_life, of a type with a Life that is no monster; else 0.</param>
     /// <param name="Blocking">Positioned's quest-flag blocking (quest_objects.py's "blocking", since 2026-12-04), or
     /// null for a type that does not block by quest flags.</param>
+    /// <param name="Interaction">The sizes of the client's interaction range (since 2026-12-25; null in an older file).</param>
+    /// <param name="Body">The body that stops a walk (server_objects.py's "body", since 2026-12-27): its size and flags, or null
+    /// for a type without one and in an older file.</param>
     /// <param name="ClientMade">BaseEvents <c>no_serialise</c> without <c>server_only</c> (quest_objects.py's "clientMade"):
     /// the client makes the object itself, so it is never sent (<see cref="Poe2QuestBlocking.Held"/>).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
         int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null,
-        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null, bool ClientMade = false)
+        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null, uint MaximumLife = 0,
+        InteractionKeys? Interaction = null, Poe2QuestBlocking.Keys? Body = null, bool ClientMade = false)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -49,9 +54,13 @@ public static class Poe2ServerObjects
 
     /// <summary>A type's BaseEvents <c>serialisation_start_flag</c>, or null: the object is sent only to a character
     /// with that flag (the Grelwood's <c>FarrowTreeOfSoulsSummon</c>: ExpeditionQuestCatacombsUnlocked), as a summoned
-    /// ally's <see cref="ServerObjectPoe2.AppearFlag"/>.</summary>
-    /// <param name="BossCheckpoint">Its <c>set_boss_checkpoint</c> (<see cref="ServerObjectPoe2.IsBossCheckpoint"/>).</param>
+    /// ally's <see cref="ServerObjectPoe2.AppearFlag"/>; and its <c>set_boss_checkpoint</c>
+    /// (<see cref="ServerObjectPoe2.IsBossCheckpoint"/>).</summary>
     public sealed record BaseEventsKeys(string? SerialisationStartFlag = null, bool BossCheckpoint = false);
+
+    /// <summary>A type's Positioned <c>object_size</c> (a monster-shaped NPC's: its MonsterVarieties ObjectSize, which the
+    /// Monster component writes over it) and its InteractionAction's <c>interaction_distance_override</c> (0: none).</summary>
+    public sealed record InteractionKeys(int Size, int Distance = 0);
 
     /// <summary>A monster-shaped NPC's MonsterVarieties row and LifeMultiplier (percent): its type carries the Monster
     /// component, so the client builds it from a <c>"&lt;Id&gt;@&lt;level&gt;"</c> type S→C 0x21 registers
@@ -72,6 +81,9 @@ public static class Poe2ServerObjects
         return WithBaseTalks(rows).ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>The types of a list inside another file.</summary>
+    public static IReadOnlyList<ObjectType> Read(JsonElement rows) => rows.Deserialize<ObjectType[]>(JsonOptions) ?? [];
+
     /// <summary>The components whose 0x2f7 data is empty (<see cref="ServerObjectPoe2.Blob"/>): where they stand in the
     /// list does not move a byte.</summary>
     static readonly HashSet<string> NoData = ["BaseEvents", "Pathfinding", "Functions", "ControlZone", "HideoutDoodad"];
@@ -85,8 +97,7 @@ public static class Poe2ServerObjects
     /// object_types_check.py (its .ot chain resolves, BaseEvents server_only and not client_only / no_serialise, the
     /// list is the merge's; build 26744644 has no .otc). With <paramref name="liveLayoutsOnly"/> a later type is kept
     /// only when an Act 1 type, whose blobs the client read live, has its <see cref="Layout"/> (55 + 16 of 161; the
-    /// rest only reorder or drop live components). A later type with a ControlZone gets it written
-    /// (<see cref="ServerObjectPoe2.AllowControlZone"/>: no data, its readers are `ret 0`). One note per type left out.
+    /// rest only reorder or drop live components). One note per type left out.
     /// </summary>
     public static IReadOnlyDictionary<string, ObjectType> WithLater(IReadOnlyDictionary<string, ObjectType> act1,
         IReadOnlyList<ObjectType> later, bool liveLayoutsOnly, List<string> notes)
@@ -101,7 +112,6 @@ public static class Poe2ServerObjects
                 notes.Add($"{t.Id}: layout {Layout(t.Components)} not seen live (Game_POE2_LATER_OBJECTS=live)");
                 continue;
             }
-            if (t.Components.Contains("ControlZone")) ServerObjectPoe2.AllowControlZone(t.Id);
             merged[t.Id] = t;
         }
         return merged;
@@ -156,24 +166,42 @@ public static class Poe2ServerObjects
         return new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. defaults.Select(s => s.Default)])
             {
                 StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
-                SharedTimers = type.SharedTimers,
-                AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? type.BaseEvents?.SerialisationStartFlag,
+                SharedTimers = type.SharedTimers, MaximumLife = type.MaximumLife,
+                AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? Poe2QuestObjects.Windows.GetValueOrDefault(type.Id).From
+                    ?? type.BaseEvents?.SerialisationStartFlag,
                 InPlaceParts = Poe2QuestTriggers.PlayedInPlace.GetValueOrDefault(type.Id) ?? [],
-                DirtyFlags = DirtyFlagsOf(type.Talk),
-                GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id) ?? [],
+                DirtyFlags = Poe2QuestObjects.WalkOff.Contains(type.Id) ? new HashSet<string>() : DirtyFlagsOf(type.Talk),
+                GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id)
+                    ?? (Poe2QuestObjects.Windows.GetValueOrDefault(type.Id).Until is { } until ? [until] : []),
                 AwaitsSummon = Poe2QuestObjects.IsSummoned(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
-                Blocking = type.Blocking,
-                IsBossCheckpoint = type.BaseEvents?.BossCheckpoint ?? false,
+                Blocking = type.Blocking, Body = type.Body, Interaction = type.Interaction, IsBossCheckpoint = type.BaseEvents?.BossCheckpoint == true,
             };
     }
 
     /// <summary>The flags of the options whose script sends their NPC's change in place
-    /// (<see cref="Poe2QuestTriggers.DirtyScript"/>): each such option's start, script and finish flags.</summary>
+    /// (<see cref="Poe2QuestTriggers.DirtyScript"/>): each such option's start, script (delayed ones too) and finish flags,
+    /// and for a reward the flag of having taken it, which comes with the pick in the reward window (the caravan's Asala walks
+    /// to the council then: MarakethMatriarchWalk.ot's on_transition).</summary>
     public static IReadOnlySet<string> DirtyFlagsOf(IEnumerable<NpcTalk>? talk) =>
         (talk ?? []).Where(t => Poe2QuestTriggers.DirtyScript(t.Script))
-            .SelectMany(t => t.StartFlags.Concat(t.DelayedFlags.Select(d => d.Flag)).Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
+            .SelectMany(t => t.StartFlags.Concat(t.DelayedFlags.Select(d => d.Flag)).Concat(t.FinishFlags)
+                .Concat(t.Category == "QuestReward" ? (t.Excludes ?? []).Where(f => f.EndsWith("Taken", StringComparison.Ordinal)) : []))
+            .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Why the server cannot create a type, or null when it can.</summary>
+    public static string? LeftOut(ObjectType t)
+    {
+        if (t.Monster is null ? !ServerObjectPoe2.CanSerialize(t.Components, t.MaximumLife) : !ServerObjectPoe2.CanSerializeMonster(t.Components))
+            return $"components {string.Join(", ", t.Components)} not written";
+        // A Preload carries nothing, but a file older than "baseEvents" does not say whether the type waits for a
+        // serialisation_start_flag (FarrowTreeOfSoulsSummon does): such a type is left out until it is regenerated.
+        if (t.Monster is null && t.Components.Contains("Preload") && t.BaseEvents is null)
+            return "a Preload and no \"baseEvents\" in the file: not written " +
+                   "(rerun python scripts/re/poe2/server_objects.py and quest_objects.py)";
+        return null;
+    }
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)
@@ -188,22 +216,15 @@ public static class Poe2ServerObjects
         foreach (var o in objects)
         {
             if (!types.TryGetValue(o.Type, out var t)) continue;
-            if (t.Monster is null ? !ServerObjectPoe2.CanSerialize(t.Id, t.Components) : !ServerObjectPoe2.CanSerializeMonster(t.Components))
+            if (LeftOut(t) is { } reason)
             {
-                if (skipped.Add(t.Id)) notes.Add($"{t.Id}: components {string.Join(", ", t.Components)} not written");
-                continue;
-            }
-            // A Preload carries nothing, but a file older than "baseEvents" does not say whether the type waits for a
-            // serialisation_start_flag (FarrowTreeOfSoulsSummon does): such a type is left out until it is regenerated.
-            if (t.Monster is null && t.Components.Contains("Preload") && t.BaseEvents is null)
-            {
-                if (skipped.Add(t.Id)) notes.Add($"{t.Id}: a Preload and no \"baseEvents\" in the file: not written " +
-                                                 "(rerun python scripts/re/poe2/server_objects.py)");
+                if (skipped.Add(t.Id)) notes.Add($"{t.Id}: {reason}");
                 continue;
             }
             var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height };
             placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
+        placed.AddRange([.. Poe2Ghosts.Of(objects, placed)]);
         return placed;
     }
 

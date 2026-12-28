@@ -153,7 +153,7 @@ public static class InstancePassivesPoe2
             new(tree, OtherTreeAction.Refund, BinaryPrimitives.ReadUInt16BigEndian(m[3..]));
     }
 
-    public const ushort AscendancyChoiceId = 0x41;
+    public const ushort AscendancyChoiceId = 0x41, FirstAscendancyChoiceId = 0x40;
     public const int AscendancyChoiceLength = 4;
 
     /// <summary>C→S 0x41 (4 bytes; sender 0x140d0bfd0, next to the "AscendancyChoiceResponse" string; class 0x14339fd58,
@@ -163,8 +163,6 @@ public static class InstancePassivesPoe2
     /// message.</summary>
     public static byte? ReadAscendancyChoice(ReadOnlySpan<byte> m) =>
         m.Length == AscendancyChoiceLength && m[0] == 0 && m[1] == AscendancyChoiceId ? m[3] : null;
-
-    public const ushort FirstAscendancyChoiceId = 0x40;
 
     /// <summary>C→S 0x40 (wire 0x45 on 1.0, sender 0x1424f7f80; the class and the fields of 0x41): the row picked by a
     /// character without an ascendancy, and any row with a BaseAscendancy (the Abyssal Lich). Null for any other

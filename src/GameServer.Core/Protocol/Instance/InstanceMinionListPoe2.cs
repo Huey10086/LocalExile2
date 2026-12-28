@@ -35,14 +35,32 @@ public static class InstanceMinionListPoe2
         : Poe2SkillKinds.IsSkeleton(varietyId) ? 9                      // SkeletonMinion
         : varietyId == Poe2SkillKinds.Of("RaiseZombiePlayer")?.Variety ? 7              // ZombieMinion
         : varietyId == Poe2SkillKinds.Of("SummonInfernalHoundPlayer")?.Variety ? 59     // InfernalFamiliar
-        : null;
+        : ByVariety.TryGetValue(varietyId, out uint row) ? row : null;
+
+    // The same of the other skills' varieties: the GrantedEffects' minionType in 1.0.1's gems.json (the totems' is 6, SkillTotem). Solerai's
+    // spirits and the Ravenous Swarm name none there: they stay out of the list.
+    private static readonly Dictionary<string, uint> ByVariety = Rows(
+        (100, "SummonAzmerianWolfPlayer"), (66, "WolfPackPlayer"), (98, "HyenaCacklePlayer"), (116, "WerewolfPackPlayer"), (105, "SummonMistRavenPlayer"),
+        (99, "SummonSpiralingConspiracyPlayer"), (73, "RhoaMountPlayer"), (60, "SummonWaterDjinnPlayer"), (61, "SummonFireDjinnPlayer"),
+        (62, "SummonSandDjinnPlayer"), (6, "SummonMetaTotemSpellTotemPlayer"), (6, "AncestralWarriorTotemPlayer"), (6, "IzarosPrototypePlayer"),
+        (6, "ShockwaveTotemPlayer"), (6, "DarkEffigyPlayer"), (6, "FlameEffigyPlayer"), (6, "ArtilleryBallistaPlayer"), (6, "SiegeBallistaPlayer"),
+        (6, "MetaMortarCannonPlayer"), (85, Poe2SkillKinds.WildProtector), (84, Poe2SkillKinds.ManifestWeapon), (58, Poe2SkillKinds.DemonMagus),
+        (113, Poe2SkillKinds.KeeperOfTheFlame));
+
+    private static Dictionary<string, uint> Rows(params (uint Row, string Effect)[] rows)
+    {
+        var all = new Dictionary<string, uint>(StringComparer.Ordinal) { [Poe2Squire.Variety] = 71 };     // SquireCompanionPlayer, also while its switch is off
+        foreach (var (row, effect) in rows)
+            if (Poe2SkillKinds.Of(effect)?.Variety is { } variety) all.TryAdd(variety, row);
+        return all;
+    }
 
     /// <summary>The changes, in order: u8 flags, the two values, u16 count, and per change u32 object, u32 skill, u16 action
     /// (compared for one other skill only: 0), u32 MinionType row, u8 (1 plays an event on the minion when it is removed: 0),
     /// u32 entry, u8 what it does. All little-endian.</summary>
     public static byte[] Update(uint playerId, IReadOnlyList<Change> changes)
     {
-        var w = new BlobWriter().U8(HasMinions).U32(NoValue).U32(NoValue).U16(checked((ushort)changes.Count));
+        var w = new BlobWriter().U8((byte)(HasMinions | InstanceGemsPoe2.ActorKeepsAim)).U32(NoValue).U32(NoValue).U16(checked((ushort)changes.Count));
         foreach (var c in changes)
             w.U32(c.Id).U32(c.SkillId).U16(0).U32(c.Type).U8(0).U32(c.Id).U8(c.Removed ? Remove : Add);
         return InstanceProgressionPoe2.ComponentUpdate(playerId, InstanceGemsPoe2.ActorComponent, w.ToArray());

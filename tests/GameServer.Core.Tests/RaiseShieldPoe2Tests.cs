@@ -31,7 +31,7 @@ public class RaiseShieldPoe2Tests
         [new(1, 12552, [15958], new(0, 0, [new(-2000, 0)]))], SkillTypes: Types, Weapons: [12, 28, 29, 27])], []);
 
     // A block roll never comes up: the shield's own chance is 1 % and every roll is 99.
-    sealed class NoBlock : Random { public override int Next(int max) => max - 1; }
+    sealed class NoBlock : SteadyRandom { public override int Next(int max) => max - 1; }
 
     static InstanceSessionPoe2 World(Poe2Items.ItemType? offHand, int zombieX = 205, IEnumerable<int>? slots = null, int damage = 3)
     {
@@ -184,11 +184,11 @@ public class RaiseShieldPoe2Tests
     {
         if (!Checked) return;
         var stats = Assert.Single(World(Shield).PlayerSkills, s => s.Id == Grant).RecordStats!;
-        Assert.Contains((0x4616u, 1), stats);         // can_perform_skill_while_moving
-        Assert.Contains((0x460fu, -50), stats);       // movement_speed_+%_final_while_performing_action
-        Assert.Contains((0x4651u, 160), stats);       // its acceleration per second
-        Assert.Contains((0x45a9u, 100), stats);       // the turn's duration
-        Assert.DoesNotContain(stats, e => e.Key == 0x4d0d);
+        Assert.Contains((Poe2Build.Stat(0x4615), 1), stats);         // can_perform_skill_while_moving
+        Assert.Contains((Poe2Build.Stat(0x460e), -50), stats);       // movement_speed_+%_final_while_performing_action
+        Assert.Contains((Poe2Build.Stat(0x4650), 160), stats);       // its acceleration per second
+        if (Poe2Build.Is101) Assert.Contains((Poe2Build.Stat(0x45a8), 100), stats);       // the turn's duration
+        Assert.DoesNotContain(stats, e => e.Key == Poe2Build.Stat(0x4d0b));
         Assert.Equal(stats.Count, stats.Select(e => e.Key).Distinct().Count());
     }
 

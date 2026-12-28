@@ -15,26 +15,31 @@ namespace GameServer.Core.Protocol.Instance;
 /// What counts as the player's: what the use's handling and the player's ticks schedule (<see cref="_playerWork"/>), and
 /// the scheduled entries those run schedule in turn; the pending melee and bolt hits, ground bolts, skill hits, area hits
 /// and attack projectiles not released yet; the held skill's next action at the end of the last one; the waiting use at
-/// the moments the client's queue rule can change its answer (.ActionQueue.cs). An attack projectile in flight is still
-/// stepped on the beat (its touch time is not worked out ahead).
+/// the moments the client's queue rule can change its answer (.ActionQueue.cs); what an attack projectile in flight meets
+/// before the next beat (<see cref="FlightDueAt"/>).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Whether the Gateway ends frames as long as the time they cover, and ends one at once around the answers
     /// to the client's messages and around the player's due work (<see cref="Poe2FrameClock"/>; env
     /// <c>Game_POE2_PRECISE_FRAMES</c>, on unless "0", which brings back the fixed 33 ms beat).</summary>
-    public static bool PreciseFramesDefault { get; } = Environment.GetEnvironmentVariable("Game_POE2_PRECISE_FRAMES") != "0";
+    public static bool PreciseFramesDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PRECISE_FRAMES") != "0";
 
     /// <summary>Whether the Gateway wakes for the player's due work (<see cref="PlayerDueAt"/>, <see cref="DueTick"/>;
     /// env <c>Game_POE2_PLAYER_DUE</c>, on unless "0": the work then waits for the beat's tick, as before). Needs
     /// <see cref="PreciseFramesDefault"/>.</summary>
-    public static bool PlayerDueDefault { get; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_DUE") != "0";
+    public static bool PlayerDueDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PLAYER_DUE") != "0";
+
+    /// <summary>Whether the Gateway also ends the client's frame at a release that sends nothing (<see cref="ReleasesBy"/>,
+    /// <see cref="Poe2FrameClock.Mark"/>; env <c>Game_POE2_RELEASE_FRAMES</c>, off unless "1": that the client else makes its projectile
+    /// late is inferred, and the lab has not compared the two).</summary>
+    public static bool ReleaseFrames { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RELEASE_FRAMES") == "1";
 
     // Set while the player's own work runs: what it schedules is the player's (Scheduled.Player).
     private bool _playerWork;
 
     // The work run as the player's, its messages taken at once (the flag must not outlive the call).
-    private List<byte[]> AsPlayer(Func<IEnumerable<byte[]>> work)
+    internal List<byte[]> AsPlayer(Func<IEnumerable<byte[]>> work)
     {
         bool outer = _playerWork;
         _playerWork = true;
@@ -52,6 +57,7 @@ public sealed partial class InstanceSessionPoe2
             now = GameTime(now);
             double due = double.PositiveInfinity;
             void Take(double t) { if (t < due) due = t; }
+            if (_heldBack.Count > 0) Take(_heldUntil - _pausedSeconds);   // what waits behind an action's start (InstanceSessionPoe2.NamedTargets.cs)
             foreach (var s in _scheduled) if (s.Player) Take(s.At);
             if (_attack is { } a) Take(a.Hit);
             foreach (var f in _flying) Take(f.Hit);
@@ -59,13 +65,70 @@ public sealed partial class InstanceSessionPoe2
             foreach (var h in _skillHits) Take(h.At);
             foreach (var h in _areaHits) Take(h.At);
             if (_slamTravel is { } slam) Take(slam.Landed ? slam.End : slam.Contact);
-            foreach (var p in _skillProjectiles) if (p.Release > now) Take(p.Release);
+            foreach (var p in _skillProjectiles) Take(p.Release > now || p.FromPlayer ? p.Release : FlightDueAt(p) ?? double.PositiveInfinity);
             // The held skill's next action at the end of the last (HeldTick); a stun or a roll holding it ends on the beat.
             if (_held is not null && _attackFreeAt > now) Take(_attackFreeAt);
             if (QueueDueAt(now) is double queued) Take(queued);
             return double.IsFinite(due) ? due + _pausedSeconds : null;
         }
     }
+
+    /// <summary>Whether something of the player's leaves her hand by <paramref name="now"/>: an attack's arrow, a wand's bolt, a cast's release.
+    /// The Gateway then ends the client's frame there (<see cref="Poe2FrameClock.Mark"/>), so that its own projectile starts at that time.</summary>
+    public bool ReleasesBy(double now)
+    {
+        lock (_lock)
+        {
+            now = GameTime(now);
+            return _skillProjectiles.Any(p => p.FromPlayer && p.Release <= now) || _groundBolts.Any(b => b.Release <= now)
+                || _scheduled.Any(s => s is { Player: true, Cancellable: true } && s.At <= now);
+        }
+    }
+
+    // When an arrow in flight next meets something within the coming beat: a body it touches, ground closed to it, or the end of its way.
+    // The client flies it by its own clock, so a strike that waited for the beat came up to 33 ms late, and was then shown at the start of
+    // the beat's frame, up to 33 ms before the drawn arrow was there (Agents/docs/poe2-hit-latency.md, section 7). The points looked at are the
+    // ones ProjectilesTick takes from where the arrow is. Null when the beat finds nothing.
+    private double? FlightDueAt(SkillProjectile p)
+    {
+        if (p.CellsPerSecond <= 0) return null;
+        double span = Math.Min(p.Length - p.Flown, (FrameMs + 2) / 1000.0 * p.CellsPerSecond);
+        double from = p.Release + p.Flown / p.CellsPerSecond, untouched = NoTouchCells(p.Use?.Modifiers);
+        (double X, double Y) at = (p.X + p.Ux * p.Flown, p.Y + p.Uy * p.Flown);
+        List<int>? near = null;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (!MeetsShots(i) || p.Struck.Contains(i) || p.Own.Contains(i)) continue;
+            // Near the way at all: its body, the arrow's, and what the monster itself may walk in a beat (8 cells, more than any walks).
+            var cell = MonsterCell(i, from);
+            double dx = cell.X - at.X, dy = cell.Y - at.Y, along = Math.Clamp(dx * p.Ux + dy * p.Uy, 0, Math.Max(0, span));
+            double room = MonsterBody(i).Size + p.CollisionRadius + ProjectileWidth + 8;
+            if (Math.Pow(dx - p.Ux * along, 2) + Math.Pow(dy - p.Uy * along, 2) <= room * room) (near ??= []).Add(i);
+        }
+        var open = ShotOpen(p.CollisionRadius);
+        for (double along = p.Flown + FlightStep; along < p.Flown + span; along += FlightStep)
+        {
+            double t = p.Release + along / p.CellsPerSecond, x = p.X + p.Ux * along, y = p.Y + p.Uy * along;
+            var cell = ((int)Math.Round(x), (int)Math.Round(y));
+            if (along >= 1 && open?.Invoke(cell.Item1, cell.Item2) == false) return t + FlightRounding;
+            int? size = SizeAt(p, cell, along);
+            if (MeetsAnObject(p, size, x, y, t)) return t + FlightRounding;
+            if (near is null || p.Before + along <= untouched || size is null) continue;
+            foreach (int i in near)
+                if (ProjectileGeometry ? ProjectileTouches(i, cell, size.Value, t) : WithinProjectileWidth(MonsterPosition(i, t), x, y)) return t + FlightRounding;
+        }
+        return p.Flown + span >= p.Length ? p.Release + p.Length / p.CellsPerSecond + FlightRounding : null;
+    }
+
+    // What else than a body ProjectilesTick lets an arrow meet at a point of its way: a tornado, a conduit, a tempest, a rod, a crystal, ice.
+    private bool MeetsAnObject(SkillProjectile p, int? size, double x, double y, double t) =>
+        _tornados.Count > 0 && TornadoAt(p, x, y, t) is not null
+        || _thrownWeapons.Count > 0 && (TempestAt(p, x, y) is not null || ConduitsAt(p, x, y).Any())
+        || size is int own && (_rods.Count > 0 && RodStruckBy(p, own, x, y, t) is not null || CrystalStruckBy(p, own, x, y) is not null
+            || IceAt(((int)Math.Round(x), (int)Math.Round(y)), own, t) is not null);
+
+    // Past the point by a millionth of a second, so that the tick's own way, worked out from the time, has reached it.
+    private const double FlightRounding = 1e-6;
 
     // The next moment after now at which the waiting use's answer can change (ReadyTime's candidates) or it expires.
     private double? QueueDueAt(double now)
@@ -97,23 +160,26 @@ public sealed partial class InstanceSessionPoe2
     /// otherwise and after the player has left.</summary>
     public IReadOnlyList<byte[]> DueTick(double now)
     {
-        lock (_lock)
-        {
-            now = GameTime(now);
-            observationTime = now;
-            if (!InWorld || LeavingTo is not null) return [];
-            RollTick(now);
-            ApproachTick(now);
-            var sent = LandAndRunQueue(now);
-            sent.AddRange(AsPlayer(() => HeldTick(now)));
-            sent.AddRange(AsPlayer(() => AttackTick(now)));
-            sent.AddRange(ScheduledTick(now, playerOnly: true));
-            sent.AddRange(AsPlayer(() => AreaHitTick(now)));
-            sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
-            NotePlayerActions(sent, now);
-            ShieldUpkeep(sent, now);
-            if (measure is not null) MeasurePackets(sent, now);
-            return sent;
-        }
+        lock (_lock) return AfterStarts(Stepping(() => KeepingSheet(() => DueTickLocked(now))), now);
+    }
+
+    private IReadOnlyList<byte[]> DueTickLocked(double now)
+    {
+        now = GameTime(now);
+        observationTime = Math.Max(observationTime, now);
+        if (!InWorld || LeavingTo is not null) return [];
+        RollTick(now);
+        ApproachTick(now);
+        var sent = LandAndRunQueue(now);
+        sent.AddRange(AsPlayer(() => HeldTick(now)));
+        sent.AddRange(AsPlayer(() => AttackTick(now)));
+        sent.AddRange(ScheduledTick(now, playerOnly: true));
+        sent.AddRange(AsPlayer(() => AreaHitTick(now)));
+        sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
+        sent.AddRange(StateStatsChanged(now));
+        NotePlayerActions(sent, now);
+        ShieldUpkeep(sent, now);
+        if (measure is not null) MeasurePackets(sent, now);
+        return sent;
     }
 }

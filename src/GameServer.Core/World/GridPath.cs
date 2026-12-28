@@ -36,24 +36,19 @@ public static class GridPath
     public static List<(int X, int Y)> Route(Func<int, int, bool> walkable, (int X, int Y) from, (int X, int Y) to, double stop,
         int maxNodes = 12000)
     {
-        static long Key((int X, int Y) c) => (long)c.Y << 32 | (uint)c.X;
+        var cells = t_cells ??= new();
+        cells.Begin(walkable);
         int H((int X, int Y) c)
         {
             int dx = Math.Abs(c.X - to.X), dy = Math.Abs(c.Y - to.Y);
             return Straight * Math.Max(dx, dy) + (Diagonal - Straight) * Math.Min(dx, dy);
         }
         bool Done((int X, int Y) c) => Math.Sqrt((double)(c.X - to.X) * (c.X - to.X) + (double)(c.Y - to.Y) * (c.Y - to.Y)) <= stop;
-        bool NextToWall(int x, int y)
-        {
-            for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if (!walkable(x + dx, y + dy)) return true;
-            return false;
-        }
 
-        var cost = new Dictionary<long, int> { [Key(from)] = 0 };
-        var parent = new Dictionary<long, (int X, int Y)>();
-        var open = new PriorityQueue<(int X, int Y), int>();
+        ref var first = ref cells.At(from.X, from.Y);
+        (first.Cost, first.State) = (0, (byte)(first.State | Reached));
+        var open = t_open ??= new();
+        open.Clear();
         open.Enqueue(from, H(from));
         var nearest = from;
         int nearestH = H(from), expanded = 0;
@@ -63,31 +58,87 @@ public static class GridPath
             if (Done(c)) { end = c; break; }
             int h = H(c);
             if (h < nearestH) (nearest, nearestH) = (c, h);
-            int g = cost[Key(c)];
+            int g = cells.At(c.X, c.Y).Cost;
             for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
                     if (dx == 0 && dy == 0) continue;
                     int nx = c.X + dx, ny = c.Y + dy;
-                    if (!walkable(nx, ny)) continue;
-                    if (dx != 0 && dy != 0 && !(walkable(c.X + dx, c.Y) && walkable(c.X, c.Y + dy))) continue;
-                    int ng = g + (dx != 0 && dy != 0 ? Diagonal : Straight) + (NextToWall(nx, ny) ? NearWall : 0);
-                    long k = Key((nx, ny));
-                    if (cost.TryGetValue(k, out int old) && old <= ng) continue;
-                    cost[k] = ng;
-                    parent[k] = c;
+                    if (!cells.Open(nx, ny)) continue;
+                    if (dx != 0 && dy != 0 && !(cells.Open(c.X + dx, c.Y) && cells.Open(c.X, c.Y + dy))) continue;
+                    int ng = g + (dx != 0 && dy != 0 ? Diagonal : Straight) + (cells.NextToWall(nx, ny) ? NearWall : 0);
+                    ref var n = ref cells.At(nx, ny);
+                    if ((n.State & Reached) != 0 && n.Cost <= ng) continue;
+                    n.Cost = ng;
+                    n.State |= Reached | HasParent;
+                    (n.ParentX, n.ParentY) = ((sbyte)-dx, (sbyte)-dy);
                     open.Enqueue((nx, ny), ng + H((nx, ny)));
                 }
         }
         var route = new List<(int X, int Y)>();
-        for (var c = end ?? nearest; ; c = parent[Key(c)])
+        for (var c = end ?? nearest; ;)
         {
             route.Add(c);
-            if (c == from || !parent.ContainsKey(Key(c))) break;
+            ref var n = ref cells.At(c.X, c.Y);
+            if (c == from || (n.State & HasParent) == 0) break;
+            c = (c.X + n.ParentX, c.Y + n.ParentY);
         }
         route.Reverse();
         return route;
     }
+
+    // What a search knows of a cell, asked of the map once: a pack's chase looks at the same cells over and over.
+    const byte Asked = 1, Walkable = 2, AskedWall = 4, ByWall = 8, Reached = 16, HasParent = 32;
+
+    struct Cell { public int Cost; public byte State; public sbyte ParentX, ParentY; }
+
+    // The cells of one search, in pages used again by the next. The pages wrap at 4096 cells, more than any area is wide.
+    sealed class Cells
+    {
+        const int PageBits = 6, PageSide = 1 << PageBits, Pages = 64;
+        readonly Cell[]?[] _pages = new Cell[Pages * Pages][];
+        readonly int[] _usedIn = new int[Pages * Pages];
+        int _search;
+        Func<int, int, bool> _walkable = null!;
+
+        public void Begin(Func<int, int, bool> walkable) => (_search, _walkable) = (_search + 1, walkable);
+
+        public ref Cell At(int x, int y)
+        {
+            int p = (y >> PageBits & Pages - 1) * Pages + (x >> PageBits & Pages - 1);
+            var page = _pages[p] ??= new Cell[PageSide * PageSide];
+            if (_usedIn[p] != _search)
+            {
+                _usedIn[p] = _search;
+                Array.Clear(page);
+            }
+            return ref page[(y & PageSide - 1) * PageSide + (x & PageSide - 1)];
+        }
+
+        public bool Open(int x, int y)
+        {
+            ref var c = ref At(x, y);
+            if ((c.State & Asked) == 0) c.State |= (byte)(_walkable(x, y) ? Asked | Walkable : Asked);
+            return (c.State & Walkable) != 0;
+        }
+
+        public bool NextToWall(int x, int y)
+        {
+            ref var c = ref At(x, y);
+            if ((c.State & AskedWall) == 0)
+            {
+                bool wall = false;
+                for (int dy = -1; dy <= 1 && !wall; dy++)
+                    for (int dx = -1; dx <= 1 && !wall; dx++)
+                        wall = !Open(x + dx, y + dy);
+                c.State |= (byte)(wall ? AskedWall | ByWall : AskedWall);
+            }
+            return (c.State & ByWall) != 0;
+        }
+    }
+
+    [ThreadStatic] static Cells? t_cells;
+    [ThreadStatic] static PriorityQueue<(int X, int Y), int>? t_open;
 
     // Every cell on the straight line between two cells is walkable (sampled every half cell).
     internal static bool Clear(Func<int, int, bool> walkable, (int X, int Y) a, (int X, int Y) b)

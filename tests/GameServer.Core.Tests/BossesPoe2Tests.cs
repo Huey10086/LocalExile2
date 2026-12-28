@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -6,7 +7,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The PoE2 boss framework (PORTING-POE2.md, wave 75): bosses.json, the boss skill records, the scripts and the
 /// session's fight (start, bar, moves, phases, adds, death, reset).</summary>
-public class BossesPoe2Tests
+[Collection(SharedState.Name)]
+public class BossesPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -119,6 +121,28 @@ public class BossesPoe2Tests
     }
 
     [Fact]
+    public void The_fallback_does_not_pick_the_hits_a_move_triggers()
+    {
+        static Poe2Bosses.Boss With(params string[] skills) => Poe2Bosses.Parse($$"""
+            {"bosses":[{"id":"Metadata/Monsters/Test/Boss","row":1,"name":"Test","areas":[{"area":"Test","level":2}],"lifeMultiplier":100,"damageMultiplier":100,
+              "skills":[{{string.Join(",", skills)}}]}]}
+            """).Find("Metadata/Monsters/Test/Boss")!;
+        static IEnumerable<string?> Moves(Poe2Bosses.Boss b) => BossScriptPoe2.FromData(b).Phases.Single().Moves.Select(m => m.Effect);
+        const string melee = """{"effect":1,"id":"TestMelee","active":"melee","castMs":1000,"levels":[[1,1,1]]}""",
+            slam = """{"effect":2,"id":"TestSlam","active":"empty_action_spell","castMs":1000,"levels":[[1,2,2]],"animation":"Slam","cooldownMs":8000}""",
+            part = """{"effect":3,"id":"TestSlamImpact","active":"geometry_spell","castMs":1000,"levels":[[1,3,3]]}""",
+            turn = """{"effect":4,"id":"TestTurn","active":"empty_action_spell","castMs":1000,"levels":[[1,4,4]],"animation":"SpellNovaFire"}""",
+            mace = """{"effect":5,"id":"GAPauliusMaceOfTheGods","active":"geometry_attack","castMs":1000,"levels":[[1,5,5]],"animation":"BossAttack2"}""";
+        Assert.Equal(["TestMelee", "TestSlam"], Moves(With(melee, slam, part)));
+        Assert.Equal(["TestMelee", "TestSlam"], Moves(With(melee, slam, turn, mace)));   // a turn strikes nobody; the mace is left out
+        Assert.Equal(["TestSlamImpact"], Moves(With(part)));   // nothing else to do: better than standing still
+
+        const string charge = """{"effect":6,"id":"TestCharge","active":"table_charge","castMs":1000,"levels":[[1,6,6]],"cooldownMs":17500}""",
+            crash = """{"effect":7,"id":"TestChargeCrash","active":"table_charge","castMs":1000,"levels":[[1,7,7]]}""";
+        Assert.Equal(["TestMelee", "TestCharge"], Moves(With(melee, charge, crash)));   // the charge has its class's animation, the crash is its part
+    }
+
+    [Fact]
     public void A_variety_registered_twice_throws()
     {
         var registry = new BossRegistryPoe2().Add(Beira, new BossScriptPoe2());
@@ -149,10 +173,10 @@ public class BossesPoe2Tests
         {
             string[] components = [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Preload", "ControlZone", "Transitionable"];
             MonsterObjectPoe2.AllowNoDataExtras = false;
-            Assert.False(MonsterObjectPoe2.CanSerialize(components));
+            Assert.Equal(GameServer.Core.Protocol.Poe2Build.Is100, MonsterObjectPoe2.CanSerialize(components));    // pack monsters have them too
             MonsterObjectPoe2.AllowNoDataExtras = true;
             Assert.True(MonsterObjectPoe2.CanSerialize(components));
-            Assert.False(MonsterObjectPoe2.CanSerialize([.. MonsterObjectPoe2.BaseComponents, "NPC"]));
+            Assert.False(MonsterObjectPoe2.CanSerialize([.. MonsterObjectPoe2.BaseComponents, "Chest"]));
 
             var with = new MonsterObjectPoe2(1, 2, 10, components, SharedStates: ["a"]);
             var without = new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Transitionable"], SharedStates: ["a"]);
@@ -160,6 +184,27 @@ public class BossesPoe2Tests
             int built = GameServer.Core.Protocol.Poe2Build.Is100 ? 1 : 0;     // 0.5.5's client builds no Preload, 1.0's does
             Assert.Equal(13 + built, with.ComponentIndex("ControlZone"));
             Assert.Equal(14 + built, with.ComponentIndex("Transitionable"));
+        }
+        finally { MonsterObjectPoe2.AllowNoDataExtras = before; }
+    }
+
+    [Fact]
+    public void The_map_bosses_extra_components_are_written_as_the_client_reads_them()
+    {
+        bool before = MonsterObjectPoe2.AllowNoDataExtras;
+        try
+        {
+            MonsterObjectPoe2.AllowNoDataExtras = true;
+            byte[] plain = new MonsterObjectPoe2(1, 2, 10, MonsterObjectPoe2.BaseComponents).Blob();
+            byte[] Extra(params string[] extra) => new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, .. extra]).Blob()[(plain.Length - 1)..];
+
+            // No bytes, but an index each (Crowbell's SectorEvents, Viper Napuatzi's Brackets).
+            Assert.Equal([0], Extra("SectorEvents", "Brackets", "LimitedLifespan"));
+            Assert.Equal(13, new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "SectorEvents", "StateMachine"]).ComponentIndex("StateMachine"));
+            Assert.Equal([0, 0], Extra("TriggerableBlockage"));                                  // Diamora: not blocking
+            Assert.Equal([Poe2Build.CanInteract, 1, 0xff, 2], Extra("InteractionAction", "NPC", "MinimapIcon")[..^1]);     // Yama; the last byte is the tasks'
+            MonsterObjectPoe2.AllowNoDataExtras = false;
+            Assert.False(MonsterObjectPoe2.CanSerialize([.. MonsterObjectPoe2.BaseComponents, "Brackets"]));
         }
         finally { MonsterObjectPoe2.AllowNoDataExtras = before; }
     }
@@ -187,6 +232,47 @@ public class BossesPoe2Tests
             Assert.Equal(13, after.ComponentIndex("StateMachine"));
         }
         finally { MonsterObjectPoe2.AllowNoDataExtras = before; }
+    }
+
+    // Every boss type has a Preload, which alone kept one out while the framework is off (Game_POE2_BOSSES).
+    [Fact]
+    public void Without_the_framework_a_boss_its_level_places_is_left_out()
+    {
+        var table = new Poe2Bosses([new Poe2Bosses.Boss("Metadata/Monsters/Map/Boss", 1, "Boss", [new("MapX", 65)], null, true, 100, 100, [])]);
+        Poe2Areas.PlacedObject boss = new("Metadata/Monsters/Map/boss", null, null, 1, 1, 0), other = new("Metadata/Monsters/Map/Minion", null, null, 2, 2, 0);
+
+        Assert.Equal([other], table.Without([boss, other]));
+    }
+
+    [Theory]
+    [InlineData("mapboss")]
+    [InlineData("force:mapboss")]                          // MapBackwash's boss.arm
+    [InlineData("force:mapboss1")]                         // MapForge's boss_01.arm
+    [InlineData("mapbossWG")]                              // MapGrimhaven's boss_1.arm
+    [InlineData("force:mapbossWG")]                        // MapDomes' arena_bellringer.arm
+    [InlineData("mapboss1WG")]                             // the Jade Citadel's boss_01.arm
+    [InlineData("Metadata/Monsters/Map/BossMAP")]          // MapVaalCity's Boss_02.arm names its boss itself
+    public void A_maps_boss_stands_at_its_rooms_point_whatever_its_form(string name)
+    {
+        const string Boss = "Metadata/Monsters/Map/BossMAP";
+        var table = new Poe2Bosses([new Poe2Bosses.Boss(Boss, 1, "Boss", [new("MapX", 65)], null, true, 100, 100, [])]);
+        Poe2Bosses.RoomPoint[] points = [new("Metadata/Monsters/Map/Minion", 1, 1, 0, "a.arm"), new(name, 897, 450, 2, "boss.arm")];
+
+        var placed = Assert.Single(table.Place("MapX", [], table.SpotsOf("MapX", [Boss], [], points), new HashSet<string>()));
+
+        Assert.Equal((Boss, 897, 450, 2f), (placed.Type, placed.X, placed.Y, placed.Rotation));
+    }
+
+    [Fact]
+    public void A_variety_with_a_shared_timer_is_created_with_it()
+    {
+        // Viper Napuatzi's combat_style_cooldown: the client throws unless the timer count is its type's.
+        var napuatzi = new Poe2Monsters.Variety("Metadata/Monsters/V", 5, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], ["a"], "V", 100, SharedTimers: 1);
+        var made = Assert.Single(Poe2Monsters.InArea([new(napuatzi.Id, null, null, 1, 2, 0)],
+            new Dictionary<string, Poe2Monsters.Variety> { [napuatzi.Id] = napuatzi }, 65, [], []));
+
+        Assert.Equal(1, made.Object.SharedTimers);
+        Assert.Equal(new BlobWriter().U8(1).U8(1).CompactI(0).U8(0).U32(0).U8(0).ToArray(), made.Object.StateMachineData());
     }
 
     [Fact]

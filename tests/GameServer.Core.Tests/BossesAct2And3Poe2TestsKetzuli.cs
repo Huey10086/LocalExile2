@@ -10,10 +10,12 @@ namespace GameServer.Core.Tests;
 public class BossesAct2And3Poe2TestsKetzuli
 {
     const string Ketzuli = "Metadata/Monsters/VaalSunWorshipper/VaalSunWorshipperBoss";
-    const uint Punch = 0x102, Strike = InstanceGemsPoe2.FirstGemSkillId, BossId = 0x1001;
+    const uint Punch = 0x102, BossId = 0x1001;
+    static readonly uint Strike = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 1_000_000, Cost = 5;
     const double Away = 8;
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
+    static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] Release = Convert.FromHexString("01AC00"), Resurrect = Convert.FromHexString("006C0000");
     static readonly Poe2Monsters.LevelStats Level = new(42, 1, 1, 10, 0, 0, 0);
 
@@ -52,32 +54,42 @@ public class BossesAct2And3Poe2TestsKetzuli
     sealed class Fight
     {
         public readonly InstanceSessionPoe2 Session;
-        public double Now;
+        public double Now, BlowAt = double.PositiveInfinity;
         public readonly List<(double At, uint? Target)> Starts = [];
         public readonly List<double> Hits = [], Debits = [];
 
         // Ketzuli at (204, 200), four cells from the player.
         public Fight(string attack, params string[] flags)
         {
+            Session = InWorld(attack, flags, [Monster(Ketzuli)]);
+            Assert.Same(InstanceSessionPoe2.BossScripts.Find(Ketzuli), Session.ScriptFor(Ketzuli));
+            Session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            Until(() => Session.BossFighting(0), 5);
+        }
+
+        public static Poe2Monster Monster(string id, bool dormant = false)
+        {
+            var v = new Poe2Monsters.Variety(id, 1, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1500, MaximumAttackDistance: 6,
+                MovementSpeed: 30, ObjectSize: 3, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
+            return new(id, 1, 42, new MonsterObjectPoe2(204, 200, Life, v.Components), v, Level, Poe2Monsters.AttackOf(v, Level)) { Dormant = dormant };
+        }
+
+        public static InstanceSessionPoe2 InWorld(string attack, string[] flags, Poe2Monster[] monsters)
+        {
             bool bow = attack == "arrow";
             var weapon = bow ? Weapon(Poe2Items.BowWieldable, 120) : Weapon(5, 13);
             var table = attack switch { "spell" => Spell(), "mark" => Mark(), _ => Table(bow, bow ? ["base_is_projectile", .. flags] : flags) };
             int[] gems = [Poe2Gems.Encode(700, 1, 0)];
             var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, weapon), Poe2StartingSkills.WeaponSetOneSource);
-            var v = new Poe2Monsters.Variety(Ketzuli, 1, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1500, MaximumAttackDistance: 6,
-                MovementSpeed: 30, ObjectSize: 3, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
-            Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Mana: 1000, ClassRow: 6,
+            return new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Mana: 1000, ClassRow: 6,
                     Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]),
-                monsters: [new(Ketzuli, 1, 42, new MonsterObjectPoe2(204, 200, Life, v.Components), v, Level, Poe2Monsters.AttackOf(v, Level))],
-                random: new Random(3), gems: gems, gemTable: table) { BossTable = Bosses };
-            Assert.Same(InstanceSessionPoe2.BossScripts.Find(Ketzuli), Session.ScriptFor(Ketzuli));
-            Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
-            Until(() => Session.BossFighting(0), 5);
+                monsters: monsters, random: new Random(3), gems: gems, gemTable: table) { BossTable = Bosses };
         }
 
         public void Step()
         {
             Now = Math.Round(Now + 0.01, 2);
+            if (Now >= BlowAt) { BlowAt = double.PositiveInfinity; Session.DamageMonsterQuietly(0, Life, Now).ToList(); }
             int life = Session.MonsterLife(0), mana = Session.PlayerMana;
             Note(Session.Tick(Now), mana);
             if (Session.MonsterLife(0) < life) Hits.Add(Now);
@@ -132,11 +144,19 @@ public class BossesAct2And3Poe2TestsKetzuli
     // The fight up to the intermission of `phase`: the time it begins, and the fight just before with a press at `before`.
     static Fight At(string attack, int phase, double lead, out double begins, params string[] flags)
     {
-        double Begins(Fight f) { if (phase == 2) { f.Intermission(1); f.To(f.Now + Away); } return f.Intermission(phase); }
-        begins = Begins(new Fight(attack, flags));                          // the same fight without the press
+        // The blow comes half a second later: the change cuts his action short, so a press before it must come before the blow.
+        void Ready(Fight f)
+        {
+            if (phase == 2) { f.Intermission(1); f.To(f.Now + Away); }
+            f.Session.SetMonsterLife(0, phase == 1 ? 660_000 : 330_000);
+            f.BlowAt = Math.Round(f.Now + 0.5, 2);
+        }
+        var same = new Fight(attack, flags);                                // the same fight without the press
+        Ready(same);
+        same.Until(() => same.Session.BossPhase(0) == phase, 12);
+        begins = same.Now;
         var fight = new Fight(attack, flags);
-        if (phase == 2) { fight.Intermission(1); fight.To(fight.Now + Away); }
-        fight.Session.DamageMonsterQuietly(0, Life, fight.Now).ToList();
+        Ready(fight);
         fight.Clear();
         fight.To(begins - lead);
         return fight;
@@ -223,6 +243,59 @@ public class BossesAct2And3Poe2TestsKetzuli
             if (!away) Assert.True(fight.Hits.Count > 2);                   // the hit, then the poison
             else Assert.Equal(before, fight.Session.MonsterLife(0));
         }
+    }
+
+    // The ground effects, area curses and build-up that reach him without a hit of their own.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Nothing_is_laid_on_him_while_he_is_away(bool away)
+    {
+        var fight = At("strike", 1, lead: 0, out double begins);
+        fight.To(begins + Away + (away ? -1 : 0.05));
+        var (s, now) = (fight.Session, fight.Now);
+        static Type Private(string name) => typeof(InstanceSessionPoe2).GetNestedType(name, System.Reflection.BindingFlags.NonPublic)!;
+        object curse = Activator.CreateInstance(Private("Debuff"), "FlammabilityPlayer", Poe2SkillKinds.Kind.Curse, null, now + 10, 1.0, 1.0,
+            new Dictionary<Poe2SkillKinds.Element, int> { [Poe2SkillKinds.Element.Fire] = 30 }, 0.0, 1.0)!;
+        WornStats.Call(s, "ApplyCurse", Activator.CreateInstance(Private("PendingCurse"), now, s.MonsterCell(0, now), 20.0, 100, curse, null), now);
+        WornStats.Call(s, "SpellAddDot", 0, "poison:0", 50.0, now + 10, now, "poison", null, null);
+        WornStats.Call(s, "BarColdLightning", 0, 1_000_000_000, 0, 1.0, false, 0.0, 0u, now);
+
+        Assert.Equal((away ? 0 : 1, away ? 0.0 : 50.0, !away), (s.MonsterDebuffs(0, now).Count, s.MonsterSpellDot(0), s.IsMonsterFrozen(0, now)));
+    }
+
+    // A form that has given way to the next (the King in the Mists) may still stand there: it stops no shot and no blow.
+    [Theory]
+    [InlineData("strike")]
+    [InlineData("arrow")]
+    [InlineData("spell")]
+    public void A_form_that_has_given_way_lets_the_player_s_attacks_through_to_the_next(string attack)
+    {
+        const string Next = Ketzuli + "Next";
+        var s = Fight.InWorld(attack, [], [Fight.Monster(Ketzuli), Fight.Monster(Next, dormant: true)]);
+        var one = new BossPhasePoe2("one") { Moves = [] };
+        s.OverrideBoss(Ketzuli, new()
+        {
+            Immobile = true, NextVariety = Next,
+            Phases = [one, new("gives way", 0.5) { Moves = [], OnEnter = (b, now) => Act1BossScripts.Transform(b, now, Next, null, [], []) }],
+        });
+        s.OverrideBoss(Next, new() { Immobile = true, Phases = [one] });
+        s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        double t = 0;
+        void To(double end, List<byte[]>? sent = null) { while (t < end - 1e-9) { t = Math.Round(t + 0.01, 2); var m = s.Tick(t); sent?.AddRange(m); } }
+        To(1);
+        s.DamageMonsterQuietly(0, Life, t).ToList();
+        To(4);
+        Assert.Equal((Life / 2, false, false, Life), (s.MonsterLife(0), s.IsDormant(0), s.IsDormant(1), s.MonsterLife(1)));
+
+        var after = new List<byte[]>();
+        after.AddRange(s.Handle(OnHim(Strike), t));
+        after.AddRange(s.Handle(Release, t));
+        To(7, after);
+
+        Assert.True(s.MonsterLife(1) < Life);
+        Assert.Equal(Life / 2, s.MonsterLife(0));
+        Assert.DoesNotContain(after, m => m[0] == 0x01 && m[1] == 0xcd && m.AsSpan().IndexOf(Convert.FromHexString(BossId.ToString("X8"))) >= 0);
     }
 
     [Fact]

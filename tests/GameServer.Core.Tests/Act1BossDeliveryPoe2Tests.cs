@@ -7,8 +7,6 @@ namespace GameServer.Core.Tests;
 
 // Only these switch writers need exclusive access. Other boss and monster tests
 // read the process-wide flags while ticking or constructing their sessions.
-[CollectionDefinition(nameof(Act1BossScripts), DisableParallelization = true)]
-public sealed class Act1BossSwitchesCollection { }
 
 /// <summary>
 /// How the Act 1 bosses' GeometryTrigger skills reach the client (Agents/docs/poe2-act1-bosses.md): the line shape, the
@@ -17,8 +15,8 @@ public sealed class Act1BossSwitchesCollection { }
 /// the Brambleghast's vine cascade (S→C 0x1f9) and volatile trees (the spawner object, then the tree), the Rust King's
 /// ring of soldiers and Candlemass's candle barrage. The rows are bosses.json's (spawned_objects.py, build 26744644).
 /// </summary>
-[Collection(nameof(Act1BossScripts))]
-public class Act1BossDeliveryPoe2Tests
+[Collection(SharedState.Name)]
+public class Act1BossDeliveryPoe2Tests : SharedState
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
 
@@ -174,7 +172,7 @@ public class Act1BossDeliveryPoe2Tests
         var monsters = new List<Poe2Monster> { Monster(table, boss, 1, 215, 100000) };
         for (int n = 0; n < adds; n++) monsters.Add(Monster(table, add!, 2, 215, 50, dormant: true));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
-            monsters: monsters, random: new Random(3), walkable: walkable) { BossTable = table, AnimationClips = clips };
+            monsters: monsters, random: new Random(3), walkable: walkable, area: Poe2Areas.ById("G1_13_2")) { BossTable = table, AnimationClips = clips };
         session.OverrideBoss(boss, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move with { CooldownSeconds = 1000 }] }] });
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -228,6 +226,72 @@ public class Act1BossDeliveryPoe2Tests
         Assert.InRange(woken.Values.Min(w => w.T), 1.17, 1.19);
         Assert.InRange(woken.Values.Max(w => w.T), 2.97, 2.99);
         foreach (var (_, cell) in woken.Values) Assert.InRange(Distance(cell, (215, 200)), 24, 71);
+    }
+
+    // Two of the Miller's Drowned (object_size 2) were put at a wall's foot, walk value 1, and stood there for the whole
+    // fight: the client's path search opens no cell whose value is not above the size.
+    [Fact]
+    public void A_summoned_monster_stands_where_it_has_room_to_walk()
+    {
+        string json = "{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1, "The Bloated Miller", Melee
+            + ",{\"effect\":1848,\"id\":\"SSMMillerZombieHoardSpawn\",\"active\":\"summon_specific_monsters_on_target\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
+            + ",{\"effect\":6212,\"id\":\"GTSwollenMillerZombieSummon\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SummonMinion\",\"trigger\":"
+            + Trigger(492, 1848, "SSMMillerZombieHoardSpawn", 10, 2000, 4, 2, 70, 25, 0, 7, 2, 2, 1, 1, retry: true) + "}") + "]}";
+        var clips = Clips(Act1BossScripts.Miller, "Metadata/Monsters/SwollenMiller/SwollenMiller.ao", "SummonMinion", "get_angry_01", 2500, [928]);
+        var session = Fight(json, Act1BossScripts.Miller, MoveOf(Act1BossScripts.MillerScript, "GTSwollenMillerZombieSummon"), clips,
+            Act1BossScripts.MillerDrowned, adds: 12);
+        // Stripes of five cells: room for size 3 (the value above it), then 3, which is walkable but too narrow.
+        session.WalkArea = new Poe2Pathfinder.Area(460, 460, (x, _) => x % 10 < 5 ? 3 : 4);
+
+        var woken = Woken(session, 12, 0, 3.5);
+
+        Assert.Equal(10, woken.Count);
+        Assert.All(woken.Values, w => Assert.InRange(w.Cell.X % 10, 5, 9));
+    }
+
+    // look-join5, the Miller behind his own Drowned: the server's search found no way, yet he was told to walk four times a second. The
+    // client's object, a cell beside the estimate, did find one and walked off alone, up to 11 cells, until the settle drew it back.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_boss_without_a_way_is_not_told_to_walk(bool way)
+    {
+        string json = "{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1, "The Bloated Miller", Melee
+            + ",{\"effect\":1848,\"id\":\"SSMMillerZombieHoardSpawn\",\"active\":\"summon_specific_monsters_on_target\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
+            + ",{\"effect\":6212,\"id\":\"GTSwollenMillerZombieSummon\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SummonMinion\",\"trigger\":"
+            + Trigger(492, 1848, "SSMMillerZombieHoardSpawn", 10, 2000, 4, 2, 70, 25, 0, 7, 2, 2, 1, 1, retry: true) + "}") + "]}";
+        var clips = Clips(Act1BossScripts.Miller, "Metadata/Monsters/SwollenMiller/SwollenMiller.ao", "SummonMinion", "get_angry_01", 2500, [928]);
+        var session = Fight(json, Act1BossScripts.Miller, MoveOf(Act1BossScripts.MillerScript, "GTSwollenMillerZombieSummon"), clips, walkable: (_, _) => true);
+        // The server's own way is free either way; the client's search has room only on the cell he stands on.
+        session.WalkArea = new Poe2Pathfinder.Area(460, 460, (x, y) => way || (x, y) == (215, 200) ? 30 : 1);
+        var walks = new List<string>();
+        session.MonsterTrace = line => { if (line.StartsWith("move ") && line.Split(' ')[2] != "0,0") walks.Add(line); };
+
+        Run(session, 0, 12);
+
+        if (way) Assert.NotEmpty(walks);
+        else Assert.Empty(walks);
+        Assert.Equal(way, session.MonsterCell(0, 12) != (215, 200));
+    }
+
+    // The client places a trigger's point only where every cell of the straight line from the origin is walkable
+    // (0x141d1d070): not on the ground behind a wall.
+    [Fact]
+    public void No_Drowned_rises_behind_a_wall()
+    {
+        string json = "{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1, "The Bloated Miller", Melee
+            + ",{\"effect\":1848,\"id\":\"SSMMillerZombieHoardSpawn\",\"active\":\"summon_specific_monsters_on_target\",\"castMs\":1000,\"levels\":[[1,0,0]]}"
+            + ",{\"effect\":6212,\"id\":\"GTSwollenMillerZombieSummon\",\"active\":\"geometry_trigger\",\"castMs\":1000,\"levels\":[[1,0,0]],\"animation\":\"SummonMinion\",\"trigger\":"
+            + Trigger(492, 1848, "SSMMillerZombieHoardSpawn", 10, 2000, 4, 2, 70, 25, 0, 7, 2, 2, 1, 1, retry: true) + "}") + "]}";
+        var clips = Clips(Act1BossScripts.Miller, "Metadata/Monsters/SwollenMiller/SwollenMiller.ao", "SummonMinion", "get_angry_01", 2500, [928]);
+        // He stands at x 215; the wall is three cells thick, with open ground behind it.
+        var session = Fight(json, Act1BossScripts.Miller, MoveOf(Act1BossScripts.MillerScript, "GTSwollenMillerZombieSummon"), clips,
+            Act1BossScripts.MillerDrowned, adds: 12, walkable: (x, _) => x is < 230 or > 232);
+
+        var woken = Woken(session, 12, 0, 3.5);
+
+        Assert.InRange(woken.Count, 5, 9);   // the waves that turn towards the wall find no point
+        Assert.All(woken.Values, w => Assert.InRange(w.Cell.X, 145, 229));
     }
 
     const string Brambleghast = Act1BossScripts.Brambleghast;

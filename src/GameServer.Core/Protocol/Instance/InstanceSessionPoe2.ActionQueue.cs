@@ -32,11 +32,13 @@ namespace GameServer.Core.Protocol.Instance;
 /// interaction (0x141e4eb3b-0x141e4eb88);</item>
 /// <item>Q a move (action 0x2909) or an interaction (0xc266, a pickup, a talk, a chest): starts (0x141e4e7e4);</item>
 /// <item>Q the same skill as C: waits (0x141e4ed3b); C of type Travel: waits (0x141e4ed45);</item>
+/// <item>C of type ReadiedStance: Q starts (new in 1.0, 0x142210cbf in its test 0x142210250);</item>
 /// <item>else Q starts before C's lock and waits after it (0x141e4ed77).</item>
 /// </list>
 /// A waiting use is dropped once it has waited longer than its skill's action_allowed_queue_time_override_ms (Stats
 /// 0x448f), 400 ms without one (0x141e4efc5-0x141e4f02a); a move and a channelled skill (type Channel, vtable +0x300
 /// 0x141989ae0) wait without limit. A newer use replaces a waiting one (StartAction 0x141e4db61-0x141e4dc00).
+/// An attack on its way into range is itself still the waiting use, so any newer use replaces it (<c>WalksUp</c>).
 /// Not modelled: the walk-up branch for a target farther than 20 cells (0x141e4ebff-0x141e4ed1c), crossbow ammo
 /// (0x141e4eacb, 0x141e4ed51), C channelled (its own release path), the Actor timers +0x420 (0.2 s at 0x141e4ee78) and
 /// +0x424 (from the Actor's state, 0x142158577; added to the queue time), taken as 0, the component test before the
@@ -48,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether a use during the player's action follows the client's queue rule (env
     /// <c>Game_POE2_ACTION_QUEUE</c>; on unless "0", which brings back the older answer: the 0x1c8 at once, the cast
     /// dated to the end of the one in progress).</summary>
-    public static bool QueuePlayerActionsDefault { get; } = Environment.GetEnvironmentVariable("Game_POE2_ACTION_QUEUE") != "0";
+    public static bool QueuePlayerActionsDefault { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ACTION_QUEUE") != "0";
 
     /// <summary>This session's <see cref="QueuePlayerActionsDefault"/> (tests turn it off for one session).</summary>
     public bool QueuePlayerActions { get; set; } = QueuePlayerActionsDefault;
@@ -70,15 +72,86 @@ public sealed partial class InstanceSessionPoe2
 
     private PlayerAction? _playerAction;
 
+    /// <summary>The player's action last started: its skill, its start and the time it takes (tests).</summary>
+    internal (uint SkillId, double Start, double Seconds)? LastPlayerAction
+    {
+        get { lock (_lock) return _playerAction is { } a ? (a.SkillId, a.Start, a.Seconds) : null; }
+    }
+
     // The start and time of the action the next player 0x1c8 is for, set where the action is made (a swing that starts
     // after an approach starts at its arrival).
     private (uint SkillId, double Start, double Seconds)? _actionTiming;
 
-    private void NoteActionTiming(uint skillId, double start, double seconds) => _actionTiming = (skillId, start, seconds);
+    private void NoteActionTiming(uint skillId, double start, double seconds)
+    {
+        _actionTiming = (skillId, start, seconds);
+        PaceWalk(skillId, start, seconds);
+        StartUseWay(skillId, start, seconds, observationTime);
+        // An attack or a spell used, for the stats that count them; the weapon's plain attack has no effect of its own.
+        var types = CastEffect(skillId)?.Types;
+        if (types is null ? skillId == Poe2StartingSkills.WeaponAttackId : types.Contains("Attack")) 
+        {
+            _attackedAt = _attacksUsedAt[skillId] = start;
+            NoteMeleeUse(types, start);
+        }
+        else if (types?.Contains("Spell") == true)
+        {
+            bool noted = _spellsCastAt.TryGetValue(skillId, out double at) && at == start;
+            _spellsCastAt[skillId] = start;
+            if (!noted) FeedSpellFromFlask(skillId, start);
+        }
+    }
+
+    // The granted effect of a skill: its gem's, or the main hand's grant.
+    private Poe2Gems.Effect? CastEffect(uint skillId) => GemOf(skillId)?.Gem.Effect
+        ?? (skillId == Poe2StartingSkills.WeaponGrantedSkillId && MainHand?.Grants is { } grants
+            ? _gemTable.Gems.FirstOrDefault(g => g.Effect.Id == grants.Id)?.Effect : null);
+
+    // How long the client's action of a skill without a behaviour takes. A skill that summons a totem: its placing
+    // (TotemPlacementSeconds). Any other by its base time (1.0: 0x141d85970): a spell its cast time and speed; an attack its
+    // hand's time (Nightmare); a skill that is neither its GrantedEffects CastTime (vt+0x838 = 0x141d86980), which its record
+    // gives no speed for (virtual_skill_speed_+%, 0x141d862e4). Without a base time the client takes 1 s (0x141d85f76), as
+    // the 0.5.5 client does for the last kind. A persistent skill counts only when the player's ACT has its animation
+    // (Tame Beast, Soul Crystal, Dead Ringer). 0, an action that ends at once, for the others: most name no animation, and
+    // the ACT has none for Raise Spectre's (RaiseSpectre) and Demon Magus' (SummonMinion, which its action 0x1420515e0 asks
+    // for at its natural speed); what the client's action does then is not traced.
+    private double CastSeconds(uint skillId, Poe2Gems.Combat? combat)
+    {
+        if (CastEffect(skillId) is not { } effect) return 0;
+        if (effect.Is("SummonsTotem")) return TotemPlacementSeconds(skillId, effect, combat);
+        if (effect.Is("Persistent") && !PlayerClips.Has(ClassRow.ObjectType, effect.Id, MainHand?.Stance, OffHand?.Stance)) return 0;
+        if (effect.Is("Attack"))
+            return _player.Skills?.FirstOrDefault(s => s.Id == skillId) is { } skill && AttackPoe2.Of(skill) is { } weapon
+                ? PlayerAttackClock(skillId, weapon, combat).Seconds : AttacksPoe2.AttackSeconds(1000, combat);
+        if (effect.Is("Spell")) return BaseCastMs(effect, combat) > 0 ? ActionSeconds(effect, combat, null) : combat?.ActionTimeMultiplier ?? 1;
+        // "{0}% increased Warcry Speed" and "Mark Skills have {0}% increased Use Speed" (Poe2PassiveStats.SkillStats).
+        return (Poe2Build.Is100 && effect.CastMs > 0 ? effect.CastMs / 1000.0 : 1) * (effect.Is("Warcry") || effect.Is("Mark") ? combat?.ActionTimeMultiplier ?? 1 : 1);
+    }
+
+    // The action of a skill without a behaviour begins, once its use has ended the one in progress (CancelAttack).
+    private (double Start, double Seconds) BeginCast(uint skillId, double seconds, double now)
+    {
+        if (seconds <= 0) return (now, 0);
+        double start = Math.Max(now, _attackFreeAt);
+        _attackFreeAt = start + seconds;
+        NoteActionTiming(skillId, start, seconds);
+        // A spell of the older paths (curses, minions, corpses); the spell engine's own: SpellReleaseAt.
+        if (GemOf(skillId) is { } gem && gem.Gem.Effect.Is("Spell"))
+            Schedule(CastRelease(skillId, (start, seconds), seconds), t =>
+            {
+                GainEnergy(EnergyOnCast, EnergyMs(gem.Gem.Effect, GemCombat(skillId)) / 10.0, skillId, -1, t);
+                return [];
+            }, cancellable: true);
+        return (start, seconds);
+    }
+
+    // When that action releases what it casts: its clip's contact, else `delay` after its start.
+    private double CastRelease(uint skillId, (double Start, double Seconds) cast, double delay) => cast.Start
+        + (cast.Seconds > 0 && PlayerContacts(CastEffect(skillId)?.Id, skillId, cast.Seconds) is [var first, ..] ? first : delay);
 
     // A use waiting for the action in progress: the message as it came, when it came, until when it may wait, and
     // whether its button was let go meanwhile.
-    private sealed record QueuedUse(byte[] Message, UseSkillPoe2 Use, double At, double Expires, bool Released);
+    private sealed record QueuedUse(byte[] Message, UseSkillPoe2 Use, double At, double Expires, bool Released, bool Pressed);
 
     private QueuedUse? _queuedUse;
 
@@ -90,10 +163,11 @@ public sealed partial class InstanceSessionPoe2
     {
         double end = Math.Max(now, _attackFreeAt);
         var (start, seconds) = _actionTiming is { } t && t.SkillId == skillId ? (t.Start, t.Seconds) : (now, end - now);
-        // The roll keeps its own clock (InstanceSessionPoe2.Dodge.cs): its 1 s clip, from its start.
+        // The roll keeps its own clock (InstanceSessionPoe2.Dodge.cs): its clip, from its start.
         if (skillId == Poe2StartingSkills.DodgeRollId && _roll is { } roll)
-            (start, end, seconds) = (roll.Start, roll.End, DodgeRollSeconds);
+            (start, end, seconds) = (roll.Start, roll.End, roll.End - roll.Start);
         _actionTiming = null;
+        if (_stance is { } stance && stance.Skill == skillId && double.IsPositiveInfinity(stance.Until)) end = double.PositiveInfinity;   // until it is left
         _playerAction = new(skillId, start, end, seconds);
     }
 
@@ -102,7 +176,10 @@ public sealed partial class InstanceSessionPoe2
     // The client's action ends early (a move cancels it, a stun interrupts it, a new action replaces it).
     private void EndPlayerAction(double now)
     {
-        if (_playerAction is { } a) _playerAction = a with { End = Math.Min(a.End, now) };
+        if (_playerAction is not { } a) return;
+        // An open pace is the new action's when that one's times are noted already (NoteActionTiming comes before its 0x1c8).
+        if (_paceOpen ? _actionTiming is null : now < a.End) EndPace(now);
+        _playerAction = a with { End = Math.Min(a.End, now) };
     }
 
     // The gate for a use (0x1a5) at `now`: null when it starts now (the action in progress, if any, is cut first), else
@@ -112,7 +189,7 @@ public sealed partial class InstanceSessionPoe2
         if (!QueuePlayerActions) return null;
         var replaced = _queuedUse;
         _queuedUse = null;
-        if (!PlayerActionInProgress(now))
+        if (!PlayerActionInProgress(now) && !SwapWaits(use.SkillId, now) || WalksUp(now))
         {
             // The client has no action (it ended, or a move cancelled it): the new one starts now, not when the server's
             // last cast would have ended.
@@ -120,7 +197,7 @@ public sealed partial class InstanceSessionPoe2
             return null;
         }
         var action = _playerAction!;
-        if (CanStartAt(use, action, now))
+        if (!SwapWaits(use.SkillId, now) && CanStartAt(use, action, now))
         {
             measure?.Emit("action_gate", now, PlayerId, use.TargetId, new { decision = "cut", current = action.SkillId,
                 into = now - action.Start, replaced = replaced?.Use.SkillId }, use.SkillId);
@@ -129,7 +206,9 @@ public sealed partial class InstanceSessionPoe2
             _startsNow = use.SkillId != Poe2StartingSkills.DodgeRollId;
             return null;
         }
-        _queuedUse = new(message.ToArray(), use, now, now + QueueSeconds(use), false);
+        // A held key's repeat takes the place of its own press that still waits: that press counts all the same.
+        bool pressed = !InstanceHeldPoe2.IsContinuation(use) || replaced is { Pressed: true } before && before.Use.SkillId == use.SkillId;
+        _queuedUse = new(AsSent(message, use.SkillId), use, now, now + QueueSeconds(use), false, pressed);
         measure?.Emit("action_gate", now, PlayerId, use.TargetId, new { decision = "queue", current = action.SkillId,
             into = now - action.Start, ends = action.End - now, expires = _queuedUse.Expires - now, replaced = replaced?.Use.SkillId }, use.SkillId);
         return [];
@@ -138,21 +217,29 @@ public sealed partial class InstanceSessionPoe2
     // Set while a use the gate let through is answered: its path's CancelAttack ends the action in progress there.
     private bool _startsNow;
 
+    // The client walks an attack into range: until it arrives the attack is only its waiting use (Actor +0x258; +0x250, the
+    // action in progress, is empty), which a newer one replaces.
+    private bool WalksUp(double now) =>
+        _approach is { } way && now < way.Arrive || _attack is { Way: { Walks: true } up } && now < up.Arrive;
+
     // The client cuts the action in progress for the new one (CancelAttack has dropped its hits and casts not released
     // yet): the new action starts now, not at the end of the one it replaces.
     private void InterruptPlayerAction(double now)
     {
+        if (_approach is not null) ApproachTick(now);
+        _approach = null;
         _attackFreeAt = Math.Min(_attackFreeAt, now);
         _clientActionEnds = Math.Min(_clientActionEnds, now);
         EndPlayerAction(now);
-        EndRollForSprint(now);   // a roll cut after its lock window: its movement ends with its action
+        CutRoll(now);   // a roll cut after its lock window: its movement ends with its action
         if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
     }
 
-    // The button of the waiting use let go (0x1ac, or its key's 0x1ad) before it started.
+    // The button of the waiting use let go (0x1ac, or its key's 0x1ad) before it started: a press still plays once. A held
+    // key's repeat goes: its press has played, and the key is up (played, a key down for 0.1 s used a skill of 0.3 s twice).
     private void ReleaseQueuedUse(uint? skillId)
     {
-        if (_queuedUse is { } q && (skillId is null || skillId == q.Use.SkillId)) _queuedUse = q with { Released = true };
+        if (_queuedUse is { } q && (skillId is null || skillId == q.Use.SkillId)) _queuedUse = q.Pressed ? q with { Released = true } : null;
     }
 
     // The waiting use, once the client's queue would start it: answered as if it came then (its 0x1c8 goes out now);
@@ -195,6 +282,7 @@ public sealed partial class InstanceSessionPoe2
     // answer changes only at the action's lockout end, its lock windows' ends and its end.
     private double? ReadyTime(QueuedUse q, double now)
     {
+        if (SwapFreeAt(q.Use.SkillId) is { } free) return now >= free ? Math.Max(q.At, free) : null;
         if (!PlayerActionInProgress(q.At)) return q.At;
         var a = _playerAction!;
         var times = new List<double> { q.At, a.Start + ActionStartLockout, a.End };
@@ -225,7 +313,8 @@ public sealed partial class InstanceSessionPoe2
         if (!cancellable) return false;
         if (currentRoll) return !moveOrInteraction;
         if (moveOrInteraction) return true;
-        if (q.SkillId == a.SkillId || current?.Is("Travel") == true) return false;
+        if (current?.Is("Travel") == true) return false;
+        if (current?.Is("ReadiedStance") == true) return true;
         return !past;
     }
 
@@ -254,6 +343,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (use.SkillId == (0x20000000u | MoveActionId)) return double.PositiveInfinity;
         if (use.SkillId == Poe2StartingSkills.DodgeRollId) return DodgeRollQueueSeconds;
+        if (SwapFreeAt(use.SkillId) is not null) return double.PositiveInfinity;     // a press for the other weapon set waits for the action's end (ours)
         var effect = GemOf(use.SkillId)?.Gem.Effect;
         if (effect?.Is("Channel") == true) return double.PositiveInfinity;
         return effect?.Sets is [var main, ..] && main.Stats.GetValueOrDefault("action_allowed_queue_time_override_ms") is > 0 and var ms
@@ -268,6 +358,7 @@ public sealed partial class InstanceSessionPoe2
         string? effectId = a.SkillId == Poe2StartingSkills.DodgeRollId ? DodgeRollEffectId
             : GemOf(a.SkillId)?.Gem.Effect.Id ?? PlayerEffectId(a.SkillId);
         if (effectId is null) return null;
+        effectId = ReadiedClip(effectId)!;
         var (locks, gap) = PlayerClips.LockWindows(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, a.Seconds);
         if (locks is null) Poe2AnimationClips.NoteGap($"player {ClassRow.ObjectType} {effectId} lock windows", gap!);
         return locks;

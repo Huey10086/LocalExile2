@@ -36,9 +36,9 @@ public class NpcSessionPoe2Tests
     };
 
     // The injured Hooded One's Una: "Use Ring" ends the chat and makes her convulse.
-    static ServerObjectPoe2 UnaInjured(int x, int y) => new("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", x, y, NpcComponents, SharedStates: [0, 0, 0])
+    static ServerObjectPoe2 UnaInjured(int x, int y) => new("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", x, y, NpcComponents, SharedStates: [1, 0, 0])
     {
-        StateDefaults = [("visible", 0), ("hide", 0), ("convulse", 0)],
+        StateDefaults = [("visible", 1), ("hide", 0), ("convulse", 0)],
         StateRules = [("convulse", 1, "UnaRingAnimationPlayed")],
         Talks = new Dictionary<int, NpcTalk>
         {
@@ -121,31 +121,32 @@ public class NpcSessionPoe2Tests
     [Fact]
     public void A_click_on_an_npc_walks_into_reach_then_opens_its_dialogue()
     {
-        var session = Session(Town, new Saved(), objects: [Una(210, 200)]);
+        var session = Session(Town, new Saved(), objects: [Una(230, 200)]);
         session.Handle(AreaGenerated, 0);
 
         var started = session.Handle(Click(0x1001), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
-        Assert.Empty(session.Tick(0.2));                                   // 4 cells at 10 cells/s
-        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001)], session.Tick(0.5));
-        Assert.Equal((204, 200), session.Walk.Cell(0.5));
+        int range = Protocol.Poe2Build.Is100 ? 24 : 20;
+        Assert.Empty(session.Tick(0.5));                                   // at 10 cells/s
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001)], session.Tick(1.1));
+        Assert.Equal((230 - range, 200), session.Walk.Cell(1.1));
         Assert.Equal((uint)0x1001, session.TalkingTo);
-        Assert.Empty(session.Tick(0.6));
+        Assert.Empty(session.Tick(1.2));
     }
 
     [Fact]
     public void A_move_during_the_approach_drops_the_talk()
     {
-        var session = Session(Town, new Saved(), objects: [Una(210, 200)]);
+        var session = Session(Town, new Saved(), objects: [Una(240, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         session.Handle(WalkEast, 0.2);
 
-        Assert.DoesNotContain(session.Tick(0.5), m => m[0] == 0 && m[1] == InstanceNpcsPoe2.TalkId);
+        Assert.DoesNotContain(session.Tick(5), m => m[0] == 0 && m[1] == InstanceNpcsPoe2.TalkId);
         Assert.Equal(0u, session.TalkingTo);
     }
 
@@ -257,7 +258,7 @@ public class NpcSessionPoe2Tests
         Assert.Equal(["02F9", "00A3", "02FA", "02F7"], Ids(sent));
         Assert.Equal(InstanceNpcsPoe2.Talk(0), sent[1]);
         Assert.Equal(InstanceProtocolPoe2.RemoveObject(0x1001), sent[2]);
-        Assert.Equal([0, 0, 1], session.ServerObject(0).SharedStates);
+        Assert.Equal([1, 0, 1], session.ServerObject(0).SharedStates);
         Assert.Equal(InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(session.ServerObject(0).TypePath),
             session.ServerObject(0).Blob()), sent[3]);
         Assert.Equal(0u, session.TalkingTo);
@@ -276,7 +277,7 @@ public class NpcSessionPoe2Tests
         session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
-        Assert.Empty(session.Tick(3));                                     // 34 cells at 10 cells/s
+        Assert.Empty(session.Tick(1.3));                                   // 40 cells off, in range from 22 (1.0: 26), at 10 cells/s
         Assert.Equal([InstanceWaypointsPoe2.Waypoints([1]), InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, 0x1001)],
             session.Tick(3.5));
         Assert.Equal(["G1_2"], saved.Waypoints);

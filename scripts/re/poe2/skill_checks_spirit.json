@@ -1,0 +1,567 @@
+{
+ "AlchemistsBoonPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "GearPresencePoe2Tests.A_flask_heals_the_allies_in_the_presence_by_the_players_share",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Alchemists_Boon_charges_the_flasks_and_shares_their_life",
+   "SpiritQualityPoe2Tests.Alchemists_Boons_quality_fills_six_charges_more_a_minute",
+   "SpiritReservedPoe2Tests.Alchemists_Boon_fills_the_flasks_over_time",
+   "SpiritReservedPoe2Tests.Alchemists_Boon_gives_the_minions_their_share_of_a_life_flask"
+  ]
+ },
+ "ArcaneParryPlayer": {
+  "note": "inferred: the wave goes round the player, and the imbuing starts anew after it",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "ActiveBlockPoe2Tests.Arcane_Parry_sends_a_wave_that_parries_all_and_gives_mana_leech",
+   "ActiveBlockPoe2Tests.Parry_reaches_its_distance_and_farther_while_imbued",
+   "ActiveBlockPoe2Tests.The_arcane_imbuement_leeches_mana_of_the_main_hands_physical_damage",
+   "SpiritGapsPoe2Tests.Cooldown_recovery_shortens_the_interval_of_a_gem",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Arcane_Parrys_quality_leeches_two_percent_more"
+  ]
+ },
+ "ArchmagePlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Archmage_adds_lightning_and_cost_by_the_maximum_mana",
+   "HeraldsPoe2Tests.Archmage_leaves_a_channelled_spell_as_it_is",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality"
+  ]
+ },
+ "ArcticArmourPlayer": {
+  "note": "whether the client plays the burst is not known",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Arctic_Armour_gains_its_stages_over_time",
+   "SpiritGapsPoe2Tests.Arctic_Armour_answers_once_a_quarter_of_a_second",
+   "SpiritGapsPoe2Tests.Arctic_Armours_answer_freezes_chills_and_is_critical_by_its_own_numbers",
+   "SpiritGuardsPoe2Tests.Arctic_Armours_answer_deals_its_own_cold_damage",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Arctic_Armours_quality_holds_one_stage_more"
+  ]
+ },
+ "AttritionPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Attrition_adds_one_percent_a_second_in_the_presence",
+   "SpiritBuffsPoe2Tests.Attrition_culls_after_its_seconds",
+   "SpiritQualityPoe2Tests.Attritions_quality_culls_five_seconds_sooner"
+  ]
+ },
+ "BarkskinPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritBuffsPoe2Tests.Barkskin_turns_lost_energy_shield_into_armour_up_to_the_items_armour",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Barkskins_quality_turns_fifteen_percent_more_into_armour"
+  ]
+ },
+ "BerserkPlayer": {
+  "note": "inferred: the life lost passes the energy shield by and leaves one point",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Berserks_quality_makes_rage_ten_percent_stronger",
+   "SpiritReservedPoe2Tests.Berserk_makes_rage_stronger",
+   "SpiritReservedPoe2Tests.Berserk_takes_life_for_the_rage_held_and_none_while_it_goes"
+  ]
+ },
+ "BlasphemyPlayer": {
+  "note": "inferred: the gem's 10 units of radius add to the curse's own; with several curses the first socketed is the one applied (one curse to a target); it does not replace a curse cast by hand; the ground effect of the aura is not sent",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.Blasphemy_reserves_less_for_a_curse_with_quality",
+   "SpiritReservedPoe2Tests.Blasphemy_lays_its_curse_on_who_is_near_and_only_there",
+   "SpiritReservedPoe2Tests.Blasphemy_reserves_for_each_curse",
+   "SpiritReservedPoe2Tests.Blasphemys_curse_makes_the_hits_of_its_element_stronger_by_its_share"
+  ]
+ },
+ "BlinkReservationPlayer": {
+  "note": "the bound on the difference in height is not modelled",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritGapsPoe2Tests.Blink_looks_for_a_place_less_than_fifteen_from_its_end",
+   "SpiritGuardsPoe2Tests.Blink_crosses_a_pit_and_stops_at_a_wall",
+   "SpiritGuardsPoe2Tests.Blink_puts_the_player_its_way_ahead_once_a_cooldown",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Blinks_quality_recovers_its_cooldown_faster"
+  ]
+ },
+ "BriarpatchPlayer": {
+  "note": "inferred: the patch lies where the spell goes; Overgrown ground is not built",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "BriarpatchPoe2Tests.A_spell_grows_one_patch_every_eight_seconds",
+   "BriarpatchPoe2Tests.Briarpatch_stores_one_percent_of_the_physical_attack_damage",
+   "BriarpatchPoe2Tests.The_thorny_ground_deals_the_stored_damage_once_to_what_stands_still",
+   "BriarpatchPoe2Tests.The_thorny_ground_hurts_what_moves_over_it_at_most_twice_a_second",
+   "SpiritGapsPoe2Tests.Thorny_ground_is_critical_ten_times_in_a_hundred",
+   "SpiritGapsPoe2Tests.Thorny_ground_reaches_three_metres_takes_the_thorns_modifiers_and_only_one_is_there",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Briarpatchs_quality_hinders_one_in_twenty"
+  ]
+ },
+ "ChargeRegulationPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritBuffsPoe2Tests.Charge_Regulation_buffs_by_charge_and_consumes_one_of_each",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Charge_Regulations_quality_takes_its_charges_later"
+  ]
+ },
+ "CloakOfDarknessPlayer": {
+  "open": "built on fix/skills-west 49b79c90, not merged here yet",
+  "server": [
+   "DarknessPoe2Tests.Cloak_of_Darkness_turns_the_Darkness_spent_into_Guard",
+   "SkillsWestNumbersPoe2Tests.The_Darkness_auras_reserve_sixty_Spirit"
+  ]
+ },
+ "CombatFrenzyPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "PinSupportsPoe2Tests.Combat_Frenzy_gives_a_frenzy_charge_for_a_pin",
+   "SpiritBuffsPoe2Tests.Combat_Frenzy_gives_a_frenzy_charge_for_a_freeze_or_electrocution_every_few_seconds",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Combat_Frenzys_quality_gives_a_second_charge_one_time_in_ten"
+  ]
+ },
+ "ConvalescencePlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Convalescence_recharges_the_energy_shield_through_hits_until_it_is_full",
+   "SpiritGapsPoe2Tests.Convalescence_costs_twenty_mana_and_half_a_second",
+   "SpiritQualityPoe2Tests.Convalescences_quality_lasts_half_a_second_longer"
+  ]
+ },
+ "DefianceBannerReservationPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "AlliesPoe2Tests.Defiance_Banner_gives_the_allies_inside_it_armour_evasion_and_speed",
+   "SpiritBuffsPoe2Tests.A_banner_is_placed_with_its_own_glory_and_buffs_the_player_inside",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritTriggersPoe2Tests.Defiance_Banner_gets_its_Glory_from_attack_hits_and_needs_a_hundred"
+  ]
+ },
+ "DreadBannerReservationPlayer": {
+  "open": "allies have no ailments here, so the higher ailment threshold does nothing for them; the resistances are tested",
+  "server": [
+   "AlliesPoe2Tests.Dread_Banner_raises_the_ailment_threshold_of_the_allies_inside_it",
+   "AlliesPoe2Tests.Dread_Banner_raises_the_maximum_resistances_of_the_allies_inside_it",
+   "SpiritBuffsPoe2Tests.A_banner_is_placed_with_its_own_glory_and_buffs_the_player_inside",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality"
+  ]
+ },
+ "ElementalConfluxPlayer": {
+  "note": "that the three elements are equally likely is inferred from \"randomly\"",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritBuffsPoe2Tests.Elemental_Conflux_strengthens_one_element_at_a_time",
+   "SpiritConfirmPoe2Tests.Elemental_Conflux_makes_a_cold_spell_stronger_in_its_turn",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Elemental_Confluxs_quality_adds_ten_percent",
+   "SpiritTriggersPoe2Tests.Elemental_Conflux_changes_every_eight_seconds"
+  ]
+ },
+ "EternalRagePlayer": {
+  "note": "inferred: a point regenerated is Rage gained and holds its loss off for 4 s",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Eternal_Rages_quality_regenerates_thirty_more_a_minute",
+   "SpiritReservedPoe2Tests.Eternal_Rage_regenerates_rage"
+  ]
+ },
+ "GhostDancePlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Ghost_Dance_gains_its_shrouds_and_restores_energy_shield_from_evasion",
+   "HeraldsPoe2Tests.Ghost_Dance_restores_nothing_without_a_lost_shroud",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritGapsPoe2Tests.Cooldown_recovery_shortens_the_interval_of_a_gem",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality"
+  ]
+ },
+ "GrimBargainPlayer": {
+  "open": "built on fix/skills-west 49b79c90, not merged here yet",
+  "server": [
+   "DarknessPoe2Tests.Grim_Bargain_regenerates_after_a_critical_hit_and_counts_for_more",
+   "SkillsWestNumbersPoe2Tests.The_Darkness_auras_reserve_sixty_Spirit"
+  ]
+ },
+ "GrimFeastPlayer": {
+  "note": "inferred: Grim Resurrection uses up all of the stored life, also what no minion took",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.A_remnant_lies_for_eight_seconds",
+   "SpiritGapsPoe2Tests.Grim_Resurrection_takes_four_tenths_of_a_second_and_comes_again_after_one",
+   "SpiritQualityPoe2Tests.Grim_Feasts_quality_stores_five_percent_more",
+   "SpiritReservedPoe2Tests.Grim_Feast_stores_a_share_of_a_dead_minions_life",
+   "SpiritReservedPoe2Tests.Grim_Resurrection_brings_back_the_minions_the_stored_life_pays_for"
+  ]
+ },
+ "HeraldOfAshPlayer": {
+  "note": "the server places the explosion's effect object, the client's code asks for none; not seen in a client",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Herald_of_Ash_ignites_for_its_share_of_the_overkill",
+   "HeraldsPoe2Tests.Herald_of_Ash_needs_its_share_of_the_life_as_overkill",
+   "SpiritAmountsPoe2Tests.A_Heralds_explosion_reaches_its_radius",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritQualityPoe2Tests.Herald_of_Ashs_quality_ignites_for_five_percent_more_of_the_overkill"
+  ]
+ },
+ "HeraldOfBloodPlayer": {
+  "note": "the server places the explosion's effect object, the client's code asks for none; not seen in a client",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Herald_of_Blood_explodes_what_lost_blood",
+   "SpiritAmountsPoe2Tests.A_Heralds_explosion_reaches_its_radius",
+   "SpiritGapsPoe2Tests.Herald_of_Bloods_explosion_never_misses_and_never_bleeds",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritQualityPoe2Tests.Herald_of_Bloods_quality_adds_four_percent_of_the_blood_loss"
+  ]
+ },
+ "HeraldOfIcePlayer": {
+  "note": "the server places the explosion's effect object, the client's code asks for none; not seen in a client",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Herald_of_Ice_explodes_a_shattered_enemy_for_its_share_of_the_weapon",
+   "SpiritAmountsPoe2Tests.A_Heralds_explosion_reaches_its_radius",
+   "SpiritGapsPoe2Tests.Herald_of_Ices_explosion_is_cold_never_misses_and_never_freezes",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritQualityPoe2Tests.Quality_makes_the_area_four_units_wider"
+  ]
+ },
+ "HeraldOfPlaguePlayer": {
+  "note": "which enemy in reach gets the poison (here the nearest) and that it lasts its full time anew are inferred",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Herald_of_Plague_hinders_with_its_chance",
+   "HeraldsPoe2Tests.Herald_of_Plague_spreads_each_poison_to_the_nearest_enemy_and_never_back",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritQualityPoe2Tests.Herald_of_Plagues_quality_hinders_more_often",
+   "SpiritTriggersPoe2Tests.Herald_of_Plague_spreads_the_poison_as_far_as_its_radius"
+  ]
+ },
+ "HeraldOfThunderPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "HeraldsPoe2Tests.Herald_of_Thunder_releases_bolts_with_the_next_hits_after_a_shocked_kill",
+   "HeraldsPoe2Tests.Herald_of_Thunders_bolts_are_lightning_that_neither_misses_nor_shocks",
+   "SpiritAmountsPoe2Tests.A_Heralds_explosion_reaches_its_radius",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritQualityPoe2Tests.Herald_of_Thunders_quality_gives_two_hits_more"
+  ]
+ },
+ "IronWardPlayer": {
+  "note": "the stored amount is not shown on its buff",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.The_stored_novas_stun_by_their_multiplier_and_reach_their_radius",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Iron_Ward_stores_what_the_armour_stops_and_releases_it_around_the_player",
+   "SpiritQualityPoe2Tests.Iron_Wards_quality_makes_its_nova_stun_harder"
+  ]
+ },
+ "JaggedEdgePlayer": {
+  "note": "inferred: at the most the oldest shard gives way",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "JaggedEdgePoe2Tests.Each_impale_taken_off_is_a_shard_that_adds_to_melee_hits",
+   "JaggedEdgePoe2Tests.The_shards_come_from_the_hit_that_takes_the_impale",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Jagged_Edges_quality_holds_two_shards_more"
+  ]
+ },
+ "LingeringIllusionPlayer": {
+  "note": "inferred: the copy stands where the roll began, does nothing and is no minion; shown as a copy of the player",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "LingeringIllusionPoe2Tests.A_dodge_roll_leaves_an_illusion_whose_destruction_drops_a_power_charge",
+   "LingeringIllusionPoe2Tests.An_illusion_nobody_destroys_goes_after_three_seconds_and_leaves_nothing",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Lingering_Illusions_quality_drops_another_remnant_more_often",
+   "SpiritTriggersPoe2Tests.An_illusions_remnant_lies_for_five_seconds"
+  ]
+ },
+ "MagmaBarrierPlayer": {
+  "note": "inferred: Magma Spray goes the way the player faces, and the imbuing starts anew after it",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "ActiveBlockPoe2Tests.Magma_Barrier_answers_a_block_every_four_seconds_and_gives_an_endurance_charge",
+   "SpiritGapsPoe2Tests.Cooldown_recovery_shortens_the_interval_of_a_gem",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Magma_Barriers_quality_blocks_more"
+  ]
+ },
+ "ManaRemnantsPlayer": {
+  "note": "the client does not draw remnants yet; the pick-up distance of 4 cells is ours",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.A_remnant_lies_for_eight_seconds",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritQualityPoe2Tests.Mana_Remnants_quality_gives_forty_mana_more",
+   "SpiritReservedPoe2Tests.A_mana_remnant_gives_its_mana_and_overflows_to_half_as_much_again",
+   "SpiritReservedPoe2Tests.Criticals_and_kills_of_ailing_enemies_leave_mana_remnants",
+   "SpiritTriggeredSpellsPoe2Tests.A_spells_critical_hit_leaves_a_mana_remnant"
+  ]
+ },
+ "MetaBarrierInvocationPlayer": {
+  "note": "the turns of several spells are inferred; the energy is not on the icon",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritGapsPoe2Tests.An_Invocation_can_be_used_again_after_a_fifth_of_a_second",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Quality_makes_a_trigger_gem_generate_more_energy",
+   "SpiritTriggeredSpellsPoe2Tests.A_triggered_spell_deals_its_share_of_the_same_spell_cast_by_hand",
+   "SpiritTriggersPoe2Tests.An_Invocation_holds_five_hundred_energy_and_spends_it_by_the_cast_time"
+  ]
+ },
+ "MetaCastOnCritPlayer": {
+  "note": "the energy is not on the icon; inferred: a spell's energy follows the attack's rule",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritTriggeredSpellsPoe2Tests.A_triggered_spell_deals_its_share_of_the_same_spell_cast_by_hand",
+   "SpiritTriggeredSpellsPoe2Tests.Cast_on_Critical_gathers_from_spells_as_from_attacks",
+   "SpiritTriggersPoe2Tests.The_spell_is_triggered_at_the_maximum_energy_and_not_before"
+  ]
+ },
+ "MetaCastOnDodgePlayer": {
+  "note": "inferred: its spells go where the roll was aimed; the energy is not on the icon",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritReservedPoe2Tests.Cast_on_Dodge_gathers_two_energy_for_each_metre_rolled",
+   "SpiritReservedPoe2Tests.Cast_on_Dodges_spell_goes_off_in_the_roll_that_fills_its_energy",
+   "SpiritTriggersPoe2Tests.The_spell_is_triggered_at_the_maximum_energy_and_not_before"
+  ]
+ },
+ "MetaCastOnElementalAilmentPlayer": {
+  "note": "the energy is not on the icon",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Quality_makes_a_trigger_gem_generate_more_energy",
+   "SpiritTriggeredSpellsPoe2Tests.A_triggered_spell_deals_its_share_of_the_same_spell_cast_by_hand",
+   "SpiritTriggersPoe2Tests.Each_elemental_ailment_gives_its_energy",
+   "SpiritTriggersPoe2Tests.The_spell_is_triggered_at_the_maximum_energy_and_not_before"
+  ]
+ },
+ "MetaCastOnMinionDeathPlayer": {
+  "open": "\"Very underlevelled Minions\" give less: how far below and how much less is in no table, not built; not seen in the real client"
+ },
+ "MetaElementalInvocationPlayer": {
+  "note": "the turns of several spells are inferred; the energy is not on the icon",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritGapsPoe2Tests.An_Invocation_can_be_used_again_after_a_fifth_of_a_second",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Elemental_Invocations_quality_holds_a_hundred_energy_more",
+   "SpiritTriggeredSpellsPoe2Tests.A_triggered_spell_deals_its_share_of_the_same_spell_cast_by_hand",
+   "SpiritTriggersPoe2Tests.An_Invocation_holds_five_hundred_energy_and_spends_it_by_the_cast_time",
+   "SpiritTriggersPoe2Tests.Each_elemental_ailment_gives_its_energy"
+  ]
+ },
+ "MetaFeralInvocationPlayer": {
+  "note": "inferred: it goes at the enemy aimed at or the nearest to the aim, and each visage pays the attack's mana; channelled attacks do nothing yet, and the client shows no visage",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "FeralInvocationPoe2Tests.Feral_Invocation_gathers_one_energy_for_twenty_mana_spent",
+   "FeralInvocationPoe2Tests.Feral_Invocation_makes_a_visage_for_each_share_of_the_energy_and_each_attacks_once"
+  ]
+ },
+ "MetaMirageArcherPlayer": {
+  "note": "where it stands and whom it takes (the nearest) are inferred; shown as a copy of the player",
+  "open": "crossbow ammunition is not used by the mirage",
+  "server": [
+   "SpiritMiragesPoe2Tests.A_mirage_comes_by_its_trigger_every_ten_seconds_and_stays_its_time",
+   "SpiritMiragesPoe2Tests.A_mirage_throws_a_socketed_grenade_as_often_as_its_uses_allow",
+   "SpiritMiragesPoe2Tests.A_mirages_shot_deals_its_share_of_the_players_own"
+  ]
+ },
+ "MetaReapersInvocationPlayer": {
+  "note": "the turns of several spells are inferred; the energy is not on the icon",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritGapsPoe2Tests.An_Invocation_can_be_used_again_after_a_fifth_of_a_second",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Quality_makes_a_trigger_gem_generate_more_energy",
+   "SpiritTriggeredSpellsPoe2Tests.A_triggered_spell_deals_its_share_of_the_same_spell_cast_by_hand",
+   "SpiritTriggersPoe2Tests.An_Invocation_holds_five_hundred_energy_and_spends_it_by_the_cast_time"
+  ]
+ },
+ "OverwhelmingPresencePlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritBuffsPoe2Tests.Overwhelming_Presence_lowers_the_enemies_thresholds",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Overwhelming_Presences_quality_makes_its_aura_stronger"
+  ]
+ },
+ "PlagueBearerPlayer": {
+  "note": "the stored amount is not shown on its buff",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.The_stored_novas_stun_by_their_multiplier_and_reach_their_radius",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Plague_Bearer_stores_from_the_poisons_and_releases_a_poisoning_nova",
+   "SpiritGapsPoe2Tests.The_poisons_of_Plague_Bearers_novas_all_deal_their_damage",
+   "SpiritQualityPoe2Tests.Plague_Bearers_quality_stores_eight_percent_for_six"
+  ]
+ },
+ "RagingSpiritsPlayer": {
+  "open": "the data turns 70 % of a spirit's physical damage to fire (minion_skill_physical_damage_%_to_convert_to_fire; neither the variety's mods nor its attack MinionMeleeStep turn the rest), the server deals all of it as fire; its variety's 40 % more attack speed (mod MonsterSummonedSkullFastAttack1, active_skill_attack_speed_+%_final) is not applied: both wait for the minions' hits of branch minions; a totem is no minion by the game's text",
+  "server": [
+   "SpiritGapsPoe2Tests.A_fire_area_spell_calls_a_spirit_for_each_fifteen_of_its_radius",
+   "SpiritGuardsPoe2Tests.A_raging_spirit_hits_for_its_minion_levels_damage",
+   "SpiritGuardsPoe2Tests.Raging_Spirits_come_two_at_most_an_action_ten_at_most_and_last_five_seconds",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Raging_Spirits_quality_keeps_two_more"
+  ]
+ },
+ "RavenousSwarmPlayer": {
+  "open": "the swarms' place and life time are set by the server's own code (their .ot says so) and are in no table: not known"
+ },
+ "RhoaMountPlayer": {
+  "open": "needs riding, not built"
+ },
+ "SacrificePlayer": {
+  "note": "inferred: a corpse and a living minion are chosen alike, by their distance",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SacrificePoe2Tests.A_living_skeleton_is_a_corpse_and_revives_more_slowly",
+   "SacrificePoe2Tests.The_reviving_timer_is_longer_by_the_gems_amount",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Sacrifices_quality_revives_the_minions_sooner"
+  ]
+ },
+ "SavageFuryPlayer": {
+  "open": "which animal form it forces is not known: the client takes it from an entry of each weapon set in the Actor (0x141dc3270), and what fills that is not found"
+ },
+ "ScavengedPlatingPlayer": {
+  "open": "the thorns are seen as the player's stats only, not as damage",
+  "server": [
+   "SpiritBuffsPoe2Tests.Scavenged_Plating_gives_armour_and_thorns_for_a_full_armour_break",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Scavenged_Platings_quality_lasts_two_seconds_longer"
+  ]
+ },
+ "ScrapCollectorPlayer": {
+  "note": "inferred: gaining Ordnance starts the 20 s of all anew; at the maximum Scraps are kept, 30 at most",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "OrdnancePoe2Tests.An_ordnance_pays_for_a_use_only_when_none_is_free",
+   "OrdnancePoe2Tests.Four_scraps_are_one_ordnance_up_to_the_maximum_and_it_lasts_twenty_seconds",
+   "OrdnancePoe2Tests.What_goes_off_leaves_a_scrap_by_the_gems_chance",
+   "SpiritAmountsPoe2Tests.A_remnant_lies_for_eight_seconds",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritQualityPoe2Tests.Scrap_Collectors_quality_holds_one_ordnance_more"
+  ]
+ },
+ "SeethingMetalReservationPlayer": {
+  "note": "inferred: which blade goes first, and that the swords go to the enemies before the player in the presence, one after another; the client has only their count",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SeethingMetalPoe2Tests.A_buried_blade_near_becomes_a_sword_every_two_seconds",
+   "SeethingMetalPoe2Tests.A_skill_from_Ready_Stance_fires_the_swords_at_what_is_before_the_player",
+   "SeethingMetalPoe2Tests.Additional_projectiles_make_more_swords_of_one_blade",
+   "SeethingMetalPoe2Tests.Seething_Metals_quality_holds_two_swords_more",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality"
+  ]
+ },
+ "ShardScavengerPlayer": {
+  "note": "the client is not told of the bolts and the grenade's use given back (its own counts go on); whether supports change the time between two is not checked",
+  "open": "nothing consumes a broken armour yet",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SupportStatePoe2Tests.A_consumed_freeze_reloads_gives_a_grenade_back_and_saves_bolts"
+  ]
+ },
+ "SiphonElementsPlayer": {
+  "note": "the client does not draw remnants yet; the pick-up distance of 4 cells is ours",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Siphon_Elements_quality_leaves_an_infusion_for_seven_in_a_hundred",
+   "SpiritReservedPoe2Tests.Siphon_Elements_leaves_an_infusion_for_one_in_twenty_shocks",
+   "SpiritTriggersPoe2Tests.Siphon_Elements_leaves_the_infusion_of_each_ailment_at_five_percent_and_reaches_further"
+  ]
+ },
+ "SpiritsOfSoleraiPlayer": {
+  "note": "inferred: it comes beside the player when the spell leaves; a companion that casts (Demon Magus) brings one as well",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.Spiritfire_burns_its_radius_and_is_critical_seven_times_in_a_hundred",
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritGapsPoe2Tests.Spiritfire_ignites_six_tenths_more_often",
+   "SpiritQualityPoe2Tests.Spirits_of_Solerais_quality_burns_a_fifth_more",
+   "SpiritReservedPoe2Tests.A_fire_spell_manifests_one_spirit_for_twelve_seconds",
+   "SpiritReservedPoe2Tests.The_spirit_casts_its_spell_at_an_enemy_with_the_players_increases"
+  ]
+ },
+ "TimeOfNeedPlayer": {
+  "note": "inferred: a blessing takes every curse off (its text names no number); a curse aura's is back at once inside it",
+  "server": [
+   "SpiritBuffsPoe2Tests.Time_of_Need_heals_and_cleanses_every_few_seconds",
+   "SpiritGapsPoe2Tests.Cooldown_recovery_shortens_the_interval_of_a_gem",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Time_of_Needs_quality_heals_forty_more"
+  ]
+ },
+ "TrailOfCaltropsPlayer": {
+  "note": "the thorns' increases do not count for them; the side step of at most 8 units is left out; whether the client draws them is not known",
+  "open": "a dodge only: the three caltrops of a Travel Skill are not built (where they fall is not known)",
+  "server": [
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritReservedPoe2Tests.A_roll_leaves_three_caltrops_that_hurt_and_maim_who_comes_near"
+  ]
+ },
+ "TrinityPlayer": {
+  "note": "the invisible *_resonance buffs are not sent",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritBuffsPoe2Tests.Trinity_builds_affinity_and_makes_elemental_hits_stronger",
+   "SpiritConfirmPoe2Tests.Trinity_makes_a_cold_spell_stronger_by_its_steps",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality",
+   "SpiritQualityPoe2Tests.Trinitys_quality_speeds_up_from_two_hundred_and_fifty_affinity"
+  ]
+ },
+ "WarBannerReservationPlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "AlliesPoe2Tests.War_Banner_makes_the_attacks_of_the_allies_inside_it_stronger_faster_and_surer",
+   "SpiritAmountsPoe2Tests.War_Banner_stands_for_ten_seconds",
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritGuardsPoe2Tests.War_Banner_gets_its_Glory_from_attack_hits_and_needs_a_hundred",
+   "SpiritGuardsPoe2Tests.War_Banner_makes_the_attacks_inside_it_stronger_faster_and_surer",
+   "SpiritQualityPoe2Tests.A_gem_reserves_its_Spirit_and_less_with_efficiency_from_quality"
+  ]
+ },
+ "WindDancerPlayer": {
+  "note": "Gale Force's cooldown (250 ms, one use) is not read: a stage takes 1.12 s at least, so it can never hold a gale back",
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritGuardsPoe2Tests.A_Spirit_gem_reserves_its_Spirit",
+   "SpiritGuardsPoe2Tests.Gale_Force_grows_with_each_stage",
+   "SpiritGuardsPoe2Tests.Wind_Dancer_gains_a_stage_each_interval_and_evades_better_until_it_is_hit",
+   "SpiritQualityPoe2Tests.Quality_makes_the_area_four_units_wider"
+  ]
+ },
+ "WitheringPresencePlayer": {
+  "open": "its tests pass, the audit has not confirmed them",
+  "server": [
+   "SpiritAmountsPoe2Tests.These_Spirit_gems_reserve_thirty_Spirit",
+   "SpiritBuffsPoe2Tests.Withering_Presence_withers_and_damage_over_time_hurts_more",
+   "SpiritQualityPoe2Tests.Withering_Presences_quality_withers_a_second_longer"
+  ]
+ },
+ "WolfPackPlayer": {
+  "open": "needs the animal forms (skills-west) and its wolves"
+ }
+}

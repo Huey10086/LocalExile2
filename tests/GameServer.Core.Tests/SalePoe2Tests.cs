@@ -182,6 +182,35 @@ public class SalePoe2Tests
         Assert.Empty(session.Handle(Accept(1), 5));
     }
 
+    // An Orb of Chance on the only offered item destroys it: Accept pays nothing and the vendor's gold leaves the window.
+    [Fact]
+    public void Accept_after_the_offered_item_was_destroyed_clears_the_vendors_offer()
+    {
+        var cuirass = new Poe2Items.ItemType("Metadata/Items/Armours/BodyArmours/FourBodyStr1", 40, "Rusted Cuirass", 0x44444444, 2, 3, 1, 5,
+            ["Base", "Mods", "Armour"], Armour: new(45, 0, 0), ClassName: "Body Armour", Gold: 400);
+        var chance = new Poe2Items.ItemType(Poe2Crafting.OrbOfChance, 41, "Orb of Chance", 0x55555555, 1, 1, 1, 6, ["Base", "Usable", "Stack"], MaxStack: 20);
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [cuirass.Id] = cuirass, [chance.Id] = chance };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            itemTypes: types, serverObjects: [Una()], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: 85,
+            items: [new SavedItem(1, 0, 0, cuirass.Hash, 1), new SavedItem(1, 4, 0, chance.Hash, 1)], random: new ItemWorldPoe2.Always(0.9),   // the orb fails
+            mods: new Poe2ModTable([new Poe2ModTable.Mod("X", 1, "x", "Prefix", 1, 1, ["g"], [], [("default", 1)])])) { SaleWithShop = true, UniqueRoller = (type, _) => Poe2Items.Create(type) with { Rarity = ItemRarity.Unique } };
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        session.Handle(Option(21), 2);
+        session.Handle(Offer(1, session.MainInventory.Single(e => e.Item.TypeHash == cuirass.Hash).Id), 3);
+        Assert.True(session.SaleGold > 0);
+        session.Handle(Convert.FromHexString($"008F0000000001{session.MainInventory.Single().Id:X8}{InstanceNpcsPoe2.SaleMineId:X8}{session.SaleOffer.Single().Id:X8}"), 4);
+        Assert.Empty(session.SaleOffer);
+
+        var sent = session.Handle(Accept(1), 5);
+
+        Assert.Equal(InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.SaleTheirsId, 2, [1], [], InstanceNpcsPoe2.ShopManager), Assert.Single(sent));
+        Assert.Equal(85u, session.Gold);
+        Assert.Empty(session.Handle(Accept(2), 6));
+    }
+
     [Fact]
     public void Cancel_puts_the_offered_item_back()
     {

@@ -9,9 +9,14 @@ From the repository root, build the two tools in Release and run npm ci in Tools
 Use --bundles or POE2_BUNDLES for a different Steam library. POE2_STEAMDUMP and
 POE2_LEVELGEN override the built executables. Review the stage's manifest and logs
 before using any output. Extracted files are local to this installation.
+
+buff-lists.json fits one client (now Steam build 27643583, 1.0.1). For another one measure it first and name the file:
+    python scripts/re/poe2/buffs.py --lists-only artifacts/buff-lists.json      (POE2_BUNDLES, POE2_EXE)
+    python scripts/re/poe2/install_data.py --stage artifacts/full --buff-lists artifacts/buff-lists.json
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -29,19 +34,39 @@ OOZ = REPO / "Tools/ooz"
 SCHEMA = REPO / "data/schema/schema.min.json"
 BOSSES = REPO / "src/GameServer.Core/Protocol/Instance/Bosses"
 # Dependencies run first. server_objects uses the same private cache and extractor.
-STEPS = ["experience_levels", "passives", "mods", "buffs", "quests", "chests", "stash_layouts", "item_types", "gems",
-         "bosses", "monster_varieties", "monster_hit_types", "monster_mods", "monster_skills", "animation_clips",
-         "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "quest_objects",
-         "passive_tree", "crafting", "client_constants"]
+STEPS = ["experience_levels", "passives", "mods", "mod_skills", "buffs", "quests", "chests", "stash_layouts", "item_types", "arrow_looks", "side_stream", "gems",
+         "bosses", "monster_tags", "monster_varieties", "monster_mods", "monster_skills", "monster_heals", "monster_weapons", "monster_resistances",
+         "animation_clips",
+         "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "room_monsters", "quest_objects",
+         "passive_tree", "jewel_sockets", "crafting", "strongboxes", "essence_prisons", "shrines", "bosses_late", "voice_lines", "monster_hit_types", "mtx", "mtx_looks", "mystery_boxes", "timeless_jewels", "unique_jewels",
+         "client_constants"]
 LATER_STEPS = {
     "monster_varieties_later": ("monster_varieties", {"POE2_LATER_ACTS": "1"}),
+    "monster_varieties_strongbox": ("monster_varieties", {"POE2_STRONGBOX": "1"}),
     "server_objects_later": ("server_objects", {"POE2_EXTRA_OBJECTS": "campaign-npcs"}),
 }
-OPTIONAL_STEPS = {**LATER_STEPS, "monster_varieties_endgame": ("monster_varieties", {"POE2_ENDGAME": "1"})}
+ENDGAME_STEPS = {"monster_varieties_endgame": ("monster_varieties", {"POE2_ENDGAME": "1"})}
+# The files made from every variety file there is (variety_files.py), written again after the steps above.
+# monster_hit_types reads monster-skills.json too.
+AGAIN = ["monster_weapons", "monster_mods", "monster_skills", "monster_hit_types", "monster_emerge", "animation_clips"]
+# voice_lines reads the clips of every boss, so it comes after animation-clips.json is whole.
+AGAIN_STEPS = {name + "_again": (name, {}) for name in [*AGAIN, "voice_lines"]}
+OPTIONAL_STEPS = {**LATER_STEPS, **ENDGAME_STEPS, **AGAIN_STEPS}
+# Steps whose file is not poe2/<step name>.json.
+OUTPUTS = {"experience_levels": "tables/ExperienceLevels.json",
+           **{name + "_again": f"poe2/{name.replace('_', '-')}.json" for name in [*AGAIN, "voice_lines"]}}
 EXTRA_OUTPUTS = {"monster_varieties_later": ["monster-packs-later"],
+                 "monster_varieties_strongbox": ["monster-packs-strongbox"],
                  "monster_varieties_endgame": ["monster-packs-endgame"],
-                 "passives": ["gold-respec-prices"], "mods": ["words"],
+                 "passives": ["gold-respec-prices", "flat-physical-damage"], "mods": ["words", "mod-experiments"],
                  "monster_varieties": ["default-monster-stats", "monster-packs"]}
+# What the steps import and is no step itself.
+HELPERS = ["dat", "extractor", "geometry_attacks", "spawned_objects", "variety_files", "room_monster_names", "cooldowns", "projectile_art", "install_data"]
+# No game table has the shop's bundles and box contents: both come from the catalogue the client caches when its shop is
+# opened. Without one, mtx writes no mtx-bundles.json and mystery_boxes does not run.
+SHOP_DATA = Path(os.getenv("LOCALAPPDATA", "")) / "Path of Exile 2/ShopData"
+SHOP_STEP = "mystery_boxes"
+SHOP_OUTPUTS = {"mtx": ["mtx-bundles"]}
 
 
 def tool(name, project):
@@ -69,13 +94,14 @@ def preflight(args, steps, steamdump, levelgen):
         errors.append("Missing ooz-wasm. Run npm ci in Tools/ooz.")
     if not any((p / "Tools/ooz/ooz_worker.mjs").is_file() for p in steamdump.parents):
         errors.append("Build SteamDump inside the checkout containing Tools/ooz/ooz_worker.mjs.")
-    inputs = [HERE / (name + ".py") for name in STEPS + ["dat", "extractor", "geometry_attacks", "spawned_objects"]]
-    for name in ("client_tables", "bosses_late"):
-        if name in steps:
-            inputs.append(HERE / (name + ".py"))
+    inputs = [HERE / (name + ".py") for name in STEPS + HELPERS]
+    if "client_tables" in steps:
+        inputs.append(HERE / "client_tables.py")
     inputs.extend([HERE.parent / "ot_components.py", HERE / "buff-lists.json"])
     if (HERE / "poe2db-mods.json").is_file():
         inputs.append(HERE / "poe2db-mods.json")
+    if "mods" in steps:
+        inputs.append(HERE / "mod-experiments.json")
     if "monster_varieties" in steps:
         inputs.extend(list(BOSSES.glob("*.cs")) or [HERE / "boss-script-monsters.json"])
     for path in [*inputs, SCHEMA, OOZ / "ooz_worker.mjs"]:
@@ -154,18 +180,40 @@ def verify_stage(stage, build):
     return f"The stage and the installation are both Steam build {build}."
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while block := source.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def stamp(data, profile, build, bundles, files):
+    """Leaves poe2/stage.json with the data: what it was made from. It goes along when the data is copied, and the Gateway
+    compares it at its start with the client files it opens (Program.Poe2Stage.cs). Returns its name."""
+    name = "poe2/stage.json"
+    made = {"profile": profile, "steamBuild": build, "index": sha256(bundles / "_.index.bin"),
+            "files": {relative: sha256(data / relative) for relative in files}}
+    (data / name).parent.mkdir(exist_ok=True)
+    (data / name).write_text(json.dumps(made, indent=1) + "\n", encoding="utf-8")
+    return name
+
+
+def has_shop_catalogue():
+    return any(SHOP_DATA.glob("*.json"))
+
+
 def validate(data, name, build):
-    outputs = ["poe2/" + stem + ".json" for stem in [name.replace("_", "-"), *EXTRA_OUTPUTS.get(name, [])]]
-    if name == "experience_levels":
-        outputs = ["tables/ExperienceLevels.json"]
+    extra = EXTRA_OUTPUTS.get(name, []) + (SHOP_OUTPUTS.get(name, []) if has_shop_catalogue() else [])
+    outputs = [OUTPUTS.get(name) or f"poe2/{name.replace('_', '-')}.json", *(f"poe2/{stem}.json" for stem in extra)]
     for relative in outputs:
         path = data / relative
         with path.open(encoding="utf-8") as source:
             rows = json.load(source)
         if not isinstance(rows, (dict, list)) or not rows:
             raise ValueError(f"Empty or invalid output: {relative}")
-        if name in ("animation_clips", "player_clips"):
-            # The standalone scripts stamp an old, fixed Steam build.
+        if name in ("animation_clips", "animation_clips_again", "player_clips", "voice_lines", "voice_lines_again"):
+            # The build this stage names, whatever the script found.
             rows["build"] = build
             with path.open("w", encoding="utf-8") as output:
                 json.dump(rows, output, separators=(",", ":"))
@@ -186,10 +234,13 @@ def generate(root, stage, steps, build):
     # The standalone scripts derive their output directories from __file__. Only
     # the selected source inputs exist here, with no previous JSON or area captures.
     scripts = root / "scripts/re/poe2"
+    paths = sys.path[:]
     sys.path.insert(0, str(scripts))
-    sys.argv = sys.argv[:1]
+    argv = sys.argv[:1]
     import dat
     dat.SCHEMA = str(SCHEMA)
+    # Nothing more from the checkout, whose copy of a helper would read the checkout's data: one missing from HELPERS stops its step.
+    sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != HERE]
     outputs = []
     try:
         for done, name in enumerate(steps, 1):
@@ -200,9 +251,8 @@ def generate(root, stage, steps, build):
                     with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                         try:
                             script, settings = OPTIONAL_STEPS.get(name, (name, {}))
-                            if name == "monster_skills" and "monster_varieties_later" in steps:
-                                settings = {"POE2_LATER_ACTS": "1"}
                             os.environ.update(settings)
+                            sys.argv = argv[:]  # Some scripts read an output or bundle path here, or leave one behind.
                             try:
                                 runpy.run_path(str(scripts / (script + ".py")), run_name="__main__")
                             finally:
@@ -217,8 +267,9 @@ def generate(root, stage, steps, build):
                     raise SystemExit(f"{name} failed: {exc}. See {log_path}") from exc
             print(f"{done}/{len(steps)} {name} {time.monotonic() - start:.0f}s", flush=True)
     finally:
+        sys.path[:] = paths
         dat.extractor.close()
-    return outputs
+    return list(dict.fromkeys(outputs))
 
 
 def main():
@@ -233,11 +284,14 @@ def main():
     parser.add_argument("--through", choices=STEPS, default=STEPS[-1], help="Stop after this step for a partial trial")
     parser.add_argument("--keep", action="store_true", help="Keep extracted files in the stage's cache directory")
     parser.add_argument("--later-acts", action="store_true", help="Include campaign monsters, packs and NPCs beyond Act 1")
-    parser.add_argument("--endgame", action="store_true", help="Index endgame map pack references in a separate pair of files")
-    parser.add_argument("--late-bosses", action="store_true", help="Include late boss records for the private script tests")
+    parser.add_argument("--endgame", action="store_true", help="Include the monsters, packs and bosses of the endgame maps")
+    parser.add_argument("--late-bosses", action="store_true", help="Late boss records, which every full stage has")
+    parser.add_argument("--buff-lists", type=Path, metavar="FILE", help="Use this buff-lists.json, measured on the installed client")
     parser.add_argument("--client-tables", action="store_true", help="Preserve all decoded quest and skill rows")
     args = parser.parse_args()
     args.bundles = args.bundles.resolve()
+    if args.buff_lists and not args.buff_lists.is_file():
+        parser.error(f"No file {args.buff_lists}")
     if args.verify:
         if args.stage or args.check:
             parser.error("--verify takes no --stage or --check")
@@ -245,22 +299,22 @@ def main():
             raise SystemExit(f"No _.index.bin in {args.bundles}. Set --bundles to the Steam Bundles2 directory.")
         print(verify_stage(args.verify.resolve(), steam_build(args.bundles)))
         return
+    full = args.through == STEPS[-1]
     steps = STEPS[:STEPS.index(args.through) + 1]
-    if args.later_acts:
-        if steps != STEPS:
-            parser.error("--later-acts requires the full base stage")
-        steps.insert(steps.index("monster_skills"), "monster_varieties_later")
-        steps.append("server_objects_later")
-    if args.endgame:
-        if args.through != STEPS[-1]:
-            parser.error("--endgame requires the full base stage")
-        steps.append("monster_varieties_endgame")
+    if SHOP_STEP in steps and not has_shop_catalogue():
+        steps.remove(SHOP_STEP)
+        print(f"No shop catalogue in {SHOP_DATA}: mystery-boxes.json and mtx-bundles.json are left out", flush=True)
+    for wanted, option, more in ((args.later_acts, "--later-acts", LATER_STEPS), (args.endgame, "--endgame", ENDGAME_STEPS)):
+        if wanted and not full:
+            parser.error(f"{option} requires the full base stage")
+        if wanted:
+            steps.extend(more)
+    if args.later_acts or args.endgame:
+        steps.extend(AGAIN_STEPS)
     if args.client_tables:
         steps.append("client_tables")
-    if args.late_bosses:
-        if args.through != STEPS[-1]:
-            parser.error("--late-bosses requires the full base stage")
-        steps.append("bosses_late")
+    if args.late_bosses and not full:
+        parser.error("--late-bosses requires the full base stage")
     steamdump = tool("SteamDump", HERE / "steamdump")
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
@@ -283,7 +337,7 @@ def main():
         for source in inputs:
             dest = root / source.relative_to(REPO)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, dest)
+            shutil.copyfile(args.buff_lists if args.buff_lists and source.name == "buff-lists.json" else source, dest)
         # Ignore output redirects and debug flags inherited from standalone tools.
         for key in list(os.environ):
             if key.startswith(("POE2_", "LEVELGEN_")) or key == "QUEST_OBJECTS_OUT":
@@ -292,7 +346,8 @@ def main():
                           POE2_CACHE=str((stage if args.keep else root) / "cache"), POE2_STRICT_GENERATION="1",
                           LEVELGEN_POE2_BUNDLES=str(args.bundles), LEVELGEN_OOZ=str(OOZ / "ooz_worker.mjs"))
         outputs = generate(root, stage, steps, build)
-        manifest = {"profile": profile, "steamBuild": build, "partial": args.through != STEPS[-1], "steps": steps, "files": outputs}
+        outputs.append(stamp(root / "data", profile, build, args.bundles, outputs))
+        manifest = {"profile": profile, "steamBuild": build, "partial": not full, "steps": steps, "files": outputs}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         (root / "data").rename(stage / "data")
     print(f"Staged {len(outputs)} files in {stage / 'data'}. Live data is unchanged.")

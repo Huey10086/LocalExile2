@@ -21,8 +21,9 @@ public class Poe2TourTests : IDisposable
 
     static ushort? HashOf(string id) => id switch { "G1_2" => 0x9875, "G1_3" => 0x9ab2, _ => null };
 
-    Poe2Tour Tour(string? clientLog = null) => new(List, HashOf, Path.Combine(_folder, "left.txt"), _folder,
-        Path.Combine(_folder, "stops.jsonl"), clientLog) { Timeout = TimeSpan.FromSeconds(3), Settle = TimeSpan.FromMilliseconds(100) };
+    // A stop that is to be captured gets a limit no busy PC reaches; one that is to be missed waits its limit out.
+    Poe2Tour Tour(string? clientLog = null, int timeout = 120) => new(List, HashOf, Path.Combine(_folder, "left.txt"), _folder,
+        Path.Combine(_folder, "stops.jsonl"), clientLog) { Timeout = TimeSpan.FromSeconds(timeout), Settle = TimeSpan.FromMilliseconds(100) };
 
     [Fact]
     public void The_list_takes_known_areas_and_given_hashes()
@@ -80,7 +81,7 @@ public class Poe2TourTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_folder, "G1_2_seed11.gen.json"), "{}");
         File.SetLastWriteTimeUtc(Path.Combine(_folder, "G1_2_seed11.gen.json"), DateTime.UtcNow.AddMinutes(-5));
-        var tour = Tour();
+        var tour = Tour(timeout: 1);
         tour.Load();
         var stop = tour.Next()!;
 

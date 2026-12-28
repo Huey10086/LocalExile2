@@ -125,7 +125,7 @@ public static class InstanceInventoriesPoe2
         return w.U8(0).ToArray();
     }
 
-    /// <summary>The length of one <see cref="AddInventory"/> message (the entry sends them as one buffer).</summary>
+    /// <summary>The length of an <see cref="AddInventory"/> without a sub-stash key.</summary>
     public const int AddInventoryLength = 14;
 
     /// <summary>The 0xdf inventory flag that adds the sub-stash key: build 26744644's inventory reader (0x1425bb0f0, from
@@ -135,6 +135,20 @@ public static class InstanceInventoriesPoe2
 
     /// <summary>The length of an <see cref="AddInventory"/> with a sub-stash key.</summary>
     public const int AddSubStashInventoryLength = AddInventoryLength + 8;
+
+    /// <summary>The length of the <see cref="AddInventory"/> message <paramref name="buffer"/> starts with: the entry sends its
+    /// inventories as one buffer, those with a sub-stash key among them. Flag bit 4's four u32 and items in the message are
+    /// never written here.</summary>
+    public static int LengthOfAddInventory(ReadOnlySpan<byte> buffer) =>
+        buffer.Length > 12 && (buffer[12] & SubStashFlag) != 0 ? AddSubStashInventoryLength : AddInventoryLength;
+
+    /// <summary>How many <see cref="AddInventory"/> messages a buffer of them holds.</summary>
+    public static int CountAddInventories(ReadOnlySpan<byte> buffer)
+    {
+        int count = 0;
+        for (int at = 0; at < buffer.Length; at += LengthOfAddInventory(buffer[at..])) count++;
+        return count;
+    }
 
     /// <summary>S→C 0xdf for an inventory; with <paramref name="subStash"/>, a stash sub-stash's (a Map tab's page, a
     /// Unique tab's category): flag bit 3 and the key, raw little-endian, as the tab record's u64.</summary>

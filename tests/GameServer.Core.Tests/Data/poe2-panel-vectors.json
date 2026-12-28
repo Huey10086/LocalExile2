@@ -1,0 +1,921 @@
+{
+ "rows": [
+  {
+   "id": "LifeRecoveryTop",
+   "shows": [
+    [
+     "life_recovery_per_minute",
+     1401
+    ]
+   ]
+  },
+  {
+   "id": "ManaRecoveryTop",
+   "shows": [
+    [
+     "mana_recovery_per_minute",
+     1402
+    ]
+   ]
+  },
+  {
+   "id": "EnergyShieldRechargeTop",
+   "shows": [
+    [
+     "energy_shield_recharge_rate_per_minute",
+     245
+    ]
+   ]
+  },
+  {
+   "id": "EnergyShieldRechargeDelayTop",
+   "shows": [
+    [
+     "virtual_total_energy_shield_recharge_delay_ms",
+     21645
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsPhysTop",
+   "shows": [
+    [
+     "display_armour_applying_to_physical",
+     23570
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsElementalTop",
+   "shows": [
+    [
+     "display_armour_applying_to_fire",
+     23571
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsFireTop",
+   "shows": [
+    [
+     "display_armour_applying_to_fire",
+     23571
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsColdTop",
+   "shows": [
+    [
+     "display_armour_applying_to_cold",
+     23572
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsLightningTop",
+   "shows": [
+    [
+     "display_armour_applying_to_lightning",
+     23573
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsChaosTop",
+   "shows": [
+    [
+     "display_armour_applying_to_chaos",
+     23574
+    ]
+   ]
+  },
+  {
+   "id": "MaxBlockChanceTop",
+   "shows": [
+    [
+     "virtual_maximum_block_%",
+     13655
+    ]
+   ]
+  },
+  {
+   "id": "LifeRecovery",
+   "shows": [
+    [
+     "life_recovery_per_minute",
+     1401
+    ]
+   ]
+  },
+  {
+   "id": "LifeRecoveryRegen",
+   "shows": [
+    [
+     "total_life_recovery_per_minute_from_regeneration",
+     243
+    ]
+   ]
+  },
+  {
+   "id": "LifeRecoup",
+   "shows": [
+    [
+     "damage_taken_goes_to_life_over_4_seconds_%",
+     8818
+    ]
+   ]
+  },
+  {
+   "id": "ManaRecovery",
+   "shows": [
+    [
+     "mana_recovery_per_minute",
+     1402
+    ]
+   ]
+  },
+  {
+   "id": "ManaRecoveryRegen",
+   "shows": [
+    [
+     "total_mana_recovery_per_minute_from_regeneration",
+     244
+    ]
+   ]
+  },
+  {
+   "id": "ManaRecoup",
+   "shows": [
+    [
+     "damage_taken_goes_to_mana_%",
+     1066
+    ]
+   ]
+  },
+  {
+   "id": "EnergyShieldRecharge",
+   "shows": [
+    [
+     "energy_shield_recharge_rate_per_minute",
+     245
+    ]
+   ]
+  },
+  {
+   "id": "EnergyShieldDelay",
+   "shows": [
+    [
+     "virtual_total_energy_shield_recharge_delay_ms",
+     21645
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsPhys",
+   "shows": [
+    [
+     "display_armour_applying_to_physical",
+     23570
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsElemental",
+   "shows": [
+    [
+     "display_armour_applying_to_fire",
+     23571
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsFire",
+   "shows": [
+    [
+     "display_armour_applying_to_fire",
+     23571
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsCold",
+   "shows": [
+    [
+     "display_armour_applying_to_cold",
+     23572
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsLightning",
+   "shows": [
+    [
+     "display_armour_applying_to_lightning",
+     23573
+    ]
+   ]
+  },
+  {
+   "id": "ArmourVsChaos",
+   "shows": [
+    [
+     "display_armour_applying_to_chaos",
+     23574
+    ]
+   ]
+  },
+  {
+   "id": "BlockChance",
+   "shows": [
+    [
+     "block_%",
+     941
+    ],
+    [
+     "virtual_maximum_block_%",
+     13655
+    ]
+   ]
+  },
+  {
+   "id": "BlockChanceVsProjectiles",
+   "shows": [
+    [
+     "projectile_block_%",
+     1065
+    ],
+    [
+     "virtual_maximum_block_%",
+     13655
+    ]
+   ]
+  },
+  {
+   "id": "AilmentThreshold",
+   "shows": [
+    [
+     "ailment_threshold",
+     9685
+    ]
+   ]
+  },
+  {
+   "id": "BleedingImmune",
+   "shows": [
+    [
+     "virtual_immune_to_bleeding",
+     4443
+    ]
+   ]
+  },
+  {
+   "id": "BleedingDurationRed",
+   "shows": [
+    [
+     "combined_bleeding_duration_on_self_+%",
+     15641
+    ]
+   ]
+  },
+  {
+   "id": "IgniteImmune",
+   "shows": [
+    [
+     "immune_to_ignite",
+     4656
+    ]
+   ]
+  },
+  {
+   "id": "SelfIgniteDuration",
+   "shows": [
+    [
+     "display_self_ignite_duration",
+     21022
+    ]
+   ]
+  },
+  {
+   "id": "ChillImmune",
+   "shows": [
+    [
+     "immune_to_chill",
+     4657
+    ]
+   ]
+  },
+  {
+   "id": "ChillDurationRed",
+   "shows": [
+    [
+     "self_chill_duration_-%",
+     619
+    ]
+   ]
+  },
+  {
+   "id": "FreezeImmune",
+   "shows": [
+    [
+     "immune_to_freeze",
+     4655
+    ]
+   ]
+  },
+  {
+   "id": "SelfFreezeDuration",
+   "shows": [
+    [
+     "display_self_freeze_duration",
+     21023
+    ]
+   ]
+  },
+  {
+   "id": "ShockImmune",
+   "shows": [
+    [
+     "immune_to_shock",
+     4519
+    ]
+   ]
+  },
+  {
+   "id": "SelfShockDuration",
+   "shows": [
+    [
+     "display_self_shock_duration",
+     21024
+    ]
+   ]
+  },
+  {
+   "id": "PoisonImmune",
+   "shows": [
+    [
+     "virtual_immune_to_poison",
+     8084
+    ]
+   ]
+  },
+  {
+   "id": "PoisonDurationRed",
+   "shows": [
+    [
+     "combined_poison_duration_on_self_+%",
+     15642
+    ]
+   ]
+  },
+  {
+   "id": "MaximumRage",
+   "shows": [
+    [
+     "virtual_maximum_rage",
+     10951
+    ]
+   ]
+  },
+  {
+   "id": "RageLossDelay",
+   "shows": [
+    [
+     "virtual_rage_loss_delay_ms",
+     18910
+    ]
+   ]
+  },
+  {
+   "id": "RageLossRate",
+   "shows": [
+    [
+     "virtual_inherent_rage_loss_per_minute",
+     11020
+    ]
+   ]
+  },
+  {
+   "id": "CombinedThorns",
+   "shows": [
+    [
+     "thorns_minimum_total_damage",
+     19760
+    ],
+    [
+     "thorns_maximum_total_damage",
+     19761
+    ]
+   ]
+  },
+  {
+   "id": "PhysicalThorns",
+   "shows": [
+    [
+     "thorns_minimum_physical_damage",
+     19731
+    ],
+    [
+     "thorns_maximum_physical_damage",
+     19732
+    ]
+   ]
+  },
+  {
+   "id": "FireThorns",
+   "shows": [
+    [
+     "thorns_minimum_fire_damage",
+     19735
+    ],
+    [
+     "thorns_maximum_fire_damage",
+     19736
+    ]
+   ]
+  },
+  {
+   "id": "ColdThorns",
+   "shows": [
+    [
+     "thorns_minimum_cold_damage",
+     19733
+    ],
+    [
+     "thorns_maximum_cold_damage",
+     19734
+    ]
+   ]
+  },
+  {
+   "id": "LightningThorns",
+   "shows": [
+    [
+     "thorns_minimum_lightning_damage",
+     19737
+    ],
+    [
+     "thorns_maximum_lightning_damage",
+     19738
+    ],
+    [
+     "thorns_lightning_damage_only_min_or_max",
+     26419
+    ]
+   ]
+  },
+  {
+   "id": "ChaosThorns",
+   "shows": [
+    [
+     "thorns_minimum_chaos_damage",
+     19739
+    ],
+    [
+     "thorns_maximum_chaos_damage",
+     19740
+    ]
+   ]
+  },
+  {
+   "id": "FlaskLifeAmount",
+   "shows": [
+    [
+     "flask_life_to_recover_+%",
+     391
+    ]
+   ]
+  },
+  {
+   "id": "FlaskLifeSpeed",
+   "shows": [
+    [
+     "flask_life_recovery_rate_+%",
+     768
+    ]
+   ]
+  },
+  {
+   "id": "FlaskManaAmount",
+   "shows": [
+    [
+     "flask_mana_to_recover_+%",
+     392
+    ]
+   ]
+  },
+  {
+   "id": "FlaskManaSpeed",
+   "shows": [
+    [
+     "flask_mana_recovery_rate_+%",
+     769
+    ]
+   ]
+  },
+  {
+   "id": "CharmDuration",
+   "shows": [
+    [
+     "charm_duration_+%",
+     19617
+    ]
+   ]
+  },
+  {
+   "id": "CharmChargesPerSecond",
+   "shows": [
+    [
+     "generate_x_charges_for_charms_per_minute",
+     19129
+    ]
+   ]
+  },
+  {
+   "id": "MaxPowerCharges",
+   "shows": [
+    [
+     "virtual_maximum_power_charges",
+     2566
+    ]
+   ]
+  },
+  {
+   "id": "MaxFrenzyCharges",
+   "shows": [
+    [
+     "virtual_maximum_frenzy_charges",
+     2565
+    ]
+   ]
+  },
+  {
+   "id": "MaxEnduranceCharges",
+   "shows": [
+    [
+     "virtual_maximum_endurance_charges",
+     2564
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_TotalDamage",
+   "shows": [
+    [
+     "thorns_minimum_total_damage",
+     19760
+    ],
+    [
+     "thorns_maximum_total_damage",
+     19761
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_PhysicalDamage",
+   "shows": [
+    [
+     "thorns_minimum_physical_damage",
+     19731
+    ],
+    [
+     "thorns_maximum_physical_damage",
+     19732
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_FireDamage",
+   "shows": [
+    [
+     "thorns_minimum_fire_damage",
+     19735
+    ],
+    [
+     "thorns_maximum_fire_damage",
+     19736
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_ColdDamage",
+   "shows": [
+    [
+     "thorns_minimum_cold_damage",
+     19733
+    ],
+    [
+     "thorns_maximum_cold_damage",
+     19734
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_LightningDamage",
+   "shows": [
+    [
+     "thorns_minimum_lightning_damage",
+     19737
+    ],
+    [
+     "thorns_maximum_lightning_damage",
+     19738
+    ],
+    [
+     "thorns_lightning_damage_only_min_or_max",
+     26419
+    ]
+   ]
+  },
+  {
+   "id": "SkillThorns_ChaosDamage",
+   "shows": [
+    [
+     "thorns_minimum_chaos_damage",
+     19739
+    ],
+    [
+     "thorns_maximum_chaos_damage",
+     19740
+    ]
+   ]
+  }
+ ],
+ "characters": {
+  "deadeye": {
+   "bag": {
+    "additional_dexterity": 30,
+    "additional_intelligence": 18,
+    "additional_strength": 69,
+    "ailment_chance_+%": 20,
+    "ailment_threshold_+%": 30,
+    "armour": 1910,
+    "attack_area_of_effect_+%": 8,
+    "attack_critical_strike_chance_+%": 30,
+    "attack_critical_strike_multiplier_+": 14,
+    "attack_damage_+%": 173,
+    "attack_maximum_added_cold_damage": 59,
+    "attack_maximum_added_fire_damage": 120,
+    "attack_maximum_added_lightning_damage": 129,
+    "attack_maximum_added_physical_damage": 66,
+    "attack_minimum_added_cold_damage": 41,
+    "attack_minimum_added_fire_damage": 78,
+    "attack_minimum_added_lightning_damage": 5,
+    "attack_minimum_added_physical_damage": 41,
+    "attack_skill_gem_level_+": 2,
+    "attack_speed_+%": 53,
+    "attack_speed_+%_if_used_flask_in_past_8_seconds": 6,
+    "base_chaos_damage_resistance_%": 59,
+    "base_cold_damage_resistance_%": 138,
+    "base_critical_strike_multiplier_+": 27,
+    "base_dexterity": 110,
+    "base_dexterity_and_intelligence": 10,
+    "base_fire_damage_resistance_%": 149,
+    "base_immune_to_chill": 1,
+    "base_intelligence": 15,
+    "base_lightning_damage_resistance_%": 133,
+    "base_mana_cost_efficiency_+%": 31,
+    "base_maximum_energy_shield": 97,
+    "base_maximum_life": 1605,
+    "base_maximum_mana": 309,
+    "base_movement_velocity_+%": 42,
+    "base_projectile_speed_+%": 30,
+    "base_reduce_enemy_lightning_resistance_%": 33,
+    "base_spirit": 100,
+    "base_strength": 25,
+    "blind_effect_+%": 10,
+    "block_%": 0,
+    "body_armour_evasion_rating_+%": 100,
+    "bow_attack_speed_+%": 6,
+    "bow_damage_+%": 10,
+    "chance_to_fire_1_additional_projectile_%_with_rollover": 32,
+    "chance_to_fire_1_additional_projectile_%_with_rollover_with_bow_attacks": 50,
+    "charm_duration_+%": 30,
+    "cold_damage_+%_while_affected_by_herald_of_ice": 40,
+    "companion_attack_speed_+%": 14,
+    "damage_+%_if_used_life_flask_in_past_8_seconds": 25,
+    "damage_+%_per_enemy_elemental_ailment": 20,
+    "damage_+%_vs_enemies_affected_by_status_ailments": 49,
+    "damage_+%_while_affected_by_a_herald": 24,
+    "deadeye_projectile_damage_+%_final_max_as_distance_travelled_increases": 20,
+    "dexterity": 165,
+    "electrocuted_enemy_damage_taken_+%": 20,
+    "elemental_damage_+%": 24,
+    "elemental_damage_with_attack_skills_+%": 68,
+    "enemies_in_your_storms_have_resist_all_elements_%": -24,
+    "energy_shield_delay_-%": 10,
+    "evasion_rating": 4027,
+    "evasion_rating_+%": 170,
+    "evasion_rating_+%_if_have_not_been_hit_recently": 20,
+    "evasion_rating_+%_if_you_have_hit_an_enemy_recently": 30,
+    "fire_damage_+%_while_affected_by_herald_of_ash": 40,
+    "flask_life_to_recover_+%": 30,
+    "flask_recovery_amount_%_to_recover_instantly": 20,
+    "freeze_threshold_+%": 27,
+    "gain_tailwind_stack_on_skill_use": 1,
+    "global_armour_evasion_energy_shield_+%": 30,
+    "hit_damage_+%_vs_enemies_affected_by_ailments": 33,
+    "hit_damage_electrocute_multiplier_+%": 30,
+    "hit_damage_stun_multiplier_+%": 25,
+    "ignite_shock_chill_duration_+%": 15,
+    "intelligence": 50,
+    "lightning_damage_+%": 12,
+    "lightning_damage_+%_while_affected_by_herald_of_thunder": 40,
+    "maim_on_hit_%": 25,
+    "mana_regeneration_rate_+%": 126,
+    "maximum_energy_shield": 336,
+    "maximum_energy_shield_+%": 60,
+    "maximum_life": 2879,
+    "maximum_mana": 791,
+    "movement_speed_+%_while_you_have_energy_shield": 3,
+    "non_skill_base_all_damage_%_to_gain_as_cold_fire_lightning": 5,
+    "num_charm_slots": 1,
+    "number_of_additional_projectiles": 1,
+    "physical_damage_from_hits_%_taken_as_random_element": 5,
+    "projectile_damage_+%": 48,
+    "projectile_skill_gem_level_+": 6,
+    "reduce_enemy_elemental_resistance_%": 12,
+    "shock_chance_+%": 30,
+    "shock_effect_+%": 75,
+    "skill_speed_+%": 35,
+    "strength": 101,
+    "thorns_maximum_base_physical_damage": 50,
+    "thorns_minimum_base_physical_damage": 24,
+    "warping_rune_add_item_tag_4": 1
+   },
+   "client": {
+    "mana_recovery_per_minute": 4290,
+    "total_mana_recovery_per_minute_from_regeneration": 4290,
+    "life_recovery_per_minute": 0,
+    "total_life_recovery_per_minute_from_regeneration": 0,
+    "energy_shield_recharge_rate_per_minute": 2520,
+    "virtual_total_energy_shield_recharge_delay_ms": 3636,
+    "ailment_threshold": 1872,
+    "display_armour_applying_to_physical": 1910,
+    "display_armour_applying_to_fire": 0,
+    "display_armour_applying_to_cold": 0,
+    "display_armour_applying_to_lightning": 0,
+    "display_armour_applying_to_chaos": 0,
+    "should_display_block_chance": 0,
+    "damage_taken_goes_to_life_over_4_seconds_%": 0,
+    "damage_taken_goes_to_mana_%": 0,
+    "thorns_minimum_total_damage": 28,
+    "thorns_maximum_total_damage": 59,
+    "thorns_minimum_physical_damage": 24,
+    "thorns_maximum_physical_damage": 50,
+    "thorns_minimum_fire_damage": 1,
+    "thorns_maximum_fire_damage": 3,
+    "thorns_minimum_cold_damage": 1,
+    "thorns_maximum_cold_damage": 3,
+    "thorns_minimum_lightning_damage": 2,
+    "thorns_maximum_lightning_damage": 3,
+    "thorns_minimum_chaos_damage": 0,
+    "thorns_maximum_chaos_damage": 0,
+    "virtual_rage_loss_delay_ms": 4000,
+    "virtual_inherent_rage_loss_per_minute": 300,
+    "immune_to_ignite": 0,
+    "immune_to_chill": 1,
+    "immune_to_freeze": 0,
+    "immune_to_shock": 0,
+    "virtual_immune_to_bleeding": 0,
+    "virtual_immune_to_poison": 0,
+    "display_self_ignite_duration": 0,
+    "display_self_freeze_duration": 0,
+    "display_self_shock_duration": 0,
+    "self_chill_duration_-%": 0,
+    "combined_bleeding_duration_on_self_+%": 0,
+    "combined_poison_duration_on_self_+%": 0,
+    "flask_life_to_recover_+%": 30,
+    "flask_mana_to_recover_+%": 0,
+    "flask_life_recovery_rate_+%": 0,
+    "flask_mana_recovery_rate_+%": 0,
+    "charm_duration_+%": 30,
+    "generate_x_charges_for_charms_per_minute": 0,
+    "virtual_maximum_block_%": 50,
+    "virtual_maximum_endurance_charges": 3,
+    "virtual_maximum_frenzy_charges": 3,
+    "virtual_maximum_power_charges": 3,
+    "virtual_maximum_rage": 30
+   },
+   "shown": 76
+  },
+  "bare": {
+   "bag": {
+    "armour": 0,
+    "block_%": 0,
+    "dexterity": 15,
+    "evasion_rating": 7,
+    "intelligence": 7,
+    "maximum_energy_shield": 0,
+    "maximum_life": 42,
+    "maximum_mana": 48,
+    "strength": 7
+   },
+   "client": {
+    "mana_recovery_per_minute": 115,
+    "total_mana_recovery_per_minute_from_regeneration": 115,
+    "life_recovery_per_minute": 0,
+    "total_life_recovery_per_minute_from_regeneration": 0,
+    "energy_shield_recharge_rate_per_minute": 0,
+    "virtual_total_energy_shield_recharge_delay_ms": 4000,
+    "ailment_threshold": 21,
+    "display_armour_applying_to_physical": 0,
+    "display_armour_applying_to_fire": 0,
+    "display_armour_applying_to_cold": 0,
+    "display_armour_applying_to_lightning": 0,
+    "display_armour_applying_to_chaos": 0,
+    "should_display_block_chance": 0,
+    "damage_taken_goes_to_life_over_4_seconds_%": 0,
+    "damage_taken_goes_to_mana_%": 0,
+    "thorns_minimum_total_damage": 0,
+    "thorns_maximum_total_damage": 0,
+    "thorns_minimum_physical_damage": 0,
+    "thorns_maximum_physical_damage": 0,
+    "thorns_minimum_fire_damage": 0,
+    "thorns_maximum_fire_damage": 0,
+    "thorns_minimum_cold_damage": 0,
+    "thorns_maximum_cold_damage": 0,
+    "thorns_minimum_lightning_damage": 0,
+    "thorns_maximum_lightning_damage": 0,
+    "thorns_minimum_chaos_damage": 0,
+    "thorns_maximum_chaos_damage": 0,
+    "virtual_rage_loss_delay_ms": 4000,
+    "virtual_inherent_rage_loss_per_minute": 300,
+    "immune_to_ignite": 0,
+    "immune_to_chill": 0,
+    "immune_to_freeze": 0,
+    "immune_to_shock": 0,
+    "virtual_immune_to_bleeding": 0,
+    "virtual_immune_to_poison": 0,
+    "display_self_ignite_duration": 0,
+    "display_self_freeze_duration": 0,
+    "display_self_shock_duration": 0,
+    "self_chill_duration_-%": 0,
+    "combined_bleeding_duration_on_self_+%": 0,
+    "combined_poison_duration_on_self_+%": 0,
+    "flask_life_to_recover_+%": 0,
+    "flask_mana_to_recover_+%": 0,
+    "flask_life_recovery_rate_+%": 0,
+    "flask_mana_recovery_rate_+%": 0,
+    "charm_duration_+%": 0,
+    "generate_x_charges_for_charms_per_minute": 0,
+    "virtual_maximum_block_%": 50,
+    "virtual_maximum_endurance_charges": 3,
+    "virtual_maximum_frenzy_charges": 3,
+    "virtual_maximum_power_charges": 3,
+    "virtual_maximum_rage": 30
+   },
+   "shown": 76
+  }
+ },
+ "notSent": [
+  {
+   "stat": "energy_shield_recovery_per_minute",
+   "key": 1403
+  },
+  {
+   "stat": "total_energy_shield_recovery_per_minute_from_recharge",
+   "key": 12278
+  },
+  {
+   "stat": "total_life_recovery_per_minute_from_flasks",
+   "key": 12273
+  },
+  {
+   "stat": "total_life_recovery_per_minute_from_leech",
+   "key": 12275
+  },
+  {
+   "stat": "total_mana_recovery_per_minute_from_flasks",
+   "key": 12276
+  },
+  {
+   "stat": "total_mana_recovery_per_minute_from_leech",
+   "key": 8525
+  },
+  {
+   "stat": "stun_recovery_+%",
+   "key": 276
+  },
+  {
+   "stat": "virtual_block_recovery_+%",
+   "key": 16499
+  },
+  {
+   "stat": "cannot_be_stunned",
+   "key": 1174
+  },
+  {
+   "stat": "cannot_be_frozen",
+   "key": 6329
+  },
+  {
+   "stat": "flask_charges_used_+%",
+   "key": 765
+  },
+  {
+   "stat": "charm_charges_used_+%",
+   "key": 19613
+  }
+ ]
+}

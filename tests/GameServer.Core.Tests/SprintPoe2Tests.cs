@@ -1,4 +1,6 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
@@ -29,15 +31,17 @@ public class SprintPoe2Tests
 
     // The sprint's stats to the base list and to the two weapon-set lists (InstanceCombatPoe2.PlayerStatsUpdate).
     static string[] AllSprintStats(bool on) =>
-        [.. InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, SprintList(on)).Select(Convert.ToHexString)];
+        [.. InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, [.. SprintList(on), .. QuiverPoe2Tests.EmptyHands]).Select(Convert.ToHexString)];
 
-    static byte[] SprintStats(bool on, int permyriad = 0) => InstanceCombatPoe2.StatsUpdate(InstanceSessionPoe2.DefaultPlayerId,
-        SprintList(on, permyriad));
+    internal static byte[] SprintStats(bool on, int permyriad = 0) => InstanceCombatPoe2.StatsUpdate(InstanceSessionPoe2.DefaultPlayerId,
+        [.. SprintList(on, permyriad), .. QuiverPoe2Tests.EmptyHands]);
 
     static (uint Key, int Value)[] SprintList(bool on, int permyriad = 0) =>
     [
         (InstanceSessionPoe2.IsSprintingStat, on ? 1 : 0), (InstanceSessionPoe2.MoveSpeedFromSprintStat, on ? 50 : 0),
         (Poe2CharacterStats.MovementVelocityPermyriad, permyriad + (on ? 5000 : 0)),
+        // What makes the client turn a sprint by 150 degrees a second (0x1421ff900) instead of at once.
+        (Poe2Build.Stat(0x569b), 150), (Poe2Build.Stat(0x7198), on ? 1 : 0),
     ];
 
     static IEnumerable<string> Hex(IEnumerable<byte[]> messages) => messages.Select(Convert.ToHexString);
@@ -53,10 +57,116 @@ public class SprintPoe2Tests
         Assert.Contains(Convert.ToHexString(SprintStats(true)), Hex(session.Tick(0.6)));
         Assert.True(session.Sprinting);
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.5, session.Walk.Speed, 6);
-        // 0.1 s at 37 cells/s (to 204), the roll east along the walk for 0.5 s (23 of its 46 cells, to 227; it ends at
-        // the sprint's start), then 1 s at 55.5.
-        Assert.Equal((227 + (int)(0.5 + 55.5), 200), session.Walk.Cell(1.6));
+        // 0.1 s at 37 cells/s (to 204), the roll east along the walk: 76 % of its 46 cells by the sprint's start, then the
+        // sprint clip's last 40 %, 53.6 in all by its end at 1.1 s (0x141ed71f0), then 0.5 s at 55.5. The lab's client was
+        // 69 cells from a roll's start after 1.33 s (6 rolls, 68 to 71): 53.6 + 0.33 x 55.5 = 72 less its 0.05 s of delay.
+        session.Tick(1.1);
+        Assert.Equal((204 + 54, 200), session.Walk.Cell(1.1));
+        Assert.Equal((258 + (int)(0.5 + 0.5 * 55.5), 200), session.Walk.Cell(1.6));
         Assert.DoesNotContain("01D3", session.Tick(1.7).Select(m => Convert.ToHexString(m, 0, 2)));
+    }
+
+    [Fact]
+    public void A_faster_roll_reaches_its_sprint_start_sooner()
+    {
+        var skills = Poe2StartingSkills.For(Accounts.Poe2Classes.Of(Accounts.CharacterClass.Warrior));
+        var session = InWorld(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Skills: skills,
+            Stats: [(Poe2CharacterStats.MovementVelocityPermyriad, 4400)]));
+        session.Handle(East, 0);
+        session.Handle(DodgeUse, 0);
+
+        session.Tick(0.41);
+        Assert.False(session.Sprinting);
+        session.Tick(0.42);   // 0.5 / 1.2
+        Assert.True(session.Sprinting);
+    }
+
+    [Fact]
+    public void A_sprint_turns_150_degrees_a_second()
+    {
+        var session = InWorld();
+        session.Handle(East, 0);
+        session.Handle(DodgeUse, 0);
+        session.Tick(0.5);
+        Assert.True(session.Sprinting);
+        session.Tick(1);   // the roll's end
+        var (x, y) = session.Walk.Cell(1);
+
+        // South: a quarter circle of 55.5 cells/s over 150 degrees/s, a radius of 21.2 cells, in 0.6 s.
+        session.Handle(Convert.FromHexString("0063000080B4000000"), 1);
+        var turned = session.Walk.Cell(1.6);
+        Assert.InRange(turned.X - x, 19, 22);
+        Assert.InRange(turned.Y - y, 19, 22);
+        var on = session.Walk.Cell(2.6);
+        Assert.InRange(on.X - turned.X, -1, 1);
+        Assert.InRange(on.Y - turned.Y, 54, 57);
+
+        // The sprint over, a walk turns at once.
+        session.Handle(DodgeReleased, 2.6);
+        session.Handle(East, 2.6);
+        Assert.Equal((on.X + 37, on.Y), session.Walk.Cell(3.6));
+    }
+
+    [Fact]
+    public void A_cell_reported_during_a_sprint_does_not_skip_the_turn()
+    {
+        var session = InWorld();
+        session.Handle(East, 0);
+        session.Handle(DodgeUse, 0);
+        session.Tick(0.5);
+        session.Tick(1);   // the roll's end
+        var (x, y) = session.Walk.Cell(1);
+
+        // South, with the client's own cell, two ahead of the estimate: taken, and the turn is still an arc.
+        var move = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        foreach (int value in new[] { 0, 180, x + 2, y }) InstanceProtocol.CompactInt(move, value);
+        session.Handle(move.U8(0).ToArray(), 1);
+        Assert.Equal((x + 2, y), session.Walk.Cell(1));
+        var turned = session.Walk.Cell(1.6);
+        Assert.InRange(turned.X - (x + 2), 19, 22);
+        Assert.InRange(turned.Y - y, 19, 22);
+    }
+
+    [Theory]
+    [InlineData("0063000080B4000000", 0, 1)]    // south
+    [InlineData("006300BF4C00000000", -1, 0)]   // west
+    public void A_roll_during_a_sprint_leaves_it_running_the_way_it_rolled(string turn, int dx, int dy)
+    {
+        var session = InWorld();
+        session.Handle(East, 0);
+        session.Handle(DodgeUse, 0);
+        session.Tick(0.5);
+        session.Handle(Convert.FromHexString(turn), 1);
+        session.Handle(DodgeUse, 1.02);
+        Assert.True(session.Rolling(1.1));
+        var end = session.RollEnd!.Value;
+
+        session.Tick(2.02);
+        Assert.False(session.Rolling(2.02));
+        Assert.True(session.Sprinting);
+        var from = session.Walk.Cell(2.02);
+        var on = session.Walk.Cell(3.02);
+        Assert.InRange((from.X - end.X) * dx + (from.Y - end.Y) * dy, 0, 13);
+        Assert.InRange((on.X - from.X) * dx + (on.Y - from.Y) * dy, 54, 57);
+        Assert.InRange(Math.Abs((on.X - end.X) * dy) + Math.Abs((on.Y - end.Y) * dx), 0, 1);
+    }
+
+    [Theory]
+    [InlineData(0.016)]
+    [InlineData(0.033)]
+    [InlineData(0.1)]
+    public void A_sprint_held_in_a_corner_turns_out_of_it_by_the_time_not_by_the_ticks(double tick)
+    {
+        var walk = new DirectionWalk(10, 10, speed: 55.5, walkable: (x, y) => x < 20 && y < 20);
+        walk.Turn(1, 1, 0);
+        walk.LimitTurn(150, 0);
+        Assert.Equal((19, 19), walk.Cell(1));
+        walk.Turn(-1, 0, 1);
+
+        // From south-east by the south to west: 135 degrees, and past the first 45 the west is free: 0.3 s.
+        double left = 1;
+        while (walk.Cell(left) == (19, 19)) left += tick;
+        Assert.InRange(left, 1.28, 1.35 + tick);
     }
 
     [Fact]
@@ -154,7 +264,7 @@ public class SprintPoe2Tests
         var skills = Poe2StartingSkills.For(Accounts.Poe2Classes.Of(Accounts.CharacterClass.Warrior));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Skills: skills,
             Stats: [(Poe2CharacterStats.MaximumLife, 100), (Poe2CharacterStats.MovementVelocityPermyriad, 1000)]),
-            walkSpeed: DirectionWalk.DefaultSpeed * 1.1);
+            walkSpeed: DirectionWalk.DefaultSpeed * 1.1, extraMovementPercent: 10);
         session.Handle(AreaGenerated, 0);
         session.Handle(East, 0);
         session.Handle(DodgeUse, 0);
@@ -162,7 +272,7 @@ public class SprintPoe2Tests
         var started = session.Tick(0.5).Single(m => Convert.ToHexString(m, 0, 2) == "01D3" && m[13] == 0);   // the base list
         Assert.Equal(Convert.ToHexString(InstanceCombatPoe2.StatsUpdate(InstanceSessionPoe2.DefaultPlayerId,
             [(Poe2CharacterStats.MaximumLife, 100), (InstanceSessionPoe2.IsSprintingStat, 1), (InstanceSessionPoe2.MoveSpeedFromSprintStat, 50),
-             (Poe2CharacterStats.MovementVelocityPermyriad, 6000)])), Convert.ToHexString(started));
+             (Poe2CharacterStats.MovementVelocityPermyriad, 6000), (Poe2Build.Stat(0x569b), 150), (Poe2Build.Stat(0x7198), 1), .. QuiverPoe2Tests.EmptyHands])), Convert.ToHexString(started));
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.6, session.Walk.Speed, 6);
 
         session.Handle(DodgeReleased, 1);

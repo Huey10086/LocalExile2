@@ -1,9 +1,11 @@
+using GameServer.Core.Protocol;
+
 namespace GameServer.Core.World;
 
 /// <summary>
 /// NPC barks the server plays (S→C 0x1f2, <see cref="Protocol.Instance.InstanceNpcsPoe2.TextAudio"/>): unprompted
-/// NPCTextAudio lines with voice and subtitle that no client script plays, so the server must send them. Build 26744644;
-/// Agents/docs/poe2-npcs.md ("Barks") lists every Act 1 line and who plays it.
+/// NPCTextAudio lines with voice and subtitle that no client script plays, so the server must send them. Table rows are the
+/// running build's (<see cref="Poe2Build"/>). Agents/docs/poe2-npcs.md ("Barks") lists every Act 1 line and who plays it.
 /// <para>Most Act 1 barks are the client's own: a ProximityTrigger or a timer in the NPC's .ot calls PlayTextAudio
 /// (Leitis' LeitisWildShout_Random on her radius 250 trigger, the Tree's Una UnaTreeIdleCallOut / UnaTreeKeepGoing),
 /// and the bosses' lines are in their skill events (CTS1BossFightStart's intro, the moves, Life on_death). For those
@@ -18,9 +20,10 @@ public static class Poe2Barks
     public sealed record ProximityBark(string TypePath, ushort NpcRow, IReadOnlyList<ushort> Lines, int RadiusCells, string? DisableFlag);
 
     /// <summary>
-    /// The Hooded One bound in the Tree of Souls (the Grelwood, G1_4; NPCs row 300
-    /// <c>Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree</c>), not the Riverbank or Clearfell: his only lines are
-    /// NPCTextAudio 7704–7706 HoodedOneHelpWild1–3 ("Mortal! Please...!", "Help me...!", "Free me...!"; NPCs [300],
+    /// The Hooded One bound in the Tree of Souls (the Grelwood, G1_4; NPCs row 299, 300 in
+    /// build 26744644, <c>Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree</c>), not the Riverbank or Clearfell: his only lines are
+    /// NPCTextAudio 7624–7626 (26744644: 7704–7706, which are Balbala's in 1.0) HoodedOneHelpWild1–3 ("Mortal! Please...!",
+    /// "Help me...!", "Free me...!"; his NPCs row,
     /// <c>_7</c> priority 1, <c>_8</c> 100000 ms cooldown, <c>_14</c> chance 100). No client file plays them: neither his
     /// .ot nor hoodedmentor.ao, HoodedMentorController.ot or any NPCTalk / NPCConversations / DialogueEvent row names
     /// them, and his .ot has no server ProximityTrigger (BaseEvents server_only parts are not shipped).
@@ -29,10 +32,11 @@ public static class Poe2Barks
     /// The client tests a trigger in grid cells around the object's grid position (Positioned +0x444/+0x448;
     /// <c>0x141dbb8c0</c> builds the box position ± radius, <c>0x141dbae20</c> tests dx² + dy² ≤ radius² at
     /// <c>0x141dbb164</c>). The bark is sent on that same approach: that the real server uses this trigger for it, and
-    /// which of the three lines it picks (here a uniform pick), are not in the client files.</para>
+    /// which of the three lines it picks (here a uniform pick), are not in the client files; the log of play on the official
+    /// 1.0 server (2026-12-11 to 12-20) enters G1_4 eight times and has none of the three, so it may not play them at all.</para>
     /// </summary>
-    public static readonly ProximityBark HoodedOneInTree = new("Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", 300,
-        [7704, 7705, 7706], 50, "TreeOfSoulsMentorReleased");
+    public static readonly ProximityBark HoodedOneInTree = new("Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",
+        Poe2Build.Is100 ? (ushort)299 : (ushort)300, Poe2Build.Is100 ? [7624, 7625, 7626] : [7704, 7705, 7706], 50, "TreeOfSoulsMentorReleased");
 
     public static readonly IReadOnlyList<ProximityBark> Proximity = [HoodedOneInTree];
 

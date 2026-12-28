@@ -14,10 +14,7 @@ public sealed class RealWorldPoe2TestsGates(LocalBundles bundles) : IClassFixtur
 {
     sealed class LocalWorldTheoryAttribute : TheoryAttribute
     {
-        public LocalWorldTheoryAttribute() =>
-            Skip = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LE2_STAGE"))
-                ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-                : Poe2Build.Is100 ? null : "The staged data is for the PoE2 1.0 profile.";
+        public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason;
     }
 
     public void Dispose()

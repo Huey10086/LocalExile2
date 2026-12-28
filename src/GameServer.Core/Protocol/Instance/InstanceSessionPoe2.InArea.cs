@@ -2,10 +2,9 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// In-area transitions (PORTING-POE2.md wave 86): Ogham Manor's stairs, AreaTransition objects whose
-/// <see cref="AreaTransitionObjectPoe2.InAreaTarget"/> is the partner transition's cell (World.Poe2InAreaExits). Taken as
-/// the exits are (the walk estimate within <see cref="ExitReach"/> of one, once the player has been away from all of
-/// them), they put the player at the partner instead of changing area: S→C 0x1dd, the teleport Resurrect at Checkpoint
-/// uses. The player then stands within reach of the partner, so it must walk off before any transition is taken again.
+/// <see cref="AreaTransitionObjectPoe2.InAreaTarget"/> is the partner transition's cell (World.Poe2InAreaExits). A
+/// click walks up and takes them as it does an exit (InstanceSessionPoe2.WalkUps.cs); they put the player at the partner
+/// instead of changing area: S→C 0x1dd, the teleport Resurrect at Checkpoint uses.
 /// The client sends a click on the stairs as an interaction (the stair's entity id) and leaves the walk and the arrival to
 /// the server (live, 1.0.0c).
 /// </summary>
@@ -16,44 +15,58 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<((int X, int Y), (int X, int Y))> _inAreaTaken = [];
 
-    // The exit the player clicked and is on its way to: taken on arrival even where a walk in would not be yet (the one it has
-    // just come out of).
+    /// <summary>The row boat's ways between an island of Act 4 and the ship beside it (Poe2Travel.RowBoatWays), by the event a dialogue
+    /// option dispatches; empty (Game_POE2_ROW_BOAT=0): the option only ends the dialogue.</summary>
+    public IReadOnlyDictionary<string, (int X, int Y)> RowBoatWays { get; init; } = new Dictionary<string, (int X, int Y)>();
+
+    // The objects used and the varieties killed here that open a way (Poe2ScriptedWays).
+    private readonly HashSet<string> _openers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The bosses killed in this instance on earlier visits, as <see cref="OnBossKilled"/> named them (the variety, or
+    /// "variety#n"): they are not placed again, so the ways their deaths opened are open from the start.</summary>
+    public IEnumerable<string> KilledBefore { init => _openers.UnionWith(value.Select(name => name.Split('#')[0])); }
+
+    private IEnumerable<byte[]> OpenWays(string? opener)
+    {
+        if (opener is null || !_exits.Any(e => string.Equals(e.OpenedBy, opener, StringComparison.OrdinalIgnoreCase)) || !_openers.Add(opener)) yield break;
+        for (int i = 0; i < _exits.Count; i++)
+            if (string.Equals(_exits[i].OpenedBy, opener, StringComparison.OrdinalIgnoreCase) && _exits[i].Open(_questFlags, _openers)) yield return ExitCreated(i);
+    }
+
+    // The exit the player clicked with the move button and is on its way to: taken on arrival (ExitWalkTick).
     private int? _clickedExit;
 
-    // A click on an exit, to another area or a stair: a single walk to the server's exit position, never a remote teleport.
-    // ExitTick takes it.
+    // A press of the move button on an exit, to another area or a stair: a single walk to the server's exit position, never a
+    // remote teleport. The interaction with one is BeginExitWalk's (InstanceSessionPoe2.WalkUps.cs).
     private IReadOnlyList<byte[]>? UseOnExit(UseSkillPoe2 use, double now)
     {
-        if (use.SkillId is not (InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill)
-            || use.TargetId is not uint target) return null;
-        long i = (long)target - ExitId(0);
-        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null } exit)
-            return null;
+        if (use.SkillId != ClickMoveSkill || use.TargetId is not uint target || ExitIndex(target) is not int i) return null;
         // The move button held over a way out of the area is the walk it was: only a press leaves.
-        if (exit.InAreaTarget is null && use.SkillId == ClickMoveSkill && InstanceHeldPoe2.IsContinuation(use)) return null;
+        if (_exits[i].InAreaTarget is null && InstanceHeldPoe2.IsContinuation(use)) return null;
         if (LeavingTo is not null) return [];
-        var goal = ExitTrigger(exit);
+        var goal = ExitTrigger(_exits[i]);
         var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
         _clickHeld = false;
-        _clickedExit = (int)i;
+        _clickedExit = i;
         return orders;
     }
 
-    private (int X, int Y) LandingCell((int X, int Y) target)
+    // Beside a checkpoint or a quest's closed gate that stands on it (the player's own map), where there is open ground.
+    private (int X, int Y) InAreaLanding((int X, int Y) target)
     {
-        var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
-        return partner is null ? target : ExitTrigger(partner);
+        var (x, y) = ExitTrigger(target.X, target.Y, _playerWalkable);
+        return _playerWalkable?.Invoke(x, y) == false ? ExitTrigger(target.X, target.Y, _walkable) : (x, y);
     }
 
-    // Takes an in-area transition to `target` (the partner's cell): the player at the partner's trigger cell (its own
-    // cell, or the nearest walkable one), its actions ended.
+    // Takes an in-area transition to `target` (the partner's cell, or a telepad point): the player at the walkable cell
+    // nearest to it, its actions ended.
     private IReadOnlyList<byte[]> TakeInAreaTransition((int X, int Y) target, double now)
     {
         var from = Walk.Cell(now);
         var stop = EndActionsForTeleport(now);
-        var (x, y) = LandingCell(target);
-        Walk.Place(x, y, now);
-        (_exitsOpen, _arrivedAt, _walkedHere, _stoodHere) = (null, null, false, false);
+        var (x, y) = InAreaLanding(target);
+        PlaceFar(x, y, now);
+        _minionsLeftBehind = true;
         _inAreaTaken.Add((from, (x, y)));
         return [.. stop, InstanceMovementPoe2.Teleport(PlayerId, x, y)];
     }
@@ -64,13 +77,10 @@ public sealed partial class InstanceSessionPoe2
     // walk on from the new cell while the server has it standing there (live: off the landing into the manor's stairwell).
     private IReadOnlyList<byte[]> EndActionsForTeleport(double now)
     {
-        bool walking = Walk.Walking || _clickPath is not null;
+        bool walking = Walk.Walking || _clickPath is not null || _exitWalk is { Way.Walks: true };
         CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelChestAction(now);
-        CancelPortalWalk(now);
-        EndRollForSprint(now);
+        EndObjectWalks(now);
+        CutRoll(now);
         (_approach, _held) = (null, null);
         (_clickPath, _clickHeld) = (null, false);
         if (!walking) return [];

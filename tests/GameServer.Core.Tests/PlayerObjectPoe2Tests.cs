@@ -45,6 +45,12 @@ public class PlayerObjectPoe2Tests
         blob[38] = 0;
         Assert.Equal(1, blob[PlayerObjectPoe2.PlayerOffset + 4]);
         blob[PlayerObjectPoe2.PlayerOffset + 4] = 0;   // the Witch's row, 1
+        // The Actor's flags, before the empty skill list, 14 zeros and the task count: her aim stays off the walk.
+        var skills = new BlobWriter();
+        ActorSkillsPoe2.WriteList(skills, []);
+        int flags = blob.Length - (skills.ToArray().Length + 14 + 1) - 1;
+        Assert.Equal(InstanceGemsPoe2.ActorKeepsAim, blob[flags]);
+        blob[flags] = 0;
         Assert.All(blob, b => Assert.Equal(0, b));
     }
 

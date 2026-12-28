@@ -1,6 +1,7 @@
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.TestSupport;
 
 namespace GameServer.Core.Tests;
 
@@ -25,7 +26,7 @@ public class EndgamePoe2TestsWaystoneChance
         [.. Poe2Drops.Roll(Tables, context, random).Select(i => (i.TypeHash, (uint)i.StackSize))];
 
     /// <summary>The first kind every time, and one value for each roll of a chance.</summary>
-    sealed class Fixed(double value) : Random
+    sealed class Fixed(double value) : SteadyRandom(1)
     {
         public override double NextDouble() => value;
         public override int Next(int max) => 0;

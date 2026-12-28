@@ -9,8 +9,8 @@ namespace GameServer.Core.Tests;
 /// seen live): the Map and Unique tabs' sub-stashes (tab records with flag 0x20 and a u64 key, inventories whose 0xdf
 /// carries the key, S→C 0xe8 for a request), what each takes and where, Ctrl + click into and out of them; the slotted
 /// tabs' CurrencyTab_StackSize stacks and the split of a big stack on its way out (C→S 0x99's count, Ctrl + click).</summary>
-[Collection(nameof(Poe2Uniques))]   // the unique test sets Poe2Uniques.Current, as ItemBasesPoe2Tests does
-public partial class SubStashesPoe2Tests
+[Collection(SharedState.Name)]
+public partial class SubStashesPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, Tab4 = 0x804;
@@ -218,6 +218,34 @@ public partial class SubStashesPoe2Tests
         Assert.Equal(MapKeys, session.SubStashKeys(4));
     }
 
+    // The Gateway sends the entry's inventories through ToWire as one buffer: an account with such a tab got a broken entry.
+    [Theory]
+    [InlineData(5)]
+    [InlineData(4)]
+    public void An_entry_with_a_bought_map_or_unique_tab_keeps_every_inventory_and_key_on_the_wire(byte type)
+    {
+        var session = InWorld(Layouts(), bought: [new SavedStashTab(type, "T")]);
+        byte[] entry = Assert.Single(session.EnterWorld(), m => m[0] == 0 && m[1] == InstanceInventoriesPoe2.AddInventoryId);
+
+        byte[] wire = Poe2WireIds.Client100.ToWire(entry);
+
+        Assert.Equal(entry.Length, wire.Length);
+        var keys = new List<ulong>();
+        int count = 0;
+        for (int at = 0; at < wire.Length; count++)
+        {
+            Assert.Equal((0x00, 0xec, 0), (wire[at], wire[at + 1], wire[at + 2]));
+            bool keyed = (wire[at + 12] & InstanceInventoriesPoe2.SubStashFlag) != 0;
+            int length = keyed ? 22 : 14;
+            Assert.Equal(entry[(at + 2)..(at + length)], wire[(at + 2)..(at + length)]);
+            if (keyed) keys.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(wire.AsSpan(at + 13)));
+            at += length;
+        }
+        Assert.Equal(session.SubStashKeys(4), keys);
+        Assert.NotEmpty(keys);
+        Assert.Equal(InstanceInventoriesPoe2.PlayerDefaults.Length + 5 + keys.Count, count);
+    }
+
     [Fact]
     public void A_waystone_goes_on_a_page_of_its_tier_only_and_is_back_after_a_relog()
     {
@@ -314,6 +342,67 @@ public partial class SubStashesPoe2Tests
         finally { Poe2Uniques.Current = before; }
     }
 
+    static readonly Poe2Items.ItemType Greatsword = new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSword1", 2155, "Greatsword",
+        0x2001, 2, 4, 1, 35396, ["Base", "Mods"], ClassName: "Two Hand Sword");
+    static readonly Poe2Items.ItemType Blade = new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1", 2156, "Blade",
+        0x2002, 2, 3, 1, 35397, ["Base", "Mods"], ClassName: "One Hand Sword");
+    static readonly Poe2Items.ItemType WideWand = new("Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand2", 2157, "Wide Wand",
+        0x2003, 2, 3, 1, 35398, ["Base", "Mods"], ClassName: "Wand");
+
+    // As in the 1.0 data: the Sword category's 2 × 3 cells side by side at y 0 and 2 × 4 swords among its uniques (Shiversting
+    // at x 28), and a 2 × 3 wand in a 1 × 3 cell beside another (Runeseeker's Call at x 7).
+    [Fact]
+    public void A_unique_larger_than_its_cell_goes_in_unless_it_covers_another_cell()
+    {
+        const uint swordWord = 1, bladeWord = 2, wideWord = 3, nextWord = 4;
+        var layouts = new Poe2StashLayouts([new(0, "NormalStash", 12, 12), new(4, "UniqueStash", 146, 4)], [("UniqueTab", 4)],
+            new Dictionary<byte, IReadOnlyList<Poe2StashLayouts.Slot>>(),
+            uniqueTypes: [new(5, "Wand", "Wand", 1, 3, false), new(6, "Sword", "Sword", 2, 3, false)],
+            uniqueSlots: [new(swordWord, 1, 6, 28, 0, 2, 3, false), new(bladeWord, 2, 6, 26, 0, 2, 3, false),
+                new(wideWord, 3, 5, 7, 0, 1, 3, false), new(nextWord, 4, 5, 8, 0, 1, 3, false)]);
+        static Poe2Uniques.Unique Row(string name, uint word, Poe2Items.ItemType type, ushort art) =>
+            new(name, word, type.Id, art, type.ClassName, 1, null, "weapon", null, false, [new("Mod" + word, (ushort)(100 + word), [new("spell_damage_+%", 1, 10)])]);
+        static SavedItem Saved(byte x, uint word, Poe2Items.ItemType type) => new(Main, x, 0, type.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [word],
+            Mods: [new SavedMod((ushort)(100 + word), [5])]);
+        var types = new[] { Greatsword, Blade, WideWand }.ToDictionary(t => t.Id);
+        InstanceSessionPoe2 World(Saves? saves, IEnumerable<SavedItem>? items, IEnumerable<SavedItem>? stash = null)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10, itemTypes: types,
+                items: items, stash: stash, onStashMove: saves is null ? null : (_, s) => saves.Stash.Add(s), stashTabs: [new(4, "Unique")], stashLayouts: layouts);
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+        var before = Poe2Uniques.Current;
+        Poe2Uniques.Current = new([Row("Shiversting", swordWord, Greatsword, 1), Row("Neighbour", bladeWord, Blade, 2), Row("Runeseeker's Call", wideWord, WideWand, 3)]);
+        try
+        {
+            var saves = new Saves();
+            var session = World(saves, [Saved(0, swordWord, Greatsword), Saved(2, bladeWord, Blade), Saved(4, wideWord, WideWand)]);
+            uint wands = InstanceStashPoe2.SubStashInventoryId(4, 5), swords = InstanceStashPoe2.SubStashInventoryId(4, 6);
+            uint Id(Poe2Items.ItemType t) => session.MainInventory.Single(e => e.Item.TypeHash == t.Hash).Id;
+            IReadOnlyList<Poe2Inventory.Entry> Swords(InstanceSessionPoe2 s) => s.SubStashItems(4, Poe2StashLayouts.UniqueKey(6));
+
+            // Dropped on the category, then out and in again with Ctrl + click (the records: the tabs, Wand, Sword).
+            session.Handle(GridPickUp(Main, Id(Greatsword)), 1);
+            Assert.Empty(session.Handle(GridPlace(wands, 0, 0), 1));               // not a wand
+            Assert.Equal(["00DE", "00DE"], Ids(session.Handle(GridPlace(swords, 3, 1), 1)));
+            Assert.Equal((28, 0), (Swords(session).Single().X, Swords(session).Single().Y));
+            Assert.Equal(["00DE", "00DE"], Ids(session.Handle(Withdraw(5 + 1, Swords(session).Single().Id), 1)));
+            Assert.Equal(["00DE", "00DE"], Ids(session.Handle(Deposit(FirstBought, Id(Greatsword)), 1)));
+            Assert.Equal(["00DE", "00DE"], Ids(session.Handle(Deposit(FirstBought, Id(Blade)), 1)));
+            Assert.Equal([(26, Blade.Hash), (28, Greatsword.Hash)], Swords(session).Select(e => ((int)e.X, e.Item.TypeHash)).Order());
+
+            // It would lie on the next wand's cell.
+            Assert.Empty(session.Handle(Deposit(FirstBought, Id(WideWand)), 1));
+            session.Handle(GridPickUp(Main, Id(WideWand)), 1);
+            Assert.Empty(session.Handle(GridPlace(wands, 7, 0), 1));
+
+            Assert.Equal([(26, Blade.Hash), (28, Greatsword.Hash)],
+                Swords(World(null, null, saves.Stash.Last())).Select(e => ((int)e.X, e.Item.TypeHash)).Order());
+        }
+        finally { Poe2Uniques.Current = before; }
+    }
+
     [Fact]
     public void A_currency_slot_stacks_to_its_tab_size_and_a_big_stack_leaves_one_inventory_stack_at_a_time()
     {
@@ -344,6 +433,90 @@ public partial class SubStashesPoe2Tests
         Assert.Empty(session.StashTab(4));
         Assert.Equal([40, 40, 40], session.MainInventory.Select(e => (int)e.Item.StackSize));
         Assert.DoesNotContain(saves.Stash.Last(), s => s.TypeHash == Wisdom.Hash);
+    }
+
+    [Fact]
+    public void A_big_stack_in_a_slot_is_not_swapped_onto_the_cursor()
+    {
+        // Spare slot (20, 0) with 80 Scrolls of Wisdom (own stack 40), one waystone held.
+        var layouts = new Poe2StashLayouts([new(3, "CurrencyStash", 53, 4)], [],
+            new Dictionary<byte, IReadOnlyList<Poe2StashLayouts.Slot>> { [3] = [new(14, Wisdom.Id, Wisdom.Id, 1, 1), new(20, "Generic1", null, 1, 1)] },
+            new Dictionary<byte, IReadOnlySet<string>> { [3] = new HashSet<string> { Wisdom.Id, Tier1.Id } },
+            tabStacks: new Dictionary<string, int> { [Wisdom.Id] = 5000 });
+        foreach (int there in new[] { 80, 40 })
+        {
+            var session = InWorld(layouts, bought: [new(3, "Currency")], items: [new(Main, 0, 0, Tier1.Hash, 1)],
+                stash: [new(Tab4, 20, 0, Wisdom.Hash, there)]);
+            session.Handle(GridPickUp(Main, session.MainInventory.Single().Id), 1);
+
+            var sent = session.Handle(GridPlace(Tab4, 20, 0), 1);
+
+            if (there > Wisdom.MaxStack)
+            {
+                Assert.Empty(sent);
+                Assert.Equal(Tier1.Hash, session.Held!.Item.TypeHash);
+                Assert.Equal((Wisdom.Hash, 80), (session.StashTab(4).Single().Item.TypeHash, (int)session.StashTab(4).Single().Item.StackSize));
+            }
+            else
+            {
+                Assert.Equal((Wisdom.Hash, 40), (session.Held!.Item.TypeHash, (int)session.Held.Item.StackSize));   // a whole stack swaps
+                Assert.Equal(Tier1.Hash, session.StashTab(4).Single().Item.TypeHash);
+            }
+        }
+    }
+
+    static byte[] Rename(ushort tab, ulong sub, string name) =>
+        new LoginWriter().U16(InstanceStashTabsPoe2.RenameTabId).U8(0).U8(0).U16(tab).RawU64(sub).WStr(name).ToArray();
+
+    static byte[] Colour(ushort tab, ulong sub, uint colour) =>
+        new LoginWriter().U16(InstanceStashTabsPoe2.ColourTabId).U8(0).U8(0).U16(tab).RawU64(sub).U32(colour).ToArray();
+
+    [Fact]
+    public void The_settings_of_a_map_page_change_the_page_and_not_the_tab()
+    {
+        var saves = new Saves();
+        var session = InWorld(Layouts(), saves: saves, bought: [new(5, "Map", 0x11223344), new(4, "Unique")]);
+        ulong first = Poe2StashLayouts.MapKey(1, 0), second = Poe2StashLayouts.MapKey(2, 3);
+
+        // By the Map tab's index and the page's key, and by the page's own record (two bought tabs, so from index 6).
+        session.Handle(Rename(FirstBought, second, " Deep "), 1);
+        session.Handle(Colour(FirstBought, second, 0x3366ccff), 1);
+        var list = ReadList(Assert.Single(session.Handle(Rename(6, first, "Low"), 1)));
+
+        Assert.Equal(("Map", 0x11223344u), (list[4].Name, list[4].Colour));
+        Assert.Equal(("Low", InstanceSessionPoe2.MapPageColour), (list.Single(r => r.Key == first && r.Parent == 4).Name, list.Single(r => r.Key == first && r.Parent == 4).Colour));
+        Assert.Equal(("Deep", 0x3366ccffu), (list.Single(r => r.Key == second).Name, list.Single(r => r.Key == second).Colour));
+
+        // Nothing for a key that is not the record's, a page the tab does not have, or a tab without pages of its own.
+        int saved = saves.Tabs.Count;
+        Assert.Equal(3, saved);
+        var same = ReadList(Assert.Single(session.Handle(Rename(6, second, "No"), 1)));
+        session.Handle(Rename(FirstBought, 0xff63, "No"), 1);
+        session.Handle(Rename(5, Poe2StashLayouts.UniqueKey(5), "No"), 1);
+        session.Handle(Colour(0, first, 1), 1);
+        Assert.Equal(list, same);
+        Assert.Equal(saved, saves.Tabs.Count);
+        Assert.DoesNotContain(ReadList(Assert.Single(session.Handle(Rename(FirstBought, second, new string('x', 32)), 1))), r => r.Name.Length > 31);
+
+        // The tab itself still takes its own, and keeps the pages'.
+        Assert.Equal("Maps", ReadList(Assert.Single(session.Handle(Rename(FirstBought, 0, "Maps"), 1)))[4].Name);
+
+        // Saved with the account (its JSON), and back on the next entry.
+        var kept = System.Text.Json.JsonSerializer.Deserialize<List<SavedStashTab>>(System.Text.Json.JsonSerializer.Serialize(saves.Tabs[^1]))!;
+        Assert.Equal("Maps", kept[0].Name);
+        Assert.Equal([new(second, "Deep", 0x3366ccff), new SavedStashPage(first, "Low")], kept[0].Pages!);
+        var again = ReadList(Assert.Single(InWorld(Layouts(), bought: kept).Handle(Rename(0, 0, "Free"), 1)));
+        Assert.Equal(["Low", "Deep"], again.Where(r => r.Name is "Low" or "Deep").Select(r => r.Name));
+        Assert.Equal(0x3366ccffu, again.Single(r => r.Key == second).Colour);
+    }
+
+    [Fact]
+    public void A_saved_tab_without_pages_still_loads()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<SavedStashTab>("""{"Type":5,"Name":"Map","Colour":7}""")!;
+
+        Assert.Equal(new SavedStashTab(5, "Map", 7), old);
+        Assert.Equal(MapKeys, InWorld(Layouts(), bought: [old]).SubStashKeys(4));
     }
 
     [Fact]

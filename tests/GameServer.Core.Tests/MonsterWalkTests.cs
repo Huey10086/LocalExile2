@@ -13,13 +13,35 @@ public class MonsterWalkTests
     {
         var walk = new MonsterWalk(100, 100, 10);
 
-        Assert.Equal(new MonsterWalk.Order(180, 0, 100, 100), walk.Go((110, 100), 0));
+        // 10 cells: a direction the client turns into exactly those (floor(109 × 0.092)), not the full 180.
+        Assert.Equal(new MonsterWalk.Order(109, 0, 100, 100), walk.Go((110, 100), 0));
         Assert.Equal((102.5, 100), walk.Position(0.25));
         Assert.Equal((103, 100), walk.Cell(0.3));
         Assert.Null(walk.Tick(0.99));
         Assert.Equal(new MonsterWalk.Order(0, 0, 110, 100), walk.Tick(1));
         Assert.False(walk.Walking);
         Assert.Null(walk.Tick(2));
+    }
+
+    [Fact]
+    public void Its_steps_tell_one_that_came_back_from_one_that_stood_still()
+    {
+        var walk = new MonsterWalk(100, 100, 10);
+        int before = walk.Steps(0);
+        Assert.Equal(before, walk.Steps(1));
+        walk.Place((100, 100), 1);
+        Assert.Equal(before, walk.Steps(1));
+
+        walk.Go((103, 100), 1);
+        walk.Go((100, 100), 1.2);                                   // it turns on the way
+        walk.Tick(1.5);
+        Assert.Equal((100, 100), walk.Cell(1.5));
+        int back = walk.Steps(1.5);
+        Assert.NotEqual(before, back);
+        Assert.Equal(back, walk.Steps(9));
+
+        walk.Anchor((101, 100), 9);                                 // the client's own cell for it: no step
+        Assert.Equal(back, walk.Steps(9));
     }
 
     [Fact]

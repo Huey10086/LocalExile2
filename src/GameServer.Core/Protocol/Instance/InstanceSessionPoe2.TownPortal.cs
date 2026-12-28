@@ -5,8 +5,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The town portal (PORTING-POE2.md, "Town portal"; <see cref="TownPortalPoe2"/>, <see cref="Poe2TownPortals"/>).
 /// <list type="bullet">
-/// <item>The HUD's "Create a Portal to Town" (C→S 0xd0) or a Portal Scroll used from the main inventory (C→S 0x70; one is
-/// spent) outside a town: the player casts BasicTownPortal (S→C 0x1c8, skill <see cref="TownPortalPoe2.CastSkillId"/>)
+/// <item>The HUD's "Create a Portal to Town" (C→S 0xd0), which costs nothing, or a Portal Scroll used from the main inventory
+/// (C→S 0x70; one is spent; only old saves hold any) outside a town: the player casts BasicTownPortal (S→C 0x1c8, skill <see cref="TownPortalPoe2.CastSkillId"/>)
 /// and at its contact (1.5 s) a portal opens beside the player (0x2f7 MultiplexPortal, then 0xb2 with the act's town),
 /// replacing the character's previous one.</item>
 /// <item>The town shows the portal back at its first TownPortal marker (0xb2 with the area it came from).</item>
@@ -33,12 +33,11 @@ public sealed partial class InstanceSessionPoe2
     /// Portal Scroll portal; 5 is "Camp Teleport", labelled with the area and the owner).</summary>
     public byte TownPortalType { get; init; } = PortalObjectPoe2.PlayerPortal;
 
-    /// <summary>Whether the HUD button needs and spends a Portal Scroll (Game_POE2_PORTAL_SCROLL_COST=1); off by default:
-    /// 0xd0 names no item, and the builder checks none.</summary>
-    public bool TownPortalCostsScroll { get; init; }
-
-    /// <summary>The character the portals are kept for.</summary>
+    /// <summary>The portals' owner: the name the client's portal list gets.</summary>
     public string? PortalCharacter { get; init; }
+
+    /// <summary>What the portals are kept by (<see cref="Poe2TownPortals"/>): the character's id, else its name.</summary>
+    public string? PortalKey { get => field ?? PortalCharacter; init; }
 
     /// <summary>This area's instance (Auth's id): the portal opened here leads back into it.</summary>
     public ulong PortalInstance { get; init; }
@@ -59,7 +58,10 @@ public sealed partial class InstanceSessionPoe2
 
     public const double ListSeconds = 0.1, RelistSeconds = 0.6;
 
-    /// <summary>How near the walk must come to a portal to take it (cells): PortalBase.ot's object_size 1 plus a cell.</summary>
+    /// <summary>PortalBase.ot's Positioned object_size and its InteractionAction's interaction_distance_override.</summary>
+    public const int PortalObjectSize = 1, PortalInteractionDistance = 20;
+
+    /// <summary>Cells from a portal that are always within its interaction's range.</summary>
     public const int PortalReach = 2;
 
     // A portal back holds the open portal it was shown for.
@@ -70,7 +72,8 @@ public sealed partial class InstanceSessionPoe2
     private double _portalCastUntil;   // presses before this are ignored (the cast's lock_cancelling end)
     private bool _portalEntered;
     private readonly List<(double At, uint Id)> _portalLists = [];
-    private (uint Id, (int X, int Y) From, (int X, int Y) Stop, double Start, double Arrive)? _portalWalk;
+    // Started: the 0x1c8 the client walks by, as the exit's (PendingExit).
+    private (uint Id, GroundWay Way, byte[] Started)? _portalWalk;
 
     /// <summary>The portal standing in this area for the player (its object id, cell, where it leads), or null.</summary>
     public (uint Id, int X, int Y, ushort LeadsTo)? TownPortal
@@ -107,27 +110,21 @@ public sealed partial class InstanceSessionPoe2
             return [];
         }
         var sent = new List<byte[]>();
-        uint? spend = scroll ?? (TownPortalCostsScroll ? _mainInventory.Items.FirstOrDefault(e =>
-            _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash)?.Id == TownPortalPoe2.PortalScrollType)?.Id : null);
-        if (TownPortalCostsScroll && scroll is null && spend is null)
-        {
-            PortalLog?.Invoke($"{how}: no Portal Scroll in the inventory");
-            return [];
-        }
-        if (spend is { } id && _mainInventory.Take(id, 1) is { } taken)
+        if (scroll is { } id && _mainInventory.Take(id, 1) is { } taken)
         {
             sent.Add(taken);
             ItemsChanged();
         }
         CancelAttack(now);
-        CancelPickup(now);
+        EndObjectWalks(now);
+        _portalWalk = null;   // one already due too
         var (x, y) = Walk.Cell(now);
         Walk.Place(x, y, now);
         _portalContactAt = now + (TownPortalCast ? TownPortalPoe2.ContactSeconds : 0);
         _portalCastUntil = TownPortalCast ? now + TownPortalPoe2.CastLockSeconds : 0;
         PortalLog?.Invoke($"{how}: casting a portal to {town.Id} at ({x}, {y})");
         if (TownPortalCast)
-            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x, y, TownPortalPoe2.CastSkillId, MonsterActionFlags));
+            sent.Add(StartPlayerAction(x, y, x, y, TownPortalPoe2.CastSkillId, MonsterActionFlags));
         return sent;
     }
 
@@ -136,25 +133,21 @@ public sealed partial class InstanceSessionPoe2
     {
         if (LeavingTo is not null || _playerLife <= 0) return [];
         CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelChestAction(now);
+        EndObjectWalks(now);
+        (_approach, _held) = (null, null);
         var from = Walk.Cell(now);
-        double dx = p.X - from.X, dy = p.Y - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
-        double walk = Math.Max(0, distance - PortalReach);
-        var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        _portalWalk = (p.Id, from, stop, now, now + walk / _walkSpeed);
-        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, p.X, p.Y, use.SkillId, use.Flags, p.Id)];
+        var started = StartPlayerAction(from.X, from.Y, p.X, p.Y, use.SkillId, use.Flags, p.Id);
+        _portalWalk = (p.Id, WayInto(from, (p.X, p.Y),
+            cell => InInteractionRange(cell, (p.X, p.Y), PortalObjectSize, PortalInteractionDistance), now), started);
+        return [started];
     }
 
     // A move or another action drops the approach to a portal, the walk estimate where it has brought the player by now
     // (as CancelPickup).
     private void CancelPortalWalk(double now)
     {
-        if (_portalWalk is not { } w || now >= w.Arrive) return;
-        double t = w.Arrive <= w.Start ? 1 : Math.Clamp((now - w.Start) / (w.Arrive - w.Start), 0, 1);
-        if (w.Stop != w.From)
-            Walk.Place((int)Math.Round(w.From.X + (w.Stop.X - w.From.X) * t), (int)Math.Round(w.From.Y + (w.Stop.Y - w.From.Y) * t), now);
+        if (_portalWalk is not { } w || now >= w.Way.Arrive) return;
+        PlaceOn(w.Way, now);
         _portalWalk = null;
     }
 
@@ -178,13 +171,19 @@ public sealed partial class InstanceSessionPoe2
             _portalLists.RemoveAt(i);
             if (_portal is { } p && p.Id == id) yield return ListPortal(p);
         }
-        if (_portalWalk is { } w && now >= w.Arrive)
+        if (_portalWalk is not { } w) yield break;
+        if (_playerLife <= 0 || PlayerStunBlocks(now))
+        {
+            _portalWalk = null;
+            yield break;
+        }
+        PlaceOn(w.Way, now);
+        if (now >= w.Way.Arrive)
         {
             _portalWalk = null;
             if (_playerLife > 0 && _portal is { } p && p.Id == w.Id)
             {
-                Walk.Place(w.Stop.X, w.Stop.Y, now);
-                if (TakePortal(p) is { } change) yield return change;
+                if (Reached(w.Way, (p.X, p.Y), PortalObjectSize, PortalInteractionDistance) && TakePortal(p) is { } change) yield return change;
             }
         }
     }
@@ -193,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
     // leads to, the portal back stands at the town's marker.
     private IEnumerable<byte[]> StandingPortalOnEntry(double now)
     {
-        if (Poe2TownPortals.Of(PortalCharacter) is not { } open || _area is null) yield break;
+        if (Poe2TownPortals.Of(PortalKey) is not { } open || _area is null) yield break;
         StandingPortal p;
         if (open.Area == _area.Hash && open.Instance == PortalInstance && !_area.Town)
             p = new(NewObjectId(), open.X, open.Y, open.Town, Back: false);
@@ -213,7 +212,7 @@ public sealed partial class InstanceSessionPoe2
     // The cast's contact: the portal beside the player (3 cells east when walkable, as PoE1's), the old one closed.
     private IEnumerable<byte[]> OpenTownPortal(double now)
     {
-        if (LeavingTo is not null || _playerLife <= 0 || _area is null || PortalCharacter is null
+        if (LeavingTo is not null || _playerLife <= 0 || _area is null || PortalKey is not { } key
             || Poe2TownPortals.TownFor(_area, _waypoints) is not { } town) yield break;
         if (_portal is { } old)
         {
@@ -225,7 +224,7 @@ public sealed partial class InstanceSessionPoe2
         var (x, y) = _walkable is { } walkable && !walkable(px + 3, py) ? (px, py) : (px + 3, py);
         var p = new StandingPortal(NewObjectId(), x, y, town.Hash, Back: false);
         _portal = p;
-        Poe2TownPortals.Set(PortalCharacter, new(_area.Hash, PortalInstance, x, y, town.Hash)
+        Poe2TownPortals.Set(key, new(_area.Hash, PortalInstance, x, y, town.Hash)
         {
             FromMap = MapRun is null ? null : new(MapRun),
         });
@@ -251,11 +250,13 @@ public sealed partial class InstanceSessionPoe2
             if (open.FromMap is not null || Poe2Areas.EndgameAreas.Any(a => a.Hash == open.Area))
             {
                 if (!EndgameOn || EndgameCharacter is not { } who ||
-                    Poe2Endgame.TakePortal(who, fromTown: (PortalCharacter, open)) is not { } map) return null;
+                    Poe2Endgame.TakePortal(who, fromTown: (PortalKey, open)) is not { } map) return null;
                 EnteringMap = map;
             }
-            else if (!Poe2TownPortals.Close(PortalCharacter, open)) return null;
+            else if (!Poe2TownPortals.Close(PortalKey, open)) return null;
             (LeavingTo, LeavingAtWaypoint, LeavingByPortal) = (open.Area, false, new PortalTravel(open.Instance, (open.X, open.Y)));
+            // Into the open map as /atlas enter does: its instance now, or the same level again when that one expired
+            // (the Gateway's TransferPoe2Map).
             PortalLog?.Invoke($"back through the portal to 0x{open.Area:x4} instance {open.Instance} at ({open.X}, {open.Y}); the portal closes");
         }
         else

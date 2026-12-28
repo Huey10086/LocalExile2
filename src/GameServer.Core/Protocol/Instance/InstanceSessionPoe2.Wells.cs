@@ -32,9 +32,9 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> UseHealingWell()
     {
         if (_playerLife <= 0) yield break;
-        if (_playerLife < _maximumLife)
+        if (_playerLife < LifeKept())
         {
-            _playerLife = _maximumLife;
+            _playerLife = LifeKept();
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         }
         if (_playerMana < _maximumMana)

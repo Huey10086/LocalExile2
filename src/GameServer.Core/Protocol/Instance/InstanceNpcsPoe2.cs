@@ -100,8 +100,8 @@ public static class InstanceNpcsPoe2
     /// u16 BE the QuestRewardOffers row, bit 15 split off into a flag (+0x1e; the row & 0x7fff → +0x1c). The local
     /// player's dispatcher (<c>0x1421160a0</c>, case <c>0x142116d6a</c>) sets the dialogue state +0x81d0 to 2, calls the
     /// listeners at +0x12d0 with the inventory and the row, and plays "FourQuestReward" (UTF-16 at <c>0x14351dbd8</c>).
-    /// Create the manager-1 inventory of choices first. Renly's 1.0 reward uses a separate
-    /// <see cref="RewardPickId"/>. Legacy builds use the shop layout (0xa9 or 0xad with Ctrl).
+    /// Create the manager-1 inventory of choices first. The pick is a <see cref="Buy"/> (0xa9, 1.0's wire 0xb6; or 0xad with
+    /// Ctrl).
     /// </summary>
     public static byte[] QuestRewardWindow(uint inventoryId, ushort offerRow, bool flag = false) =>
         new LoginWriter().U16(QuestRewardWindowId).U8(0).U32(inventoryId).U16((ushort)((offerRow & 0x7fff) | (flag ? 0x8000 : 0))).ToArray();
@@ -192,37 +192,57 @@ public static class InstanceNpcsPoe2
 
     public const ushort BuyId = 0xa9;
 
-    /// <summary>C→S 0xa9: buy an item of an open shop tab into a cell.</summary>
-    public sealed record Buy(uint ItemId, uint InventoryId, byte X, byte Y, byte U8, byte Flags, uint Extra);
+    /// <summary>C→S 0xa9: buy an item of an open shop tab into a cell. <paramref name="Tab"/>: the window's tab the line is
+    /// in; <paramref name="Count"/>: how many items (Shift held when it was picked up), 0 for the line as it is.</summary>
+    public sealed record Buy(uint ItemId, uint InventoryId, byte X, byte Y, byte Tab, byte Flags, uint Count);
 
     /// <summary>
     /// C→S 0xa9 (build 26744644: built at 0x14047c4ff, vtable 0x1434fc888, writer 0x141f4bba0), PoE1's 0x88 with the route
     /// byte: u8 route (the player's +0x181), u32 BE item (+0x18), u32 BE inventory (+0x1c, the window's +0x6f0), u8 x, u8
-    /// y (clamped to 0xff), u8, u8 flags (bit 0, bit 1), compact uint (+0x20, 0x1408752b0). Taken to be the buy from its
-    /// layout alone: to verify live (a click on a shop item, then a click on the inventory).
+    /// y (clamped to 0xff), u8 tab, u8 flags (bit 0, bit 1), compact uint count (+0x20, 0x1408752b0; on 1.0 the sender
+    /// 0x1405119d0 fills both from what the cursor kept of the click, 0x14051bfe5). On 1.0 it is wire
+    /// 0xb6, for an item of a manager-1 window placed into a cell: the reward window's choice or a vendor line bought (live
+    /// 2026-12-20: <c>00B6 00 00010001 00000001 01 00 00 00 00</c>, shop item 0x10001 into the main inventory at (1, 0)). One
+    /// that is no open reward is a buy, refused unless it names a line of the open buy window.
     /// </summary>
-    public static Buy? ReadBuy(ReadOnlySpan<byte> m) => ReadBuyLayout(m, BuyId);
-
-    /// <summary>
-    /// Internal id for the 1.0 reward choice. Renly's 16-byte message uses the shop placement
-    /// layout, but a stale pick must never reach shop purchase handling.
-    /// </summary>
-    public const ushort RewardPickId = 0xfe01;
-
-    /// <summary>C→S wire 0xb6 on 1.0 (<see cref="RewardPickId"/>): an item of a manager-1 window placed into a cell, the
-    /// reward window's choice or a vendor line bought (live 2026-12-20: <c>00B6 00 00010001 00000001 01 00 00 00 00</c>,
-    /// shop item 0x10001 into the main inventory). A pick that is no open reward is a buy, refused unless it names a line
-    /// of the open buy window.</summary>
-    public static Buy? ReadRewardPick(ReadOnlySpan<byte> m) => ReadBuyLayout(m, RewardPickId);
-
-    private static Buy? ReadBuyLayout(ReadOnlySpan<byte> m, ushort id)
+    public static Buy? ReadBuy(ReadOnlySpan<byte> m)
     {
-        if (BuyLength(m) is not int n || n != m.Length || (m[0] << 8 | m[1]) != id) return null;
+        if (BuyLength(m) is not int n || n != m.Length || (m[0] << 8 | m[1]) != BuyId) return null;
         var r = new LoginReader(m[3..]);
         uint item = r.U32(), inventory = r.U32();
         byte x = r.U8(), y = r.U8(), u8 = r.U8(), flags = r.U8();
         return new Buy(item, inventory, x, y, u8, flags, CompactUInt(m[15..]));
     }
+
+    public const ushort BuyQuantityId = 0xab;
+
+    /// <summary>C→S 0xab: an open shop's line bought with Ctrl + click, with no cell. <paramref name="Tab"/>: the window's
+    /// tab the line is in; <paramref name="Count"/>: how many items, 0 for the line as it is; <paramref name="Sequence"/>:
+    /// its last two bytes, a request sequence, the low byte first (0x1424f92fa).</summary>
+    public sealed record BuyQuantity(uint ItemId, uint InventoryId, byte Tab, byte Flags, uint Count, ushort Sequence);
+
+    /// <summary>
+    /// C→S 0xab, 1.0's wire 0xb8 (Steam build 27491293, writer 0x1421643f0, static: not seen live): u8 route, u32 BE item
+    /// (+0x18), u32 BE inventory (+0x1c, the player's first), u8 tab (+0x24), u8 flags (bit 0 +0x25, bit 1 +0x26, no
+    /// other), compact uint count (+0x20), u8 (+0x27), u8 (+0x28). The grid's Ctrl + click handler 0x14051c980 gives the
+    /// tab from the grid's +0x7a8 (0x14051d163; the builder 0x1424f9290 holds it to 0xff) and the count from [rsp + 0x70]:
+    /// 0, or with Shift held (GetKeyState 0x10 at 0x14051ca27) a full stack of the item, for some items no more than the
+    /// line's own stack. With a small compact int it is as long as a <see cref="Buy"/>, whose cell lies where its tab
+    /// does. Null for anything that is not exactly this.
+    /// </summary>
+    public static BuyQuantity? ReadBuyQuantity(ReadOnlySpan<byte> m)
+    {
+        if (BuyQuantityLength(m) is not int n || n != m.Length || !IsBuyQuantity(m) || m[12] > 3) return null;
+        return new(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[3..]),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[7..]), m[11], m[12], CompactUInt(m[13..]),
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(m[^2..]));
+    }
+
+    public static bool IsBuyQuantity(ReadOnlySpan<byte> m) => m.Length >= 2 && (m[0] << 8 | m[1]) == BuyQuantityId;
+
+    /// <summary>The length of a C→S 0xab at the start of <paramref name="data"/>, or null until all of it arrived.</summary>
+    public static int? BuyQuantityLength(ReadOnlySpan<byte> data) =>
+        data.Length < 16 ? null : 15 + CompactLength(data[13]) is int n && data.Length >= n ? n : null;
 
     /// <summary>The length of a C→S 0xa9 at the start of <paramref name="data"/>, or null until its compact int arrived.</summary>
     public static int? BuyLength(ReadOnlySpan<byte> data) =>

@@ -7,8 +7,8 @@ namespace GameServer.Core.Tests;
 /// <summary>A monster projectile skill's record carries its stat set (Poe2SkillRecordStats; PORTING-POE2.md, "Monster
 /// projectiles and other delivered effects", *Why no monster projectile was drawn*): the client reads a skill's stats from
 /// its record only, and its volley fires nothing while virtual_base_number_of_projectiles is 0.</summary>
-[Collection(nameof(Poe2SkillRecordStats))]
-public class ProjectileSkillStatsPoe2Tests
+[Collection(SharedState.Name)]
+public class ProjectileSkillStatsPoe2Tests : SharedState
 {
     // Client stat keys (Stats.datc64 row + 1) for 1.0.1, 1.0.0 and 0.5.5.
     static uint MonsterProjectileVariation => Poe2Build.Is100 ? 0x328u : 0x329u;
@@ -171,13 +171,16 @@ public class ProjectileSkillStatsPoe2Tests
     public void Every_generated_projectile_skill_has_its_stats_named()
     {
         // data/ is not in the repository: checked when the generated files are there.
+        if (!PresetWorldPoe2.Ready) return;
+        string Monsters = PresetWorldPoe2.Table("monster-skills.json"), Bosses = PresetWorldPoe2.Table(Path.GetFileName(Poe2Bosses.DefaultPath));
         foreach (var (path, skills) in new (string, Func<IEnumerable<(string Active, IReadOnlyDictionary<string, int>? Stats, string[]? Flags)>>)[]
                  {
-                     (Poe2MonsterSkills.DefaultPath, () => Poe2MonsterSkills.Load().All.SelectMany(e => e.Skills).Select(s => (s.Active, s.Stats, s.Flags))),
-                     (Poe2Bosses.DefaultPath, () => Poe2Bosses.Load().All.SelectMany(b => b.Skills).Select(s => (s.Active, s.Stats, s.Flags))),
+                     (Monsters, () => Poe2MonsterSkills.Load(Monsters).All.SelectMany(e => e.Skills).Select(s => (s.Active, s.Stats, s.Flags))),
+                     (Bosses, () => Poe2Bosses.Load(Bosses).All.SelectMany(b => b.Skills).Select(s => (s.Active, s.Stats, s.Flags))),
                  })
         {
-            if (!File.Exists(path)) continue;
+            Assert.True(File.Exists(path), path);
+            Assert.NotEmpty(skills());
             foreach (var (active, stats, flags) in skills())
             {
                 if (!Poe2SkillRecordStats.FiresProjectiles(stats, flags) && !Poe2SkillRecordStats.MortarKinds.Contains(active)) continue;

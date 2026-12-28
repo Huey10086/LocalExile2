@@ -181,8 +181,6 @@ public class HeldSkillsPoe2Tests
         // Reader 0x141f789d0: the object header (u32, u32, u8, u16), u16 sequence, i32 x, i32 y, big-endian.
         Assert.Equal("01CB" + "00001000" + "00000000" + "00" + "0000" + "FFFF" + "000000D2" + "000000C8",
             Convert.ToHexString(InstanceHeldPoe2.ActionTarget(0x1000, 210, 200)));
-        // The sequence it names is the one every server 0x1c8 gives the action (+0x122).
-        Assert.Equal(new byte[] { 0xff, 0xff }, InstanceSkillsPoe2.ActionStarted(0x1000, 0, 0, 0, 0, Punch, 0)[^3..^1]);
     }
 
     [Fact]
@@ -202,7 +200,7 @@ public class HeldSkillsPoe2Tests
         session.Handle(PressAt(Punch, 2, 0), 0);                          // a swing at the ground, until 0.606
 
         var sent = Retargets(session.Handle(AimObject(Punch, Zombie), 0.1)).Single();
-        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 210, 200), sent);
+        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 210, 200, 0x8001), sent)   /* the swing's own */;
         Assert.Equal(Zombie, session.HeldTarget);
         Assert.Empty(Retargets(session.Handle(AimObject(Punch, Zombie), 0.2)));   // the same monster: no second message
     }
@@ -224,7 +222,7 @@ public class HeldSkillsPoe2Tests
 
         var sent = session.Handle(AimObject(Punch, 0x1002), t + 0.1);
 
-        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 200, 203), Retargets(sent).Single());
+        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 200, 203, 0x8002), Retargets(sent).Single());
         Assert.Equal(0x1002u, session.HeldTarget);
     }
 
@@ -402,7 +400,7 @@ public class HeldSkillsPoe2Tests
     // ---- a direction move during the hold (live 2026-11-30) ----
 
     // A lockstep 0x63 (no cell): direction dx, dy.
-    static byte[] Move(int dx, int dy)
+    internal static byte[] Move(int dx, int dy)
     {
         var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
         GameServer.Core.Protocol.Instance.InstanceProtocol.CompactInt(w, dx);
@@ -471,7 +469,7 @@ public class HeldSkillsPoe2Tests
     // ---- a skill of the engine ----
 
     // A Spark-like gem of 700 ms cast and 5 mana, its behaviour counting its uses.
-    static (InstanceSessionPoe2 Session, Func<int> Uses) Caster()
+    static (InstanceSessionPoe2 Session, Func<int> Uses) Caster(Poe2Quests? quests = null, uint mana = 100)
     {
         var spell = new Poe2Gems.Gem("Metadata/Items/Gems/SkillGemSpark", 600, "Spark", 0x11112222, 36, 36, 3,
             Poe2Gems.SkillKind, 1, 0, 0, 100,
@@ -482,13 +480,53 @@ public class HeldSkillsPoe2Tests
                     new Dictionary<string, int>())]))]);
         var table = new Poe2Gems([spell], []);
         int[] gems = [Poe2Gems.Encode(600, 1, 0)];
-        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50, Mana: 100, ClassRow: 1,
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50, Mana: mana, ClassRow: 1,
             Skills: [.. WitchSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WitchSkills))]);
-        var session = new InstanceSessionPoe2(player, random: new Random(1), gems: gems, gemTable: table);
+        var session = new InstanceSessionPoe2(player, random: new Random(1), gems: gems, gemTable: table, quests: quests);
         session.Handle(AreaGenerated, 0);
         int uses = 0;
         session.OverrideSkill("spark", new SkillBehaviourPoe2((_, _) => { uses++; return []; }));
         return (session, () => uses);
+    }
+
+    // "Press Q to use your new skill" leaves the client's screen only with this flag.
+    [Fact]
+    public void The_first_use_of_a_gems_skill_completes_the_skill_gem_tutorial()
+    {
+        const string flag = "CompletedSkillGemTutorial";
+        var quests = new Poe2Quests([flag], []);
+        uint spark = InstanceGemsPoe2.FirstGemSkillId;
+        var (session, uses) = Caster(quests);
+        int Flags(IEnumerable<byte[]> sent) => sent.Count(m => m.AsSpan().SequenceEqual(
+            InstanceQuestsPoe2.PlayerQuestFlags(InstanceSessionPoe2.DefaultPlayerId, quests.FlagRows([flag]))));
+
+        Assert.Equal(0, Flags(session.Handle(PressAt(Punch, 10, 0), 0)));   // not a gem's skill
+        Assert.DoesNotContain(flag, session.QuestFlags);
+        Assert.Equal(1, Flags(session.Handle(PressAt(spark, 10, 0), 5)));
+        Assert.Contains(flag, session.QuestFlags);
+        session.Handle(Release, 5.1);
+        Assert.Equal(0, Flags(session.Handle(PressAt(spark, 10, 0), 9)));   // once
+        Assert.Equal(2, uses());
+
+        var (poor, none) = Caster(quests, mana: 1);                         // 5 mana needed: no use
+        poor.Handle(PressAt(spark, 10, 0), 0);
+        Assert.Equal(0, none());
+        Assert.DoesNotContain(flag, poor.QuestFlags);
+    }
+
+    // The mouse button that walked her is still down, but she has arrived.
+    [Fact]
+    public void The_first_use_after_a_finished_click_walk_completes_the_skill_gem_tutorial_too()
+    {
+        const string flag = "CompletedSkillGemTutorial";
+        var (session, uses) = Caster(new Poe2Quests([flag], []));
+        session.Handle(PressAt(InstanceSessionPoe2.ClickMoveSkill, 10, 0), 0);
+        for (double t = 0.05; t < 2; t += 0.05) session.Tick(t);
+        Assert.Equal((210, 200), session.Walk.Cell(2));
+        Assert.Equal((true, true), (WornStats.Get(session, "_clickHeld") is true, WornStats.Get(session, "_clickPath") is null));
+        session.Handle(PressAt(InstanceGemsPoe2.FirstGemSkillId, 10, 0), 2);
+        Assert.Equal(1, uses());
+        Assert.Contains(flag, session.QuestFlags);
     }
 
     [Fact]
@@ -506,7 +544,7 @@ public class HeldSkillsPoe2Tests
         Assert.Equal(2, uses());
         Assert.InRange(session.PlayerMana, mana - 5, mana - 2);           // 5 paid, a little regenerated
         // Compact cells: the player (200, 200) twice, then the aim (200, 210).
-        Assert.EndsWith("80C880C880C880D2" + spark.ToString("X8") + "FFFF00",
+        Assert.EndsWith("80C880C880C880D2" + spark.ToString("X8") + "800200",
             Convert.ToHexString(next));
         session.Handle(Release, 0.8);
         Assert.Empty(Starts(session.Tick(2)));

@@ -1,0 +1,9 @@
+# What the stats of unique rings, amulets, belts, jewels, flasks and charms do; the format is in item-stat-cases.tsv.
+critical_bonus_+%_final_while_shocked	20	critical bonus	shocked	plain	increased
+damage_+%_when_on_low_life	40	fire spell hit	low life	above low life	increased
+damage_+%_when_on_low_life	40	attack hit	low life, with a mace	with a mace	increased
+damage_+%_while_on_low_mana	40	fire spell hit	low mana	plain	increased
+damage_+%_while_on_low_mana	40	attack hit	low mana, with a mace	with a mace	increased
+base_all_attributes	12	strength	plain	-	add
+base_all_attributes	12	dexterity	plain	-	add
+base_all_attributes	12	intelligence	plain	-	add

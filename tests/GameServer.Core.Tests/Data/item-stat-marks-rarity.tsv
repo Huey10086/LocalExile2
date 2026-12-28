@@ -1,0 +1,7 @@
+# The marks of item rarity, item quantity and gold found; the format is in item-stat-marks.tsv.
+base_item_found_rarity_+%	server	ItemFindPoe2Tests.A_kill_takes_the_players_rarity_as_it_is_then
+item_found_rarity_+%_when_on_low_life	server	ItemFindPoe2Tests.A_kill_takes_the_players_rarity_as_it_is_then
+unique_gloves_item_rarity_only_+%	server	ItemFindPoe2Tests.A_kill_takes_the_players_rarity_as_it_is_then
+cannot_increase_rarity_of_dropped_items	server	ItemFindPoe2Tests.A_kill_takes_the_players_rarity_as_it_is_then
+killed_monster_dropped_item_rarity_+%_on_crit	server	ItemFindPoe2Tests.A_kill_takes_the_players_rarity_as_it_is_then
+gold_+%_from_enemies	server	ItemFindPoe2Tests.Gold_from_enemies_makes_the_piles_larger

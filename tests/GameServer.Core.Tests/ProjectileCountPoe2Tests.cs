@@ -32,6 +32,8 @@ public class ProjectileCountPoe2Tests
         { "casting_spell=1,spells_number_of_additional_projectiles=3,attacks_number_of_additional_projectiles=7", 3 },
         { "skill_is_attack=1,attacks_number_of_additional_projectiles=7,spells_number_of_additional_projectiles=3,skill_is_melee_skill=1,melee_attacks_number_of_additional_projectiles=2", 9 },
         { "casting_spell=1,skill_is_projectile_skill=1,spell_projectile_skills_fire_X_additional_projectiles_in_a_circle=4,additional_1_projectile=1,number_of_additional_projectiles=1", 6 },
+        { "skill_is_totemified=1,totem_number_of_additional_projectiles=2", 2 },
+        { "skill_used_by_totem=1,totem_number_of_additional_projectiles=2", 2 },   // 1.0, 0x14278e11b
         { "last_movement_skill_index=534,number_of_additional_projectiles_if_last_movement_skill_was_retreating_throw=2,number_of_times_have_been_hit_recently=1,number_of_additional_projectiles_if_you_have_been_hit_recently=1", 3 },
     };
 
@@ -162,6 +164,23 @@ public class ProjectileCountPoe2Tests
         Assert.Equal(Poe2Projectiles.LineCells(middle.Start, middle.End), middle.Cells);
     }
 
+    // GraveSkeletonBow's attack_bow_01: its contact is at (-10.9, -74.6) in model space, 75 units ahead and one cell aside.
+    [Fact]
+    public void With_projectile_uses_contact_position_it_starts_where_the_clips_contact_is()
+    {
+        var volley = Volley(0, useTarget: false, ("projectile_uses_contact_position", 1));
+        Assert.True(volley.NeedsContact);
+        var f = Assert.Single(volley.Fly((220, 200), (180, 200), contact: (-10.9f, -74.6f)));
+        Assert.Equal(213, f.Start.X);
+        Assert.Equal(1, Math.Abs(f.Start.Y - 200));
+        // Walls stop the walk from the monster to that place.
+        f = Assert.Single(volley.Fly((220, 200), (180, 200), contact: (-10.9f, -74.6f), passable: (x, _) => x > 216));
+        Assert.Equal(217, f.Start.X);
+        // A skill that does not use it starts 30 units ahead.
+        f = Assert.Single(Volley(0, useTarget: false).Fly((220, 200), (180, 200), contact: (-10.9f, -74.6f)));
+        Assert.Equal((217, 200), f.Start);
+    }
+
     [Fact]
     public void With_use_target_location_it_stops_at_its_fan_point()
     {
@@ -282,5 +301,134 @@ public class ProjectileCountPoe2Tests
         var clones = sent.Where(s => s.Message[0] == 0x01 && s.Message[1] == 0xcd).Select(s => (int)s.Message[18]).Distinct().ToList();
         Assert.Contains(3, clones);
         Assert.True(session.PlayerLife < 5000);
+    }
+
+    // The Iron Sharpshooter's spikes and the Iron Thaumaturgist's fireball (monster-skills.json, build 27491293).
+    const string SharpshooterId = "Metadata/Monsters/TheCountsEliteGuardCorrupted/Ranged/CorruptedEliteRanger_",
+        ThaumaturgistId = "Metadata/Monsters/TheCountsGuardEliteCorruptedMageLessCorrupted/CorruptedEliteGuard";
+    const string ContactsJson = """
+    {"monsters": [
+     {"id":"Metadata/Monsters/TheCountsEliteGuardCorrupted/Ranged/CorruptedEliteRanger_","name":"Iron Sharpshooter","tags":["ranged"],"skills":[
+      {"effect":2558,"id":"MPACountsGuardSpike","active":"monster_projectile_weapon","castMs":1000,"levels":[[1,33822,41900]],"types":["Attack","Projectile","Hit","Triggerable","RangedAttack","ProjectilesFromUser"],"animation":"SpellProjectile","cooldownMs":7000,"multiplier":-1500,"stats":{"number_of_additional_projectiles":6},"flags":["base_is_projectile","projectile_uses_contact_position","distribute_projectiles_over_contact_points"],"skillId":1119,"projectile":{"id":"Metadata/Projectiles/CountsGuardRangedSpike","speed":1200,"radius":2,"useTarget":true},"role":"move"}]},
+     {"id":"Metadata/Monsters/TheCountsGuardEliteCorruptedMageLessCorrupted/CorruptedEliteGuard","name":"Iron Thaumaturgist","tags":["ranged"],"skills":[
+      {"effect":2549,"id":"MPSCorruptedCourtGuardFireball","active":"monster_projectile_spell","castMs":1000,"levels":[[1,33812,41890]],"types":["Spell","Projectile","Hit","Triggerable","ProjectilesFromUser"],"animation":"SpellProjectile","cooldownMs":7000,"flags":["base_is_projectile","projectile_uses_contact_position"],"skillId":1107,"projectile":{"id":"Metadata/Projectiles/CorruptedMageFireBallCountGuard","speed":1600,"radius":2,"useTarget":false},"spell":{"be":3.3,"inc":0.0175,"min":0.8,"max":1.2},"role":"move"}]},
+     {"id":"Metadata/Monsters/Mercenary/Infected/InfectedMercenaryCrossbowIncin","name":"Decrepit Mercenary","tags":["ranged"],"skills":[
+      {"effect":2458,"id":"MPWInfectedMercenarySnipeIncin","active":"monster_projectile_weapon","castMs":1000,"levels":[[1,33721,41799]],"types":["Attack","Projectile","Hit","Triggerable","RangedAttack","ProjectilesFromUser"],"animation":"SpellProjectile","cooldownMs":6700,"flags":["base_is_projectile","projectile_uses_contact_position","base_deal_no_damage"],"skillId":1124,"projectile":{"id":"Metadata/Projectiles/InfectedMercenarySnipeIncin","speed":3000,"radius":2,"useTarget":true},"role":"move"}]},
+     {"id":"Metadata/Monsters/TwigMonsters/DredgeFiendShamanBossCampaignSTANDALONE","name":"Rootdredge","tags":["caster","ranged"],"skills":[
+      {"effect":2963,"id":"MMSDredgeFiendShamanBossMortar","active":"monster_projectile_spell","castMs":1000,"levels":[[1,35067,43186]],"types":["Spell","Projectile","Hit","Triggerable","ProjectilesFromUser","AttackInPlace"],"animation":"SpellProjectile","stats":{"projectile_spread_radius":15,"number_of_additional_projectiles":2,"spell_maximum_action_distance_+%":-30},"flags":["base_is_projectile","projectile_uses_contact_position","projectile_uses_contact_direction","action_attack_or_cast_time_uses_animation_length","projectile_ballistic_angle_from_reference_event","distribute_projectiles_over_contact_points"],"skillId":1136,"projectile":{"id":"Metadata/Projectiles/DredgeFiendShamanBossMortar","speed":950,"radius":2,"useTarget":false},"spell":{"be":1.0,"inc":0.0,"min":0.8,"max":1.2},"cooldownMs":7000,"role":"move"}]},
+     {"id":"Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierBow","name":"Ancient Ezomyte","tags":["ranged"],"skills":[
+      {"effect":2641,"id":"MPWMonsterLightningArrow","active":"monster_projectile_weapon","castMs":1000,"levels":[[1,33905,41983]],"types":["Attack","Projectile","Hit","Triggerable","RangedAttack","ProjectilesFromUser"],"animation":"SpellProjectile","cooldownMs":7000,"flags":["base_is_projectile","projectile_uses_contact_position","base_deal_no_damage"],"skillId":1145,"projectile":{"id":"Metadata/Projectiles/MonsterLightningArrowMock","speed":1800,"radius":2,"useTarget":false},"role":"move","parts":["GSMonsterLightningArrow"]},
+      {"effect":4449,"id":"GSMonsterLightningArrow","active":"geometry_attack","castMs":1000,"levels":[[1,36830,44978]],"types":["Attack","Hit","Triggerable"],"multiplier":3000,"flags":["is_area_damage","base_is_projectile"],"role":"part"}]}
+    ]}
+    """;
+
+    // Runs the monster's one move with its clip (contacts in ms) and gives each release's time (the tick it came in) and
+    // its clones, and the clones the hits on the player named.
+    static (List<(double At, int[] Clones)> Releases, List<int> Hits) Fire(string id, string clip, int length, int[] contacts)
+    {
+        var variety = new Poe2Monsters.Variety(id, 260, MonsterObjectPoe2.BaseComponents, AttackSpeed: 1000, MaximumAttackDistance: 4,
+            MovementSpeed: 10, MaxAgroRange: 60, AttackEffect: 1195, AttackLevels: [[1, 21391, 26777]]);
+        var level = new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10);
+        var m = new Poe2Monster(id, 260, 10, new MonsterObjectPoe2(220, 200, 100, MonsterObjectPoe2.BaseComponents), variety, level,
+            Poe2Monsters.AttackOf(variety, level), null);
+        m = m with { Kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Parse(ContactsJson).Find(id), m) };
+        var clips = new Poe2AnimationClips(
+            new Dictionary<string, Poe2AnimationClips.Variety>
+            {
+                [id] = new(["m.ao"], false, true, new Dictionary<string, Poe2AnimationClips.Key>
+                {
+                    ["SpellProjectile"] = new([new Poe2AnimationClips.Entry(clip)]),
+                }),
+            },
+            new Dictionary<string, Poe2AnimationClips.Rig>
+            {
+                ["m.ao"] = new(null, new() { [clip] = new(length, new() { ["contact"] = contacts }) }),
+            }, []);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000, Skills: WarriorSkills),
+            monsters: [m], random: new Random(1)) { MonsterSkillsEnabled = true, AnimationClips = clips };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        var releases = new List<(double, int[])>();
+        var hits = new List<int>();
+        double now = 0;
+        session.MonsterVolleyReleased = (_, flights) => releases.Add((now, [.. flights.Select(f => (int)f.CloneIndex)]));
+        for (int n = 0; n <= 600; n++)
+        {
+            now = n / 100.0;
+            foreach (byte[] x in session.Tick(now))
+                if (x[0] == 0x01 && x[1] == 0xcd) hits.Add(x[18]);
+        }
+        return (releases, hits);
+    }
+
+    [Fact]
+    public void Projectiles_distributed_over_the_contacts_leave_one_share_at_each()
+    {
+        int[] contacts = [1122, 1613, 2074, 2397, 2655, 2923, 3072];           // barrage_01
+
+        var (releases, hits) = Fire(SharpshooterId, "barrage_01", 4000, contacts);
+
+        // Seven spikes, one at each contact, the action's clones counted on over them.
+        Assert.Equal([[2], [3], [4], [5], [6], [7], [8]], releases.Select(r => r.Clones));
+        Assert.All(releases.Zip(contacts), x => Assert.InRange(x.First.At - releases[0].At, (x.Second - 1122) / 1000.0 - 0.011, (x.Second - 1122) / 1000.0 + 0.011));
+        Assert.Equal([2, 3, 4, 5, 6, 7, 8], hits);
+    }
+
+    // Rootdredge's spell_projectile_01 has five contacts at one moment: each is a release of its own (0x141cf5650 to 0x141d07710, which
+    // begins a new hit list at 0x141d078e7), so his three shells may each hit.
+    [Fact]
+    public void Contacts_of_one_moment_are_releases_of_their_own()
+    {
+        var (releases, hits) = Fire("Metadata/Monsters/TwigMonsters/DredgeFiendShamanBossCampaignSTANDALONE", "spell_projectile_01", 1900, [1178, 1178, 1178, 1178, 1178]);
+
+        Assert.Equal([[2], [3], [4], [], []], releases.Select(r => r.Clones));
+        Assert.Single(releases.Select(r => r.At).Distinct());
+        Assert.Equal([2, 3, 4], hits.Order());
+    }
+
+    [Fact]
+    public void Without_the_distribution_every_contact_releases_the_whole_volley()
+    {
+        var (releases, hits) = Fire(ThaumaturgistId, "attack_02", 1666, [494, 918]);
+
+        Assert.Equal([[2], [3]], releases.Select(r => r.Clones));
+        Assert.InRange(releases[1].At - releases[0].At, 0.41, 0.44);
+        Assert.Equal([2, 3], hits);
+    }
+
+    [Fact]
+    public void A_projectile_whose_skill_deals_no_damage_hits_nobody()
+    {
+        var (releases, hits) = Fire("Metadata/Monsters/Mercenary/Infected/InfectedMercenaryCrossbowIncin", "snipe_01", 2000, [900]);
+
+        Assert.Equal([[2]], releases.Select(r => r.Clones));                    // it flies
+        Assert.Empty(hits);                                                     // base_deal_no_damage
+    }
+
+    [Fact]
+    public void Its_explosions_part_still_deals_that_parts_damage()
+    {
+        var (_, hits) = Fire("Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierBow", "attack_bow_01", 2000, [900]);
+        Assert.Equal([2], hits);
+    }
+
+    [Fact]
+    public void The_share_of_a_contact_is_the_clients()
+    {
+        Poe2MonsterVolley Of(int more, params string[] flags) => Poe2MonsterVolley.Of(
+            new Dictionary<string, int> { ["number_of_additional_projectiles"] = more }, ["base_is_projectile", .. flags], ["Spell", "Projectile"], 1000, 2, true)!;
+        int[] Shares(Poe2MonsterVolley v, int contacts)
+        {
+            var shares = new int[contacts];
+            for (int c = 0, fired = 0; c < contacts; fired += shares[c++]) shares[c] = v.CountAt(contacts, fired);
+            return shares;
+        }
+        var shared = Of(12, "distribute_projectiles_over_contact_points");
+        Assert.Equal([13], Shares(shared, 1));
+        Assert.Equal([5, 4, 4], Shares(shared, 3));                             // 13 = 3 x 4 + 1
+        Assert.Equal([13, 13], Shares(Of(12), 2));
+        // number_of_projectiles_override is read before the share.
+        var over = Poe2MonsterVolley.Of(new Dictionary<string, int> { ["number_of_projectiles_override"] = 4 },
+            ["base_is_projectile", "distribute_projectiles_over_contact_points"], ["Spell", "Projectile"], 1000, 2, true)!;
+        Assert.Equal([4, 4], Shares(over, 2));
     }
 }

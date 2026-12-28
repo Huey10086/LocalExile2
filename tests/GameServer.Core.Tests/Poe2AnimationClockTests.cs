@@ -163,12 +163,123 @@ public class Poe2AnimationClockTests
     public void Unported_patterns_are_gaps()
     {
         Assert.Null(Clips.Swing("Metadata/Monsters/Nobody", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true).Timing);
-        // A Forward circle (its growing ring, 0x141a2f018) and a sideways rectangle (its lateral line) are not read.
-        var ring = new Poe2AnimationClips.Pattern("Circle", "Forward", 0, Math.PI, 135, 0, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
-        Assert.Contains("Circle/Forward", Poe2AnimationClock.Unported(ring));
-        Assert.Null(Poe2AnimationClock.SweepProgress(ring, (0, 6), (0, 6)));
-        var lateral = new Poe2AnimationClips.Pattern("Rectangle", "Left", 0, 0, 100, 20, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
-        Assert.Contains("Rectangle/Left", Poe2AnimationClock.Unported(lateral));
+        var crescent = new Poe2AnimationClips.Pattern("Crescent", "Left", 0, 1, 100, 20, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Contains("Crescent/Left", Poe2AnimationClock.Unported(crescent));
+    }
+
+    // Build 27491293, 0x141d59870: a rectangle 20 cells long and 10 wide, facing +y, lies from y 0.5 to 20.5; Left it is moved from x 5.5
+    // to -4.5, Right the other way. The player's square of 3 cells round x 0 is touched at x 3 or -3. Worked out by hand.
+    [Fact]
+    public void A_sideways_rectangle_goes_across_its_width()
+    {
+        static double? At(string direction, double x, double y) => Poe2AnimationClock.SweepProgress(
+            new("Rectangle", direction, 0, 0, 217.3913, 108.69565, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]), (0, 6), (x, y));
+        Assert.Equal(0.25, At("Left", 0, 10)!.Value, 3);
+        Assert.Equal(0.15, At("Right", 0, 10)!.Value, 3);
+        Assert.Equal(0.75, At("Left", -5, 10)!.Value, 3);
+        Assert.Null(At("Left", 0, 30));
+        Assert.Null(At("Left", 0, -10));
+        Assert.Null(At("Left", 12, 10));
+    }
+
+    // 0x141d593a1: every call of a forward cone takes its whole sector, so its first strikes.
+    [Fact]
+    public void A_forward_cone_strikes_its_whole_sector_at_once()
+    {
+        var cone = new Poe2AnimationClips.Pattern("Cone", "Forward", 0, Math.PI / 2, 100, 0, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Null(Poe2AnimationClock.Unported(cone));
+        Assert.Equal(0, Poe2AnimationClock.SweepProgress(cone, (0, 6), (0, 6)));
+        Assert.Equal(0, Poe2AnimationClock.SweepProgress(cone, (0, 6), (4, 6)));
+        Assert.Null(Poe2AnimationClock.SweepProgress(cone, (0, 6), (6, 2)));
+        Assert.Null(Poe2AnimationClock.SweepProgress(cone, (0, 6), (0, -6)));
+    }
+
+    // The game's own clips that had no time: the blow is where the clip shows it, not at half the action.
+    [Fact]
+    public void Blows_without_a_contact_are_timed_by_what_the_clip_shows()
+    {
+        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        Poe2AnimationClips.SwingTiming Of(string variety, string key, double cells, bool near = false)
+        {
+            var (t, gap) = clips.Swing("Metadata/Monsters/" + variety, key, 1, null, (0, cells), (0, cells), 1, true, near: near);
+            Assert.True(t is not null, gap);
+            return t!;
+        }
+        // The scythe hand's sideways cut: from 0.442 to 0.450 of 1500 ms.
+        var cut = Of("LeagueExpeditionNew/ScytheHand/ExpeditionScytheHand_", "Melee", 7);
+        Assert.Equal("sweep", cut.Source);
+        Assert.InRange(cut.ContactSeconds, 0.662, 0.676);
+        // Events that are the blow by their names: the peck at 806 or 807 ms, the flicker at 679.
+        Assert.InRange(Of("Bird2/MutantBird2Map", "Melee", 6).ContactSeconds, 0.806, 0.807);
+        Assert.Equal(0.679, Of("TumourMonsters/Spiders/BabyTumourSpiderUndercroftRARE", "BossAttack1", 6).ContactSeconds, 6);
+        Assert.Equal(2.079, Of("RootSerpent/RootSerpent", "DoubleSlam", 8).ContactSeconds, 6);
+        // The cold cleave's arc lies round a place 8 cells ahead: it misses who stands nearer, and is timed by where it comes nearest.
+        const string zealot = "VaalMonsters/Zealots/VaalZealotKnifestickCold";
+        Assert.EndsWith(Poe2AnimationClips.NotCovered, clips.Swing("Metadata/Monsters/" + zealot, "Cleave", 1, null, (0, 3), (0, 3), 1, true).Gap);
+        var cleave = Of(zealot, "Cleave", 3, near: true);
+        Assert.Equal("near", cleave.Source);
+        Assert.Empty(cleave.SweepsSeconds);
+        Assert.InRange(cleave.ContactSeconds, 0.709, 0.911);
+    }
+
+    [Fact]
+    public void A_starfishs_hind_arms_do_not_strike_ahead()
+    {
+        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        bool Ahead(string variety, string key) => clips.StrikesAhead("Metadata/Monsters/" + variety, key, 1, null, 20, 1, new(1, 5, Poe2ClientReach.Player));
+        Assert.False(Ahead("GiantStarfish/GiantStarfish_", "SpellBuffFire"));
+        Assert.False(Ahead("GiantStarfish/GiantStarfish_", "SpellBuffChaos"));
+        Assert.True(Ahead("GiantStarfish/GiantStarfish_", "SpellBuffCold"));
+        Assert.False(Ahead("RootSerpent/RootSerpent", "GroundSlam"));
+        Assert.True(Ahead("RootSerpent/RootSerpent", "DoubleSlam"));
+        Assert.True(Ahead("VaalMonsters/Zealots/VaalZealotKnifestickCold", "Cleave"));
+        Assert.True(clips.PlaysNothing("Metadata/Monsters/GiantStarfish/GiantStarfish_", "OffFrenzy"));
+        Assert.False(clips.PlaysNothing("Metadata/Monsters/RootSerpent/RootSerpent", "GroundSlam"));
+    }
+
+    // Build 27491293, 0x141d634a0 / 0x141d77270: a Forward circle is a ring whose outer radius is the whole cells of p x R, and it
+    // strikes a target at distance d once that radius + 3 (the player's targeting size) is d. Worked out by hand.
+    [Fact]
+    public void A_forward_circle_grows_until_it_touches_the_target()
+    {
+        static Poe2AnimationClips.Pattern Ring(double angle, double length, double across = 1, double width = 0) =>
+            new("Circle", "Forward", 0, angle, length, width, across, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        static double? At(Poe2AnimationClips.Pattern p, double x, double y) => Poe2AnimationClock.SweepProgress(p, (0, 6), (x, y));
+        // Thrax's stomp: 152.047 units / 10.869565 = 13.98833 cells, all round.
+        var stomp = Ring(Math.Tau, 152.047);
+        Assert.Equal(0, At(stomp, 0, 2));                       // within the 3 cells from the start
+        Assert.Equal(7 / 13.98833, At(stomp, 0, 10)!.Value, 5);  // 10 - 3 = 7 cells
+        Assert.Equal(7 / 13.98833, At(stomp, 0, -10)!.Value, 5); // behind it too
+        Assert.Equal(7 / 13.98833, At(stomp, 6, 8)!.Value, 5);   // 6, 8: 10 cells away as well
+        Assert.Equal(13 / 13.98833, At(stomp, 16, 0)!.Value, 5); // 13 whole cells + 3
+        Assert.Null(At(stomp, 17, 0));
+        // Half a ring: ahead, not behind.
+        Assert.NotNull(At(Ring(Math.PI, 152.047), 1, 10));
+        Assert.Null(At(Ring(Math.PI, 152.047), 1, -10));
+        // Doryani's Triumph: 220 units = 20.24 cells ahead, 0.557 of that across: 11.27368.
+        var oval = Ring(Math.Tau, 220, across: 0.557);
+        Assert.Equal(7 / 20.24, At(oval, 0, 10)!.Value, 5);
+        Assert.Equal(7 / 11.27368, At(oval, 10, 0)!.Value, 5);
+        Assert.Null(At(oval, 15, 0));                           // 11 + 3 = 14 cells at most
+        // With a width of 108.69565 units the ring starts 10 cells out: 2 away is inside the hole (10 - 3 = 7), 8 is not.
+        Assert.Null(At(Ring(Math.Tau, 217.3913, width: 108.69565), 0, 2));
+        Assert.NotNull(At(Ring(Math.Tau, 217.3913, width: 108.69565), 0, 12));
+    }
+
+    // Thrax's stomp in the game data: 109.19 units = 10.0455 cells, its centre 117 units = 10 whole cells ahead. A player 16 cells
+    // away is 6 from it: 3 / 10.0455 = 0.298641 of the ring, whose keys run from 0.415301 to 0.483180 of the clip: 0.435573 of
+    // 2100 ms = 915 ms.
+    [Fact]
+    public void Thraxs_stomp_is_timed_by_its_ring()
+    {
+        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        var timing = Enumerable.Range(1, 60).Select(n => clips.Swing("Metadata/Monsters/CyclopsMiniBoss/CyclopsBoss_", "Melee", (ushort)n, null, (0, 16), (0, 16), 1, true))
+            .Select(s => { Assert.True(s.Timing is not null, s.Gap); return s.Timing!; }).First(t => t.Clip == "stomp_01");
+        Assert.Equal("sweep", timing.Source);
+        Assert.Equal(0.915, timing.ContactSeconds, 6);
     }
 
     [Fact]
@@ -223,8 +334,18 @@ public class Poe2AnimationClockTests
         double range = 80.92500305175781 / Poe2AnimationClock.UnitsPerCell, h = 2.1816599369049072 / 2, side = range * Math.Sin(h);
         double back = range / (1 - Math.Min(28.902000427246094 * Poe2AnimationClock.CellsPerUnit, side - 1) / side) - range;
         double apex = Math.Floor(-back + 0.5);
-        double fromLeft = h + Math.Atan2(3, 6 - apex);
-        Assert.Equal(fromLeft / (2 * h), Poe2AnimationClock.SweepProgress(wide, (0, 6), (-3, 6))!.Value, 6);
+        // The angle narrows with it: from the moved apex the sides still end where the cone's own end, 62.5 degrees aside at the range.
+        double narrow = Math.Atan2(side, range * Math.Cos(h) + back);
+        Assert.InRange(narrow, 0.6, 0.7);
+        double fromLeft = narrow + Math.Atan2(3, 6 - apex);
+        Assert.Equal(fromLeft / (2 * narrow), Poe2AnimationClock.SweepProgress(wide, (0, 6), (-3, 6))!.Value, 6);
+        // So nobody behind is struck, nor beside the actor further out than the width.
+        foreach (var aside in new[] { (0, -1), (0, -4), (0, -5), (0, -8), (6, 0), (-6, 0), (4, -3) })
+        {
+            Assert.Null(Poe2AnimationClock.SweepProgress(wide, (0, 6), aside));
+            Assert.False(Poe2PlayerSwing.Covers(wide, (0, 6), aside, 7, 0));
+        }
+        Assert.True(Poe2PlayerSwing.Covers(wide, (0, 6), (2, 6), 7, 0));
     }
 
     [Fact]

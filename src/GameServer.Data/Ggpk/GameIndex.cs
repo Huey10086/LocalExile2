@@ -14,9 +14,10 @@ public sealed class GameIndex
 {
     private const int FileRecordSize = 20; // u64 hash + i32 bundleIdx + i32 offset + i32 size
 
-    private readonly byte[] _filesInfo;
+    // Millions of records that stay for as long as the server runs: sorted by hash, without a dictionary over them.
+    private readonly ulong[] _hashes;
+    private readonly (int Bundle, int Offset, int Size)[] _files;
     private readonly string[] _bundleFiles;
-    private readonly Dictionary<ulong, int> _byHash;
 
     public int FileCount { get; }
     public IReadOnlyList<string> BundleFiles => _bundleFiles;
@@ -24,24 +25,34 @@ public sealed class GameIndex
     /// <summary>Directory records (u64 hash, i32 offset, i32 size, i32 recursive size) into the path table.</summary>
     public IReadOnlyList<(int Offset, int Size)> Directories { get; private init; } = [];
 
-    /// <summary>The path representation table: itself a compressed bundle (decompress with BundleFile).</summary>
+    /// <summary>The path representation table: itself a compressed bundle (decompress with BundleFile). Empty when read without paths.</summary>
     public byte[] PathTableBundle { get; private init; } = [];
 
-    private GameIndex(byte[] filesInfo, string[] bundleFiles, int fileCount)
+    private GameIndex(ReadOnlySpan<byte> filesInfo, string[] bundleFiles, int fileCount)
     {
-        _filesInfo = filesInfo;
         _bundleFiles = bundleFiles;
         FileCount = fileCount;
 
-        _byHash = new Dictionary<ulong, int>(fileCount);
+        _hashes = new ulong[fileCount];
+        var records = new int[fileCount];
+        for (int i = 0; i < fileCount; i++) (_hashes[i], records[i]) = (BinaryPrimitives.ReadUInt64LittleEndian(filesInfo[(i * FileRecordSize)..]), i);
+        Array.Sort(_hashes, records);
+        // Of several records of one hash the first in the file counts.
+        for (int i = 0, end; i < fileCount; i = end)
+        {
+            for (end = i + 1; end < fileCount && _hashes[end] == _hashes[i];) end++;
+            if (end - i > 1) Array.Sort(records, i, end - i);
+        }
+        _files = new (int, int, int)[fileCount];
         for (int i = 0; i < fileCount; i++)
         {
-            ulong h = BinaryPrimitives.ReadUInt64LittleEndian(_filesInfo.AsSpan(i * FileRecordSize, 8));
-            _byHash.TryAdd(h, i);
+            var r = filesInfo.Slice(records[i] * FileRecordSize, FileRecordSize);
+            _files[i] = (BinaryPrimitives.ReadInt32LittleEndian(r[8..]), BinaryPrimitives.ReadInt32LittleEndian(r[12..]), BinaryPrimitives.ReadInt32LittleEndian(r[16..]));
         }
     }
 
-    public static GameIndex Parse(byte[] indexContent)
+    /// <summary>Reads the decompressed index; without <paramref name="paths"/> only what finds a file by its path.</summary>
+    public static GameIndex Parse(byte[] indexContent, bool paths = true)
     {
         ArgumentNullException.ThrowIfNull(indexContent);
         int offset = 0;
@@ -66,8 +77,9 @@ public sealed class GameIndex
         // Files.
         int filesCount = BinaryPrimitives.ReadInt32LittleEndian(indexContent.AsSpan(offset));
         offset += 4;
-        var filesInfo = indexContent.AsSpan(offset, filesCount * FileRecordSize).ToArray();
+        var filesInfo = indexContent.AsSpan(offset, filesCount * FileRecordSize);
         offset += filesCount * FileRecordSize;
+        if (!paths) return new GameIndex(filesInfo, bundleFiles, filesCount);
 
         // Directories (only needed to list paths).
         int dirsCount = BinaryPrimitives.ReadInt32LittleEndian(indexContent.AsSpan(offset));
@@ -126,20 +138,29 @@ public sealed class GameIndex
         }
     }
 
-    /// <summary>Look up a file by its forward-slash path (case-insensitive).</summary>
+    /// <summary>The path as the client's file functions look it up (PoE2 1.0 <c>0x1425831c0</c>, called by
+    /// <c>0x14120b450</c>): '\\' is '/', and a separator after another one is dropped. Act 4's 4_2_2 lists a tile as
+    /// <c>…/Shipwrecks//OceanLedge_ShipwreckBypass_CvCv_01.tdt</c>. The client's "." and ".." are left alone: no terrain
+    /// list has them.</summary>
+    internal static string Normal(string path)
+    {
+        path = path.Replace('\\', '/');
+        while (path.Contains("//", StringComparison.Ordinal)) path = path.Replace("//", "/");
+        return path;
+    }
+
+    /// <summary>Look up a file by its path (case-insensitive, <see cref="Normal"/> first).</summary>
     public bool TryGetFile(string path, out FileLocation location)
     {
-        ulong h = MurmurHash64A.Hash(Encoding.UTF8.GetBytes(path.ToLowerInvariant()));
-        if (!_byHash.TryGetValue(h, out int record))
+        ulong h = MurmurHash64A.Hash(Encoding.UTF8.GetBytes(Normal(path).ToLowerInvariant()));
+        int record = Array.BinarySearch(_hashes, h);
+        if (record < 0)
         {
             location = default;
             return false;
         }
-
-        int o = record * FileRecordSize;
-        int bundleIdx = BinaryPrimitives.ReadInt32LittleEndian(_filesInfo.AsSpan(o + 8));
-        int fileOffset = BinaryPrimitives.ReadInt32LittleEndian(_filesInfo.AsSpan(o + 12));
-        int size = BinaryPrimitives.ReadInt32LittleEndian(_filesInfo.AsSpan(o + 16));
+        while (record > 0 && _hashes[record - 1] == h) record--;
+        var (bundleIdx, fileOffset, size) = _files[record];
 
         if ((uint)bundleIdx >= (uint)_bundleFiles.Length)
         {

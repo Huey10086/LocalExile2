@@ -13,7 +13,7 @@ row whose Id is 0, as the client does with no stat. Byte offsets (338-byte rows;
   +0x2c origin, +0x3d / +0x39 the direction's two points (direction = point(+0x39) - point(+0x3d)): one enum for all three
     (0x14199faf0 / 0x14199eef0 / 0x14199f490): 2 the caster's cell (the action's start for +0x3d), 3 the contact event's
     locator on the caster (0x141df3bb0), 4 the action's target location (+0x474), 5 the target object's cell, 6 the
-    caster's cell plus its facing x +0x41 cells (0x14016d170), 10 another locator (0x141d49530), 11 the parent action's
+    caster's cell plus its facing x +0x41 cells (0x14016d170), 10 the contact event's "contact_ref" (0x14207fc30), 11 the parent action's
     target, 12 the action's start position (else the caster's cell); 1, 7, 8, 9 assert; 13 none (no direction: the
     caster's facing, 0x14199ed4b).
   +0x30 radius / length (grid cells; 0: the distance from the action's start to its target, 0x1419a0410 / 0x1419a0320),
@@ -25,8 +25,10 @@ row whose Id is 0, as the client does with no stat. Byte offsets (338-byte rows;
   +0xf4 the direction's turn (degrees, 0x14199ee03), +0xf8 / +0xfc an offset of the origin turned by the caster's
     facing (0x14199ecb2),
   +0x24 the expansion (ms; with +0x111 a speed in cells per second: radius / speed, 0x14199a1b0), +0x7a its step (ms):
-    0 collects every target at once at the contact (0x14199a9d5), else the shape grows over the expansion (0x14199a910),
-  +0xf3 the expansion follows the action's speed (0x14199a150),
+    the shape grows over the expansion and takes its targets at the end of each step, the first one step after the contact (build
+    27491293: 0x141c30990 sets the timers, 0x141c31070 counts them down); 0 a step of 33 ms (0x143bd56a8),
+  +0x152 (1.0.0) what it waits after the contact before it grows (ms, 0x141c3093e); neither longer than 10 ms: every target at once,
+  +0xf3 the expansion and the wait follow the action's speed (0x14199a150),
   +0x9f the expansion's sweep (0x14199ce85): 1 outwards, 2 inwards, 3 round the arc, 4 round it the other way.
 """
 import json
@@ -55,6 +57,8 @@ def _load():
         dat.fetch([GA_PATH])
         b = open(dat.cached(GA_PATH), "rb").read()
         n = struct.unpack_from("<I", b, 0)[0]
+        if b.find(b"\xbb" * 8, 4) - 4 != n * GA_SIZE:
+            raise SystemExit(f"{GA_PATH}: rows of another size than {GA_SIZE}, read the client's fields again")
         rows = [b[4 + r * GA_SIZE: 4 + (r + 1) * GA_SIZE] for r in range(n)]
         _rows = {struct.unpack_from("<i", x, 0)[0]: (r, x) for r, x in enumerate(rows)}
     return _rows
@@ -69,12 +73,15 @@ def geometry_attack(skill_id):
     row, x = rows[skill_id or 0]
     i = lambda k: struct.unpack_from("<i", x, k)[0]
     b = lambda k: bool(x[k])
-    return {
+    out = {
         "row": row, "shape": i(0x28), "origin": i(0x2c), "from": i(0x3d), "to": i(0x39), "ahead": i(0x41),
         "radius": i(0x30), "width": i(0x34), "arc": i(0x71), "areaScales": b(0x45), "lengthScales": b(0xa3),
         "sizeScales": b(0xec), "turn": i(0xf4), "offset": [i(0xf8), i(0xfc)], "expandMs": i(0x24), "stepMs": i(0x7a),
         "expandIsSpeed": b(0x111), "followsSpeed": b(0xf3), "sweep": i(0x9f),
     }
+    if len(x) >= 0x156 and i(0x152) > 0:
+        out["delayMs"] = i(0x152)
+    return out
 
 
 def main():

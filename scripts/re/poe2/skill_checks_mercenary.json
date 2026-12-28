@@ -1,0 +1,484 @@
+{
+ "ExplosiveGrenadePlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.Rapid_Shot_builds_heat_that_falls_and_that_Explosive_Grenade_consumes_for_fire",
+   "SkillsMercenaryPoe2Tests.Quality_gives_a_ballistas_explosion_a_fifth_more_area",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_burst_reaches_as_far_as_the_text_says",
+   "MercenaryTextPoe2Tests.The_texts_part_of_the_damage_is_fire",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "GrenadeSeriesPoe2Tests.Three_grenades_leave_one_after_another_and_spend_a_use_each",
+   "GrenadeSeriesPoe2Tests.A_series_ends_with_the_last_use"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "FragmentationRoundsAmmoPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.Fragmentation_Rounds_shatters_a_frozen_monster",
+   "SkillsEastBoltsPoe2Tests.The_shatter_deals_its_own_share_of_the_weapon",
+   "SkillsEastBoltsPoe2Tests.A_burst_spreads_normally_round_the_aim_and_repeats_with_its_seed",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Quality_adds_two_fragments",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.Fragments_pierce_two_and_four_enemies",
+   "MercenaryTextPoe2Tests.Ten_fragments_deal_ten_times_the_texts_share",
+   "MercenaryTextPoe2Tests.The_shatter_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Fragments_shatter_an_Ice_Crystal_and_other_bolts_do_not",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryTextPoe2Tests.The_shatter_is_cold_reaches_two_metres_and_never_freezes",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "not modelled: the pellets' speed variation and distance variance"
+ },
+ "ArmourPiercingBoltsAmmoPlayer": {
+  "server": [
+   "SkillsEastAct1Poe2Tests.Armour_Piercing_Rounds_fires_its_clip_and_loads_the_next",
+   "SkillsEastAct1Poe2Tests.Armour_Piercing_Rounds_breaks_armour_with_each_bolt",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Quality_makes_Armour_Piercing_Rounds_break_a_fifth_more_armour",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "PermafrostBoltsAmmoPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.A_burst_bolt_strikes_the_cone_behind_its_final_target",
+   "SkillsEastBoltsPoe2Tests.A_burst_spreads_normally_round_the_aim_and_repeats_with_its_seed",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Quality_adds_two_fragments",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.The_cone_behind_the_final_enemy_deals_the_bolts_share",
+   "MercenaryTextPoe2Tests.Permafrost_Bolts_build_up_the_texts_freeze",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.Permafrost_Bolts_chill_as_much_stronger_as_the_text_says",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.A_bolt_pierces_as_many_enemies_as_the_text_says",
+   "MercenaryFightsPoe2Tests.Ten_fragments_strike_one_enemy_each_for_the_texts_share",
+   "MercenaryFightsPoe2Tests.Permafrost_Bolts_cone_behind_the_final_enemy_is_two_metres_and_seventy_long"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "FlashGrenadePlayer": {
+  "server": [
+   "SkillsEastAct1Poe2Tests.Flash_Grenade_blinds_what_its_blast_reaches",
+   "SkillsEastAct1Poe2Tests.A_blinded_monster_hits_and_evades_less",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_burst_reaches_as_far_as_the_text_says",
+   "MercenaryTextPoe2Tests.Flash_Grenade_builds_up_six_times_the_stun",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "MercenaryFightsPoe2Tests.A_fuse_is_so_much_shorter_than_Explosive_Grenades_three_seconds",
+   "GrenadeSeriesPoe2Tests.A_grenade_with_one_use_is_thrown_once_whatever_the_support_adds"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "HighVelocityRoundsAmmoPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.High_Velocity_Rounds_hits_broken_armour_harder_and_leaves_Riven_Armour",
+   "SkillsMercenaryPoe2Tests.Quality_makes_High_Velocity_Rounds_stronger_after_the_first_enemy",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Riven_Armour_adds_its_damage_to_a_later_hit",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.A_bolt_pierces_as_many_enemies_as_the_text_says",
+   "MercenaryFightsPoe2Tests.High_Velocity_Rounds_break_no_armour_whatever_else_would"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: a hit on fully broken armour is the further set's"
+ },
+ "IncendiaryShotAmmoPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.A_burst_bolt_strikes_the_cone_behind_its_final_target",
+   "SkillsEastBoltsPoe2Tests.A_burst_spreads_normally_round_the_aim_and_repeats_with_its_seed",
+   "SkillsMercenaryPoe2Tests.Incendiary_ignites_burn_three_times_as_fast_and_longer_for_each_fragment",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Incendiary_Shot_consumes_five_Heat_for_an_ignite_twice_as_strong",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.The_cone_behind_the_final_enemy_deals_the_bolts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.Incendiary_Shot_builds_up_four_times_the_Flammability",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.Ten_fragments_strike_one_enemy_each_for_the_texts_share",
+   "MercenaryFightsPoe2Tests.Incendiary_Shots_cone_is_two_metres_long"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "ToxicGrenadePlayer": {
+  "server": [
+   "SkillsEastGrenadesPoe2Tests.Gas_Grenades_burst_and_poison_have_their_levels_shares",
+   "SkillsEastGrenadesPoe2Tests.The_gas_cloud_grows_for_its_duration_and_poisons_once_whatever_the_number_of_clouds",
+   "SkillsEastGrenadesPoe2Tests.A_detonator_grenade_explodes_the_cloud_and_another_does_not",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryFightsPoe2Tests.A_fuse_is_so_much_shorter_than_Explosive_Grenades_three_seconds",
+   "MercenaryFightsPoe2Tests.Three_throws_spend_three_uses",
+   "MercenaryFightsPoe2Tests.The_gas_poisons_for_the_texts_share"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: the explosion covers the cloud as large as it is then"
+ },
+ "RapidShotAmmoPlayer": {
+  "server": [
+   "SkillsEastBoltsPoe2Tests.Rapid_Shot_builds_heat_that_falls_and_that_Explosive_Grenade_consumes_for_fire",
+   "SkillsMercenaryPoe2Tests.A_crossbow_shot_calls_the_mirage_and_it_fires_the_socketed_ammunition",
+   "SkillsMercenaryPoe2Tests.A_shot_deals_its_levels_share",
+   "SkillsMercenaryPoe2Tests.Incendiary_Shot_consumes_five_Heat_for_an_ignite_twice_as_strong",
+   "SkillsMercenaryPoe2Tests.Quality_adds_fifteen_Heat",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.The_texts_part_of_the_damage_is_fire",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryTextPoe2Tests.Rapid_Shot_builds_up_the_texts_Heat",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "IceShardsAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Ice_Shards_arm_after_a_while_and_grow_to_five_times_their_damage",
+   "SkillsMercenaryPoe2Tests.Ice_Shards_explosion_has_its_share_of_the_bolt",
+   "SkillsMercenaryPoe2Tests.Ice_Shards_keep_the_newest_sixteen",
+   "SkillsMercenaryPoe2Tests.Quality_makes_the_ice_shards_chill_as_though_they_dealt_a_hundred_percent_more_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_bolt_of_a_burst_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "GalvanicRoundsAmmoPlayer": {
+  "server": [
+   "SkillsEastGrenadesPoe2Tests.Galvanic_Rounds_loads_its_bolts_and_each_hits_beam_chains_twice",
+   "SkillsEastGrenadesPoe2Tests.Galvanic_Rounds_bolt_and_beam_deal_their_levels_share",
+   "SkillsMercenaryPoe2Tests.Quality_loads_more_bolts",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryFurtherHitsPoe2Tests.Galvanic_Rounds_and_their_beam_shock_as_often_as_the_text_says",
+   "MercenaryFurtherHitsPoe2Tests.Galvanic_Rounds_beam_reaches_and_chains_four_metres",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.Galvanic_Rounds_bolts_never_chain",
+   "MercenaryFightsPoe2Tests.Galvanic_Rounds_beam_shocks_three_and_eight_tenths_times_as_often"
+  ],
+  "client": "",
+  "open": "how many beams a hit emits is in no data (inferred: one, which chains on twice). A recording of the official game has to show one bolt that hits an enemy with at least four others within 4 metres of it and nobody behind: how many beams leave the enemy hit, how many enemies are struck in all, and whether an enemy is struck twice",
+  "note": "the client only draws the beams it is told of (its action 0x1437cc590)"
+ },
+ "ArtilleryBallistaPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Artillery_Ballista_strikes_four_times_and_maims",
+   "SkillsMercenaryPoe2Tests.Quality_makes_Artillery_Ballista_pin_two_ninths_better",
+   "MercenaryTextPoe2Tests.A_ballistas_bolt_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryFightsPoe2Tests.A_totem_has_the_gems_level_and_resistances_and_the_second_takes_the_firsts_place",
+   "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "a salvo hits each enemy in the area as often as it has bolts (web: patch 0.3.0 text on poe2db); inferred: which enemy the ballista picks"
+ },
+ "ShockGrenadePlayer": {
+  "server": [
+   "SkillsEastGrenadesPoe2Tests.Voltaic_Grenade_deals_its_share_and_builds_up_more_electrocution_at_its_last_level",
+   "SkillsEastGrenadesPoe2Tests.For_six_seconds_every_lightning_hit_electrocutes_what_the_voltaic_grenade_hit",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_burst_reaches_as_far_as_the_text_says",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryFightsPoe2Tests.A_fuse_is_so_much_shorter_than_Explosive_Grenades_three_seconds",
+   "MercenaryFightsPoe2Tests.Three_throws_spend_three_uses"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "ExplosiveShotAmmoPlayer": {
+  "server": [
+   "SkillsEastGrenadesPoe2Tests.Explosive_Shots_explosion_deals_its_levels_share_beside_the_target",
+   "SkillsEastGrenadesPoe2Tests.The_explosion_sets_off_grenades_in_its_area_alone",
+   "SkillsMercenaryPoe2Tests.Explosive_Shot_explodes_again_at_each_ignited_enemy_for_half_the_ignite",
+   "SkillsMercenaryPoe2Tests.Explosive_Shot_sets_off_the_small_grenades_of_Cluster_Grenade_too",
+   "SkillsMercenaryPoe2Tests.Quality_reloads_Explosive_Shot_faster",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.Explosive_Shot_never_ignites",
+   "MercenaryFightsPoe2Tests.Explosive_Shots_second_explosion_reaches_as_far_as_the_text_says"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: the secondary explosion takes the ignites of before the hit, the strongest first"
+ },
+ "GlacialBoltAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Glacial_Bolt_raises_two_walls_whose_crystals_burst_when_they_are_destroyed",
+   "SkillsMercenaryPoe2Tests.Quality_loads_more_bolts",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryFurtherHitsPoe2Tests.Larger_monsters_break_the_Ice_Crystals_in_their_way_and_smaller_ones_do_not",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "where the crystals of the two walls stand is inferred (a V from where the bolt ends, each arm 45 degrees off the flight, 6.3 metres long). A recording of the official game has to show the finished walls from one shot straight up and one straight to the right, on open ground, with the player and where the bolt ended in the picture: the angle of the arms to the flight, how many crystals each has, whether one stands at the end itself, and the length of an arm against a known distance",
+  "note": ""
+ },
+ "SiegeBallistaPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Siege_Ballista_drops_three_bolts_that_explode_later",
+   "SkillsMercenaryPoe2Tests.The_ballistas_share_one_limit_and_last_twelve_seconds",
+   "SkillsMercenaryPoe2Tests.Quality_gives_a_ballistas_explosion_a_fifth_more_area",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.A_ballistas_bolt_deals_the_texts_share",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryFightsPoe2Tests.A_totem_has_the_gems_level_and_resistances_and_the_second_takes_the_firsts_place"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: which enemy the ballista picks"
+ },
+ "OilGrenadePlayer": {
+  "server": [
+   "SkillsEastOilGrenadePoe2Tests.Its_burst_has_its_levels_share",
+   "SkillsEastOilGrenadePoe2Tests.It_bursts_where_it_strikes_an_enemy_and_else_when_its_fuse_is_through",
+   "SkillsEastOilGrenadePoe2Tests.Oil_slows_and_exposes_what_it_covers_for_its_duration",
+   "SkillsEastOilGrenadePoe2Tests.A_detonator_skill_lights_it_and_the_ignite_takes_the_slows_place",
+   "SkillsEastOilGrenadePoe2Tests.Ignited_Ground_lights_it_too",
+   "SkillsMercenaryPoe2Tests.An_oil_covered_enemy_takes_three_times_the_flammability",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "MercenaryFurtherHitsPoe2Tests.Oil_Grenades_burst_reaches_as_far_as_the_text_says",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryFightsPoe2Tests.A_fuse_is_so_much_shorter_than_Explosive_Grenades_three_seconds",
+   "MercenaryFightsPoe2Tests.Three_throws_spend_three_uses"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: the cover lasts as long as the ground. The lab saw the burst; the oil on the ground is not visible"
+ },
+ "ShockburstShardsAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Shockburst_fragments_merge_into_one_hit_and_pulse_on_a_shocked_enemy",
+   "SkillsMercenaryPoe2Tests.The_pulse_reaches_further_with_each_merged_fragment",
+   "SkillsMercenaryPoe2Tests.Quality_adds_two_fragments",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Eight_shards_of_Shockburst_deal_eight_times_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "HailstormRoundsAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Hailstorm_deals_its_bolts_to_five_rings_from_the_centre_outward",
+   "SkillsMercenaryPoe2Tests.Hailstorm_fires_the_whole_clip_and_hits_an_enemy_at_most_five_times_a_second",
+   "SkillsMercenaryPoe2Tests.Hailstorm_deals_its_share_at_both_levels",
+   "SkillsMercenaryPoe2Tests.A_crossbow_shot_calls_the_mirage_and_it_fires_the_socketed_ammunition",
+   "SkillsMercenaryPoe2Tests.Quality_loads_more_bolts",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.The_first_hit_out_of_the_sky_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.Hailstorm_builds_up_the_texts_freeze_and_chills_as_much_stronger",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.Hailstorm_gains_a_bolt_each_two_fifths_of_the_crossbows_reload_time",
+   "AmmunitionPoe2Tests.Hailstorm_Rounds_reload_one_bolt_each_reload_time_and_never_by_hand"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "StormblastBoltsAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Stormblast_lodges_three_bolts_and_a_detonator_sets_them_off",
+   "SkillsMercenaryPoe2Tests.Stormblast_bolts_stay_ten_seconds",
+   "SkillsMercenaryPoe2Tests.Quality_makes_Stormblast_Bolts_penetrate_twenty_percent_lightning_resistance",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.The_first_hit_out_of_the_sky_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "EmergencyReloadPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Emergency_Reload_fills_every_clip_and_empowers_it",
+   "SkillsMercenaryPoe2Tests.Quality_makes_Emergency_Reload_ready_a_tenth_faster",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: the clips are those of the ammunition used so far"
+ },
+ "MetaMortarCannonPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Mortar_Cannon_throws_the_socketed_grenade_for_half_its_damage_three_times_as_often",
+   "SkillsMercenaryPoe2Tests.Mortar_Cannon_takes_its_grenades_cooldown_and_half_their_mana",
+   "SkillsMercenaryPoe2Tests.Quality_gives_a_ballistas_explosion_a_fifth_more_area",
+   "MercenaryFightsPoe2Tests.A_totem_has_the_gems_level_and_resistances_and_the_second_takes_the_firsts_place",
+   "MercenaryFightsPoe2Tests.Mortar_Cannon_is_placed_once_in_its_own_second_and_the_grenades_five_for_half_the_grenades_mana",
+   "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "SiegeCascadeAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Siege_Cascade_drops_a_bolt_on_each_enemy_near_and_it_explodes",
+   "SkillsMercenaryPoe2Tests.Quality_makes_Siege_Cascade_deal_forty_percent_more_of_its_bonus_against_immobilised_enemies",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.The_first_hit_out_of_the_sky_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "PlasmaBlastAmmoPlayer": {
+  "server": [
+   "SkillsMercenaryPoe2Tests.Plasma_Blast_fires_only_when_fully_charged_and_pierces_everything",
+   "SkillsMercenaryPoe2Tests.A_crossbow_shot_calls_the_mirage_and_it_fires_the_socketed_ammunition",
+   "SkillsMercenaryPoe2Tests.Plasma_Blast_explodes_at_a_wall_alone",
+   "SkillsMercenaryPoe2Tests.Quality_lengthens_Plasma_Blasts_shock_by_thirty_percent",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Plasma_Blast_deals_the_texts_share",
+   "MercenaryTextPoe2Tests.A_clip_holds_the_texts_bolts",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryFurtherHitsPoe2Tests.Plasma_Blasts_explosion_reaches_the_texts_three_metres",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time",
+   "MercenaryFightsPoe2Tests.Plasma_Blasts_bolt_leaves_two_seconds_after_the_crossbows_attack_time"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": ""
+ },
+ "ClusterGrenadePlayer": {
+  "server": [
+   "SkillsEastSpiralVolleyPoe2Tests.The_grenade_bursts_and_its_ring_of_small_ones_three_seconds_later",
+   "SkillsEastSpiralVolleyPoe2Tests.The_grenade_and_the_small_ones_have_their_levels_share",
+   "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
+   "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
+   "MercenaryTextPoe2Tests.A_grenade_has_its_uses_and_its_cooldown",
+   "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana",
+   "MercenaryTextPoe2Tests.A_resistance_takes_its_share_of_the_texts_element_alone",
+   "MercenaryTextPoe2Tests.A_further_hit_has_the_texts_share",
+   "MercenaryTextPoe2Tests.A_further_number_is_the_texts",
+   "MercenaryTextPoe2Tests.Quality_brings_a_grenades_use_back_a_fifth_faster",
+   "SkillsMercenaryPoe2Tests.Explosive_Shot_sets_off_the_small_grenades_of_Cluster_Grenade_too",
+   "MercenaryFurtherHitsPoe2Tests.The_further_hits_part_of_the_element_is_the_texts",
+   "MercenaryTextPoe2Tests.An_attack_takes_the_texts_share_of_the_crossbows_attack_time",
+   "MercenaryFightsPoe2Tests.A_fuse_is_so_much_shorter_than_Explosive_Grenades_three_seconds",
+   "MercenaryFightsPoe2Tests.Cluster_Grenade_bursts_two_and_a_half_metres_wide_into_eighteen_small_ones",
+   "MercenaryFightsPoe2Tests.Cluster_Grenade_consumes_five_Heat_for_half_its_damage_more",
+   "MercenaryFightsPoe2Tests.A_small_grenade_bursts_one_metre_and_forty_wide",
+   "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
+  ],
+  "client": "",
+  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "note": "inferred: the small grenades are the client's volley all round without a target (150 units, spread by their two variances)"
+ }
+}

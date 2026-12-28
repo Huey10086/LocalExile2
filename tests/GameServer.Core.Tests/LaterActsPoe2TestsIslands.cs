@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Sailing from Kingsmarch to the Isle of Kin and back (Agents/docs/poe2-island-travel.md) with the ids, hashes,
 /// connections and flags of build 27491293: a character new to the port, one Makoru has set sail for, and one who has been
 /// there.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]   // both change the served areas
+[Collection(SharedState.Name)]   // both change the served areas
 public class LaterActsPoe2TestsIslands : IDisposable
 {
     static readonly Poe2Areas.Area Port = new("G4_town", 0xd423, 53, ["G3_town", "G4_1_1", "G4_2_1", "G4_7", "G4_13"], Town: true, Act: 4);

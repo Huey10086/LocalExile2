@@ -143,7 +143,7 @@ public class InAreaLiftPoe2Tests
     {
         string who = "Lift" + Guid.NewGuid();
         ushort camp = Poe2Areas.ById("G1_town")!.Hash;
-        Poe2TownPortals.Set(who, new(Manor, 7, 222, 200, camp));
+        Poe2TownPortals.Set(who, new(Manor, 7, 242, 200, camp));
         try
         {
             var session = new InstanceSessionPoe2(new(200, 200, 58), walkSpeed: 10, area: Poe2Areas.ById("G1_15"),

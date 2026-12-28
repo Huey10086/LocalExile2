@@ -31,23 +31,39 @@ class EchoCatalogTests(unittest.TestCase):
                               {"Id": "Metadata/Items/Gems/SkillGemReflection", "Name": "Reflection"}],
             "Mods": self.rows, "ModFamily": [],
             "Stats": [{"Id": "dummy_stat_display_nothing" if i == 1 else f"test_{i}"} for i in range(len(names))],
-            "Words": [{"_row": 0, "Wordlist": 6, "Text": "Echo of Kalandra", "HASH32": 2584912558}],
+            "Words": [{"_row": 0, "Wordlist": 6, "Text": "Echo of Kalandra", "Text2": "Echo of Kalandra", "HASH32": 2584912558}],
             "UniqueStashLayout": [{"IsAlternateArt": False, "RenamedVersion": None, "WordsKey": 0,
                                    "ItemVisualIdentityKey": 0, "UniqueStashTypesKey": 0}],
-            "UniqueStashTypes": [{"Id": "Sword"}], "ItemVisualIdentity": [{"HASH16": 54589}],
-            "UniqueGoldPrices": [], "SkillGems": [{"BaseItemType": 1}], "ModGrantedSkills": [{"Mod": 2, "Skill": 0}],
+            "UniqueStashTypes": [{"Id": "Sword"}], "ItemVisualIdentity": [{"Id": "FourTwoHandSwordUnique3", "HASH16": 54589}],
+            "UniqueGoldPrices": [], "SkillGems": [{"BaseItemType": 1, "GemEffects": [0]}],
+            "GemEffects": [{"GrantedEffect": 0}], "GrantedEffects": [{"ActiveSkill": 0}], "ActiveSkills": [{"DisplayedName": "Reflection"}],
+            "ItemInherentSkills": [], "ModGrantedSkills": [{"Mod": 2, "Skill": 0}],
         }
+        for rows in self.tables.values():      # as dat.table gives them
+            for i, row in enumerate(rows):
+                row["_row"] = i
+
+    def test_a_refresh_takes_the_rolls_of_this_client(self):
+        entry = {"id": "UniquePackleader1", "hash": 7, "text": "line", "stats": [{"id": "old", "min": 1, "max": 1}]}
+        row = {"HASH16": 7, "Stat1": 1, "Stat1Value": [2, 3], "Stat2": None}
+        with redirect_stderr(io.StringIO()):
+            made = uniques.rolls_again("Alpha's Howl", entry, row, ["old", "new"])
+            self.assertEqual({"hash": 7, "stats": [{"id": "new", "min": 2, "max": 3}]}, made)
+            self.assertEqual({}, uniques.rolls_again("Alpha's Howl", {**entry, **made}, row, ["old", "new"]))
+            with self.assertRaisesRegex(SystemExit, "no modifier"):
+                uniques.rolls_again("Alpha's Howl", entry, None, ["old", "new"])
 
     def test_a_new_catalogue_keeps_the_hand_entered_sources(self):
         source = {"area": "G1_4"}
         old = [{"name": "Echo of Kalandra", "source": source}, {"name": "Gone", "source": {"monster": "X"}}, {"name": "Plain"}]
         self.output.write_text(json.dumps(old), encoding="utf-8")
-        blank = {"baseType": None, "mods": [], "implicit": [], "level": 1, "attributes": {}, "release": None}
+        blank = {"baseType": None, "mods": [], "implicit": [], "explicit": [], "wraps": [], "level": 1, "attributes": {}, "release": None}
         errors = io.StringIO()
         for listed in ([("Echo of Kalandra", "/x", "Primordial Blade", "weapon"), ("Plain", "/y", "Primordial Blade", "weapon")],) * 2:
             with patch.object(uniques.dat, "table", self.tables.__getitem__), patch.object(uniques, "OUT", str(self.output)), \
                     patch.object(uniques, "page", return_value=""), patch.object(uniques, "parse", return_value=blank), \
-                    patch.object(uniques, "unique_list", return_value=listed), redirect_stderr(errors):
+                    patch.object(uniques, "unique_list", return_value=listed), patch.object(uniques, "picks", return_value=({}, {})), \
+                    redirect_stderr(errors):
                 uniques.main()
             echo, plain = json.loads(self.output.read_text(encoding="utf-8"))
             self.assertEqual(source, echo["source"])

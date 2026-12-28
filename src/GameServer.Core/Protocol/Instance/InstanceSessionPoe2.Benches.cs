@@ -3,15 +3,16 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// The camp's Salvage Bench (PORTING-POE2.md, wave 106; <see cref="InstanceBenchesPoe2"/> has the messages,
-/// <see cref="Poe2Benches"/> the objects and the rule). Only with <see cref="Benches"/> (Game_POE2_BENCHES=1): Renly's
+/// The crafting benches' objects and the camp's Salvage Bench (PORTING-POE2.md, wave 106; <see cref="InstanceBenchesPoe2"/>
+/// has the messages, <see cref="Poe2Benches"/> the objects and the rule; InstanceSessionPoe2.Reforging.cs the benches with
+/// an inventory). Only with <see cref="Benches"/> (Game_POE2_BENCHES, on by default on 1.0): Renly's
 /// "Finding the Forge" hand-in (his option with <c>craftingbench.DirtyTransition()</c>) takes the smithing tools and sets
 /// the league flag <see cref="Poe2Benches.ToolsUsed"/>; a click on the bench walks up and opens its window (0x98 kind
 /// 0x47); each item clicked there (C→S 0x7a) is salvaged into its quality currency and Artificer's Shards.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Whether the crafting stations are used (Game_POE2_BENCHES=1; off by default).</summary>
+    /// <summary>Whether the crafting stations are used (Game_POE2_BENCHES; the Gateway's <see cref="Poe2Benches.Enabled"/>).</summary>
     public bool Benches { get; set; }
 
     /// <summary>The roll of the quality between 5 % steps.</summary>
@@ -19,8 +20,6 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The smithing tools Renly takes back (Finding the Forge).</summary>
     public const string CraftingBenchTools = Poe2QuestObjects.BenchTools;
-
-    const string ToolsHeld = "CraftingBenchToolsHeld";
 
     // The bench whose window is open (0: none).
     private uint _salvageBench;
@@ -31,16 +30,27 @@ public sealed partial class InstanceSessionPoe2
     // The player's creation blob: with the benches on, its league quest flag set holds the character's (the bench's
     // Targetable wants CraftingBenchToolsUsed); a flag set later reaches the client on the next area entry.
     private byte[] PlayerBlob() =>
-        (Benches ? _player with { LeagueQuestFlags = Poe2Benches.LeagueBits(_questFlags) } : _player).Blob();
+        ((Benches ? ShownPlayer() with { LeagueQuestFlags = Poe2Benches.LeagueBits(_questFlags) } : ShownPlayer()) with { ClassRow = ShownClass() }).Blob();
 
     private bool IsSalvageBench(int i) =>
         Benches && string.Equals(_objects[i].TypePath, Poe2Benches.SalvageBenchPath, StringComparison.OrdinalIgnoreCase);
 
-    // A click on the bench, once in reach: its window (the client keeps it untargetable without the league flag, but the
+    private bool IsBench(int i) => Benches && Poe2Benches.UiOf(_objects[i].TypePath) is not null;
+
+    private bool BenchUnlocked(int i) => Poe2Benches.UnlockFlag(_objects[i].TypePath) is not { } flag || _questFlags.Contains(flag);
+
+    // A click on a bench, once in reach: its window (the client keeps it untargetable without the league flag, but the
     // server checks the flag too).
     private byte[]? OpenBench(uint id)
     {
-        if (ServerObjectIndex(id) is not int i || !IsSalvageBench(i) || !_questFlags.Contains(Poe2Benches.ToolsUsed)) return null;
+        if (ServerObjectIndex(id) is not int i || !IsBench(i) || !BenchUnlocked(i)) return null;
+        byte ui = Poe2Benches.UiOf(_objects[i].TypePath)!.Value;
+        (_salvageBench, _benchUi, _revealed) = (0, 0, []);
+        if (ui != InstanceBenchesPoe2.SalvageBenchUi)
+        {
+            _benchUi = ui;
+            return InstanceWaypointsPoe2.OpenUi(ui, id);
+        }
         _salvageBench = id;
         return InstanceBenchesPoe2.OpenSalvageBench(id);
     }
@@ -52,8 +62,10 @@ public sealed partial class InstanceSessionPoe2
         if (InstanceBenchesPoe2.ReadCloseUi(message) is byte kind)
         {
             if (kind == InstanceBenchesPoe2.SalvageBenchUi) _salvageBench = 0;
+            else if (kind == _benchUi) (_benchUi, _revealed) = (0, []);
             return [];
         }
+        if (HandleReforging(message) is { } reforging) return reforging;
         if (InstanceBenchesPoe2.ReadSalvage(message) is not { } salvage) return null;
         return SalvageItem(salvage.InventoryId, salvage.ItemId);
     }
@@ -85,15 +97,19 @@ public sealed partial class InstanceSessionPoe2
     // inventory with their held flag, and the league flag goes on (the bench and its doodads are created again). With the
     // benches or with the quest objects on (wave 102: the Blacksmith's Chest gives the tools); the bench itself, its
     // transition and its window stay the benches' (Game_POE2_BENCHES=1).
-    private IEnumerable<byte[]> DeliverBenchTools(NpcTalk talk)
+    // Oswald takes the Hammer of Kamasa (globals.craftingbenchthreetoone, the Forgemaster's Bench) and Varek the Reforging
+    // Hammer (globals.craftingbenchconquerors, the league's) the same way.
+    private List<byte[]> DeliverBenchTools(NpcTalk talk)
     {
-        if (!(Benches || QuestObjectsOn) || !(talk.Script ?? "").Contains("craftingbench.DirtyTransition", StringComparison.Ordinal)
-            || _questFlags.Contains(Poe2Benches.ToolsUsed)) yield break;
-        if (_itemTypes.TryGetValue(CraftingBenchTools, out var tools))
+        var sent = new List<byte[]>();
+        if (!(Benches || QuestObjectsOn) || Poe2Benches.HandInOf(talk.Script) is not { } handIn || _questFlags.Contains(handIn.Unlocks)) return sent;
+        using var together = SaveTogether();
+        if (handIn.Item is not null && _itemTypes.TryGetValue(handIn.Item, out var tools))
             foreach (var e in _mainInventory.Items.Where(e => e.Item.TypeHash == tools.Hash).ToList())
-                if (_mainInventory.Remove(e.Id) is { } removed) yield return removed;
-        _questFlags.Remove(ToolsHeld);
+                if (_mainInventory.Remove(e.Id) is { } removed) sent.Add(removed);
+        _questFlags.Remove(handIn.Held);
         ItemsChanged();
-        foreach (var m in SetQuestFlags([Poe2Benches.ToolsUsed])) yield return m;
+        sent.AddRange(SetQuestFlags([handIn.Unlocks]));
+        return sent;
     }
 }

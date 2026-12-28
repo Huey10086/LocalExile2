@@ -91,6 +91,23 @@ public class MonsterClientPathPoe2Tests
     }
 
     [Fact]
+    public void An_order_without_a_way_is_a_stop_when_asked_for_ones_with_a_way_only()
+    {
+        bool way = true;
+        var walk = new MonsterWalk(10, 10, 10) { ClientPath = (_, from, aim) => way ? [from, aim] : [] };
+        Assert.False(walk.Go((30, 10), 0, onlyWithAWay: true)!.Value.IsStop);
+        way = false;
+        var stop = walk.Go((30, 10), 0.2, onlyWithAWay: true) ?? walk.Go((30, 10), 1, onlyWithAWay: true);
+        Assert.True(stop!.Value.IsStop);
+        Assert.Null(walk.Go((30, 10), 2, onlyWithAWay: true));      // it stands already
+        Assert.False(walk.Walking);
+        Assert.False(walk.Go((30, 10), 2.2)!.Value.IsStop);         // the ordinary monsters' orders are as before
+        way = true;
+        walk.Stop(3);
+        Assert.False(walk.Go((30, 10), 3, onlyWithAWay: true)!.Value.IsStop);
+    }
+
+    [Fact]
     public void An_anchor_walks_on_from_the_clients_cell()
     {
         var walk = Walker(WalledArea(), 10, 80, 10);
@@ -124,6 +141,44 @@ public class MonsterClientPathPoe2Tests
         Assert.Equal(enabled, session.MonsterWalkOf(0).ClientPath is not null);
         // Terrain +0x138: the largest body + 1 (this monster's 6 + 1 over the player's 4 + 1).
         Assert.Equal(7, area.LargestBody);
+    }
+
+    // A monster walking right along y = 20 and the player walking down across its way.
+    static InstanceSessionPoe2 Crossing(int playerX)
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 60,
+            ObjectSize: 6);
+        var monster = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(10, 20, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(10, 10, 2000, 7, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: playerX, GridY: 5, Life: 5800,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch))), walkable: (_, _) => true, monsters: [monster])
+        {
+            MonsterClientPathEnabled = true,
+        };
+        session.WalkArea = WalledArea();
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.MonsterWalkOf(0).Go((45, 20), 0);
+        session.Walk.Turn(0, 1, 0);
+        return session;
+    }
+
+    [Fact]
+    public void Asking_where_a_monster_will_be_leaves_the_player_where_it_is()
+    {
+        var session = Crossing(25);
+        var played = Crossing(25);
+
+        // A spark flies up to two seconds: the monster's path is searched on to then, round the player's body.
+        var ahead = Enumerable.Range(0, 41).Select(k => session.MonsterCell(0, k * 0.05)).ToList();
+
+        // The monster is where it gets to when the same time is played through, so what hits it lands as before.
+        Assert.Equal(Enumerable.Range(0, 41).Select(k =>
+        {
+            played.Walk.Cell(k * 0.05);
+            return played.MonsterCell(0, k * 0.05);
+        }), ahead);
+        Assert.Equal((25, 5 + (int)(0.1 * session.Walk.Speed + 0.5)), session.Walk.Cell(0.1));
     }
 
     [Fact]

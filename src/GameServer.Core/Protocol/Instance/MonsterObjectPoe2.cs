@@ -16,9 +16,15 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     string? Model = null, ushort Team = 1, byte TransitionState = 1, IReadOnlyList<string>? SharedStates = null,
     IReadOnlyList<GrantedSkillPoe2>? Skills = null)
 {
+    /// <summary>Its maximum energy shield, which <see cref="Life"/> does not count.</summary>
+    public uint EnergyShield { get; init; }
+
     public static readonly string[] BaseComponents =
         ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated",
          "Inventories", "Actor", "Monster", "Functions"];
+
+    /// <summary>The object that rides it, which the client must have already (else it drops the ride, 0x142530b40); null for none.</summary>
+    public uint? Rider { get; init; }
 
     /// <summary>The rarity, the affixes (the explicit list) and a rare's name (Words HASH32 keys, prefix then suffix) of
     /// ObjectMagicProperties (wave 49, <see cref="WriteMagicProperties"/>); a normal monster sends none.</summary>
@@ -26,11 +32,41 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     public IReadOnlyList<ItemMod> Mods { get; init; } = [];
     public IReadOnlyList<uint> NameWords { get; init; } = [];
 
+    /// <summary>The fixed height it stands at (world z, negative is up), as <see cref="ServerObjectPoe2.Height"/>; null: on the
+    /// terrain.</summary>
+    public float? Height { get; init; }
+
+    /// <summary>The height (world z) a type with the shared state "height" is to lock (<c>on_change_state_height = {
+    /// LockHeight( GetState( height ) ); }</c>), set when its fight starts; null: none known.</summary>
+    public float? StateHeight { get; init; }
+
     /// <summary>Stats sent after the life and the attack's (a magic or rare monster's movement_velocity_+permyriad).</summary>
     public IReadOnlyList<(uint Key, int Value)> ExtraStats { get; init; } = [];
 
-    /// <summary>Components a type may add after the base list that this blob can write.</summary>
-    static readonly HashSet<string> Extras = ["Transitionable", "StateMachine", "DiesAfterTime"];
+    /// <summary>What it holds: the Inventories component's slots, the Actor's hand types (<see cref="MainHandType"/>)
+    /// and, with a bow, main_hand_weapon_type among its stats (World.Poe2MonsterWeapons). Null: nothing, the empty
+    /// component.</summary>
+    public World.MonsterHeld? Held { get; init; }
+
+    /// <summary>The hand types of S→C 0x324 after the object (<see cref="InstanceSkillsPoe2.WeaponRecords(uint, byte,
+    /// byte, bool)"/>): what it holds in slots 0 and 1, else Unarmed and none.</summary>
+    public byte MainHandType => Held?.MainType ?? InstanceSkillsPoe2.UnarmedType;
+    public byte OffHandType => Held?.OffType ?? InstanceSkillsPoe2.NoWeaponType;
+
+    /// <summary>The object that owns this one (a totem's player), sent as the base data entry <see cref="OwnerKey"/>. A type
+    /// with <c>parent_pays_for_me</c> (stat 0x45ca) needs it: the client's Life component asks for the owner's Life every
+    /// frame (0x1421ea970) without a check and ends without one (Shockwave Totem, live 2026-12-25).</summary>
+    public uint? Owner { get; init; }
+
+    /// <summary>The base data key <c>owner</c>: MurmurHash2 of the name's UTF-16 form.</summary>
+    public const uint OwnerKey = 0x40f0fc9c;
+
+    /// <summary>Components a type may add after the base list that this blob can write. On 1.0 also the Preload and the
+    /// ControlZone of <see cref="NoDataExtras"/>: many pack monsters have them (Clearfell's Rotten Wolves), not only bosses.
+    /// PlayerClass (Demon Magus, Keeper of the Flame) has no data, as in the player's own object (<see cref="PlayerObjectPoe2"/>).</summary>
+    static readonly HashSet<string> Extras = Poe2Build.Is100
+        ? ["Transitionable", "StateMachine", "DiesAfterTime", "PlayerClass", "Preload", "ControlZone"]
+        : ["Transitionable", "StateMachine", "DiesAfterTime", "PlayerClass"];
 
     /// <summary>
     /// Components without creation data that boss types add (wave 75), written as nothing:
@@ -44,17 +80,28 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// <item>SectorEvents (the Crowbell and the Black Crow): built, takes an index and reads nothing, as for the
     /// monster-shaped NPCs (<see cref="ServerObjectPoe2"/>).</item>
     /// </list>
-    /// Only accepted while <see cref="AllowNoDataExtras"/> is set (the boss framework's switch,
-    /// <c>Game_POE2_BOSSES=1</c>): not seen live.
+    /// PlayerClass (the Squire's) writes nothing for the player either. Apart from <see cref="Extras"/> only accepted while <see cref="AllowNoDataExtras"/> is set (the boss framework's
+    /// switch, <c>Game_POE2_BOSSES=1</c>): SectorEvents, Brackets and LimitedLifespan have not been seen live.
     /// </summary>
-    static readonly HashSet<string> NoDataExtras = ["Preload", "ControlZone", "SectorEvents"];
+    static readonly HashSet<string> NoDataExtras = ["Preload", "ControlZone", "SectorEvents", "Brackets", "LimitedLifespan", "PlayerClass"];
+
+    /// <summary>
+    /// Components with creation data that boss types add, under the same switch: MinimapIcon, InteractionAction and NPC as a
+    /// monster-shaped NPC writes them (<see cref="ServerObjectPoe2"/>, live), and TriggerableBlockage (Diamora).
+    /// <para>Read in the 1.0 client (build 27491293), whose component vtables have the creation reader in slot 19:
+    /// SectorEvents (name getter <c>0x1420db9c0</c>), Brackets (<c>0x14191a2a0</c>) and
+    /// LimitedLifespan (<c>0x1420da210</c>) have <c>ret 0</c> (<c>0x140132d40</c>) there: no bytes, but an index.
+    /// TriggerableBlockage's is <c>0x142236b30</c>: u8 blocking; only when it is not 0, a u8 count and that many u8.
+    /// Diamora's type says <c>start_blocked = false</c>, so it is one 0.</para>
+    /// </summary>
+    static readonly HashSet<string> BossExtras = ["MinimapIcon", "InteractionAction", "NPC", "TriggerableBlockage"];
 
     /// <summary>Components the client does not build at all (no data, no index): Preload on 0.5.5. 1.0 builds it, still
     /// without data, so it takes an index (read in the live client: the Devourer's list has Preload at 13 and
     /// Transitionable at 14).</summary>
     internal static readonly HashSet<string> NotBuilt = Poe2Build.Is100 ? [] : ["Preload"];
 
-    /// <summary>Accept <see cref="NoDataExtras"/> (set by the Gateway from <c>Game_POE2_BOSSES=1</c>).</summary>
+    /// <summary>Accept <see cref="NoDataExtras"/> and <see cref="BossExtras"/> (set by the Gateway from <c>Game_POE2_BOSSES=1</c>).</summary>
     public static bool AllowNoDataExtras { get; set; } = World.Poe2Bosses.Enabled;
 
     /// <summary>The registered type path of a variety at a level (1..100).</summary>
@@ -62,7 +109,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
 
     public static bool CanSerialize(IReadOnlyList<string> components) =>
         components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents) &&
-        components.Skip(BaseComponents.Length).All(c => Extras.Contains(c) || AllowNoDataExtras && NoDataExtras.Contains(c));
+        components.Skip(BaseComponents.Length).All(c => Extras.Contains(c) || AllowNoDataExtras && (NoDataExtras.Contains(c) || BossExtras.Contains(c)));
 
     /// <summary>The StateMachine's shared state values (in <see cref="SharedStates"/> order; missing ones are 0), as the
     /// creation blob and <see cref="StateMachineData"/> send them (wave 75: a boss's <c>introsequence</c>).</summary>
@@ -117,49 +164,79 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
 
     void WriteStateMachine(BlobWriter w)
     {
-        w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
+        w.U8((byte)(SharedStates?.Count ?? 0)).U8((byte)SharedTimers);
         for (int k = 0; k < (SharedStates?.Count ?? 0); k++)
         {
             int v = StateValues is { } values && k < values.Count ? values[k] : 0;
             // 0x02 keeps the sent value (ServerObjectPoe2) of a state the server set; 0 leaves the type's default.
             w.CompactI(v).U8((byte)(ServerSet.Contains(k) ? 0x02 : 0));
         }
+        for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);   // as ServerObjectPoe2's: no timer runs
     }
+
+    /// <summary>The type's Stats have enable_weapon_sets (the Squire's; Clone.ot's, so Lightning Mirage's clones): the client reads the longer Stats and Life of a player.</summary>
+    public bool WeaponSets { get; init; }
+
+    /// <summary>The type's define_shared_timer count (Viper Napuatzi: 1), which the client checks as the states'.</summary>
+    public int SharedTimers { get; init; }
 
     public byte[] Blob()
     {
         if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(0x02);         // object flags: bit 1, in the wake zone (outside it the object is neither drawn nor updated)
-        w.U8(0);            // base data entry count
+        // Base data (1.0: 0x1421a1ee0): the entry count, then per entry its u32 key, a u8 (0, as the client's own setter
+        // 0x1416de5b0 passes) and the value (0x1421b3720): a u8 count, a u8 type (1 = objects) and that many u32 ids.
+        if (Owner is uint owner) w.U8(1).U32(OwnerKey).U8(0).U8(1).U8(1).U32(owner);
+        else w.U8(0);
         foreach (string c in Components)
         {
             switch (c)
             {
-                case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(Team).U8(0).U8(0).U8(0); break;
+                case "Positioned":
+                    w.I32(GridX).I32(GridY).F32(Rotation).U16(Team).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
+                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    break;
                 // The life bar's maximum: maximum_life, as the player's (Poe2CharacterStats); then the attack's numbers, as
-                // the player's main hand's.
+                // the player's main hand's, and a bow's main_hand_weapon_type (MonsterHeld.WeaponTypeStat: the owner's
+                // value the bow attack's record stats follow from).
                 case "Stats":
-                    w.Stats([(Poe2CharacterStats.MaximumLife, (int)Life), .. Skills?.FirstOrDefault()?.Stats ?? [], .. ExtraStats])
-                        .U32(0).U8(0).U8(0);
+                    IReadOnlyList<(uint, int)> stats = [(Poe2CharacterStats.MaximumLife, (int)Life),
+                            .. EnergyShield > 0 ? [(Poe2CharacterStats.MaximumEnergyShield, (int)EnergyShield)] : Array.Empty<(uint, int)>(), .. Skills?.FirstOrDefault()?.Stats ?? [],
+                            .. Held?.WeaponTypeStat is { } hand ? [hand] : Array.Empty<(uint, int)>(), .. ExtraStats];
+                    w.Stats(stats);
+                    if (WeaponSets)      // the first set in use, and each set's list with the same, as the player's (PlayerObjectPoe2)
+                    {
+                        w.Zeros(5).U8((byte)InstanceCombatPoe2.WeaponSetLists.Length);
+                        foreach (byte list in InstanceCombatPoe2.WeaponSetLists) w.U8(list).Stats(stats);
+                    }
+                    w.U32(0).U8(0).U8(0);
                     break;
                 case "ObjectMagicProperties": WriteMagicProperties(w); break;
                 case "Buffs": w.U16(0); break;
                 case "Life":
                     Pool(w, Life); w.Zeros(14);
                     Pool(w, 0); w.Zeros(14);
-                    Pool(w, 0);
-                    w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
+                    Pool(w, EnergyShield);
+                    w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).Zeros(WeaponSets ? 3 * 6 : 0).U8(0);
                     break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
-                case "Inventories": w.U8(0).U8(0); break;
+                // The slots it holds, then no skill ids (MonsterHeld.Write); nothing held is the two empty counts.
+                case "Inventories": if (Held is { } held) held.Write(w); else w.U8(0).U8(0); break;
                 // As the player's: three empty entries, the flags byte, the skill list, 14 bytes (40 with no skills).
-                case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, Skills ?? []); w.Zeros(14); break;
+                case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, Skills ?? []);
+                    // Of the 14 bytes the second is flags; its bit 8 is a ridden mount's, whose rider's object id follows (1.0: 0x142530af6).
+                    if (Rider is { } rider) w.U8(0).U8(0x08).Zeros(12).U32(rider); else w.Zeros(14);
+                    break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
                 // 0x141dfa4a0 (as PoE1): u8 shared-state count, u8 shared-timer count, then per shared state a compact
                 // value and a u8 (0x02 keeps the sent value), per timer a u32 and a u8. Every state starts at 0.
                 case "StateMachine": WriteStateMachine(w); break;
-                // BaseEvents, Pathfinding, Monster, Functions, DiesAfterTime: no data (DiesAfterTime as PoE1's, whose
+                case "MinimapIcon": w.U8(0x02); break;
+                case "InteractionAction": w.U8(Poe2Build.CanInteract); break;
+                case "NPC": w.U8(1).U8(0xff); break;
+                case "TriggerableBlockage": w.U8(0); break;
+                // BaseEvents, Pathfinding, Monster, Functions, PlayerClass, DiesAfterTime: no data (DiesAfterTime as PoE1's, whose
                 // reader is a bare ret; a summoned minion has it).
             }
         }
@@ -202,10 +279,42 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// (<see cref="BossContextPoe2.Summon"/>); until then it neither acts nor counts as alive.</summary>
     public bool Dormant { get; init; }
 
+    /// <summary>Of an arena test (<see cref="World.Poe2ArenaTests"/>), kept back until its wave: the test's controller cell and the wave.</summary>
+    public ((int X, int Y) Controller, int Wave)? ArenaWave { get; init; }
+
+    /// <summary>Buried under one of Plunder's Point's markers (<see cref="World.Poe2Expedition.Target"/>), kept back until a blast: its index.</summary>
+    public int? Buried { get; init; }
+
+    /// <summary>A strongbox's guard (<see cref="World.Poe2Strongboxes"/>), kept back until its box is opened: the box, the pack in it and
+    /// its own number in the box.</summary>
+    public (int Box, int Pack, int Number)? StrongboxGuard { get; init; }
+
+    /// <summary>Of an essence prison (<see cref="World.Poe2EssencePrisons"/>), kept back until it is broken: the prison's number.</summary>
+    public int? EssencePrison { get; init; }
+
+    /// <summary>Its MonsterVarieties HASH16, by which a crystal names it; 0: not known.</summary>
+    public ushort VarietyHash { get; init; }
+
+    /// <summary>Killed on an earlier visit to the instance (<see cref="World.Poe2InstanceMonsters"/>): not in the world
+    /// until Resurrect at Checkpoint brings the area's monsters back.</summary>
+    public bool Killed { get; init; }
+
     /// <summary>It waits hidden until it emerges, or steps its Transitionable when it aggroes (wave 80,
     /// InstanceSessionPoe2.Emerge.cs); null for neither.</summary>
     public World.Poe2MonsterEmerge.Entry? Emerge { get; init; }
 
     /// <summary>Its skill set and AI hints (wave 96, InstanceSessionPoe2.MonsterSkills.cs); null: the generic AI.</summary>
     public World.MonsterKit? Kit { get; init; }
+
+    /// <summary>The invisible helpers its modifiers bring (InstanceSessionPoe2.MonsterHelpers.cs).</summary>
+    public IReadOnlyList<World.Poe2ModHelper> Helpers { get; init; } = [];
+
+    /// <summary>The invisible monsters that only announce what its modifiers do, by the modifier's Id (InstanceSessionPoe2.Warnings.cs).</summary>
+    public IReadOnlyDictionary<string, Poe2Monster> Warners { get; init; } = System.Collections.Frozen.FrozenDictionary<string, Poe2Monster>.Empty;
+
+    /// <summary>What such an announcer strikes with when its warning is over (the grounds on death), or null.</summary>
+    public World.Poe2ModHelper.StrikePart? Blow { get; init; }
+
+    /// <summary>The client has no animation for its melee (<see cref="World.Poe2ActionStart"/>): it never swings.</summary>
+    public bool NoSwing { get; init; }
 }

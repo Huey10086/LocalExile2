@@ -17,14 +17,18 @@ public sealed partial class InstanceSessionPoe2
 
     // Wakes a dormant monster of `variety` at a cell as the i-th boss's daemon: created (0x2f7) without its Emerge, held from
     // deciding while it lives. Null when none is left.
-    internal (int K, List<byte[]> Sent)? WakeDaemon(int i, string variety, (int X, int Y) cell, double now)
+    // `waits`: how long it stands before it moves. One with a body of its own rises first when its Emerge fits in that (Jamanra's ball: 3 s of 3.005).
+    internal (int K, List<byte[]> Sent)? WakeDaemon(int i, string variety, (int X, int Y) cell, double now, uint? owner = null, double waits = 0)
     {
         var pool = DormantOf(variety);
         if (pool.Count == 0) return null;
         int k = pool[0];
+        if (owner is not null) _addObjects[k] = CurrentObject(k) with { Owner = owner };
         var sent = WakeDormant(k, cell, now, emerge: false).ToList();
         NoteWoken(i, k);
         _daemons.Add(k);
+        if (AnimationClips.VarietyOf(variety) is { EmergeMs: int rises } body && rises <= waits * 1000 + 20
+            && !body.Aos.Any(a => a.Contains("/InvisibleFire/", StringComparison.Ordinal))) sent.AddRange(WakeBasicAction(k, now));
         var s = _monsterStates[k];
         (s.Aggro, s.NextDecision, s.FreeAt) = (false, double.PositiveInfinity, double.PositiveInfinity);
         return (k, sent);
@@ -35,7 +39,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_daemons.Contains(k) || _dormant[k] || _monsterLife[k] <= 0) yield break;
         var s = _monsterStates[k];
-        s.Walk.Speed = Math.Max(1, _monsters[k].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale;
+        s.Walk.Speed = Math.Max(1, _monsters[k].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * s.SpeedRoll;
         if (s.Walk.Go(to, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(k), s.Walk, order, now);
     }
 

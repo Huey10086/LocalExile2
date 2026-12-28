@@ -1,4 +1,6 @@
 using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Accounts;
 
 namespace GameServer.Core.World;
 
@@ -11,14 +13,26 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class Poe2Quests
 {
-    public sealed record Stage(int Row, int Order, string[] Present, string[] Missing, string Text, string Message);
+    /// <param name="LeaguePresent">The league quest flags it needs and (<paramref name="LeagueMissing"/>) must not have,
+    /// by the client's own ids (<see cref="Poe2Benches.LeagueFlagIds"/>), or null for none.</param>
+    public sealed record Stage(int Row, int Order, string[] Present, string[] Missing, string Text, string Message,
+        int[]? LeaguePresent = null, int[]? LeagueMissing = null)
+    {
+        public bool Holds(IReadOnlySet<string> flags)
+        {
+            if (!Present.All(flags.Contains) || Missing.Any(flags.Contains)) return false;
+            if (LeaguePresent is null && LeagueMissing is null) return true;
+            var league = flags.Where(Poe2Benches.LeagueFlagIds.ContainsKey).Select(f => Poe2Benches.LeagueFlagIds[f]).ToHashSet();
+            return (LeaguePresent ?? []).All(league.Contains) && !(LeagueMissing ?? []).Any(league.Contains);
+        }
+    }
     public sealed record Definition(int Row, int Act, string Name, int QuestId, Stage[] States);
     public IReadOnlyDictionary<string, Definition> Definitions { get; private init; } = new Dictionary<string, Definition>();
 
     // The tracker chooses the lowest matching order. Observing a stage never grants a flag.
     public Stage? CurrentStage(string id, IReadOnlySet<string> flags) =>
         Definitions.TryGetValue(id, out var quest)
-            ? quest.States.Where(s => s.Present.All(flags.Contains) && !s.Missing.Any(flags.Contains)).MinBy(s => s.Order)
+            ? quest.States.Where(s => s.Holds(flags)).MinBy(s => s.Order)
             : null;
 
     /// <summary>An area of the waypoint bitset: a WorldAreas row with HasWaypoint of kind 1 (town), 2 (area) or 31.</summary>
@@ -34,8 +48,11 @@ public sealed class Poe2Quests
     /// <summary>A quest item (QuestItems; wave 50): the flag the character has while carrying it (TriggeredQuestFlag:
     /// UnaSkillBookHeld) and the flag using it sets (UnaSkillBookUsed, whose QuestStaticRewards row grants the points),
     /// or null for an item that is not used (a key, the lute); <paramref name="Script"/> the row's Script
-    /// ("skill_book", "consume_quest_item_create_item" ...).</summary>
-    public sealed record QuestItem(string Held, string? Used, string Script = "");
+    /// ("skill_book", "consume_quest_item_create_item" ...). <paramref name="Reward"/>: QuestItems' QuestFlagUsed column
+    /// where it differs from <paramref name="Used"/> (quests.json "reward", 2026-12-05): the item's own QuestStaticRewards
+    /// flag, set with the shared one on use (Servi's potions share SnakeLadyPotionUsedMaster, the first grants
+    /// SnakeLadyPotionUsed1's +25% stun threshold).</summary>
+    public sealed record QuestItem(string Held, string? Used, string Script = "", string? Reward = null);
 
     /// <summary>A quest reward (QuestRewardOffers and its QuestRewards rows; wave 50): the flag taking it sets (null when
     /// the offer has none: UnaLute), the items it offers (BaseItemTypes Id, level, stack; in RewardOrder) and its gold
@@ -48,7 +65,11 @@ public sealed class Poe2Quests
     /// window for Renly's TheMiller (a single Uncut Skill Gem, _6 false). The client's window code (0x140ddbce0,
     /// 0x140669be0) reads the row's +0x2c, +0x3c, +0x3e and +0x52 but not +0x3d: the choice is the server's.</summary>
     public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0, int Row = -1,
-        bool Direct = false);
+        bool Direct = false, IReadOnlyList<ItemRarity>? Rarities = null)
+    {
+        /// <summary>The rarity of its n-th reward (QuestRewards RewardRarity: Servi's two belts are rare).</summary>
+        public ItemRarity RarityOf(int n) => Rarities?.ElementAtOrDefault(n) ?? ItemRarity.Normal;
+    }
 
     public const string DefaultPath = "data/poe2/quests.json";
 
@@ -60,6 +81,12 @@ public sealed class Poe2Quests
     readonly IReadOnlyDictionary<string, QuestItem> _questItems;
     readonly IReadOnlyDictionary<string, RewardOffer> _offers;
     readonly IReadOnlyDictionary<int, string> _metFlags;
+
+    /// <summary>The flags that stand for a boss's broken face (QuestStaticRewards number_of_broken_faces, 1 each).</summary>
+    public IReadOnlySet<string> BrokenFaceFlags { get; init; } = new HashSet<string>();
+
+    /// <summary>How many bosses' faces these flags have broken.</summary>
+    public int BrokenFaces(IEnumerable<string> flags) => BrokenFaceFlags.Count == 0 ? 0 : flags.Count(BrokenFaceFlags.Contains);
 
     /// <param name="entered">Per area, the flags entering it sets (WorldAreas FlagOnEntered).</param>
     /// <param name="granted">Per area, the flags the game expects a character there to have (its RequiredFlags, and a
@@ -107,6 +134,9 @@ public sealed class Poe2Quests
             {
                 if (area.Value.TryGetProperty("entered", out var list))
                     entered[area.Name] = [.. list.EnumerateArray().Select(e => e.GetString() ?? "")];
+                // A league quest flag the server keeps (Poe2Benches.LeagueFlagIds), by its name; of the others nothing reads one.
+                if (area.Value.TryGetProperty("league", out var league) && Poe2Benches.LeagueFlagIds.FirstOrDefault(x => x.Value == league.GetInt32()).Key is { } name)
+                    entered[area.Name] = [.. entered.GetValueOrDefault(area.Name) ?? [], name];
                 if (area.Value.TryGetProperty("granted", out var given))
                     granted[area.Name] = [.. given.EnumerateArray().Select(e => e.GetString() ?? "")];
             }
@@ -122,7 +152,8 @@ public sealed class Poe2Quests
             foreach (var item in items.EnumerateObject())
                 questItems[item.Name] = new(item.Value.GetProperty("held").GetString() ?? "",
                     item.Value.TryGetProperty("used", out var used) && used.ValueKind == JsonValueKind.String ? used.GetString() : null,
-                    item.Value.TryGetProperty("script", out var script) ? script.GetString() ?? "" : "");
+                    item.Value.TryGetProperty("script", out var script) ? script.GetString() ?? "" : "",
+                    item.Value.TryGetProperty("reward", out var reward) && reward.ValueKind == JsonValueKind.String ? reward.GetString() : null);
         var offers = new List<RewardOffer>();
         if (root.TryGetProperty("rewardOffers", out var offered))
             foreach (var offer in offered.EnumerateObject())
@@ -133,7 +164,9 @@ public sealed class Poe2Quests
                             r.TryGetProperty("level", out var l) ? l.GetInt32() : 1, r.TryGetProperty("stack", out var s) ? s.GetInt32() : 1))]
                         : [],
                     offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0, offers.Count,
-                    offer.Value.TryGetProperty("direct", out var direct) && direct.ValueKind == JsonValueKind.True));
+                    offer.Value.TryGetProperty("direct", out var direct) && direct.ValueKind == JsonValueKind.True,
+                    list.ValueKind == JsonValueKind.Array
+                        ? [.. list.EnumerateArray().Select(r => r.TryGetProperty("rarity", out var rarity) ? (ItemRarity)rarity.GetInt32() : ItemRarity.Normal)] : null));
         var met = new Dictionary<int, string>();
         if (root.TryGetProperty("npcMetFlags", out var metFlags))
             foreach (var npc in metFlags.EnumerateObject())
@@ -143,12 +176,34 @@ public sealed class Poe2Quests
             : null;
         return new(flags, waypoints, entered, granted, rewards, questItems, offers, met)
         {
-            Definitions = definitions ?? new Dictionary<string, Definition>()
+            Definitions = definitions ?? new Dictionary<string, Definition>(),
+            BrokenFaceFlags = root.TryGetProperty("brokenFaces", out var faces)
+                ? faces.EnumerateArray().Select(e => e.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : new HashSet<string>(),
         };
     }
 
     /// <summary>The quest item of this BaseItemTypes Id (QuestItems), or null for any other item.</summary>
     public QuestItem? QuestItemOf(string itemTypeId) => _questItems.GetValueOrDefault(itemTypeId);
+
+    /// <summary>Whether a character with these flags has had a quest item: it holds it (its held flag) or has used it
+    /// (its used flag). False for any other item.</summary>
+    public bool HadItem(string itemTypeId, IReadOnlySet<string> flags) =>
+        QuestItemOf(itemTypeId) is { } q && (flags.Contains(q.Held) || q.Used is { } used && flags.Contains(used));
+
+    /// <summary>A character's saved flags without the held flag of a direct reward's item that is in none of its
+    /// <paramref name="saved"/> items (backpack, cursor, stashes, those kept aside) and was not used: saves from before 2026-12-26 can
+    /// have it (an item left on the ground, a reward refused for want of room), and with it the item is not handed over again. Ours.
+    /// An item that <paramref name="types"/> does not have is not taken for lost, nor one without a used flag (the endgame's keys and
+    /// Atlas books): spent or lost, nothing tells.</summary>
+    public IReadOnlyList<string> WithoutLostItems(IReadOnlyList<string> flags, IReadOnlyDictionary<string, Poe2Items.ItemType> types, IEnumerable<SavedItem> saved)
+    {
+        var there = saved.Select(s => s.TypeHash).ToHashSet();
+        var lost = _offers.Values.Where(o => o.Direct).SelectMany(o => o.Rewards)
+            .Where(r => types.TryGetValue(r.Item, out var type) && !there.Contains(type.Hash))
+            .Select(r => QuestItemOf(r.Item)).OfType<QuestItem>()
+            .Where(q => q.Used is { } used && !flags.Contains(used)).Select(q => q.Held).ToHashSet(StringComparer.Ordinal);
+        return [.. flags.Where(f => !lost.Contains(f))];
+    }
 
     /// <summary>The flag a dialogue with the NPC of this NPCs row sets (its QuestFlags column: Met-Renly), or null.</summary>
     public string? NpcMetFlag(int? npcRow) => npcRow is int row ? _metFlags.GetValueOrDefault(row) : null;

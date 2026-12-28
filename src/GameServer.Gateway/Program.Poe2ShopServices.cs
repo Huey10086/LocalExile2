@@ -6,7 +6,7 @@ partial class Program
 {
     // Auth's resolve gives the account's bought slots and the slots every account has; a ticket Auth did not resolve
     // (base 0) leaves the purchase refused, as nothing could save it.
-    static void SetUpPoe2ShopServices(InstanceSessionPoe2 session, string remote, uint ticket, Poe2Ticket resolved)
+    static void SetUpPoe2ShopServices(InstanceSessionPoe2 session, string remote, Poe2InventorySaves inventorySaves, Poe2Ticket resolved)
     {
         if (resolved.CharacterSlotBase <= 0)
         {
@@ -14,13 +14,15 @@ partial class Program
             return;
         }
         session.SetUpAccountServices(resolved.CharacterSlotBase, resolved.CharacterSlots,
-            (slots, points) => _ = SavePoe2CharacterSlots(remote, ticket, slots, points));
+            (slots, points) => SavePoe2CharacterSlots(remote, inventorySaves, slots, points));
     }
 
-    static async Task SavePoe2CharacterSlots(string remote, uint ticket, int slots, uint points)
+    static void SavePoe2CharacterSlots(string remote, Poe2InventorySaves saves, int slots, uint points)
     {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_character_slots", Ticket = ticket, CharacterSlots = slots, ShopPoints = points });
-        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {saved.CharacterSlots} bought character slots and shop points {saved.ShopPoints} saved"
-            : $"[gateway] {remote} {slots} bought character slots not saved: {saved.Error ?? "no answer"}");
+        saves.Report(new ControlRequest { Op = "set_character_slots", CharacterSlots = slots, ShopPoints = points }, saved =>
+        {
+            Console.WriteLine(saved.Ok ? $"[gateway] {remote} {saved.CharacterSlots} bought character slots and shop points {saved.ShopPoints} saved"
+                : $"[gateway] {remote} {slots} bought character slots not saved: {saved.Error ?? "no answer"}");
+        });
     }
 }

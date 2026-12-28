@@ -47,7 +47,7 @@ public class GemSupportsPoe2Tests
         gems ??= [Poe2Gems.Encode(589, 1, 0)];
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6,
             Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(Table, gems)]);
-        var session = new InstanceSessionPoe2(player, itemTypes: Types, gems: gems, onGems: saved is null ? null : saved.Add, gemTable: Table,
+        var session = new InstanceSessionPoe2(player, itemTypes: Types, gems: gems, onGems: saved is null ? null : g => saved.Add(Poe2SavedGems.ToRows(Table, g, out _)), gemTable: Table,
             items: [.. inventory.Select((hash, i) => new SavedItem(MainInventory, (byte)i, 0, hash, 1))]);
         session.Handle(AreaGenerated, 0);
         return session;
@@ -80,11 +80,11 @@ public class GemSupportsPoe2Tests
         var w = new BlobWriter();
         ActorSkillsPoe2.WriteRecord(w, skill);
 
-        // 14 × 120 % = 16.8, shown as 17 (mana_cost), base_mana_cost the gem's 14.
+        // 14 × 120 % = 16.8, cut to 16 as the client's total_base_mana_cost (0x1427cf400) does; base_mana_cost the gem's 14.
         var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(6113).U8(0).U32(7797).U8(0).U32(7837).U8(0).U32(7877)
             .U8(0).U8(1).U8(0).U32(19917).U8(0).U32(25133).U32(0)
             .U32(0).U32(0).U32(0).U8(0)
-            .Stats([(InstanceGemsPoe2.BaseManaCostStat, 14), (InstanceGemsPoe2.ManaCostStat, 17)]).Stats(null).Stats(null).U8(0);
+            .Stats([(InstanceGemsPoe2.BaseManaCostStat, 14), (InstanceGemsPoe2.ManaCostStat, 16)]).Stats(null).Stats(null).U8(0);
         Assert.Equal(expected.ToArray(), w.ToArray());
         Assert.Equal([(InstanceGemsPoe2.BaseManaCostStat, 14), (InstanceGemsPoe2.ManaCostStat, 14)], InstanceGemsPoe2.Skill(RollingSlam, 1, 0)!.Stats);
     }
@@ -97,12 +97,12 @@ public class GemSupportsPoe2Tests
         var brutal = InstanceGemsPoe2.Supported(combat, [Brutality.Levels[0].Combat!.Support!])!;
         var both = InstanceGemsPoe2.Supported(combat, [Brutality.Levels[0].Combat!.Support!, MagnifiedArea.Levels[0].Combat!.Support!])!;
 
-        Assert.Equal(17, brutal.Mana);
+        Assert.Equal(16, brutal.Mana);     // 16.8, cut
         // wave 46 follow-up: the hits keep the gem's 75 % and 150 %; the 25 % more is in the record's damage stats, which the hits
         // read (below).
         Assert.Equal(combat!.Hits, brutal.Hits);
-        Assert.Equal(22, both.Mana);                                                           // 14 × 1.2 × 1.3 = 21.84
-        Assert.Equal([16, 21], both.Hits.Select(h => h.Radius));                               // × √1.35
+        Assert.Equal(21, both.Mana);      // 14 × 1.2 × 1.3 = 21.84, cut
+        Assert.Equal([16, 20], both.Hits.Select(h => h.Radius));       // √1.35 = 1.1619, so 16 %: 14 × 1.16 = 16.24, 18 × 1.16 = 20.88, cut
         Assert.Same(combat, InstanceGemsPoe2.Supported(combat, []));
 
         // The Warrior's unarmed 2–8: × 1.25 = 2.5–10, 3–10 in the record (and so in the server's hit and the tooltip).
@@ -130,7 +130,7 @@ public class GemSupportsPoe2Tests
         Assert.Equal(Brutality.Hash, socketed.Item.Sockets[1].Gem!.TypeHash);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 1, 0, 1)], session.Gems);
         Assert.Equal(session.Gems, saved[^1]);
-        var skill = InstanceGemsPoe2.Skill(RollingSlam, 1, 0, InstanceGemsPoe2.HandOf(WarriorSkills), [(Brutality, 1)])!;
+        var skill = InstanceGemsPoe2.Skill(RollingSlam, 1, 0, InstanceGemsPoe2.HandOf([.. WarriorSkills.Select(session.WithAccuracy)]), [(Brutality, 1)])!;
         Assert.Equal(InstanceGemsPoe2.ActorSkills(Player, [skill]), put[^1]);
 
         var taken = session.Handle(Take(SkillSlots, socketed.Id, 1), 0);
@@ -179,12 +179,12 @@ public class GemSupportsPoe2Tests
     [Fact]
     public void A_support_keeps_its_quality_and_corruption_in_a_socket_and_through_a_save()
     {
-        var saved = new List<IReadOnlyCollection<int>>();
+        var saved = new List<IReadOnlyList<SavedGem>>();
         int[] skill = [Poe2Gems.Encode(589, 1, 0)];
-        InstanceSessionPoe2 Enter(IEnumerable<int> gems, params SavedItem[] items)
+        InstanceSessionPoe2 Enter(IEnumerable<int> gems, IReadOnlyList<SavedGem>? kept, params SavedItem[] items)
         {
             var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6,
-                Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(Table, gems)]), itemTypes: Types, gems: gems, onGems: saved.Add,
+                Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(Table, gems)]), itemTypes: Types, gems: gems, savedGems: kept, onGems: g => saved.Add([.. g]),
                 gemTable: Table, items: items);
             session.Handle(AreaGenerated, 0);
             return session;
@@ -194,7 +194,7 @@ public class GemSupportsPoe2Tests
             Assert.Equal(quality, item!.Quality);
             Assert.Equal(corrupted, item.Corrupted);
         }
-        var first = Enter(skill, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1, Craft: new SavedCraft(Quality: 15, Corrupted: true)),
+        var first = Enter(skill, null, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1, Craft: new SavedCraft(Quality: 15, Corrupted: true)),
             new SavedItem(MainInventory, 1, 0, MagnifiedArea.Hash, 1));
         first.Handle(Hold(first, Brutality.Hash), 0);
         first.Handle(Put(SkillSlots, first.SkillSlots.Single().Id, 1), 0);
@@ -204,8 +204,9 @@ public class GemSupportsPoe2Tests
         Same(first.SkillSlots.Single().Item.Sockets[0].Gem, 0, false);
 
         // The account store sorts the list (AccountService.SetGems).
-        int[] stored = [.. saved[^1].Distinct().Order()];
-        var next = Enter(stored);
+        int[] stored = [.. first.Gems.Order()];
+        Assert.Contains(Poe2Gems.EncodeSupportState(15, true, 0, 1), stored);
+        var next = Enter(stored, saved[^1]);
         Same(next.SkillSlots.Single().Item.Sockets[1].Gem, 15, true);
         Same(next.SkillSlots.Single().Item.Sockets[0].Gem, 0, false);
         Assert.Equal(stored, next.Gems.Order());
@@ -215,7 +216,7 @@ public class GemSupportsPoe2Tests
         Assert.Equal([skill[0], Poe2Gems.EncodeSupport(4169, 1, 0, 0)], next.Gems);
 
         // Nothing stays behind for the next support in that socket.
-        var other = Enter(next.Gems, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1));
+        var other = Enter(next.Gems, null, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1));
         other.Handle(Hold(other, Brutality.Hash), 0);
         other.Handle(Put(SkillSlots, other.SkillSlots.Single().Id, 1), 0);
         Same(other.SkillSlots.Single().Item.Sockets[1].Gem, 0, false);
@@ -281,12 +282,64 @@ public class GemSupportsPoe2Tests
     }
 
     [Fact]
+    public void The_1_0_window_cuts_a_support_gem_with_its_own_message()
+    {
+        // Wire 0x6c (builder 0x1424f8c80): the gem, the uncut gem's inventory and item, no skill gem to put it in, two absent bytes.
+        static byte[] Cut(uint item, uint intoInventory = 0, uint into = 0) => Convert.FromHexString("006100" + Brutality.Hash.ToString("X8")
+            + MainInventory.ToString("X8") + item.ToString("X8") + intoInventory.ToString("X8") + into.ToString("X8") + "FFFF");
+        var session = InWorld(null, null, UncutSupport.Hash);
+        uint uncut = Assert.Single(session.MainInventory).Id;
+
+        Assert.Empty(session.Handle(Cut(uncut, InstanceGemsPoe2.SkillSlotsInventoryId, 99), 0));   // into a gem that is not there
+        Assert.Equal(UncutSupport.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Equal(["00DE", "00DE"], session.Handle(Cut(uncut), 0).Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.Equal(Brutality.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Empty(session.Handle(Cut(uncut), 0));   // the uncut gem is spent
+        Assert.Single(session.MainInventory);
+    }
+
+    // Wire 0x6c with a skill gem (sent at 0x140b8dfc7): the last u8 is the socket, 0xff when none was chosen.
+    static byte[] CutInto(InstanceSessionPoe2 s, byte socket) => Convert.FromHexString("006100" + Brutality.Hash.ToString("X8")
+        + MainInventory.ToString("X8") + s.MainInventory.Single(e => e.Item.TypeHash == UncutSupport.Hash).Id.ToString("X8")
+        + SkillSlots.ToString("X8") + s.SkillSlots.Single().Id.ToString("X8") + "FF" + socket.ToString("X2"));
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(0xff, 0)]
+    public void A_support_gem_is_cut_into_a_socket_of_a_skill_gem(byte asked, int socket)
+    {
+        var saved = new List<IReadOnlyCollection<int>>();
+        var session = InWorld(saved, null, UncutSupport.Hash);
+
+        var reply = session.Handle(CutInto(session, asked), 0);
+
+        Assert.Equal(["00DE", "00DE", "02F9"], Ids(reply));
+        Assert.Empty(session.MainInventory);
+        Assert.Null(session.Held);
+        Assert.Equal(Brutality.Hash, session.SkillSlots.Single().Item.Sockets[socket].Gem!.TypeHash);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 1, 0, socket)], Assert.Single(saved));
+        Assert.Single(session.PlayerSkills.Single(s => s.Id == InstanceGemsPoe2.FirstGemSkillId).Supports!);
+    }
+
+    [Fact]
+    public void A_support_gem_is_not_cut_into_a_socket_that_cannot_take_it()
+    {
+        var full = InWorld(null, [Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4169, 1, 0, 0)], UncutSupport.Hash);
+        Assert.Empty(full.Handle(CutInto(full, 0), 0));                                                // a full socket
+        Assert.Empty(full.Handle(CutInto(full, (byte)InstanceGemsPoe2.SupportSocketCount), 0));        // no such socket
+        var twice = InWorld(null, [Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 1, 0, 0)], UncutSupport.Hash);
+        Assert.Empty(twice.Handle(CutInto(twice, 1), 0));                                              // the same support once per gem
+
+        Assert.All([full, twice], s => Assert.Equal(UncutSupport.Hash, Assert.Single(s.MainInventory).Item.TypeHash));
+    }
+
+    [Fact]
     public void An_uncut_support_gem_is_cut_into_the_inventory()
     {
         var session = InWorld(null, null, UncutSupport.Hash);
         uint uncut = session.MainInventory.Single().Id;
 
-        var reply = session.Handle(Convert.FromHexString("005F00" + ((uint)Brutality.Row).ToString("X8") + MainInventory.ToString("X8") + uncut.ToString("X8")), 0);
+        var reply = session.Handle(Convert.FromHexString("005F00" + ((uint)Brutality.Row).ToString("X8") + MainInventory.ToString("X8") + uncut.ToString("X8") + InstanceGemsPoe2Tests.CutTail), 0);
 
         Assert.Equal(["00DE", "00DE"], Ids(reply));
         Assert.Equal(Brutality.Hash, session.MainInventory.Single().Item.TypeHash);

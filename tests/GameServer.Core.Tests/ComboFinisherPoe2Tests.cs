@@ -6,7 +6,6 @@ namespace GameServer.Core.Tests;
 
 public class ComboFinisherPoe2Tests
 {
-    const uint First = InstanceGemsPoe2.FirstGemSkillId;
     const int Mana = 1000;
 
     // A normal Strike and two independently supported finishers using the same fixed-damage hand.
@@ -50,7 +49,7 @@ public class ComboFinisherPoe2Tests
     }
 
     static byte[] Use(InstanceSessionPoe2 s, int slot, bool ground = false) =>
-        Convert.FromHexString($"01A500{First + slot:X8}0400FF" + (ground ? "000000000100000000" : $"08{s.MonsterId(0):X8}000000C9000000C8"));
+        Convert.FromHexString($"01A500{InstanceGemsPoe2.GemSkillId(slot):X8}0400FF" + (ground ? "000000000100000000" : $"08{s.MonsterId(0):X8}000000C9000000C8"));
 
     static int Swing(InstanceSessionPoe2 s, int slot, double now, bool ground = false)
     {

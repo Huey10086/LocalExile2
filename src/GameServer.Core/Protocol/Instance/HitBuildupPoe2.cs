@@ -57,28 +57,44 @@ public static class HitBuildupPoe2
         return best;
     }
 
+    // Where an action hit's kind byte is: the id, the object header and the flags before it.
+    internal const int KindAt = 15;
+
     /// <summary>Adds a share to one of an action hit's (<see cref="InstanceSkillsPoe2.ActionHit"/>) four build-up bytes, in
-    /// place (the bytes are its last four).</summary>
+    /// place (<see cref="At"/>).</summary>
     public static void Add(byte[] actionHit, int bar, double share)
     {
         if (share <= 0 || bar is < 0 or > 3 || actionHit.Length < 4) return;
-        int at = actionHit.Length - 4 + bar;
+        int at = At(actionHit) + bar;
         if (actionHit[at] == Full) return;
         actionHit[at] = Encode(Decode(actionHit[at]) + share);
     }
 
+    /// <summary>Where the four build-up bytes of an action hit begin: they are its last four, but for a knockback's distance that
+    /// follows them (kind bit 0x08; 1.0's reader 0x141c3b670 takes the u16 to +0x5c right after the four at +0x89). For a hit without a
+    /// light stun, whose milliseconds would come after both (<see cref="StunPoe2.WithLightStun"/>).</summary>
+    public static int At(byte[] actionHit) =>
+        actionHit.Length - 4 - (actionHit.Length > KindAt && (actionHit[KindAt] & 0x08) != 0 ? 2 : 0);
+
     /// <summary>The four build-up bytes of an action hit.</summary>
-    public static byte[] Of(byte[] actionHit) => actionHit.Length < 4 ? [0, 0, 0, 0] : actionHit[^4..];
+    public static byte[] Of(byte[] actionHit) => actionHit.Length < 4 ? [0, 0, 0, 0] : actionHit[At(actionHit)..(At(actionHit) + 4)];
 }
 
 /// <summary>
-/// GameConstants.datc64 (build 26744644) for stun, freeze, electrocute, pin and the ailments; the client's constants
-/// struct (0x142662170, filled by 0x14265e150 by name) holds them, e.g. heavy stun's scale at +0x70 (+0x7c for a player).
-/// Values are Value / Divisor.
+/// GameConstants.datc64 (1.0, Steam build 27491293, rows 24–90) for stun, freeze, electrocute, pin and the ailments; the
+/// client's constants struct (on build 26744644 0x142662170, filled by 0x14265e150 by name) holds them, e.g. heavy stun's
+/// scale at +0x70 (+0x7c for a player). Values are Value / Divisor.
 /// </summary>
 public static class Poe2AilmentConstants
 {
     public const double HeavyStunDamageScale = 0.58, HeavyStunDamageScalePlayer = 0.65;
+
+    /// <summary>LightStunRatioScale 58 and LightStunRatioScalePlayer 44 (GameConstants rows 25 and 27, Divisor 1): a hit's light stun
+    /// chance (percent) is its stun damage's share of the threshold × these; Player: the target is a player. The minimum of 15 (rows 24
+    /// and 26) is <see cref="StunPoe2.MinimumLightStunChance"/>. Used only with
+    /// <see cref="InstanceSessionPoe2.LightStunScale"/>: two pieces of client evidence contradict each other.</summary>
+    public const double LightStunRatioScale = 0.58, LightStunRatioScalePlayer = 0.44;
+
     public const double FreezeDamageScale = 2.10, FreezeDamageScalePlayer = 2.00;
     public const double FreezeSeconds = 4, FreezeSecondsPlayer = 2;
     public const double ElectrocuteDamageScale = 1.70;
@@ -90,13 +106,57 @@ public static class Poe2AilmentConstants
 
     public const double BaseShockMagnitude = 20, ChillEffectMultiplier = 100, ChillMaxEffect = 50;
 
-    /// <summary>Damage over time per minute as a percentage of the hit's damage of its types.</summary>
-    public const double BleedingPercentPerMinute = 900, IgnitePercentPerMinute = 1200, PoisonPercentPerMinute = 1200;
+    /// <summary>What a full bar adds to the target's threshold (percent) and for how long: every bar gains less until then
+    /// (<see cref="TimedModifiersPoe2"/>). A freeze's and an electrocution's have no value of the player's own.</summary>
+    public const double HeavyStunThresholdModifier = 500, HeavyStunModifierSeconds = 16.5, HeavyStunThresholdModifierPlayer = 100,
+        HeavyStunModifierSecondsPlayer = 10, FreezeThresholdModifier = 500, FreezeModifierSeconds = 14, ElectrocuteThresholdModifier = 500,
+        ElectrocuteModifierSeconds = 15;
 
-    /// <summary>Base durations in seconds (BaseChillDurationPlayer, BaseShockDurationPlayer: the player's).</summary>
-    public const double BleedingSeconds = 5, ChillSeconds = 8, ChillSecondsPlayer = 2, ShockSeconds = 8, ShockSecondsPlayer = 4,
-        PoisonSeconds = 2, IgniteSeconds = 4;
+    /// <summary>KeywordPopups row 13 (Chill): "Chills smaller than 30% will be ignored", on monsters and players.</summary>
+    public const double ChillMinimumEffect = 30;
+
+    /// <summary>KeywordPopups row 25 (Flammability): each fire hit's chance to ignite stays on the target for this long
+    /// (GameConstants row 105, BaseFlammabilityDuration), on a player for the second (row 106, BaseFlammabilityDurationPlayer). By the
+    /// constant's name and its three neighbours (bleeding, chill, shock on a player), not read by the client.</summary>
+    public const double FlammabilitySeconds = 8, FlammabilitySecondsPlayer = 4;
+
+    /// <summary>Damage over time per minute as a percentage of the hit's damage of its types.</summary>
+    public const double BleedingPercentPerMinute = 1800, IgnitePercentPerMinute = 1200, PoisonPercentPerMinute = 1200;
+
+    /// <summary>KeywordPopups row 11 (Bleeding): "an extra 100% damage while the target is moving". Not on a player:
+    /// Character.ot has no_extra_bleeding_damage_while_moving.</summary>
+    public const double BleedingMovingFactor = 2;
+
+    /// <summary>Base durations in seconds; a player has its own for bleeding, chill and shock.</summary>
+    public const double BleedingSeconds = 8, BleedingSecondsPlayer = 5, ChillSeconds = 8, ChillSecondsPlayer = 2, ShockSeconds = 8,
+        ShockSecondsPlayer = 4, PoisonSeconds = 4, IgniteSeconds = 5;
 
     /// <summary>PlayerAilmentThresholdLifeFactor: the player's ailment threshold is this share of its maximum life.</summary>
     public const double PlayerAilmentThresholdLifeFactor = 0.5;
+}
+
+/// <summary>
+/// Percentages that each last for a time and add up: what the full bars put on a target's threshold, and the Flammability
+/// of fire hits. The client keeps the first as (percent, seconds left) pairs at Actor +0x4d0 (1.0.0): a heavy stun, a
+/// freeze, an electrocution and a pin each append their GameConstants pair to that one list (0x14221b4a2, 0x14221b7ef,
+/// 0x14221bad9, 0x14221bf3a), the Actor's update takes the time off and drops the ended ones (0x1422153ee), and every
+/// bar's gain is divided by 1 + their sum / 100 (0x14221b000).
+/// </summary>
+public sealed class TimedModifiersPoe2
+{
+    private readonly List<(double Until, double Percent)> _entries = [];
+
+    public void Add(double percent, double seconds, double now)
+    {
+        _entries.RemoveAll(e => now >= e.Until);
+        if (percent > 0 && seconds > 0) _entries.Add((now + seconds, percent));
+    }
+
+    /// <summary>The sum of the percentages that still last at <paramref name="now"/>.</summary>
+    public double Sum(double now) => _entries.Where(e => now < e.Until).Sum(e => e.Percent);
+
+    /// <summary>1 + the sum / 100: 6 after one heavy stun of a monster.</summary>
+    public double Factor(double now) => 1 + Sum(now) / 100;
+
+    public void Clear() => _entries.Clear();
 }

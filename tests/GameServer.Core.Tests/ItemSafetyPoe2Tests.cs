@@ -6,11 +6,15 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>Replays inventory saves and the vendor's grid and quick-sale paths without client data.</summary>
-[Collection(nameof(Poe2Uniques))]   // the unique tests set Poe2Uniques.Current
-public class ItemSafetyPoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class ItemSafetyPoe2Tests : SharedState
 {
     readonly Poe2Uniques _previous = Poe2Uniques.Current;
-    public void Dispose() => Poe2Uniques.Current = _previous;
+    public override void Dispose()
+    {
+        Poe2Uniques.Current = _previous;
+        base.Dispose();
+    }
 
     const uint Main = 1, MainHand = 3, Tab = 0x800, GuildTab = 0x900;
     static readonly Poe2Items.ItemType Scroll = new("Metadata/Items/Currency/CurrencyIdentification", 2, "Scroll of Wisdom",
@@ -129,6 +133,28 @@ public class ItemSafetyPoe2Tests : IDisposable
         session.Handle(Pick(Main, session.MainInventory[0].Id), 0);
         Assert.Contains(unknown, written!);
         Assert.Contains(extra, written!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_stack_too_big_for_the_bag_comes_back_in_stacks_of_its_own_size(bool held)
+    {
+        // 300 scrolls (own stack 40), saved before the wand at their cell and the first free one.
+        var saved = new SavedItem(held ? InstanceItemsPoe2.CursorInventoryId : Main, 0, 0, Scroll.Hash, 300);
+        var session = Enter(items: [saved, new(Main, 0, 0, Wand.Hash, 1), new(Main, 1, 0, Scroll.Hash, 30)]);
+
+        Assert.Contains(session.MainInventory, e => e.Item.TypeHash == Wand.Hash && (e.X, e.Y) == (0, 0));
+        Assert.Equal(330, session.MainInventory.Where(e => e.Item.TypeHash == Scroll.Hash).Sum(e => (int)e.Item.StackSize));
+        Assert.All(session.MainInventory, e => Assert.InRange((int)e.Item.StackSize, 1, 40));
+        Assert.Equal(330, session.SavedItems.Where(s => s.TypeHash == Scroll.Hash).Sum(s => s.Stack));
+
+        // With room for two stacks only, the rest stays in the save and none is lost.
+        var full = Enumerable.Range(0, 58).Select(i => new SavedItem(Main, (byte)(i % 12), (byte)(i / 12), Bound.Hash, 1));
+        var tight = Enter(items: full.Prepend(saved));
+        Assert.Equal(80, tight.MainInventory.Where(e => e.Item.TypeHash == Scroll.Hash).Sum(e => (int)e.Item.StackSize));
+        Assert.Contains(saved with { Stack = 220 }, tight.SavedItems);
+        Assert.Equal(300, tight.SavedItems.Where(s => s.TypeHash == Scroll.Hash).Sum(s => s.Stack));
     }
 
     static byte[] Split(uint id, int count) => Convert.FromHexString($"009900{Main:X8}{id:X8}{count:X8}000000");
@@ -373,5 +399,150 @@ public class ItemSafetyPoe2Tests : IDisposable
         var back = Assert.Single(again.MainInventory, e => e.Item.Rarity == ItemRarity.Unique);
         Assert.Equal(Json(Quill(Main, back.X, back.Y)), Json(Assert.Single(again.SavedItems, i => i.Rarity == (byte)ItemRarity.Unique)));
         Assert.Contains(again.MainInventory, e => (e.X, e.Y, e.Item.StackSize) == (0, 0, 4));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_unique_flask_whose_bar_cell_was_filled_meanwhile_comes_back_in_the_bag(bool fullBag)
+    {
+        const uint word = 77;
+        uint bar = InstanceFlasksPoe2.FlaskInventoryId;
+        var unique = new SavedItem(bar, 0, 0, Flask.Hash, 1, Rarity: (byte)ItemRarity.Unique, Mods: [new(500, [5])], Name: [word]);
+        Poe2Uniques.Current = Poe2Uniques.Empty;
+        var without = Enter(items: [new(Main, 0, 0, Flask.Hash, 1), unique]);
+        without.Handle(Pick(Main, Assert.Single(without.MainInventory).Id), 1);
+        Assert.NotEmpty(without.Handle(Place(bar), 1));
+        Assert.Single(without.Flasks);
+
+        Poe2Uniques.Current = new([new("Test Flask", word, Flask.Id, 1, "LifeFlask", 1, null, "flask", null, false, [new("TestMod", 500, [new("test", 1, 9)])])]);
+        var saved = without.SavedItems.ToList();
+        if (fullBag) saved.InsertRange(0, Enumerable.Range(0, 60).Select(i => new SavedItem(Main, (byte)(i % 12), (byte)(i / 12), Scroll.Hash, 40)));
+        for (int entry = 0; entry < 2; entry++)
+        {
+            var again = Enter(items: saved);
+            Assert.Equal(ItemRarity.Normal, Assert.Single(again.Flasks).Item.Rarity);
+            if (fullBag) Assert.DoesNotContain(again.MainInventory, e => e.Item.Rarity == ItemRarity.Unique);
+            else
+            {
+                var back = Assert.Single(again.MainInventory).Item;
+                Assert.Equal((ItemRarity.Unique, 0, 5), (back.Rarity, (int)back.Charges, Assert.Single(Assert.Single(back.Mods).Values)));
+            }
+            Assert.Equal(saved.Count, again.SavedItems.Count);
+            var kept = Assert.Single(again.SavedItems, i => i.Rarity == (byte)ItemRarity.Unique);
+            Assert.Equal(fullBag ? bar : Main, kept.InventoryId);
+            if (fullBag) Assert.Equal(Json(unique), Json(kept));
+            saved = [.. again.SavedItems];
+        }
+    }
+
+    // Its lists are made anew by every save: they are no change of the stash.
+    [Theory]
+    [InlineData(Tab)]
+    [InlineData(GuildTab)]
+    public void A_move_in_the_bag_saves_no_stash_that_holds_an_item_with_mods_a_name_and_sockets(uint inventory)
+    {
+        Poe2Uniques.Current = Catalogue;
+        var quill = Quill(inventory) with { Implicits = [new(999, [5])], Craft = new(Quality: 12, Enchants: [new(998, [7], 1)], Sockets: [0]) };
+        int bag = 0, stash = 0;
+        var session = Enter(items: [new(Main, 3, 0, Scroll.Hash, 4)], stash: inventory == Tab ? [quill] : [], onMove: (_, _) => stash++, onItems: _ => bag++);
+        session.SetUpGuild(true, "Probe", new SavedGuild("Probe", "P"), inventory == GuildTab ? [quill] : [], null, (_, _, _) => stash++);
+        Assert.Equal(Json(quill), Json(Assert.Single(inventory == Tab ? session.SavedStash : session.SavedGuildStash)));
+
+        session.Handle(Pick(Main, Assert.Single(session.MainInventory).Id), 1);
+        session.Handle(Place(Main), 1);
+        Assert.Equal((2, 0), (bag, stash));
+        if (inventory != Tab) return;   // the guild stash is not open here
+        session.Handle(Pick(Tab, Assert.Single(session.StashTab(0)).Id), 1);
+        Assert.Equal((2, 1), (bag, stash));
+    }
+
+    [Fact]
+    public void Saved_items_are_compared_by_all_that_is_in_them()
+    {
+        SavedItem Full() => Quill(Tab) with
+        {
+            Implicits = [new(1, [2])], Tamed = new(5, 1, [new(3, [4])]),
+            Craft = new(Quality: 12, Enchants: [new(6, [7], 1)], Sockets: [0, 9], Jewels: new Dictionary<int, SavedItem> { [1] = Quill(0) },
+                InherentSupports: new Dictionary<int, SavedItem> { [0] = new(0, 0, 0, 8, 1) }),
+        };
+        var comparer = InstanceSessionPoe2.SavedItemComparer.Instance;
+        Assert.True(comparer.Equals(Full(), Full()));
+        var (item, craft) = (Full(), Full().Craft!);
+        SavedItem[] changed =
+        [
+            item with { Stack = 2 }, item with { Note = "~b/o 1 exalted" }, item with { Mods = [new(15644, [84])] }, item with { Mods = [new(15644, [83], 1)] },
+            item with { Mods = null }, item with { Implicits = [new(1, [3])] }, item with { Name = [QuillWord + 1] }, item with { Craft = null },
+            item with { Tamed = null }, item with { Tamed = new(6, 1, [new(3, [4])]) }, item with { Tamed = new(5, 1, [new(3, [5])]) },
+            item with { Craft = craft with { Quality = 13 } }, item with { Craft = craft with { Enchants = [new(6, [8], 1)] } },
+            item with { Craft = craft with { Sockets = [0, 0] } }, item with { Craft = craft with { Jewels = null } },
+            item with { Craft = craft with { Jewels = new Dictionary<int, SavedItem> { [0] = Quill(0) } } },
+            item with { Craft = craft with { Jewels = new Dictionary<int, SavedItem> { [1] = Quill(0) with { Mods = [new(15644, [84])] } } } },
+            item with { Craft = craft with { InherentSupports = new Dictionary<int, SavedItem> { [0] = new(0, 0, 0, 8, 1, GemExperience: 1) } } },
+        ];
+        Assert.All(changed, other => Assert.False(comparer.Equals(Full(), other)));
+    }
+
+    // A new character's weapon and flask, stashed: the next entry is every change of area.
+    [Fact]
+    public void The_starting_items_are_given_once_whatever_the_player_does_with_them()
+    {
+        InstanceSessionPoe2 In(IEnumerable<SavedItem>? items, IEnumerable<SavedItem>? stash) => new(
+            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), itemTypes: new[] { Flask, Wand }.ToDictionary(t => t.Id),
+            weapon: Wand, items: items, stash: stash, startingFlasks: true);
+
+        var first = In(null, []);
+        Assert.Equal(new[] { Wand.Hash, Flask.Hash }.Order(), first.SavedItems.Select(i => i.TypeHash).Order());
+
+        var stashed = first.SavedItems.Select((item, x) => item with { InventoryId = Tab, X = (byte)(x * 2), Y = 0 }).ToList();
+        var next = In([], stashed);
+        Assert.Empty(next.SavedItems);
+        Assert.Equal(2, next.SavedStash.Count);
+        Assert.Empty(In([new(Main, 0, 0, Flask.Hash, 1)], [stashed[0]]).Flasks);
+    }
+
+    // The mods 1.0 has no more (278 of the 0.5.5 table's) next to known ones, two of them fractured.
+    static readonly Poe2ModTable Mods = new([new("Known1", 101, "", Poe2ModTable.Prefix, 1, 0, ["A"], [new("spell_damage_+%", 1, 50)], []),
+        new("Known2", 102, "", Poe2ModTable.Suffix, 1, 0, ["B"], [new("base_cast_speed_+%", 1, 50)], [])]);
+    static readonly SavedItem OldRare = new(Main, 0, 0, Wand.Hash, 1, ItemLevel: 30, Rarity: (byte)ItemRarity.Rare, RequiredLevel: 20,
+        Mods: [new(901, [1, 2]), new(101, [30]), new(902, [3]), new(102, [10]), new(903, [])], Implicits: [new(904, [5])], Name: [11, 12],
+        Craft: new SavedCraft(Quality: 5, Fractured: 2, Enchants: [new(905, [6])]));
+
+    static InstanceSessionPoe2 WithMods(params SavedItem[] items) => new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30),
+        itemTypes: new[] { Scroll, Flask, Wand }.ToDictionary(t => t.Id), items: items, mods: Mods);
+
+    [Fact]
+    public void Mods_the_table_does_not_know_are_not_shown_but_stay_in_the_save()
+    {
+        var session = WithMods(OldRare);
+        var item = Assert.Single(session.MainInventory).Item;
+        Assert.Equal((ItemRarity.Rare, 1), (item.Rarity, item.FracturedCount));   // the known one of the two fractured mods
+        Assert.Equal([101, 102], item.Mods.Select(m => (int)m.Hash));
+
+        var saved = Assert.Single(session.SavedItems);
+        Assert.Equal([901, 101, 902, 102, 903], saved.Mods!.Select(m => (int)m.Hash).OrderBy(h => OldRare.Mods!.ToList().FindIndex(m => m.Hash == h)));
+        Assert.Equal([101, 901], saved.Mods!.Take(2).Select(m => (int)m.Hash).Order());   // still the fractured ones
+        Assert.Equal((2, 905, 904), (saved.Craft!.Fractured, saved.Craft.Enchants!.Single().Hash, saved.Implicits!.Single().Hash));
+        Assert.Equal(Json(saved), Json(Assert.Single(WithMods(saved).SavedItems)));   // and stay the same from then on
+        Assert.Equal(Json(OldRare with { Mods = null }), Json(saved with { Mods = null }));
+    }
+
+    [Fact]
+    public void A_rare_without_a_known_mod_is_shown_as_a_normal_item_but_saved_as_the_rare_it_was()
+    {
+        var old = OldRare with { Mods = [new(902, [3]), new(901, [1, 2])], Unidentified = true, Craft = null };
+        var session = WithMods(old);
+        Assert.Equal(ItemRarity.Normal, Assert.Single(session.MainInventory).Item.Rarity);
+        Assert.Equal(Json(old), Json(Assert.Single(session.SavedItems)));
+    }
+
+    [Fact]
+    public void A_uniques_own_implicits_and_its_bases_are_saved_once()
+    {
+        Poe2Uniques.Current = Catalogue;
+        var old = Quill(Main) with { Mods = [new(15644, [83]), new(901, [1])] };
+        var session = WithMods(old);
+        Assert.Equal([15644], Assert.Single(session.MainInventory).Item.Mods.Select(m => (int)m.Hash));
+        Assert.Equal(Json(old), Json(Assert.Single(session.SavedItems)));
     }
 }

@@ -6,8 +6,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 item bases' properties (weapon damage, defences, block, Spirit, requirements, sockets, flasks and charms,
 /// runes), the new item classes' data, and unique items (PORTING-POE2.md, wave 70; written without a live test).</summary>
-[Collection(nameof(Poe2Uniques))]   // sets Poe2Uniques.Current, as SubStashesPoe2Tests does
-public class ItemBasesPoe2Tests
+[Collection(SharedState.Name)]
+public class ItemBasesPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
@@ -61,6 +61,14 @@ public class ItemBasesPoe2Tests
         Mod("LowerReqs", 505, Poe2ModTable.Suffix, ("local_attribute_requirements_+%", -50, -50)),
         Mod("LocalFire", 506, Poe2ModTable.Prefix, ("local_minimum_added_fire_damage", 3, 3), ("local_maximum_added_fire_damage", 7, 7)),
         Mod("LocalCrit", 507, Poe2ModTable.Suffix, ("local_critical_strike_chance", 150, 150)),
+        Mod("LocalCritPercent", 508, Poe2ModTable.Suffix, ("local_critical_strike_chance_+%", 50, 50)),
+        Mod("LocalReload", 509, Poe2ModTable.Suffix, ("local_reload_speed_+%", 15, 15)),
+        Mod("NoPhys", 510, Poe2ModTable.Prefix, ("local_weapon_no_physical_damage", 1, 1)),
+        Mod("LocalShield", 511, Poe2ModTable.Prefix, ("local_energy_shield", 13, 13), ("local_energy_shield_+%", 35, 35)),
+        Mod("FlatStrength", 512, Poe2ModTable.Suffix, ("local_strength_requirement_+", 50, 50)),
+        Mod("StrengthPercent", 513, Poe2ModTable.Suffix, ("local_strength_requirement_+%", 20, 20)),
+        Mod("NoReqs", 514, Poe2ModTable.Suffix, ("local_no_attribute_requirements", 1, 1)),
+        Mod("OwnCrit", 515, Poe2ModTable.Suffix, ("local_weapon_base_crit_chance_permyriad_override", 1000, 1000)),
     ]);
 
     static ItemMod Explicit(ushort hash, params int[] values) => new(ModSection.Explicit, hash, values);
@@ -70,23 +78,77 @@ public class ItemBasesPoe2Tests
     {
         var club = Poe2Items.Create(Club) with { Quality = 20, Mods = [Explicit(500, 50), Explicit(501, 2, 4), Explicit(502, 10), Explicit(506, 3, 7), Explicit(507, 150)] };
         var w = Poe2ItemProperties.Weapon(club, Club, Mods)!;
-        // (10 + 2) × (100 + 50 + 20) / 100 = 20, (20 + 4) × 1.7 = 40; the attack time 1000 / 1.1.
-        Assert.Equal((20, 40), (w.PhysicalMinimum, w.PhysicalMaximum));
+        // (10 + 2) × 1.2 × 1.5 = 21.6, (20 + 4) × 1.8 = 43.2, to nearest; the attack time 1000 / 1.1.
+        Assert.Equal((22, 43), (w.PhysicalMinimum, w.PhysicalMaximum));
         Assert.Equal((3, 7), (w.FireMinimum, w.FireMaximum));
-        Assert.Equal((23, 47), (w.TotalMinimum, w.TotalMaximum));
+        Assert.Equal((25, 50), (w.TotalMinimum, w.TotalMaximum));
         Assert.Equal(909, w.AttackMs);
         Assert.Equal(650, w.Critical);
         Assert.Null(Poe2ItemProperties.Weapon(Poe2Items.Create(Wand), Wand, Mods));
     }
 
     [Fact]
-    public void Armour_quality_adds_to_the_local_increases()
+    public void A_weapons_hidden_implicits_turn_its_base_damage()
+    {
+        // Smithing Hammer (11-18, half fire) and Crackling Quarterstaff (6-23 and 1-35 lightning): 1.0's WeaponTypes and implicits.
+        var hammer = Club with { Weapon = new(11, 18, 1450, 11, 500), Implicits = [Implicit("Fire", 900, ("local_weapon_implicit_hidden_%_base_damage_is_fire", 50, 50))] };
+        var w = Poe2ItemProperties.Weapon(Poe2Items.Create(hammer), hammer, Mods)!;
+        Assert.Equal((5, 9, 5, 9), (w.PhysicalMinimum, w.PhysicalMaximum, w.FireMinimum, w.FireMaximum));
+        // Quality and increased physical damage raise the physical share only: 5 × 1.2 × 1.5 = 9, 9 × 1.8 = 16.2.
+        var better = Poe2Items.Create(hammer) with { Quality = 20 };
+        w = Poe2ItemProperties.Weapon(better with { Mods = [.. better.Mods, Explicit(500, 50), Explicit(506, 3, 7)] }, hammer, Mods)!;
+        Assert.Equal((9, 16, 8, 16), (w.PhysicalMinimum, w.PhysicalMaximum, w.FireMinimum, w.FireMaximum));
+
+        var staff = Club with
+        {
+            Weapon = new(6, 23, 1000, 13, 1000),
+            Implicits = [Implicit("Lightning", 901, ("local_weapon_implicit_hidden_added_minimum_lightning_damage", 1, 1), ("local_weapon_implicit_hidden_added_maximum_lightning_damage", 35, 35))],
+        };
+        w = Poe2ItemProperties.Weapon(Poe2Items.Create(staff), staff, Mods)!;
+        Assert.Equal((6, 23, 1, 35), (w.PhysicalMinimum, w.PhysicalMaximum, w.LightningMinimum, w.LightningMaximum));
+
+        w = Poe2ItemProperties.Weapon(Poe2Items.Create(Club) with { Mods = [Explicit(510, 1), Explicit(506, 3, 7)] }, Club, Mods)!;
+        Assert.Equal((0, 0, 3, 7), (w.PhysicalMinimum, w.PhysicalMaximum, w.FireMinimum, w.FireMaximum));
+    }
+
+    [Fact]
+    public void Local_critical_chance_multiplies_and_reload_speed_shortens_the_reload()
+    {
+        var crossbow = Club with { Weapon = Club.Weapon! with { ReloadMs = 800 } };
+        var w = Poe2ItemProperties.Weapon(Poe2Items.Create(crossbow) with { Mods = [Explicit(507, 150), Explicit(508, 50), Explicit(502, 10), Explicit(509, 15)] }, crossbow, Mods)!;
+        Assert.Equal((975, 909, 640), (w.Critical, w.AttackMs, w.ReloadMs));   // (500 + 150) × 1.5; 1000 / 1.1; 800 / 1.25
+        Assert.Equal(1000, Poe2ItemProperties.Weapon(Poe2Items.Create(Club) with { Mods = [Explicit(515, 1000)] }, Club, Mods)!.Critical);
+    }
+
+    // The client cuts the fraction off (0x142b533e0): 1400 / 1.1 = 1272.7.
+    [Fact]
+    public void The_attack_time_is_rounded_down()
+    {
+        var slow = Club with { Weapon = Club.Weapon! with { AttackMs = 1400 } };
+        Assert.Equal(1272, Poe2ItemProperties.Weapon(Poe2Items.Create(slow) with { Mods = [Explicit(502, 10)] }, slow, Mods)!.AttackMs);
+    }
+
+    [Fact]
+    public void Armour_quality_multiplies_the_local_increases()
     {
         var cuirass = Poe2Items.Create(Cuirass) with { Quality = 20, Mods = [Explicit(503, 10)] };
-        // Armour 100 × (100 + 10 + 20) / 100; energy shield 20 × 1.2 (quality only).
-        Assert.Equal((130, 0, 24), Poe2ItemProperties.Defences(cuirass, Cuirass, Mods));
+        // Armour 100 × 1.2 × 1.1; energy shield 20 × 1.2 (quality only).
+        Assert.Equal((132, 0, 24), Poe2ItemProperties.Defences(cuirass, Cuirass, Mods));
         Assert.Equal((100, 0, 20), Poe2ItemProperties.Defences(Poe2Items.Create(Cuirass), Cuirass));
+        // Rounded to nearest: (12 + 13) × 1.35 = 33.75, with quality 40.5.
+        var robe = Cuirass with { Armour = new(0, 0, 12) };
+        Assert.Equal(34, Poe2ItemProperties.Defences(Poe2Items.Create(robe) with { Mods = [Explicit(511, 13, 35)] }, robe, Mods).EnergyShield);
+        Assert.Equal(41, Poe2ItemProperties.Defences(Poe2Items.Create(robe) with { Quality = 20, Mods = [Explicit(511, 13, 35)] }, robe, Mods).EnergyShield);
     }
+
+    [Theory]
+    [InlineData(35, 505, -50, 512, 50)]    // (20 + 50) × 0.5
+    [InlineData(84, 513, 20, 512, 50)]     // (20 + 50) × 1.2
+    [InlineData(14, 505, -50, 513, 20)]    // 20 × (100 - 50 + 20) / 100
+    [InlineData(0, 514, 1, 512, 50)]
+    public void Flat_requirements_are_added_before_the_percentages(int strength, int mod, int value, int other, int otherValue) =>
+        Assert.Equal(new Poe2Items.AttributeValues(strength, 0, 0), Poe2ItemProperties.Requirements(
+            Poe2Items.Create(Club) with { Mods = [Explicit((ushort)mod, value), Explicit((ushort)other, otherValue)] }, Club, Mods));
 
     [Fact]
     public void Block_spirit_requirements_and_sockets_follow_the_base()
@@ -215,6 +277,48 @@ public class ItemBasesPoe2Tests
         Assert.Empty(Uniques.Droppable(0, Types));
         Assert.Null(Uniques.Create("Nothing", Types, new Random(1)));
         Assert.Single(Uniques.ForBase(Wand.Id));
+    }
+
+    // Goldshaper is not in the collection and drops anywhere; The Master's Reach only from the Vessel of Kulemak, and no orb makes it.
+    [Fact]
+    public void A_unique_with_a_known_source_drops_there()
+    {
+        const string kulemak = "Metadata/Monsters/LeagueAbyss/LichBoss/KulemakBoss";
+        var uniques = new Poe2Uniques([WickedQuill with { Name = "Goldshaper", Legacy = true }, WickedQuill with { Name = "The Master's Reach", Legacy = true },
+            WickedQuill with { Name = "Caged Mammoth", Legacy = true }]);
+        var tables = new Poe2DropTables(Types, Uniques: uniques.DropPool(Types));
+        Assert.Equal(["Goldshaper"], Poe2Drops.UniquesAt(tables, 100, "Metadata/Monsters/Other").Select(u => u.Name));
+        Assert.Equal(["Goldshaper", "The Master's Reach"], Poe2Drops.UniquesAt(tables, 100, kulemak).Select(u => u.Name));
+        var only = new Poe2Uniques([WickedQuill with { Name = "The Master's Reach", Legacy = true }]);
+        Assert.Null(only.ChanceUnique(Wand, Types, new Random(1), 100));
+        Assert.NotNull(uniques.ChanceUnique(Wand, Types, new Random(1), 100));
+    }
+
+    [Fact]
+    public void A_unique_drops_from_the_level_it_requires_on_and_not_from_a_base_without_modifiers()
+    {
+        var gem = Wand with { Id = "Metadata/Items/Gems/SkillGemBriarpatch", Components = ["Base", "SkillGem", "Quality", "Sockets"] };
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [gem.Id] = gem };
+        var tables = new Poe2DropTables(types, Uniques: new Poe2Uniques([WickedQuill with { Name = "Late", Level = 65 }, WickedQuill with { Name = "Gem's", Base = gem.Id }]).DropPool(types));
+        Assert.Empty(Poe2Drops.UniquesAt(tables, 64));
+        Assert.Equal(["Late"], Poe2Drops.UniquesAt(tables, 65).Select(u => u.Name));
+    }
+
+    // The names and ids of the table are those of the real data; no page of the site is asked.
+    [Fact]
+    public void Each_bosss_uniques_and_varieties_are_in_the_data_by_these_names()
+    {
+        if (VendorsPoe2Tests.RealData() is not { } dir) return;
+        var uniques = Poe2Uniques.Load(Path.Combine(dir, "uniques.json"));
+        string bosses = File.ReadAllText(Path.Combine(dir, "bosses-late.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(bosses);
+        var rows = doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array ? doc.RootElement : doc.RootElement.GetProperty("bosses");
+        var names = rows.EnumerateArray().GroupBy(r => r.GetProperty("id").GetString()!).ToDictionary(g => g.Key, g => g.First().GetProperty("name").GetString());
+        Assert.All(Poe2Uniques.BossUniques, b =>
+        {
+            Assert.All(b.Varieties, v => Assert.Equal(b.Boss, names[v]));
+            Assert.All(b.Uniques, u => Assert.NotNull(uniques.ByName(u)));
+        });
     }
 
     [Fact]

@@ -24,20 +24,33 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Buffs: u16 0 (no buffs), as the monsters'.</item>
 /// </list>
 /// Then the tasks byte. The flags byte 0x02 puts the object in the wake zone.
+/// <para>1.0 (build 27491293) reads more, and the layout above made its client fail with "Buffer Underflow" (five times on
+/// 2026-12-24). Its VisibleServerGroundEffect.ot has a sixth component, <b>Stats</b>, after Buffs. The GroundEffect reader
+/// <c>0x1420d6e40</c> (writer <c>0x1420d6850</c>) takes the row, then <c>0x1420d6990</c> (writer <c>0x1420d6570</c>): u16
+/// flags, the f32 time left (+0x7c), a new f32 (+0x78) the tick <c>0x1420d4ee0</c> multiplies the elapsed time by (the
+/// constructor sets 1), then per flag bits 0 to 4 as before, bit 5 a second growth, bit 6 → +0x51, bit 7 → +0x81
+/// (fading), bit 8 → +0x82 (the constructor sets it to 1, as the old bit 6), bit 9 → +0x91. A growth (0x1420d5510, 0x1420cf770) is
+/// i32 percent a second, i32 percent at most and f32 the seconds it has grown, which the client counts on (0x14256ecc0): the radius
+/// is the byte times 1 + most x min(1, seconds x a second / most). The animation's u8 and f32
+/// follow as before.</para>
 /// </summary>
 /// <param name="EffectRow">The GroundEffects row (its kind and art).</param>
 /// <param name="RadiusCells">The radius in grid cells (1 to 255).</param>
 /// <param name="Seconds">The time left (seconds; infinity: until removed).</param>
 /// <param name="Model">The .ao Animated loads, or null.</param>
+/// <param name="Grows">How much the radius grows, in percent of it a second and at most (1.0 only).</param>
 public sealed record GroundEffectObjectPoe2(int GridX, int GridY, ushort EffectRow, double RadiusCells, float Seconds,
-    string? Model = null, ushort Team = 0)
+    string? Model = null, ushort Team = 0, (int PerSecond, int Most) Grows = default)
 {
     public const string TypePath = "Metadata/Effects/Spells/ground_effects/VisibleServerGroundEffect";
 
-    public static readonly string[] Components = ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs"];
+    public static readonly string[] Components = Poe2Build.Is100
+        ? ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs", "Stats"]
+        : ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs"];
 
-    /// <summary>GroundEffect's flags: bit 0 the radius byte follows; bit 6 the constructor's +0x5e (1).</summary>
-    public const byte RadiusFlag = 0x01, DefaultFlag = 0x40;
+    /// <summary>GroundEffect's flags: bit 0 the radius byte follows; the other is the one the constructor sets (0.5.5's
+    /// bit 6, 1.0's bit 8).</summary>
+    public const ushort RadiusFlag = 0x01, GrowthFlag = 0x10, DefaultFlag = 0x40, DefaultFlag100 = 0x100;
 
     public byte RadiusByte => (byte)Math.Clamp((int)Math.Round(RadiusCells), 1, 255);
 
@@ -52,7 +65,12 @@ public sealed record GroundEffectObjectPoe2(int GridX, int GridY, ushort EffectR
 
     void WriteGroundEffect(BlobWriter w)
     {
-        w.U16(EffectRow).U8(RadiusFlag | DefaultFlag).F32(Seconds).U8(RadiusByte);
+        w.U16(EffectRow);
+        bool grows = Poe2Build.Is100 && Grows is { PerSecond: > 0, Most: > 0 };
+        if (Poe2Build.Is100) w.U16((ushort)(RadiusFlag | DefaultFlag100 | (grows ? GrowthFlag : 0))).F32(Seconds).F32(1);    // the time runs at its own rate
+        else w.U8(RadiusFlag | DefaultFlag).F32(Seconds);
+        w.U8(RadiusByte);
+        if (grows) w.I32(Grows.PerSecond).I32(Grows.Most).F32(0);
         w.U8(0).F32(0);     // Animated is there: the animation and its start time
     }
 
@@ -69,6 +87,7 @@ public sealed record GroundEffectObjectPoe2(int GridX, int GridY, ushort EffectR
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "GroundEffect": WriteGroundEffect(w); break;
                 case "Buffs": w.U16(0); break;
+                case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 // BaseEvents: no data.
             }
         }

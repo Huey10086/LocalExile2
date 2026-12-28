@@ -9,7 +9,7 @@ public sealed class Poe2VendorStockStore
     private readonly record struct Entry(string? Account, Poe2VendorStocks Stocks);
 
     private readonly Dictionary<Guid, Entry> _byId = [];
-    // Characters without an id: a ticket Auth does not know (a local test login).
+    // Characters without an id: Auth's answer named none. A ticket Auth does not know never gets here, its connection is closed.
     private readonly Dictionary<string, Poe2VendorStocks> _byName = new(StringComparer.Ordinal);
     private readonly object _lock = new();
 

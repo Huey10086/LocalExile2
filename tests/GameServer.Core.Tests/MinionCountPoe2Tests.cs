@@ -1,8 +1,10 @@
 using System.Buffers.Binary;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit;
+using static GameServer.Core.Tests.SkillsWestWorldPoe2;
 
 namespace GameServer.Core.Tests;
 
@@ -14,7 +16,7 @@ public class MinionCountPoe2Tests
     const string Zombie = "Metadata/Monsters/Zombies/PlayerSummoned/PlayerSummonedZombie_", Skeletons = "Metadata/Monsters/Skeletons/PlayerSummoned/",
         Hound = "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned";
 
-    static uint Slot(int slot) => InstanceGemsPoe2.FirstGemSkillId + (uint)slot;
+    static uint Slot(int slot) => InstanceGemsPoe2.GemSkillId(slot);
 
     sealed class Client
     {
@@ -36,7 +38,7 @@ public class MinionCountPoe2Tests
                 if (id != InstanceProgressionPoe2.ComponentUpdateId || target != player) continue;
                 int at = (m[13] & 0x80) == 0 ? 14 : 15;
                 // (Before 1.0 the same flag was the skills'.)
-                if (m[at] != InstanceGemsPoe2.ActorComponent || m[at + 1] != InstanceMinionListPoe2.HasMinions || !Poe2Build.Is100) continue;
+                if (m[at] != InstanceGemsPoe2.ActorComponent || m[at + 1] != (InstanceMinionListPoe2.HasMinions | InstanceGemsPoe2.ActorKeepsAim) || !Poe2Build.Is100) continue;
                 Assert.Equal(m.Length - at, at == 14 ? m[13] : (m[13] & 0x3f) << 8 | m[14]);
                 Read(m.AsSpan(at + 2));
             }
@@ -125,9 +127,9 @@ public class MinionCountPoe2Tests
     [Fact]
     public void The_update_is_what_client_1_0_1_reads()
     {
-        // The object header, compact length 0x34 (component, flags, two values, count, 2 × 20), Actor, the list's flag; the
+        // The object header, compact length 0x34 (component, flags, two values, count, 2 × 20), Actor, the list's flag with the one that keeps the aim; the
         // two "none", 2 changes; the object, skill 0x115, 0, MinionType 72, 0, the entry and what it does. Little-endian.
-        Assert.Equal("02F9" + "00010203" + "00000000" + "00" + "0000" + "34" + "09" + "08" + "FFFFFF7F" + "FFFFFF7F" + "0200"
+        Assert.Equal("02F9" + "00010203" + "00000000" + "00" + "0000" + "34" + "09" + "0A" + "FFFFFF7F" + "FFFFFF7F" + "0200"
             + "44332211" + "15010000" + "0000" + "48000000" + "00" + "44332211" + "01"
             + "45332211" + "15010000" + "0000" + "48000000" + "00" + "45332211" + "00",
             Convert.ToHexString(InstanceMinionListPoe2.Update(0x10203, [new(0x11223344, 0x115, 72, Removed: true), new(0x11223345, 0x115, 72)])));
@@ -142,7 +144,10 @@ public class MinionCountPoe2Tests
         Assert.Equal(59u, InstanceMinionListPoe2.TypeOf(Hound));
         Assert.Equal(19u, InstanceMinionListPoe2.TypeOf(Poe2SkillKinds.RagingSpirit));
         Assert.Null(InstanceMinionListPoe2.TypeOf("Metadata/Monsters/Zombies/Live"));
-        Assert.All(Poe2SkillKinds.Varieties, v => Assert.InRange(InstanceMinionListPoe2.TypeOf(v) ?? uint.MaxValue, 1u, InstanceMinionListPoe2.TypeCount - 1u));
+        // Their skills name no row: they stay out of the list.
+        string[] unnamed = [Poe2SkillKinds.Of("SpiritsOfSoleraiPlayer")!.Variety!, Poe2SkillKinds.Of("RavenousSwarmPlayer")!.Variety!];
+        Assert.All(unnamed, v => Assert.Null(InstanceMinionListPoe2.TypeOf(v)));
+        Assert.All(Poe2SkillKinds.Varieties.Except(unnamed), v => Assert.InRange(InstanceMinionListPoe2.TypeOf(v) ?? uint.MaxValue, 1u, InstanceMinionListPoe2.TypeCount - 1u));
     }
 
     [Fact]
@@ -250,4 +255,129 @@ public class MinionCountPoe2Tests
         int fewer = seen.FindIndex(down, n => n < 2);
         Assert.True(fewer > 0 && seen.Skip(fewer).Zip(seen.Skip(fewer + 1)).Any(p => p.Second > p.First), string.Join(' ', seen));
     }
+}
+
+/// <summary>How many minions of a persistent gem the player keeps out: the number the skill panel's plus and minus send
+/// (C→S 0x67, one byte per weapon set).</summary>
+public class MinionDesiredNumberPoe2Tests
+{
+    const string Snipers = "SummonSkeletalSnipersPlayer";
+
+    // The client's message for one skill, a number for each weapon set.
+    static byte[] Want(int first, int second, int third = 0) =>
+        Convert.FromHexString($"006700{Slot():X8}000000000000000007{first:X2}{second:X2}{third:X2}" + new string('0', 96));
+
+    static InstanceSessionPoe2 Witch(string effect, int level, int spirit)
+    {
+        var s = Fight(effect, level, [Still(400, 400)], CharacterClass.Witch, [], []);
+        s.BonusSpirit += spirit - s.SpiritMaximum;
+        Run(s, 0.1, 3);
+        return s;
+    }
+
+    static int Each(string effect, int level) => Gem(effect).At(level)!.Combat!.Reservation;
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void The_chosen_number_rises_and_each_reserves(int level)
+    {
+        if (!Ready) return;
+        int each = Each(Snipers, level);
+        var s = Witch(Snipers, level, 5 * each);
+        Assert.Equal((1, each), (s.MinionIds.Count, s.SpiritReserved));
+        s.Handle(Want(4, 4), 3);
+        Assert.Equal(4 * each, s.SpiritReserved);
+        Run(s, 3, 8);
+        Assert.Equal(4, s.MinionIds.Count);
+        s.Handle(Want(2, 2), 8);
+        Assert.Equal((2, 2 * each), (s.MinionIds.Count, s.SpiritReserved));
+        Run(s, 8, 20);
+        Assert.Equal(2, s.MinionIds.Count);                                // those sent away do not come back
+        s.Handle(Want(0, 0), 20);
+        Assert.Equal((0, 0), (s.MinionIds.Count, s.SpiritReserved));
+    }
+
+    // The panel's "not enough Spirit to summon desired amount": as many as fit, the rest when there is Spirit for them.
+    [Fact]
+    public void As_many_as_the_spirit_is_enough_for()
+    {
+        if (!Ready) return;
+        int each = Each(Snipers, 20);
+        var s = Witch(Snipers, 20, 2 * each + 1);
+        s.Handle(Want(5, 5), 3);
+        Run(s, 3, 8);
+        Assert.Equal((2, 2 * each), (s.MinionIds.Count, s.SpiritReserved));
+        s.BonusSpirit += 2 * each;
+        Run(s, 8, 14);
+        Assert.Equal((4, 4 * each), (s.MinionIds.Count, s.SpiritReserved));
+        s.BonusSpirit -= 3 * each;
+        Run(s, 14, 16);
+        Assert.Equal((1, each), (s.MinionIds.Count, s.SpiritReserved));
+    }
+
+    // Skeletal Warriors start with two (skill_desired_initial_amount).
+    [Fact]
+    public void A_skill_starts_with_its_own_number()
+    {
+        if (!Ready) return;
+        var s = Witch("SummonSkeletalWarriorsPlayer", 1, 1000);
+        Assert.Equal(2, s.MinionIds.Count);
+        s.Handle(Want(1, 1), 3);
+        Assert.Single(s.MinionIds);
+    }
+
+    // The number of each weapon set is saved with the switches; a save without numbers keeps the skill's own.
+    [Fact]
+    public void The_number_is_saved_for_each_weapon_set()
+    {
+        if (!Ready) return;
+        var s = Witch(Snipers, 20, 1000);
+        Assert.Equal([7], Saved(s));
+        s.Handle(Want(3, 6, 1), 3);
+        int[] saved = Saved(s);
+        Assert.Equal([7 | 3 << 16 | 6 << 21 | 1 << 26], saved);
+
+        int Out(int[] switches)
+        {
+            var again = Fight(Snipers, 20, [Still(400, 400)], CharacterClass.Witch, [], []);
+            again.BonusSpirit = 1000;
+            typeof(InstanceSessionPoe2).GetProperty(nameof(InstanceSessionPoe2.SkillSwitches))!.SetValue(again, switches);
+            Assert.Equal(switches, Saved(again));
+            Run(again, 0.1, 6);
+            Assert.Equal(switches, Saved(again));
+            return again.MinionIds.Count;
+        }
+        Assert.Equal(3, Out(saved));
+        Assert.Equal(1, Out([7]));
+        Assert.Equal(0, Out([0]));
+    }
+
+    // A Rattling Sceptre's 100 Spirit, a Sniper gem of level 1 (90) and an Arsonist gem of level 3 (50): the Arsonist that found no
+    // room was never switched on (the client sends no switch without the Spirit), so taking the Sniper out does not bring it. The
+    // player's switch does. Alone from the start it comes by itself.
+    [Fact]
+    public void A_minion_gem_that_found_no_room_waits_for_the_players_switch()
+    {
+        if (!Ready) return;
+        const string arsonists = "SummonSkeletalArsonistsPlayer";
+        var alone = Witch(arsonists, 3, 100);
+        Assert.Equal((1, 50), (alone.MinionIds.Count, alone.SpiritReserved));
+
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Witch,
+            [new SavedGem(Gem(Snipers).Hash, 1, 0), new SavedGem(Gem(arsonists).Hash, 3, 1)], [Still(400, 400)]);
+        s.PlayerClips = PresetWorldPoe2.Clips;
+        s.BonusSpirit += 100 - s.SpiritMaximum;
+        Run(s, 0.1, 3);
+        Assert.Equal([Slot(0)], s.ActivePersistent);
+        WornStats.Call(s, "LeaveSlot", (byte)0);
+        Run(s, 3, 10);
+        Assert.Empty(s.MinionIds);
+        s.Handle(Convert.FromHexString($"006700{Slot(1):X8}000000000000000007010101" + new string('0', 96)), 10);
+        Run(s, 10, 13);
+        Assert.Equal([Slot(1)], s.ActivePersistent);
+        Assert.Equal((1, 50), (s.MinionIds.Count, s.SpiritReserved));
+    }
+
+    static int[] Saved(InstanceSessionPoe2 s) => (int[])WornStats.Call(s, "CurrentSwitches")!;
 }

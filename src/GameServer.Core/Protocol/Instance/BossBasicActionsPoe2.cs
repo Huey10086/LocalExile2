@@ -26,15 +26,17 @@ public static partial class BossBasicActionsPoe2
     /// phase forms bosses.json lacks), empty for none.</summary>
     public static IReadOnlyList<string> For(string? variety) =>
         variety is null ? [] : ByVariety.TryGetValue(variety, out var a) ? a
-        : Act1BossScripts.BasicActions.TryGetValue(variety, out var b) ? b : [];
+        : Act1BossScripts.BasicActions.TryGetValue(variety, out var b) ? b
+        : World.Poe2ModHelper.BasicActions.TryGetValue(variety, out var c) ? c : [];
 
     public static bool Declares(string? variety, string action) => For(variety).Contains(action, StringComparer.Ordinal);
 
-    /// <summary>The basic action a fight's n-th phase (0-based) starts with: the phase's own, else ChangeToStance(n + 1)
-    /// when the variety declares it (the first phase none); null when the variety lacks it.</summary>
-    public static string? ForPhase(string? variety, BossPhasePoe2 phase, int index, string? creationStance = null)
+    /// <summary>The basic action a phase starts with: the phase's own, or none; null when the variety lacks it. (Until 2026-12-27 a
+    /// phase without one played ChangeToStance(n + 1). The .act files show that a stance's number is not a phase's: Xyclucian's
+    /// stance4 is his fall from a pillar, Diamora's her stone gaze, and nothing led out of them again.)</summary>
+    public static string? ForPhase(string? variety, BossPhasePoe2 phase, string? creationStance = null)
     {
-        string? action = phase.EnterBasicAction ?? (index > 0 ? $"ChangeToStance{index + 1}" : null);
+        string? action = phase.EnterBasicAction;
         if (action is not null && StanceNumber(creationStance) is int n and > 1
             && (action == $"ChangeToStance{n}" || action == $"ChangeToStance{n}Immediate")) return null;
         return action is not null && Declares(variety, action) && SkillId(action) is not null ? action : null;

@@ -6,7 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>What a vendor pays for a gem: its level's and its quality's price (a support its own price) × 0.11, the same in the
 /// sell window, on a quick sale and in the Buyback tab.</summary>
-[Collection(nameof(Poe2Uniques))]
+[Collection(SharedState.Name)]
 public class ShopPoe2TestsGems
 {
     static readonly byte[] Accept = Convert.FromHexString("00D70000000001"), SellHeld = Convert.FromHexString("00AE00");
@@ -236,7 +236,7 @@ public class ShopPoe2TestsGems
     public void A_gem_s_level_is_read_back_from_its_item()
     {
         foreach (var gem in Table.Gems)
-            for (int level = 1; level <= (gem.Experience?.Count ?? 20); level++)
+            for (int level = 1; level <= (gem.Kind == Poe2Gems.SupportKind ? gem.Levels[^1].GemLevel : gem.Experience?.Count ?? 20); level++)
                 Assert.Equal(level, gem.ItemLevel(gem.ItemExperience(level)));
     }
 }

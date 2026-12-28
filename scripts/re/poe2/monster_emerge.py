@@ -3,7 +3,7 @@ water, as a corpse) until the server starts their emerge action (PORTING-POE2.md
 
     python scripts/re/poe2/monster_emerge.py ["<Path of Exile 2>/Bundles2"]
 
-For every variety of data/poe2/monster-varieties.json with a Transitionable, the base type's .ot chain (child last) is
+For every variety of data/poe2/monster-varieties*.json with a Transitionable, the .ot chain it is built from (monster_varieties.load_varieties, child last) is
 read for:
 - the client's Transitionable `create_untransitioned` script (later files override earlier ones). A variety is an
   emerge monster when that script hides it or freezes it: DisableRendering, DisableTargetable, PauseAnimation, or
@@ -40,6 +40,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 _argv, sys.argv = sys.argv, sys.argv[:1]
 import monster_varieties as mv  # noqa: E402
 import dat  # noqa: E402
+import variety_files  # noqa: E402
 sys.argv = _argv
 if len(sys.argv) > 1:
     mv.BUNDLES = sys.argv[1]
@@ -47,7 +48,6 @@ elif os.environ.get("POE2_BUNDLES"):
     mv.BUNDLES = os.environ["POE2_BUNDLES"]
 
 REPO = mv.REPO
-VARIETIES_JSON = os.path.join(REPO, "data", "poe2", "monster-varieties.json")
 OUT = os.environ.get("POE2_EMERGE_OUT") or os.path.join(REPO, "data", "poe2", "monster-emerge.json")
 
 HIDING = re.compile(r"\b(DisableRendering|DisableTargetable|PauseAnimation|Hide)\s*\(")
@@ -173,16 +173,16 @@ def clip_end_ms(aos, clip):
 
 
 def main():
-    rows = json.load(open(VARIETIES_JSON, encoding="utf-8"))
+    rows = variety_files.load()
     table = mv.varieties()
     columns = dat.table("MonsterVarieties")
     hashes = {r["Id"]: r["_1"] for r in dat.table("ActionTypes")}
     wanted = [r for r in rows if ("Transitionable" in r["components"] or r.get("sharedStates")) and r["id"] in table]
-    files = mv.load([table[r["id"]][1] for r in wanted])
+    files = mv.load_varieties([r["id"] for r in wanted], columns)
     out = {}
     for r in wanted:
-        row, base = table[r["id"]]
-        merged = mv.ot_components.merge(base, files, {})
+        row = table[r["id"]][0]
+        merged = mv.ot_components.merge(r["id"], files, {})
         texts = [mv.read_text(p + ".ot") or "" for p in merged["chain"]]
         entry = analyse(texts, merged["basic_actions"], r.get("sharedStates") or [])
         if entry and entry["via"] != "state" and "Transitionable" not in r["components"]:

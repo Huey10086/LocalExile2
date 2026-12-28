@@ -3,6 +3,7 @@ using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
 using GgDump;
 
@@ -31,11 +32,54 @@ sealed class ServerLevelsPoe2
     public sealed record AreaData(string Source, byte[]? Cells, int Width, int Height, IReadOnlyList<Poe2Areas.PlacedObject>? Objects,
         IReadOnlyDictionary<string, int> Entrances)
     {
+        /// <summary>The projectile grid (Poe2Level.Projectile): what a shot, a leap or a charge crosses. A capture takes its generation's
+        /// (<see cref="WithPoints"/>), or has none.</summary>
+        public byte[]? ShotCells { get; init; }
+        /// <summary>Whether <see cref="ShotCells"/> is closed by the client's rule (Poe2Level.ShotShapes).</summary>
+        public bool ShotShapes { get; init; }
+        /// <summary>The placed objects that close the ground once they are sent (Poe2Level.Hulls). A capture has none: its walk grid is the
+        /// client's own, with what it had been sent.</summary>
+        public IReadOnlyList<ObjectHull> Hulls { get; init; } = [];
+
+        /// <summary>This area with the ground closed under those of the objects the server sends whose models do so in the client
+        /// (<see cref="ObjectHull"/>). The level's own grids stay as they are: another instance may send other objects.</summary>
+        public AreaData ClosedBy(IEnumerable<ServerObjectPoe2> sent)
+        {
+            if (Cells is null || Hulls.Count == 0) return this;
+            var places = sent.Select(o => (o.TypePath, o.GridX, o.GridY)).ToHashSet();
+            return ClosedUnder([.. Hulls.Where(h => places.Contains((h.Type, h.At.X, h.At.Y)))]);
+        }
+
+        /// <summary>This area with the ground closed under <paramref name="closing"/>.</summary>
+        public AreaData ClosedUnder(IReadOnlyList<ObjectHull> closing)
+        {
+            if (Cells is null || closing.Count == 0) return this;
+            byte[] cells = [.. Cells];
+            byte[]? shots = ShotCells is null ? null : [.. ShotCells];
+            foreach (var hull in closing) Walkability.Close(hull, cells, shots, Width, Height);
+            return this with { Cells = cells, ShotCells = shots };
+        }
+
+        /// <summary>The ground heights, one a cell as the walk grid.</summary>
+        public short[]? Heights { get; init; }
+
         public Func<int, int, bool>? Walkable => Cells is null ? null : InstanceSessionPoe2.Walkable(Cells, Width, Height);
+
+        /// <summary>The generator was asked for the level and stopped, and no capture serves instead: no walk map, no objects,
+        /// no way out.</summary>
+        public bool Failed { get; init; }
+
+        /// <summary>The varieties of the area's WorldAreas row's bosses, in its order (Poe2Level.Bosses); a capture takes
+        /// its generation's with the points.</summary>
+        public IReadOnlyList<string> Bosses { get; init; } = [];
 
         /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
         /// none of its own, the generation's are added when the boss framework asks (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+
+        /// <summary>The level's telepads, number to cell (Poe2Level.Telepads); a capture takes its generation's with the
+        /// points.</summary>
+        public IReadOnlyDictionary<int, (int X, int Y)> Telepads { get; init; } = new Dictionary<int, (int X, int Y)>();
 
         /// <summary>The generated level's rooms' "uniqueXN" tags (room path → "A1" …): Ogham Manor's stairs pair by letter
         /// into in-area ways (Poe2InAreaExits, wave 86). A capture takes its generation's, as for the entrances.</summary>
@@ -45,8 +89,8 @@ sealed class ServerLevelsPoe2
         /// generation's, as for the entrances.</summary>
         public IReadOnlyList<Poe2Teleport> Teleports { get; init; } = [];
 
-        /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets; wave 90,
-        /// only with Game_POE2_LATER_ACTS=1, <see cref="Destinations"/>).</summary>
+        /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets,
+        /// <see cref="Destinations"/>).</summary>
         public IReadOnlyDictionary<string, string> RoomDestinations { get; init; } = new Dictionary<string, string>();
 
         /// <summary>The Act 1 quest objects the generated level's tiles place (Poe2Level.QuestTiles, wave 102); a capture
@@ -56,7 +100,21 @@ sealed class ServerLevelsPoe2
         /// <summary>The NPCs the generated level's tiles place (Poe2Level.TileNpcs: the Act 1 story glyphs no room line
         /// places); a capture takes its generation's with the points (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2Areas.PlacedObject> TileNpcs { get; init; } = [];
+
+        /// <summary>The chests the generated level's tiles place (Poe2Level.TileChests); a capture takes its generation's
+        /// with the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> TileChests { get; init; } = [];
+
+        /// <summary>The generated level's quest markers (Poe2QuestMarkers, 2026-12-05): server-only, mostly no_serialise
+        /// room lines, so a capture (the objects the client was sent) has none; a capture takes its generation's with the
+        /// points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> QuestMarkers { get; init; } = [];
     }
+
+    // A room has a marker as an object line or, the third Halani gate's, as a named point.
+    static IReadOnlyList<Poe2Areas.PlacedObject> MarkersOf(Poe2Level level) =>
+        [.. level.Objects.Where(o => Poe2QuestMarkers.Of(o.Type) is not null || Poe2QuestObjects.DropMarkers.ContainsKey(o.Type)).Select(ToArea),
+            .. level.Points.Where(p => Poe2QuestMarkers.Of(p.Name) is not null).Select(p => new Poe2Areas.PlacedObject(p.Name, null, p.Room, p.X, p.Y, p.Angle))];
 
     /// <summary>The area's data with the generated level's room points (the boss framework, wave 75): a generated
     /// area has them already; a captured one gets those of its generation at the same seed, when the generation is on
@@ -65,7 +123,8 @@ sealed class ServerLevelsPoe2
     {
         if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
         if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
-        return data with { Points = level.Points, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)] };
+        return data with { ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)],
+            TileChests = [.. level.TileChests.Select(ToArea)], QuestMarkers = MarkersOf(level) };
     }
 
     /// <summary>A captured area's objects with their room lines' fixed heights, from its generation at the same seed
@@ -87,6 +146,7 @@ sealed class ServerLevelsPoe2
     readonly Func<string, uint, Poe2Level> _generate;
     readonly Action<string> _log;
     readonly ConcurrentDictionary<(string Area, uint Seed), Task<Poe2Level?>> _levels = new();
+    readonly ConcurrentDictionary<(string Area, uint Seed), uint> _playable = new();
     readonly Queue<(string Area, uint Seed)> _order = new();
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly IReadOnlyDictionary<string, int> _none = new Dictionary<string, int>();
@@ -107,14 +167,14 @@ sealed class ServerLevelsPoe2
 
     internal static Mode ModeOf(string? value) => value switch { "1" => Mode.Prefer, "0" => Mode.Off, _ => Mode.Fallback };
 
-    static string Bundles => Environment.GetEnvironmentVariable("Game_POE2_BUNDLES") is { Length: > 0 } b ? b : DefaultBundles;
+    internal static string Bundles => Environment.GetEnvironmentVariable("Game_POE2_BUNDLES") is { Length: > 0 } b ? b : DefaultBundles;
 
-    static readonly Lazy<(TerrainCache Files, Func<string, byte[]?> Read)> GameFiles = new(() =>
+    static readonly Lazy<(TerrainCache Files, Func<string, byte[]?> Read, Func<string, bool> Exists)> GameFiles = new(() =>
     {
         var oodle = new NodeOodleDecoder("node", Path.GetFullPath(Path.Combine("Tools", "ooz", "ooz_worker.mjs")));
         var fs = GameFileSystem.OpenBundles(Bundles, oodle);
         byte[]? Read(string path) => fs.TryReadFile(path, out var d) ? d : null;
-        return (new TerrainCache(Read), Read);
+        return (new TerrainCache(Read), Read, path => fs.Index.TryGetFile(path, out _));
     });
 
     static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
@@ -132,6 +192,42 @@ sealed class ServerLevelsPoe2
             while (_order.Count > Kept) _levels.TryRemove(_order.Dequeue(), out _);
             return task;
         }
+    }
+
+    /// <summary>Whether <see cref="Load"/> finds a level for (area, seed): a capture, or a generation that ends. Always with
+    /// the generation off. Waits for the generation; the entry that follows finds it kept.</summary>
+    public bool Serves(string area, uint seed) => Policy == Mode.Off || Has(area, seed).GetAwaiter().GetResult();
+
+    async Task<bool> Has(string area, uint seed) => LoadCells(_folder, area, seed, out _, out _) is not null || await Generated(area, seed) is not null;
+
+    /// <summary>Whether an entry to (area, <paramref name="seed"/>) finds a level, on that seed or on the one <see cref="PlayableSeed"/>
+    /// takes instead.</summary>
+    public async Task<bool> HasLevel(string area, uint seed) => Policy == Mode.Off || await Has(area, await PlayableSeed(area, seed));
+
+    /// <summary>How many seeds after one that stops the generator <see cref="PlayableSeed"/> tries.</summary>
+    public const int NextSeeds = 8;
+
+    /// <summary>The seed an entry to (area, <paramref name="seed"/>) uses: that one, or when <see cref="Load"/> finds no
+    /// level for it the next one that has a level. The first answer for a seed stays while the Gateway runs, also when
+    /// a level is made again and fails by accident: the instance's monsters, chests and dead bosses stand on that level. The
+    /// client is told this seed (S→C 0x1e) and builds that level too; Auth keeps the instance's own seed.
+    /// Unchanged when none of the next <see cref="NextSeeds"/> has one either (an ERROR in the log; the player goes back to town), and
+    /// with the generation off.</summary>
+    public async Task<uint> PlayableSeed(string area, uint seed)
+    {
+        if (Policy == Mode.Off) return seed;
+        if (_playable.TryGetValue((area, seed), out uint before)) return before;
+        if (await Has(area, seed)) return _playable.GetOrAdd((area, seed), seed);
+        uint next = seed;
+        for (int i = 0; i < NextSeeds; i++)
+        {
+            if (++next == 0) next = 1;   // 0 is no seed
+            if (!await Has(area, next)) continue;
+            _log($"{area} seed {seed} has no level: seed {next} instead, for the client too");
+            return _playable.GetOrAdd((area, seed), next);
+        }
+        _log($"ERROR: {area} CANNOT BE ENTERED: seed {seed} and the next {NextSeeds} all stop the generator (each one's cause is logged above). The player is sent to the town instead of it (with Game_POE2_RESCUE_FIRST=0 only once in the area, which needs a client that can build it); this instance's next entries try seed {seed} only");
+        return _playable.GetOrAdd((area, seed), seed);
     }
 
     async Task<Poe2Level?> Generate(string area, uint seed)
@@ -176,8 +272,10 @@ sealed class ServerLevelsPoe2
             (entrances, roomTags) = (Entrances(forExits), forExits.RoomTags);
             roomDestinations = Destinations(forExits);
             teleports = forExits.Teleports;
+            objects = Poe2Areas.WithWays(objects, [.. forExits.Objects.Select(ToArea)]);
         }
-        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances) { RoomTags = roomTags, RoomDestinations = roomDestinations, Teleports = teleports };
+        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances)
+        { RoomTags = roomTags, RoomDestinations = roomDestinations, Teleports = teleports, Failed = !captured && Policy != Mode.Off };
     }
 
     IReadOnlyList<Poe2Areas.PlacedObject>? LoadObjects(string area, uint seed)
@@ -193,25 +291,59 @@ sealed class ServerLevelsPoe2
     internal static AreaData From(Poe2Level level) =>
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
         {
-            Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
-            TileNpcs = [.. level.TileNpcs.Select(ToArea)], Teleports = level.Teleports,
+            ShotCells = level.Projectile, ShotShapes = level.ShotShapes, Hulls = level.Hulls, Heights = level.Heights, Points = level.Points, Telepads = level.Telepads, Bosses = level.Bosses, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
+            TileNpcs = [.. level.TileNpcs.Select(ToArea)], TileChests = [.. level.TileChests.Select(ToArea)], Teleports = level.Teleports, QuestMarkers = MarkersOf(level),
         };
 
     /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the
-    /// area's connections), by room path; none unless Game_POE2_LATER_ACTS=1 (Act 1 keeps its rules, wave 90).</summary>
+    /// area's connections), by room path (the Cemetery's crypt doors: "entrance5 entrance6", both the Tomb of the Consort).</summary>
     internal static IReadOnlyDictionary<string, string> Destinations(Poe2Level level)
     {
         var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!GameServer.Core.World.Poe2Travel.Enabled || Poe2Areas.ById(level.Area) is not { } area) return found;
+        if (Poe2Areas.ById(level.Area) is not { } area) return found;
         foreach (var (room, set) in level.EntranceSets)
             if (Poe2Exits.Destination(set, area.Connections) is { } to) found[room] = to;
         return found;
     }
 
+    static readonly ConcurrentDictionary<string, DoodadHull?> ModelHulls = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The Hull of a model of the game files, null without one.</summary>
+    internal static DoodadHull? HullOf(string model) =>
+        ModelHulls.GetOrAdd(model, m => DoodadHull.Load(p => ReadGameFile(p) is { } bytes ? TerrainText.Decode(bytes) : null, m) is { IsEmpty: false } hull ? hull : null);
+
+    static readonly ConcurrentDictionary<(string Type, string Model), ObjectHull?> Closing = new();
+
+    /// <summary>What closes the ground under an object this server places itself, null when nothing does or the game files cannot be read.</summary>
+    internal static ObjectHull? ClosingOf(ServerObjectPoe2 o)
+    {
+        try
+        {
+            return Closing.GetOrAdd((o.TypePath, o.Model ?? ""), _ => ClosingOf(o, p => ReadGameFile(p) is { } bytes ? TerrainText.Decode(bytes) : null)) is { } known
+                ? known with { At = known.At with { X = o.GridX, Y = o.GridY, Angle = o.Rotation } } : null;
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or InvalidDataException or UnauthorizedAccessException
+                                   or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    /// <summary>The client's rule (<see cref="ClientObjectType.Closing"/>) for one object, from the game files' texts. A shrine's model is the client's own choice.</summary>
+    internal static ObjectHull? ClosingOf(ServerObjectPoe2 o, Func<string, string?> text) =>
+        ClientObjectType.Read(text, o.TypePath).Closing(Poe2Shrines.IsShrine(o.TypePath) ? Poe2Shrines.ClientModel : o.Model) is { } model
+            && DoodadHull.Load(text, model) is { IsEmpty: false } hull ? new(o.TypePath, hull, new PlacedDoodad(model, o.GridX, o.GridY, o.Rotation)) : null;
+
     /// <summary>A file of PoE2's game files (opened on first use), for the tables wave 90 reads (Poe2Campaign).</summary>
     internal static byte[]? ReadGameFile(string path) => GameFiles.Value.Read(path);
 
-    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation, o.Height);
+    /// <summary>Whether PoE2's game files hold a path, by their index alone; true when they cannot be opened.</summary>
+    internal static bool GameFileExists(string path)
+    {
+        try { return GameFiles.Value.Exists(path); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or InvalidDataException or UnauthorizedAccessException
+                                   or System.ComponentModel.Win32Exception) { return true; }
+    }
+
+    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation, o.Height, Way: o.Way, Target: o.Target,
+        OpenFlag: o.OpenFlag, Scripted: o.Scripted);
 
     static Poe2PlacedObject ToData(Poe2Areas.PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
 

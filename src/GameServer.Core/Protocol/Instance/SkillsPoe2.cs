@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// (<see cref="ActorSkillsPoe2.BasicActionId"/>); the server's ids start at <see cref="ActorSkillsPoe2.FirstSkillId"/>. Rows are GrantedEffectsPerLevel (0x74-byte rows) and
 /// GrantedEffectStatSetsPerLevel (0xb9-byte rows) indices.</summary>
 /// <param name="AdditionalStatSetRows">The GESSPL rows of the effect's AdditionalStatSets at the gem level (a slam's
-/// first and second slam, wave 30): one more stat-set reference and one more (empty) stats list each.</param>
+/// first and second slam, wave 30): one more stat-set reference and one more stats list each.</param>
 /// <param name="Spell">The server's numbers for a spell that hits (a weapon's Chaos Bolt): not sent, the client
 /// works out its own.</param>
 /// <param name="Minion">The granted effect has a MinionType (Unearth): its record carries a list of minion entries, which
@@ -24,11 +24,36 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
     bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0,
     IReadOnlyList<(uint Key, int Value)>? SkillStats = null)
 {
+    /// <summary>The main hand's stats before the supports changed them in <see cref="Stats"/> (a gem's skill; not sent):
+    /// the skill's own conversion comes before the supports' damage, so a hit needs the weapon's damage without it.</summary>
+    public IReadOnlyList<(uint Key, int Value)>? HandStats { get; init; }
+
+    /// <summary>The stats list of each of <see cref="AdditionalStatSetRows"/>: what differs from <see cref="RecordStats"/>, which
+    /// the client takes for everything a list lacks (<see cref="World.Poe2FurtherSetStats"/>).</summary>
+    public IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? FurtherSetStats { get; init; }
+    /// <summary>The minion list's entries (reader 0x142573e20): each a stats list. The first is built on the values of the minion's own type and
+    /// level, a further one, a skill of its own, on the first.</summary>
+    public IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? Minions { get; init; }
+
     /// <summary>The record's stats list: <see cref="Stats"/>, then each <see cref="SkillStats"/> entry whose key is not in
     /// it.</summary>
     public IReadOnlyList<(uint Key, int Value)>? RecordStats =>
         SkillStats is not { Count: > 0 } extra ? Stats
             : [.. Stats ?? [], .. extra.Where(e => Stats is null || !Stats.Any(s => s.Key == e.Key))];
+
+    /// <summary>What the client shows in place of the record's own values, for the main stat set and then for each further one: only
+    /// the lists that are sent have them (<see cref="Shown"/>); the server's hits start from <see cref="HandStats"/> and
+    /// <see cref="Stats"/>, the hand's damage before the skill's conversion and the player's increases.</summary>
+    public IReadOnlyList<IReadOnlyList<(uint Key, int Value)>>? Panel { get; init; }
+
+    /// <summary>The stats list sent for a stat set: 0 the record's, then <see cref="FurtherSetStats"/>.</summary>
+    public IReadOnlyList<(uint Key, int Value)>? Shown(int set)
+    {
+        var own = set == 0 ? RecordStats : FurtherSetStats?.ElementAtOrDefault(set - 1);
+        if (Panel?.ElementAtOrDefault(set) is not { Count: > 0 } panel) return own;
+        var keys = panel.Select(s => s.Key).ToHashSet();
+        return [.. (own ?? []).Where(s => !keys.Contains(s.Key)), .. panel];
+    }
 }
 
 /// <summary>A support of an Actor skill: the support gem level's GrantedEffectsPerLevel row and its
@@ -89,7 +114,8 @@ public static class ActorSkillsPoe2
     ///     (0x141e98f40 compares it with the record's +4), sent 0
     /// compact stats list (count × (compact key, compact value)): the skill's own stats
     /// one stats list per additional stat set
-    /// only when GrantedEffects MinionType (GE +0x10d) is set: u8 count × minion entries (sent empty)
+    /// only when GrantedEffects MinionType (GE +0x10d) is set: u8 count × minion entries, each a
+    ///     stats list (<see cref="GrantedSkillPoe2.Minions"/>; sent empty but for the Squire)
     /// u8 x, then a stats list when x ≠ 0
     /// </code></summary>
     public static void WriteRecord(BlobWriter w, GrantedSkillPoe2 s)
@@ -107,9 +133,13 @@ public static class ActorSkillsPoe2
             w.U32(0);
         }
         w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
-         .Stats(s.RecordStats);
-        foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
-        if (s.Minion) w.U8(0);   // no minion entries: the server summons none
+         .Stats(s.Shown(0));
+        for (int k = 0; k < (s.AdditionalStatSetRows?.Count ?? 0); k++) w.Stats(s.Shown(k + 1));
+        if (s.Minion)
+        {
+            w.U8(checked((byte)(s.Minions?.Count ?? 0)));
+            foreach (var entry in s.Minions ?? []) w.Stats(entry);
+        }
         w.U8(0);
     }
 }

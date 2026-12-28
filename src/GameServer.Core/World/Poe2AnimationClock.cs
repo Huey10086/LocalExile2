@@ -86,7 +86,7 @@ public static class Poe2AnimationClock
     /// <summary>The Animation.dat rows the Actor clamps to natural speed whatever slow_animations_go_to_idle says: TakeHit
     /// (5) and TakeHitForward..Right (0x92..0x95 in 0.5.5 and 0xa5..0xa8 in 1.0.0), 0x141e66400.</summary>
     public static bool AlwaysClamped(int animationRow) => animationRow == 5 ||
-        (Poe2Build.Is101 ? animationRow is >= 0xa6 and <= 0xa9 : Poe2Build.Is100 ? animationRow is >= 0xa5 and <= 0xa8 : animationRow is >= 0x92 and <= 0x95);
+        (Poe2Build.Is100 ? animationRow >= Poe2Build.Animation(0xa5) && animationRow <= Poe2Build.Animation(0xa8) : animationRow is >= 0x92 and <= 0x95);
 
     /// <summary>
     /// When a clip event plays, in seconds after the clip starts, for a clip of <paramref name="lengthMs"/> requested to
@@ -183,16 +183,15 @@ public static class Poe2AnimationClock
     public static string? Unported(Poe2AnimationClips.Pattern p) => p switch
     {
         { Angle: <= 0, Shape: "Circle" or "Cone" } => $"{p.Shape} with no angle",
-        { Shape: "Circle", Direction: "Left" or "Right" } => null,
+        { Shape: "Circle", Direction: "Left" or "Right" or "Forward" } => null,
         // 0x141a19ad0: m = min(width·0.092, R·sin(angle/2) − 1), R' = R / (1 − m / (R·sin(angle/2))), the apex moved back by
         // R' − R, R the melee range (MeleeRange).
         { Shape: "Cone", Direction: "Left" or "Right" } => null,
-        // 0x141a1bbb0: a segment pushed forward from the actor's cell by R·p, tested against the target's square (RectangleProgress).
-        { Shape: "Rectangle", Direction: "Forward" } => null,
-        // Forward: a Cone covers its whole sector from its first call (0x141a1b6db), a Circle grows its ring to R·p
-        // (0x141a2f018, the ring test not read).
-        { Direction: "Forward" } => $"{p.Shape}/Forward (its ring or sector test is not read)",
-        { Shape: "Rectangle" } => $"Rectangle/{p.Direction} (its lateral line, 0x141a1be01, is not ported)",
+        // 0x141a1bbb0: a segment pushed forward from the actor's cell by R·p, or sideways across its width, tested against the target's
+        // square (RectangleProgress).
+        { Shape: "Rectangle", Direction: "Left" or "Right" or "Forward" } => null,
+        // Forward: every call takes the whole sector (build 27491293, 0x141d593a1), so its first strikes who stands in it.
+        { Shape: "Cone", Direction: "Forward" } => null,
         _ => $"{p.Shape}/{p.Direction} is not ported",
     };
 
@@ -221,17 +220,19 @@ public static class Poe2AnimationClock
         var r = reach ?? Reach.Default;
         if (p.Shape == "Rectangle")
             return RectangleProgress(p, facing, target, MeleeRange(p.Length, r), scale, r.Target.TargetingSize);
+        if (p is { Shape: "Circle", Direction: "Forward" })
+            return RingProgress(p, facing, target, MeleeRange(p.Length, r), p.Width / UnitsPerCell * r.ActorScale, scale, r.Target.TargetingSize);
         double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
         var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
         var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
-        double cx, cy;
+        double cx, cy, half = p.Angle / 2;
         if (p.Shape == "Circle")
             (cx, cy) = (Math.Truncate((ox + lx) * CellsPerUnit), Math.Truncate((oy + ly) * CellsPerUnit));
         else
         {
             // 0x141a19ad0: a cone with a width has its apex moved back along the centre line, by R' − R with
-            // m = min(width·0.092, R·sin h − 1) and R' = R / (1 − m / (R·sin h)) (the cone's sides then pass the width's
-            // ends at the range). With width 0, m = 0 and the apex stays.
+            // m = min(width·0.092, R·sin h − 1) and R' = R / (1 − m / (R·sin h)), and its angle narrowed (WideConeHalf).
+            // With width 0, m = 0 and both stay.
             double ax = (ox + lx) * CellsPerUnit, ay = (oy + ly) * CellsPerUnit;
             if (p.Width > 0)
             {
@@ -239,20 +240,88 @@ public static class Poe2AnimationClock
                 double m = Math.Min(p.Width * CellsPerUnit, side - 1);
                 double back = range / (1 - m / side) - range;
                 var (bx, by) = Rotate(0, -back, centre + Math.PI);
+                if (BehindWideCone(target.X - ax, target.Y - ay, bx, by)) return null;
                 (ax, ay) = (ax + bx, ay + by);
+                half = WideConeHalf(range, half, back);
             }
             (cx, cy) = (Math.Floor(ax + 0.5), Math.Floor(ay + 0.5));
         }
         double tx = target.X - cx, ty = target.Y - cy;
         if (tx == 0 && ty == 0) return 0;
-        double bearing = Math.PI - Math.Atan2(tx, ty), half = p.Angle / 2;
+        double bearing = Math.PI - Math.Atan2(tx, ty);
+        if (p.Direction == "Forward") return Math.Abs(Math.IEEERemainder(bearing - centre, Math.Tau)) <= half ? 0 : null;
         double from = p.Direction == "Left" ? Wrap(bearing - (centre - half)) : Wrap(centre + half - bearing);
-        double progress = from / p.Angle;
+        double progress = from / (2 * half);
         return progress <= 1 ? progress : null;
     }
 
     /// <summary>
-    /// The sweep progress (0..1) at which a Forward Rectangle pattern first touches a target (cells from the actor's cell),
+    /// Half the angle of a cone with a width, seen from its apex <paramref name="back"/> cells behind (build 27491293, 0x141d57640:
+    /// the last thing it writes, +4, is the angle between the centre line and the line from the moved apex to where the cone's side
+    /// ends at the range; the sweep, 0x141d57e04, and the test of a call, 0x141d59369, both go from the centre less it to the centre
+    /// plus it). Without a width it is half the pattern's own angle.
+    /// </summary>
+    public static double WideConeHalf(double range, double half, double back) =>
+        Math.Atan2(range * Math.Sin(half), range * Math.Cos(half) + back);
+
+    /// <summary>
+    /// A cone with a width strikes nobody behind the place it starts from, though its apex lies further back: the client's test of
+    /// a target (0x141d723bc-0x141d723ef) takes its cell from the actor's with the pattern's offsets (+0x18), not from the apex, and
+    /// refuses it when that points against the centre line (+0x20). <paramref name="backX"/>, <paramref name="backY"/>: from there to the apex.
+    /// </summary>
+    public static bool BehindWideCone(double x, double y, double backX, double backY) => x * backX + y * backY > 1e-6;
+
+    /// <summary>
+    /// The sweep progress (0..1) at which a Forward Circle pattern, a ring that grows from the actor, first touches a target (cells
+    /// from the actor's cell), or null when it never does. Build 27491293: the swing driver 0x141d58a70 hands 0x141d634a0 the
+    /// progress range [p0, p1] of a call and the range R; the ring's outer radius is trunc(p1·R) and its inner one
+    /// trunc(p0·(R − W) + W), W the pattern's width in cells (+0x20, 0x141d56620; 0 for nearly every ring of the data). An entity
+    /// is struck when its offset d from the centre has d² ≤ (outer + T)² and d² ≥ max(0, inner − T)², T its targeting size
+    /// (0x141d77270), and lies between the arc's edges c ± angle / 2 (0x141d76320), which an arc of 6.2203 or more does not ask
+    /// (0x143bd613c). With an x_axis_scale s the ring is an ellipse, s times as wide across as ahead: both radii also exist times s, X
+    /// = trunc(s·p1·R) beside Y = trunc(p1·R), and the radius in the target's direction is X·Y / √((X·sin φ)² + (Y·cos φ)²), φ
+    /// its bearing from the centre line less a quarter turn (0x141d73d50); nothing is struck while X or Y is 0 (0x141d63e55). The
+    /// calls follow each other, so the first whose outer edge reaches the target strikes it, unless the inner edge is past it
+    /// by then; it then stays so. A body whose segments count apart (0x141d87700) is not asked for: the player has none.
+    /// </summary>
+    public static double? RingProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target,
+        double range, double width, double scale, int targetSize)
+    {
+        double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
+        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
+        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
+        double dx = target.X - Math.Truncate((ox + lx) * CellsPerUnit), dy = target.Y - Math.Truncate((oy + ly) * CellsPerUnit);
+        double squared = dx * dx + dy * dy, off = Math.PI - Math.Atan2(dx, dy) - centre;
+        if (squared > 0 && p.Angle < FullArc && Math.Abs(Math.IEEERemainder(off, Math.Tau)) > p.Angle / 2) return null;
+        double sin = Math.Sin(off - Math.PI / 2), cos = Math.Cos(off - Math.PI / 2);
+        double Towards(double x, double y) => p.XScale == 1 || x <= 0 || y <= 0 ? y
+            : x * y / Math.Sqrt(x * sin * (x * sin) + y * cos * (y * cos));
+        bool Reached(double progress)
+        {
+            double y = Math.Truncate(range * progress), x = p.XScale == 1 ? y : Math.Truncate(p.XScale * range * progress);
+            if (p.XScale != 1 && (x <= 0 || y <= 0)) return false;
+            double most = Towards(x, y) + targetSize;
+            return squared <= most * most;
+        }
+        if (!Reached(1)) return null;
+        double lo = 0, hi = 1;
+        if (Reached(0)) hi = 0;
+        else
+            for (int i = 0; i < 40; i++)
+            {
+                double mid = (lo + hi) / 2;
+                if (Reached(mid)) hi = mid; else lo = mid;
+            }
+        double grown = (range - width) * hi;
+        double inner = Towards(Math.Truncate(p.XScale * grown + width), Math.Truncate(grown + width)) - targetSize;
+        return inner > 0 && squared < inner * inner ? null : hi;
+    }
+
+    /// <summary>The arc from which a circle is taken as a whole one (0x143bd613c).</summary>
+    const double FullArc = 6.220353603363037;
+
+    /// <summary>
+    /// The sweep progress (0..1) at which a Rectangle pattern first touches a target (cells from the actor's cell),
     /// or null when it never does. 0x141a1bbb0 (not mirrored, direction Forward): b = π − atan2(facing), c = rotation + b,
     /// f = the unit of R(c)·(0, −L) with L = R × 10.87 world units (R the melee range, <see cref="MeleeRange"/>); the actor's
     /// cell centre O = (cell + 0.5) × 10.87 (0x1421a3680); S = R(c)·offset·scale + R(b)·local_offset·scale. A call with the
@@ -262,7 +331,9 @@ public static class Poe2AnimationClock
     /// separating-axis test (0x141a2e860) against the square of half side T (the target's targeting size, Positioned
     /// +0x1fa) round its cell (+0x444, not its centre) on the x, y, u and n axes (0x141535550 projects the corners;
     /// touching counts). The calls' ranges follow each other, so the first one that touches the target is the one whose
-    /// sweep from 0 first reaches it.
+    /// sweep from 0 first reaches it. A sideways one (build 27491293, 0x141d59870) lies along the middle of that way, half of L ahead,
+    /// and is moved across it: Left from −n·width/2 by n·width·p (0x141d59ac2), Right from +n·width/2 the other way (0x141d59bb9), n = (−f.y,
+    /// f.x); the segment is then the slice of the width a call covers and L is its width.
     /// </summary>
     public static double? RectangleProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target,
         double range, double scale, int targetSize)
@@ -276,11 +347,18 @@ public static class Poe2AnimationClock
         var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
         var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
         double sx = 0.5 * UnitsPerCell + ox + lx, sy = 0.5 * UnitsPerCell + oy + ly;
-        double half = p.Width * CellsPerUnit / 2;
+        double half = p.Width * CellsPerUnit / 2, way = length;
+        if (p.Direction is "Left" or "Right")
+        {
+            int side = p.Direction == "Left" ? 1 : -1;
+            (double X, double Y) across = (-f.Y * side, f.X * side);
+            (sx, sy) = (sx + f.X * length / 2 - across.X * p.Width / 2, sy + f.Y * length / 2 - across.Y * p.Width / 2);
+            (half, way, f) = (length * CellsPerUnit / 2, p.Width, across);
+        }
         bool Touches(double progress)
         {
             (double X, double Y) a = (sx * CellsPerUnit, sy * CellsPerUnit);
-            (double X, double Y) b = ((sx + f.X * length * progress) * CellsPerUnit, (sy + f.Y * length * progress) * CellsPerUnit);
+            (double X, double Y) b = ((sx + f.X * way * progress) * CellsPerUnit, (sy + f.Y * way * progress) * CellsPerUnit);
             double dx = b.X - a.X, dy = b.Y - a.Y, d = Math.Sqrt(dx * dx + dy * dy);
             if (d <= 1e-4) return false;
             (double X, double Y) u = (dx / d, dy / d), n = (-u.Y, u.X);
@@ -306,6 +384,23 @@ public static class Poe2AnimationClock
         return hi;
     }
 
+    /// <summary>
+    /// How far the sweep of a pattern has come (0..1) when it is nearest to a target it never touches: an arc at the edge beside the target,
+    /// one that grows or is pushed forward at the target's distance. Ours, for the time of a blow the client's own sweep misses.
+    /// </summary>
+    public static double NearestProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target, double scale, Reach reach)
+    {
+        if (facing.X == 0 && facing.Y == 0) facing = target;
+        double range = MeleeRange(p.Length, reach);
+        if (p.Shape == "Rectangle" && p.Direction is "Left" or "Right") return 0.5;
+        if (p.Direction == "Forward") return p.Shape == "Cone" || range <= 0 ? 0 : Math.Clamp(Math.Sqrt(target.X * target.X + target.Y * target.Y) / range, 0, 1);
+        double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
+        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
+        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
+        double off = Math.IEEERemainder(Math.PI - Math.Atan2(target.X - (ox + lx) * CellsPerUnit, target.Y - (oy + ly) * CellsPerUnit) - centre, Math.Tau);
+        return off > 0 == (p.Direction == "Left") ? 1 : 0;
+    }
+
     static (double Min, double Max) Project((double X, double Y)[] corners, (double X, double Y) axis)
     {
         double min = double.MaxValue, max = double.MinValue;
@@ -317,7 +412,7 @@ public static class Poe2AnimationClock
         return (min, max);
     }
 
-    static (double X, double Y) Rotate(double x, double y, double a) =>
+    internal static (double X, double Y) Rotate(double x, double y, double a) =>
         (x * Math.Cos(a) - y * Math.Sin(a), x * Math.Sin(a) + y * Math.Cos(a));
 
     static double Wrap(double a)

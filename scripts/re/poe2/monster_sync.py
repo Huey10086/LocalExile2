@@ -210,7 +210,7 @@ def path_model(path):
         p = os.path.join(data, "poe2", f)
         if os.path.exists(p):
             for v in json.load(open(p, encoding="utf-8")):
-                sizes[v["id"]] = v.get("objectSize", 0)
+                sizes[v["id"]] = max(v.get("objectSize", 0), v.get("secondarySize", 0))
     grids = {}
     folder = os.path.join(data, "walkability")
     for f in os.listdir(folder):

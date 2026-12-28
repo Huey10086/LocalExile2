@@ -7,21 +7,44 @@ namespace GameServer.Core.Protocol.Instance;
 /// recovers life or mana over the flask's time, the charges kills give back, and the mana pool the server keeps for it.</summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private readonly Poe2Inventory _flasks = new(InstanceFlasksPoe2.FlaskInventoryId,
+    internal readonly Poe2Inventory _flasks = new(InstanceFlasksPoe2.FlaskInventoryId,
         InstanceInventoriesPoe2.PlayerDefaults[InstanceFlasksPoe2.FlaskRow].Width, InstanceInventoriesPoe2.PlayerDefaults[InstanceFlasksPoe2.FlaskRow].Height);
     private readonly List<byte[]> _flaskChanges = [];
-    private int _playerMana;
+    internal int _playerMana;
 
-    // A recovery in progress: Amount into Pool over Seconds from Start, Applied so far.
-    private sealed class Recovery(byte pool, int amount, double start, double seconds)
+    // A flask's recovery: Amount into Pool over Seconds, Applied so far. Used is when the flask was used, Start when its
+    // recovery began (none while it waits for its turn). Queues: it waits for those of its pool used before it (every
+    // recovery, unless the player's "… Flask Effects do not Queue"). Keeps: full life (mana) does not end it.
+    private sealed class Recovery(byte pool, int amount, double used, double seconds)
     {
         public byte Pool = pool;
         public int Amount = amount, Applied;
         public CombatMeasurementPoe2.Link? Trace;
-        public double Start = start, Seconds = Math.Max(0.1, seconds);
+        public double Used = used, Seconds = Math.Max(0.1, seconds);
+        public double? Start;
+        public bool Queues = true, Keeps, Shown, Overflows;   // Overflows: "Mana Recovery from Flasks can Overflow maximum Mana during Effect"
+        public Dictionary<string, int>? Local;   // the flask's own stats
+        public int ToMinions;   // the percent of it the minions get too
+        // The flask's own mods about Runic Ward (InstanceSessionPoe2.Ward.cs): the life goes to the ward instead; the percent of the
+        // ward lost at the end, the Guard from it in percent and its time; the percent of life lost a minute without ward.
+        public bool ToWard;
+        public int WardLostAtEnd, GuardOfLostWard, WardlessLifeLoss;
+        public double GuardSeconds;
+        public (byte X, byte Y)? Constant;   // the flask bar cell of a flask that applies its effect constantly
     }
 
     private readonly List<Recovery> _recoveries = [];
+    // When the last queued recovery of a pool ended: the next one goes on from there.
+    private readonly Dictionary<byte, double> _recoveryQueueFree = [];
+
+    // Whether a recovery is running, which it starts when its turn has come.
+    private bool RecoveryRuns(Recovery r)
+    {
+        if (r.Start is not null) return true;
+        if (r.Queues && _recoveries.TakeWhile(a => a != r).Any(a => a.Queues && a.Pool == r.Pool && a.Applied < a.Amount)) return false;
+        r.Start = r.Queues && _recoveryQueueFree.TryGetValue(r.Pool, out double free) ? Math.Max(r.Used, free) : r.Used;
+        return true;
+    }
 
     /// <summary>The flasks of the flask bar, as items (their charges in <see cref="Item.Charges"/>).</summary>
     public IReadOnlyList<Poe2Inventory.Entry> Flasks { get { lock (_lock) return [.. _flasks.Items]; } }
@@ -29,8 +52,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's current mana (the server's: flasks refill it; skills do not spend it yet).</summary>
     public int PlayerMana { get { lock (_lock) return _playerMana; } }
 
-    // The two flasks a new PoE2 character has (Lesser Life Flask, Lesser Mana Flask) for a character whose save holds no
-    // flask (0xde on entering, after the inventory). Called after InitItems (the saved flasks) and InitExperience (the
+    // The two flasks a new PoE2 character has (Lesser Life Flask, Lesser Mana Flask) for a character whose items were never
+    // saved (as the starting weapon, InitEquipment; 0xde on entering, after the inventory). Called after InitItems (the saved flasks) and InitExperience (the
     // mana maximum).
     private void InitFlasks(bool startingFlasks)
     {
@@ -38,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
         if (!startingFlasks || _flasks.Items.Count > 0) return;
         foreach (var (id, x) in new[] { (Poe2Items.LesserLifeFlask, (byte)0), (Poe2Items.LesserManaFlask, (byte)1) })
             if (_itemTypes.GetValueOrDefault(id) is { Flask: not null } type
-                && _flasks.Restore(Poe2Items.CreateFlask(type), type.Width, type.Height, x, 0) is { } change)
+                && _flasks.Restore(Poe2Items.CreateFlask(type) with { Charges = type.Flask.MaxCharges }, type.Width, type.Height, x, 0) is { } change)
                 _flaskChanges.Add(change);
     }
 
@@ -52,17 +75,134 @@ public sealed partial class InstanceSessionPoe2
 
     // A gem skill's mana cost (gems.json "mana", the level's CostAmounts) off the player's mana: false, and no use, when
     // there is not enough; the new mana (0x1cf on the mana pool) when there was a cost.
-    private bool SpendMana(uint skillId, out byte[][] sent) => SpendMana(skillId, GemCombat(skillId)?.Mana ?? 0, out sent);
+    // `cost`: whose cost it is, when not the skill's as the player uses it (a totem's use, InstanceSessionPoe2.TotemCosts.cs).
+    private bool SpendMana(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null)
+    {
+        int plants = _manaForPlants;
+        if (cost is null) NotePlantUse(skillId);     // not a totem's use
+        if (!SpendCost(skillId, out sent, cost)) { _manaForPlants = plants; return false; }
+        sent = [.. sent, .. ConsumeFlasks(skillId), .. DrainMinion(skillId, observationTime), .. SpellDrains(skillId, observationTime), .. BunkerbusterRevives(skillId), .. SpendDefiler(skillId, observationTime), .. ConsumeCorpses(skillId, observationTime), .. ConsumeSupportCharges(skillId, observationTime), .. NoteCadence(skillId, observationTime), .. SpendRageforged(skillId, observationTime), .. Reprieve(skillId, observationTime), .. ConsumeLichCharge(skillId, observationTime)];
+        return true;
+    }
 
-    private bool SpendMana(uint skillId, int cost, out byte[][] sent)
+    // Greater Arcana Affinity of Pale Sovereign's Demand, 7000 ms: "the next Spell you cast yourself" costs nothing at its use, the first at
+    // once and another so long after the last free one (both inferred). What a channel costs by the second stays.
+    internal const string FreeSpellEvery = "next_spell_you_cast_yourself_ignores_upfront_skill_costs_every_x_ms";
+    private double _freeSpellAt = double.NegativeInfinity;
+
+    private bool NextSpellIsFree(double now) => now >= _freeSpellAt && BagStat(FreeSpellEvery) > 0;
+
+    private bool SpendCost(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null)
     {
         sent = [];
-        if (cost <= 0) return true;
-        if (_playerMana < cost) return false;
-        _playerMana -= cost;
-        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
-            after = _playerMana, maximum = _maximumMana, cost }, skillId);
-        sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        _lifePaid.Remove(skillId);
+        if (RunsOn(skillId)) return true;   // InstanceSessionPoe2.ChannelCost.cs
+        bool unpaid = cost is null && NextSpellIsFree(observationTime) && GemOf(skillId)?.Gem.Is("Spell") == true;
+        if (!unpaid && !AffordsChannel(skillId)) return false;
+        int rage = unpaid || GemCombat(skillId) is null ? 0 : AddedRageCost(skillId);
+        if (rage > _rage) return false;
+        int part = unpaid ? 0 : _maximumMana * (GemCombat(skillId)?.PercentCosts?.GetValueOrDefault("ManaPercent") ?? 0) / 100;
+        if (part > _playerMana) return false;
+        if (!GrenadeFlask(skillId, out var flask, out int charges) || !unpaid && !SpendPools(skillId, out sent, cost)) return false;
+        if (unpaid) _freeSpellAt = observationTime + BagStat(FreeSpellEvery) / 1000.0;
+        if (flask is not null && _flasks.Replace(flask.Id, flask.Item with { Charges = flask.Item.Charges - charges }) is { } change)
+            sent = [.. sent, change];
+        var ward = new List<byte[]>();
+        AttackSpendsWard(skillId, ward);
+        BoostWithWard(skillId, ward);
+        sent = [.. sent, .. LoseLifeOnUse(), .. SacrificeForShield(skillId, observationTime), .. ward, .. SupportsOnUse(skillId)];
+        if (part > 0)
+        {
+            _playerMana = Math.Max(0, _playerMana - part);
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        }
+        if (rage > 0)
+        {
+            var paid = new List<byte[]>();
+            SpendRage(rage, observationTime, paid);
+            sent = [.. sent, .. paid];
+        }
+        return true;
+    }
+
+    // What the supports of a skill take from the player when it is used, besides its cost.
+    private IEnumerable<byte[]> SupportsOnUse(uint skillId)
+    {
+        foreach (var lost in LostToChaosSkill(skillId)) yield return lost;
+        if (GemModifiers(skillId) is not { IsEmpty: false } m) yield break;
+        foreach (var lost in LoseOnUse(skillId, m)) yield return lost;
+        foreach (var paid in PayFelling(skillId, m)) yield return paid;
+        // Extraction: "Supported Skills Sacrifice {0}% of Life on use"; "Sacrificing Life cannot reduce you below 1 Life"
+        // (KeywordPopups Sacrifice). Of the life the player has: the stats of a share of the maximum say "maximum_life".
+        if (m.Stat("sacrifice_%_life_on_skill_use") is > 0 and var share && Math.Min(_playerLife - 1, _playerLife * share / 100) is > 0 and var life)
+        {
+            _playerLife -= life;
+            LostLife(life);
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "sacrifice", before = _playerLife + life,
+                after = _playerLife, maximum = _maximumLife, amount = life }, skillId);
+            yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
+        }
+    }
+
+    private bool SpendPools(uint skillId, out byte[][] sent, Poe2Gems.Combat? cost = null, int percent = 100)
+    {
+        sent = [];
+        if ((cost ?? ShotCombat(skillId) ?? GemCombat(skillId)) is not { } combat || combat is { Mana: <= 0, TotalMana: <= 0, Ward: <= 0, EnergyShield: <= 0, AddedLife: <= 0 }) return true;
+        // Blood Magic's and Sanguimancy's life costs (the record carries life_cost, InstanceGemsPoe2.Skill).
+        var (mana, life, shield) = Poe2PassiveStats.Costs(PassiveStatBag(), combat, GemOf(skillId)?.Gem.Effect.Types);
+        if (percent != 100) (mana, life, shield) = (mana * percent / 100, life * percent / 100, shield * percent / 100);
+        if (_mysticism && mana > 0 && GemOf(skillId)?.Gem.Effect.Is("Spell") == true) (mana, shield) = (0, shield + mana);   // Mysticism
+        mana = BloomMana(mana);
+        if (LifeFlaskPaysMana(mana) is > 0 and var paid) (mana, life) = (mana - paid, life + paid);
+        // Defy II: "Insufficient Mana doesn't prevent the use of Supported Skills while Surrounded": it costs what there is.
+        if (_playerMana < mana && GemModifiers(skillId).Stat("skills_are_usable_without_mana_cost_while_surrounded") != 0 && Surrounded(observationTime)) mana = _playerMana;
+        // "Insufficient Mana doesn't prevent your Sword Skills": what there is of it is spent (ours).
+        if (_playerMana < mana && Poe2PassiveStats.Enabled && WeaponWord == "sword" && GemOf(skillId)?.Gem is { } blade && IsSwordSkill(blade)
+            && S(PassiveStatBag(), "insufficient_mana_does_not_prevent_use_of_sword_skills") != 0) mana = _playerMana;
+        int inTempest = life + Math.Min(mana, _playerMana);
+        // LifeHeld: a life that cannot change pays no cost (patch notes 1.0.0c, web; the client's text says only that it cannot change).
+        if (_playerMana < mana && !(GemOf(skillId)?.Gem.Is("Spell") == true && AtmosphericMana(observationTime)) || life > 0 && (_playerLife <= life || LifeHeld) || _playerEnergyShield < shield) return false;
+        var pools = new List<byte[]>();
+        int divinity = Poe2PassiveStats.DivinityCost(PassiveStatBag(), combat, GemOf(skillId)?.Gem.Effect.Types);
+        if (_playerDivinity < divinity || !SpendWard(combat.Ward, skillId, pools)) return false;
+        SpendDivinity(divinity, skillId, pools);
+        if (life > 0)
+        {
+            _lifePaid[skillId] = life;
+            _playerLife -= life;
+            LostLife(life);
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "cost", before = _playerLife + life,
+                after = _playerLife, maximum = _maximumLife, cost = life }, skillId);
+            GloryOfLife(life, skillId, observationTime);
+            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife));
+            pools.AddRange(FlaskChargesOfLifeCost(life));
+            SpentLife(life, observationTime);
+        }
+        if (shield > 0)
+        {
+            _playerEnergyShield -= shield;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "es", cause = "cost", before = _playerEnergyShield + shield,
+                after = _playerEnergyShield, maximum = _maximumEnergyShield, cost = shield }, skillId);
+            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
+        }
+        if (mana > 0)
+        {
+            mana = Math.Min(mana, _playerMana);      // short of it only under Atmospheric Mana
+            _playerMana -= mana;
+            SpentMana(mana, observationTime);
+            GainManaEnergy(mana, skillId, observationTime);
+            RechargeAfterMana(mana, observationTime);
+            if (_novaAt is not null) _novaMana += mana;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + mana,
+                after = _playerMana, maximum = _maximumMana, cost = mana }, skillId);
+            pools.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
+            PainOfCosts(skillId, mana, observationTime);
+            pools.AddRange(GainFuel(mana));
+            pools.AddRange(ArchonOnMana(mana, observationTime));
+            pools.AddRange(SpentOnArcaneSurge(skillId, mana, observationTime));
+        }
+        SpentInTempest(skillId, inTempest);
+        sent = [.. pools];
         return true;
     }
 
@@ -76,7 +216,7 @@ public sealed partial class InstanceSessionPoe2
         // (InstanceSessionPoe2.Wells.cs).
         if (TownRefill && _area is { Town: true } && _playerLife > 0)
         {
-            if (_playerLife < _maximumLife) { _playerLife = _maximumLife; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife); }
+            if (_playerLife < LifeKept()) { _playerLife = LifeKept(); yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife); }
             if (_playerMana < _maximumMana) { _playerMana = _maximumMana; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool); }
             if (_playerEnergyShield < _maximumEnergyShield)
             {
@@ -88,8 +228,9 @@ public sealed partial class InstanceSessionPoe2
         }
         double elapsed = Math.Max(0, now - _manaRegenFrom);
         _manaRegenFrom = now;
+        if (_siphon is not null && _playerLife > 0) { foreach (var m in SiphonMana(elapsed)) yield return m; yield break; }
         if (_playerLife <= 0 || _playerMana >= _maximumMana) { _manaFraction = 0; yield break; }
-        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond * ManaRegenFactor(now);   // wave 104: mana_regeneration_rate_+%
+        _manaFraction += elapsed * ManaRegenBase() * ManaRegenFactor(now);   // wave 104: mana_regeneration_rate_+%
         int gain = (int)_manaFraction;
         if (gain <= 0) yield break;
         _manaFraction -= gain;
@@ -115,26 +256,43 @@ public sealed partial class InstanceSessionPoe2
     {
         // Wave 95: charge generation, the death and stun watch (charges, charms).
         foreach (var m in FlaskRulesTick(now)) yield return m;
+        AlwaysDrink(now);
         if (_recoveries.Count == 0) yield break;
         bool life = false, mana = false;
         foreach (var r in _recoveries)
         {
-            int due = (int)Math.Min(r.Amount, Math.Max(0, r.Amount * (now - r.Start) / r.Seconds));
+            if (!RecoveryRuns(r) || r.Start is not double start) continue;
+            foreach (var m in ShowFlaskEffect(r, now)) yield return m;
+            int due = (int)Math.Min(r.Amount, Math.Max(0, r.Amount * (now - start) / r.Seconds));
             int give = due - r.Applied;
             if (give <= 0) continue;
             r.Applied = due;
+            foreach (var m in FlaskHealsAllies(r.Pool, give, r.ToMinions, now)) yield return m;
+            if (r.Queues && due >= r.Amount) _recoveryQueueFree[r.Pool] = start + r.Seconds;
             int before = r.Pool == InstanceCombatPoe2.LifePool ? _playerLife : _playerMana;
-            if (r.Pool == InstanceCombatPoe2.LifePool && _playerLife > 0 && _playerLife < _maximumLife)
-                (_playerLife, life) = (Math.Min(_maximumLife, _playerLife + give), true);
-            else if (r.Pool == InstanceCombatPoe2.ManaPool && _playerMana < _maximumMana)
+            if (r.ToWard) { foreach (var m in RecoverWard(give, now, "flask")) yield return m; continue; }
+            if (r.Pool == InstanceCombatPoe2.LifePool && _playerLife > 0 && !LifeHeld && LifeRoom(FlaskLifeOverflows) is var room && _playerLife < room)
+                life |= FillLife(give, room) > 0;
+            else if (r.Pool == InstanceCombatPoe2.ManaPool && !OnlyRegeneratesMana && _siphon is null && _playerMana < _maximumMana * 3 / 2 && _recoveries.Any(o => o.Overflows && o.Start is not null))
+            {
+                _playerMana = Math.Min(_maximumMana * 3 / 2, _playerMana + give);
+                (_manaOverflows, mana) = (_playerMana > _maximumMana, true);
+            }
+            else if (r.Pool == InstanceCombatPoe2.ManaPool && _playerMana < _maximumMana && !OnlyRegeneratesMana && _siphon is null)
                 (_playerMana, mana) = (Math.Min(_maximumMana, _playerMana + give), true);
             bool isLife = r.Pool == InstanceCombatPoe2.LifePool;
+            foreach (var m in FlaskAlsoRecovers(r.Pool, give, CombatStatsLocked(now))) yield return m;
+            if (isLife) foreach (var m in RecoverWard(give * S(CombatStatsLocked(now), "life_recovery_from_flasks_also_recovers_ward_%") / 100.0, now, "flask")) yield return m;
+            if (isLife) foreach (var m in FlaskLifeToShield(give, now)) yield return m;
             int after = isLife ? _playerLife : _playerMana;
             measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = isLife ? "life" : "mana", cause = "flask", before, after,
                 maximum = isLife ? _maximumLife : _maximumMana, due = give, cap_loss = isLife && _playerLife <= 0 ? (int?)null : give - (after - before) }, parent: r.Trace);
         }
+        var were = _recoveries.ToList();
         _recoveries.RemoveAll(r => r.Applied >= r.Amount || _playerLife <= 0);
-        EndFullRecoveries();   // wave 95: at full life (mana) the flask's effect ends
+        EndFullRecoveries(now);   // wave 95: at full life (mana) the flask's effect ends
+        foreach (var r in were.Except(_recoveries))
+            foreach (var m in WardWhenFlaskEnds(r, now).Concat(LifeFlaskEnded(r, now)).Concat(ManaFlaskEnded(r, now))) yield return m;
         if (life) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (mana) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
     }
@@ -153,7 +311,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var entry in _flasks.Items.ToList())
         {
             if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) continue;
-            int max = FlaskMaxCharges(entry, type, flask);   // with its mods (wave 95)
+            int max = FlaskMaxCharges(entry.Item, type, flask);   // with its mods (wave 95)
             if (entry.Item.Charges >= max) continue;
             if (_flasks.Replace(entry.Id, entry.Item with { Charges = max }) is { } change) yield return change;
         }
@@ -168,33 +326,60 @@ public sealed partial class InstanceSessionPoe2
     // The flask bar as an inventory the player moves items into and out of.
     private Poe2Inventory? FlaskBarOf(uint id) => id == _flasks.InventoryId ? _flasks : null;
 
-    /// <summary>The charm cells the worn items open (local_charm_slots on the belt, num_charm_slots), at most three; a
-    /// worn belt opens one at least (ours: not every belt base has the implicit).</summary>
+    /// <summary>The most charm cells the client draws: 1.0 cuts virtual_num_charm_slots at 6 (0x142798440, the panels
+    /// 0x14048b4e2 and 0x140a2dd3e) and its flask bar is 8 wide; 0.5.5's is 5 wide.</summary>
+    public static int MaximumCharmSlots => Poe2Build.Is100 ? 6 : 3;
+
+    /// <summary>The open charm cells, by the client's own rules: a belt gives its local_charm_slots, 1 without the stat,
+    /// and its local_additional_charm_slots (0x142b9dd30); to it num_charm_slots and, from 100 tribute on,
+    /// num_charm_slots_+_if_you_have_at_least_100_tribute (0x142798440) of the worn items, passives and quests.</summary>
     private int CharmSlots()
     {
-        int slots = 0;
-        bool belt = false;
+        int slots = 0, tribute = 0, withTribute = 0;
+        void Count(string id, int value)
+        {
+            if (id == "num_charm_slots") slots += value;
+            else if (id == "tribute") tribute += value;
+            else if (id == "num_charm_slots_+_if_you_have_at_least_100_tribute") withTribute += value;
+        }
         foreach (byte row in ActiveRows)
             foreach (var worn in Equipment[row].Items)
                 if (_itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } t)
                 {
-                    belt |= t.ClassName == "Belt";
                     var stats = Poe2ItemProperties.Stats(worn.Item, t, _modTable, Poe2Uniques.Current, _itemTypesByHash).ToList();
                     if (stats.Count == 0)
                         stats = [.. (t.Implicits ?? []).SelectMany(m => m.Stats.Select(s => (s.Id, s.Max)))];
-                    slots += stats.Where(s => s.Id is "local_charm_slots" or "num_charm_slots").Sum(s => s.Value);
+                    foreach (var (id, value) in stats) Count(id, value);
+                    if (t.ClassName != "Belt") continue;
+                    int local = stats.Where(s => s.Id == "local_charm_slots").Sum(s => s.Value);
+                    slots += (local != 0 ? local : 1) + stats.Where(s => s.Id == "local_additional_charm_slots").Sum(s => s.Value);
                 }
-        return Math.Clamp(Math.Max(slots, belt ? 1 : 0), 0, 3);
+        foreach (var (id, _, value) in PassiveModifiers().Concat(_quests.RewardStats(_questFlags))) Count(id, value);
+        if (tribute >= 100) slots += withTribute;
+        return Math.Clamp(slots, 0, MaximumCharmSlots);
+    }
+
+    // The slots as the stat the client's flask bar unlocks its charm cells with: a virtual one, so the total is sent.
+    private IEnumerable<(string Id, uint Key, int Value)> CharmSlotModifier() =>
+        Poe2Build.Is100 && CharmSlots() is > 0 and var slots ? [("virtual_num_charm_slots", Poe2CharacterStats.CharmSlots, slots)] : [];
+
+    // An item as it leaves an inventory for another: off the flask bar it has no charges (KeywordPopups row 132 Flask:
+    // "Flasks can only hold charges while in a Flask slot"; ClientStrings 885 and 886 say it of flasks and charms).
+    private Item OffFlaskBar(Poe2Inventory from, Poe2Inventory.Entry entry)
+    {
+        if (from != _flasks) return entry.Item.Original ?? entry.Item;   // gloves worn as Fists of Stone are themselves again
+        _flaskChargeFraction.Remove((entry.X, entry.Y));
+        return entry.Item with { Charges = 0 };
     }
 
     // What the flask bar takes at a cell: a life flask at x 0, a mana flask at x 1, a charm at the open charm cells; row 0.
-    private bool FlaskBarAccepts(Poe2Items.ItemType? type, uint x, uint y)
+    internal bool FlaskBarAccepts(Poe2Items.ItemType? type, uint x, uint y)
     {
         if (type?.Flask is not { } f || y != 0) return false;
         return f.Type switch
         {
-            1 => x == 0,
-            2 => x == 1,
+            1 => x == 0 || x == 1 && EitherFlaskSlot,
+            2 => x == 1 || x == 0 && EitherFlaskSlot,
             Poe2Items.CharmFlaskType => x >= FirstCharmSlot && x < FirstCharmSlot + CharmSlots(),
             _ => false,
         };

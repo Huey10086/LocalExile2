@@ -1,6 +1,6 @@
 namespace GameServer.Data.Terrain.Generation;
 
-/// <summary>A pass of a master's Overlays file (.toy, <c>0x141ffca30</c>): which overlay passes run it (bits 1 and 2,
+/// <summary>A pass of a master's Overlays file (.toy, <c>0x141ffca30</c>): which overlay passes run it (bits 1, 2 and, in 1.0, 4,
 /// default both; leading "0" / "1" words), the order (Random 0, FileOrder 1, SizeOrder 2) and its groups: each
 /// room line in each allowed orientation adds its room's key turned by it to the group with that key and overlay
 /// flags (0x78-byte records: key, flags +0x4e, rooms +0x50, total weight +0x70).</summary>
@@ -60,7 +60,7 @@ sealed class Overlays
         foreach (var r in rooms)
             if (r.Descriptions.Count != 0) Mark(r.X, r.Y, r.X + r.Width, r.Y + r.Height, 0x10);
         // Bits 4 and 8 only for a room with a tag (room data +0x20: the length of the tag string at +0x10); the Azmeri
-        // arena's untagged maze rooms take overlays inside them.
+        // arena's untagged maze rooms take overlays inside them, and so do "special…" rooms, whose tag the reader drops.
         foreach (var r in rooms.Where(r => r.Room.Tag.Length != 0))
         {
             if (r.Room.Overlap == roomOverlap)
@@ -339,6 +339,8 @@ sealed class Overlays
                     ref var c = ref _grid.Corner(spot.X + u + _offsetX, spot.Y + v + _offsetY);
                     c.Ground = null;
                     c.Flags &= unchecked((byte)~1);
+                    // Build 27491293 (0x1423ff8e0): the vertices inside the spot lose their height too. 26744644 kept it.
+                    if (u > 0 && u < kw && v > 0 && v < kh) (c.Height, c.Flags) = (0, (byte)(c.Flags & ~2));
                 }
             _tiler.Tilise(chosen.Room, spot.X, spot.Y, o, fillGrounds: true, [], offset);
             Mark(spot.X + _offsetX, spot.Y + _offsetY, spot.X + _offsetX + kw, spot.Y + _offsetY + kh, 1);
@@ -489,9 +491,9 @@ sealed class Overlays
         return any;
     }
 
-    /// <summary><c>0x141ffa7b0</c> (with param 4 and 9 at 0): 0 when the key fits at map entry (x, y): the four corner
+    /// <summary><c>0x141ffa7b0</c> (with param 4 at 0): 0 when the key fits at map entry (x, y): the four corner
     /// grounds match (<c>0x141ffa470</c>; not all four only "different"), the height differences at the corners whose
-    /// grounds take heights agree, and every side inside the map matches the edges across it (<c>0x141ffa390</c>).</summary>
+    /// grounds take heights agree, and every side matches the edges across it (<c>0x141ffa390</c>).</summary>
     int KeyMatch(int x, int y, TileKey key)
     {
         int w = key.Width, h = key.Height;
@@ -510,10 +512,11 @@ sealed class Overlays
             if (keyOpen && mapOpen) diffs.Add(key.Heights[c] - corner.Height);
         }
         if (diffs.Count >= 2) return 10;
-        if (0 < y && !SideMatch(x, y, key, 0)) return 1;
-        if (0 < x && !SideMatch(x, y, key, 3)) return 4;
-        if (x + w < _grid.Width && !SideMatch(x, y, key, 1)) return 2;
-        if (y + h < _grid.Height && !SideMatch(x, y, key, 2)) return 3;
+        // The overlays pass a margin of 1 (PoE2 27491293 0x1423fe505), so a side on the map's own border counts too.
+        if (!SideMatch(x, y, key, 0)) return 1;
+        if (!SideMatch(x, y, key, 3)) return 4;
+        if (!SideMatch(x, y, key, 1)) return 2;
+        if (!SideMatch(x, y, key, 2)) return 3;
         return 0;
     }
 

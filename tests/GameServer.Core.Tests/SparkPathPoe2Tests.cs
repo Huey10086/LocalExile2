@@ -190,7 +190,7 @@ public class SparkPathPoe2Tests
         var sparks = s.LastSparks;
         Assert.Equal(4, sparks.Count);
         Assert.Equal([2, 3, 4, 5], sparks.Select(x => (int)x.Seed.Index));
-        Assert.All(sparks, x => Assert.Equal((ushort)0xffff, x.Seed.Sequence));
+        Assert.All(sparks, x => Assert.Equal((ushort)0x8001, x.Seed.Sequence));
         Assert.All(sparks, x => Assert.Equal(s.PlayerId, x.Seed.Owner));
         // Left to right over the fan: the first spark's first leg turns one way off the aim, the last the other way.
         Assert.True(sparks[0].Flight.Legs[0].To.Y < 200);

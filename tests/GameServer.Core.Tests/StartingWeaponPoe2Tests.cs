@@ -102,6 +102,32 @@ public class StartingWeaponPoe2Tests
     }
 
     [Fact]
+    public void The_shadow_gets_its_second_glass_shank_once_and_both_are_saved()
+    {
+        // Characters row 4: StartWeapons = [FourDagger1, FourDagger1].
+        var shank = new Poe2Items.ItemType("Metadata/Items/Weapons/OneHandWeapons/Daggers/FourDagger1", 2121, "Glass Shank", 0x51a2c3d4, 1, 3, 1, 1,
+            WoodenClub.Components, ItemClass: WoodenClub.ItemClass, Weapon: WoodenClub.Weapon, StartingClasses: [4, 4], Attack: new(400, 400), Wieldable: 5);
+        var types = new Dictionary<string, Poe2Items.ItemType> { [shank.Id] = shank, [WoodenClub.Id] = WoodenClub };
+        IReadOnlyList<SavedItem>? saved = null;
+        InstanceSessionPoe2 Enter(byte row, Poe2Items.ItemType weapon, IReadOnlyList<SavedItem>? items) =>
+            new(new PlayerObjectPoe2(200, 200, 58, ClassRow: row), itemTypes: types, weapon: weapon, items: items, onItems: s => saved = s);
+
+        var shadow = Enter(4, shank, null);
+        Assert.Equal(shank.Hash, Assert.Single(shadow.Weapon1).Item.TypeHash);
+        Assert.Empty(shadow.MainInventory);
+        var second = Assert.Single(shadow.Worn[Poe2Equipment.Offhand1Row]);
+        Assert.Equal(shank.Hash, second.Item.TypeHash);
+        Assert.Empty(Enter(6, WoodenClub, null).Worn[Poe2Equipment.Offhand1Row]);
+        Assert.Empty(Enter(4, shank, []).Worn[Poe2Equipment.Offhand1Row]);   // its items were saved: nothing is given again
+
+        shadow.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);   // the level is generated
+        shadow.Handle(Convert.FromHexString("002A00" + InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Offhand1Row).ToString("X8") + second.Id.ToString("X8") + "000000"), 0);
+        Assert.Equal(2, saved!.Count(i => i.TypeHash == shank.Hash));
+        var again = Enter(4, shank, saved);
+        Assert.Equal((1, 1), (again.Weapon1.Count, again.MainInventory.Count));
+    }
+
+    [Fact]
     public void A_weapon_also_grants_its_own_attack_as_a_weapon_set_one_skill()
     {
         var skills = Poe2StartingSkills.For(Warrior, WoodenClub);
@@ -129,7 +155,7 @@ public class StartingWeaponPoe2Tests
         int skills = enter.FindIndex(m => m[0] == 0 && m[1] == InstanceProtocolPoe2.SkillListId);
         Assert.True(skills >= 0);
         if (Poe2Build.Is101) Assert.Equal([0x00, 0x6a, 0, 7], enter[skills + 1]);
-        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, 13), enter[skills + (Poe2Build.Is101 ? 2 : 1)]);
+        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, (13, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType)), enter[skills + (Poe2Build.Is101 ? 2 : 1)]);
         Assert.DoesNotContain(bare.EnterWorld(), m => m[0] == 0x03 && m[1] == 0x24);
     }
 }

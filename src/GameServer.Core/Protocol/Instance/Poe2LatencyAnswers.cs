@@ -39,6 +39,12 @@ public sealed class Poe2LatencyAnswers
 
     public const string DefaultPath = "data/poe2/client-constants.json";
 
+    /// <summary>The same table as scripts/re/poe2/side_stream.py writes it, which reads the 1.0 client too.</summary>
+    public const string SideStreamPath = "data/poe2/side-stream.json";
+
+    /// <summary>Whether the ticks are answered. Env <c>Game_POE2_HEARTBEAT_ANSWER</c>, on unless "0".</summary>
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HEARTBEAT_ANSWER") != "0";
+
     private const string MaskSha256 = "0e88f29acc9cab88ee400ca78bbfeeeaebc333afb11f1ea9be3fd37aeb7cbc31";
 
     private readonly Salsa20 _carrier, _clientCarrier;
@@ -99,14 +105,16 @@ public sealed class Poe2LatencyAnswers
     public static bool IsTick(ReadOnlySpan<byte> message) =>
         message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == TickId;
 
-    /// <summary>The client's table from the generated file (scripts/re/poe2/client_constants.py), checked against its known
-    /// hash; null without the file or with other bytes in it, as wrong ones would stop the client.</summary>
-    public static byte[]? LoadMask(string path = DefaultPath)
+    /// <summary>The client's table from the generated file (scripts/re/poe2/client_constants.py, else side_stream.py's), checked
+    /// against its known hash; null without a file or with other bytes in it, as wrong ones would stop the client.</summary>
+    public static byte[]? LoadMask() => LoadMask(DefaultPath) ?? LoadMask(SideStreamPath, "mask");
+
+    public static byte[]? LoadMask(string path, string name = "HncMask")
     {
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(path));
-            byte[] mask = Convert.FromHexString(json.RootElement.GetProperty("HncMask").GetString() ?? "");
+            byte[] mask = Convert.FromHexString(json.RootElement.GetProperty(name).GetString() ?? "");
             return Convert.ToHexString(SHA256.HashData(mask)).Equals(MaskSha256, StringComparison.OrdinalIgnoreCase) ? mask : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException

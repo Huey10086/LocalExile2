@@ -31,12 +31,13 @@ public class GamepadSkillBarPoe2Tests
         return (slots, interact);
     }
 
+    // Before 1.0.1 Punch is on the left button, slot 0, unless something else is (InstanceSessionPoe2.Equipment.cs, PutHandSkillOnBar).
     // Expected 1.0.1 defaults for a bare-handed player. Check the entire list including
     // unbound pad actions. Learning a gem later must leave existing bindings alone.
     internal const ulong PunchSlots = (1UL << 2) | (1UL << 14) | (1UL << 17);
     internal static byte[] UnarmedList(IEnumerable<uint> skills, bool moveBound = false)
     {
-        var rows = skills.Select(id => (id, Poe2Build.Is101 && id == 0x102 ? PunchSlots : 0UL)).ToList();
+        var rows = skills.Select(id => (id, id != Poe2StartingSkills.PunchId ? 0UL : Poe2Build.Is101 ? PunchSlots : moveBound ? 0UL : 1UL)).ToList();
         rows.Add((0x20002909u, moveBound || Poe2Build.Is101 ? 1UL : 0UL));
         if (Poe2Build.Is101)
         {
@@ -57,7 +58,7 @@ public class GamepadSkillBarPoe2Tests
     public void A_new_character_can_attack_dodge_and_interact_with_a_gamepad()
     {
         var (slots, interact) = Bar(Session([]).EnterWorld());
-        if (!Poe2Build.Is101) { Assert.Empty(slots); Assert.Null(interact); return; }
+        if (!Poe2Build.Is101) { Assert.Equal([(0, Poe2StartingSkills.WeaponAttackId)], slots.Select(s => (s.Key, s.Value))); Assert.Null(interact); return; }
         Assert.Equal(Poe2StartingSkills.WeaponAttackId, slots[2]);
         Assert.Equal(Poe2StartingSkills.WeaponAttackId, slots[FirstPadSlot + (int)PadButton.X]);
         Assert.Equal(0x80080400u, slots[FirstPadSlot + (int)PadButton.B]);

@@ -68,6 +68,10 @@ public class AreaTransitionPoe2Tests
     }
 
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+    // The interaction with an exit, as the client's click on its label sends it (ExitClickPoe2Tests).
+    static byte[] Click(InstanceSessionPoe2 s, int exit, int x, int y) =>
+        Convert.FromHexString($"{InstanceSkillsPoe2.UseSkillId:X4}002000C2660408FF08{s.ExitId(exit):X8}{x:X8}{y:X8}");
+
     static readonly byte[] WalkEast = Convert.FromHexString("00630080B400000000"), Stop = Convert.FromHexString("0063000000000000");
 
     static InstanceSessionPoe2 Session(params AreaTransitionObjectPoe2[] exits) =>
@@ -96,27 +100,30 @@ public class AreaTransitionPoe2Tests
             exits: [exit], walkable: (x, _) => x <= 220);
         session.Handle(AreaGenerated, 0);
 
-        Assert.Empty(session.Tick(0));                       // 20 cells from the trigger at x 220
-        session.Handle(WalkEast, 0);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Clearfell)], session.Tick(3));   // stopped at x 220, 10 cells short
+        Assert.Empty(session.Tick(0));
+        session.Handle(Click(session, 0, 230, 200), 0);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), session.Tick(3));
         Assert.Same(exit, session.LeavingBy);
     }
 
     [Fact]
-    public void Walking_into_an_exit_changes_area_once_and_waits_for_the_client()
+    public void A_click_on_an_exit_changes_area_once_and_waits_for_the_client()
     {
         var exit = new AreaTransitionObjectPoe2(220, 200, Clearfell);
         var session = Session(exit);
         session.Handle(AreaGenerated, 0);
 
-        Assert.Empty(session.Tick(0));                       // 20 cells away
         session.Handle(WalkEast, 0);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Clearfell)], session.Tick(1.5));
+        Assert.Empty(session.Tick(2));                       // on the exit's own cell: being there takes nothing
+        session.Handle(Stop, 2);
+        Assert.Empty(session.Tick(2.1));
+        session.Handle(Click(session, 0, 220, 200), 2.2);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Clearfell)], session.Tick(2.3));
         Assert.Same(exit, session.LeavingBy);
-        Assert.Empty(session.Tick(1.6));
+        Assert.Empty(session.Tick(2.4));
         Assert.False(session.LeaveAcknowledged);
 
-        session.Handle(Convert.FromHexString("035500"), 2);
+        session.Handle(Convert.FromHexString("035500"), 3);
 
         Assert.True(session.LeaveAcknowledged);
     }
@@ -144,7 +151,7 @@ public class AreaTransitionPoe2Tests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_deliberate_first_walk_after_waiting_can_use_the_nearby_return_exit(bool waitForClient)
+    public void A_deliberate_first_click_after_waiting_can_use_the_nearby_return_exit(bool waitForClient)
     {
         var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
         session.WaitForClient = waitForClient;
@@ -152,7 +159,10 @@ public class AreaTransitionPoe2Tests
         if (waitForClient) session.Handle(Convert.FromHexString("022100"), 12);
         Assert.Empty(session.Tick(13));
         session.Handle(WalkEast, 13);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(13.3));
+        Assert.Empty(session.Tick(13.3));                                           // exits are taken by a click only
+        session.Handle(Stop, 13.3);
+        session.Handle(Click(session, 0, 208, 200), 13.4);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Town), session.Tick(13.5));
     }
 
     [Fact]
@@ -179,8 +189,8 @@ public class AreaTransitionPoe2Tests
         for (double t = 0; t < 0.8; t += 0.033) Assert.Empty(session.Tick(t));      // up to the exit itself
         session.Handle(Stop, 0.8);
         Assert.Empty(session.Tick(0.9));                                            // standing in it
-        session.Handle(WalkEast, 1);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(1.1));   // and on purpose
+        session.Handle(Click(session, 0, 208, 200), 1);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Town), session.Tick(1.1));  // and on purpose
     }
 
     /// <summary>Stopped within reach of the exit, the player leaves it: it is not taken, however it goes away.</summary>
@@ -202,25 +212,52 @@ public class AreaTransitionPoe2Tests
     }
 
     [Fact]
-    public void An_exit_beside_the_arrival_is_open_again_from_twice_its_reach()
+    public void An_exit_beside_the_arrival_is_not_taken_by_walking_back_to_it_but_by_a_click()
     {
         var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
         session.Handle(AreaGenerated, 0);
         session.Handle(WalkWest, 0);
         Assert.Empty(session.Tick(0.6));                                            // (194, 200), 14 cells away
         session.Handle(WalkEast, 0.6);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(1.7));
+        Assert.Empty(session.Tick(1.7));
+        session.Handle(Stop, 1.7);
+        session.Handle(Click(session, 0, 208, 200), 1.8);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Town), session.Tick(3));
     }
 
     [Fact]
-    public void An_arrival_beside_an_exit_takes_none_before_walking_out_of_reach()
+    public void Walking_past_exits_takes_none_of_them()
     {
         var session = Session(new AreaTransitionObjectPoe2(196, 200, Town), new AreaTransitionObjectPoe2(220, 200, Clearfell));
         session.Handle(AreaGenerated, 0);
 
-        Assert.Empty(session.Tick(0));                       // beside the exit back
         session.Handle(WalkEast, 0);
-        Assert.Empty(session.Tick(0.5));                     // (205, 200): out of reach of both
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Clearfell)], session.Tick(1.5));
+        for (int i = 0; i <= 50; i++) Assert.Empty(session.Tick(i * 0.1));
+
+        Assert.Null(session.LeavingTo);
+        Assert.True(session.Walk.Cell(5).X > 226);
+    }
+
+    [Fact]
+    public void An_exit_a_quest_flag_opens_is_there_once_the_flag_is()
+    {
+        // The Jungle Ruins' way to the Waterways (WaterwaysTransition: serialisation_start_flag G3_2_2EntranceOpened).
+        const string flag = "G3_2_2EntranceOpened";
+        var exit = new AreaTransitionObjectPoe2(220, 200, Clearfell, OpenFlag: flag);
+        var session = Session(exit);
+        byte[] created = InstanceProtocolPoe2.CreateObject(session.ExitId(0),
+            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), exit.Blob());
+
+        Assert.DoesNotContain(created, session.Handle(AreaGenerated, 0));
+        session.Handle(WalkEast, 0);
+        Assert.Empty(session.Tick(1.5));
+        session.Handle(Click(session, 0, 220, 200), 1.5);    // closed: there is nothing to click
+        Assert.DoesNotContain(InstanceProtocolPoe2.ChangeArea(Clearfell), session.Tick(1.55));
+        Assert.Null(session.LeavingBy);
+        session.Handle(Stop, 1.5);
+
+        Assert.Contains(created, session.BossQuestFlags([flag]));
+        session.Handle(Click(session, 0, 220, 200), 1.6);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), session.Tick(1.7));
     }
 }

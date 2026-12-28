@@ -111,9 +111,12 @@ catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundExcep
 
 static async Task Serve(LoginServerKeys keys)
 {
-    var accounts = new AccountService(SqliteAccountStore.Open());
+    var store = SqliteAccountStore.Open();
+    var accounts = new AccountService(store);
     Console.OutputEncoding = System.Text.Encoding.UTF8; // decoded wide strings
     GameServer.Core.Diagnostics.ServerLog.Install("auth");   // after the encoding: it wraps the console writer as it is
+    var gemTable = new Lazy<GameServer.Core.World.Poe2Gems>(() => GameServer.Core.World.Poe2Gems.Load());
+    foreach (string line in store.NameGems(() => gemTable.Value)) Console.WriteLine($"[auth] {line}");
     int port = int.TryParse(Environment.GetEnvironmentVariable("Game_LOGIN_PORT"), out var p) ? p : 20493;
     // The local Steam profile is a shared development identity. Never expose it over a network.
     var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
@@ -125,12 +128,15 @@ static async Task Serve(LoginServerKeys keys)
     var listener = new TcpListener(bind, port);
     listener.Start();
     var keyring = InstanceKeyring.LoadOrCreate(Environment.GetEnvironmentVariable("Game_INSTANCE_SECRET") ?? Path.Combine("data", "instance-secret.bin"));
-    // Use a stable seed unless a test requests another one.
-    uint fixedSeed = uint.TryParse(Environment.GetEnvironmentVariable("Game_SEED"), out var seed) ? seed : 1;
     bool laterActs = Environment.GetEnvironmentVariable("Game_POE2_LATER_ACTS") == "1";
+    var seedRule = GameServer.Core.World.InstanceRegistry.SeedRule(Environment.GetEnvironmentVariable("Game_SEED"),
+        Environment.GetEnvironmentVariable("Game_POE2_RANDOM_SEEDS"), GameServer.Core.World.ServerRandom.Create());
     var registry = new GameServer.Core.World.InstanceRegistry
     {
-        SeedFor = hash => laterActs ? GameServer.Core.World.Poe2Areas.CampaignSeed(hash, fixedSeed) : fixedSeed
+        // Noble Terraces generates on seed 1, so the Gateway's PlayableSeed would not replace it, but its boss exit is cut off.
+        SeedFor = laterActs ? hash => GameServer.Core.World.Poe2Areas.CampaignSeed(hash, seedRule(hash)) : seedRule,
+        QuestFlagsOf = character => accounts.FindCharacter(character)?.QuestFlags,
+        FirstId = uint.TryParse(Environment.GetEnvironmentVariable("Game_POE2_FIRST_INSTANCE"), out uint first) ? first : 1,
     };
     var directory = new InstanceDirectory(registry, accounts);
     _ = directory.ServeControlAsync(InstanceControl.Port);
@@ -150,7 +156,7 @@ static async Task Serve(LoginServerKeys keys)
     while (true)
     {
         TcpClient tcp;
-        try { tcp = await listener.AcceptTcpClientAsync(shutdown.Token); }
+        try { tcp = await GameServer.Core.Diagnostics.LocalAccept.NextAsync(listener.AcceptTcpClientAsync, "auth", shutdown.Token); }
         catch (OperationCanceledException) { listener.Stop(); break; }
         _ = Task.Run(() => HandleConnection(tcp, keys, accounts, keyring, directory, poe2));
     }
@@ -159,10 +165,11 @@ static async Task Serve(LoginServerKeys keys)
 static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountService accounts, InstanceKeyring keyring,
     InstanceDirectory directory, Poe2Login poe2)
 {
-    string peer = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
-    Console.WriteLine($"[auth] {peer} connected");
+    string peer = "?";
     try
     {
+        peer = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
+        Console.WriteLine($"[auth] {peer} connected");
         using (tcp)
         {
             var stream = tcp.GetStream();
@@ -220,7 +227,7 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 Console.WriteLine($"[auth] {peer} closed with {incoming.Undecoded.Count} bytes of an incomplete message");
         }
     }
-    catch (Exception ex) when (ex is IOException or SocketException or InvalidDataException or System.Security.Cryptography.CryptographicException)
+    catch (Exception ex)   // nothing awaits this task: what is not told here is told nowhere
     {
         Console.WriteLine($"[auth] {peer} error: {GameServer.Core.Diagnostics.ServerLog.Describe(ex)}");
     }

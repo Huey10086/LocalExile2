@@ -1,0 +1,120 @@
+# PoE2: objects that only the tiles place
+
+A tile's .tmd file can name objects that no room line (.arm) has. A walk-map capture records room lines only, so a type
+found only here is missing on the server unless it is added by name. The client creates the `no_serialise` and
+`client_only` types itself; the types below are the server's to send. Made from build 27491293 with
+`scripts/re/levelgen` (`poe2 tileobjects act1 --seeds 3`, `poe2 tileobjects later --seeds 1`): another seed can place
+further types, since a tile set holds more tiles than one level uses.
+
+Served today: the relic altar (MedallionUI), the shrine (KinarhaActivator), the wounded man, Leitis (ExecutionerFemaleNPC) and the three TreeOfSoulsNailStakes (`Poe2QuestTileTypes`),
+the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), and the chests. The rest falls into these groups:
+
+- **Chests** (`Metadata/Chests/...`, T2_WeaponDrop, LandmarkSwordChest): served since 2026-12-24 (`Poe2TileChests`),
+  with the model the client holds for the record ([poe2-npcs.md](poe2-npcs.md), "Where the client gets the model").
+- **Doors, gates and barriers** (TriggerableBlockage): each needs its opening condition first. One that never opens
+  blocks the level.
+- **Parts of a boss fight or an event** (medallions, StoneCircle, BeastCage, MudGolemWallAnimated, RoofTarget,
+  ArenaCrystal ...): need that fight's script.
+- **Switches and quest objects** (CryptSecretDoorSwitch, MausoleumSecretDoorSwitch, KnightGraveSword, TitanValley_Switch,
+  WaterGoddess ...): need the action behind the click.
+- **Spawners and markers** (MudGolemSpawnerBase, TombWallSpawner, TargetMarker1 ...): server-side only, nothing to draw.
+
+## Off the terrain
+
+A record has a height of its own. A tile NPC more than 20 world units off the terrain is served at it (`Game_POE2_TILE_HEIGHTS`,
+on; the same field as the cinders' and the boss objects'). That the real server does so too is inferred. All of them, from the
+generated levels of every served area (`TileNpcHeightsPoe2Tests`), with how far they are over the terrain:
+
+| Area | NPC | Over the terrain |
+|---|---|---|
+| G1_4, G1_15, G1_town | OldForestGlyph1, GargoyleGlyph, ClearfellPosting1 | 74, -94, 152 |
+| G2_4_3 | WaterGoddessNamed and WaterGoddessUnnamed, KethHalaniGlyph | 95, 147 |
+| G2_10_1, G4_1_1, G4_5_2 | JamanraQuarryGlyph, IsleOfKinGlyph01, WardenGlyph | 91, -117, 120 |
+| MapUberBoss_Monolith | MonolithEntranceGlyph | -63 |
+| MapUberBoss_Ritual | LunarisGlyph, SolarisGlyph, ViridiGlyph | -76, -79, -33 |
+
+The Water Goddess had no body in the client (lab 2026-12-27) because of it: `WaterGoddess.sm`'s box reaches 36.9 over her own
+place, her `.ao` scales it by 2.01, so on the terrain she ends 74 units up, inside an altar 95 high. No state of hers hides her.
+
+Open: chests and quest objects of tiles are still sent on the terrain. Off it by their records are, among others, the coffins of
+G5_14 and MapMezzanine (ProcessionChest, 50 to 120), TombWallChest_01 (G1_9, 83), T2_WeaponDrop (G1_5, 100), CisternBlockedGrate01
+(-180) and LandmarkSwordChest (G2_7, 1555: the sword a titan holds).
+
+## Act 1 (seeds 1 to 3)
+
+| Area | Types |
+|---|---|
+| G1_1 | `MiscellaneousObjects/TargetMarker1`, `Terrain/Gallows/Act1/1_1/Objects/EncampmentSpikeLadder`, `Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie` |
+| G1_3 | `Monsters/MudGolem/MudGolemWallAnimated`, `Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/MudGolemSpawnerBase01_02`, `Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/MudGolemSpawnerBase01_06`, `Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/MudGolemSpawnerBase02_011`, `Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/MudGolemSpawnerBase02_03`, `Terrain/Gallows/Act1/1_3/Objects/MudGolemSpawners/MudGolemSpawnerBase04_01` |
+| G1_4 | `NPC/Four_Act1/OldForestGlyph1`, `QuestObjects/Four_Act1/TreeOfSoulsRoots`, `Terrain/Gallows/Act1/1_4/Objects/BossRootDoor`, `Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1`, `Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2`, `Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3` |
+| G1_5 | `Terrain/Gallows/Act1/1_5/Objects/T2_WeaponDrop` |
+| G1_6, G1_10 | `Chests/GrimTangleBoulder1`, `Chests/GrimTangleBoulder2`, `Chests/GrimTangleBoulder3`, `Chests/GrimTangleBoulder4`, `Chests/GrimTangleBoulder5`, `Chests/GrimTangleBoulder6` |
+| G1_6 | `QuestObjects/Four_Act1/GrimTangleRoots` |
+| G1_7 | `Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoor`, `Terrain/Gallows/Act1/1_7/Objects/KnightGraveKnight`, `Terrain/Gallows/Act1/1_7/Objects/KnightGraveSword`, `Terrain/Gallows/Act1/1_7/Objects/Monument` |
+| G1_8 | `Terrain/Doodads/Woods/GraveyardDungeons/BossMedallions/BossMedallion`, `Terrain/Gallows/Act1/1_8/Objects/MausoleumSecretDoorSwitch`, `Terrain/Gallows/Act1/1_8/Objects/MausoleumSecretEntrance`, `Terrain/Maps/Crypt/Objects/CryptSecretDoor`, `Terrain/Maps/Crypt/Objects/CryptSecretDoorSwitch` |
+| G1_8, G1_9 | `Terrain/Doodads/Woods/GraveyardDungeons/BossMedallions/NormalMedallion` |
+| G1_9 | `Chests/GraveyardDungeonDungeonChests/TombWallChest_01`, `Terrain/Doodads/Woods/GraveyardDungeons/BossMedallions/BossMedallionTomb`, `Terrain/Gallows/Act1/1_9/Objects/TombWallCoffin`, `Terrain/Gallows/Act1/1_9/Objects/TombWallSpawner` |
+| G1_11 | `Terrain/Gallows/Act1/1_11/Objects/BossRootDoor` |
+| G1_12 | `Chests/CarverTribeWickerBasket01`, `Chests/CarverTribeWickerBasket02`, `Chests/CarverTribeWickerBasket03`, `Chests/EzomyteChest_01`, `Chests/EzomyteChest_02` |
+| G1_13_2 | `Monsters/GuillotineExecutioner/Objects/TortureDevice`, `NPC/Four_Act1/ExecutedMaleNPC`, `NPC/Four_Act1/ExecutionerFemaleNPC`, `Terrain/Gallows/Act1/1_13/Objects/ExplodingPigSpawner` |
+| G1_15 | `MiscellaneousObjects/Door`, `Monsters/Gargoyle/GargoyleBoss/GargoyleGlyph`, `Terrain/Gallows/Act1/1_15/Objects/BeastCage`, `Terrain/Gallows/Act1/1_15/Objects/StoneCircle` |
+| G1_town | `NPC/Four_Act1/ClearfellPosting1` |
+
+## Acts 2 to 4 and the interludes (seed 1)
+
+| Area | Types |
+|---|---|
+| G2_1 | `MiscellaneousObjects/HealingWell`, `Terrain/Gallows/Act2/2_1/Objects/DropRamp` |
+| G2_2 | `QuestObjects/Four_Act2/WraithEventChest`, `Terrain/Gallows/Act2/2_2/Objects/BossChainAnchor_1`, `Terrain/Gallows/Act2/2_2/Objects/BossChainAnchor_2`, `Terrain/Gallows/Act2/2_2/Objects/BossChainAnchor_3`, `Terrain/Gallows/Act2/2_2/Objects/BossDoor`, `Terrain/Gallows/Act2/2_2/Objects/SmashableProps` |
+| G2_3 | `Terrain/Gallows/Act2/2_3/Objects/AsalaPushStart` |
+| G2_4_1, G2_4_2, G2_4_3 | `Terrain/Gallows/Act2/2_4/Objects/SmallScarabSpawner` |
+| G2_4_2, G3_4, G3_6_1, G3_6_2, G3_11, G3_15, G4_5_2 | `MiscellaneousObjects/Door` |
+| G2_4_3 | `NPC/Four_Act2/KethHalaniGlyph`, `NPC/Four_Act2/WaterGoddessNamed`, `NPC/Four_Act2/WaterGoddessUnnamed`, `QuestObjects/Four_Act2/WaterGoddess_Fire`, `QuestObjects/Four_Act2/WaterGoddess_Flame`, `Terrain/Gallows/Act2/2_4_2/Objects/BossDoor`, `Terrain/Gallows/Act2/2_4_2/Objects/BossDoorOpen` |
+| G2_5_1 | `Monsters/BoneCultists/OgTheMangler/Objects/OgTheManglerEffigy` |
+| G2_5_1, G2_5_2 | `Terrain/Gallows/Act2/2_5_2/Objects/BossEntranceRune` |
+| G2_6 | `QuestObjects/Four_Act2/TitanValley_Switch`, `QuestObjects/Four_Act2/TitanValley_Switch2`, `QuestObjects/Four_Act2/TitanValley_Switch3`, `QuestObjects/Four_Act2/TitanValley_TitanActive1`, `QuestObjects/Four_Act2/TitanValley_TitanActive2`, `QuestObjects/Four_Act2/TitanValley_TitanActive3`, `QuestObjects/Four_Act2/TitanValley_TitanHands`, `Terrain/Gallows/Act2/2_6/Objects/MedallionUI` |
+| G2_7, G3_town, G4_3_2, G4_4_3 | `MiscellaneousObjects/Doodad_Distant_Max` |
+| G2_7 | `Monsters/TitanBoss/Objects/shatter1blocking`, `Monsters/TitanBoss/Objects/shatter2blocking`, `Monsters/TitanBoss/Objects/shatter3blocking`, `Monsters/TitanBoss/Objects/shatter4blocking`, `Monsters/TitanBoss/RoofTarget1`, `Monsters/TitanBoss/RoofTarget2`, `Monsters/TitanBoss/RoofTarget3`, `Monsters/TitanBoss/RoofTarget4`, `Terrain/Gallows/Act2/2_7/Objects/LandmarkSwordChest` |
+| G2_9_1, G2_9_2 | `Monsters/Kinarha/KinarhaSpawner` |
+| G2_9_1 | `Terrain/Gallows/Act2/2_9/Objects/DoorOpen`, `Terrain/Gallows/Act2/2_9/Objects/DoorRandom` |
+| G2_9_2 | `Monsters/MudBurrower/SpiresBurrower`, `Terrain/Gallows/Act2/2_9_2/Objects/CorpsePileDevourer`, `Terrain/Gallows/Act2/2_9_2/Objects/KinarhaActivationPoint`, `Terrain/Gallows/Act2/2_9_2/Objects/KinarhaActivator` |
+| G2_10_1 | `NPC/Four_Act2/JamanraQuarryGlyph` |
+| G2_10_2 | `Terrain/Doodads/Desert/Foundry/FoundryBossDoor/FoundryBossDoor`, `Terrain/Gallows/Act2/2_10_2/Objects/Foundry_ExplodableWall` |
+| G2_12 | `NPC/Four_Act2/TheCountess`, `Terrain/Gallows/Act2/2_12_2/Objects/ArenaCart`, `Terrain/Gallows/Act2/2_12_2/Objects/ArenaCartFront`, `Terrain/Gallows/Act2/2_12_2/Objects/BeastChained` |
+| G2_13 | `Terrain/Gallows/Act2/2_13/Objects/EntranceDoor`, `Terrain/Gallows/Act2/2_13/Objects/SanctumEntranceAltar` |
+| G3_2_1, G3_2_2, G3_3, G3_4, G3_5, G3_6_2 | `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_1`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_2`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_3`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_4`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_5`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalCrystal_6`, `MiscellaneousObjects/LeagueIncursionNew/IncursionPedestalEncounter` |
+| G3_2_2 | `Terrain/Gallows/Act3/3_2_2/Objects/BossEntranceDoor`, `Terrain/Gallows/Act3/3_2_2/Objects/BossExitDoor` |
+| G3_2_2, G3_3 | `Terrain/Jungle/JungleExterior/Waterway/Water/Jungle_Water`, `Terrain/Jungle/JungleExterior/Waterway/Water/Jungle_Water_Control_SluiceDam_Helper` |
+| G3_3 | `Terrain/Gallows/Act3/3_3/Objects/SlitheringSnakes` |
+| G3_4, G3_6_1, G3_6_2, G3_11, G3_15 | `Terrain/Jungle/VaalInterior/BreakableArchways/BreakableArchways` |
+| G3_6_1, G3_15 | `MiscellaneousObjects/ServerDoodadHidden` |
+| G3_6_1 | `Terrain/Gallows/Act3/3_6_1/Objects/BossKeyDoor`, `Terrain/Gallows/Act3/3_6_1/Objects/KeyDoor` |
+| G3_6_2 | `Terrain/Gallows/Act3/3_6_2/Objects/BossWallDebris`, `Terrain/Gallows/Act3/3_6_2/Objects/MachinariumArenaGate`, `Terrain/Gallows/Act3/3_6_2/Objects/MachinariumGenerator`, `Terrain/Gallows/Act3/3_6_2/Objects/MachinariumGeneratorButton` |
+| G3_9 | `Monsters/VaalForgeMaster/Objects/ForgeMasterDam`, `Terrain/Gallows/Act3/3_9/Objects/FlowGate`, `Terrain/Gallows/Act3/3_9/Objects/FlowingMetal`, `Terrain/Jungle/VaalInterior/Doors/BrutalistDoor` |
+| G3_10 | `Terrain/Gallows/Act3/3_10/Objects/DoorTrialmaster` |
+| G3_10_Airlock | `Terrain/Gallows/Act3/3_10/Objects/DoorUltimatum`, `Terrain/Gallows/Act3/3_10/Objects/UltimatumEntrancePedestal` |
+| G3_12 | `Monsters/BloodBathers/SunAura/SunAura`, `Monsters/BloodBathers/SunAura/SunAuraUpperFloor`, `Terrain/Dungeon/Ziggurat/Rubble/ZigguratDirectionalRubble`, `Terrain/Gallows/Act3/3_12/Objects/TimePortalLift` |
+| G3_17 | `Chests/DoryaniFloorChest_01`, `Chests/DoryaniFloorChest_03`, `Chests/DoryaniWallChest`, `Terrain/Gallows/Act3/3_17/Objects/AlvaDissectionTable`, `Terrain/Gallows/Act3/3_17/Objects/ArenaCrystal`, `Terrain/Gallows/Act3/3_17/Objects/BridgeAuto`, `Terrain/Gallows/Act3/3_17/Objects/DoorAuto`, `Terrain/Gallows/Act3/3_17/Objects/DoryaniArenaCrystalMechanism`, `Terrain/Gallows/Act3/3_17/Objects/DoryaniArenaPlatform`, `Terrain/Gallows/Act3/3_17/Objects/WalkwayAuto`, `Terrain/Gallows/Act3/3_17/Objects/WalkwayAutoBossEntry` |
+| G3_town | `Terrain/Gallows/Act3/3_town/Objects/SunkenDoor`, `Terrain/Gallows/Act3/3_town/Objects/Water_Plane_Town` |
+| G3_town, G3_14 | `Terrain/Gallows/Act3/3_town/Objects/SunkenDoorPast` |
+| G4_1_1 | `Monsters/Goblins/objects/ArenaBackDoor`, `Monsters/Goblins/objects/ArenaFrontDoor`, `NPC/Four_Act4/IsleOfKinGlyph01`, `Terrain/Gallows/Act4/4_1_1/Objects/BeastEncounterGate`, `Terrain/Gallows/Act4/4_1_1/Objects/GoblinMinerSpawner`, `Terrain/Gallows/Act4/4_1_1/Objects/RhoaEncounterGate`, `Terrain/Gallows/Act4/4_1_1/Objects/SulphiteObelisk` |
+| G4_2_1, G4_2_2 | `MiscellaneousObjects/Environment/Wave_BreakingSprayEmitterPoint` |
+| G4_2_2 | `Monsters/Pirates/objects/BarrelPlacedSecondary`, `Terrain/Gallows/Act4/4_2_2/Objects/DestructibleFlotsam`, `Terrain/Gallows/Act4/4_2_2/Objects/ExplodingShip`, `Terrain/Gallows/Act4/4_2_2/Objects/KaruiPrison` |
+| G4_2_2, G4_5_1, G4_6 | `Terrain/Gallows/Act4/4_2_2/Objects/RopeConnector` |
+| G4_3_1 | `Critters/Swallow/NestLoops/FlyRandom`, `Terrain/Gallows/Act4/4_3_1/Objects/ElephantSpawner` |
+| G4_3_1, G4_8b | `MiscellaneousObjects/AntiTallWallDoodad` |
+| G4_3_2 | `Chests/SirenCoralChest01` |
+| G4_4_1 | `Terrain/Gallows/Act4/4_4_1/Objects/LandmarkChestController`, `Terrain/Gallows/Act4/4_4_1/Objects/Landmark_Chest`, `Terrain/Gallows/Act4/4_4_1/Objects/SecretRoomMinimapIcon` |
+| G4_4_1, G4_4_2, G4_4_3 | `Terrain/Gallows/Act4/4_4_1/Objects/TotemWall` |
+| G4_4_1, G4_4_2 | `Terrain/Gallows/Act4/4_4_1/Objects/TotemWall_Trigger` |
+| G4_5_1 | `Terrain/Gallows/Act4/4_5_1/Objects/PrisonDoorClosed`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonDoorProx`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonSpawnerGround`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonSpawnerProwler`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonSpawnerProx`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonSpawnerUpper`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonTallWallDoorClosed_0`, `Terrain/Gallows/Act4/4_5_1/Objects/PrisonTallWallDoorClosed_270`, `Terrain/Gallows/Act4/4_5_1/Objects/TortureSpawnerGround`, `Terrain/Gallows/Act4/4_5_2/Objects/JusticeDoorLocked` |
+| G4_5_1, G4_5_2 | `Terrain/Gallows/Act4/4_5_1/Objects/PrisonTorchWall` |
+| G4_5_2 | `NPC/Four_Act4/WardenGlyph`, `Terrain/Gallows/Act4/4_5_2/Objects/PrisonBossDoor`, `Terrain/Gallows/Act4/4_5_2/Objects/SecretRoomMinimapIcon` |
+| G4_6 | `Terrain/Gallows/Act4/4_6/Objects/BridgeBuilder_Anchor`, `Terrain/Gallows/Act4/4_6/Objects/RopeConnector` |
+| G4_7 | `Critters/Seagull/SeagullNew` |
+| G4_8a, G4_8b | `Terrain/Gallows/Act4/4_8b/Objects/ChurchBackDoor`, `Terrain/Gallows/Act4/4_8b/Objects/ChurchFrontDoor` |
+| G4_8b | `Terrain/Gallows/Act4/4_8b/Objects/BellCosmeticAnimated`, `Terrain/Gallows/Act4/4_8b/Objects/BellExalted`, `Terrain/Gallows/Act4/4_8b/Objects/BellRegal`, `Terrain/Gallows/Act4/4_8b/Objects/BossRoomScaffolding/Scaffolding` |
+| G4_9_ | `MiscellaneousObjects/Environment/WaveSprayEmitterLong`, `MiscellaneousObjects/Environment/WaveSprayEmitterMedium` |
+| G4_10 | `Terrain/Gallows/Act4/4_12/Objects/PrecursorForge` |
+| G4_town, G4_ship | `Terrain/Gallows/Act4/4_town/Objects/ShipHelm` |
+| G4_town | `Terrain/Gallows/Act4/4_town/Objects/WakaHourua`, `Terrain/Gallows/Act4/4_town/Objects/WakaHourua_ActEnd` |

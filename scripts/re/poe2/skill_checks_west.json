@@ -1,0 +1,262 @@
+{
+ "BearFuryOfTheMountainPlayer": {
+  "open": "built after the client's class; not seen in the client; the client's roll of the way into a gap; the step towards the enemy; audit"
+ },
+ "BearRampagePlayer": {
+  "client": "seen",
+  "note": "lab: visible as a bear"
+ },
+ "BladeOfNightPlayer": {
+  "client": "seen",
+  "note": "lab: strikes, faint",
+  "open": "built at levels 1 and 20 with its Ambushing strike, no finished test run yet; the width of the swathe is ours until its clips are in player-clips.json; the Ambushing strike is not seen in the client"
+ },
+ "BladePlungePlayer": {
+  "open": "blood ground and Sand Disks of its explosions from the stances (their maker was not found in the client), the lightning share of a charged blade; not seen in the client"
+ },
+ "BladeVortexPlayer": {
+  "open": "the blades' message is not seen in the client (the lab's animated_knife.ao error is of the dagger EtherealBlade1 it wore); Electrified, Spectral and poisoned blades; two weapons; audit"
+ },
+ "ChannelledBloodiedBladePlayer": {
+  "client": "seen",
+  "note": "lab: sword strikes, dust; small"
+ },
+ "ChannelledSandScourPlayer": {
+  "client": "seen",
+  "note": "lab: sparks, a burst of sand light",
+  "open": "its Sand Disks are built and tested at levels 1 and 20, not seen in the client; audit"
+ },
+ "ChargedSlashPlayer": {
+  "client": "seen",
+  "note": "lab: lightning on the struck",
+  "open": "the bolt of a spin's hit at a blade charged for a second"
+ },
+ "ClusterTrapThrowPlayer": {
+  "open": "built and tested on the server at levels 1 and 20; its Impale and the bombs' bounces are not. Lab (4fc43b98): the burst was at the player and the bombs' explosions were not seen; the burst's place is corrected since, not seen again"
+ },
+ "ConcussiveTrapThrowPlayer": {
+  "client": "seen",
+  "note": "lab: trap lies, bursts (65503405)",
+  "open": "the embers message (0x30e) is not seen in the client, a grown gas cloud is not told to it; audit"
+ },
+ "ContingencyPlanPlayer": {
+  "open": "tested on the server; its stats go as the player's (our reading), not seen in the client"
+ },
+ "CyclonePlayer": {
+  "client": "seen",
+  "note": "lab: two swords whirl (prep-11)",
+  "open": "its blood waves and Sand Disks from the stances are built, not seen in the client"
+ },
+ "DetonatePlayer": {
+  "open": "that its ambush expends the Darkness is inferred; the client's stat for setting traps off is our reading; neither was seen from Stealth",
+  "client": "seen",
+  "note": "lab: visible (prep-11)"
+ },
+ "DuplicityPlayer": {
+  "open": "built from the text, the .geal and the clips; not seen in the client; the Shade's strike is withheld (duplicity_shade_strike)"
+ },
+ "EarthrendPlayer": {
+  "client": "seen",
+  "note": "lab: sparks along the ground"
+ },
+ "EchoingStrikesPlayer": {
+  "open": "no server code; refused by the server until the client was seen to take its record with stat 0x66bc, without which it ended (0x141cab309)"
+ },
+ "EclipsePlayer": {
+  "open": "built and tested at levels 1 and 20; its attacks ambush once the branch with Stealth is merged; the audit's check and the client are still to come"
+ },
+ "ElectrocutionTrapThrowPlayer": {
+  "open": "built and tested on the server at levels 1 and 20; the Electrified Impale is not",
+  "client": "seen",
+  "note": "lab: visible (prep-11)"
+ },
+ "EngagePlayer": {
+  "client": "seen",
+  "note": "lab: strike with a pale flash, very faint"
+ },
+ "EntanglePlayer": {
+  "open": "built after the client's class and tested at levels 1 and 20; the fissure's and the vines' messages are not seen in the client; the path is straight, the client's winds; audit",
+  "client": "seen",
+  "note": "lab: vines lie along the ground through the targets (09534a44)"
+ },
+ "EtherealKnivesPlayer": {
+  "client": "seen",
+  "note": "lab: somersault, thin knives fly",
+  "open": "the knives from Stealth and the count with two daggers are built, no finished test run yet; the backflip's way and projectile_target_location_forward_variance are missing"
+ },
+ "EvisceratePlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; the order in which its enemies are rolled for is ours"
+ },
+ "FerociousRoarMetaPlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; the socketed warcry's cost and missing cooldown are ours"
+ },
+ "FireTrapThrowPlayer": {
+  "open": "tested on the server at levels 1 and 20 only; not seen in the client; audit"
+ },
+ "FlameWallPlayer": {
+  "open": "the damage it adds to projectiles is built on fix/flame-wall (afd2f98d, FlameWallShotsPoe2Tests), not merged here; its quality has no test; its pieces and that damage are not yet seen in the client",
+  "server": [],
+  "client": ""
+ },
+ "FreezingTrapThrowPlayer": {
+  "client": "seen",
+  "note": "lab: thrown, lies on the ground, ice burst, targets frozen (65503405)",
+  "open": "tested on the server at levels 1 and 20 only; audit"
+ },
+ "FuriousSlamPlayer": {
+  "client": "seen",
+  "note": "lab: she turns into the bear and slams"
+ },
+ "HaemorrhagePlayer": {
+  "client": "seen",
+  "note": "lab: red burst on the target"
+ },
+ "LunarAssaultPlayer": {
+  "client": "seen",
+  "note": "lab: turns into the bear? (dark beast), ice at the strike"
+ },
+ "NightmarePlayer": {
+  "open": "built and tested at levels 1 and 20; ours: when Darkness infuses the demonic Shades and that the strike hits its target alone; the client is still to come",
+  "server": [
+   "NightmarePoe2Tests.Ten_Shades_fill_its_Glory_and_a_use_spends_it",
+   "NightmarePoe2Tests.It_makes_a_Shade_and_turns_all_of_them_into_demons_for_fifteen_seconds",
+   "NightmarePoe2Tests.A_demon_strikes_for_its_share_of_the_weapons_damage_at_its_pace",
+   "NightmarePoe2Tests.Darkness_spent_strengthens_the_demons_for_five_seconds"
+  ]
+ },
+ "NullTrapThrowPlayer": {
+  "client": "seen",
+  "note": "lab (4fc43b98): the trap is seen",
+  "open": "built and tested on the server at levels 1 and 20; its remnant is not"
+ },
+ "PerforatePlayer": {
+  "open": "the second drill with two weapons; the Blood Nova and Sand Disks are built, not seen in the client",
+  "client": "seen",
+  "note": "lab: visible (prep-11)"
+ },
+ "PestilentVolleyPlayer": {
+  "client": "seen",
+  "note": "lab: yellow-green burst"
+ },
+ "PoisonTrapThrowPlayer": {
+  "open": "tested on the server at levels 1 and 20 only",
+  "client": "seen",
+  "note": "lab: trap and gas (prep-11)"
+ },
+ "RainOfSteelPlayer": {
+  "client": "seen",
+  "note": "lab: visible (prep-11)"
+ },
+ "RollingMagmaPlayer": {
+  "client": "seen",
+  "note": "lab: she becomes a wyvern, magma balls"
+ },
+ "SandblastPlayer": {
+  "open": "built after the client's class and tested at levels 1 and 20; not seen in the client; audit"
+ },
+ "ShadowAssaultPlayer": {
+  "open": "built and tested at levels 1 and 20; the second hit of the Shade with two daggers and the client are still to come; the Ambushing final strike has no finished test run yet",
+  "server": [
+   "ShadowAssaultPoe2Tests.The_final_strike_leaves_a_Shade_that_dashes_through_what_stands_behind",
+   "ShadowAssaultPoe2Tests.The_other_Shades_repeat_the_dash_at_the_target",
+   "ShadowAssaultPoe2Tests.The_strikes_and_the_dash_deal_their_shares_of_the_weapons_damage"
+  ]
+ },
+ "ShadowExtractionPlayer": {
+  "open": "built and tested at levels 1 and 20; the spin's way forward, a Shade's second hit with two daggers and the client are still to come",
+  "server": [
+   "ShadowExtractionPoe2Tests.A_stronger_enemys_darkness_can_be_consumed_more_often",
+   "ShadowExtractionPoe2Tests.Darkness_on_the_enemy_becomes_a_Shade_that_backstabs_it",
+   "ShadowExtractionPoe2Tests.It_hits_at_each_contact_of_its_clip",
+   "ShadowExtractionPoe2Tests.Its_remnant_gives_three_Darkness",
+   "ShadowExtractionPoe2Tests.The_hits_the_explosion_and_the_backstab_deal_their_shares"
+  ]
+ },
+ "ShockAndAwePlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come"
+ },
+ "ShroudPlayer": {
+  "client": "seen",
+  "note": "lab: dark smoke round her"
+ },
+ "SlicingWindsPlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come"
+ },
+ "ThrashingVinesPlayer": {
+  "open": "built after the client's class; the vines' message is not seen in the client; audit"
+ },
+ "ThunderstormPlayer": {
+  "open": "built and tested at levels 1 and 20 (strikes, Drenched, overgrown plants); the wet buff is not seen in the client; audit"
+ },
+ "TornadoPlayer": {
+  "client": "seen",
+  "note": "lab: visible, moves about",
+  "open": "tested at levels 1 and 20; how much the slow grows towards the middle is not read, the client is not sent it; audit"
+ },
+ "ViperStrikePlayer": {
+  "client": "seen",
+  "note": "lab: green poison on the struck",
+  "open": "built at levels 1 and 20 with Virulent Burst and the empowered attacks, no finished test run yet; needs gems.json and player-clips.json regenerated; the burst is not seen in the client, nor is there a buff for the attacks left"
+ },
+ "VolcanoPlayer": {
+  "open": "not seen in the client since it was rebuilt; the projectiles' time in the air is inferred",
+  "server": [
+   "VolcanoPoe2Tests.It_stands_eight_seconds_where_it_was_aimed_and_needs_a_stage",
+   "VolcanoPoe2Tests.Holding_longer_makes_the_eruption_more_violent",
+   "VolcanoPoe2Tests.It_throws_projectiles_while_it_stands",
+   "VolcanoPoe2Tests.A_slam_makes_it_throw_more_and_the_tenth_ends_it"
+  ],
+  "client": ""
+ },
+ "WalkingCalamityPlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; where the meteors fall is ours"
+ },
+ "WeaverTrapThrowPlayer": {
+  "server": [
+   "TrapsPoe2Tests.Weavers_trap_throws_one_of_each_trap_in_it_and_spends_their_uses",
+   "TrapsPoe2Tests.Weavers_trap_hastens_the_cooldown_of_the_traps_in_it_as_its_level_says"
+  ],
+  "client": ""
+ },
+ "WhispersOfTheDamnedPlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come",
+  "server": [
+   "LinkedFatesPoe2Tests.An_empowered_attacks_chaos_takes_a_quarter_of_it_from_each_linked_monster",
+   "LinkedFatesPoe2Tests.Chaos_damage_over_time_is_shared_and_fire_is_not",
+   "LinkedFatesPoe2Tests.Its_duration_and_its_chaos_grow_with_the_level",
+   "LinkedFatesPoe2Tests.The_monsters_within_the_warcrys_radius_are_linked_for_its_duration"
+  ]
+ },
+ "WingBlastPlayer": {
+  "client": "seen",
+  "note": "lab: wyvern, gust"
+ },
+ "WolfArcticHowlPlayer": {
+  "server": [
+   "ArcticHowlPoe2Tests.On_herself_the_howl_is_aimed_at_her_own_cell"
+  ],
+  "open": "the client has not shown its howl yet (aim repaired after the lab's run); at level 1 the cold it adds to a slam is not tested; audit"
+ },
+ "WolfLunarBlessingPlayer": {
+  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; its bonus for the wolves of Wolf Pack and Predator's Mark is not built"
+ },
+ "WolfPouncePlayer": {
+  "client": "seen",
+  "note": "lab: wolf leaps, hits all"
+ },
+ "WorldcutterPlayer": {
+  "client": "seen",
+  "note": "lab: a wave of fire along the ground"
+ },
+ "WyvernDevourPlayer": {
+  "server": [
+   "DevourPoe2Tests.A_near_enemy_in_culling_range_is_eaten_without_a_leap_or_a_slam",
+   "DevourPoe2Tests.A_far_corpse_is_leapt_to_and_two_more_near_it_are_eaten"
+  ],
+  "client": ""
+ },
+ "WyvernFlameBreathPlayer": {
+  "client": "seen",
+  "note": "lab: fire breath (prep-11)"
+ }
+}

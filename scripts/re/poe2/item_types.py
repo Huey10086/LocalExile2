@@ -12,8 +12,10 @@ data needs.
   and charms.
 - Wave 70 per base: requirements {strength, dexterity, intelligence} (AttributeRequirements, left out when all are 0),
   block (ShieldTypes), spirit (ItemSpirit, the sceptres), weapon.reloadMs (crossbows), armour.movementPercent, and a
-  charm's flask.buffs [{id (BuffDefinitions), values}] (UtilityFlaskBuffs), and runeSockets (the .it chain's Sockets
+  charm's flask.buffs [{id (BuffDefinitions), values}] (UtilityFlaskBuffs) and flask.empowerment [{id, stats, word}] (CharmEmpowerments), and runeSockets (the .it chain's Sockets
   socket_info: the most augment sockets the base may have).
+- arrowLook: a quiver's ProjectileOverrides row (the arrow it shoots): the row whose arrow lies in the folder of the
+  quiver's own model (ItemVisualIdentity AOFile2) and whose Id is the look's with "Arrow".
 - hash: the row's HASH32, the item data's first u32 (the reader 0x1421ecfc0 looks the type up by it).
 - visualIdentity: the ItemVisualIdentity row's HASH16, the Base component's first u16 (0x1425a0e50).
 - components: the .it chain merged as ot_components.merge_items does for PoE1 (parent-first, nothing first, "client"
@@ -25,7 +27,7 @@ data needs.
 
 Every piece of equipment has itemClass, className, stance and wieldable (as the starting weapons below; what equipping it
 shows on the model and gives the hands, wave 39); a weapon has weapon (WeaponTypes) and attack (its class's basic attack,
-or null), an armour armour (ArmourTypes: armour, evasion, energyShield).
+or null), an armour armour (ArmourTypes: armour, evasion, energyShield, ward).
 
 A weapon that grants a skill by itself (ItemInherentSkills: wands, staves ...) has "grants": the skill's GrantedEffects row,
 name, cast time and per level [level, GEPL row, GESSPL row, minimum and maximum spell damage].
@@ -67,7 +69,9 @@ USABLE_QUEST_ITEM = "Metadata/Items/QuestItems/AbstractUsableQuestItem"
 # LocalStats, Mods), waystones (Metadata/Items/Maps/MapKeyTier*: Base, LocalStats, Mods, Quality, Map), precursor
 # tablets (Metadata/Items/TowerAugment/) and relics (Metadata/Items/Relics/).
 OTHER_PREFIXES = ("Metadata/Items/SoulCores/", "Metadata/Items/Jewels/", "Metadata/Items/Maps/MapKeyTier",
-                  "Metadata/Items/TowerAugment/", "Metadata/Items/Relics/")
+                  "Metadata/Items/TowerAugment/", "Metadata/Items/Relics/", "Metadata/Items/AssassinCoins/",
+                  "Metadata/Items/Sanctum/SanctumKey",   # the Djinn Barya
+                  "Metadata/Items/Ultimatum/UltimatumKeyNew")   # the Inscribed Ultimatum with an .it of its own
 
 
 def load(types):
@@ -185,7 +189,7 @@ def gear_values(bases):
                                         "attack": attacks.get(out[row].get("className"))})
     for a in dat.table("ArmourTypes"):
         row = a["BaseItemType"]
-        out.setdefault(row, {})["armour"] = {"armour": a["Armour"], "evasion": a["Evasion"], "energyShield": a["EnergyShield"],
+        out.setdefault(row, {})["armour"] = {"armour": a["Armour"], "evasion": a["Evasion"], "energyShield": a["EnergyShield"], **({"ward": a["Ward"]} if a["Ward"] else {}),
                                              **({"movementPercent": a["IncreasedMovementSpeed"]} if a["IncreasedMovementSpeed"] else {})}
     # Wave 70: a shield's or buckler's block chance (ShieldTypes Block, percent), a sceptre's Spirit (ItemSpirit), a
     # crossbow's reload time (WeaponTypes ReloadTime, ms) and every base's attribute requirements (AttributeRequirements:
@@ -258,6 +262,15 @@ def flask_values():
                                             **({"buffs": [{"id": buffs[utility[k]["BuffDefinition"]]["Id"],
                                                            "values": utility[k]["StatValues"]} for k in f["UtilityBuff"]]}
                                                if f["UtilityBuff"] else {})}}
+    # Wildwood Empowerment (Pragmatism): what a charm of this base gives while it is worn, its uniques (word: the name's
+    # Words HASH32, as in uniques.json) something else.
+    stats, templates, words = dat.table("Stats"), dat.table("BuffTemplates"), dat.table("Words")
+    for e in dat.table("CharmEmpowerments"):
+        t = templates[e["BuffTemplate"]]
+        buff = buffs[t["BuffDefinition"]]
+        out[e["_1"]]["flask"].setdefault("empowerment", []).append({
+            "id": buff["Id"], "stats": {stats[s]["Id"]: v for s, v in zip(buff["Stats"], t["Buff_StatValues"])},
+            **({"word": words[e["Word"]]["HASH32"]} if e["Word"] is not None else {})})
     ids = {r["Id"]: r["_row"] for r in dat.table("BaseItemTypes")}
     for c in dat.table("ComponentCharges"):
         row = ids.get(c["BaseItemTypesKey"])
@@ -269,15 +282,18 @@ def flask_values():
 def socketable_values():
     """Wave 70: a rune's, soul core's or talisman's SoulCores values, by BaseItemTypes row: its level requirement, type
     (SoulCoreTypes Id: Rune, SoulCore ...) and per SoulCoreStatCategories entry (the item it is socketed in: Martial
-    Weapon, Caster Weapon, Armour ...) the stats it gives, each {id, value}."""
-    stats, types = [r["Id"] for r in dat.table("Stats")], dat.table("SoulCoreTypes")
+    Weapon, Caster Weapon, Armour ...) the stats it gives, each {id, value}, with "fixed" where the item's "increased effect of
+    Socketed ..." leaves the value alone (the client's 0x142b5bba0: a yes-or-no stat, Semantic 4, or one not IsScalable)."""
+    rows, types = dat.table("Stats"), dat.table("SoulCoreTypes")
+    fixed = lambda k: {"fixed": True} if rows[k]["Semantic"] == 4 or not rows[k]["IsScalable"] else {}  # noqa: E731
     categories = dat.table("SoulCoreStatCategories")
     per_core = {}
     for s in dat.table("SoulCoreStats"):
         per_core.setdefault(s["SoulCore"], []).append(
             {"category": categories[s["StatCategory"]]["Id"] if s["StatCategory"] is not None else None,
              "itemClasses": categories[s["StatCategory"]]["TargetItemClasses"] if s["StatCategory"] is not None else [],
-             "stats": [{"id": stats[k], "value": v} for k, v in zip(s["Stats"], s["StatsValues"])]})
+             "stats": [{"id": rows[k]["Id"], "value": v, **fixed(k)} for k, v in zip(s["Stats"], s["StatsValues"])],
+             **({"bonded": [{"id": rows[k]["Id"], "value": v, **fixed(k)} for k, v in zip(s["BondedStats"], s["BondedStatsValues"])]} if s["BondedStats"] else {})})
     out = {}
     for c in dat.table("SoulCores"):
         out[c["BaseItemType"]] = {"socketable": {"level": c["RequiredLevel"],
@@ -336,6 +352,13 @@ def main():
     rows += [bases[i] for i in sorted(rewards - {r["_row"] for r in rows})
              if bases[i]["Name"] and not bases[i]["Name"].startswith("[")]
     visuals = dat.table("ItemVisualIdentity")
+    arrows = {r["Id"].rstrip("_"): r for r in dat.table("ProjectileOverrides")}
+
+    def arrow(look):
+        row = arrows.get(look["Id"].rstrip("_") + "Arrow")
+        folder = (look["AOFile2"] or "").rpartition("/")[0]
+        return {"arrowLook": row["_row"]} if row and row["_1"] and row["_1"][0].rpartition("/")[0] == folder else {}
+
     classes = dat.table("ItemClasses")
     tag_ids = [t["Id"] for t in dat.table("Tags")]
     stacks = {r["BaseItemType"]: r["StackSize"] for r in dat.table("CurrencyItems") if r["BaseItemType"] is not None}
@@ -372,6 +395,7 @@ def main():
                     **gear.get(r["_row"], {}), **starts.get(r["_row"], {}), **flasks.get(r["_row"], {}),
                     **grants.get(r["_row"], {}), **implicits.get(r["_row"], {}), **socketables.get(r["_row"], {}),
                     **waystones.get(r["_row"], {}),
+                    **(arrow(visuals[visual]) if visual is not None and r["Id"].startswith("Metadata/Items/Quivers/") else {}),
                     **({"runeSockets": sockets} if (sockets := rune_sockets(m["chain"])) is not None and "Mods" in m["components"] else {}),
                     **({"itemClass": r["ItemClass"], "className": classes[r["ItemClass"]]["Id"]}
                        if r["ItemClass"] is not None and r["_row"] not in gear and r["Id"].startswith(OTHER_PREFIXES + (FLASK_PREFIX,)) else {})})
@@ -382,4 +406,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

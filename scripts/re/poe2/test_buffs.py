@@ -1,23 +1,109 @@
-"""The buff table's list lengths: what an unmeasured implementation becomes, and how buff_impls.py reads client code.
+"""buffs.py and buff_impls.py without a client or game files.
 
-No client: the code below is made up, and pe2 (which opens the exe and needs capstone) and numpy are stand-ins.
+Guard: a buff list that fits neither the installed client nor its buff definitions, or leaves an implementation out, stops
+buffs.py with nothing written. ListReads and Registrations: how buff_impls.py reads client code, which is made up below; pe2
+(it opens the exe and needs capstone) and numpy are stand-ins.
+
+    python scripts/re/poe2/test_buffs.py          (or: python -m unittest discover scripts/re/poe2 -p "test_*.py")
 """
 from collections import namedtuple
 import contextlib
+import hashlib
 import importlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
 from types import ModuleType
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import buffs  # noqa: E402
+
+
+def row(k, name, impl="", **more):
+    return {"_row": k, "Id": name, "Invisible": False, "BuffVisual": None, "GrantedStats": [], "IsRecovery": False,
+            "Stats": [0], "Implementation": impl, "BuffCategory": 0, buffs.EXTRA: False, **more}
+
+
+ROWS = [row(0, "plain"), row(1, "contagion", "ContagionDebuff"), row(2, "chilled", "Chill", GrantedStats=[0, 0], IsRecovery=True, **{buffs.EXTRA: True}), row(3, "no_length", "ByAnIndex")]
+RAW = b"the file of the definitions"
+CLIENT = "6a1b2c3d-5000000"
+MADE = {"client": CLIENT, "definitions": hashlib.sha256(RAW).hexdigest()[:16], "none": ["Chill"], "lists": {"ContagionDebuff": 8, "ByAnIndex": None}}
+
+
+def exe(client):
+    """The head of an exe that client_of reads: the linker's time and the image size."""
+    time, size = (int(p, 16) for p in client.split("-"))
+    head = bytearray(4096)
+    struct.pack_into("<I", head, 0x3c, 0x80)
+    struct.pack_into("<I", head, 0x80 + 8, time)
+    struct.pack_into("<I", head, 0x80 + 24 + 56, size)
+    return bytes(head)
+
+
+class Guard(unittest.TestCase):
+    def run_with(self, made, installed=CLIENT):
+        """(what buffs.py stopped with or None, the file it wrote or None) for a buff-lists.json."""
+        with tempfile.TemporaryDirectory() as folder:
+            def path(name, content=None):
+                full = os.path.join(folder, name)
+                if content is not None:
+                    with open(full, "wb") as f:
+                        f.write(content)
+                return full
+            if installed:
+                path("PathOfExileSteam.exe", exe(installed))
+            lists, out = path("buff-lists.json", json.dumps(made).encode()), path("buffs.json")
+            table = {"BuffDefinitions": ROWS, "Stats": [{"Id": "some_stat"}]}
+            raw = path("definitions", RAW)
+            stopped = None
+            with mock.patch.multiple(buffs, LISTS=lists, OUT=out), mock.patch.object(sys, "argv", ["buffs.py"]), \
+                    mock.patch.multiple(buffs.dat, BUNDLES=path("Bundles2"), table=table.__getitem__, cached=lambda _: raw), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    buffs.main()
+                except SystemExit as e:
+                    stopped = str(e)
+            if not os.path.exists(out):
+                return stopped, None
+            with open(out, encoding="utf-8") as f:
+                return stopped, json.load(f)
+
+    def assert_stops(self, made, why, installed=CLIENT):
+        stopped, wrote = self.run_with(made, installed)
+        self.assertIsNotNone(stopped)
+        self.assertIn(why, stopped)
+        self.assertIsNone(wrote)
+
+    def test_a_list_that_fits_gives_each_row_its_length(self):
+        for installed in (CLIENT, None):   # without an exe beside the bundles the definitions decide alone
+            stopped, wrote = self.run_with(MADE, installed)
+            self.assertIsNone(stopped)
+            self.assertEqual((CLIENT, len(ROWS)), (wrote["client"], wrote["checked"]))
+            # None: no length is safe. Not 0, which would let the buff out with an empty list.
+            self.assertEqual([("plain", 0), ("contagion", 8), ("chilled", 0), ("no_length", None)], [(r["id"], r["list"]) for r in wrote["rows"]])
+            self.assertEqual([(0, False), (0, False), (2, True), (0, False)], [(r["values"], r["extra"]) for r in wrote["rows"]])
+
+    def test_an_empty_measurement_stops_it(self):
+        for missing in ("lists", "none", "client"):
+            with self.subTest(missing):
+                self.assert_stops({**MADE, missing: type(MADE[missing])()}, "does not say which client")
+                self.assert_stops({k: v for k, v in MADE.items() if k != missing}, "does not say which client")
+
+    def test_another_clients_measurement_stops_it(self):
+        self.assert_stops({**MADE, "definitions": "0" * 16}, "other buff definitions")
+        self.assert_stops(MADE, "installed is 6a1b2c3e-5000000", installed="6a1b2c3e-5000000")
+
+    def test_an_implementation_nobody_measured_stops_it_and_is_named(self):
+        self.assert_stops({**MADE, "lists": {"ContagionDebuff": 8}}, "nothing about ByAnIndex")
+
 
 BASE, TEXT, RDATA, UNWIND = 0x140000000, 0x140001000, 0x140200000, 0x140300000   # the tool's NOP is in the text
 Insn = namedtuple("Insn", "address mnemonic op_str target", defaults=(None,))
@@ -51,6 +137,7 @@ class Client:
         starts = sorted(self.functions)
         pe2 = ModuleType("pe2")
         pe2.BASE, pe2._text, pe2._tv, pe2._tvs, pe2.md = BASE, b"", TEXT - BASE, RDATA - TEXT, None
+        pe2.data, pe2.va = b"", None
         pe2.SECTIONS = {".text": (TEXT - BASE, RDATA - TEXT, 0, 0), ".rdata": (RDATA - BASE, 0x10000, 0, 0)}
         pe2._begins = [s - BASE for s in starts]
         pe2._pd = {(i, k): v for i, s in enumerate(starts) for k, v in enumerate((s - BASE, self.bounds(s)[1] - BASE, UNWIND - BASE + i))}
@@ -69,6 +156,7 @@ class Client:
             sys.modules.pop("buff_impls", None)
             tool = importlib.import_module("buff_impls")
             sys.modules.pop("buff_impls")
+        tool.REGISTER, tool.NOP = TEXT + 0xe00, TEXT + 0xf00
         tool._calls_to = lambda t: [x.address for f in self.functions.values() for x in f if x.mnemonic == "call" and x.op_str == hex(t)]
         return tool
 
@@ -163,54 +251,34 @@ class Registrations(unittest.TestCase):
     def test_names_come_from_the_function_or_the_helpers_caller(self):
         tool = self.client().tool()
         with patch.object(tool, "MIN_REGISTRATIONS", 4):
-            self.assertEqual(tool.registrations(), {"First": G, "Second": H, "FromTheCaller": G, "Own": F})
+            self.assertEqual(tool.registrations(), {"First": [G], "Second": [H], "FromTheCaller": [G], "Own": [F]})
 
     def test_a_client_of_another_build_is_an_error_and_not_an_empty_measurement(self):
-        with self.assertRaisesRegex(SystemExit, "another build"):
+        with self.assertRaisesRegex(SystemExit, "registers them another way"):
             self.client().tool().registrations()
         with self.assertRaisesRegex(SystemExit, "factory"):
-            self.client().tool().needs("First", {"First": None})
-        self.assertIsNone(self.client().tool().needs("Unregistered", {"First": G}))
+            self.client().tool().needs("First", {"First": [None]})
+        self.assertEqual(0, self.client().tool().needs("Unregistered", {"First": [G]}))   # the client makes no object
+
+    def test_a_name_registered_twice_needs_what_the_longer_factory_reads(self):
+        client = Client()
+        client.add(F, LIST, ("mov", "ecx, dword ptr [rax]"))
+        client.add(G, LIST, ("mov", "ecx, dword ptr [rax + 0xc]"))
+        client.add(H, LIST, ("mov", "ecx, dword ptr [rax + rbx*4]"))
+        tool = client.tool()
+        self.assertEqual(4, tool.needs("Twice", {"Twice": [F, G]}))
+        self.assertIsNone(tool.needs("ByAnIndex", {"ByAnIndex": [F, H]}))
 
 
-class Table(unittest.TestCase):
-    SIZE = 0x110
-
-    def generate(self, *implementations, lists):
-        """Runs buffs.py on BuffDefinitions rows with these implementations. Returns the entries and what it prints."""
-        rows = [{"_row": i, "_size": self.SIZE, "Id": f"buff{i}", "Invisible": False, "BuffVisual": None, "GrantedStats": [], "IsRecovery": False,
-                 "Stats": [0], "Implementation": name} for i, name in enumerate(implementations)]
-        with tempfile.TemporaryDirectory() as tmp:
-            raw, listed, out = Path(tmp) / "raw", Path(tmp) / "lists.json", Path(tmp) / "data/buffs.json"
-            raw.write_bytes(bytes(4 + self.SIZE * len(rows)))
-            listed.write_text(json.dumps(lists))
-            log = io.StringIO()
-            with patch.object(buffs.dat, "table", lambda t: rows if t == "BuffDefinitions" else [{"Id": "a_stat"}]), \
-                    patch.object(buffs.dat, "cached", lambda name: str(raw)), patch.object(buffs, "LISTS", str(listed)), \
-                    patch.object(buffs, "OUT", str(out)), patch.object(sys, "argv", ["buffs.py"]), contextlib.redirect_stderr(log):
-                buffs.main()
-            return json.loads(out.read_text()), log.getvalue()
-
-    def test_an_implementation_nobody_measured_is_unknown_and_named(self):
-        rows, log = self.generate("Needs", "NeedsNothing", "", None, "Unmeasured", lists={"Needs": 8, "NeedsNothing": 0})
-        self.assertEqual([r["list"] for r in rows], [8, 0, 0, 0, None])
-        self.assertEqual([r["implementation"] for r in rows], ["Needs", "NeedsNothing", "", "", "Unmeasured"])
-        self.assertIn("1 implementations are not in buff-lists.json", log)
-        self.assertIn("Unmeasured", log)
-        rows, log = self.generate("Needs", "", lists={"Needs": 8})
-        self.assertNotIn("not in buff-lists.json", log)
-
-    def test_an_empty_list_file_makes_no_implementation_safe(self):
-        rows, _ = self.generate("ContagionDebuff", "Chill", "", lists={})
-        self.assertEqual([r["list"] for r in rows], [None, None, 0])
-
+class CheckedIn(unittest.TestCase):
     def test_the_checked_in_lengths(self):
-        lists = json.loads((HERE / "buff-lists.json").read_text(encoding="utf-8"))
-        self.assertTrue(all(isinstance(n, int) and 0 <= n < 64 for n in lists.values()))
+        made = json.loads((HERE / "buff-lists.json").read_text(encoding="utf-8"))
+        lists = {**dict.fromkeys(made["none"], 0), **made["lists"]}
+        self.assertTrue(all(n is None or isinstance(n, int) and 0 <= n < 64 for n in lists.values()))
         self.assertGreater(len(lists), 400)
-        self.assertEqual({k: lists[k] for k in ("ContagionDebuff", "LunarBlessingBuff", "Chill", "Ignite")},
-                         {"ContagionDebuff": 8, "LunarBlessingBuff": 3, "Chill": 0, "Ignite": 0})
+        self.assertEqual({k: lists[k] for k in ("ContagionDebuff", "LunarBlessingBuff", "Chill", "Ignite", "TempestBellComboTracker")},
+                         {"ContagionDebuff": 8, "LunarBlessingBuff": 3, "Chill": 0, "Ignite": 0, "TempestBellComboTracker": 2})
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main()

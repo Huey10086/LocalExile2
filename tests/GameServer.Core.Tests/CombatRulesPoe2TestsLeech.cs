@@ -9,11 +9,11 @@ namespace GameServer.Core.Tests;
 /// the hit on and not after death; and the instant recovery without the rules.</summary>
 public class CombatRulesPoe2TestsLeech
 {
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
     const int MaximumLife = 5800, MaximumMana = 4800;
-    // A strike of 100 physical leeches 400 % of it as life and as mana. A second gives 2 % of a pool: 116 and 96.
+    // A strike of 100 physical leeches 400 % of it as life and as mana, each in LeechSeconds.
     const int LifeLeech = 400, ManaLeech = 400;
-    const double LifePerSecond = MaximumLife * Poe2CombatRules.LeechRatePerSecond;
+    const double LifePerSecond = LifeLeech / Poe2CombatRules.LeechSeconds;
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
     static readonly string[] Types = ["Attack", "Melee", "MeleeSingleTarget"];
     static readonly Poe2Items.ItemType Club =
@@ -52,7 +52,7 @@ public class CombatRulesPoe2TestsLeech
         return session;
     }
 
-    sealed class NoCriticals : Random
+    sealed class NoCriticals() : Random(1)
     {
         public override double NextDouble() => 0.999;
     }
@@ -72,20 +72,22 @@ public class CombatRulesPoe2TestsLeech
 
     static int Dealt(InstanceSessionPoe2 session) => 1_000_000 - session.MonsterLife(0);
 
-    // Two strikes whose leech overlaps, on the same frames up to 2 s, then the pools given.
-    static InstanceSessionPoe2 Leeching(int life, int mana)
+    // Two strikes whose leech overlaps, on the same frames up to the second hit, then the pools given; and the time.
+    static (InstanceSessionPoe2 Session, double Now) Leeching(int life, int mana)
     {
         var session = InWorld(1000, 0);
         Strike(session, 0);
-        for (int k = 0; k <= 100; k++)
+        int k = 0;
+        for (; Dealt(session) < 200; k++)
         {
-            if (k == 50) Strike(session, 1);
+            Assert.True(k < 100, "the second strike never landed");
+            if (k == 40) Strike(session, 0.8);
             session.Tick(k * 0.02);
         }
         Assert.Equal(200, Dealt(session));
-        Assert.True(session.LeechLeft.Life > LifeLeech && session.LeechLeft.Mana > ManaLeech, $"{session.LeechLeft}");
+        Assert.Equal(4, ((System.Collections.ICollection)WornStats.Get(session, "_leech")!).Count);     // the first still runs, of each pool
         SetPools(session, life, mana);
-        return session;
+        return (session, (k - 1) * 0.02);
     }
 
     [Theory]
@@ -95,23 +97,24 @@ public class CombatRulesPoe2TestsLeech
     [InlineData(MaximumLife, MaximumMana)]                // both are from the start
     public void Small_steps_and_one_long_step_recover_the_same(int life, int mana)
     {
-        var small = Leeching(life, mana);
-        var one = Leeching(life, mana);
+        var (small, from) = Leeching(life, mana);
+        var (one, _) = Leeching(life, mana);
         double left = small.LeechLeft.Life;
         Assert.Equal(small.LeechLeft, one.LeechLeft);
 
-        for (int k = 1; k <= 199; k++)
+        for (int k = 1; k <= 60; k++)          // beyond the end of the first one, within the second
         {
-            small.Tick(2 + k * 0.01);
+            small.Tick(from + k * 0.01);
             Assert.InRange(small.PlayerLife, 0, MaximumLife);
             Assert.InRange(small.PlayerMana, 0, MaximumMana);
         }
-        one.Tick(3.99);
+        one.Tick(from + 60 * 0.01);
 
         Assert.Equal((small.PlayerLife, small.PlayerMana), (one.PlayerLife, one.PlayerMana));
         Assert.Equal(small.LeechLeft.Life, one.LeechLeft.Life, 6);
         Assert.Equal(small.LeechLeft.Mana, one.LeechLeft.Mana, 6);
         // Nothing is left of a leech whose pool is full, and of one still running all but what the pool got.
+        if (life == 100) Assert.True(one.LeechLeft.Life > 0);
         if (life == 100) Assert.Equal(left - one.LeechLeft.Life, one.PlayerLife - life, 1d);
         if (life != 100) Assert.Equal((MaximumLife, 0d), (one.PlayerLife, one.LeechLeft.Life));
         if (mana != 0) Assert.Equal((MaximumMana, 0d), (one.PlayerMana, one.LeechLeft.Mana));
@@ -139,12 +142,12 @@ public class CombatRulesPoe2TestsLeech
     [Fact]
     public void A_full_pool_ends_its_leech_for_good()
     {
-        var session = Leeching(MaximumLife - 50, 0);
-        session.Tick(3);
+        var (session, now) = Leeching(MaximumLife - 50, 0);
+        session.Tick(now + 0.5);
         Assert.Equal((MaximumLife, 0d), (session.PlayerLife, session.LeechLeft.Life));
 
         SetPools(session, 1000, 0);
-        session.Tick(4);
+        session.Tick(now + 1);
         Assert.Equal(1000, session.PlayerLife);
     }
 

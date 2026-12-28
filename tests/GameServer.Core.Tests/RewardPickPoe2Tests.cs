@@ -43,7 +43,7 @@ public class RewardPickPoe2Tests
             offers: [new("TheMiller", "MillerRewardTaken", [(gem, 1, 1)], Row: 0)]);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6),
             walkSpeed: 10, levelStarts: [0, 100], itemTypes: types, gold: 100, serverObjects: [Poe2ServerObjects.Of(npc, 210, 200)],
-            questFlags: ["MillerDefeated"], quests: quests, area: Poe2Areas.ById("G1_town")) { RewardWindow = true };
+            questFlags: ["MillerDefeated", "Met-Renly"], quests: quests, area: Poe2Areas.ById("G1_town")) { RewardWindow = true };
         session.VendorStocks.Set(Poe2Shops.ShopRow(renly), new(renly, 1, [new("Supplies", [new(scroll, 1, 25)])]));
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         TalkToRenly(session, 0);
@@ -107,7 +107,7 @@ public class RewardPickPoe2Tests
     sealed class Saved
     {
         public IReadOnlyList<SavedItem> Items = FullBackpack();
-        public IReadOnlyCollection<string> Flags = ["MillerDefeated"];
+        public IReadOnlyCollection<string> Flags = ["MillerDefeated", "Met-Renly"];
         public uint Gold = 100;
         public int Writes;
         public int Gems => Items.Count(i => i.TypeHash == RewardTypes[Gem].Hash);
@@ -115,11 +115,11 @@ public class RewardPickPoe2Tests
     }
 
     // The record's character enters the camp. The offer pays 50 gold with its one gem.
-    static InstanceSessionPoe2 EnterCamp(Saved saved)
+    static InstanceSessionPoe2 EnterCamp(Saved saved, string[]? start = null)
     {
         var npc = new Poe2ServerObjects.ObjectType(Renly,
             ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"],
-            Talk: [new(1, "QuestReward", Requires: ["MillerDefeated"], Excludes: ["MillerRewardTaken"], Offer: "TheMiller")], NpcRow: 275);
+            Talk: [new(1, "QuestReward", Requires: ["MillerDefeated"], Excludes: ["MillerRewardTaken"], Start: start, Offer: "TheMiller")], NpcRow: 275);
         var quests = new Poe2Quests(["MillerDefeated", "MillerRewardTaken"], [new("G1_town", 0x3f70, 1, true)],
             offers: [new("TheMiller", "MillerRewardTaken", [(Gem, 1, 1)], Gold: 50, Row: 0)]);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6),
@@ -140,11 +140,12 @@ public class RewardPickPoe2Tests
         return Assert.Single(session.RewardChoices);
     }
 
-    // The pick is refused: no answer, no save, and the choice stays open.
-    static void AssertRefused(InstanceSessionPoe2 session, Saved saved, byte[] pick, double at)
+    // The pick is refused: no save, and the choice stays open. No answer, but for want of room the character says so.
+    static void AssertRefused(InstanceSessionPoe2 session, Saved saved, byte[] pick, double at, bool noRoom = false)
     {
         var (before, open, writes) = (saved.State, session.RewardChoices, saved.Writes);
-        Assert.Empty(session.Handle(pick, at));
+        byte[][] answer = noRoom ? [InstanceSessionPoe2.InventoryFull()] : [];
+        Assert.Equal(answer, session.Handle(pick, at));
         Assert.Equal((before, writes), (saved.State, saved.Writes));
         Assert.Equal(open, session.RewardChoices);
         Assert.Equal(before.Gold, session.Gold);
@@ -179,8 +180,8 @@ public class RewardPickPoe2Tests
         var session = EnterCamp(saved);
         byte[] pick = Place(0xb6, AskForReward(session, 0));
 
-        AssertRefused(session, saved, pick, 5);
-        AssertRefused(session, saved, pick, 6);
+        AssertRefused(session, saved, pick, 5, noRoom: true);
+        AssertRefused(session, saved, pick, 6, noRoom: true);
         LiftSlab(session, x, y, 7);
         Assert.NotEmpty(session.Handle(pick, 8));
         AssertPaid(session, saved, x, y);
@@ -194,7 +195,7 @@ public class RewardPickPoe2Tests
         var saved = new Saved();
         var session = EnterCamp(saved);
         uint old = AskForReward(session, 0);
-        AssertRefused(session, saved, Place(0xb6, old), 5);
+        AssertRefused(session, saved, Place(0xb6, old), 5, noRoom: true);
         session.Handle(Goodbye, 6);
         Assert.Empty(session.RewardChoices);
         LiftSlab(session, 3, 2, 7);
@@ -207,16 +208,42 @@ public class RewardPickPoe2Tests
         AssertPaid(session, saved, 3, 2);
     }
 
+    // The Beast's and Lumerius' loot caches, Varek's weapon cache, Prospero's offer: the option's start flag is the offer's
+    // "taken" flag (BeastLootSeen), which also closes the option.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_cache_closed_without_a_pick_offers_its_reward_again(bool refusedFirst)
+    {
+        string[] start = ["MillerRewardTaken"];
+        var saved = new Saved();
+        var first = EnterCamp(saved, start);
+        uint choice = AskForReward(first, 0);
+        if (refusedFirst) AssertRefused(first, saved, Place(0xb6, choice), 5, noRoom: true);
+        first.Handle(Goodbye, 6);
+        Assert.False(saved.State.Taken);
+        AskForReward(first, 7);
+
+        var second = EnterCamp(saved, start);
+        byte[] pick = Place(0xb6, AskForReward(second, 0));
+        LiftSlab(second, 3, 2, 5);
+        Assert.NotEmpty(second.Handle(pick, 6));
+        AssertPaid(second, saved, 3, 2);
+        TalkToRenly(second, 7);
+        Assert.Empty(second.Handle(Reward, 11));
+        Assert.Empty(second.RewardChoices);
+    }
+
     [Fact]
     public void A_refused_reward_survives_a_new_login_and_a_paid_one_does_not_come_back()
     {
         var saved = new Saved();
         var first = EnterCamp(saved);
-        AssertRefused(first, saved, Place(0xb6, AskForReward(first, 0)), 5);
+        AssertRefused(first, saved, Place(0xb6, AskForReward(first, 0)), 5, noRoom: true);
 
         var second = EnterCamp(saved);
         byte[] pick = Place(0xb6, AskForReward(second, 0));
-        AssertRefused(second, saved, pick, 5);
+        AssertRefused(second, saved, pick, 5, noRoom: true);
         LiftSlab(second, 3, 2, 6);
         Assert.NotEmpty(second.Handle(pick, 7));
         AssertPaid(second, saved, 3, 2);

@@ -1,0 +1,148 @@
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Core.Tests;
+
+/// <summary>Each drop lies on a free, reachable cell of its own round the place (<see cref="Poe2DropCells"/>).</summary>
+public class DropCellsPoe2Tests
+{
+    static readonly (int X, int Y) Place = (200, 200);
+
+    static double Far((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    [Theory]
+    [InlineData(200, 200)]
+    [InlineData(731, 1204)]
+    [InlineData(57, 988)]
+    [InlineData(1002, 415)]
+    public void Ten_drops_on_open_ground_are_a_small_scatter_round_the_place(int x, int y)
+    {
+        var cells = Poe2DropCells.Find((x, y), 10, []);
+
+        Assert.Equal(10, cells.Count);
+        Assert.Equal((x, y), cells[0]);
+        for (int i = 0; i < cells.Count; i++)
+        {
+            Assert.InRange(Far(cells[i], (x, y)), 0, 6);
+            for (int k = 0; k < i; k++) Assert.True(Far(cells[i], cells[k]) > Poe2DropCells.Apart, $"{cells[k]} and {cells[i]}");
+        }
+        Assert.Equal(cells, Poe2DropCells.Find((x, y), 10, []));
+    }
+
+    [Fact]
+    public void A_very_big_kill_still_has_a_cell_for_each()
+    {
+        var cells = Poe2DropCells.Find(Place, 120, []);
+        Assert.Equal(120, cells.Distinct().Count());
+        Assert.All(cells, c => Assert.True(Far(c, Place) <= Poe2DropCells.Radius));
+    }
+
+    [Fact]
+    public void Nothing_falls_where_something_lies()
+    {
+        (int X, int Y)[] lying = [Place, (203, 202), (198, 197), (900, 900)];
+        var cells = Poe2DropCells.Find(Place, 30, lying);
+        Assert.Equal(30, cells.Distinct().Count());
+        Assert.Empty(cells.Intersect(lying));
+    }
+
+    [Fact]
+    public void In_a_passage_one_cell_wide_they_lie_along_it()
+    {
+        var cells = Poe2DropCells.Find(Place, 20, [], (_, y) => y == 200);
+        Assert.Equal(20, cells.Distinct().Count());
+        Assert.All(cells, c => Assert.Equal(200, c.Y));
+    }
+
+    [Fact]
+    public void A_full_room_keeps_the_rest_on_the_place()
+    {
+        static bool Room(int x, int y) => x is >= 199 and <= 201 && y is >= 199 and <= 201;
+        (int X, int Y)[] lying = [(199, 199), (201, 201), (200, 199), (199, 200)];
+        var cells = Poe2DropCells.Find(Place, 9, lying, Room);
+        Assert.Equal(9, cells.Count);
+        Assert.All(cells, c => Assert.True(Room(c.X, c.Y)));
+        Assert.Equal(5, cells.Distinct().Count());
+        Assert.Equal(5, cells.Count(c => c == Place));
+    }
+
+    // ---- In the world ----
+
+    static readonly Poe2Items.ItemType Wisdom = new("Metadata/Items/Currency/CurrencyIdentification", 2, "Scroll of Wisdom",
+        1351093167, 1, 1, 1, 2083, ["Base", "Usable", "Stack"], 40);
+    static readonly Poe2Items.ItemType Coin = new(Poe2Items.GoldCoin, 1943, "Gold", 3718305531, 1, 1, 1, 51072, ["Base", "Usable", "Stack"], 10000);
+
+    // A unique monster at (230, 200) killed at once; the player stands at (200, 200) with more life than anything takes.
+    static InstanceSessionPoe2 Killed(int seed, Func<int, int, bool>? walkable = null, params (int X, int Y)[] lying)
+    {
+        var boss = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+            new MonsterObjectPoe2(230, 200, 1, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Unique });
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [boss], random: new Random(seed), walkable: walkable,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom, [Coin.Id] = Coin });
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        s.Arrange("life", 0, "on");
+        foreach (var (x, y) in lying) s.LayDown(Poe2Items.Create(Wisdom, 7), x, y);
+        s.Arrange("killall", 0.5);
+        return s;
+    }
+
+    static List<(int X, int Y)> Cells(InstanceSessionPoe2 s) => [.. s.GroundItems.OrderBy(g => g.Key).Select(g => (g.Value.GridX, g.Value.GridY))];
+    static List<(uint, uint)> What(InstanceSessionPoe2 s) => [.. s.GroundItems.OrderBy(g => g.Key).Select(g => (g.Value.Item.TypeHash, (uint)g.Value.Item.StackSize))];
+
+    [Fact]
+    public void A_kills_items_and_gold_each_have_their_cell_and_the_place_changes_nothing_of_what_drops()
+    {
+        int many = 0;
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var open = Killed(seed);
+            var cells = Cells(open);
+            if (cells.Count == 0) continue;
+            many += cells.Count > 3 ? 1 : 0;
+            Assert.Equal((230, 200), cells[0]);
+            Assert.Equal(cells.Count, cells.Distinct().Count());
+
+            // A thin wall at x = 233 with another room behind it, and one at y = 197: narrow, and never beyond them.
+            var narrow = Killed(seed, (x, y) => x != 233 && y >= 198 && y <= 204);
+            Assert.Equal(What(open), What(narrow));
+            Assert.Equal(cells.Count, Cells(narrow).Distinct().Count());
+            Assert.All(Cells(narrow), c => Assert.True(c.X < 233 && c.Y is >= 198 and <= 204, $"{c}"));
+        }
+        Assert.True(many > 5, $"{many} kills with more than three drops");
+    }
+
+    [Fact]
+    public void A_drop_does_not_fall_on_what_lies_there()
+    {
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var s = Killed(seed, null, (230, 200), (232, 203));
+            Assert.Equal(s.GroundItems.Count, Cells(s).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void Over_a_pit_the_drops_come_to_the_edge_on_the_players_side()
+    {
+        for (int seed = 0; seed < 20; seed++)
+            Assert.All(Cells(Killed(seed, (x, _) => x is < 226 or > 232)), c => Assert.True(c.X < 226, $"{c}"));
+    }
+
+    [Fact]
+    public void All_of_it_is_taken_with_a_click_and_what_is_left_lies_where_it_lay()
+    {
+        var s = Enumerable.Range(0, 100).Select(seed => Killed(seed)).First(k => k.GroundItems.Values.Count(g => g.Item.TypeHash == Wisdom.Hash) > 2);
+        var scrolls = s.GroundItems.Where(g => g.Value.Item.TypeHash == Wisdom.Hash).OrderBy(g => g.Key).ToList();
+        double now = 1;
+        foreach (var (id, _) in scrolls.Skip(1))
+        {
+            s.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000E6" + "000000C8"), now);
+            for (int i = 0; i < 100; i++) s.Tick(now += 0.05);
+            Assert.DoesNotContain(id, s.GroundItems.Keys);
+        }
+        Assert.Equal(scrolls.Skip(1).Sum(g => g.Value.Item.StackSize), s.MainInventory.Sum(e => e.Item.StackSize));
+        Assert.Contains(scrolls[0].Value, s.TakeGroundItems());
+    }
+}

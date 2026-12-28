@@ -13,6 +13,16 @@ class LifeMetadataTests(unittest.TestCase):
         files = {f"Type{i}": ot.parse(text) for i, text in enumerate(texts)}
         return ot.merge(f"Type{len(texts) - 1}", files, {})
 
+    def test_the_maximum_life_is_the_last_files_and_none_without_one(self):
+        self.assertEqual(100, self.merged("Stats { base_maximum_life = 5 } Life {}",
+                                          'extends "Type0" Stats { base_maximum_life = 100 }')["maximum_life"])
+        self.assertIsNone(self.merged("Stats {} Life {}")["maximum_life"])
+
+    def test_weapon_sets_are_inherited_and_the_last_file_decides(self):
+        self.assertTrue(self.merged("Stats { enable_weapon_sets = true }", 'extends "Type0" Stats { base_maximum_life = 5 }')["weapon_sets"])
+        self.assertFalse(self.merged("Stats { enable_weapon_sets = true }", 'extends "Type0" Stats { enable_weapon_sets = false }')["weapon_sets"])
+        self.assertFalse(self.merged("Stats {}")["weapon_sets"])
+
     def test_empty_life_uses_proven_native_defaults(self):
         result = self.merged('extends "nothing" Life {}')
         self.assertEqual({"corpse_usable": True, "prevent_corpse_sinking": False,
@@ -95,6 +105,28 @@ class LifeMetadataTests(unittest.TestCase):
                           "corpse_use_veto": False}, result["life"])
         self.assertEqual(["Positioned", "Animated", "Life"], result["components"])
         self.assertEqual(3, result["read"])
+
+    def test_commented_out_sections_are_not_read(self):
+        # CaveDwellerUndercroft.ot ends in "/*server { ... } client { ... }*/".
+        result = self.merged("Positioned { }", """extends "Type0"
+            Transitionable { }  // Actor { }
+            /*server { Monster { on_aggro = { Transition(); } } }
+            client { Transitionable { } }*/""")
+        self.assertEqual(["Positioned", "Transitionable"], result["components"])
+
+    def test_a_type_without_an_ot_is_built_from_its_base_and_then_its_other_parents(self):
+        # A goblin (1.0's MonsterVarieties): the base's states, then GoblinBuffBase's drum_buff.
+        files = {"Base": ot.parse('Stats { } StateMachine { define_shared_state = "a = 1;" }'),
+                 "Buff": ot.parse('StateMachine { define_shared_state = "drum_buff;" } Preload { }'),
+                 "Own": ot.parse('extends "Base" Transitionable { }')}
+        ot.register(files, "Goblin", ["Base", "Buff"])
+        ot.register(files, "Own", ["Base", "Buff"])
+        goblin, own = ot.merge("Goblin", files, {}), ot.merge("Own", files, {})
+        self.assertEqual(["Positioned", "Stats", "StateMachine", "Preload"], goblin["components"])
+        self.assertEqual([["a", 1], ["drum_buff", 0]], [list(s) for s in goblin["shared_states"]])
+        # An .ot of its own is the whole type: the row's parents are not added.
+        self.assertEqual(["Positioned", "Stats", "StateMachine", "Transitionable"], own["components"])
+        self.assertEqual([["a", 1]], [list(s) for s in own["shared_states"]])
 
     def test_quest_flag_blocking_keys_are_kept(self):
         # GrimTangleRootsBlocking.ot and GraveyardArenaExitDoor.ot (build 26744644).

@@ -8,7 +8,8 @@ namespace GameServer.Core.Tests;
 /// with the time it had left (live 2026-12-25: "pause dont stop dot tick and minion timers").</summary>
 public class PausePoe2Tests
 {
-    const uint Contagion = InstanceGemsPoe2.FirstGemSkillId, Unearth = 0x0105;
+    const uint Unearth = 0x0105;
+    static readonly uint Contagion = InstanceGemsPoe2.FirstGemSkillId;
     const double Step = 1 / 32.0;       // exact in binary, like the pauses: a paused run's times are the plain run's
 
     static readonly byte[] Pause = Convert.FromHexString("01FF0001"), Resume = Convert.FromHexString("01FF0000");
@@ -43,8 +44,8 @@ public class PausePoe2Tests
         return sent;
     }
 
-    static byte[] CastAt(int dx, int dy, uint skill = Contagion) =>
-        Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF00" + dx.ToString("X8") + dy.ToString("X8"));
+    static byte[] CastAt(int dx, int dy, uint? skill = null) =>
+        Convert.FromHexString("01A500" + (skill ?? Contagion).ToString("X8") + "0400FF00" + dx.ToString("X8") + dy.ToString("X8"));
 
     // 40 chaos a second for 5 s.
     static readonly Poe2Gems.Gem ContagionGem = SpellsPoe2Tests.SpellGem("ContagionPlayer", ["Spell", "Area", "Duration", "DamageOverTime", "Chaos"], 1000,

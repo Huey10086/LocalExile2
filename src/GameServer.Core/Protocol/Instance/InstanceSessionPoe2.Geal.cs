@@ -6,16 +6,16 @@ namespace GameServer.Core.Protocol.Instance;
 /// The server's calls of client Functions (S→C 0x2ba, <see cref="InstanceGealPoe2"/>; the Functions,
 /// <see cref="Poe2ClientFunctions"/>). Their triggers are the server's scripts, which are not shipped, so nothing calls
 /// them on its own yet; the chat command <c>/geal &lt;Function&gt;</c> (a test aid) calls one on the nearest object of
-/// the area that has it: the rolled variables first (S→C 0x304), then the call, with the player as <c>arg1</c> where the
+/// the area that has it: the rolled variables first (S→C 0x2fe), then the call, with the player as <c>arg1</c> where the
 /// Function takes it.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>The messages that call <paramref name="function"/> on the object <paramref name="objectId"/>: its rolled
-    /// variables (S→C 0x304), then the call (S→C 0x2ba).</summary>
+    /// variables (S→C 0x2fe), then the call (S→C 0x2ba).</summary>
     public IEnumerable<byte[]> CallClientFunction(uint objectId, Poe2ClientFunctions.Function function)
     {
-        if (function.Rolled.Count > 0 && !Poe2Build.Is100)   // 0x304 in 1.0.0 is not known
+        if (function.Rolled.Count > 0)
             yield return InstanceGealPoe2.SetVariables(objectId,
                 [.. function.Rolled.Select(r => (r.Variable, _random.Next(r.Min, r.Max + 1)))]);
         yield return function.Arg == Poe2ClientFunctions.Argument.Player

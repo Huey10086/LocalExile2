@@ -208,7 +208,31 @@ public class ModsPoe2Tests
         if (mod is not null) Assert.Equal(weight, all.Single(c => c.Mod.Id == mod).Weight);
     }
 
+    // poe2db's Daggers page of 1.0.0c (2026-12-26): its melee levels weigh half of the one hand maces', which share the tag
+    // one_hand_weapon. A page's number replaces only its own guess, never the guess for another class.
     [Fact]
+    public void The_daggers_have_their_own_weights_and_no_other_guess_moved()
+    {
+        if (Real() is not { } table || table.ById("Dexterity1")?.Guessed?.Contains("dagger") != false) return;   // needs data of these weights
+        string[] dagger = ["default", "weapon", "onehand", "dagger", "one_hand_weapon"], mace = ["default", "weapon", "onehand", "mace", "one_hand_weapon"],
+            spear = ["default", "weapon", "onehand", "spear", "one_hand_weapon"], bow = ["default", "weapon", "twohand", "bow", "ranged", "two_hand_weapon"];
+        int[] Melee(string[] tags) => [.. Enumerable.Range(2, 4).Select(n => Poe2ModTable.Weight(table.ById("GlobalMeleeSkillGemLevelWeapon" + n)!, tags))];
+        Assert.Equal([375, 250, 125, 50], Melee(dagger));
+        Assert.Equal([375, 250, 125, 50], Melee(spear));
+        Assert.Equal([750, 500, 250, 100], Melee(mace));
+        Assert.Equal([0, 0, 0, 0], Melee(bow));
+        Assert.Equal(500, Poe2ModTable.Weight(table.ById("Dexterity1")!, dagger));
+        foreach (string id in new[] { "DamagingAilmentMagnitude1", "DamagingAilmentMagnitude2" })
+        {
+            var mod = table.ById(id)!;
+            Assert.Equal((500, 1000, 1000), (Poe2ModTable.Weight(mod, dagger), Poe2ModTable.Weight(mod, bow), Poe2ModTable.Weight(mod, spear)));
+            Assert.Equal(["bow", "crossbow", "spear", "sword"], mod.Guessed!.Order(StringComparer.Ordinal));
+        }
+        Assert.Equal(2810, table.Mods.Sum(m => m.SpawnWeights.Count(w => w.Weight > 0 && m.Guessed?.Contains(w.Tag) == true)));
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
     public void The_real_iron_ring_withered_wand_and_flask()
     {
         if (Real() is not { } table) return;

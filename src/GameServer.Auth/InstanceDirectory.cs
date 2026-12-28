@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using GameServer.Core.Accounts;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -15,8 +16,7 @@ using GameServer.Core.World;
 /// </summary>
 sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accounts = null)
 {
-    private readonly (string Id, ushort Hash16)[] _towns =
-        Poe2Areas.Act1.Where(a => a.Town).Select(a => (a.Id, a.Hash)).ToArray();
+    private readonly (string Id, ushort Hash16)[] _towns = Poe2Areas.Towns;
 
     public InstanceRegistry Registry => registry;
 
@@ -29,7 +29,11 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     // Which "resolve" last loaded each character, and each account's stashes (by character and account id). Logins of one
     // account may overlap and a ticket stays valid after a newer one, so an earlier session can still send its snapshot.
     private readonly Dictionary<Guid, ulong> _loads = [];
-    private ulong _lastLoad;
+    // From the clock, as Auth forgets it when it stops: a Gateway that ran on has sessions with this Auth's and the last one's numbers,
+    // and the higher one must be the later one (Poe2LiveSessions).
+    private ulong _lastLoad = (ulong)DateTimeOffset.UtcNow.Ticks;
+    // What the character's present session saved last, by its number (ControlRequest.Order), for each thing it saves.
+    private readonly Dictionary<Guid, (ulong Session, Dictionary<string, ulong> Orders)> _saved = [];
 
     public sealed record TicketInfo(string Character, ulong Instance, ushort Area, League? League, CharacterClass Class,
         int Level, Guid? CharacterId);
@@ -63,26 +67,31 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
         }
     }
 
-    /// <summary>Register the login link and enter the configured PoE2 start area.</summary>
-    public (ushort Area, uint Ticket) AssignStart(LoginServerSession session, LoginLink link)
+    /// <summary>Register the login link and enter the configured PoE2 start area. Null: no ticket can be given for the character (its
+    /// league is not one of this server's, or it changed since the choice), and it is in no instance.</summary>
+    public (ushort Area, uint Ticket)? AssignStart(LoginServerSession session, LoginLink link)
     {
         string character = session.CharacterName ?? "?";
+        if (!TicketAllowed(session, character))
+        {
+            Console.WriteLine($"[auth] {character}: no ticket, its league \"{accounts?.FindCharacter(character)?.League}\" is not served or has changed");
+            return null;
+        }
         _links[character] = link;
-        var start = Poe2Login.StartArea ?? Poe2Areas.LoginArea(Poe2Login.CampaignStart ? accounts?.FindCharacter(character) : null);
+        var (start, seed) = Poe2Login.StartArea is { } test ? (test, 0u)
+            : Poe2Areas.LoginArea(Poe2Login.CampaignStart ? accounts?.FindCharacter(character) : null);
         var inst = registry.Enter(start,
-            character, session.CharacterLeague?.Name, session.CharacterLeague?.Ssf ?? false, session.CharacterId?.ToString("N"));
+            character, session.CharacterLeague?.Name, session.CharacterLeague?.Ssf ?? false, session.CharacterId?.ToString("N"), seed);
         return (inst.AreaHash, NewTicket(session, character, inst));
     }
 
+    private bool TicketAllowed(LoginServerSession session, string character) => accounts is null || accounts.FindCharacter(character) is { } canonical
+        && HardcoreDeathRules.TicketMatches(canonical, session.CharacterId, session.CharacterLeague?.Name);
+
     private uint NewTicket(LoginServerSession session, string character, AreaInstanceState inst)
     {
-        if (accounts is not null)
-        {
-            var canonical = accounts.FindCharacter(character);
-            if (canonical is null ||
-                !HardcoreDeathRules.TicketMatches(canonical, session.CharacterId, session.CharacterLeague?.Name))
-                throw new InvalidOperationException("The character's league changed; return to character selection");
-        }
+        if (!TicketAllowed(session, character))
+            throw new InvalidOperationException("The character's league changed; return to character selection");
         uint ticket = session.Keyring.NewTicket();
         _tickets[ticket] = new TicketInfo(character, inst.Id, inst.AreaHash, session.CharacterLeague, session.CharacterClass,
             session.CharacterLevel, session.CharacterId);
@@ -97,29 +106,46 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     }
 
     /// <summary>Serves <see cref="InstanceControl"/> requests on 127.0.0.1.</summary>
-    public async Task ServeControlAsync(int port)
+    public Task ServeControlAsync(int port)
     {
         var listener = new TcpListener(IPAddress.Loopback, port);
         listener.Start();
         Console.WriteLine($"[auth] instance control on 127.0.0.1:{port}");
+        return ServeControlAsync(listener);
+    }
+
+    /// <summary>The same on a listener that is already started (tests: one on a free port).</summary>
+    internal Task ServeControlAsync(TcpListener listener) => ServeControlAsync(listener.AcceptTcpClientAsync);
+
+    internal async Task ServeControlAsync(Func<CancellationToken, ValueTask<TcpClient>> accept)
+    {
         while (true)
         {
-            var tcp = await listener.AcceptTcpClientAsync();
+            var tcp = await LocalAccept.NextAsync(accept, "auth");
             _ = Task.Run(async () =>
             {
                 using (tcp)
+                try
                 {
                     var stream = tcp.GetStream();
                     using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
                     string? line = await reader.ReadLineAsync();
                     if (line is null) return;
                     ControlResponse reply;
-                    try { reply = Handle(JsonSerializer.Deserialize<ControlRequest>(line, InstanceControl.Json)!); }
+                    try { reply = Handle(JsonSerializer.Deserialize<ControlRequest>(line, InstanceControl.Json)!, () => Closed(tcp.Client)); }
                     catch (Exception ex) { reply = new ControlResponse { Ok = false, Error = ex.Message }; }
                     await stream.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(reply, InstanceControl.Json) + "\n"));
                 }
+                catch (Exception e) when (e is IOException or SocketException) { }   // the asker is gone
             });
         }
+    }
+
+    // The asker closed its end: it waits for the answer no more (InstanceControl.AnswerTimeout).
+    private static bool Closed(Socket socket)
+    {
+        try { return socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0; }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException) { return true; }
     }
 
     /// <summary>The load generation the directory currently holds for a ticket's character: a save must carry it.</summary>
@@ -129,19 +155,35 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             return _tickets.TryGetValue(ticket, out var info) ? _loads.GetValueOrDefault(accounts?.FindCharacter(info.Character)?.Id ?? Guid.Empty) : 0;
     }
 
-    internal ControlResponse Handle(ControlRequest req)
+    /// <param name="gone">Whether the asker still waits. What it gave up is not done late: a load would take the character from the
+    /// session that loaded it since (whose saves are then refused), a transfer would take the player out of its instance. A save is
+    /// done all the same, as its Gateway may have been closed right behind it; it never goes over a later one.</param>
+    internal ControlResponse Handle(ControlRequest req, Func<bool>? gone = null)
     {
-        if (accounts is null || req.Op is not ("resolve" or "set_items")) return Answer(req);
+        bool save = req.Op.StartsWith("set_", StringComparison.Ordinal);
+        bool GivenUp() => !save && req.Op != "leave" && gone?.Invoke() == true;
+        ControlResponse Late()
+        {
+            Console.WriteLine($"[auth] {req.Op} not done: the Gateway no longer waits for it");
+            return new ControlResponse { Ok = false, Error = "nobody waits for the answer" };
+        }
+        if (accounts is null || req.Op != "resolve" && !save) return GivenUp() ? Late() : Answer(req);
         // Together with the read or the write itself: a save let through just before a load must be in what is loaded.
         lock (_loads)
         {
+            if (GivenUp()) return Late();
             var character = _tickets.TryGetValue(req.Ticket, out var info) ? accounts.FindCharacter(info.Character) : null;
-            if (req.Op == "set_items" && character is not null
+            if (save && character is not null
                 && (_loads.GetValueOrDefault(character.Id) != req.Session
-                    || (req.Stash is not null || req.GuildStash is not null) && _loads.GetValueOrDefault(character.AccountId) != req.Session))
+                    || SavesAccount(req) && _loads.GetValueOrDefault(character.AccountId) != req.Session))
             {
-                Console.WriteLine($"[auth] {character.Name}: items of session {req.Session} refused, a newer session loaded them");
+                Console.WriteLine($"[auth] {character.Name}: {req.Op} of session {req.Session} refused, a newer session loaded it");
                 return new ControlResponse { Ok = false, Error = "a newer session loaded the character or its stash" };
+            }
+            if (save && character is not null && req.Order != 0 && !InOrder(character.Id, req))
+            {
+                Console.WriteLine($"[auth] {character.Name}: {req.Op} refused, a later save of the session is in already");
+                return new ControlResponse { Ok = false, Error = "a later save of the session is in already" };
             }
             var reply = Answer(req);
             if (req.Op != "resolve" || !reply.Ok || character is null) return reply;
@@ -149,6 +191,41 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             return reply with { Session = _lastLoad };
         }
     }
+
+    // A save its session stopped waiting for can come here behind the session's next ones. Only what a later one has saved too is
+    // refused: the quest flags of a late save are still the newest when nothing but items came after them.
+    private bool InOrder(Guid character, ControlRequest req)
+    {
+        if (!_saved.TryGetValue(character, out var saved) || saved.Session != req.Session) _saved[character] = saved = (req.Session, []);
+        string[] changes = [.. Changes(req)];
+        if (changes.Any(c => saved.Orders.GetValueOrDefault(c) > req.Order)) return false;
+        foreach (string change in changes) saved.Orders[change] = req.Order;
+        return true;
+    }
+
+    // What a save changes, by the op that saves it alone.
+    private static IEnumerable<string> Changes(ControlRequest req)
+    {
+        yield return req.Op;
+        if (req.Op is "set_shop" or "set_character_slots" || req.Op == "set_stash_tabs" && req.StashTabPoints is not null) yield return "shop points";
+        if (req.Op != "set_items") yield break;
+        if (req.Progress is not null) yield return "set_progress";
+        if (req.SkillGems is not null) yield return "set_gems";
+        if (req.Flags is not null) yield return "set_quest_flags";
+        if (req.Values is not null) yield return "set_passives";
+        if (req.Atlas is not null) yield return "set_atlas";
+    }
+
+    // Whether a save changes the account's record, which its characters share.
+    private static bool SavesAccount(ControlRequest req) => req.Op switch
+    {
+        "set_items" => req.Stash is not null || req.GuildStash is not null || req.Merchant is not null,
+        "set_stash_folders" or "set_stash_tabs" or "set_shop" or "set_character_slots" or "set_mystery_boxes" or "set_guild" => true,
+        _ => false,
+    };
+
+    // The fields of requests that this build has no place for, each told once.
+    private readonly ConcurrentDictionary<string, byte> _unsaved = new();
 
     private ControlResponse Answer(ControlRequest req)
     {
@@ -160,6 +237,14 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             Console.WriteLine($"[auth] gateway started: {removed} player(s) left their instances");
             return new ControlResponse { Ok = true };
         }
+        if (req.Op == "save_fields")
+        {
+            if (SaveFields.Difference("this Auth", "the Gateway", req.Build, req.SaveFields) is { } line) Console.WriteLine($"[auth] {line}");
+            return new ControlResponse { Ok = true, Build = SaveFields.Build, SaveFields = [.. SaveFields.Known] };
+        }
+        foreach (string name in req.Unknown?.Keys ?? Enumerable.Empty<string>())
+            if (_unsaved.TryAdd(name, 0))
+                Console.WriteLine($"[auth] WARNING: the Gateway sent \"{name}\" with {req.Op}, which this Auth does not know: NOT SAVED. Build and start both from the same commit.");
         if (!_tickets.TryGetValue(req.Ticket, out var info))
             return new ControlResponse { Ok = false, Error = $"unknown ticket 0x{req.Ticket:x8}" };
         // Dead/migrated characters retain old ticket records only so disconnect cleanup can leave the old instance.
@@ -175,6 +260,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "resolve":
             {
                 var inst = registry.Get(info.Instance);
+                if (_latest.GetValueOrDefault(info.Character) == req.Ticket) registry.Arrive(info.Instance, info.Character, info.CharacterId?.ToString("N"));
                 // The Gateway resolves a ticket once the client connects to its instance: a town is entered, so it is
                 // where the character's next login starts.
                 if (inst is { IsTown: true } && _towns.FirstOrDefault(t => t.Hash16 == inst.AreaHash) is { Id: { } town }
@@ -185,7 +271,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 return new ControlResponse
                 {
                     Ok = inst is not null, Error = inst is null ? "instance expired" : null, Area = info.Area,
-                    Seed = inst?.Seed ?? 0, Instance = info.Instance, Created = inst?.Created.ToUnixTimeMilliseconds() ?? 0, IsTown = inst?.IsTown ?? false, Character = info.Character,
+                    Seed = inst?.Seed ?? 0, Instance = info.Instance, Created = inst?.Created.ToUnixTimeMilliseconds() ?? 0, Lifetime = inst?.Lifetime.TotalSeconds ?? 0, IsTown = inst?.IsTown ?? false, Character = info.Character,
+                    AreaFlags = inst?.QuestFlags is { } made ? [.. made] : null,
                     CharacterId = info.CharacterId,
                     Account = character is { } owner ? accounts!.GetAccount(owner.AccountId)?.Name : null,
                     AccountCharacters = character is { } one ? [.. accounts!.Characters(one.AccountId).Select(c => c.Id)] : null,
@@ -197,7 +284,9 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     QuestFlags = [.. character?.QuestFlags ?? []], Waypoints = [.. character?.Waypoints ?? []],
                     Passives = [.. character?.Passives ?? []],
                     Experience = character?.Experience ?? 0, Gold = character?.Gold ?? 0,
-                    Gems = [.. character?.Gems ?? []], Items = [.. character?.Items ?? []],
+                    Gems = [.. character?.Gems ?? []], SkillGems = character?.SkillGems is { } gems ? [.. gems] : null,
+                    Items = character?.Items is { } items ? [.. items] : null,
+                    SkillSwitches = character?.Poe2SkillSwitches is { } switches ? [.. switches] : null,
                     SkillSlots = [.. character?.SkillSlots ?? []], WeaponSet = character?.WeaponSet ?? 0,
                     Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
                     StashFolders = [.. (character is { } folderHolder ? accounts!.GetAccount(folderHolder.AccountId)?.Poe2StashFolders : null) ?? []],
@@ -205,12 +294,13 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     ShopPoints = shopOwner?.Poe2ShopPoints ?? 0,
                     Microtransactions = [.. shopOwner?.Poe2Microtransactions ?? []],
                     Cosmetics = [.. character?.Poe2Cosmetics ?? []],
-                    Checkpoints = [.. character?.Poe2Checkpoints ?? []],
                     MysteryBoxes = [.. shopOwner?.Poe2MysteryBoxes ?? []],
                     CharacterSlots = shopOwner?.Poe2CharacterSlots ?? 0, CharacterSlotBase = accounts?.MaxCharacters ?? 0,
                     Guild = shopOwner?.Poe2Guild,
                     GuildStash = [.. shopOwner?.Poe2GuildStash ?? []],
+                    Merchant = shopOwner?.Poe2Merchant,
                     Atlas = character?.Poe2Atlas,
+                    CaravanStop = character?.Poe2CaravanStop,
                 };
             }
             case "list":
@@ -225,6 +315,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             {
                 if (!_links.TryGetValue(info.Character, out var link))
                     return new ControlResponse { Ok = false, Error = $"{info.Character} has no login connection" };
+                if (!TicketAllowed(link.Session, info.Character))   // before it is put into an instance that it gets no ticket for
+                    return new ControlResponse { Ok = false, Error = $"{info.Character} is no longer in the league it logged in to" };
                 AreaInstanceState? inst = req.Instance != 0
                     ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                         req.Area, info.CharacterId?.ToString("N"))
@@ -233,7 +325,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                         info.CharacterId?.ToString("N"), req.Seed, allowTownSeed: true)
                     : registry.Enter(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                         info.CharacterId?.ToString("N"));
-                if (inst is null) return new ControlResponse { Ok = false, Error = $"instance {req.Instance} unavailable in this league" };
+                if (inst is null) return new ControlResponse { Ok = false, InstanceGone = true, Error = $"instance {req.Instance} unavailable in this league" };
                 // The Gateway hands the ticket to the client in 0x27: in game the client ignores login 0x14.
                 uint ticket = NewTicket(link.Session, info.Character, inst);
                 return new ControlResponse
@@ -271,7 +363,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "set_items":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
-                var r = accounts.SetItems(info.Character, req.Items ?? [], req.Stash, req.GuildStash, req.Progress);
+                var r = accounts.SetItems(info.Character, req.Items ?? [], req.Stash, req.GuildStash, req.Progress, req.SkillGems,
+                    questFlags: req.Flags, passives: req.Values, merchant: req.Merchant, atlas: req.Atlas);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
@@ -336,9 +429,9 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "set_gems":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
-                var r = accounts.SetGems(info.Character, req.Values ?? []);
+                var r = accounts.SetGems(info.Character, req.SkillGems ?? []);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
-                Console.WriteLine($"[auth] {info.Character}: gems {(req.Values ?? []).Count}");
+                Console.WriteLine($"[auth] {info.Character}: gems {(req.SkillGems ?? []).Count}");
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
             case "set_skill_slots":
@@ -348,10 +441,24 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
-            case "set_checkpoints":
+            case "set_skill_switches":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
-                var r = accounts.SetCheckpoints(info.Character, req.Area, req.Values ?? []);
+                var r = accounts.SetSkillSwitches(info.Character, req.Values ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_last_area":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetLastArea(info.Character, new SavedAreaPoe2(req.Area, req.Seed));
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_caravan_stop":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetCaravanStop(info.Character, req.CaravanStop);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
@@ -382,6 +489,17 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
+            case "set_hardcore_death":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                if (info.League is not { Hardcore: true } source) return new ControlResponse { Ok = false, Error = "not in a Hardcore league" };
+                var r = accounts.SetHardcoreDeath(info.Character, source);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                // The session's last saves come with this ticket still. It leads to no other area: the login is the old league's.
+                _tickets[req.Ticket] = info with { League = source with { Name = r.Value!.League, Hardcore = false, HardcoreParent = "" } };
+                Console.WriteLine($"[auth] {info.Character} died in {source.Name}: now in {r.Value.League}");
+                return new ControlResponse { Ok = true, Character = info.Character, League = r.Value.League };
+            }
             case "set_progress":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
@@ -404,6 +522,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     && _tickets.TryGetValue(latest, out var now) && now.Instance == info.Instance)
                     return new ControlResponse { Ok = true };
                 registry.Leave(info.Instance, info.Character);
+                if (registry.Get(info.Instance) is { EmptySince: not null } empty)
+                    Console.WriteLine($"[auth] {info.Character} left instance {empty.Id} empty: gone in {registry.TimeLeft(empty).TotalMinutes:0.0} min");
                 return new ControlResponse { Ok = true };
             default:
                 return new ControlResponse { Ok = false, Error = $"unknown op {req.Op}" };

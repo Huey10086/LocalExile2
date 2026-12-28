@@ -5,9 +5,10 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-public class JewelSocketsPoe2Tests
+[Collection(SharedState.Name)]
+public class JewelSocketsPoe2Tests : SharedState
 {
-    const uint Main = 1, Hand = 3;
+    const uint Main = 1, Hand = 3, Tab = 0x800;
     static readonly Poe2Items.ItemType Blade = new("PrimordialBlade", 2019, "Primordial Blade", 168880640, 2, 4, 90, 4959,
         ["Base", "LocalStats", "Mods", "AttributeRequirements", "Wieldable", "Weapon", "Quality", "Sockets"],
         ItemClass: 15, Stance: 6, Weapon: new(64, 119, 800, 16, 700), Attack: new(280, 240), Wieldable: 8,
@@ -19,15 +20,19 @@ public class JewelSocketsPoe2Tests
     static readonly Poe2Items.ItemType Rune = new("Rune", 3000, "Desert Rune", 123456, 1, 1, 1, 101, ["Base", "Stack", "SoulCore"], 10,
         Socketable: new(15, "Rune", true, [new("Martial Weapon", [], [new("local_minimum_added_fire_damage", 7),
             new("local_maximum_added_fire_damage", 11)])]));
-    static readonly Dictionary<string, Poe2Items.ItemType> Types = new()
-        { [Blade.Id] = Blade, [Ruby.Id] = Ruby, [Rune.Id] = Rune, [Sword.Id] = Sword };
+    static readonly Poe2Items.ItemType Emerald = Ruby with { Id = "Emerald", Name = "Emerald", Hash = 1074674361 };
+    static readonly Poe2Items.ItemType OtherRune = Rune with { Id = "OtherRune", Name = "Glacial Rune", Hash = 123457 };
+    static readonly Poe2Items.ItemType Mirror = new(Poe2Crafting.MirrorOfKalandra, 41, "Mirror of Kalandra", 123458, 1, 1, 1, 1,
+        ["Base", "Usable", "Stack"], 10);
+    static readonly Dictionary<string, Poe2Items.ItemType> Types = new[] { Blade, Ruby, Rune, Sword, Emerald, OtherRune, Mirror }.ToDictionary(t => t.Id);
     static readonly Poe2ModTable Mods = new([new("Life", 101, "Life", Poe2ModTable.Prefix, 1, 1, ["Life"],
         [new("base_maximum_life", 10, 20)], [("jewel", 1)], Domain: Poe2ModTable.JewelDomain)]);
 
-    static InstanceSessionPoe2 Enter(IEnumerable<SavedItem> items, Action<IReadOnlyList<SavedItem>>? save = null)
+    static InstanceSessionPoe2 Enter(IEnumerable<SavedItem> items, Action<IReadOnlyList<SavedItem>>? save = null,
+        IReadOnlyDictionary<string, Poe2Items.ItemType>? types = null, IEnumerable<SavedItem>? stash = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48),
-            itemTypes: Types, mods: Mods, items: items, onItems: save);
+            itemTypes: types ?? Types, mods: Mods, items: items, onItems: save, stash: stash);
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }
@@ -134,8 +139,175 @@ public class JewelSocketsPoe2Tests
         var core = new Poe2CraftingData.SoulCore(Rune.Id, "Rune", 1, true, true, [new("Martial Weapon", [], [])]);
         var context = new Poe2Crafting.Context(Mods, new Random(1)) { TypeOf = id => Types.GetValueOrDefault(id) };
         Assert.Equal(0, Poe2Crafting.MaximumSockets(Blade));
-        Assert.Null(Poe2Crafting.Artificer(sword with { Sockets = [] }, Blade));
+        Assert.Null(Poe2Crafting.Artificer(sword with { Sockets = [] }, Blade, context));
         Assert.Null(Poe2Crafting.Socket(core, Rune.Id, sword, Blade, context));
         for (int i = 0; i < 20; i++) Assert.Equal(2, Poe2Crafting.Vaal(sword, Blade, context)!.Item.Sockets.Count);
+        var drawn = new HashSet<Poe2Crafting.CorruptionOutcome>();
+        foreach (var rarity in new[] { ItemRarity.Normal, ItemRarity.Unique })
+            for (int seed = 0; seed < 60; seed++)
+            {
+                Assert.Equal(2, Poe2Crafting.Corrupt(sword with { Rarity = rarity }, Blade, context with { Random = new Random(seed) }, out var what)!.Item.Sockets.Count);
+                drawn.Add(what);
+            }
+        Assert.Contains(Poe2Crafting.CorruptionOutcome.Socket, drawn);
+    }
+
+    // A copy has the jewels, which never come out of it (A_mirrored_swords_jewels_never_leave_it), and none is lost to another base.
+    [Fact]
+    public void Jewels_stay_with_a_chanced_sword_and_with_a_mirrored_copy()
+    {
+        var ruby = Poe2Items.Create(Ruby);
+        var blade = Poe2Items.Create(Blade);
+        var sword = blade with { Sockets = [blade.Sockets[0] with { Gem = ruby }, blade.Sockets[1]] };
+        var copy = Poe2Crafting.Mirror(sword)!.Item;
+        Assert.True(copy.Mirrored && copy.Sockets.Count == 2 && copy.Sockets.All(s => s.Colour == Poe2Items.JewelSocketColour));
+        Assert.Equal([Ruby.Hash, null], copy.Sockets.Select(s => s.Gem?.TypeHash));
+        Assert.Same(ruby, sword.Sockets[0].Gem);
+        var rune = Poe2Items.Create(Sword) with { Sockets = [new(Poe2Crafting.AugmentSocketColour, Poe2Items.Create(Rune))] };
+        Assert.NotNull(Poe2Crafting.Mirror(rune)!.Item.Sockets[0].Gem);                 // an augment never comes out
+        var support = new Item(5, ["Base", "SkillGem"], 0);
+        var granted = Poe2Items.Create(Sword) with { InherentSkill = new Item(6, ["Base", "SkillGem", "Sockets"], 0) { Sockets = [new(Poe2Items.SupportSocketColour, support)] } };
+        Assert.Null(Poe2Crafting.Mirror(granted)!.Item.InherentSkill);
+
+        var unique = blade with { Rarity = ItemRarity.Unique };
+        var context = new Poe2Crafting.Context(Mods, new Random(1)) { Unique = (_, _) => unique, UniqueOfClass = (_, _, _) => unique, Data = Classes };
+        var chanced = Enumerable.Range(0, 40).Select(seed => Poe2Crafting.Chance(sword, Blade, context with { Random = new Random(seed) })!).First(o => o.Kind == Poe2Crafting.OutcomeKind.Changed);
+        Assert.Same(ruby, chanced.Item.Sockets[0].Gem);
+        var omen = context with { Omens = [Poe2Crafting.OmenAncients] };
+        Assert.Null(Poe2Crafting.Chance(sword, Blade, omen));
+        Assert.NotNull(Poe2Crafting.Chance(blade, Blade, omen));
+        Assert.Null(Poe2Crafting.Apply(Poe2Crafting.VaalCultivationOrb, sword with { Rarity = ItemRarity.Unique }, Blade, context));
+        Assert.NotNull(Poe2Crafting.Apply(Poe2Crafting.VaalCultivationOrb, unique, Blade, context));
+    }
+
+    static readonly Poe2CraftingData Classes = new(new Dictionary<string, int>(), [], []) { Chanceable = new HashSet<string> { "Two Hand Sword" }, Corruptible = new HashSet<string> { "Two Hand Sword" } };
+
+    // Without crafting.json nothing says which augments a corrupted item takes.
+    [Fact]
+    public void Without_the_table_a_corrupted_item_takes_no_augment()
+    {
+        var context = new Poe2Crafting.Context(Mods, new Random(1)) { TypeOf = id => Types.GetValueOrDefault(id) };
+        var sword = Poe2Items.Create(Sword) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] };
+        Assert.NotNull(Poe2Crafting.Apply(Rune.Id, sword, Sword, context));
+        Assert.Null(Poe2Crafting.Apply(Rune.Id, sword with { Corrupted = true }, Sword, context));
+        Assert.Null(Poe2Crafting.Apply(Rune.Id, sword with { Sanctified = true }, Sword, context));
+    }
+
+    static readonly SavedItem RolledRuby = new(0, 0, 0, Ruby.Hash, 1, ItemLevel: 75, Rarity: 2, RequiredLevel: 44, Mods: [new(101, [16])],
+        Name: [9, 12], Craft: new(Quality: 12, Corrupted: true));
+
+    static Poe2Inventory.Entry Host(InstanceSessionPoe2 s) => s.MainInventory.Concat(s.Weapon1).Concat(s.StashTab(0))
+        .Single(e => e.Item.TypeHash == Blade.Hash || e.Item.TypeHash == Sword.Hash);
+    static SavedCraft SavedHost(IEnumerable<SavedItem> items) => items.Single(i => i.TypeHash == Blade.Hash || i.TypeHash == Sword.Hash).Craft!;
+    static SavedItem[] Json(IEnumerable<SavedItem> items) => JsonSerializer.Deserialize<SavedItem[]>(JsonSerializer.Serialize(items))!;
+
+    // One session whose item types lack what is in the socket, or do not say that it is a jewel.
+    [Theory]
+    [InlineData("missing jewel", Main)]
+    [InlineData("missing jewel", Hand)]
+    [InlineData("missing jewel", Tab)]
+    [InlineData("jewel without its class", Main)]
+    [InlineData("missing rune", Main)]
+    [InlineData("missing rune", Hand)]
+    [InlineData("missing rune", Tab)]
+    public void A_socketed_item_the_data_does_not_have_stays_in_the_save_and_comes_back_in_its_socket(string gap, uint where)
+    {
+        bool rune = gap == "missing rune";
+        var (lost, other) = rune ? (Rune, OtherRune) : (Ruby, Emerald);
+        var host = new SavedItem(where, 0, 0, rune ? Sword.Hash : Blade.Hash, 1, Craft: new(Sockets: [lost.Hash, 0],
+            Jewels: rune ? null : new Dictionary<int, SavedItem> { [0] = RolledRuby }));
+        var loose = new SavedItem(Main, 4, 0, other.Hash, 1);
+        InstanceSessionPoe2 Load(SavedItem h, SavedItem[] rest, IReadOnlyDictionary<string, Poe2Items.ItemType>? types = null)
+        {
+            var s = where == Tab ? Enter(rest, types: types, stash: [h]) : Enter([h, .. rest], types: types);
+            s.CraftingData = Poe2CraftingData.Empty;
+            return s;
+        }
+        string whole = Convert.ToHexString(Host(Load(host, [])).Item.Sockets[0].Gem!.Wire());
+
+        var partial = new Dictionary<string, Poe2Items.ItemType>(Types);
+        if (gap == "jewel without its class") partial[Ruby.Id] = Ruby with { ClassName = null };
+        else partial.Remove(lost.Id);
+        var session = Load(host, [loose], partial);
+        session.Handle(Pick(Main, session.MainInventory.Single(e => e.Item.TypeHash == other.Hash).Id), 0);
+        Assert.Null(Host(session).Item.Sockets[0].Gem);
+        if (where != Tab)
+        {
+            Assert.Empty(session.Handle(Put(where, Host(session).Id, 0), 0));       // taken, by what the player cannot see
+            Assert.NotNull(session.Held);
+            Assert.NotEmpty(session.Handle(Put(where, Host(session).Id, 1), 0));
+        }
+        var written = where == Tab ? session.SavedStash : session.SavedItems;
+        Assert.Equal([lost.Hash, where == Tab ? 0 : other.Hash], SavedHost(written).Sockets!);
+        Assert.Equal(!rune, SavedHost(written).Jewels?.ContainsKey(0) == true);
+
+        var again = Load(Json(written).Single(i => i.InventoryId == where && i.TypeHash == host.TypeHash), []);
+        Assert.Equal(whole, Convert.ToHexString(Host(again).Item.Sockets[0].Gem!.Wire()));
+        Assert.Equal(where == Tab ? (uint?)null : other.Hash, Host(again).Item.Sockets[1].Gem?.TypeHash);
+    }
+
+    [Fact]
+    public void An_augment_never_replaces_one_the_data_does_not_have()
+    {
+        var core = new Poe2CraftingData.SoulCore(Rune.Id, "Rune", 1, true, true, [new("Martial Weapon", ["Two Hand Sword"], [])]);
+        var kept = new ItemSocket(Poe2Crafting.AugmentSocketColour) { Unresolved = new(999, null) };
+        Item? Socket(int? clicked, params ItemSocket[] sockets) => Poe2Crafting.Socket(core, Rune.Id, Poe2Items.Create(Sword) with { Sockets = sockets }, Sword,
+            new Poe2Crafting.Context(Mods, new Random(1)) { TypeOf = id => Types.GetValueOrDefault(id), ClickedSocket = clicked });
+        Assert.Null(Socket(null, kept));
+        Assert.Null(Socket(0, kept));
+        var second = Socket(null, kept, new(Poe2Crafting.AugmentSocketColour))!;
+        Assert.Equal((kept, Rune.Hash), (second.Sockets[0], second.Sockets[1].Gem!.TypeHash));
+    }
+
+    // Megalomaniac and seven others have no modifiers of their own in uniques.json, so nothing but the table tells them from the base.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_unique_jewel_missing_from_the_catalogue_stays_in_its_socket(bool modded)
+    {
+        const uint word = 777;
+        var catalogue = new Poe2Uniques([new("Old Mind", word, Ruby.Id, 1, "Jewel", 1, null, "jewel", null, false,
+            modded ? [new("OldMind1", 15644, [new("base_maximum_life", 10, 20)])] : [])]);
+        var jewel = new SavedItem(0, 0, 0, Ruby.Hash, 1, Rarity: (byte)ItemRarity.Unique, Name: [word], Mods: modded ? [new(15644, [16])] : null);
+        SavedItem[] items = [new(Main, 0, 0, Blade.Hash, 1, Craft: new(Sockets: [0, Ruby.Hash], Jewels: new Dictionary<int, SavedItem> { [1] = jewel })),
+            new(Main, 4, 0, Emerald.Hash, 1)];
+
+        Poe2Uniques.Current = Poe2Uniques.Empty;
+        var session = Enter(items);
+        Assert.Empty(session.Handle(Take(Main, Host(session).Id, 1), 0));
+        Assert.Null(session.Held);
+        session.Handle(Pick(Main, session.MainInventory.Single(e => e.Item.TypeHash == Emerald.Hash).Id), 0);
+        Assert.Empty(session.Handle(Put(Main, Host(session).Id, 1), 0));
+        Assert.Equal([0u, Ruby.Hash], SavedHost(session.SavedItems).Sockets!);
+        Assert.Same(jewel, SavedHost(session.SavedItems).Jewels![1]);
+
+        Poe2Uniques.Current = catalogue;
+        var again = Enter(Json(session.SavedItems).Where(i => i.TypeHash == Blade.Hash));
+        Assert.NotEmpty(again.Handle(Take(Main, Host(again).Id, 1), 0));
+        Assert.Equal((ItemRarity.Unique, word, modded ? 1 : 0), (again.Held!.Item.Rarity, Assert.Single(again.Held.Item.NameWords), again.Held.Item.Mods.Count));
+    }
+
+    [Fact]
+    public void A_mirrored_swords_jewels_never_leave_it()
+    {
+        var session = Enter([new(Main, 0, 0, Blade.Hash, 1, Craft: new(Sockets: [Ruby.Hash, 0], Jewels: new Dictionary<int, SavedItem> { [0] = RolledRuby })),
+            new(Main, 6, 0, Mirror.Hash, 1), new(Main, 7, 0, Emerald.Hash, 1)]);
+        Poe2Inventory.Entry Of(Poe2Items.ItemType type, bool mirrored = false) =>
+            session.MainInventory.Single(e => e.Item.TypeHash == type.Hash && e.Item.Mirrored == mirrored);
+        Assert.NotEmpty(session.Handle(Convert.FromHexString($"008F00{Main:X8}{Of(Mirror).Id:X8}{Main:X8}{Of(Blade).Id:X8}"), 0));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var copy = Of(Blade, mirrored: true);
+            Assert.Empty(session.Handle(Take(Main, copy.Id, 0), 0));
+            Assert.Null(session.Held);
+            session.Handle(Pick(Main, Of(Emerald).Id), 0);
+            Assert.Empty(session.Handle(Put(Main, copy.Id, 1), 0));
+            Assert.Equal(Emerald.Hash, session.Held!.Item.TypeHash);
+            Assert.Equal([Ruby.Hash, null], Of(Blade, mirrored: true).Item.Sockets.Select(s => s.Gem?.TypeHash));
+            session = Enter(Json(session.SavedItems));   // what was held is in the bag again
+        }
+        Assert.NotEmpty(session.Handle(Take(Main, Of(Blade).Id, 0), 0));
+        Assert.Equal(Ruby.Hash, session.Held!.Item.TypeHash);
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Ruby.Hash);
     }
 }

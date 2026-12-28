@@ -6,13 +6,13 @@ namespace GameServer.Core.Protocol.Instance;
 // Experience from kills and the level it reaches (PORTING-POE2.md, wave 24).
 public sealed partial class InstanceSessionPoe2
 {
-    private IReadOnlyList<uint> _levelStarts = [];
-    private Action<int>? _onLevel;
+    internal IReadOnlyList<uint> _levelStarts = [];
+    internal Action<int>? _onLevel;
     private Action<uint, uint>? _onProgress;
-    private uint _experience;
-    private int _level;
-    private int _maximumLife, _maximumEnergyShield;
-    private int _maximumMana;
+    internal uint _experience;
+    internal int _level;
+    internal int _maximumLife, _maximumEnergyShield;
+    internal int _maximumMana;
 
     /// <summary>The player's total experience (the server's).</summary>
     public uint Experience { get { lock (_lock) return _experience; } }
@@ -24,11 +24,15 @@ public sealed partial class InstanceSessionPoe2
     {
         (_levelStarts, _onLevel, _experience) = (levelStarts ?? [], onLevel, _player.Experience);
         _level = Progression.LevelFor(_experience, _levelStarts);
-        (_maximumLife, _maximumMana, _maximumEnergyShield) = ((int)_player.Life, (int)_player.Mana, (int)_player.EnergyShield);
+        (_maximumLife, _maximumMana, _maximumEnergyShield, _maximumWard) = ((int)_player.Life, (int)_player.Mana, (int)_player.EnergyShield, (int)_player.Ward);
     }
 
     // The experience and the gold go to the save together whenever either moves (wave 29).
-    private void ProgressChanged() => _onProgress?.Invoke(_experience, _gold);
+    internal void ProgressChanged()
+    {
+        if (_saveTogether is { } noted) _saveTogether = noted with { Progress = true };
+        else _onProgress?.Invoke(_experience, _gold);
+    }
 
     /// <summary>PoE2's own progression rules (wave 107, <see cref="Poe2ProgressionRules"/>): the endgame death penalty
     /// and the level 95+ penalty. Off unless Game_POE2_PROGRESSION_RULES=1.</summary>
@@ -36,14 +40,22 @@ public sealed partial class InstanceSessionPoe2
 
     // The death's experience penalty (wave 107): in the endgame, 10 % of the level's experience, never below its start;
     // the client is sent the new total (0x2f9) and the save follows. Called once per death, at its first tick.
-    private IEnumerable<byte[]> DeathExperiencePenalty()
+    private IReadOnlyList<byte[]> DeathExperiencePenalty()
     {
-        if (!ProgressionRules || !Poe2ProgressionRules.DeathPenaltyApplies(_area)) yield break;
+        if (!ProgressionRules || !Poe2ProgressionRules.DeathPenaltyApplies(_area)) return [];
         uint loss = Poe2ProgressionRules.DeathExperienceLoss(_experience, _levelStarts);
-        if (loss == 0) yield break;
+        if (loss == 0) return [];
+        using var together = SaveTogether();   // the omen and the experience it kept
+        byte[]? omen = SpendOmen(OmenAmelioration);
+        if (omen is not null)
+        {
+            loss = (uint)(loss * AmeliorationLeaves);
+            ItemsChanged();
+        }
         _experience -= loss;
-        yield return InstanceProgressionPoe2.PlayerExperience(PlayerId, _experience);
         ProgressChanged();
+        byte[] total = InstanceProgressionPoe2.PlayerExperience(PlayerId, _experience);
+        return omen is null ? [total] : [omen, total];
     }
 
     // A kill's experience, as PoE1's server: DefaultMonsterStats' Experience at the monster's level × the variety's
@@ -53,10 +65,18 @@ public sealed partial class InstanceSessionPoe2
     {
         var m = _monsters[monster];
         if (m.LevelStats is not { } stats || _playerLife <= 0) yield break;
-        uint gain = Progression.MonsterExperience(stats.Experience, m.Variety?.ExperienceMultiplier ?? 100,
+        int multiplier = m.Variety?.ExperienceMultiplier ?? 100;
+        // A map boss's own experience is the same stat as its rarity's, which the multiplier already holds: the two add up.
+        if (MapBossRewards(monster) is { ExperiencePercent: > 0 and var bosses })
+            multiplier = (int)Math.Round(multiplier * (1 + bosses / (100.0 + (m.Rolled?["monster_slain_experience_+%"] ?? 0))));
+        uint gain = Progression.MonsterExperience(stats.Experience, multiplier,
             MonsterRarity.Normal, _level, m.Level);
         gain = WithEffectiveness(gain, monster);
         if (ProgressionRules) gain = Poe2ProgressionRules.WithHighLevelFactor(gain, _level);   // wave 107
+        // virtual_experience_gain_+%: "{0}% increased Experience gain" and, of the level, "per 5 Player levels" with its parts.
+        var own = PlayerStatBag();
+        int more = S(own, "experience_gain_+%") + S(own, "experience_gain_+%_per_5_levels") * _level / 5;
+        if (more != 0) gain = (uint)Math.Max(0, Math.Round(gain * (1 + more / 100.0), MidpointRounding.AwayFromZero));
         uint after = Progression.AddExperience(_experience, gain, _levelStarts);
         if (after == _experience) yield break;
         _experience = after;
@@ -64,14 +84,22 @@ public sealed partial class InstanceSessionPoe2
         int level = Progression.LevelFor(_experience, _levelStarts);
         if (level <= _level) { ProgressChanged(); yield break; }
         _level = level;
+        ForgetCombatStats();
+        if (WrapGloves() is { } wrapped) yield return wrapped;
         var sheet = CurrentSheet();
-        (_maximumLife, _maximumMana, _playerLife, _playerMana) = (sheet.MaximumLife, sheet.MaximumMana, sheet.MaximumLife, sheet.MaximumMana);
-        (_maximumEnergyShield, _playerEnergyShield) = (sheet.MaximumEnergyShield, sheet.MaximumEnergyShield);
-        foreach (var statsMessage in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow(sheet.Stats))) yield return statsMessage;
-        yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _maximumLife);
+        (_maximumLife, _maximumMana, _playerMana) = (sheet.MaximumLife, sheet.MaximumMana, sheet.MaximumMana);
+        _playerLife = LifeKept();
+        (_maximumEnergyShield, _playerEnergyShield, _shieldOwed) = (sheet.MaximumEnergyShield, sheet.MaximumEnergyShield, 0);
+        (_maximumWard, _maximumDivinity) = (sheet.MaximumWard, sheet.MaximumDivinity);
+        KeepSheetStats(sheet);
+        foreach (var statsMessage in SheetUpdate(sheet.Stats).Concat(SprintStatsAgain())) yield return statsMessage;
+        yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_maximumEnergyShield > 0) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _maximumMana, InstanceCombatPoe2.ManaPool);
+        foreach (var wardMessage in FillWard().Concat(FillDivinity())) yield return wardMessage;
         yield return PassivesMessage();
+        foreach (var granted in SyncGrantedGems()) yield return granted;
+        foreach (var record in PassiveSkillRecordsChanged()) yield return record;   // the accuracy grows with the level
         _onLevel?.Invoke(level);
         ProgressChanged();
     }

@@ -93,15 +93,27 @@ public static class InstanceItemsPoe2
 
     /// <summary>C→S 0x90 (wire 0x9b; live 2026-12-24 on 1.0.1): a currency chosen by its type is used on an item with a
     /// gamepad, <c>009B 00 4E6C4D33 00000001 00000003 00 00000001 0001 0000</c>: u8 route, u32 BE the currency's type
-    /// (BaseItemTypes HASH32, here the Orb of Transmutation), u32 BE the target's inventory id and item id, then u8, u32,
-    /// u16, u16, whose meaning is not known.</summary>
+    /// (BaseItemTypes HASH32, here the Orb of Transmutation), u32 BE the target's inventory id and item id, u8 (not settled),
+    /// then the currency itself: u32 its inventory, u16 x, u16 y its cell (read from the 1.0 sender 0x1424f4ef0; the recorded
+    /// message agrees).</summary>
     public const ushort UseTypeOnId = 0x90;
     public const int UseTypeOnLength = 24;
 
-    public sealed record UseTypeOn(uint TypeHash, uint TargetInventoryId, uint TargetId);
+    public sealed record UseTypeOn(uint TypeHash, uint TargetInventoryId, uint TargetId, uint InventoryId, ushort X, ushort Y);
 
     public static UseTypeOn? ReadUseTypeOn(ReadOnlySpan<byte> m) =>
-        m.Length == UseTypeOnLength && m[0] == 0 && m[1] == UseTypeOnId ? new(U32(m[3..]), U32(m[7..]), U32(m[11..])) : null;
+        m.Length == UseTypeOnLength && m[0] == 0 && m[1] == UseTypeOnId
+            ? new(U32(m[3..]), U32(m[7..]), U32(m[11..]), U32(m[16..]), BinaryPrimitives.ReadUInt16BigEndian(m[20..]), BinaryPrimitives.ReadUInt16BigEndian(m[22..])) : null;
+
+    public const ushort UseOnObjectId = 0x92;
+    public const int UseOnObjectLength = 15;
+
+    /// <summary>C→S 0x92 (15 bytes; read from the 1.0 sender 0x14017b060, not seen live): a world click with an item on the cursor. u8
+    /// route, u32 BE the used item's inventory and id, u32 the object.</summary>
+    public sealed record UseOnObject(uint InventoryId, uint ItemId, uint ObjectId);
+
+    public static UseOnObject? ReadUseOnObject(ReadOnlySpan<byte> m) =>
+        m.Length == UseOnObjectLength && m[0] == 0 && m[1] == UseOnObjectId ? new(U32(m[3..]), U32(m[7..]), U32(m[11..])) : null;
 
     static uint U32(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m);
 }

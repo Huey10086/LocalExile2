@@ -7,7 +7,8 @@ namespace GameServer.Core.Tests;
 /// <summary>A monster's melee hit on the player timed by the clip the client plays (InstanceSessionPoe2.AnimationClock.cs):
 /// the plain melee of an attack effect without an Animation plays the Melee key, and a swing timed by its clip's contact
 /// event sends its hit queued (0x1cd kind bit 0 clear, the swing's sequence) two server frames before that contact.</summary>
-public class MonsterHitSyncPoe2Tests
+[Collection(SharedState.Name)]
+public class MonsterHitSyncPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Prowler = 0x1001;
@@ -27,7 +28,7 @@ public class MonsterHitSyncPoe2Tests
 
     // The player at (200, 200), the prowler at (204, 200), already in reach; its melee is GrantedEffects 1195. Its
     // contactMs (the averaged one the server used before) is 727.
-    static InstanceSessionPoe2 InWorld()
+    static InstanceSessionPoe2 InWorld(Poe2MonsterRarity.Rolled? rolled = null)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Werewolves/WerewolfProwler1", 600,
             [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1500, MaximumAttackDistance: 12, MovementSpeed: 7, MaxAgroRange: 40,
@@ -36,7 +37,7 @@ public class MonsterHitSyncPoe2Tests
         var monster = new Poe2Monster(variety.Id, 600, 4, new MonsterObjectPoe2(204, 200, 20, MonsterObjectPoe2.BaseComponents),
             variety, null, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
-            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1))
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [rolled is null ? monster : Poe2MonsterRarity.With(monster, rolled, visuals: false)], random: new Random(1))
         {
             AnimationClips = Clips,
         };
@@ -68,6 +69,33 @@ public class MonsterHitSyncPoe2Tests
         }
         finally { InstanceSessionPoe2.MonsterHitSync = sync; }
     }
+
+    /// <summary>A quick monster's clip is played faster by the client, once it is told the speed: contact and next swing.</summary>
+    [Fact]
+    public void A_monster_with_attack_speed_swings_its_clip_that_much_faster()
+    {
+        var quick = new Poe2MonsterRarity.Mod("MonsterIncreasedSpeed1", 1, "", true, 1, ["MonsterSpeed"],
+            [("attack_and_cast_speed_+%", 30, 30)], [("default", 1)], false);
+        var table = new Poe2MonsterRarity.Table(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>> { [MonsterRarity.Magic] = [] },
+            [quick], [], [], new Dictionary<string, IReadOnlyList<string>>());
+        var rolled = Poe2MonsterRarity.Create(table, MonsterRarity.Magic, [new ItemMod(ModSection.Explicit, 1, [30])], []);
+        Assert.Contains((Poe2AttackTime.MainHandAttackSpeedStat, 30), Poe2MonsterRarity.ClientStats(rolled, visuals: false));
+        bool sync = InstanceSessionPoe2.MonsterHitSync;
+        InstanceSessionPoe2.MonsterHitSync = false;
+        try
+        {
+            var session = InWorld(rolled);
+            session.Tick(0);
+            double contact = ContactOf(1) / 1.3;
+            Assert.DoesNotContain(session.Tick(contact - 0.001), IsLife);
+            Assert.Contains(session.Tick(contact + 1e-6), IsLife);
+            Assert.DoesNotContain(session.Tick(1.5 / 1.3 - 0.001), IsAction);
+            Assert.Contains(session.Tick(1.5 / 1.3 + 0.001), IsAction);
+        }
+        finally { InstanceSessionPoe2.MonsterHitSync = sync; }
+    }
+
+    static bool IsAction(byte[] m) => m[0] == 0x01 && m[1] == 0xc8;
 
     [Fact]
     public void A_contact_timed_hit_goes_queued_two_frames_before_the_contact()
@@ -186,6 +214,315 @@ public class MonsterHitSyncPoe2Tests
         Assert.DoesNotContain(sent, IsLife);
         Assert.DoesNotContain(session.Tick(damageAt - 0.001), IsLife);
         Assert.Contains(session.Tick(damageAt), IsLife);
+    }
+
+    // Excerpt of data/poe2/animation-clips.json (build 27491293): the Fungal Zombie's attack_01, a cone of 142 degrees
+    // swept Left round 27 degrees off its facing.
+    const string Zombie = "Metadata/Monsters/FungusZombie/FungusZombieMedium";
+    static readonly Poe2AnimationClips ZombieClips = Poe2AnimationClips.Parse("""
+    {"build":"27491293","animations":{"Melee":[1,false]},
+     "rigs":{"z.ao":{"amd":"x","clips":{
+        "attack_01":{"length":1366,"patterns":[{"shape":"Cone","direction":"Left","rotation":-0.47123900055885315,
+          "angle":2.478369951248169,"length":127.16799926757812,"width":0.0,"xScale":1.0,"offset":[0.0,0.0],"localOffset":[0.0,0.0],
+          "keys":[[0.513966977596283,0.0],[0.6145250201225281,1.0]]}]}}}},
+     "varieties":{"Metadata/Monsters/FungusZombie/FungusZombieMedium":{"aos":["z.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,
+        "acts":{"Melee":{"pool":[{"clip":"attack_01"}]}}}}}
+    """);
+
+    // The zombie 6 cells east of the player, its swing at it started at 0.
+    static InstanceSessionPoe2 ZombieSwings()
+    {
+        var variety = new Poe2Monsters.Variety(Zombie, 384, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1366,
+            MaximumAttackDistance: 9, MovementSpeed: 10, ObjectSize: 3, MaxAgroRange: 105, AttackEffect: 1195);
+        var monster = new Poe2Monster(variety.Id, 600, 4, new MonsterObjectPoe2(206, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(10, 10, 1366, 9, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1))
+        {
+            AnimationClips = ZombieClips,
+        };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        return session;
+    }
+
+    // When the sweep that started towards the player's first cell passes over a cell so far from the zombie; null: never.
+    static double? SweepOver(int dx, int dy) =>
+        ZombieClips.Swing(Zombie, "Melee", InstanceSessionPoe2.ActionSequence(1), null, Poe2AnimationClock.SwingFacing((-6, 0), 9), (dx, dy),
+            1.366, melee: true, new Poe2AnimationClock.Reach(1, 3, Poe2ClientReach.Player)).Timing?.ContactSeconds;
+
+    // The frame the swing's hit came in, at 30 frames per second up to the clip's end, or null.
+    static double? HitWithin(InstanceSessionPoe2 session, double from = 0)
+    {
+        for (int f = (int)Math.Ceiling(from * 30); f / 30.0 < 1.36; f++)
+            if (session.Tick(f / 30.0).Any(IsHit)) return f / 30.0;
+        return null;
+    }
+
+    // The same zombie with a combo of three of those cones, one after the other, the first two naming the first and the second
+    // further stat set (80 % and 160 % of the hit, as Viper Napuatzi's small and large strike), the third none.
+    static InstanceSessionPoe2 ComboSwings(string sets, string shares, uint life = 5000, bool sweepHits = true)
+    {
+        string Cone(string set, double from, double to) => FormattableString.Invariant($$"""
+            {"shape":"Cone","direction":"Left","rotation":-0.471239,"angle":2.47837,"length":127.168,"width":0.0,"xScale":1.0,
+             "offset":[0.0,0.0],"localOffset":[0.0,0.0],"keys":[[{{from}},0.0],[{{to}},1.0]]{{set}}}
+            """);
+        string[] named = sets.Split(',');
+        string Set(int p) => (named[p][0] == '-' ? "" : ",\"set\":" + named[p][0]) + (named[p] is [_, 'x', var n] ? ",\"excludes\":" + n : "");
+        var clips = Poe2AnimationClips.Parse("""
+        {"animations":{"Melee":[1,false]},"strikeShares":{"Combo":{"effect":1195,"shares":SHARES}},
+         "rigs":{"z.ao":{"amd":"x","clips":{"combo_01":{"length":1366,"patterns":[CONES]}}}},
+         "varieties":{"Metadata/Monsters/FungusZombie/FungusZombieMedium":{"aos":["z.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,
+            "acts":{"Melee":{"pool":[{"clip":"combo_01"}]}}}}}
+        """.Replace("SHARES", shares).Replace("CONES", string.Join(",", Cone(Set(0), 0.2, 0.3), Cone(Set(1), 0.4, 0.5), Cone(Set(2), 0.6, 0.7))), sweepHits);
+        var variety = new Poe2Monsters.Variety(Zombie, 384, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1366,
+            MaximumAttackDistance: 9, MovementSpeed: 10, ObjectSize: 3, MaxAgroRange: 105, AttackEffect: 1195);
+        var monster = new Poe2Monster(variety.Id, 600, 4, new MonsterObjectPoe2(206, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(100, 100, 1366, 9, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1)) { AnimationClips = clips };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        return session;
+    }
+
+    // What the player loses, loss by loss, in the first swing.
+    static int[] Losses(InstanceSessionPoe2 session, double from = 0)
+    {
+        var losses = new List<int>();
+        int life = session.PlayerLife;
+        for (int f = (int)Math.Ceiling(from * 30); f / 30.0 < 1.36; f++)
+        {
+            session.Tick(f / 30.0);
+            if (session.PlayerLife < life) losses.Add(life - session.PlayerLife);
+            life = session.PlayerLife;
+        }
+        return [.. losses];
+    }
+
+    // By hand, a hit of 100 on a player without armour or resistances: 100 x 0.8 = 80, 100 x 1.6 = 160, and 100 for the strike
+    // that names no set (the main one's 100 %). One without named sets, or with a share that is not known, hits once, whole.
+    // A main share of 50 % is in the hit of 100 already: the 80 % set's strike is 80 / 50 of it, 160.
+    // "x1": that sweep leaves out whom the one before it struck, "x2" whom the two before it did (previous_patterns_to_exclude_from).
+    [Theory]
+    [InlineData("1,2,-", "[10000,8000,16000]", new[] { 80, 160, 100 })]
+    [InlineData("0,0,1", "[10000,8000,16000]", new[] { 100, 100, 80 })]
+    [InlineData("-,-,-", "[10000,8000,16000]", new[] { 100 })]
+    [InlineData("1,2,-", "[10000,8000,null]", new[] { 100 })]
+    [InlineData("1,1,1", "[5000,8000]", new[] { 160, 160, 160 })]
+    [InlineData("7,1,1", "[10000,8000]", new[] { 100, 80, 80 })]
+    [InlineData("1,2x1,2", "[10000,8000,16000]", new[] { 80, 160 })]
+    [InlineData("1,1,2x2", "[10000,8000,16000]", new[] { 80, 80 })]
+    public void A_combos_strikes_each_deal_their_own_stat_sets_share(string sets, string shares, int[] losses)
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        Assert.Equal(losses, Losses(ComboSwings(sets, shares)));
+    }
+
+    // With Game_POE2_MONSTER_SWEEP_HITS=0 a swing hits once with the whole hit, whatever the file says of its sweeps.
+    [Fact]
+    public void Without_the_switch_a_combo_hits_once_and_whole()
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        Assert.Equal([100], Losses(ComboSwings("1,2,-", "[10000,8000,16000]", sweepHits: false)));
+        if (Environment.GetEnvironmentVariable("Game_POE2_MONSTER_SWEEP_HITS") != "0") Assert.True(Poe2AnimationClips.Empty.SweepHits);
+    }
+
+    // A file from before the shares were read would give one hit a swing without a word, the switch on or not.
+    [Fact]
+    public void The_game_data_has_the_shares_and_the_sweeps_that_leave_out()
+    {
+        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var clips = Poe2AnimationClips.Load(PresetWorldPoe2.Table("animation-clips.json"));
+        Assert.True(clips.ShareCount >= 50, "animation-clips.json has no strikeShares: make it again with scripts/re/poe2/animation_clips.py");
+        Assert.Contains(clips.ClipOf("Metadata/Monsters/PlagueBringer/PlagueBringer.ao", "attack_02")!.Patterns!, p => p is { Set: 3, Excludes: 1 });
+    }
+
+    // One hit a sweep, less those that leave out whom one before struck: where the game itself says how often a player's attack hits,
+    // its clips have as many. Shadow Extraction "hits twice", with two weapons one more (display_hits_X_additional_times 1); Charged
+    // Slash's spin with two weapons two more; Tempest Flurry's third use "strikes three times"; Boneshatter "both weapons hit"; Shadow
+    // Assault's attacks 1 and 3 and Haemorrhage's 1 and last hit with both. (Not so: Perforate's 2 and 3, one sweep for both weapons,
+    // and Shadow Extraction's two fastest clips with an empty off hand, which have each sweep twice.)
+    [Theory]
+    [InlineData("shadow_extraction.atl|shadow_extraction_dagger_unarmed_01_moving", 2)]
+    [InlineData("shadow_extraction.atl|shadow_extraction_dagger_dagger_01_moving", 3)]
+    [InlineData("charged_slash.atl|charged_slash_readied_sword_unarmed_01", 3)]
+    [InlineData("charged_slash.atl|charged_slash_readied_sword_sword_01", 5)]
+    [InlineData("tempest_flurry.atl|tempest_flurry_staff_01c", 3)]
+    [InlineData("boneshatter.atl|boneshatter_sword_unarmed_01", 1)]
+    [InlineData("boneshatter.atl|boneshatter_sword_sword_01", 2)]
+    [InlineData("shadow_assault.atl|shadow_assault_dagger_dagger_01a", 2)]
+    [InlineData("shadow_assault.atl|shadow_assault_dagger_dagger_01b", 1)]
+    [InlineData("shadow_assault.atl|shadow_assault_dagger_dagger_01c", 2)]
+    [InlineData("sword_bloodloss_slash.atl|bloodloss_slash_sword_sword_01a", 2)]
+    [InlineData("sword_bloodloss_slash.atl|bloodloss_slash_sword_sword_01b", 1)]
+    [InlineData("sword_bloodloss_slash.atl|bloodloss_slash_sword_sword_01c", 2)]
+    public void A_players_attack_has_as_many_sweeps_as_the_game_says_it_hits(string clip, int hits)
+    {
+        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(PresetWorldPoe2.Table("player-clips.json")));
+        var patterns = doc.RootElement.GetProperty("clips").EnumerateObject().Single(c => c.Name.EndsWith("/" + clip, StringComparison.Ordinal))
+            .Value.GetProperty("patterns").EnumerateArray()
+            .Select(p => new Poe2AnimationClips.Pattern(null, null, 0, 0, 0, 0, 1, [0, 0], [0, 0], [], Excludes: p.TryGetProperty("excludes", out var e) ? e.GetInt32() : 0));
+        Assert.Equal(hits, Poe2PlayerSwing.Hits([.. patterns]).Length);
+    }
+
+    [Fact]
+    public void A_player_who_leaves_a_combos_arc_is_struck_only_by_what_came_before()
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        var session = ComboSwings("1,2,-", "[10000,8000,16000]");
+        double first = 0;
+        for (int f = 1; session.PlayerLife == 5000 && f < 40; f++) session.Tick(first = f / 30.0);
+        Assert.Equal(4920, session.PlayerLife);
+        session.Walk.Place(212, 200, first + 0.01);
+        Assert.Empty(Losses(session, first + 0.02));
+    }
+
+    [Fact]
+    public void A_swing_misses_a_player_who_got_behind_the_monster_before_its_sweep()
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        var standing = ZombieSwings();
+        Assert.NotNull(HitWithin(standing));
+
+        // The facing is the swing's start's (1.0's 0x141d53a20), so the arc leaves the back open.
+        Assert.Null(SweepOver(6, 0));
+        var session = ZombieSwings();
+        session.Walk.Place(212, 200, 0.3);
+        Assert.Null(HitWithin(session, 0.3));
+        Assert.Equal(58, session.PlayerLife);
+        // The next swing turns to where the player is now.
+        Assert.Contains(Enumerable.Range(41, 60), f => session.Tick(f / 30.0).Any(IsHit));
+    }
+
+    [Fact]
+    public void A_sweep_strikes_the_player_where_the_player_is_when_it_passes()
+    {
+        if (!Poe2AnimationClips.Enabled || !InstanceSessionPoe2.ActionSequences || !InstanceSessionPoe2.MonsterHitSync) return;
+        double front = SweepOver(-6, 0)!.Value;
+        // Either side of the zombie, both inside the arc: the sweep comes to the one before the front, to the other after.
+        var sides = new[] { 4, -4 }.Select(dy => (Dy: dy, At: SweepOver(-5, dy)!.Value)).OrderBy(s => s.At).ToArray();
+        Assert.True(sides[0].At < front - 0.02 && sides[1].At > front + 0.02);
+        foreach (var (dy, at) in sides)
+        {
+            var session = ZombieSwings();
+            session.Walk.Place(201, 200 + dy, 0.3);
+            double due = at - InstanceSessionPoe2.QueuedHitLeadSeconds;
+            Assert.InRange(HitWithin(session, 0.3)!.Value, due, due + 1 / 30.0);
+        }
+    }
+
+    [Fact]
+    public void A_sweep_that_has_passed_a_place_does_not_strike_who_comes_there_after()
+    {
+        if (!Poe2AnimationClips.Enabled) return;
+        var (dy, at) = new[] { 4, -4 }.Select(dy => (dy, SweepOver(-5, dy)!.Value)).MinBy(s => s.Value);
+        var session = ZombieSwings();
+        session.Walk.Place(212, 200, 0.3);                       // behind, while the sweep passes the side
+        for (int f = 9; f / 30.0 < at + 0.01; f++) Assert.DoesNotContain(session.Tick(f / 30.0), IsHit);
+        session.Walk.Place(201, 200 + dy, at + 0.01);
+        Assert.Null(HitWithin(session, at + 0.01));
+    }
+
+    // Excerpts of data/poe2/animation-clips.json (build 27491293) of clips with two damage patterns: the Blood Carrier's
+    // attack_02 (half a circle Left, then Right) and the Scarecrow Beast's attack_01 (an arc on its right side, then a cone
+    // to its front); the varieties' numbers are monster-varieties.json's.
+    const string Carrier = "Metadata/Monsters/BloodMonsters/BloodCarrier1", Scarecrow = "Metadata/Monsters/ScarecrowBeast/ScarecrowBeast";
+    static readonly Poe2AnimationClips TwoSweepClips = Poe2AnimationClips.Parse("""
+    {"build":"27491293","animations":{"Melee":[1,false]},
+     "rigs":{"c.ao":{"amd":"x","clips":{"attack_02":{"length":1633,"patterns":[
+        {"shape":"Circle","direction":"Left","rotation":0.0,"angle":3.1415927410125732,"length":102.8270034790039,"width":0.0,"xScale":0.8500000238418579,
+          "offset":[0.0,0.0],"localOffset":[-4.0,0.0],"keys":[[0.2110091745853424,0.0],[0.2874617874622345,1.0]]},
+        {"shape":"Circle","direction":"Right","rotation":0.0,"angle":3.1415927410125732,"length":102.8270034790039,"width":0.0,"xScale":0.8500000238418579,
+          "offset":[0.0,0.0],"localOffset":[-4.0,0.0],"keys":[[0.5403899550437927,0.0],[0.6072423458099365,1.0]]}]}}},
+      "s.ao":{"amd":"x","clips":{"attack_01":{"length":2000,"patterns":[
+        {"shape":"Circle","direction":"Right","rotation":0.7679449319839478,"angle":2.8274335861206055,"length":179.1909942626953,"width":0.0,"xScale":0.8730000257492065,
+          "offset":[-90.0,0.0],"localOffset":[6.0,0.0],"keys":[[0.2677600085735321,0.0],[0.33933934569358826,1.0]]},
+        {"shape":"Cone","direction":"Left","rotation":0.0,"angle":1.6580629348754883,"length":191.82400512695312,"width":0.0,"xScale":1.0,
+          "offset":[0.0,0.0],"localOffset":[0.0,0.0],"keys":[[0.6146789193153381,0.0],[0.6911314725875854,1.0]]}]}}}},
+     "varieties":{
+      "Metadata/Monsters/BloodMonsters/BloodCarrier1":{"aos":["c.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,"acts":{"Melee":{"pool":[{"clip":"attack_02"}]}}},
+      "Metadata/Monsters/ScarecrowBeast/ScarecrowBeast":{"aos":["s.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,"acts":{"Melee":{"pool":[{"clip":"attack_01"}]}}}}}
+    """);
+
+    static (int Distance, int Size, int Scale, int AttackMs, double Lasts) NumbersOf(string id) =>
+        id == Carrier ? (7, 2, 100, 1395, 1.633) : (18, 4, 130, 1995, 2.0);
+
+    // The monster 6 cells east of the player, its swing at it started at 0.
+    static InstanceSessionPoe2 TwoSweeps(string id)
+    {
+        var n = NumbersOf(id);
+        var variety = new Poe2Monsters.Variety(id, 384, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: n.AttackMs,
+            MaximumAttackDistance: n.Distance, MovementSpeed: 10, ObjectSize: n.Size, MaxAgroRange: 105, AttackEffect: 1195, ModelSizeMultiplier: n.Scale);
+        var monster = new Poe2Monster(variety.Id, 600, 4, new MonsterObjectPoe2(206, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(10, 10, n.AttackMs, n.Distance, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [monster], random: new Random(1))
+        {
+            AnimationClips = TwoSweepClips,
+        };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        return session;
+    }
+
+    // When each sweep passes over a cell so far from the monster (null: never).
+    static IReadOnlyList<double?> SweepsOver(string id, int dx, int dy)
+    {
+        var n = NumbersOf(id);
+        return TwoSweepClips.Swing(id, "Melee", InstanceSessionPoe2.ActionSequence(1), null, Poe2AnimationClock.SwingFacing((-6, 0), n.Distance), (dx, dy),
+            n.AttackMs / 1000.0, melee: true, new Poe2AnimationClock.Reach(n.Scale / 100.0, n.Size, Poe2ClientReach.Player)).Timing?.SweepsSeconds ?? [null, null];
+    }
+
+    // The frames the swing's hits came in, at 30 per second, the player put at each place (from the monster) from its time on.
+    static List<double> HitsOver(string id, params (double From, int Dx, int Dy)[] places)
+    {
+        var session = TwoSweeps(id);
+        var hits = new List<double>();
+        int next = 0;
+        for (int f = 1; f / 30.0 < NumbersOf(id).Lasts - 0.01; f++)
+        {
+            for (; next < places.Length && f / 30.0 >= places[next].From; next++)
+                session.Walk.Place(206 + places[next].Dx, 200 + places[next].Dy, f / 30.0);
+            hits.AddRange(session.Tick(f / 30.0).Where(IsHit).Select(_ => f / 30.0));
+        }
+        return hits;
+    }
+
+    static void AssertStruckOnceAt(double sweep, List<double> hits)
+    {
+        double due = sweep - InstanceSessionPoe2.QueuedHitLeadSeconds;
+        Assert.InRange(Assert.Single(hits), due - 1e-9, due + 1 / 30.0);
+    }
+
+    [Theory]
+    [InlineData(Carrier, 6, 0)]          // behind it
+    [InlineData(Scarecrow, 6, 0)]
+    [InlineData(Carrier, -60, 0)]        // out of its reach
+    [InlineData(Scarecrow, -60, 0)]
+    public void The_second_sweep_strikes_a_player_the_first_one_missed(string id, int dx, int dy)
+    {
+        if (!Poe2AnimationClips.Enabled || !InstanceSessionPoe2.ActionSequences || !InstanceSessionPoe2.MonsterHitSync) return;
+        var front = SweepsOver(id, -6, 0);
+        double first = front[0]!.Value, second = front[1]!.Value;
+        Assert.True(second > first + 0.3);
+        if (dx > 0) Assert.All(SweepsOver(id, dx, dy), s => Assert.Null(s));
+        AssertStruckOnceAt(first, HitsOver(id));                                                          // it stood there: once
+        AssertStruckOnceAt(second, HitsOver(id, (0.05, dx, dy), ((first + second) / 2, -6, 0)));
+        Assert.Empty(HitsOver(id, (0.05, dx, dy)));
+        Assert.Empty(HitsOver(id, (0.05, dx, dy), (second + 0.05, -6, 0)));                               // both have passed
+    }
+
+    [Fact]
+    public void Nothing_is_struck_between_two_sweeps()
+    {
+        if (!Poe2AnimationClips.Enabled || !InstanceSessionPoe2.ActionSequences || !InstanceSessionPoe2.MonsterHitSync) return;
+        // Only the second sweep covers the first place; the first one has passed the second place when the player gets there.
+        var side = SweepsOver(Scarecrow, -4, 4);
+        var front = SweepsOver(Scarecrow, -6, 0);
+        Assert.True(side[0] is null && side[1] > 0.96 + 0.1 && front[0] < 0.9);
+        AssertStruckOnceAt(front[1]!.Value, HitsOver(Scarecrow, (0.05, -4, 4), (0.954, -6, 0)));
     }
 
     [Fact]

@@ -98,7 +98,7 @@ public class Poe2AnimationFallbackTests
     [Fact]
     public void A_then_chain_is_timed_only_when_its_parts_agree()
     {
-        if (!Poe2AnimationClips.ThenPartsMustAgree) return;
+        if (Poe2AnimationClips.ThenFirstPart || !Poe2AnimationClips.ThenPartsMustAgree) return;
         // The Jungle Chieftain's three parts hit at 665, 629 and 701 ms: which one a swing plays is not known.
         var (t, gap) = Swing(Chief, "Melee");
         Assert.Null(t);
@@ -109,6 +109,36 @@ public class Poe2AnimationFallbackTests
         Assert.True(frog is not null, frogGap);
         Assert.Equal((0.5, 1.0), (frog!.ContactSeconds, frog.DurationSeconds));
         Assert.Equal(1.0, Clips.ActionSeconds(Frog, "Melee", 0x8001, null, 1)!.Value, 6);
+    }
+
+    [Fact]
+    public void A_then_chain_is_timed_by_its_first_part()
+    {
+        if (!Poe2AnimationClips.ThenFirstPart) return;
+        // The key itself is the head of the chain: the Jungle Chieftain's first part, which hits at 665 ms.
+        var (t, gap) = Swing(Chief, "Melee");
+        Assert.True(t is not null, gap);
+        Assert.Equal(0.665, t!.ContactSeconds, 6);
+        Assert.NotNull(Clips.ActionSeconds(Chief, "Melee", 0x8001, null, 1));
+    }
+
+    [Fact]
+    public void A_later_part_of_a_then_chain_is_a_key_of_its_own()
+    {
+        if (!Poe2AnimationClips.ThenFirstPart || !Poe2AnimationClips.ThenNextPart) return;
+        Assert.Equal(3, Clips.ChainParts(Chief, "Melee"));
+        Assert.Equal((1, 1, 1), (Clips.ChainParts(Chief, "Throw"), Clips.ChainParts(Urchin, "MeleeCombo"), Clips.ChainParts("Metadata/Monsters/Unknown", "Melee")));
+        foreach (var (part, clip, contact, length) in new[] { (0, "attack_01", 0.665, 1.333), (1, "attack_02", 0.629, 1.266), (2, "attack_03", 0.701, 1.233) })
+        {
+            string key = Clips.ChainKey(Chief, "Melee", part);
+            var (t, gap) = Swing(Chief, key);
+            Assert.True(t is not null, gap);
+            Assert.Equal((clip, contact, length), (t!.Clip, Math.Round(t.ContactSeconds, 6), Math.Round(t.DurationSeconds, 6)));
+            Assert.Equal(length, Clips.ActionSeconds(Chief, key, 0x8001, null, 1)!.Value, 6);
+            Assert.Equal((int)Math.Round(length * 1000), Clips.KeyLengthMs(Chief, key));
+        }
+        Assert.Equal("Melee", Clips.ChainKey(Chief, "Melee", 3));
+        Assert.Equal("Throw", Clips.ChainKey(Chief, "Throw", 1));
     }
 
     [Fact]

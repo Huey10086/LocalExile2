@@ -16,15 +16,15 @@ public class MonsterPoe2Tests
         new(1158, 1326, 30, ZombieComponents, Rotation: 1.5f, Model: model, SharedStates: states ?? ["dead"]);
 
     [Fact]
-    public void A_rotting_guards_hit_is_scaled_to_half_for_playability()
+    public void A_rotting_guard_hits_for_its_full_table_damage()
     {
         var guard = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieAxe", 1735, ZombieComponents,
             DamageMultiplier: 120, AttackSpeed: 2505, MaximumAttackDistance: 7, AttackLevels: [[1, 21391, 26777]]);
         var level2 = new Poe2Monsters.LevelStats(2, 20, 10.26, 18, 0, 0, 0);
 
-        // 10.26 × 120 % × 50 % = 6.16, ± 20 %.
-        Assert.Equal(50, Poe2Monsters.DamageScalePercent);
-        Assert.Equal(new Poe2Monsters.Attack(5, 7, 2505, 7, 21391, 26777), Poe2Monsters.AttackOf(guard, level2));
+        // The client truncates at each step: 10.26 → 10, × 120 % = 12, ± 20 % (2.4 → 2).
+        Assert.Equal(100, Poe2Monsters.DamageScalePercent);
+        Assert.Equal(new Poe2Monsters.Attack(10, 14, 2505, 7, 21391, 26777), Poe2Monsters.AttackOf(guard, level2));
     }
 
     [Fact]
@@ -147,5 +147,16 @@ public class MonsterPoe2Tests
         Assert.Equal("01FE" + "0000000000000000000000" + "03", Convert.ToHexString(paused.Single()));
         Assert.Equal(InstanceProtocolPoe2.PauseState(false), resumed.Single());
         Assert.Equal(2, InstanceSessionPoe2.Split(Convert.FromHexString("01FF0001" + "023D0002"), out _).Count);
+    }
+
+    // The client times a minion's or a totem's action by its record (0x141d85b23); a monster's record stays as it was.
+    [Fact]
+    public void A_minions_skill_record_carries_the_time_of_its_attack_or_spell()
+    {
+        var attack = new Poe2Monsters.Attack(10, 20, 850, 6, 1, 2);
+        var stats = Poe2Monsters.MinionSkill(attack).RecordStats!;
+        Assert.Contains((Poe2StartingSkills.MainHandTotalBaseAttackDurationMs, 850), stats);
+        Assert.Contains((InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, 850), stats);
+        Assert.DoesNotContain(Poe2Monsters.Skill(attack).RecordStats!, s => s.Key == InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat);
     }
 }

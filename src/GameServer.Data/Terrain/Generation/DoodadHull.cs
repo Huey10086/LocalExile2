@@ -129,15 +129,17 @@ public sealed partial class Walkability
     /// <item>A circle: around its rounded centre, the cells with dx² + dy² &lt; round((r + 4)²) take
     /// ceil(distance from the true centre − r) (<c>0x141d1e400</c>; ≤ 0 blocks).</item>
     /// </list></summary>
-    public void Stamp(DoodadHull hull, PlacedDoodad d)
+    /// <param name="ownShapes">The projectile grid takes the projectile shapes only (<see cref="Close"/>, build 27491293); every level's,
+    /// unless <see cref="Poe2Level.ShotShapesIn"/> says otherwise. Without it both lie on it.</param>
+    public void Stamp(DoodadHull hull, PlacedDoodad d, bool ownShapes = false)
     {
-        float angle = hull.DisableRotation ? 0 : d.Angle;
+        float angle = hull.DisableRotation ? 0 : Wrapped(d.Angle);
         float c = MathF.Cos(angle) * d.Scale, s = MathF.Sin(angle) * d.Scale;
         float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
         (float X, float Y) Turn(float x, float y) => (x * xx + y * yx, x * xy + y * yy);
         int swap = d.Mirrored ? 1 : 0;
         for (int grid = 0; grid < 2; grid++)
-            for (int shapes = 0; shapes < 2; shapes++)
+            for (int shapes = ownShapes ? grid : 0; shapes < 2; shapes++)
                 foreach (var section in hull.Sections)
                 {
                     foreach (var t in section.Triangles[shapes])
@@ -158,6 +160,15 @@ public sealed partial class Walkability
                             }
                     }
                 }
+    }
+
+    /// <summary>The client's setter of an object's angle (<c>0x1420f3f80</c>, build 27491293): the remainder by a full turn, one turn more
+    /// below 0. A mirrored line of angle 0 is placed at a full turn, whose sine as a float is not 0: a corner at 5 came to 4.999999, was cut
+    /// to 4, and the cells round it were one too wide.</summary>
+    static float Wrapped(float angle)
+    {
+        angle %= MathF.PI * 2;
+        return angle < 0 ? angle + MathF.PI * 2 : angle;
     }
 
     /// <summary><c>0x1434d4d50</c>: the cells within 4 of a triangle corner and their rounded distance.</summary>

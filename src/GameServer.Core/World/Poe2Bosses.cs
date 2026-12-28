@@ -18,10 +18,9 @@ public sealed class Poe2Bosses
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSSES") == "1";
 
     /// <summary>
-    /// The playability scale on every boss hit, attacks and spells alike (wave 89): not a rule of the game. Its default is
-    /// the regular monsters' <see cref="Poe2Monsters.DamageScalePercent"/> (50 %, env Game_POE2_MONSTER_DAMAGE), which
-    /// the bosses used to take implicitly; env <c>Game_POE2_BOSS_DAMAGE_SCALE</c> (a factor, "1" or "1.0" for the game's
-    /// numbers 1:1) sets it apart from the monsters. The boss's attack hit (built with the monsters' scale) is rescaled by
+    /// The share of its table damage every boss hit deals, attacks and spells alike (wave 89). Its default is the regular
+    /// monsters' <see cref="Poe2Monsters.DamageScalePercent"/> (100 %, the game's numbers; env Game_POE2_MONSTER_DAMAGE);
+    /// env <c>Game_POE2_BOSS_DAMAGE_SCALE</c> (a factor, "0.5" for half) sets it apart from the monsters. The boss's attack hit (built with the monsters' scale) is rescaled by
     /// <see cref="HitRescale"/>; Act 1's spells (<c>Act1BossScripts.SpellDamage</c>) take it directly; Act 2/3's and the
     /// late bosses' spells are ratios of the attack hit and follow it.
     /// </summary>
@@ -56,16 +55,27 @@ public sealed class Poe2Bosses
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null,
-        int SkillId = 0, int ArtVariation = 0, int HitEffect = 0, MoveDaemonData? Daemon = null, GeometryAttackData? Geometry = null)
+        int SkillId = 0, int ArtVariation = 0, int HitEffect = 0, MoveDaemonData? Daemon = null, GeometryAttackData? Geometry = null,
+        int CooldownGroup = 0, Poe2MonsterSkills.ShotData? Projectile = null, string[]? Types = null)
     {
+        /// <summary>How the client fires its projectile, where the data names one (a Soulrend's: scripts/re/poe2/projectile_art.py).</summary>
+        public Poe2MonsterVolley? Volley() => Projectile is { } p ? Poe2MonsterVolley.Of(Stats, Flags, Types, p.Speed, p.Radius, p.UseTarget) : null;
+
         /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>, and a body move's
         /// distances: <see cref="Protocol.Instance.BossBodyMovesPoe2.RecordStats"/>).</summary>
         public IReadOnlyList<(uint Key, int Value)> RecordStats()
         {
-            var own = Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect);
+            var own = Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect, shape: Geometry);
             var body = Protocol.Instance.BossBodyMovesPoe2.RecordStats(Active, Stats);
             return body.Count == 0 ? own : [.. own.Concat(body.Where(b => own.All(o => o.Key != b.Key))).OrderBy(s => s.Key)];
         }
+
+        /// <summary>The animation key the client plays for it (<see cref="Poe2SkillRecordStats.PlayedKey"/>).</summary>
+        public string? Played => Poe2SkillRecordStats.PlayedKey(Active, Animation);
+
+        /// <summary>Whether the monsters this skill summons drop nothing and give no experience (its stat set's flags).</summary>
+        public bool NoRewards => Flags is not null
+            && (Flags.Contains("monster_no_drops_or_experience") || Flags.Contains("summoned_monsters_no_drops_or_experience"));
 
         /// <summary>Its GeometryAttack shape as the server tests it (a geometry_attack / geometry_spell skill of a file
         /// written with "geometry"), else null.</summary>
@@ -96,9 +106,10 @@ public sealed class Poe2Bosses
     public sealed record AreaEntry(string Area, int Level);
 
     /// <summary>A boss: its MonsterVarieties Id, row and Name, its areas, the QuestFlags Id its death sets (MonsterVarieties
-    /// Questflag), BossHealthBar, its multipliers (percent) and its skills in GrantedEffects order.</summary>
+    /// Questflag), BossHealthBar, its multipliers (percent), its skills in GrantedEffects order and how long after its
+    /// death its drops fall (its .ot's <c>set_monster_delay_item_drops_millis</c>; 0: at once).</summary>
     public sealed record Boss(string Id, int Row, string Name, IReadOnlyList<AreaEntry> Areas, string? KillFlag, bool Bar,
-        int LifeMultiplier, int DamageMultiplier, IReadOnlyList<Skill> Skills)
+        int LifeMultiplier, int DamageMultiplier, IReadOnlyList<Skill> Skills, int DropDelayMs = 0)
     {
         /// <summary>The Actor skill id of a skill (GrantedEffects Id), as <see cref="Poe2Bosses.SkillsFor"/> numbers them;
         /// null when the boss has no such skill.</summary>
@@ -138,6 +149,127 @@ public sealed class Poe2Bosses
     /// Vale's three Rust Kings) as often.</summary>
     public IReadOnlyList<Boss> InArea(string area) => _byArea.TryGetValue(area, out var list) ? list : [];
 
+    /// <summary>The objects without the bosses among them: with the framework off none stands in an area, not even one its
+    /// level's objects name, or the generic monster AI would play it.</summary>
+    public IReadOnlyList<Poe2Areas.PlacedObject> Without(IReadOnlyList<Poe2Areas.PlacedObject> objects) =>
+        [.. objects.Where(o => Find(o.Type) is null)];
+
+    /// <summary>A named point of a placed room (GameServer.Data's Poe2RoomPoint).</summary>
+    public readonly record struct RoomPoint(string Name, int X, int Y, float Angle, string Room);
+
+    /// <summary>Where an area's bosses stand: <paramref name="Own"/> by placement ("variety#n"), <paramref name="Shared"/>
+    /// for the others in turn.</summary>
+    public sealed record Spots(IReadOnlyDictionary<string, (int X, int Y, float Angle)> Own, IReadOnlyList<(int X, int Y, float Angle)> Shared);
+
+    static readonly System.Text.RegularExpressions.Regex NumberedSpot = new(@"^mapboss(\d+)$");
+    static readonly System.Text.RegularExpressions.Regex PathEnd = new(@"/PathMarkers/(\w+)Path_End$");
+
+    /// <summary>
+    /// The spots the level's rooms name. "mapbossN" is the N-th boss of the area's WorldAreas row
+    /// (<paramref name="listed"/>: Ogham Manor's 1 Candlemass in chapel_02.arm, 2 Geonor in boss.arm); "mapboss" is
+    /// anyone's, as "force:mapboss" (the Queen of Filth's and Diamora's rooms) and "mapbossWG" (Tavakai's: the cell of
+    /// 4_11_2/Rooms/Unique/boss_01.arm's BossFightController). A boss that walks a marked path before the fight stands at its end: Lachlann ("BitterGuyBoss") at
+    /// PathMarkers/BitterGuyPath_End, the only marker both of the Cemetery's arenas have. A room with none of these
+    /// gives its minimap icon, up to 70 cells beside the arena's middle elsewhere. Endgame maps have two more forms:
+    /// a "force:" before any name (25 of the maps' rooms, MapBackwash's force:mapboss), and a point named by the boss's
+    /// own variety (MapVaalCity's ViperNapuatziMAP). A "WG" name (mapbossWG, mapboss1WG) counts in a room without
+    /// another boss point (MapGrimhaven, MapDomes); Ogham Manor's stands beside its numbered one.
+    /// </summary>
+    public Spots SpotsOf(string area, IReadOnlyList<string> listed, IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<RoomPoint> points)
+    {
+        var own = new Dictionary<string, (int X, int Y, float Angle)>(StringComparer.OrdinalIgnoreCase);
+        var shared = new List<(int X, int Y, float Angle)>();
+        var rooms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var named = points.Select(p => p.Name.StartsWith("force:", StringComparison.Ordinal) ? p with { Name = p.Name["force:".Length..] } : p).ToList();
+        var plain = named.Where(p => p.Name == "mapboss" || NumberedSpot.IsMatch(p.Name)).Select(p => p.Room).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var point in named)
+        {
+            var p = point.Name.StartsWith("mapboss", StringComparison.Ordinal) && point.Name.EndsWith("WG", StringComparison.Ordinal) && !plain.Contains(point.Room)
+                ? point with { Name = point.Name[..^2] } : point;
+            string? placement = null;
+            if (NumberedSpot.Match(p.Name) is { Success: true } numbered)
+            {
+                if (int.Parse(numbered.Groups[1].Value) is var n && (n < 1 || n > listed.Count)) continue;
+                placement = $"{listed[n - 1]}#{listed.Take(n).Count(id => string.Equals(id, listed[n - 1], StringComparison.OrdinalIgnoreCase))}";
+            }
+            else if (string.Equals(p.Name, Poe2QuestObjects.RustKingSpot, StringComparison.OrdinalIgnoreCase))
+                placement = $"{Poe2QuestObjects.RustKing}#{own.Count + 1}";   // one beside each of the Red Vale's obelisks
+            else if (PathEnd.Match(p.Name) is { Success: true } path)
+            {
+                if (InArea(area).FirstOrDefault(b => b.Id.Split('/')[^1].StartsWith(path.Groups[1].Value, StringComparison.Ordinal)) is not { } walker) continue;
+                placement = $"{walker.Id}#1";
+            }
+            else if (InArea(area).FirstOrDefault(b => string.Equals(b.Id, p.Name, StringComparison.OrdinalIgnoreCase)) is { } typed) placement = $"{typed.Id}#1";
+            else if (p.Name != "mapboss") continue;
+            rooms.Add(p.Room);
+            if (placement is null) shared.Add((p.X, p.Y, p.Angle));
+            else own.TryAdd(placement, (p.X, p.Y, p.Angle));
+        }
+        shared.AddRange(objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal) && (o.Room is null || !rooms.Contains(o.Room)))
+            .Select(o => (o.X, o.Y, o.Rotation)));
+        return new(own, shared);
+    }
+
+    /// <summary><see cref="Place(string, IReadOnlyList{Poe2Areas.PlacedObject}, IEnumerable{ValueTuple{int, int, float}}, IReadOnlySet{string}, Action{string}, IReadOnlyDictionary{string, ValueTuple{int, int, float}}, IReadOnlyDictionary{string, string})"/>
+    /// at <paramref name="spots"/>.</summary>
+    public IReadOnlyList<Poe2Areas.PlacedObject> Place(string area, IReadOnlyList<Poe2Areas.PlacedObject> objects, Spots spots,
+        IReadOnlySet<string> killed, Action<string>? log = null, IReadOnlyDictionary<string, string>? formOf = null) =>
+        Place(area, objects, spots.Shared, killed, log, spots.Own, formOf);
+
+    /// <summary>The bosses that stand off the ground, each with its room's marker whose fixed height is the arena floor's.
+    /// Zalmarath stands in the abyss beside his platform: TitanBoss.ot has <c>lock_height = { LockHeight( arg1 ); }</c>, which
+    /// only the server calls. Its value is not in the client; that it is TitanArenaMiddle's is inferred: his clips' contacts
+    /// lie at the model's height 0 to 4 and 45 to 85 cells before him, which is the arena's middle. His map form's rooms have
+    /// the same marker; the snake's map form stands in Marrow's pit, whose room alone has GiantSnakeArenaMiddleMap (its use as
+    /// the height is inferred the same way). The Rat King's BossHeightGetter names its use: his type locks the height its
+    /// state "height" gives ("be set by the average floor height", RatKing.ot).</summary>
+    static readonly Dictionary<string, string> HeightMarkers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Metadata/Monsters/TitanBoss/TitanBoss"] = "Metadata/Monsters/TitanBoss/Objects/TitanArenaMiddle",
+        ["Metadata/Monsters/TitanBoss/TitanBossMap"] = "Metadata/Monsters/TitanBoss/Objects/TitanArenaMiddle",
+        ["Metadata/Monsters/GiantSnakeSkeletonBoss/GiantSkeletonSnakeBossMap"] = "Metadata/Terrain/Gallows/Act2/2_9_2/Objects/GiantSnakeArenaMiddleMap",
+        ["Metadata/Monsters/RatKing/RatKing"] = "Metadata/Monsters/RatKing/Objects/BossHeightGetter",
+        ["Metadata/Monsters/RatKing/RatKingMAP_"] = "Metadata/Monsters/RatKing/Objects/BossHeightGetter",
+    };
+
+    /// <summary>Whether a placed type is one of those markers: without a fixed height of its own it stands on the ground, and
+    /// the level's generation gives it the ground's height.</summary>
+    public static bool IsHeightMarker(string type) => HeightMarkers.Values.Contains(type, StringComparer.OrdinalIgnoreCase);
+
+    static float? HeightOf(string boss, IReadOnlyList<Poe2Areas.PlacedObject> objects) => HeightMarkers.TryGetValue(boss, out var marker)
+        ? objects.FirstOrDefault(o => string.Equals(o.Type, marker, StringComparison.OrdinalIgnoreCase))?.Height : null;
+
+    /// <summary>The cells of the area's loot markers: boss rooms place a server-only <c>…/Objects/BossLootProxy</c> on their
+    /// floor (Zalmarath's, Mektul's, the Queen of Filth's, the statue boss's of G3_6_2, Doryani's; build 27491293). That a boss's drops
+    /// fall there is inferred from the name and the place; the client has no other use of it.</summary>
+    /// <param name="exits">The area's ways: a marker by the end of one that a boss's death opens is that boss's
+    /// (<see cref="LootPlace.By"/>). The three dreams have it in the room of the cocoon, 9 to 51 cells from where the way out of
+    /// the arena ends and over 1600 from the boss. Read from the places, as the name is.</param>
+    public static IReadOnlyList<LootPlace> LootPlaces(IEnumerable<Poe2Areas.PlacedObject> objects, IEnumerable<AreaTransitionObjectPoe2>? exits = null) =>
+        [.. objects.Where(o => o.Type.EndsWith("/BossLootProxy", StringComparison.OrdinalIgnoreCase)).Select(o => new LootPlace(o.X, o.Y,
+            exits?.FirstOrDefault(e => e is { OpenedBy: not null, InAreaTarget: { } end } && Far(end, (o.X, o.Y)) <= (long)LootPlaceReach * LootPlaceReach)?.OpenedBy))];
+
+    /// <summary>A loot marker, and the boss (or other opener) whose way ends by it, if any.</summary>
+    public sealed record LootPlace(int X, int Y, string? By = null);
+
+    static long Far((int X, int Y) a, (int X, int Y) b) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
+
+    // A marker is its boss's within this many cells of where the boss stands: 13 to 79 in Acts 2 and 3, the next one 813.
+    const int LootPlaceReach = 160;
+
+    /// <summary>Where a boss's drops fall: its room's marker (<see cref="LootPlaces"/>), else where it fell. Where that is farther
+    /// from any ground than an item can be picked up from (the Siren in her water), the nearest walkable cell: our choice.</summary>
+    public static (int X, int Y) LootCell(string? boss, (int X, int Y) stood, (int X, int Y) fell, IReadOnlyList<LootPlace> places, Func<int, int, bool>? walkable, int pickupReach)
+    {
+        if (places.MinBy(p => Far((p.X, p.Y), stood)) is { } place && Far((place.X, place.Y), stood) <= (long)LootPlaceReach * LootPlaceReach) return (place.X, place.Y);
+        if (boss is not null && places.FirstOrDefault(p => string.Equals(p.By, boss, StringComparison.OrdinalIgnoreCase)) is { } behind) return (behind.X, behind.Y);
+        if (walkable is null || walkable(fell.X, fell.Y)) return fell;
+        var near = (from y in Enumerable.Range(fell.Y - LootPlaceReach, 2 * LootPlaceReach + 1)
+                    from x in Enumerable.Range(fell.X - LootPlaceReach, 2 * LootPlaceReach + 1)
+                    where walkable(x, y) select (X: x, Y: y)).DefaultIfEmpty(fell).MinBy(c => Far(c, fell));
+        return Far(near, fell) > (long)pickupReach * pickupReach ? near : fell;
+    }
+
     const string RoomIcon = "/BossRoomMinimapIcon", RoomIconFolder = "/Objects";
 
     /// <summary>
@@ -147,14 +279,15 @@ public sealed class Poe2Bosses
     /// Candlemass's first, its bosses Count Geonor first: each gets its own room, and the Putrid Wolf, which only comes
     /// from Geonor, none. A room of none of the bosses is anyone's (Doryani's names another Doryani).
     /// </summary>
+    /// <param name="all">Every boss of the area whose room a spot may be, when <paramref name="bosses"/> are not all of them.</param>
     public static IReadOnlyList<(Boss Boss, (int X, int Y, float Angle)? Spot)> Assign(IReadOnlyList<Boss> bosses,
-        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<Boss>? all = null)
     {
         var free = spots.ToList();
         var assigned = new List<(Boss, (int X, int Y, float Angle)?)>(bosses.Count);
         foreach (var boss in bosses)
         {
-            int at = free.FindIndex(s => MayStand(boss, s, bosses, objects));
+            int at = free.FindIndex(s => MayStand(boss, s, all ?? bosses, objects));
             assigned.Add((boss, at < 0 ? null : free[at]));
             if (at >= 0) free.RemoveAt(at);
         }
@@ -183,8 +316,13 @@ public sealed class Poe2Bosses
     /// </summary>
     /// <param name="killed">The bosses killed in this instance as <see cref="InstanceSessionPoe2.OnBossKilled"/> named
     /// them: by placement, or by variety, which leaves out every one of it.</param>
+    /// <param name="formOf">The varieties a fight goes on with, each with the one before it (<see
+    /// cref="Protocol.Instance.BossScriptPoe2.NextVariety"/>): such a boss stands only at the place of the form before it,
+    /// once that one is dead (left before the later form fell).</param>
+    /// <param name="own">The spots only one boss may take, by its placement; it takes none of <paramref name="spots"/>.</param>
     public IReadOnlyList<Poe2Areas.PlacedObject> Place(string area, IReadOnlyList<Poe2Areas.PlacedObject> objects,
-        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlySet<string> killed, Action<string>? log = null)
+        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlySet<string> killed, Action<string>? log = null,
+        IReadOnlyDictionary<string, (int X, int Y, float Angle)>? own = null, IReadOnlyDictionary<string, string>? formOf = null)
     {
         Boss[] bosses = [.. InArea(area).Where(b => !objects.Any(o => string.Equals(o.Type, b.Id, StringComparison.OrdinalIgnoreCase)))];
         var left = new List<(string Variety, (int X, int Y, float Angle) Spot)>();
@@ -193,24 +331,38 @@ public sealed class Poe2Bosses
         var added = new List<Poe2Areas.PlacedObject>();
         void Add(Boss boss, string placement, (int X, int Y, float Angle) spot)
         {
-            added.Add(new(boss.Id, null, null, spot.X, spot.Y, spot.Angle, Placement: placement));
+            added.Add(new(boss.Id, null, null, spot.X, spot.Y, spot.Angle, HeightOf(boss.Id, objects), Placement: placement));
             log?.Invoke($"boss {boss.Name} at ({spot.X}, {spot.Y})");
         }
-        foreach (var (boss, own) in Assign(bosses, spots, objects))
+        var placements = bosses.Select(b => (Boss: b, Placement: $"{b.Id}#{listed[b.Id] = listed.GetValueOrDefault(b.Id) + 1}")).ToList();
+        bool Later(Boss b) => formOf?.ContainsKey(b.Id) == true;
+        // Who has a spot of his own, or comes out of an earlier form, takes none of the shared ones.
+        var shared = new Queue<(Boss Boss, (int X, int Y, float Angle)? Spot)>(Assign(
+            [.. placements.Where(p => !Later(p.Boss) && own?.ContainsKey(p.Placement) != true).Select(p => p.Boss)], spots, objects, bosses));
+        foreach (var (boss, placement) in placements)
         {
-            int n = listed[boss.Id] = listed.GetValueOrDefault(boss.Id) + 1;
-            string placement = $"{boss.Id}#{n}";
+            // A fight's later form comes out of the one before (the Gateway keeps it back with that one).
+            if (Later(boss))
+            {
+                if (killed.Contains(placement) || killed.Contains(boss.Id)) log?.Invoke($"{boss.Name} already killed in this instance");
+                else waiting.Add((boss, placement));
+                continue;
+            }
+            var place = own is not null && own.TryGetValue(placement, out var its) ? its : shared.Dequeue().Spot;
             if (killed.Contains(placement) || killed.Contains(boss.Id))
             {
                 log?.Invoke($"{boss.Name} already killed in this instance");
-                if (own is { } spot) left.Add((boss.Id, spot));
+                if (place is { } spot) left.Add((boss.Id, spot));
             }
-            else if (own is { } spot) Add(boss, placement, spot);
+            else if (place is { } spot) Add(boss, placement, spot);
             else waiting.Add((boss, placement));
         }
         foreach (var (boss, placement) in waiting)
         {
-            int at = left.FindIndex(l => l.Variety != boss.Id && MayStand(boss, l.Spot, bosses, objects));
+            string? before = formOf?.GetValueOrDefault(boss.Id);
+            int at = left.FindIndex(l => before is null ? l.Variety != boss.Id && MayStand(boss, l.Spot, bosses, objects)
+                : string.Equals(l.Variety, before, StringComparison.OrdinalIgnoreCase));
+            if (at < 0 && before is not null) continue;
             if (at < 0) { log?.Invoke($"no spot for {boss.Name} ({boss.Id}): not placed"); continue; }
             Add(boss, placement, left[at].Spot);
             left.RemoveAt(at);
@@ -242,12 +394,23 @@ public sealed class Poe2Bosses
         {
             if (boss.Skills[k].RowAt(level) is not { } row) continue;
             var stats = attack is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null;
-            skills.Add(new GrantedSkillPoe2(ActorSkillsPoe2.FirstSkillId + (uint)k, (uint)row[1], (uint)Math.Max(0, row[2]),
+            skills.Add(Poe2FurtherSetStats.ForMonster(new GrantedSkillPoe2(ActorSkillsPoe2.FirstSkillId + (uint)k, (uint)row[1], (uint)Math.Max(0, row[2]),
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(r => (uint)Math.Max(0, r))] : null,
                 Minion: boss.Skills[k].Minion, Stats: skills.Count == 0 ? stats : null,
-                SkillStats: boss.Skills[k].RecordStats() is { Count: > 0 } own ? own : null));
+                SkillStats: Poe2SkillClipLength.WithLength(boss.Id, boss.Skills[k].Flags, SentStats(boss.Skills[k])) is { Count: > 0 } own ? own : null)));
         }
         return skills;
+    }
+
+    // A ShieldCharge's own stats only with Game_POE2_SHIELD_CHARGE=1: with them the client's run goes on to the player's cell and
+    // up to 58 cells past it, without them it stops before him (measured on build 27491293, Agents/docs/poe2-act1-bosses.md).
+    static IReadOnlyList<(uint Key, int Value)> SentStats(Skill skill)
+    {
+        var stats = skill.RecordStats();
+        if (Protocol.Instance.BossBodyMovesPoe2.ShieldChargeStarts
+            || Protocol.Instance.BossBodyMovesPoe2.KindOf(skill.Active) != Protocol.Instance.BossBodyMoveKind.ShieldCharge) return stats;
+        var body = Protocol.Instance.BossBodyMovesPoe2.RecordStats(skill.Active, skill.Stats);
+        return [.. stats.Where(s => body.All(b => b.Key != s.Key))];
     }
 }
 

@@ -1,0 +1,155 @@
+# What a stat that only items have does, one case a line, in the form of player-stat-cases.tsv; ItemStatCasesPoe2Tests measures each and
+# scripts/re/poe2/gear_stat_coverage.py counts a stat as confirmed on the server only with a case here, there or in item-stat-tests.tsv.
+# stat, value, probe, scene in which it holds, scene in which it must do nothing (- if it has no condition), amount:
+# add = +value; increased = x (1 + value/100); set = the value itself; zero = nothing is left; unchanged = the stat does nothing there; is N = N;
+# area = increased, by the whole percent of radius the client makes of it (50 % is 22 % more radius, so x 1.4884).
+fire_and_cold_damage_resistance_%	12	fire resistance	plain	-	add
+fire_and_cold_damage_resistance_%	12	cold resistance	plain	-	add
+fire_and_lightning_damage_resistance_%	12	fire resistance	plain	-	add
+fire_and_lightning_damage_resistance_%	12	lightning resistance	plain	-	add
+cold_and_lightning_damage_resistance_%	12	cold resistance	plain	-	add
+cold_and_lightning_damage_resistance_%	12	lightning resistance	plain	-	add
+fire_and_chaos_damage_resistance_%	12	fire resistance	plain	-	add
+fire_and_chaos_damage_resistance_%	12	chaos resistance	plain	-	add
+cold_and_chaos_damage_resistance_%	12	cold resistance	plain	-	add
+cold_and_chaos_damage_resistance_%	12	chaos resistance	plain	-	add
+lightning_and_chaos_damage_resistance_%	12	lightning resistance	plain	-	add
+lightning_and_chaos_damage_resistance_%	12	chaos resistance	plain	-	add
+additional_maximum_all_resistances_%	3	maximum fire resistance	plain	-	add
+additional_maximum_all_resistances_%	3	maximum cold resistance	plain	-	add
+additional_maximum_all_resistances_%	3	maximum lightning resistance	plain	-	add
+additional_maximum_all_resistances_%	3	maximum chaos resistance	plain	-	add
+additional_strength_and_dexterity	15	strength	plain	-	add
+additional_strength_and_dexterity	15	dexterity	plain	-	add
+additional_strength_and_intelligence	15	strength	plain	-	add
+additional_strength_and_intelligence	15	intelligence	plain	-	add
+additional_dexterity_and_intelligence	15	dexterity	plain	-	add
+additional_dexterity_and_intelligence	15	intelligence	plain	-	add
+additional_strength	15	strength	plain	-	add
+additional_dexterity	15	dexterity	plain	-	add
+additional_intelligence	15	intelligence	plain	-	add
+stun_threshold_+	150	stun threshold	plain	-	add
+stun_and_ailment_threshold_+	150	stun threshold	plain	-	add
+stun_and_ailment_threshold_+	150	ailment threshold	plain	-	add
+base_life_regeneration_rate_per_minute	1200	life in a second, bare	plain	-	per minute
+wand_mod_all_spell_damage_+%_final	40	fire spell hit	plain	-	increased
+wand_mod_all_spell_damage_+%_final	40	cold spell hit	plain	-	increased
+wand_mod_all_spell_damage_+%_final	40	lightning spell hit	plain	-	increased
+staff_mod_all_spell_damage_+%_final	40	fire spell hit	plain	-	increased
+staff_mod_all_spell_damage_+%_final	40	cold spell hit	plain	-	increased
+staff_mod_all_spell_damage_+%_final	40	lightning spell hit	plain	-	increased
+foci_mod_all_spell_damage_+%_final	40	fire spell hit	plain	-	increased
+foci_mod_all_spell_damage_+%_final	40	cold spell hit	plain	-	increased
+foci_mod_all_spell_damage_+%_final	40	lightning spell hit	plain	-	increased
+wand_mod_fire_spell_damage_+%_final	40	fire spell hit	plain	-	increased
+wand_mod_cold_spell_damage_+%_final	40	cold spell hit	plain	-	increased
+staff_mod_fire_spell_damage_+%_final	40	fire spell hit	plain	-	increased
+attack_critical_strike_chance_+%	50	critical chance	plain	-	increased
+critical_strike_multiplier_is_250	1	critical bonus	plain	-	is 250
+accuracy_rating_is_doubled	1	accuracy	plain	-	double
+unique_quill_rain_damage_+%_final	-40	large bow hit	plain	-	increased
+attack_and_cast_speed_+%	25	mace seconds	plain	-	faster
+attack_and_cast_speed_+%	25	spell seconds	plain	-	faster
+base_additional_physical_damage_reduction_%	10	physical taken	plain	-	less
+spirit_+_per_2_levels	2	spirit	plain	-	is +90
+spirit_does_not_exist	1	spirit of 100	plain	-	is 0
+ailment_threshold_+	150	ailment threshold	plain	-	add
+base_maximum_fire_damage_resistance_%	3	maximum fire resistance	plain	-	add
+additional_maximum_all_elemental_resistances_%	2	maximum fire resistance	plain	-	add
+base_maximum_cold_damage_resistance_%	3	maximum cold resistance	plain	-	add
+additional_maximum_all_elemental_resistances_%	2	maximum cold resistance	plain	-	add
+base_maximum_lightning_damage_resistance_%	3	maximum lightning resistance	plain	-	add
+additional_maximum_all_elemental_resistances_%	2	maximum lightning resistance	plain	-	add
+base_maximum_chaos_damage_resistance_%	3	maximum chaos resistance	plain	-	add
+damage_+%_with_bow_skills	40	large bow hit	plain	-	increased
+grenade_skill_cooldown_count_+	1	grenade uses	plain	-	add
+grenade_skill_number_of_additional_projectiles	1	grenades of a shot	plain	-	add
+your_slam_aftershock_chance_%	100	slam and its aftershocks	plain	-	is 2
+your_slam_aftershock_chance_%	200	slam and its aftershocks	plain	-	is 3
+warcry_empowers_next_x_melee_attacks	1	attacks a warcry empowers	plain	-	add
+exposure_effect_+%	20	exposure	plain	-	increased
+critical_hit_damaging_ailment_effect_+%	50	ignite a second	always critical	plain	increased
+critical_hit_damaging_ailment_effect_+%	50	critical bleeding	plain	-	increased
+critical_hit_damaging_ailment_effect_+%	50	critical poison	plain	-	increased
+warcry_damage_+%	50	warcry hit	plain	-	increased
+trap_damage_+%	50	trap hit	plain	-	increased
+offering_duration_+%	50	offering seconds	plain	-	increased
+banner_duration_+%	50	banner seconds	plain	-	increased
+banner_area_of_effect_+%	50	banner area	plain	-	area
+mark_skill_duration_+%	50	mark seconds	plain	-	increased
+movement_speed_penalty_+%_while_performing_action	20	walk penalty of a bow skill	plain	-	add
+spell_damage_+%	50	corpse explosion	plain	-	increased
+damage_+%_while_using_charm	50	charm-aided mace hit	plain	-	increased
+damage_+%_while_using_charm	50	mace hit	plain	-	unchanged
+damage_+%_if_you_have_consumed_a_corpse_recently	50	corpse-fed mace hit	plain	-	increased
+damage_+%_if_you_have_consumed_a_corpse_recently	50	mace hit	plain	-	unchanged
+damage_+%_with_herald_skills	50	Herald of Ice's explosion	plain	-	increased
+damage_+%_with_herald_skills	50	mace hit	plain	-	unchanged
+hazard_damage_+%	50	trap hit	plain	-	increased
+hazard_damage_+%	50	mace hit	plain	-	unchanged
+base_arrow_speed_+%	50	arrow speed	plain	-	increased
+base_arrow_speed_+%	50	fireball speed	plain	-	unchanged
+unique_hrimnors_hymn_slams_you_use_+1_aftershock	100	slam and its aftershocks	plain	-	is 2
+storm_skill_limit_+	1	tornadoes more	plain	-	add
+storm_skill_limit_+	1	warriors more	plain	-	unchanged
+base_limit_+	1	warriors more	plain	-	add
+unique_spirit_reservations_are_halved	1	Spirit reserved	with Herald of Ash	-	half
+override_weapon_base_critical_strike_chance	700	critical chance	with a mace	plain	is 7
+base_life_regeneration_rate_per_minute_per_rage	60	life in a second, bare	with twenty Rage	plain	per minute, twenty times
+life_regeneration_rate_per_minute_if_cast_spell_recently	600	life in a second, bare	two spells cast	plain	per minute
+additional_block_%_per_10%_current_mana	2	block	with a shield	-	add ten times
+additional_block_%_per_10%_current_mana	2	block	low mana	-	add
+damage_+%_when_on_low_life	50	mace hit	low life	plain	increased
+damage_+%_while_on_low_mana	50	mace hit	low mana	plain	increased
+damage_+%_per_active_minion	50	mace hit	with a cleric beside	plain	increased
+non_skill_base_all_damage_%_to_gain_as_chaos_per_active_undead_minion	50	mace hit	with a cleric beside	plain	increased
+non_skill_base_elemental_damage_%_to_gain_as_fire	50	mace hit of a thousand fire	plain	-	add ten times
+non_skill_base_elemental_damage_%_to_gain_as_cold	50	mace hit of a thousand fire	plain	-	add ten times
+non_skill_base_elemental_damage_%_to_gain_as_lightning	50	mace hit of a thousand fire	plain	-	add ten times
+non_skill_base_elemental_damage_%_to_gain_as_lightning	50	mace hit	plain	-	unchanged
+non_skill_base_all_damage_%_to_gain_as_cold_with_attacks	50	mace hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_cold_with_attacks	50	fire spell hit	plain	-	unchanged
+non_skill_base_all_damage_%_to_gain_as_fire_with_attacks	50	mace hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire_with_attacks	50	fire spell hit	plain	-	unchanged
+non_skill_base_physical_damage_%_to_gain_as_fire	50	mace hit	plain	-	increased
+non_skill_base_physical_damage_%_to_gain_as_fire	50	fire spell hit	plain	-	unchanged
+spell_damage_+%_per_10_spirit	1	fire spell hit	plain	-	double
+staff_mod_physical_spell_damage_+%_final	50	physical spell hit	plain	-	increased
+staff_mod_physical_spell_damage_+%_final	50	fire spell hit	plain	-	unchanged
+weapon_damage_+%_per_10_str	1	mace hit of a hundred Strength	plain	-	increased ten times
+all_attacks_count_as_exerted	1	mace hit of an empowered fifty	plain	-	half more
+hit_damage_+%_against_enemies_in_presence	50	mace hit	plain	-	increased
+block_chance_+%_against_projectiles	50	block against projectiles	with a shield	-	increased
+block_chance_+%_against_projectiles	50	block	with a shield	-	unchanged
+lightning_skill_additional_chains	1	chains of a spark	plain	-	add
+lightning_skill_additional_chains	1	chains of a fireball	plain	-	unchanged
+dodge_roll_base_travel_distance	10	cells of a roll	plain	-	add
+reservation_efficiency_+%_of_undead_minion_skills	50	Spirit of skeletal warriors	plain	-	faster
+reservation_efficiency_+%_of_undead_minion_skills	50	Spirit of a herald	plain	-	unchanged
+non_skill_base_all_damage_%_to_gain_as_physical	50	bow hit	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire_with_spells	50	chaos spell hit of the middle	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_fire_with_spells	50	mace hit	plain	-	unchanged
+non_skill_base_all_damage_%_to_gain_as_cold_with_spells	50	chaos spell hit of the middle	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_cold_with_spells	50	mace hit	plain	-	unchanged
+non_skill_base_all_damage_%_to_gain_as_lightning_with_spells	50	chaos spell hit of the middle	plain	-	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_with_spells	50	mace hit	plain	-	unchanged
+non_skill_base_physical_damage_%_to_gain_as_cold	50	mace hit	plain	-	increased
+non_skill_base_physical_damage_%_to_gain_as_cold	50	fire spell hit	plain	-	unchanged
+spell_physical_damage_+%	50	physical spell hit	plain	-	increased
+spell_physical_damage_+%	50	mace hit	plain	-	unchanged
+spell_physical_damage_+%	50	fire spell hit	plain	-	unchanged
+damage_+%_while_totem_active	100	attack hit	with a totem	with a mace	increased
+damage_+%_while_totem_active	100	fire spell hit	with a totem	with a mace	increased
+abyss_mod_spell_damage_+%_final_while_wielding_melee_weapon	50	fire spell hit	with a mace	with a wand	increased
+abyss_mod_spell_damage_+%_final_with_spells_that_cost_life	50	fire spell hit	half the cost as life	plain	increased
+shock_effect_+%_if_consumed_frenzy_charge_recently	50	shock	frenzy charge consumed	plain	increased
+spell_elemental_ailment_magnitude_+%	50	ignite a second	plain	-	increased
+spell_elemental_ailment_magnitude_+%	50	shock	plain	-	increased
+spell_elemental_ailment_magnitude_+%	50	chill	plain	-	increased
+base_mana_cost_efficiency_+%_of_channelling_skills	50	fireball cost	plain	-	unchanged
+curse_skill_effect_duration_+%	50	curse seconds	plain	-	increased
+grenade_skill_duration_+%	50	grenade duration	plain	-	increased
+maximum_life_%_to_gain_as_maximum_energy_shield	10	energy shield	plain	-	a tenth of the life
+maximum_life_%_to_gain_as_maximum_energy_shield	10	life	plain	-	unchanged
+hit_damage_freeze_multiplier_+%_if_consumed_power_charge_recently	50	freeze build-up	power charge consumed	plain	increased
+ignite_effect_+%_if_consumed_endurance_charge_recently	50	ignite a second	endurance charge consumed	plain	increased

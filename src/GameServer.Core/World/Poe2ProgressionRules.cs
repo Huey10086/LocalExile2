@@ -18,7 +18,7 @@ namespace GameServer.Core.World;
 public static class Poe2ProgressionRules
 {
     /// <summary>Game_POE2_PROGRESSION_RULES=1 turns the rules on (the death penalty, the level 95+ penalty, and the
-    /// Gateway's per-instance monster memory).</summary>
+    /// Gateway's per-instance monster memory in the campaign, <see cref="KeepsMonsters"/>).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROGRESSION_RULES") == "1";
 
     /// <summary>The share of the current level's experience a death in the endgame loses.</summary>
@@ -30,6 +30,11 @@ public static class Poe2ProgressionRules
     /// <summary>Whether a death in <paramref name="area"/> costs experience: an endgame area that is not a town. Unknown
     /// areas (null) cost nothing.</summary>
     public static bool DeathPenaltyApplies(Poe2Areas.Area? area) => area is { Town: false, Act: >= EndgameAct };
+
+    /// <summary>Whether an instance of <paramref name="area"/> keeps its monsters when the player comes back
+    /// (<see cref="Poe2InstanceMonsters"/>): with the rules on every area; without them the endgame's, whose map would else
+    /// have all its monsters again after a town portal and could only be completed in one visit.</summary>
+    public static bool KeepsMonsters(Poe2Areas.Area? area) => Enabled || area is { Town: false, Act: >= EndgameAct };
 
     /// <summary>The experience a death loses at <paramref name="experience"/>: 10 % of the level's span, at most what the
     /// player has above the level's start; 0 at the last level or without the table.</summary>

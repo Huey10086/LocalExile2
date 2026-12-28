@@ -158,7 +158,8 @@ public class BossesAct2And3Poe2Tests
             Assert.NotEmpty(phases);
             Assert.Equal(1.0, phases[0].EnterBelow);
             for (int i = 1; i < phases.Count; i++) Assert.True(phases[i].EnterBelow < phases[i - 1].EnterBelow, $"{id} phase {i}");
-            Assert.All(phases, p => Assert.NotEmpty(p.Moves));
+            // Only a form that has given way to its next one has no move left (Doryani).
+            Assert.All(phases, p => Assert.True(p.Moves.Count > 0 || ReferenceEquals(p, phases[^1]) && Script(id).NextVariety is not null, $"{id} {p.Name}"));
         }
     }
 
@@ -223,7 +224,7 @@ public class BossesAct2And3Poe2Tests
     public void PhaseLocksReplaceMoves()
     {
         var jamanra = Script("Metadata/Monsters/PerennialKingStage2/PerennialKing");
-        Assert.Equal([1.0, 0.5, 0.25], jamanra.Phases.Select(p => p.EnterBelow));
+        Assert.Equal([1.0, 0.66, 0.25], jamanra.Phases.Select(p => p.EnterBelow));   // 66 %: web:poe2wiki.net
         Assert.Contains(jamanra.Phases[0].Moves, m => m.Effect == "EAAPerennialKingGlassSwordFence");
         Assert.DoesNotContain(jamanra.Phases[1].Moves, m => m.Effect == "EAAPerennialKingGlassSwordFence");
         Assert.Contains(jamanra.Phases[1].Moves, m => m.Effect == "GPAPerennialKingGlassSpearMultiToss");
@@ -263,6 +264,7 @@ public class BossesAct2And3Poe2Tests
         var doryani = Script("Metadata/Monsters/Doryani/DoryaniInThePast/DoryaniPast");
         Assert.Equal("Metadata/Monsters/DoryaniMechSuit/DoryaniMech", doryani.NextVariety);
         Assert.NotNull(doryani.Phases[1].OnEnter);
+        Assert.Empty(doryani.Phases[1].Moves);   // the mech fights on, not he (Act2And3QuestsPoe2TestsDoryani)
     }
 
     [Fact]

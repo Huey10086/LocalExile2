@@ -198,4 +198,23 @@ public static class InstanceAsyncTradePoe2
             w.RawU64(s.When).U32(s.CurrencyHash).U32(s.Amount).U8(1).Bytes(s.Item.Wire());
         return w.U8((byte)(isNew ? 1 : 0)).ToArray();
     }
+
+    /// <summary>C→S 0x2e0 (vtable 0x1434fb548, route only; the Sales History panel's update 0x140c88eb0, once per session:
+    /// the stash manager's +0x3eb0): the Sales History, please. Answered with <see cref="SoldItems"/> not new, which sets
+    /// +0x3eb1 (loaded) and fills the list; until then the list is empty and new sales are not appended (wave 110).</summary>
+    public const ushort SalesHistoryRequestId = 0x2e0;
+
+    /// <summary>S→C 0x2e2: the Earnings, currency HASH32 → amount.</summary>
+    public static byte[] Earnings(IReadOnlyList<(uint Hash, uint Amount)> earnings)
+    {
+        var w = new LoginWriter().U16(EarningsId).U8(0);
+        InstanceProtocol.CompactUInt(w, (uint)earnings.Count);
+        foreach (var (hash, amount) in earnings) w.U32(hash).U32(amount);
+        return w.ToArray();
+    }
+
+    /// <summary>Reads a C→S 0x2e4: the currency HASH32 and the amount, else null.</summary>
+    public static (uint Hash, uint Amount)? ReadWithdrawEarnings(ReadOnlySpan<byte> m) =>
+        m.Length == WithdrawEarningsLength && BinaryPrimitives.ReadUInt16BigEndian(m) == WithdrawEarningsId
+            ? (BinaryPrimitives.ReadUInt32BigEndian(m[3..]), BinaryPrimitives.ReadUInt32BigEndian(m[7..])) : null;
 }

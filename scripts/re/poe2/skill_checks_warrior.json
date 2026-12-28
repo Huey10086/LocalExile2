@@ -1,0 +1,348 @@
+{
+ "AncestralCryPlayer": {
+  "note": "inferred: the push goes out in a hit message; the two spirits strike the strike's own target",
+  "server": [
+   "WarriorGloryPoe2Tests.The_form_lasts_longer_for_each_charge_it_consumes",
+   "WarriorGloryPoe2Tests.An_ignite_gives_the_monsters_power_and_a_hundred_are_needed",
+   "WarriorGloryPoe2Tests.It_knocks_back_the_near_ones_alone",
+   "WarriorGloryPoe2Tests.Strikes_are_echoed_twice_and_erupt_and_slams_are_boosted",
+   "WarriorGloryPoe2Tests.In_the_form_physical_damage_is_fire_which_armour_does_not_reduce",
+   "WarriorGloryPoe2Tests.Every_step_on_the_way_makes_a_shockwave",
+   "WarriorCryPoe2Tests.It_is_heard_as_far_as_its_radius",
+   "WarriorCryPoe2Tests.The_player_walks_on_at_a_lower_pace",
+   "WarriorReachPoe2Tests.A_boosted_slam_of_a_fixed_attack_speed_keeps_it"
+  ],
+  "open": "client: the form and the push are not seen yet; server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "ArmourBreakerPlayer": {
+  "client": "seen",
+  "note": "lab: strike with dust; armour break not checked (targets have none)",
+  "server": [
+   "WarriorSlamsPoe2Tests.Armour_breaker_breaks_its_armour_and_knocks_back",
+   "WarriorAmountsPoe2Tests.With_two_maces_the_attack_speed_is_the_gems",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorQualityPoe2Tests.Armour_breaker_breaks_more_with_quality",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "BoneshatterPlayer": {
+  "open": "client: open: needs a primed monster; server: the independent check (each value removed, and raised by half) has not passed yet",
+  "note": "lab: only the plain swing; its picture is withheld until the lab has tried it (Game_POE2_UNTRIED=boneshatter_shockwave)",
+  "server": [
+   "WarriorSlamsPoe2Tests.Boneshatter_makes_a_shockwave_and_charges_of_a_primed_enemy_alone",
+   "WarriorSlamsPoe2Tests.Boneshatters_quality_is_more_physical_damage",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorSlamsPoe2Tests.The_client_is_told_of_the_shockwave_of_a_primed_enemy_alone"
+  ]
+ },
+ "EarthquakePlayer": {
+  "client": "seen",
+  "note": "lab: slam, cracks, orange aftershock",
+  "server": [
+   "WarriorSlamsPoe2Tests.Earthquake_slows_until_it_erupts_and_opens_no_more_than_its_limit",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorReachPoe2Tests.Earthquakes_aftershock_grows_with_the_gem",
+   "WarriorReachPoe2Tests.Its_share_of_the_physical_damage_is_fire",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "EarthshatterPlayer": {
+  "server": [
+   "WarriorFissuresPoe2Tests.Earthshatters_fissure_hits_what_it_passes_and_ends_where_it_is_aimed",
+   "WarriorFissuresPoe2Tests.A_warcry_near_the_pillars_shatters_them_and_the_quality_counts_them",
+   "WarriorAmountsPoe2Tests.With_two_maces_the_attack_speed_is_the_gems",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Earthshatters_fissure_is_a_metre_wide_to_either_side_and_the_pillar_shatters_over_two"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "ForgeHammerPlayer": {
+  "server": [
+   "WarriorHammerPoe2Tests.It_lodges_where_it_lands_and_comes_back_to_the_player",
+   "WarriorHammerPoe2Tests.Its_cooldown_waits_for_the_hammer_and_the_quality_shortens_it",
+   "WarriorHammerPoe2Tests.A_warcry_near_it_shatters_it_into_five_molten_fissures",
+   "WarriorTextPoe2Tests.The_forge_hammers_fissures_have_their_width_their_limit_and_their_aftershock",
+   "WarriorTextPoe2Tests.The_forge_hammer_is_recalled_seven_tenths_faster",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_cooldown_and_the_uses_it_holds_are_the_gems",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.He_walks_on_at_the_pace_of_the_blow",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorReachPoe2Tests.Its_share_of_the_physical_damage_is_fire",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "FortifyingCryPlayer": {
+  "server": [
+   "WarriorCriesPoe2Tests.Fortifying_Cry_guards_and_gives_shield_attacks_a_wave",
+   "WarriorCryPoe2Tests.It_is_heard_as_far_as_its_radius",
+   "WarriorCryPoe2Tests.The_player_walks_on_at_a_lower_pace",
+   "WarriorAmountsPoe2Tests.A_warcry_counts_the_power_within_its_radius_up_to_its_limit",
+   "WarriorTextPoe2Tests.Fortifying_crys_guard_counts_twenty_power_at_most"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "HammerOfTheGodsPlayer": {
+  "server": [
+   "WarriorGloryPoe2Tests.The_hammer_falls_on_the_place_aimed_at_and_its_quality_widens_it",
+   "WarriorGloryPoe2Tests.The_hammer_takes_its_time_to_fall_and_cannot_be_evaded",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorAmountsPoe2Tests.The_hammer_of_the_gods_needs_twenty_heavy_stuns_of_normal_monsters",
+   "WarriorAmountsPoe2Tests.The_hammer_of_the_gods_hits_whom_another_attack_misses",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.He_walks_on_at_the_pace_of_the_blow",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "InfernalCryPlayer": {
+  "client": "seen",
+  "note": "lab: fire glows on her body",
+  "server": [
+   "WarriorCriesPoe2Tests.Infernal_Cry_gives_the_next_melee_attack_its_share_as_fire",
+   "WarriorCriesPoe2Tests.A_destabilised_enemy_combusts_at_its_death",
+   "WarriorCryPoe2Tests.It_is_heard_as_far_as_its_radius",
+   "WarriorCryPoe2Tests.The_player_walks_on_at_a_lower_pace",
+   "WarriorCryPoe2Tests.It_empowers_by_the_power_it_counts_up_to_its_limit",
+   "WarriorAmountsPoe2Tests.A_warcry_counts_the_power_within_its_radius_up_to_its_limit"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "IntimidatePlayer": {
+  "server": [
+   "IntimidatePoe2Tests.The_client_is_shown_it_for_the_eight_seconds",
+   "IntimidatePoe2Tests.The_warcry_intimidates_the_monsters_within_its_radius_for_eight_seconds",
+   "IntimidatePoe2Tests.It_empowers_an_attack_for_each_ten_power",
+   "IntimidatePoe2Tests.The_shockwave_deals_its_share_as_far_as_its_radius",
+   "IntimidatePoe2Tests.Each_of_the_first_five_enemies_an_attack_hits_gives_one",
+   "WarriorCryPoe2Tests.It_is_heard_as_far_as_its_radius",
+   "WarriorCryPoe2Tests.The_player_walks_on_at_a_lower_pace",
+   "WarriorCryPoe2Tests.It_empowers_by_the_power_it_counts_up_to_its_limit",
+   "WarriorCriesPoe2Tests.Intimidate_empowers_by_power_and_each_such_attack_sends_its_wave_out_once"
+  ],
+  "open": "client: to be seen again; server: the independent check (each value removed, and raised by half) has not passed yet",
+  "note": "lab (65503405): no shout or mark seen; its picture is a thin layer on the skin alone (debuff_Intimidate.epk), the shout a voice; inferred: a second hit of the same enemy gives no second shockwave"
+ },
+ "LeapSlamPlayer": {
+  "client": "seen",
+  "note": "lab prep-9: leaps and slams; the client warns once \"Instant/Triggered action - Client failed to create aciton\"",
+  "server": [
+   "WarriorLeapsPoe2Tests.It_lands_where_it_aims_and_takes_longer_the_farther_it_jumps",
+   "WarriorLeapsPoe2Tests.It_knocks_back_whom_it_lands_near_and_breaks_no_armour",
+   "WarriorLeapsPoe2Tests.It_consumes_a_fully_broken_armour_for_six_times_the_stun_and_quality_is_more_damage_to_it",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Leap_slam_stuns_more",
+   "WarriorTextPoe2Tests.It_cannot_break_armour"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "MoltenBlastPlayer": {
+  "client": "seen",
+  "note": "lab prep-9: visible, 7 of 7 hit; inferred: the main hand throws the first projectile",
+  "server": [
+   "WarriorMoltenBlastPoe2Tests.It_explodes_and_its_shrapnel_flies_on_in_a_cone",
+   "WarriorMoltenBlastPoe2Tests.Its_ignite_breaks_half_its_damage_in_armour",
+   "WarriorMoltenBlastPoe2Tests.The_quality_is_a_chance_to_expose",
+   "WarriorMoltenBlastPoe2Tests.Two_maces_fling_twice_as_many",
+   "WarriorMoltenBlastPoe2Tests.Each_shard_has_a_speed_of_its_own_as_the_client_rolls_it",
+   "WarriorMoltenBlastPoe2Tests.Each_of_two_maces_throws_its_own_projectile",
+   "WarriorMoltenBlastPoe2Tests.The_projectile_flies_as_fast_as_the_attack_is",
+   "WarriorMoltenBlastPoe2Tests.The_blast_is_three_fifths_fire_and_the_shards_all_of_it",
+   "WarriorMoltenBlastPoe2Tests.The_projectile_flies_sixty_cells_and_a_shard_thirty",
+   "WarriorMoltenBlastPoe2Tests.The_ignite_lasts_twice_as_long",
+   "WarriorMoltenBlastPoe2Tests.The_blast_reaches_its_radius",
+   "WarriorAmountsPoe2Tests.With_two_maces_the_attack_speed_is_the_gems"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "MoltenForgeFallPlayer": {
+  "client": "seen",
+  "note": "lab: large slam, dust, molten ground",
+  "server": [
+   "WarriorSlamsPoe2Tests.The_molten_forges_anvil_falls_a_second_later_and_its_strikes_forge_the_weapon",
+   "WarriorSlamsPoe2Tests.An_ignited_anvils_shockwave_gains_half_its_physical_damage_as_fire",
+   "WarriorSlamsPoe2Tests.A_burning_strike_ignites_the_anvil",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.He_walks_on_at_the_pace_of_the_blow",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "PerfectStrikePlayer": {
+  "server": [
+   "WarriorPerfectStrikePoe2Tests.Only_a_perfect_release_makes_the_wave",
+   "WarriorPerfectStrikePoe2Tests.The_quality_is_more_flammability",
+   "WarriorPerfectStrikePoe2Tests.The_perfect_window_is_open_three_tenths_longer_than_its_marks",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorReachPoe2Tests.Its_share_of_the_physical_damage_is_fire",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.The_further_sets_convert_more_to_fire",
+   "WarriorTextPoe2Tests.The_perfect_wave_reaches_35_units_farther_and_the_end_takes_35_percent_of_the_use"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "ResonatingShieldPlayer": {
+  "client": "seen",
+  "note": "lab prep-9: with mace and shield, shield struck, wave and glow",
+  "server": [
+   "WarriorShieldsPoe2Tests.Resonating_shield_hammers_on_while_it_is_held_and_blocks",
+   "WarriorShieldsPoe2Tests.Resonating_shields_damage_is_the_shields_armour",
+   "WarriorShieldsPoe2Tests.Resonating_shield_breaks_armour_and_more_with_quality",
+   "WarriorShieldsPoe2Tests.Resonating_shield_takes_nothing_from_a_warcry",
+   "WarriorShieldsPoe2Tests.Resonating_shield_keeps_the_heavy_stun_bar_for_two_seconds_after",
+   "WarriorShieldsPoe2Tests.Resonating_shield_blocks_a_hit_once_and_only_from_before_the_player",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "RollingSlamPlayer": {
+  "client": "seen",
+  "note": "lab: two slams, dust",
+  "server": [
+   "WarriorSlamsPoe2Tests.Rolling_slams_second_slam_deals_half_more_to_the_heavily_stunned",
+   "WarriorSlamsPoe2Tests.Rolling_slams_quality_raises_the_stun_threshold_while_it_runs",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorReachPoe2Tests.Rolling_slams_second_slam_is_wider",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Rolling_slams_first_blow_and_shield_charges_crash_stun_half_as_much_again"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "RunicReprievePlayer": {
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet",
+  "note": "inferred: the ward loses what the other pools lost after every reduction; its buff rune_ward_bubble is withheld until the lab has tried it (Game_POE2_UNTRIED)",
+  "server": [
+   "RunicReprievePoe2Tests.It_blocks_all_around_for_a_share_that_the_ward_loses_too",
+   "RunicReprievePoe2Tests.It_starts_with_a_fifth_of_the_ward_and_goes_on_below_it",
+   "RunicReprievePoe2Tests.The_ward_does_not_come_back_meanwhile_and_the_stun_threshold_is_higher",
+   "RunicReprievePoe2Tests.A_hit_it_blocks_stuns_heavily_or_not_at_all",
+   "RunicReprievePoe2Tests.It_costs_ward_by_the_minute_and_ends_without_any",
+   "RunicReprievePoe2Tests.Another_skill_ends_it"
+  ]
+ },
+ "SeismicCryPlayer": {
+  "server": [
+   "WarriorCriesPoe2Tests.Seismic_Cry_stuns_the_primed_and_gives_slams_an_aftershock",
+   "WarriorCryPoe2Tests.It_is_heard_as_far_as_its_radius",
+   "WarriorCryPoe2Tests.The_player_walks_on_at_a_lower_pace",
+   "WarriorCryPoe2Tests.It_empowers_by_the_power_it_counts_up_to_its_limit",
+   "WarriorAmountsPoe2Tests.A_warcry_counts_the_power_within_its_radius_up_to_its_limit",
+   "WarriorTextPoe2Tests.Seismic_cry_deals_its_own_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "ShieldChargePlayer": {
+  "client": "seen",
+  "note": "lab prep-9: with mace and shield she charges into the pack with dust, 7 of 7 hit; the first report had an empty main hand",
+  "server": [
+   "WarriorShieldsPoe2Tests.Shield_charge_runs_into_the_first_enemy_and_hits_harder_the_farther_it_ran",
+   "WarriorShieldsPoe2Tests.Shield_charge_knocks_back_whom_it_ran_into_and_runs_after_them",
+   "WarriorShieldsPoe2Tests.Shield_charge_stuns_five_times_as_much",
+   "WarriorTextPoe2Tests.Shield_charges_impact_reaches_its_radius",
+   "WarriorTextPoe2Tests.Rolling_slams_first_blow_and_shield_charges_crash_stun_half_as_much_again"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "ShieldWallPlayer": {
+  "server": [
+   "WarriorWallPoe2Tests.It_raises_eleven_segments_across_the_aim_for_six_seconds_and_strikes_nobody",
+   "WarriorWallPoe2Tests.Two_walls_stand_and_the_oldest_goes_for_a_third",
+   "WarriorWallPoe2Tests.A_slam_a_warcry_and_shield_charge_shatter_it",
+   "WarriorWallPoe2Tests.Each_segment_deals_the_text_s_damage_doubled_by_the_player_s_skill",
+   "WarriorWallPoe2Tests.It_explodes_away_from_the_player",
+   "WarriorWallPoe2Tests.It_holds_a_small_monster_and_a_large_one_breaks_through",
+   "WarriorWallPoe2Tests.An_enemy_strikes_a_segment_until_its_life_is_gone",
+   "WarriorWallPoe2Tests.One_that_an_enemy_breaks_early_deals_a_fifth",
+   "WarriorWallPoe2Tests.Fortress_lays_it_in_a_circle",
+   "WarriorWallPoe2Tests.The_client_gets_every_segment"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet; whether the wall bars the player and a larger area widens it. Inferred: the places, the direction of the explosion, that several explosions hit one enemy, that a held monster strikes the segment in its way, Fortress's circle; client: not seen yet",
+  "note": "the client is sent the segments since 2026-12-27; not seen there yet"
+ },
+ "ShockwaveTotemPlayer": {
+  "server": [
+   "WarriorTotemsPoe2Tests.The_shockwave_totem_slams_and_makes_jagged_ground_erupt",
+   "WarriorTotemsPoe2Tests.The_shockwave_totems_quality_is_a_longer_life"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "StampedePlayer": {
+  "server": [
+   "WarriorStampedePoe2Tests.Each_step_hits_and_the_slam_makes_the_ground_explode",
+   "WarriorStampedePoe2Tests.It_leaves_jagged_ground_and_runs_faster_with_movement_speed_only",
+   "WarriorStampedePoe2Tests.The_quality_is_a_chance_of_an_aftershock",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorStampedePoe2Tests.The_end_strikes_where_the_clip_does_before_the_leap_is_over",
+   "WarriorStampedePoe2Tests.An_enemy_stops_the_leap",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Stampedes_steps_and_its_slam_reach_their_radii",
+   "WarriorTextPoe2Tests.Stampedes_slam_explodes_the_ground_that_begins_within_its_radius",
+   "WarriorTextPoe2Tests.The_ground_of_stampedes_steps_lasts_six_seconds",
+   "WarriorTextPoe2Tests.The_qualitys_chance_of_an_aftershock_is_a_fifth"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet",
+  "client": "seen",
+  "note": "lab prep-10 (2eb3c23c, before this branch's changes): run with stamps, broken ground, 7 of 7 hit"
+ },
+ "SunderPlayer": {
+  "server": [
+   "WarriorWavesPoe2Tests.Sunders_five_waves_go_on_one_after_the_other_and_hit_once",
+   "WarriorWavesPoe2Tests.Up_to_seven_of_the_enemies_in_an_area_release_a_shockwave_that_hits_the_others",
+   "WarriorWavesPoe2Tests.A_fully_broken_armour_is_sundered_for_a_quarter_more_physical_damage",
+   "WarriorWavesPoe2Tests.Sunders_quality_takes_from_the_accuracy_lost_over_the_distance",
+   "WarriorAmountsPoe2Tests.With_two_maces_both_hit_for_less",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorQualityPoe2Tests.Sunders_quality_keeps_accuracy_over_distance",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Each_wave_of_sunder_is_wider_than_the_last_and_its_shockwaves_reach_their_radius",
+   "WarriorTextPoe2Tests.It_cannot_break_armour"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ },
+ "SuperchargedSlamPlayer": {
+  "server": [
+   "WarriorChargePoe2Tests.Each_stage_is_more_damage_and_one_more_aftershock_wider_than_the_last",
+   "WarriorChargePoe2Tests.Its_attack_time_cannot_be_modified",
+   "WarriorReachPoe2Tests.The_first_blow_reaches_as_far_as_its_radius",
+   "WarriorReachPoe2Tests.A_boosted_slam_of_a_fixed_attack_speed_keeps_it",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet",
+  "client": "seen",
+  "note": "lab prep-10 (2eb3c23c, before this branch's changes): charge, slam, flying stones, 2 of 7 hit; the client warns \"Zero scaled mesh vertex group\" in slam_channelslam/mb/titanMace.fmt (two-hand mace)"
+ },
+ "VolcanicFissurePlayer": {
+  "server": [
+   "WarriorFissuresPoe2Tests.The_branches_leave_at_a_third_and_two_thirds_to_alternating_sides_as_the_client_rolls_them",
+   "WarriorFissuresPoe2Tests.A_molten_fissure_hits_each_enemy_once_and_again_when_another_slam_strikes_it",
+   "WarriorFissuresPoe2Tests.The_ninth_molten_fissure_replaces_the_first",
+   "WarriorFissuresPoe2Tests.Volcanic_fissures_quality_is_a_chance_for_an_aftershock",
+   "WarriorAmountsPoe2Tests.With_two_maces_the_attack_speed_is_the_gems",
+   "WarriorCostsPoe2Tests.Its_attack_takes_the_weapons_time_at_the_gems_speed_and_what_the_gem_adds",
+   "WarriorPacePoe2Tests.The_blow_is_struck_from_as_far_as_its_step_and_its_reach",
+   "WarriorReachPoe2Tests.Its_share_of_the_physical_damage_is_fire",
+   "WarriorTextPoe2Tests.A_blow_deals_its_share_of_the_weapons_damage",
+   "WarriorTextPoe2Tests.Volcanic_fissure_branches_twice",
+   "WarriorTextPoe2Tests.The_qualitys_chance_of_an_aftershock_is_a_fifth"
+  ],
+  "open": "server: the independent check (each value removed, and raised by half) has not passed yet"
+ }
+}

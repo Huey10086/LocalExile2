@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -9,7 +10,8 @@ namespace GameServer.Core.Tests;
 /// <summary>The worn cosmetics drawn (PORTING-POE2.md, wave 94; static, not seen live, Game_POE2_MTX_DRAW=1): skins and
 /// attachments in the model's records, weapon effects, the cosmetic-only visual slots, the character screen's preview,
 /// the cosmetics' stats and the pets.</summary>
-public class CosmeticLooksPoe2Tests
+[Collection(SharedState.Name)]
+public class CosmeticLooksPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
@@ -29,7 +31,7 @@ public class CosmeticLooksPoe2Tests
         "Metadata/Pet/OtterPet/WhiteOtter.ao", [("Interactable", 0)]);
     static readonly Poe2CosmeticLooks.PetType Kiwi = new(0, "Metadata/Pet/Kiwi/Basic",
         ["Positioned", "Stats", "Pathfinding", "Buffs", "Life", "Animated", "Actor", "PetAi", "Functions"], "Metadata/Pet/Kiwi/Basic.ao", []);
-    static readonly Poe2CosmeticLooks.PetType Bracketed = Kiwi with { Type = "Metadata/Pet/Odd/One", Components = [.. Kiwi.Components, "Brackets"] };
+    static readonly Poe2CosmeticLooks.PetType Bracketed = Kiwi with { Type = "Metadata/Pet/Odd/One", Components = [.. Kiwi.Components, "Sector"] };
 
     const uint ArmourSkin = 0x11111111, MaceSkin = 0x22222222, Flames = 0x33333333, Wings = 0x44444444, Horns = 725186138,
         Steps = 0x55555555, OtterHash = 1386726148, KiwiHash = 0x66666666, OddHash = 0x77777777, Fireball = 0x88888888;
@@ -127,7 +129,6 @@ public class CosmeticLooksPoe2Tests
         Assert.True(PetObjectPoe2.CanSerialize(Kiwi.Components));
         Assert.True(PetObjectPoe2.CanSerialize(Otter.Components));
         Assert.False(PetObjectPoe2.CanSerialize(Bracketed.Components));
-        Assert.False(PetObjectPoe2.CanSerialize(Kiwi.Components, sharedTimers: 1));
         Assert.False(PetObjectPoe2.CanSerialize(["Positioned", "Stats"]));   // no PetAi: not a pet
 
         var kiwi = new PetObjectPoe2(10, 20, 0x0102, Kiwi.Components).Blob();
@@ -138,7 +139,11 @@ public class CosmeticLooksPoe2Tests
 
         // The otter adds its StateMachine (one state, no timers) and InteractionAction after PetAi.
         var otter = new PetObjectPoe2(10, 20, 0x0102, Otter.Components, SharedStates: [0]).Blob();
-        Assert.Equal("02010000" + "00000000" + "0100" + "0002" + "00" + "00", Convert.ToHexString(otter[^14..]));
+        Assert.Equal("02010000" + "00000000" + "0100" + "0002" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(otter[^14..]));
+
+        // One with a shared timer (the Pet Rocks) sends its count and a u32 and a u8 for it.
+        var rock = new PetObjectPoe2(10, 20, 0x0102, Otter.Components, SharedStates: [0], SharedTimers: 1).Blob();
+        Assert.Equal("02010000" + "00000000" + "0101" + "0002" + "0000000000" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(rock[^19..]));
     }
 
     [Fact]
@@ -301,6 +306,30 @@ public class CosmeticLooksPoe2Tests
         var petMoves = moves.Where(m => m.StartsWith($"move {pet} ")).ToList();
         Assert.Contains(petMoves, m => !m.Contains(" 0,0 at "));
         Assert.All(petMoves, m => Assert.EndsWith($"speed {PetObjectPoe2.Speed}", m[..m.LastIndexOf(" in ")]));
+    }
+
+    /// <summary>From leg to leg without a stop, as a chasing monster (ChaseCadencePoe2Tests), behind one who runs in circles of 17.5 cells.</summary>
+    [Fact]
+    public void A_pet_goes_on_from_leg_to_leg_behind_a_running_player()
+    {
+        var lines = new List<string> { "herSpeed\tstops\tnow\tstarts\tnow\tmessages\tnow\tfar\tnow\tbehind\tnow" };
+        double before = 0, now = 0;
+        foreach (double her in new[] { 25.0, DirectionWalk.DefaultSpeed, 50 })
+        {
+            ChaseCadencePoe2Tests.Told Run(bool join)
+            {
+                var (session, _) = Enter([new(18, KiwiHash)]);
+                session.ChaseLegsJoin = join;
+                uint pet = Assert.Single(session.Pets).Id;
+                return ChaseCadencePoe2Tests.Follow(session, t => ((int)Math.Round(182.5 + 17.5 * Math.Cos((t - 1) * her / 17.5)), (int)Math.Round(200 + 17.5 * Math.Sin((t - 1) * her / 17.5))),
+                    20, [(pet, session.FollowerWalkOf(pet), 0)], 3, begin: 1);
+            }
+            var (a, b) = (Run(false), Run(true));
+            (before, now) = (before + a.Starts, now + b.Starts);
+            lines.Add(FormattableString.Invariant($"{her}\t{a.Stops:0.00}\t{b.Stops:0.00}\t{a.Starts:0.00}\t{b.Starts:0.00}\t{a.Messages:0.00}\t{b.Messages:0.00}\t{a.Far:0.000}\t{b.Far:0.000}\t{a.Behind:0.0}\t{b.Behind:0.0}"));
+        }
+        if (Environment.GetEnvironmentVariable("LE2_CHASE_PETS") is { Length: > 0 } path) File.WriteAllLines(path, lines);
+        Assert.True(now <= before, string.Join('\n', lines));
     }
 
     [Fact]

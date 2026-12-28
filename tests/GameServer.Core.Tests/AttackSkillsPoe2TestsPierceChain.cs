@@ -9,7 +9,8 @@ namespace GameServer.Core.Tests;
 /// chained to monsters not struck yet, and gone again with the support.</summary>
 public class AttackSkillsPoe2TestsPierceChain
 {
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId, SkillSlots = 63;
+    const uint SkillSlots = 63;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 100_000, Never = 4001, Half = 4002, Pierce = 4003, Always = 4004, Chain = 4005, ChainTwice = 4006,
         PierceLess = 4007, ChainLess = 4008, Fork = 4009;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
@@ -42,11 +43,11 @@ public class AttackSkillsPoe2TestsPierceChain
                 [new(0, 0, Projectiles: projectiles, Pierce: pierce, Chains: chains, Flags: Poe2Gems.HitFlags.Projectile)]))], SkillTypes: Arrow);
     static Poe2Gems.StatSet Set(string id, string[] flags, params (string Stat, int Value)[] stats) => new(id, flags, stats.ToDictionary(s => s.Stat, s => s.Value));
 
-    /// <summary>Rolls given in advance; it counts them.</summary>
-    sealed class Rolls(params double[] values) : Random
+    /// <summary>The rolls out of a hundred given in advance; it counts them. What else is drawn is as ever.</summary>
+    sealed class Rolls(params double[] values) : GameServer.TestSupport.SteadyRandom(1)
     {
         public int Taken;
-        public override double NextDouble() => Taken < values.Length ? values[Taken++] : throw new InvalidOperationException("one roll too many");
+        public override int Next(int max) => max != 100 ? base.Next(max) : Taken < values.Length ? (int)(values[Taken++] * 100) : throw new InvalidOperationException("one roll too many");
     }
 
     sealed class Range
@@ -66,7 +67,7 @@ public class AttackSkillsPoe2TestsPierceChain
                     Skills: [new(Poe2StartingSkills.PunchId, 0, 0, hand.Stats), .. InstanceGemsPoe2.Skills(table, gems, hand)]), walkable: walkable,
                 monsters: [.. monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
                     new MonsterObjectPoe2(m.X, m.Y, Life, MonsterObjectPoe2.BaseComponents)))],
-                random: new Random(1), gems: gems, gemTable: table) { AilmentRandom = rolls ?? new Rolls() };
+                random: rolls ?? new Rolls(), gems: gems, gemTable: table);
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         }
 
@@ -106,9 +107,9 @@ public class AttackSkillsPoe2TestsPierceChain
     // Three in a row, and one off the line that only a chain can reach, nearest to the first.
     static readonly (int X, int Y)[] Row = [(215, 200), (230, 200), (245, 200), (215, 210)];
 
-    // One straight shot east. A single fork can hit the two targets at +/-60 degrees.
+    // One straight shot east. A single fork can hit the two targets at +/-45 degrees: the client's spread is a quarter turn.
     // A second fork at either of them would also hit a target due east of that one.
-    static readonly (int X, int Y)[] Branches = [(215, 200), (225, 183), (225, 217), (235, 200), (240, 183), (240, 217)];
+    static readonly (int X, int Y)[] Branches = [(215, 200), (229, 186), (229, 214), (235, 200), (244, 186), (244, 214)];
 
     [Theory]
     [InlineData(0.001)]
@@ -125,14 +126,14 @@ public class AttackSkillsPoe2TestsPierceChain
     public void Fork_respects_a_wall_on_one_side_and_the_shots_remaining_range()
     {
         Assert.Equal([0, 2], new Range(Attack(), [Fork], Branches, walkable: (_, y) => y > 190).Shoot());
-        Assert.Equal([0], new Range(Attack(), [Fork], [(250, 200), (265, 174), (265, 226)]).Shoot());
+        Assert.Equal([0], new Range(Attack(), [Fork], [(250, 200), (355, 95), (355, 305)]).Shoot());
     }
 
     [Fact]
     public void Fork_turns_with_the_incoming_shot_and_respects_support_exclusions()
     {
         var gem = Attack();
-        (int, int)[] vertical = [(200, 215), (183, 225), (217, 225), (200, 235)];
+        (int, int)[] vertical = [(200, 215), (186, 229), (214, 229), (200, 235)];
         Assert.Equal([0, 1, 2], new Range(gem, [Fork], vertical).Shoot(x: 0, y: 50).Order());
         var excluded = gem with { Effect = gem.Effect with { Types = [.. Arrow, "ProjectileNoCollision"] } };
         Assert.Equal([0], new Range(excluded, [Fork], Branches).Shoot());
@@ -158,11 +159,11 @@ public class AttackSkillsPoe2TestsPierceChain
     [Theory]
     [InlineData(0.001)]
     [InlineData(0.5)]
-    public void Each_chain_leg_has_its_own_reach_within_the_original_range(double step)
+    public void Each_chain_leg_has_its_own_reach(double step)
     {
-        var range = new Range(Attack(), [Fork, ChainTwice], [(210, 200), (214, 193), (231, 193), (252, 193)]);
+        var range = new Range(Attack(), [Fork, ChainTwice], [(210, 200), (216, 194), (233, 194), (254, 194)]);
         Assert.Equal([0, 1, 2, 3], range.Shoot(step));
-        var tooFar = new Range(Attack(), [Fork, ChainTwice], [(220, 200), (225, 191), (245, 191), (273, 191)]);
+        var tooFar = new Range(Attack(), [Fork, ChainTwice], [(220, 200), (227, 193), (247, 193), (250 + ProjectileContinuationPoe2.BaseChainRangeCells, 193)]);
         Assert.Equal([0, 1, 2], tooFar.Shoot(step));
     }
 
@@ -182,31 +183,33 @@ public class AttackSkillsPoe2TestsPierceChain
     [Theory]
     [InlineData(new int[0], new[] { 0 })]
     [InlineData(new[] { Never }, new[] { 0 })]
-    [InlineData(new[] { Pierce }, new[] { 0, 1, 2 })]
+    [InlineData(new[] { Pierce }, new[] { 0, 1 })]            // 100 % is one pierce (0x1427902b0's count from the chance), not each
     [InlineData(new[] { Always }, new[] { 0, 1, 2 })]
-    [InlineData(new[] { Half, Half }, new[] { 0, 1, 2 })]       // 50 % and 50 %
+    [InlineData(new[] { Half, Half }, new[] { 0, 1 })]          // 50 % and 50 %
     [InlineData(new[] { Chain }, new[] { 0, 3 })]
     [InlineData(new[] { Pierce, Chain }, new[] { 0, 1, 2 })]    // it pierces before it would chain
     public void A_shot_strikes_what_its_supports_let_it(int[] supports, int[] struck) =>
         Assert.Equal(struck, new Range(Attack(), supports, Row).Shoot());
 
     [Theory]
-    [InlineData(new[] { 0.6 }, new[] { 0 })]
-    [InlineData(new[] { 0.4, 0.5 }, new[] { 0, 1 })]
-    [InlineData(new[] { 0.4, 0.49, 0.9 }, new[] { 0, 1, 2 })]
-    public void Each_monster_struck_has_its_own_roll(double[] values, int[] struck)
+    [InlineData(0.6, new[] { 0 })]
+    [InlineData(0.5, new[] { 0 })]
+    [InlineData(0.49, new[] { 0, 1 })]
+    public void Each_projectile_has_one_roll_for_a_pierce_more(double value, int[] struck)
     {
-        var rolls = new Rolls(values);
+        var rolls = new Rolls(value);
         Assert.Equal(struck, new Range(Attack(), [Half], Row, rolls).Shoot());
-        Assert.Equal(values.Length, rolls.Taken);
+        Assert.Equal(1, rolls.Taken);
     }
 
     [Fact]
-    public void The_gem_s_own_pierces_go_first_and_need_no_roll()
+    public void The_gem_s_own_pierces_need_no_roll()
     {
+        Assert.Equal([0, 1], new Range(Attack(pierce: 1), [], Row).Shoot());
         var rolls = new Rolls(0.9);
         Assert.Equal([0, 1], new Range(Attack(pierce: 1), [Half], Row, rolls).Shoot());
         Assert.Equal(1, rolls.Taken);
+        Assert.Equal([0, 1, 2], new Range(Attack(pierce: 1), [Half], Row, new Rolls(0.1)).Shoot());
     }
 
     [Fact]
@@ -214,7 +217,7 @@ public class AttackSkillsPoe2TestsPierceChain
     {
         // The first is the nearest to the second, and pierced already: the chain goes on to the third.
         (int, int)[] monsters = [(215, 200), (225, 200), (225, 215)];
-        Assert.Equal([0, 1, 2], new Range(Attack(), [Half, Chain], monsters, new Rolls(0.1, 0.9, 0.9)).Shoot());
+        Assert.Equal([0, 1, 2], new Range(Attack(), [Half, Chain], monsters, new Rolls(0.1)).Shoot());
     }
 
     [Theory]
@@ -232,7 +235,7 @@ public class AttackSkillsPoe2TestsPierceChain
     [Fact]
     public void A_chain_needs_a_new_monster_in_reach()
     {
-        Assert.Equal([0], new Range(Attack(), [ChainTwice], [(220, 200), (220, 205 + (int)AttacksPoe2.ChainCells)]).Shoot());
+        Assert.Equal([0], new Range(Attack(), [ChainTwice], [(220, 200), (220, 205 + ProjectileContinuationPoe2.BaseChainRangeCells)]).Shoot());
         Assert.Equal([0, 1], new Range(Attack(), [ChainTwice], [(220, 200), (220, 212)]).Shoot());   // and not back
     }
 
@@ -242,11 +245,11 @@ public class AttackSkillsPoe2TestsPierceChain
         Assert.Equal([0, 3], new Range(Attack(sets: Set("TestShot", ["cannot_pierce"])), [Pierce, Chain], Row).Shoot());
         var noChain = Attack(sets: Set("TestShot", ["base_projectiles_cannot_chain"]));
         Assert.Equal([0], new Range(noChain, [Chain], Row).Shoot());
-        Assert.Equal([0, 1, 2], new Range(noChain, [Pierce, Chain], Row).Shoot());
+        Assert.Equal([0, 1], new Range(noChain, [Pierce, Chain], Row).Shoot());
     }
 
     [Theory]
-    [InlineData(Pierce, new[] { 0, 1, 2 })]
+    [InlineData(Pierce, new[] { 0, 1 })]
     [InlineData(Chain, new[] { 0, 3 })]
     public void Taking_the_support_out_gives_the_next_shot_its_own_behavior_again(int support, int[] supported)
     {
@@ -270,7 +273,7 @@ public class AttackSkillsPoe2TestsPierceChain
     public void The_damage_a_support_takes_off_counts_from_the_first_pierce_or_chain_on()
     {
         Assert.Equal((0, 10), Assert.Single(HitsOf([])));
-        Assert.Equal([(0, 10), (1, 8), (2, 8)], HitsOf([PierceLess]));
+        Assert.Equal([(0, 10), (1, 8)], HitsOf([PierceLess]));
         Assert.Equal([(0, 10), (3, 7), (1, 7)], HitsOf([ChainLess]));
 
         static List<(int, int)> HitsOf(int[] supports)
@@ -284,12 +287,16 @@ public class AttackSkillsPoe2TestsPierceChain
     [Fact]
     public void Each_arrow_of_a_volley_has_its_own_pierces()
     {
-        var range = new Range(Attack(projectiles: 3), [Pierce], [(203, 200), (206, 200)]);
-        range.Shoot(step: 0.05);
-        Assert.Equal((30, 30), (Life - range.Session.MonsterLife(0), Life - range.Session.MonsterLife(1)));
-        range = new Range(Attack(projectiles: 3), [], [(203, 200), (206, 200)]);
-        range.Shoot(step: 0.05);
-        Assert.Equal((30, 0), (Life - range.Session.MonsterLife(0), Life - range.Session.MonsterLife(1)));
+        // The three fly six degrees apart: two enemies in the way of each.
+        (int, int)[] monsters = [(220, 198), (220, 200), (220, 202), (240, 196), (240, 200), (240, 204)];
+        int[] Lost(params int[] supports)
+        {
+            var range = new Range(Attack(projectiles: 3), supports, monsters);
+            range.Shoot(step: 0.05);
+            return [.. Enumerable.Range(0, 6).Select(i => Life - range.Session.MonsterLife(i))];
+        }
+        Assert.Equal([10, 10, 10, 10, 10, 10], Lost(Pierce));
+        Assert.Equal([10, 10, 10, 0, 0, 0], Lost());
     }
 
     // An explosion at each monster struck; the wall is for a shot that struck none.

@@ -28,6 +28,42 @@ public sealed class Poe2VendorStocks
 
     public void Set(ushort shopRow, Stock stock) { lock (_lock) _byRow[shopRow] = stock; }
 
+    /// <summary>Takes a line sold once out of a row's stock (by reference: two lines can be alike). What it returns puts the line
+    /// back where it was, for a purchase that was never saved; a stock refreshed since stays as it is.</summary>
+    public Action Take(ushort shopRow, Poe2Shops.Offer offer)
+    {
+        lock (_lock)
+        {
+            var tabs = (_byRow.GetValueOrDefault(shopRow)?.Tabs ?? []).ToList();
+            int at = tabs.FindIndex(t => t.Offers.Any(o => ReferenceEquals(o, offer)));
+            if (at < 0) return () => { };
+            var (stock, tab) = (_byRow[shopRow], tabs[at]);
+            int line = tab.Offers.TakeWhile(o => !ReferenceEquals(o, offer)).Count();
+            var left = tab with { Offers = [.. tab.Offers.Where(o => !ReferenceEquals(o, offer))] };
+            if (left.Offers.Count > 0) tabs[at] = left; else tabs.RemoveAt(at);
+            _byRow[shopRow] = stock with { Tabs = tabs };
+            return () => PutBack(shopRow, stock.Level, at, tab, line, offer);
+        }
+    }
+
+    private void PutBack(ushort shopRow, int level, int tabAt, Poe2Shops.Tab tab, int line, Poe2Shops.Offer offer)
+    {
+        lock (_lock)
+        {
+            if (_byRow.GetValueOrDefault(shopRow) is not { } stock || stock.Level != level) return;
+            var tabs = stock.Tabs.ToList();
+            int at = tabs.FindIndex(t => t with { Offers = tab.Offers } == tab);
+            if (at < 0) tabs.Insert(Math.Min(tabAt, tabs.Count), tab with { Offers = [offer] });   // its tab went with it
+            else
+            {
+                var offers = tabs[at].Offers.ToList();
+                offers.Insert(Math.Min(line, offers.Count), offer);
+                tabs[at] = tab with { Offers = offers };
+            }
+            _byRow[shopRow] = stock with { Tabs = tabs };
+        }
+    }
+
     /// <summary>The rows with a stock.</summary>
     public IReadOnlyCollection<ushort> Rows { get { lock (_lock) return [.. _byRow.Keys]; } }
 }

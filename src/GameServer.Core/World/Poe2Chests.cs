@@ -10,7 +10,7 @@ namespace GameServer.Core.World;
 /// <list type="bullet">
 /// <item><b>The level</b>: an .arm room line or a tile's .tmd record whose type is a chest. Clearfell's capture has one,
 /// <c>Metadata/Terrain/Gallows/Act1/1_2/Objects/CampsiteChest</c> ("Abandoned Stash", room <c>campsite_03.arm</c>);
-/// the Grelwood's the HagCauldron (left out: its .ot and its InheritsFrom disagree, see chests.json "ambiguous"). Act 1
+/// the Grelwood's the HagCauldron. Act 1
 /// tiles hold a few more as .tmd records (the Grim Tangle's boulders, the canopy's wicker baskets and Ezomyte chests),
 /// which the capture does not record (it hooks room lines only) and the generator will give
 /// (<see cref="FromLevel"/>).</item>
@@ -29,7 +29,8 @@ public static class Poe2Chests
     public sealed record ChestType(string Id, string[] Components, string? Model = null, string? Name = null, int? Row = null,
         int Drops = 1, bool Breakable = false, int MinLevel = 0, int MaxLevel = 100, string? Effects = null, string? Rarity = null,
         int ObjectSize = 1, bool OpensDestroys = false, JsonElement[][]? SharedStates = null, string[]? Ambiguous = null,
-        JsonElement[][]? QuestFlagStates = null)
+        JsonElement[][]? QuestFlagStates = null, int? ItemRarity = null, bool ClosesGround = false,
+        bool Blocks = false, bool? Destroyed = null)
     {
         public IReadOnlyList<(string Name, int Value)> States =>
             [.. (SharedStates ?? []).Select(s => (s[0].GetString()!, s[1].GetInt32()))];
@@ -79,8 +80,9 @@ public static class Poe2Chests
     public static ChestObjectPoe2 Of(ChestType type, int x, int y, float rotation = 0, string? model = null, byte rarity = 0) =>
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model)
         {
-            Breakable = type.Breakable, Drops = Math.Max(0, type.Drops), ObjectSize = Math.Max(1, type.ObjectSize),
+            ItemRarity = type.ItemRarity ?? 0, Breakable = type.Breakable, Drops = Math.Max(0, type.Drops), ObjectSize = Math.Max(1, type.ObjectSize),
             States = type.States, StateDefaults = type.States, Rarity = rarity, StateRules = type.Rules,
+            BodySize = type.Blocks && !type.ClosesGround ? Math.Max(1, type.ObjectSize) : 0, OpeningDestroys = type.Destroyed ?? true,
         };
 
     /// <summary>A type's own rarity: Magic 1, Rare 2 (the .ot's Chest rarity), a *MagicAndRare row magic or rare (70/30,
@@ -97,8 +99,15 @@ public static class Poe2Chests
     /// with its InheritsFrom (HagCauldron).</summary>
     public static bool Writable(ChestType type) => ChestObjectPoe2.CanSerialize(type.Components) && type.Ambiguous is null;
 
-    /// <summary>The level's chests: the placed objects (a capture's room lines, or the generator's room and tile objects)
-    /// whose type is a writable chest; one note per type left out.</summary>
+    static readonly System.Text.RegularExpressions.Regex NamedPoint = new("^(?:force:)?(?:(magic|rare)[: ]?)?(Metadata/.+)$");
+
+    /// <summary>What a room's named point places: its type and the rarity written before it, null without one. The rooms write
+    /// "magic:Metadata/…", "magic Metadata/…" and "magicMetadata/…" alike, and so for rare. A point that names no object has no type.</summary>
+    public static (string? Type, byte? Rarity) Named(string point) => NamedPoint.Match(point) is { Success: true } m
+        ? (m.Groups[2].Value, m.Groups[1].Value switch { "magic" => 1, "rare" => 2, _ => null }) : (null, null);
+
+    /// <summary>The level's chests: the placed objects (a capture's room lines, or the generator's room and tile objects) and the
+    /// rooms' named points (<see cref="Named"/>) whose type is a writable chest, each once on its cell; one note per type left out.</summary>
     public static List<ChestObjectPoe2> FromLevel(IReadOnlyList<Poe2Areas.PlacedObject> objects, Table table, Random random,
         List<string>? notes = null)
     {
@@ -106,7 +115,17 @@ public static class Poe2Chests
         var skipped = new HashSet<string>();
         foreach (var o in objects)
         {
-            if (!table.Types.TryGetValue(o.Type, out var t)) continue;
+            var (named, given) = Named(o.Type);
+            // The quest's own chests come with their item (Poe2QuestObjects.ChestsIn, Poe2TutorialChests).
+            if (named is null || !table.Types.TryGetValue(named, out var t) || Poe2QuestObjects.Chests.ContainsKey(named)
+                || named is Poe2TutorialChests.Offhand or Poe2TutorialChests.SkillGem) continue;
+            if (placed.Any(c => c.TypePath == t.Id && c.GridX == o.X && c.GridY == o.Y)) continue;
+            // A room's own strongbox (Landmark, StaticSpawns): its guards are the room's, which nothing here wakes.
+            if (t.Components.Contains("TriggerableBlockage"))
+            {
+                if (skipped.Add(t.Id)) notes?.Add($"{t.Id}: a room's strongbox, left out (its guards are not known)");
+                continue;
+            }
             if (!Writable(t))
             {
                 if (skipped.Add(t.Id)) notes?.Add(t.Ambiguous is not null
@@ -114,10 +133,15 @@ public static class Poe2Chests
                     : $"{t.Id}: components {string.Join(", ", t.Components)} not written");
                 continue;
             }
-            placed.Add(Of(t, o.X, o.Y, o.Rotation, o.Model, RarityOf(t, random)));
+            placed.Add(Of(t, o.X, o.Y, o.Rotation, o.Model, given ?? RarityOf(t, random)));
         }
         return placed;
     }
+
+    /// <summary>The placed chests whose model's Hull closes the ground, the quest's own among them: chests.py's "closesGround", the client's
+    /// rule for a chest type (<c>0x1420cd210</c>, build 27491293). Opened or not, they stay; no pool scatters one of them.</summary>
+    public static IEnumerable<ChestObjectPoe2> ClosingGround(IEnumerable<ChestObjectPoe2> chests, Table table) =>
+        chests.Where(c => c.Model is not null && table.Types.TryGetValue(c.TypePath, out var t) && t.ClosesGround).DistinctBy(c => (c.TypePath, c.GridX, c.GridY));
 
     /// <summary>A room of the generated level (cells), to scatter in: the generator's .arm rooms when it gives them.</summary>
     public sealed record Room(int X, int Y, int Width, int Height);

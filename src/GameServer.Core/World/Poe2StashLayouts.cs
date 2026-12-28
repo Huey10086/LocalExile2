@@ -198,6 +198,15 @@ public sealed class Poe2StashLayouts
             ? list.FirstOrDefault(s => s.Visual == visual) ?? list.FirstOrDefault(s => !s.Alternate) ?? list[0]
             : null;
 
+    /// <summary>Whether an item of this size may lie at a unique's cell: within the cell, or past it over no other unique's
+    /// cell of the category. The data gives the 2 × 4 swords 2 × 3 cells with the row below free, so they go in (inferred:
+    /// how the client draws an item larger than its cell is not seen); the 2 × 3 Runeseeker's Call, in a 1 × 3 cell, would
+    /// lie on its neighbour's.</summary>
+    public bool FitsUniqueSlot(UniqueSlot slot, byte width, byte height) =>
+        width <= slot.Width && height <= slot.Height
+        || !_uniqueSlots.Values.SelectMany(l => l).Any(o => o != slot && o.Type == slot.Type
+            && o.X < slot.X + width && slot.X < o.X + o.Width && o.Y < slot.Y + height && slot.Y < o.Y + o.Height);
+
     /// <summary>
     /// The sub-stashes of a tab type, in order: their keys (the record's u64), names and a stable index (it makes the
     /// sub-stash's inventory id, so saved items find it again): a Map tab has <see cref="MapPages"/> pages per tier (index

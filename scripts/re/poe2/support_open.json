@@ -1,0 +1,491 @@
+{
+ "open": {
+  "Cadence": [
+   "Sustained Skills gain Attack speed periodically while being used: not built"
+  ],
+  "Biting Frost II": [
+   "the Chill a consumed Freeze leaves: no magnitude in the data or the text"
+  ],
+  "Acrimony": [
+   "monsters do not regenerate life on the server, so the part about their regeneration has nothing to act on"
+  ],
+  "Hex Bloom": [
+   "the text names every enemy within 3 metres, the stat transfer_hexes_to_X_nearby_enemies_on_kill has the value 1"
+  ],
+  "Advancing Storm": [
+   "not with Mana Tempest (used on oneself) and Batwing Brume, which are not built; Tornado is not moved"
+  ],
+  "Fortress I": [
+   "not for Fangs of Agnar and Voltaic Barrier"
+  ],
+  "Fortress II": [
+   "not for Fangs of Agnar and Voltaic Barrier; the lowered area has no stat"
+  ],
+  "Danse Macabre": [
+   "\"deal more Damage\": none of the three offerings deals damage in the data"
+  ],
+  "Sacrificial Offering": [
+   "\"deal more Damage\": none of the three offerings deals damage in the data"
+  ],
+  "Sacrificial Lamb II": [
+   "\"always Detonatable\": no skill detonates a living minion here"
+  ],
+  "Minion Pact I": [
+   "\"nearby\" has no distance in the data; the Presence is inferred"
+  ],
+  "Minion Pact II": [
+   "\"nearby\" has no distance in the data; the Presence is inferred"
+  ],
+  "Decaying Hex": [
+   "Decay does nothing by itself; no skill on the server takes it away for more damage yet"
+  ],
+  "Frenzied Riposte": [
+   "\"cannot apply Parried\": the rule is there, but the skills that apply it come from items, and the server puts no support into those"
+  ],
+  "Adhesive Grenades I": [
+   "the server's grenades never bounce, so they burst at the same place with and without it; its flight is not known to the server: the client takes the launch angle from an event of the player's animation (0x141d07911), with the hand's height and the terrain's"
+  ],
+  "Adhesive Grenades II": [
+   "when the grenade comes to rest: its flight is not known to the server: the client takes the launch angle from an event of the player's animation (0x141d07911), with the hand's height and the terrain's",
+   "the text says per second, the stat per half second"
+  ],
+  "Stomping Ground": [
+   "only the steps of a leap, a jump back, Stampede and Shield Charge: not Rampage and the other runs",
+   "the client is sent the shockwave; not seen in the real client"
+  ],
+  "Upheaval": [
+   "not Molten Crash and Starborn Onslaught, whose own fissures are not built"
+  ],
+  "Seismic Upheaval": [
+   "not Molten Crash and Starborn Onslaught, whose own fissures are not built"
+  ],
+  "Crater": [
+   "its duration of 10 s and its limit of nine fissures do nothing: the fissures do not stay",
+   "the client is sent the fissures; not seen in the real client"
+  ],
+  "Brambleslam": [
+   "the client is sent the brambles; not seen in the real client"
+  ],
+  "Corrupting Cry I": [
+   "the corrupted blood buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
+  ],
+  "Corrupting Cry II": [
+   "the corrupted blood buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
+  ],
+  "Delayed Gratification": [
+   "its buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
+  ],
+  "Electromagnetism": [
+   "the client is shown the rift, and enemies are pulled in, with Game_POE2_SHOCKING_RIFT=1 only; not seen in the real client"
+  ],
+  "Cloud Of Vipers": [
+   "the client is shown the vipers with Game_POE2_CLOUD_OF_VIPERS=1 only; not seen in the real client"
+  ],
+  "Skitterbots": [
+   "the client shows the trap lying where it landed: the Skitterbot is not sent"
+  ],
+  "Selfless Remnants": [
+   "allies have only the life of Life Remnants: what an infusion, mana, a blood remnant or an illusion's remnant does to a minion is not known; life over the maximum (Overflow) is not given to minions"
+  ],
+  "Bone Shrapnel": [
+   "the share of life its explosion deals is not in the data"
+  ],
+  "Shattering Parry": [
+   "the rule is built, but no skill a player can have takes the support: the buckler's Parry has no sockets on this server and passes no supports on"
+  ],
+  "Styrn's Mountain": [
+   "only attacks and Refutation: the implicit Raise Shield and Parry have no sockets on this server"
+  ],
+  "Chain Reaction": [
+   "the short delay between one trap and the next: not built, they go off together"
+  ],
+  "Ahn's Citadel": [
+   "not for Fangs of Agnar and Voltaic Barrier"
+  ],
+  "Behead I": [
+   "a stolen modifier that is an effect and no stat gives nothing"
+  ],
+  "Behead II": [
+   "a stolen modifier that is an effect and no stat gives nothing"
+  ],
+  "Einhar's Beastrite": [
+   "a stolen modifier that is an effect and no stat gives nothing"
+  ],
+  "Amanamu's Tithe": [
+   "the players' abyssal modifiers (Mods PlayerMonsterAbyss...) are effects without a stat, with no weight to choose by: not built"
+  ],
+  "Healing Runes": [
+   "\"nearby\" has no distance in the data: not built"
+  ],
+  "Olroth's Conviction": [
+   "only the warcries, Barrage and Primal Bounty: the other skills that empower a number of skills (Unleash, Ice-Tipped Arrows, Temper Weapon and more) are not built, or not counted, on the server"
+  ]
+ },
+ "inferred": {
+  "Ancestral Call I": [
+   "each skill counts its own interval, from the boosted use"
+  ],
+  "Ancestral Call II": [
+   "each skill counts its own interval, from the boosted use"
+  ],
+  "Longshot I": [
+   "the way between 3.5 and 7 metres is even"
+  ],
+  "Longshot II": [
+   "the way between 3.5 and 7 metres is even"
+  ],
+  "Close Combat I": [
+   "the way between 1 and 3.5 metres is even"
+  ],
+  "Close Combat II": [
+   "the way between 1 and 3.5 metres is even"
+  ],
+  "Multishot I": [
+   "terrain_arrow_attachment_chance_reduction_+% is the client's alone (arrows sticking in walls; it has no text)"
+  ],
+  "Multishot II": [
+   "terrain_arrow_attachment_chance_reduction_+% is the client's alone (arrows sticking in walls; it has no text)"
+  ],
+  "Fork": [
+   "terrain_arrow_attachment_chance_reduction_+% is the client's alone (arrows sticking in walls; it has no text)"
+  ],
+  "Crazed Minions": [
+   "support_crazed_minions_revived_recently_visual is the client's alone (it has no text)"
+  ],
+  "Stunforged": [
+   "Forged in Flame lasts until it is spent"
+  ],
+  "Compound Fracture": [
+   "the bleeding of the very hit is not aggravated by it"
+  ],
+  "Punch Through": [
+   "Easy Target waits for its hit without an end"
+  ],
+  "Charged Shots I": [
+   "one use of the skill is one shot"
+  ],
+  "Charged Shots II": [
+   "one use of the skill is one shot"
+  ],
+  "Overamplification": [
+   "the reflected shock has the same magnitude and time"
+  ],
+  "Ricochet I": [
+   "a chain from a wall counts as a chain for \"after chaining\" conditions"
+  ],
+  "Ricochet II": [
+   "a chain from a wall counts as a chain for \"after chaining\" conditions"
+  ],
+  "Shock Conduction I": [
+   "what is passed on is the same shock as the hit, and it goes no further"
+  ],
+  "Shock Conduction II": [
+   "what is passed on is the same shock as the hit, and it goes no further"
+  ],
+  "Shifting Rapid Casting": [
+   "the cast itself does not count, only those before it"
+  ],
+  "Elemental Discharge": [
+   "while the discharge is on cooldown no ailment is taken",
+   "the game table gives its cooldown (1 s) at level 1 only, 0 from level 2 on: the server follows the table"
+  ],
+  "Frostfire": [
+   "the shares of a freeze's consumptions add up"
+  ],
+  "Heightened Charges": [
+   "one roll for a use's charges of a type, its chance added to the player's"
+  ],
+  "Acute Affliction": [
+   "\"less than one second\" as the stat has it; the text also says \"one second or less\""
+  ],
+  "Payload": [
+   "which draw is which grenade's, when a use throws several"
+  ],
+  "Stormfire": [
+   "the lightning damage meets the lightning resistance, not the fire resistance"
+  ],
+  "Wildfire": [
+   "the spread Ignite is as strong, lasts the remaining time, spreads once and not further"
+  ],
+  "Refraction I": [
+   "the magnitude of the aura does not raise it"
+  ],
+  "Refraction II": [
+   "the magnitude of the aura does not raise it"
+  ],
+  "Tear": [
+   "charges a flask gains per kill are no on-kill effect of the player's"
+  ],
+  "Spectral Volley": [
+   "a spectral projectile flies from the player at the monster its attack was aimed at, else at that place",
+   "a new one puts off those that wait"
+  ],
+  "Spectral Staggershot": [
+   "a spectral projectile flies from the player at the monster its attack was aimed at, else at that place",
+   "a new one puts off those that wait"
+  ],
+  "Spectral Twinshot": [
+   "a spectral projectile flies from the player at the monster its attack was aimed at, else at that place",
+   "a new one puts off those that wait"
+  ],
+  "Cursed Ground": [
+   "the ground lies for the curse's duration"
+  ],
+  "Electromagnetism": [
+   "the enemy hit counts among the three, a rift's own hits open none, it lies where the enemy hit stands, and an attack's rift deals its share of the weapon's damage"
+  ],
+  "Cloud Of Vipers": [
+   "a viper bites once, as it attaches, the enemy with the fewest; the first comes one interval after the cloud"
+  ],
+  "Astral Projection": [
+   "a warcry or an attack goes at most as far as a spell may, and a warcry's echoes come at the same place"
+  ],
+  "Boundless Energy I": [
+   "its cost multiplier raises nothing: the skills it takes have no mana cost, and their spirit has a multiplier of its own"
+  ],
+  "Boundless Energy II": [
+   "its cost multiplier raises nothing: the skills it takes have no mana cost, and their spirit has a multiplier of its own"
+  ],
+  "Energy Capacitor": [
+   "its cost multiplier raises nothing: the skills it takes have no mana cost, and their spirit has a multiplier of its own"
+  ],
+  "Energy Retention": [
+   "its cost multiplier raises nothing: the skills it takes have no mana cost, and their spirit has a multiplier of its own"
+  ],
+  "Upheaval": [
+   "each fissure hits on its own"
+  ],
+  "Seismic Upheaval": [
+   "each fissure hits on its own"
+  ],
+  "Brambleslam": [
+   "80 % less damage counts from the bramble's making; each wounds once",
+   "the game table gives its cooldown (six uses, 150 ms) at level 1 only, 0 from level 2 on: the server follows the table, from level 2 on nothing but the 20 brambles limits it"
+  ],
+  "Splinter Totem I": [
+   "the original goes; its area share is linear"
+  ],
+  "Corrupting Cry I": [
+   "it comes after the cry's own hits"
+  ],
+  "Corrupting Cry II": [
+   "it comes after the cry's own hits"
+  ],
+  "Skitterbots": [
+   "the straight path and the sight of 70 cells"
+  ],
+  "Calculated Traps": [
+   "a detonator's area is the reach"
+  ],
+  "Fluke": [
+   "the roll"
+  ],
+  "Shocking Leap": [
+   "where the ground lies"
+  ],
+  "Splinter Totem II": [
+   "the original goes; its area share is linear"
+  ],
+  "Second Wind III": [
+   "the seconds are the cooldown's before its recovery rate"
+  ],
+  "Last Gasp": [
+   "a minion that fights on is untouched and shown at one point of life"
+  ],
+  "Compressed Duration I": [
+   "its \"more Damage\" is 0 in the data, so it changes nothing"
+  ],
+  "Compressed Duration II": [
+   "its \"more Damage\" is 0 in the data, so it changes nothing"
+  ],
+  "Minion Instability": [
+   "the explosion's radius, 2.2 metres: that of the first game's keystone with the same text"
+  ],
+  "Haemocrystals": [
+   "they do not consume the bleeding: no text says so"
+  ],
+  "Caltrops": [
+   "past twenty the oldest one goes"
+  ],
+  "Splintering Ice": [
+   "the fragments fly to random sides"
+  ],
+  "Subjugation": [
+   "the percent is cut to a whole number"
+  ],
+  "Wind Blades": [
+   "an eleventh blade takes the place of the weakest; the skill of the last blade dismembers"
+  ],
+  "Dismember I": [
+   "only Wind Blades dismember"
+  ],
+  "Dismember II": [
+   "only Wind Blades dismember"
+  ],
+  "Sharpened Blades": [
+   "only Wind Blades dismember"
+  ],
+  "Catalysing Elements": [
+   "only with the whirlwinds of the spear skills, centred on the storm"
+  ],
+  "Volatile Shades": [
+   "a Shade whose time is over, or that a further one drives out, dies as one that is killed"
+  ],
+  "Deadly Resolve": [
+   "a new stage makes all of them last anew"
+  ],
+  "Hex Bloom": [
+   "how many blooms there are and how long they last"
+  ],
+  "Font of Anger": [
+   "an ally's share is applied as more damage of the types it deals"
+  ],
+  "Static Shocks": [
+   "the first pulse comes after one delay, the shock ends with its monster, and the attached target counts among the six"
+  ],
+  "Lunar Bombardment": [
+   "a beam falls 200 ms after the one before, where its target stood; the ready use is not spent by the cooldown"
+  ],
+  "Pin": [
+   "`support_pin_spell_pinned_art_variation` is only the look: by its name and its empty text, no reader was traced"
+  ],
+  "Pin II": [
+   "`support_pin_spell_pinned_art_variation` is only the look: by its name and its empty text, no reader was traced"
+  ],
+  "Pin III": [
+   "`support_pin_spell_pinned_art_variation` is only the look: by its name and its empty text, no reader was traced"
+  ],
+  "Crystalline Shards": [
+   "`impale_visuals_are_ice` is only the look: by its name and its empty text, no reader was traced"
+  ],
+  "Vorana's Siege": [
+   "the 6 metres are measured from cell to cell"
+  ],
+  "Styrn's Ferocity": [
+   "it crushes also where the hit ignores armour; an armour break counts three times on a normal and twice on a magic monster"
+  ],
+  "Styrn's Mountain": [
+   "\"Blocked a Hit with Supported Skills\": one blocked while the supported skill's action goes on"
+  ],
+  "Innocence's Ambition": [
+   "the children of a fork keep what their parent already pierced or forked from"
+  ],
+  "Sin's Lament": [
+   "the children of a fork keep what their parent already pierced or forked from"
+  ],
+  "Helbrym's Hide": [
+   "the damage counts after its mitigation, before Guard, energy shield and life share it"
+  ],
+  "Arbiter's Reach": [
+   "the first Guard comes at once"
+  ],
+  "Her Declaration": [
+   "who is there when it is switched on does not count as coming"
+  ],
+  "Ixchel's Torment": [
+   "area, projectile speed, damage and cost are rolled each on its own, whole percents alike likely"
+  ],
+  "Guatelitzi's Ablation": [
+   "the regeneration comes also when the offering ends by its time"
+  ],
+  "Atziri's Communion": [
+   "the life goes by the Spirit without the other supports' multiplier; it is refused where all life would be reserved"
+  ],
+  "Tasalio's Rhythm": [
+   "its stacks have no time of their own, and their part joins the window's one sum"
+  ],
+  "Atziri's Impatience": [
+   "one point of life stays"
+  ],
+  "Breachlord's Rift": [
+   "half of the whole armour, three times on a normal and twice on a magic monster"
+  ],
+  "Esh's Prowess": [
+   "the least and the most come equally often"
+  ],
+  "Uhtred's Constellation": [
+   "the use itself counts"
+  ],
+  "Garukhan's Resolve": [
+   "both rolls a success: the bonus twice"
+  ],
+  "Rakiata's Flow": [
+   "only attacks can be Empowered"
+  ],
+  "Rigwald's Ferocity": [
+   "the weapon set is that of the last use"
+  ],
+  "Arakaali's Lust": [
+   "a gas's poison and a Necrotic one count too"
+  ],
+  "Tecrod's Revenge": [
+   "the souls within 4 metres"
+  ],
+  "Tangmazu's Thurible": [
+   "each whole ten of the rating"
+  ],
+  "Catha's Brilliance": [
+   "it is given anew in its last second"
+  ],
+  "Scouring Flame": [
+   "`support_scouring_flame_ignite_art_variation` is only the look: by its name, no reader was traced"
+  ],
+  "Rearm I": [
+   "shown on thrown traps, Chayula's Grasp and Conductive Runes; Spearfield, Bonespear Field and Fungal Terrain have the same rule"
+  ],
+  "Rearm II": [
+   "shown on thrown traps, Chayula's Grasp and Conductive Runes; Spearfield, Bonespear Field and Fungal Terrain have the same rule"
+  ],
+  "Controlled Hazard": [
+   "shown on thrown traps, Chayula's Grasp and Conductive Runes; Spearfield, Bonespear Field and Fungal Terrain have the same rule"
+  ],
+  "Delayed Reaction": [
+   "shown on thrown traps, Chayula's Grasp and Conductive Runes; Spearfield, Bonespear Field and Fungal Terrain have the same rule (its damage on a spear too)"
+  ],
+  "Chain Reaction": [
+   "the first trap gets nothing, and one count runs over the traps of all skills"
+  ],
+  "Breachlord's Amalgam": [
+   "a returning Spark or Ball Lightning flies straight back; grenades and other projectiles that land do not return"
+  ],
+  "Tul's Avalanche": [
+   "blocks do not count while it has all four seals"
+  ],
+  "Kulemak's Dominion": [
+   "the client's own copy needs the buff owner_is_offering_to_cascade_at with its value, which our buff table gives no value: not sent, so the copy is not drawn"
+  ],
+  "Skittering Stone I": [
+   "the monster is the skill's by its name alone, its level that of the other minion gems; it comes where the formation stood, and one that runs out leaves none"
+  ],
+  "Skittering Stone II": [
+   "the monster is the skill's by its name alone, its level that of the other minion gems; it comes where the formation stood, and one that runs out leaves none"
+  ],
+  "Poison Spores": [
+   "one pustule on an enemy, drawn as Toxic Domain's; a skill that a support triggers attaches none"
+  ],
+  "Coursing Current": [
+   "\"nearby\" is as far as a projectile chains, and the target shocked is not struck; no time to fly; its own shocks set it off again, until its six uses are gone"
+  ],
+  "Ahn's Citadel": [
+   "the fissure runs straight; the client's bends by its own rolls"
+  ],
+  "Behead I": [
+   "each modifier of the monster is as likely as the others"
+  ],
+  "Behead II": [
+   "each modifier of the monster is as likely as the others"
+  ],
+  "Einhar's Beastrite": [
+   "each modifier of the monster is as likely as the others"
+  ],
+  "Runeforged Blades": [
+   "without the ward the armour stays broken; the first blade flies away from the player"
+  ],
+  "Fist Of Kalguur": [
+   "without the ward the slam goes without its boost; the rune lies where the struck enemy stands; a further rune takes the oldest one's place"
+  ],
+  "Olroth's Conviction": [
+   "Barrage's cooldown begins with the last attack it empowers"
+  ]
+ }
+}

@@ -101,8 +101,8 @@ public class QuestWalkthroughPoe2TestsSong
         Assert.Contains(Unblocked, saved.Flags[^1]);
         Assert.False(session.QuestBlocked(426, 330));
 
-        // The walk goes on through them to the exit.
-        var walked = new List<byte[]>();
+        // The way goes on through them to the exit.
+        var walked = new List<byte[]>(session.Handle(Click(session.ExitId(0)), 14.05));
         for (double now = 14.1; now < 22 && session.LeavingTo is null; now += 0.1) walked.AddRange(session.Tick(now));
         Assert.Equal(Poe2Areas.ById("G1_7")!.Hash, session.LeavingTo);
         Assert.DoesNotContain(FlagsMessage(session), walked);      // once

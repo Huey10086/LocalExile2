@@ -8,8 +8,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// after them).
 /// <list type="bullet">
 /// <item><b>A click</b> (C→S 0x1a5 with the interaction skill, or any skill that is no attack, and the chest as target)
-/// is echoed (0x1c8) as an NPC's or an item's, the walk estimate goes into reach (<see cref="ChestReach"/> past the
-/// object's size), and on arrival the chest opens.</item>
+/// is echoed (0x1c8) as an NPC's or an item's, the player walks into the interaction's
+/// range (InstanceSessionPoe2.WalkUps.cs), and on arrival the chest opens.</item>
 /// <item><b>An attack</b> on a breakable (an attack skill with the urn, boulder or figurine as target) is echoed the same
 /// way and breaks it at the swing's contact; an attack at the ground (a slam) breaks every breakable within its area
 /// when its hit lands. A click on a breakable opens it too. Chests that are no breakable ignore attacks, as the
@@ -21,16 +21,13 @@ namespace GameServer.Core.Protocol.Instance;
 /// The object is not created again: a creation with the opened bit shows the clip's end, with no animation (live
 /// 2026-12-01, the figurines).</item>
 /// <item>The opened chests (their order in the area's list) come from and go to the caller (<c>openedChests</c>,
-/// <c>onChests</c>), the Gateway keeping them per area instance: they stay open for the instance.</item>
+/// <c>onChests</c>), the Gateway keeping them per area instance: they stay open for the instance, but for a quest chest whose
+/// item was left behind.</item>
 /// </list>
-/// Strongboxes and their monster waves are not done (StrongboxPacks names the packs; no strongbox is placed).
+/// A strongbox's click wakes its guards instead (InstanceSessionPoe2.Strongboxes.cs).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How near (cells, past the chest's object_size) the player walks before a chest opens: Chest.ot's
-    /// InteractionAction has no distance, as the NPCs' <see cref="TalkReach"/> (ours).</summary>
-    public const int ChestReach = 3;
-
     /// <summary>A breakable's (urn, egg, boulder, basket, figurine) chance (percent) of one item, and of a gold pile:
     /// PoE2's mostly give nothing (ours; live 2026-11-29 the earlier Chests.dat-count rule gave far too much loot).</summary>
     public const int BreakableDropPercent = 10, BreakableGoldPercent = 5;
@@ -40,10 +37,13 @@ public sealed partial class InstanceSessionPoe2
 
     private ChestObjectPoe2[] _chests = [];
     private readonly HashSet<int> _openedChests = [];
+    // Quest chests opened on an earlier entry and closed again for the item left behind: they stay in the caller's list,
+    // so that their ordinary loot is not rolled again.
+    private readonly HashSet<int> _reclosedChests = [];
     private Action<IReadOnlyList<int>>? _onChests;
 
-    // The open or break in progress: the player walks from From (at Start) to Stop (at Arrive); the chest opens at At.
-    private sealed record PendingChest(int Chest, (int X, int Y) From, (int X, int Y) Stop, double Start, double Arrive, double At);
+    // The open or break in progress: the player walks up to the chest, which opens at At.
+    private sealed record PendingChest(int Chest, GroundWay Way, bool Swing, double At);
 
     private PendingChest? _chestAction;
 
@@ -61,12 +61,23 @@ public sealed partial class InstanceSessionPoe2
         _onChests = onChests;
         _chests = [.. (chests ?? []).Where(c => ChestObjectPoe2.CanSerialize(c.Components))];
         foreach (int k in opened ?? [])
-            if (k >= 0 && k < _chests.Length && _openedChests.Add(k)) _chests[k] = _chests[k].Open();
+        {
+            if (k < 0 || k >= _chests.Length || _chests[k].Strongbox is not null) continue;
+            // A quest chest whose item the character has not had (one left on the ground is not kept, GivenAgain): closed
+            // again, for the item alone.
+            if (_chests[k].TakenFlag is { } taken ? !_questFlags.Contains(taken)
+                : _chests[k].QuestDrop is { } quest && _quests.QuestItemOf(quest) is not null && !_quests.HadItem(quest, _questFlags))
+            {
+                _chests[k] = _chests[k] with { NoLoot = true };
+                _reclosedChests.Add(k);
+            }
+            else if (_openedChests.Add(k)) _chests[k] = _chests[k].Open();
+        }
     }
 
     // The chests' creations, after the server objects'.
     private IEnumerable<byte[]> ChestMessages() =>
-        _chests.Select((c, i) => InstanceProtocolPoe2.CreateObject(ChestId(i), InstanceEntities.ObjectTypeHash(c.TypePath), c.Blob()));
+        _chests.Select((c, i) => (c, i)).Where(p => p.c.Buried is null).Select(p => InstanceProtocolPoe2.CreateObject(ChestId(p.i), InstanceEntities.ObjectTypeHash(p.c.TypePath), (_chests[p.i] = WithStrongboxState(p.c, StrongboxStates)).Blob()));
 
     private int? ChestIndex(uint objectId)
     {
@@ -78,51 +89,50 @@ public sealed partial class InstanceSessionPoe2
     // and opens it. Null when the target is no chest (the other handlers take it); empty for an opened chest.
     private IReadOnlyList<byte[]>? UseOnChest(UseSkillPoe2 use, double now)
     {
-        if (use.TargetId is not uint target || ChestIndex(target) is not int i) return null;
-        if (_chests[i].Opened || (_chests[i].Breakable && GemUnusable(use.SkillId, now))) return [];
+        if (use.TargetId is not uint id || ChestIndex(id) is not int i) return null;
+        if (_chests[i].Opened || _chests[i].Started || StillBuried(_chests[i])) return [];
+        if (_chests[i].Breakable && GemUnusable(use.SkillId, now)) return [];
         CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelPortalWalk(now);
+        EndObjectWalks(now);
         _held = null;
         var chest = _chests[i];
         var from = Walk.Cell(now);
-        double dx = chest.GridX - from.X, dy = chest.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
+        (int X, int Y) target = (chest.GridX, chest.GridY);
         var attack = _player.Skills?.FirstOrDefault(s => s.Id == use.SkillId) is { } skill ? AttackPoe2.Of(skill) : null;
-        double reach = attack is not null && chest.Breakable
-            ? (attack.Projectile ? attack.Range : attack.Range / UnitsPerCell + ReachSlack) + chest.ObjectSize
-            : ChestReach + chest.ObjectSize;
-        double walk = Math.Max(0, distance - reach);
-        var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        double arrive = now + walk / _walkSpeed, at = arrive;
-        if (attack is not null && chest.Breakable)
+        bool swings = attack is not null && chest.Breakable;
+        var way = WayInto(from, target, !swings ? cell => InInteractionRange(cell, target, chest.ObjectSize)
+            : attack!.Projectile ? cell => Distance(cell, target) <= attack.Range + chest.ObjectSize
+            : MeleeRangeOn(use.SkillId, attack, target, chest.ObjectSize), now);
+        double arrive = way.Arrive, at = arrive;
+        if (attack is not null && swings && way.Reaches)
         {
             // The swing, once the previous one has ended; a projectile then flies.
             double swing = Math.Max(arrive, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
             at = swing + seconds * (attack.Projectile ? SpellReleasePoint : ContactPoint)
-                 + (attack.Projectile ? Math.Min(distance, attack.Range) / ProjectileCellsPerSecond : 0);
+                 + (attack.Projectile ? Math.Min(Distance(way.Stop, target), attack.Range) / ProjectileCellsPerSecond : 0);
             _attackFreeAt = swing + seconds;
         }
-        _chestAction = new(i, from, stop, now, arrive, at);
-        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, chest.GridX, chest.GridY, use.SkillId, use.Flags, target)];
+        _chestAction = new(i, way, swings, at);
+        return [StartPlayerAction(from.X, from.Y, chest.GridX, chest.GridY, use.SkillId, use.Flags, ChestId(i))];
     }
 
     // A move drops the open in progress before it lands, the walk estimate where the approach has brought the player.
     private void CancelChestAction(double now)
     {
         if (_chestAction is not { } p || now >= p.At) return;
-        double t = p.Arrive <= p.Start ? 1 : Math.Clamp((now - p.Start) / (p.Arrive - p.Start), 0, 1);
-        if (p.Stop != p.From)
-            Walk.Place((int)Math.Round(p.From.X + (p.Stop.X - p.From.X) * t), (int)Math.Round(p.From.Y + (p.Stop.Y - p.From.Y) * t), now);
+        PlaceOn(p.Way, now);
         _chestAction = null;
     }
 
     private IEnumerable<byte[]> ChestTick(double now)
     {
-        if (_chestAction is not { } p || now < p.At) yield break;
+        if (_chestAction is not { } p) yield break;
+        PlaceOn(p.Way, now);
+        if (now < p.At) yield break;
         _chestAction = null;
-        if (p.Stop != p.From) Walk.Place(p.Stop.X, p.Stop.Y, now);
-        foreach (var m in OpenChest(p.Chest)) yield return m;
+        var chest = _chests[p.Chest];
+        if (p.Swing ? !p.Way.Reaches : !Reached(p.Way, (chest.GridX, chest.GridY), chest.ObjectSize)) yield break;
+        foreach (var m in chest.Strongbox is null ? OpenChest(p.Chest) : StartStrongbox(p.Chest, now)) yield return m;
     }
 
     // The breakables within an area hit (a slam's, InstanceSessionPoe2.Slams.cs) break.
@@ -137,28 +147,46 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Opens the i-th chest once: 0x1e4 with the player as the opener (the client plays the open clip), its StateMachine
-    // and Transitionable as the opened chest's (0x2f9), the list to the caller, then its drops on its cell (0x2f7
+    // and Transitionable as the opened chest's (0x2f9), the list to the caller, then its drops at its cell (0x2f7
     // WorldItems).
     private IEnumerable<byte[]> OpenChest(int i)
     {
         if (_chests[i].Opened || !_openedChests.Add(i)) yield break;
         var closed = _chests[i];
         var chest = _chests[i] = closed.Open();
-        _onChests?.Invoke([.. _openedChests.Order()]);
+        _onChests?.Invoke([.. _openedChests.Union(_reclosedChests).Order()]);
         foreach (var m in ChestOpenedMessages(ChestId(i), closed, chest, PlayerId)) yield return m;
         List<Item> drops = chest.NoLoot ? [] : [.. RollChestDrops(chest)];
         ModsDrops(drops, observationTime);
         // A quest chest's item (wave 102: the Lute Box's Lute), once, and the flags opening it sets.
-        if (chest.QuestDrop is { } quest && !HadQuestItem(quest) && _itemTypes.TryGetValue(quest, out var questType))
-            drops.Add(Poe2Items.Create(questType, 1));
-        foreach (var drop in drops)
+        if (chest.QuestDrop is { } quest && (chest.TakenFlag is not null || !HadQuestItem(quest)) && _itemTypes.TryGetValue(quest, out var questType))
+            drops.Add(_gemTable.FindHash(questType.Hash) is { } gem ? GemItem(gem, 1, questType.Components) : Poe2Items.Create(questType, 1));
+        var reward = GemReward(chest.TypePath, ChestLevel, out var with);
+        if (reward is { } given) drops.Add(given.Item);
+        if (with is not null) drops.Add(with);
+        LogDrops(chest.TypePath, chest.Breakable ? "breakable" : $"chest, {(MonsterRarity)chest.Rarity}", ChestLevel, drops);
+        // On the chest's cell and round it; for a chest set into a wall, where the player stands.
+        var (dropX, dropY) = _walkable?.Invoke(chest.GridX, chest.GridY) == false && drops.Count > 0
+            ? Walk.Cell(observationTime) : (chest.GridX, chest.GridY);
+        foreach (var (drop, cell) in drops.Zip(DropCells((dropX, dropY), drops)))
         {
-            var ground = new WorldItemObjectPoe2(chest.GridX, chest.GridY, drop);
+            var ground = new WorldItemObjectPoe2(cell.X, cell.Y, drop);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
-            yield return InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob());
+            if (chest.TakenFlag is { } taken) _chestItems[id] = taken;
+            if (reward is { } once && ReferenceEquals(once.Item, drop)) _gemRewards[id] = once.Flag;
+            foreach (var m in GroundItemMessage(id, ground)) yield return m;
         }
         if (chest.QuestFlags.Count > 0) foreach (var m in SetQuestFlags(chest.QuestFlags)) yield return m;
+    }
+
+    // The items of chests with a TakenFlag on the ground, by object id.
+    private readonly Dictionary<uint, string> _chestItems = [];
+
+    // Saved with the item (ItemTaken), as FirstWeaponTaken.
+    private void ChestItemTaken(uint item)
+    {
+        if (_chestItems.Remove(item, out var taken) && _questFlags.Add(taken)) QuestFlagsChanged();
     }
 
     /// <summary>The messages that open a chest the client has (<paramref name="closed"/> → <paramref name="opened"/>):
@@ -187,13 +215,19 @@ public sealed partial class InstanceSessionPoe2
         chest.Breakable ? (random.Next(100) < BreakableDropPercent ? 1 : 0)
         : chest.Rarity switch { 1 => random.Next(2, 4), 2 => random.Next(2, 5), _ => random.Next(1, 3) };
 
+    /// <summary>What the last chest's drops were rolled for (the tests').</summary>
+    public Poe2DropContext? LastChestDrop { get; private set; }
+
     private IEnumerable<Item> RollChestDrops(ChestObjectPoe2 chest)
     {
         var rarity = chest.Breakable ? MonsterRarity.Normal
             : chest.Rarity switch { 1 => MonsterRarity.Magic, 2 => MonsterRarity.Rare, _ => MonsterRarity.Normal };
-        var context = new Poe2DropContext(ChestLevel, rarity, Source: Poe2DropSource.Chest);
+        // The chest's own and the area's rarity, not the player's (web: the community wiki, "Rarity").
+        var context = new Poe2DropContext(ChestLevel, rarity, Source: Poe2DropSource.Chest,
+            ItemRarity: Poe2ItemFind.Together(1, chest.ItemRarity, MapRun?.ItemRarity ?? 0));
+        LastChestDrop = context;
         int count = ChestItemCount(chest, _random);
-        return Poe2Drops.RollItems(new Poe2DropTables(_itemTypes, _gemTable, _modTable), context, count,
+        return Poe2Drops.RollItems(new Poe2DropTables(_itemTypes, _gemTable, _modTable, Uniques), context, count,
             chest.Breakable ? BreakableGoldPercent : ChestGoldPercent, _random);
     }
 }

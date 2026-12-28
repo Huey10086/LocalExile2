@@ -18,7 +18,7 @@ and Act 2 main quests step by step (every QuestStates step, its setter and statu
   the "held" flag) or used / handed over (the "used" flag), a reward taken (QuestRewardOffers QuestFlag), a boss's fight
   and kill (`Game_POE2_BOSSES=1`, or `Game_POE2_QUEST_KILLS=1` at the boss's spot), the Act 1 quest objects
   (`Game_POE2_QUEST_OBJECTS=1`) and the NPC script calls the server carries out (EnableWaypoint, AreaTransitionTo,
-  ForceInteractWithNPC, SendOpenScreen).
+  ForceInteractWithNPC, TriggerInteraction, SendOpenScreen).
 - **Not derivable from the client's data:** flags no table row, `.ot` script or NPCTalk row sets. They are set by the
   official server's own quest scripts, which the client does not ship: most "…Seen", "…Nearby", "…Received" and
   "…Active" steps (the client `.ot` files only read them, e.g. Baron's `PlayCharacterAudioEvent( ManorSeenCountBelow )`).
@@ -49,7 +49,24 @@ the items, in RewardOrder.
   its QuestFlag (or the option's excluded "…RewardTaken" flag) and the item's held flag; the `0x600` grid is emptied
   and the dialogue ends (`0xa3`, object 0). That the panel's grid goes through `0xa9` is PoE1's rule (its `0x88`, seen
   live there); on PoE2 it is still to see live.
-- **Closing the window** (Esc, `0xa4`) ends the dialogue and leaves the reward: the option is offered again.
+- **Closing the window** (Esc, `0xa4`) ends the dialogue and leaves the reward: the option is offered again. So does a full
+  backpack, for the window and the hand-over. Where the option's own start flag would close it (the loot caches of the Beast and
+  Lumerius, Varek's weapon cache, Doryani's book for the Beast, the endgame's quest keys), that flag waits for the item. That the
+  official server waits too is inferred from QuestStates row 855, "Take the Book of Specialisation from Doryani".
+- **One at a time.** A direct quest item the character still holds is not handed over again. Some options have no flag for
+  that (FindTheSuicideNote, Act5IceCistern, the Boat Charter). Inferred from the other direct offers, which exclude it.
+- **A held flag without its item.** Saves from before 2026-12-26 can have one: a quest item left on the ground, or the Beast's book
+  refused by a full backpack. At each entry the held flag of a direct reward that is not used and lies in no inventory, stash or
+  guild stash is left out (`Poe2Quests.WithoutLostItems`, called by the Gateway's `Poe2TicketFlags`), so its option gives it again. Ours.
+  Not for an item without a used flag (the endgame's keys and Atlas books): it may be spent.
+- **No room.** A reward refused for want of room sends `0x12b`, as a pickup does: the character says so. That the official server
+  does it for a reward, and how it looks with the dialogue or the window open, is not seen (inferred).
+- **Out of the stash.** A quest item taken from a stash or guild tab into the backpack sets its held flag, as a pickup does, unless the
+  character has used or handed over its own (Renly's smithing tools by `CraftingBenchToolsUsed`, they have no used flag): an
+  artifact another character left there counts (`QuestItemHeld`; ours). Whether the
+  client puts a quest item into the stash at all is not known; the server takes it, and a hand-in does not look there. One that is
+  carried but was never counted (on the cursor when the player left, or out of the stash before 2026-12-26) counts from the next
+  entry (`UncountedItemFlag` in `InitQuests`; ours).
 - `Game_POE2_REWARD_WINDOW` is on by default; `0` gives the first item at once (the old behaviour).
 - Code: `InstanceSessionPoe2.QuestObjects.cs` (`TakenInWindow`, `OpenRewardWindow`, `ClaimReward`),
   `InstanceSessionPoe2.QuestItems.cs` (`GiveQuestReward`), `Poe2Quests.RewardOffer.Direct`; tests
@@ -64,16 +81,16 @@ O = `Game_POE2_QUEST_OBJECTS=1`. Without B no Act 1 boss exists; without O the q
 
 | Quest (Quest row) | Status | Needs | What the server does | Missing, and why |
 |---|---|---|---|---|
-| Reaching Clearfell (0, TheMiller) | works; reward fixed | B for the Miller's fight in G1_1 | The camp grants MillerDefeated (and Visited-G1_1); Renly's / RenlyIntro's option 1 opens the reward window (Uncut Skill Gem); the pick sets MillerRewardTaken. Met-Renly moves Renly to the forge | G1_1 grants SamuelDyingWords before the encounter. The wounded man's option sets SamuelZombieAttackSeen. Cinematic timing remains open |
+| Reaching Clearfell (0, TheMiller) | works; reward fixed | B for the Miller's fight in G1_1 | The camp grants MillerDefeated (and Visited-G1_1); Renly's / RenlyIntro's option 1 opens the reward window (Uncut Skill Gem); the pick sets MillerRewardTaken. Met-Renly moves Renly to the forge | G1_1 grants SamuelDyingWords before the encounter. The wounded man's option sets SamuelZombieAttackSeen and plays his death ([poe2-1.0.md](poe2-1.0.md)). The opening cinematic remains open |
 | Treacherous Ground (1, MudBurrower) | works | B | Renly 16 gives the quest; the Devourer's fight sets MudBurrowerQuestSeenMudBurrower, its death MudBurrowerQuestDefeatedMudBurrower; Renly 17 then 18: the reward window (Uncut Support Gem at iLv4) and 100 gold | none |
-| Secrets in the Dark (2, TreeOfSouls) | partial | O, B | Una 13 gives the quest; the Red Vale's obelisks open in turn and drop Runed Artifacts 1–3 (held flags PickedUp1–3); Renly 19 forges them (the runes leave), Renly 20 hands over the Spikes (direct); the three stakes set RuneOne/Two/ThreeSpiked and the third TreeOfSoulsMentorReleased | Una at the tree: the "Summon Una" point (1_4 SummonAlly) sets UnaSummonAllySummoned and brings UnaTreeSummon (row 286), whose NPCTalk rows set UnaTreeIntroSeen ("The Hooded One"), UnaTreeQuestGiveSeen ("Gather the Runes") …; the kneeling Una's "The Wound" sets TreeOfSoulsReturnToUnaInClearfell (poe2-npcs.md). Not implemented: the Rust King fights out of the obelisks. Not derivable: TreeOfSoulsTreeSeen, TreeOfSoulsRedValeReceived, …RunesSeen, …FightActive, …AllRunesPickedUp, …RunesPickedUp (no row sets them) |
+| Secrets in the Dark (2, TreeOfSouls) | partial | O, B | Una 13 gives the quest; the Red Vale's obelisks open in turn and drop Runed Artifacts 1–3 (held flags PickedUp1–3; …RunesSeen when one falls, …RunesPickedUp and …AllRunesPickedUp with the first and the third); Renly 19 forges them (the runes leave), Renly 20 hands over the Spikes (direct); the three stakes set RuneOne/Two/ThreeSpiked and the third TreeOfSoulsMentorReleased | Una at the tree: the "Summon Una" point (1_4 SummonAlly) sets UnaSummonAllySummoned and brings UnaTreeSummon (row 286), whose NPCTalk rows set UnaTreeIntroSeen ("The Hooded One"), UnaTreeQuestGiveSeen ("Gather the Runes") …; the kneeling Una's "The Wound" sets TreeOfSoulsReturnToUnaInClearfell (poe2-npcs.md). Not implemented: the Rust King fights out of the obelisks. Not derivable: TreeOfSoulsTreeSeen, TreeOfSoulsRedValeReceived, …FightActive (no row sets them) |
 | The Mysterious Shade (4, ReviveHoodedMentor) | partial | O, B | UnaHoodedOneInjured 0 sends the player to the Grim Tangle; its summon point and Una there clear the roots (UnaGrimTangleOpenRoots; her script's GrimTangleRootsUnblocked opens the four roots blockers, sent since 2026-12-04); Lachlann's boss drops the ring; Una takes it (RingOfTheCountUsed) and the forced dialogues with the Hooded One play | Not derivable: GrimTangleEntranceSeen, GrimTangleRootsSeen (tracker texts only) |
-| Finding the Forge (5, RenlysTools) | works | O (or `Game_POE2_BENCHES=1`) | Renly 23 introduces it; the Blacksmith's Chest in Ogham Farmlands gives the tools (CraftingBenchToolsHeld); Renly 24 takes them and the bench appears with `Game_POE2_BENCHES=1` | The chest giving the tools is our assignment: no table names the chest's drop |
+| Finding the Forge (5, RenlysTools) | works | O (or `Game_POE2_BENCHES`, on by default on 1.0) | Renly 23 introduces it; the Blacksmith's Chest in Ogham Farmlands gives the tools (CraftingBenchToolsHeld); Renly 24 takes them and the bench appears (with the benches on) | The chest giving the tools is our assignment: no table names the chest's drop |
 | The Lost Lute (6, UnaLute) | works | O | Una 15 gives the quest; the Lute Box gives the Lute (UnaLuteSeenLute, held UnaLuteQuestHaveLute): its lid plays from the Chest's S→C 0x1e4 alone, its `open` state being UnaLuteQuestDeliveredLute's (Lutebox.ot; since 2026-12-03 the opening no longer sets it, which jumped the clip to its end); Una 16 takes it (its DirtyTransition sends her lute in place, [poe2-npcs.md](poe2-npcs.md) "What an option does"); Una 17 hands over the Book of Specialisation (direct); using it grants 2 + 2 points | none |
-| Sorrow Among Stones (7, GraveyardFight) | blocked at the reward; partial | B, O | The bosses' fights and deaths set the Husband / Wife seen and defeated flags and drop the two key pieces; near the memorial gate's blockers with both, GraveyardKeysUsed and BitterGuyGraveyardGateOpened are set; Lachlann's boss sets BitterGuyDestroyed. Since 2026-12-04 the gate's blockers and the arena's exit gate are sent and close the way until those flags ([poe2-quests-act1-2.md](poe2-quests-act1-2.md)), and Lachlann's dialogue opens with his `bitterguy_interaction_start` | Lachlann in the Cemetery is served since 2026-12-01 ([poe2-npcs.md](poe2-npcs.md), monster-shaped NPCs; not seen live): his options set BitterGuyQuestReceived, his gate talks BitterGuyGraveyardGateOpened; BitterGuyTransformationConversationHad's transformation into his boss is the boss framework's. Not implemented: his Tomb / Mausoleum NPCs; G1_7 has no capture. Not derivable: BitterGuyTombNearby, BitterGuyMausoleumNearby; the reward (offer GraveyardFight): no NPCTalk row offers it |
+| Sorrow Among Stones (7, GraveyardFight) | blocked at the reward; partial | B, O | The bosses' fights and deaths set the Husband / Wife seen and defeated flags and drop the two key pieces; near the memorial gate's blockers with both, GraveyardKeysUsed and BitterGuyGraveyardGateOpened are set; Lachlann's boss sets BitterGuyDestroyed. Since 2026-12-04 the gate's blockers and the arena's exit gate are sent and close the way until those flags ([poe2-quests-act1-2.md](poe2-quests-act1-2.md)), and Lachlann's dialogue opens with his `bitterguy_interaction_start` | Lachlann in the Cemetery is served since 2026-12-01 ([poe2-npcs.md](poe2-npcs.md), monster-shaped NPCs; not seen live): his options set BitterGuyQuestReceived, his gate talks BitterGuyGraveyardGateOpened; BitterGuyTransformationConversationHad is set when his boss's fight starts; his walk there and the transformation are not served. Not implemented: his Tomb / Mausoleum NPCs; G1_7 has no capture. Not derivable: BitterGuyTombNearby, BitterGuyMausoleumNearby; the reward (offer GraveyardFight): no NPCTalk row offers it |
 | Ominous Altars (8, TheOutcast) | works; reward fixed | B | Finn 15 gives the quest, or the Finn the Hunting Grounds' "Summon Finn" point brings (NPCTalk 208, its `_5` CanopyQuestReceived; poe2-npcs.md); the King in the Mists' fight and death set the altar seen and boss defeated flags; Finn 16, then 17: the reward window with the Ruby, Sapphire and Topaz Charms (one is taken) | Not implemented: the ritual altars (Buffs and Life components) |
 | The Trail of Corruption (9, TheExecutioner) | works; reward fixed | B, O | The Executioner's fight and death; Leitis in Ogham Village is released, her options set ExecutionerFemaleNPCIntroduction and ReturnToClearfell (she leaves); the camp's Leitis 1 opens the reward window (Uncut Skill Gem at iLv15) | Not derivable: ExecutionerFemaleNPCFreed |
-| The Mad Wolf of Ogham (10, TheIronCount) | partial | B | Leitis 2 gives the quest; the Count's arena and fight set IronCountArenaEntered / IronCountSeen, his death IronCountKilled; the Hooded One 6 / 7 / 8 end the act (G2_1's waypoint; travel with `Game_POE2_QUEST_TRAVEL=1`) | Not derivable: ManorSeenCountBelow (the client only plays its audio); the reward (offer TheIronCount): no NPCTalk row offers it |
+| The Mad Wolf of Ogham (10, TheIronCount) | partial | B | Leitis 2 gives the quest; the Count's arena and fight set IronCountArenaEntered / IronCountSeen, his death IronCountKilled; the Hooded One 6 / 7 / 8 end the act (G2_1's waypoint; travels there when Act 2 is served; `Game_POE2_QUEST_TRAVEL=0` stays) | Not derivable: ManorSeenCountBelow (the client only plays its audio); the reward (offer TheIronCount): no NPCTalk row offers it |
 | Side drops (Crowbell, Beira, Candlemass, the King in the Mists) | works | B | Each boss drops its quest item once (book, Beira's head, Candlemass' essence, Gembloom Skull); using it sets its used flag, whose QuestStaticRewards row grants points or stats | none |
 | League quests in Act 1 (The Runeseeker, Grim Portents, Grave Tidings, Ancient Beacons, The Hunt Begins) | not implemented | | Entering their areas sets the Visited flags | The league mechanics (Expedition, Ritual, Incursion, Tormented Spirits) are not served |
 
@@ -87,12 +104,12 @@ book, AscentToPower2's key, HornOfTheVastiri's key); CleanseTheSnakePit's three 
 | Quest (Quest row) | Status | Flags with no setter (not derivable unless noted) |
 |---|---|---|
 | Earning Passage (16, CaravanRescue) | works | none |
-| The Trail of Corruption (17, OpenTheDesertGates) | partial | the three Halani gates' opened / broken flags, LockedGateSeen, A2FoundryEntranceSeen, InSandstormTown, EndOfA2GoingWrongWay (the gate mechanisms are not served) |
-| The City of Seven Waters (18, BurnTheWaterGoddess) | works | none ("Ignite the Goddess" needs `Game_POE2_QUEST_OBJECTS=1` too) |
+| The Trail of Corruption (17, OpenTheDesertGates) | partial | LockedGateSeen (the third gate, the caravan's drive and the fight at the Halani Gates are not served) |
+| The City of Seven Waters (18, BurnTheWaterGoddess) | partial | none (the cinders and the Essence of Water need `Game_POE2_QUEST_OBJECTS=1`); she burns, and the step "Witness the Water Goddess being put to rest" shows, unless `Game_POE2_GODDESS_BURN=0` |
 | A Theft of Ivory (19, StealTheMastodonTusks) | works | none |
-| A Crown of Stone (20, PryTheFlameRuby) | partial | TitanValleySealActivated (the Titan seals are not served) |
-| Tradition's Toll (23, FindTheSuicideNote) | works | none (the corpse object is not served: the note's source) |
-| Ancient Vows (24, MysteriousRelics) | partial | OneMedallionHeld, OneMedallionUsed, MedallionUISeen (the medallion choice is not served) |
+| A Crown of Stone (20, PryTheFlameRuby) | partial | the Titan seals themselves (their flag comes at a seal's marker: ours) |
+| Tradition's Toll (23, FindTheSuicideNote) | works (tests) | none (the note lies on the first of the four Fallen Dekhara searched, `SpireCorpseChest` of G2_8: inferred from their flags; which one has it in the game is not known) |
+| Ancient Vows (24, MysteriousRelics) | works (tests) | none known (the relics and the altar: PORTING-POE2.md, wave 67; the window is not seen live) |
 | Ascent to Power (25, AscentToPower) | partial | the Salt Golem's seen / killed flags, the Sanctum relic altar and ascendancy device flags, HaveAscendancy (the Trial of the Sekhemas is not served) |
 | Legacy of the Vaal (26, SearchForTheVaalRepository) | partial | 19 flags: the time portal, the generators, the water level, Alva's summons, Aggorat's entrance (the objects are not served) |
 | The Slithering Dead (28, CleanseTheSnakePit) | partial | CrazySnakeLadySeen, CrazySnakeLadyChestOpened |
@@ -104,3 +121,50 @@ The table is regenerated by walking QuestStates for each quest and looking for a
 among: NPCTalk start / finish / `SetQuestFlag` script flags of the served NPCs (`server-objects*.json`,
 `quest-objects.json`), `quests.json` (entered, granted, offers' QuestFlags, quest items' held / used, met flags) and
 the flags the PoE2 server code names (bosses, quest objects, triggers).
+
+## Acts 5 and 6: the scripted scenes
+
+The client's files hold what a scene plays and on which flag or state; when the real server starts it is in its scripts. The
+events marked "ours" are this server's choice. Not seen live yet.
+
+- **Act 5's introduction** (G5_1, G5_town). Coming near the Hooded One in the Harbour is his "Seen" step (ours). Cedrus is
+  seen within 60 cells of `CedrusRescueTitle` (its own radius), which makes the cross a target; the click frees him. In the
+  town coming near Cedrus (ours) calls his `intro_dialogue`. The Hooded One descends after Cedrus' first talk, his own forces
+  Cedrus' second, and then the three give way to the people who stay. Their walk there is not played.
+- **Act 5's summon points** (G5_5, G5_7, G5_10, G5_13). Coming near a point is its "Seen" step (ours). A click brings the
+  Cedrus of the place, who can be spoken to at once; his arrival is not played. In the Eternal Pantheon the point shows Cedrus
+  and the Hooded One, and coming near Innocence (ours) lets him be spoken to; the walk there is not played. Elwynian does not
+  come in the Fallen Estates, and the Blighted Crypt's point (G5_8_2) is not served.
+- **The Cradle of the Nine** (G5_13). The ceremony is found within 50 cells of `CradleCutsceneController` (ours; the radius
+  too): `Act5CradleFoundCeremony` starts the cast (`choosing_sequence` 1) and shows the arena's ways (`visible` 1). It counts as
+  witnessed after 75.3 s, the length of `cine_choosing_ceremony_01` (ours), or once Essie is met. Essie is met at the arena's
+  title, within 50 cells (ours). After Paulius a click on `CradleSarcophagus` brings Innocence and the Hooded One; Innocence's
+  talk starts the transfer, 44 s later the Hooded One's step follows (his script), and his talk ends the sequence.
+  `Act5CradleTransferSeen` has no source in the files and comes with that talk (ours).
+- **The High Templar's Estate** (G5_11). A bust stands at the first of the three `Key_*` markers of each quarter (which bust
+  and which marker are ours); a click takes it, and a click on its `KeySocket` places it. The bust is not shown on the plinth.
+  Nothing waits for the busts: the way to the boss is open without them.
+- **Lumerius' speech** (G5_15) is a quest step within 140 cells of `Beast_PanController` (its own radius); the scene is not
+  played.
+- **After Lumerius** (G5_16). No file says what brings the Hooded One or where he stands. He is created in the middle of the
+  arena when Lumerius dies (`Act5HoodedMentorSummonedLumerius` with `Act5BossDefeatedJustNow`; both ours), and stays until
+  Act 6's town was visited. His "Slay the Beast" travels there. His emerging (`lumerius_boss_emerge_01`, 19.4 s) is not played. His loot stands in Act 6's town.
+- **The dreams** (G6_2, G6_3, G6_4). Coming near the sleeper at the entrance (ours) brings the Hooded One; coming near the
+  `DreamBarrier` (ours) sets `DreamBarrierActivatedJustNow`, which hides the sleeper for this visit only. The boss' death opens
+  the arena's `BossExitTeleport`, the only way to the cocoon's room (`Poe2ScriptedWays`), which stays open for who enters that instance again. The cocoon is then a target; its click frees the sleeper and shows the Hooded One, and both are gone after the sleeper's talk (their
+  walk is not played). `A6NightmareNPCsRescued1` to `3` count the freed ones; with all three `A6NightmareNPCsRescued` follows
+  and coming back to the Hooded One in the Corrupted Expanse (ours) is the next step. The barrier itself is not served.
+- **After the Beast** (G6_6_2). The Hooded One is created in the middle of the last arena with `Act6BeastKilledJustNow` (the
+  place is ours). His only option "Freedom" needs `NEVER_SET`, so the client never offers it; a click on him runs its script
+  (ours): the client Function `StabSequence`, the player held, and after 31.2 s `MovePlayerToTelepad( 10 )`, the beach's
+  telepad (`Poe2Level.Telepads`). There `A6BeastMovedToBeach` is set and Doryani's `WakeUp` is called, which ends the
+  cinematic view; `A6BeastFinalCinematicSeen` follows when it has ended (12.5 s, ours). `A6BeastDoryaniSpokenTo` opens the
+  way to the Ziggurat Refuge. His "Travel to Utzaal" (`globals.endgame_transition.TriggerInteraction`) takes it as a click on it
+  does, and sets `TravelledToEGZiggurat`; that it travels at once is inferred from the script. Without the way, or with
+  `Game_POE2_QUEST_TRAVEL=0`, he only talks.
+- **Before the Ziggurat** (G_Endgame_Town). Doryani, Oswald and Alva wait on ground of their own around (1837, 643). A character
+  with `A6BeastDoryaniSpokenTo` and without `EnteredZigguratEntrance` arrives there, at the level's point `entrance1`, by every
+  way but the portal back from a map (ours). Doryani's talk (`A6DoryaniEnterEndgameTownSeen`) opens `AreaTransitionZigguratEntrance`
+  (its .ot's rule); it ends at the town's telepad 1 and sets `EnteredZigguratEntrance` (ours: it is the only way off that ground).
+- **The Sea Gate** (the Domes, G5_15). With Magnus dead (`NobleTerracesBossDefeatedJustNow`) the lever can be pulled; the click sets
+  `Act5SeaGateOpened` (QuestStates 547), the gate swings open and the way behind it (`entrance2disabled`) opens. Closed until then: ours.

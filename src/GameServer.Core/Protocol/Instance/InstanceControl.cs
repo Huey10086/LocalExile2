@@ -20,18 +20,24 @@ public static class InstanceControl
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Sends one request to Auth and returns its answer (Ok = false with Error on any failure).</summary>
+    /// <summary>How long a call waits for its answer. An Auth that takes a request and does not answer has failed too: whoever asks is a
+    /// player on a loading screen, or a connection that cannot close before.</summary>
+    public static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>Sends one request to Auth and returns its answer (Ok = false with Error on any failure, no answer in time included).</summary>
     public static async Task<ControlResponse> CallAsync(ControlRequest request, int? port = null, CancellationToken ct = default)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(AnswerTimeout);
         try
         {
-            using var tcp = new TcpClient();
-            await tcp.ConnectAsync("127.0.0.1", port ?? Port, ct);
+            using var tcp = new TcpClient();   // closed when the time is up, by which Auth knows that nobody waits
+            await tcp.ConnectAsync("127.0.0.1", port ?? Port, limit.Token);
             using var stream = tcp.GetStream();
             byte[] line = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json) + "\n");
-            await stream.WriteAsync(line, ct);
+            await stream.WriteAsync(line, limit.Token);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            string? reply = await reader.ReadLineAsync(ct);
+            string? reply = await reader.ReadLineAsync(limit.Token);
             return reply is null
                 ? new ControlResponse { Ok = false, Error = "no reply" }
                 : JsonSerializer.Deserialize<ControlResponse>(reply, Json) ?? new ControlResponse { Ok = false, Error = "bad reply" };
@@ -39,6 +45,10 @@ public static class InstanceControl
         catch (Exception ex) when (ex is IOException or SocketException or JsonException)
         {
             return new ControlResponse { Ok = false, Error = ex.Message };
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new ControlResponse { Ok = false, Error = "no answer in time" };
         }
     }
 }
@@ -54,21 +64,34 @@ public static class InstanceControl
 /// "set_waypoints" (Ticket, Flags) → its whole list of activated waypoints (WorldAreas Ids);
 /// "set_passives" (Ticket, Values) → its whole list of allocated passive nodes;
 /// "set_progress" (Ticket, Experience, Gold) → its total experience and gold;
-/// "set_gems" (Ticket, Values) → its whole list of socketed skill gems;
+/// "set_gems" (Ticket, SkillGems) → its whole list of socketed skill gems;
 /// "set_items" (Ticket, Items, Stash) → its whole inventory, and with Stash its account's whole PoE2 stash in the same write,
-/// with Progress its total experience and gold too (a vendor trade);
+/// with Progress its total experience and gold too (a vendor trade), with SkillGems its socketed skill gems (a gem cut),
+/// with Flags its quest flags (a reward taken, a quest item used), with Values its passive nodes (a refund), with Atlas its
+/// endgame Atlas (a waystone spent on a map) and with Merchant its account's Earnings and Sales History (a Merchant's tab's
+/// item sold, the currency taken out);
 /// "set_shop" (Ticket, ShopPoints, Microtransactions) → its account's shop points and owned microtransactions (wave 56);
 /// "set_cosmetics" (Ticket, Cosmetics) → its whole list of worn cosmetics (wave 56);
-/// "set_checkpoints" (Ticket, Area, Values) → one area's lit checkpoints, kept with the character;
+/// "set_last_area" (Ticket, Area, Seed) → the area the character is in and its seed, where its next login goes;
+/// "set_hardcore_death" (Ticket) → it died in its Hardcore league and goes on in the parent league, for good;
+/// "set_caravan_stop" (Ticket, CaravanStop) → the area Act 2's caravan stands by;
 /// "set_mystery_boxes" (Ticket, MysteryBoxes) → its account's unopened mystery boxes (wave 58);
 /// "set_character_slots" (Ticket, CharacterSlots, ShopPoints) → its account's bought character slots and shop points in
 /// one write (wave 59);
-/// "set_skill_slots" (Ticket, Values) → its whole skill bar; "set_guild" (Ticket, Guild) → its account's guild (wave 60;
+/// "set_skill_slots" (Ticket, Values) → its whole skill bar; "set_skill_switches" (Ticket, Values) → its persistent
+/// skills' switches; "set_guild" (Ticket, Guild) → its account's guild (wave 60;
 /// "set_items" with GuildStash saves the guild stash with the inventory); "set_atlas" (Ticket, Atlas) → its endgame Atlas
-/// seed and completed nodes (wave 105). "resolve" returns all of them.
+/// seed, completed nodes and open map (wave 105). "resolve" returns all of them; "save_fields" (Build, SaveFields; no ticket) → Auth's own, asked once by a
+/// Gateway that starts (<see cref="Accounts.SaveFields"/>).
 /// </summary>
 public sealed record ControlRequest
 {
+    /// <summary>"save_fields": the asking build and the fields it knows.</summary>
+    public string? Build { get; init; }
+    public List<string>? SaveFields { get; init; }
+    /// <summary>What a newer Gateway sent beside the fields above: Auth has no place for it and says so.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; init; }
     public string Op { get; init; } = "";
     public uint Ticket { get; init; }
     public ushort Area { get; init; }
@@ -77,17 +100,21 @@ public sealed record ControlRequest
     public uint Seed { get; init; }
     public int Level { get; init; }
     public ushort Portrait { get; init; }
-    /// <summary>"set_quest_flags" / "set_waypoints": the whole new list.</summary>
+    /// <summary>"set_quest_flags" / "set_waypoints": the whole new list; "set_items": the quest flags that changed with the items
+    /// (null: unchanged).</summary>
     public List<string>? Flags { get; init; }
-    /// <summary>"set_passives": the whole new list of PassiveSkillGraphIds; "set_gems": the socketed gems;
+    /// <summary>"set_passives": the whole new list of PassiveSkillGraphIds, also "set_items" after a refund (null: unchanged);
     /// "set_skill_slots": the bound slots.</summary>
     public List<int>? Values { get; init; }
+    /// <summary>"set_gems": the whole new list of socketed gems; also "set_items" when a gem change moved an item (a gem cut,
+    /// a support put in), saved with <see cref="Items"/> in one write (null: unchanged).</summary>
+    public List<SavedGem>? SkillGems { get; init; }
     /// <summary>"set_progress": the character's total experience and gold.</summary>
     public uint Experience { get; init; }
     public uint Gold { get; init; }
     /// <summary>"set_items": the whole inventory.</summary>
     public List<SavedItem>? Items { get; init; }
-    /// <summary>"set_items": the character's total experience and gold after a vendor trade (null: unchanged), saved with
+    /// <summary>"set_items": the character's total experience and gold after a vendor trade, a reward or a refund (null: unchanged), saved with
     /// <see cref="Items"/> in one write, so an item is never kept without its price or the other way round.</summary>
     public SavedProgress? Progress { get; init; }
     /// <summary>"set_weapon_set": the active weapon set (0 or 1).</summary>
@@ -115,26 +142,42 @@ public sealed record ControlRequest
     /// <summary>"set_items": the account's whole PoE2 guild stash (null: unchanged), saved with <see cref="Items"/> (and
     /// <see cref="Stash"/>) in one write (wave 60).</summary>
     public List<SavedItem>? GuildStash { get; init; }
-    /// <summary>"set_items": the number "resolve" gave the session with the inventory and stashes it changes. Auth refuses
-    /// the save once a newer session loaded the character, or (with Stash or GuildStash) any character of the account:
-    /// these are whole snapshots, so an older one would undo the newer session's.</summary>
+    /// <summary>"set_items": the account's Earnings and Sales History (null: unchanged), saved with <see cref="Items"/> and
+    /// <see cref="Stash"/> in one write, so a sold item is never kept with its price nor lost without it.</summary>
+    public SavedMerchant? Merchant { get; init; }
+    /// <summary>Every "set_" op: the number "resolve" gave the session with what it changes. Auth refuses the save once a
+    /// newer session loaded the character, or (for what is the account's: the stashes, the shop, the guild) any character of
+    /// the account: these are whole snapshots, so an older one would undo the newer session's.</summary>
     public ulong Session { get; init; }
+    /// <summary>Every "set_" op: the session's own count of its saves (0: not counted). Auth refuses one that comes behind a later one
+    /// of the same thing: the session stopped waiting for it and went on.</summary>
+    public ulong Order { get; init; }
     /// <summary>"set_atlas": the owner from resolve, checked against the current ticket before a retry.</summary>
     public Guid? AtlasCharacterId { get; init; }
-    /// <summary>"set_atlas": the character's endgame Atlas seed and completed nodes (wave 105).</summary>
+    /// <summary>"set_atlas": the character's endgame Atlas: seed, completed nodes and open map (wave 105); also "set_items" when
+    /// a waystone was spent or given back, saved with <see cref="Items"/> in one write (null: unchanged).</summary>
     public SavedAtlasPoe2? Atlas { get; init; }
+    /// <summary>"set_caravan_stop": the area Act 2's caravan stands by (WorldAreas Id).</summary>
+    public string? CaravanStop { get; init; }
 }
 
 public sealed record ControlResponse
 {
+    /// <summary>"save_fields": Auth's build and the fields it knows.</summary>
+    public string? Build { get; init; }
+    public List<string>? SaveFields { get; init; }
     public bool Ok { get; init; }
     public string? Error { get; init; }
+    /// <summary>"transfer" to an instance, not Ok because it is gone or closed to the character: another one may be asked for.</summary>
+    public bool InstanceGone { get; init; }
     public ushort Area { get; init; }
     public uint Seed { get; init; }
     public ulong Instance { get; init; }
     /// <summary>"resolve": when Auth created the instance (Unix ms). With <see cref="Instance"/> it names the instance
     /// across Auth restarts, which start the ids at 1 again.</summary>
     public long Created { get; init; }
+    /// <summary>"resolve": how many seconds the instance is kept once it is empty (<see cref="World.AreaInstanceState.Lifetime"/>).</summary>
+    public double Lifetime { get; init; }
     public uint Ticket { get; init; }
     /// <summary>"resolve": this load of the character and its account's stashes, for <see cref="ControlRequest.Session"/>.</summary>
     public ulong Session { get; init; }
@@ -160,16 +203,24 @@ public sealed record ControlResponse
     public List<ControlInstance>? Instances { get; init; }
     /// <summary>"resolve": a PoE2 character's quest flags (QuestFlags Ids) and activated waypoints (WorldAreas Ids).</summary>
     public List<string>? QuestFlags { get; init; }
+    /// <summary>"resolve": the quest flags the instance's creator had when it was made, for the area's level (null: a town,
+    /// or not known).</summary>
+    public List<string>? AreaFlags { get; init; }
     public List<string>? Waypoints { get; init; }
     public List<int>? Passives { get; init; }
     /// <summary>"resolve": a PoE2 character's total experience and gold (wave 29).</summary>
     public uint Experience { get; init; }
     public uint Gold { get; init; }
-    /// <summary>"resolve": a PoE2 character's socketed skill gems (wave 30) and saved inventory (wave 31).</summary>
+    /// <summary>"resolve": a PoE2 character's socketed skill gems (wave 30) and saved inventory (wave 31; null:
+    /// never saved, a new character that still gets its class's starting items).</summary>
     public List<int>? Gems { get; init; }
+    /// <summary>"resolve": the skill gems by item hash; null when only <see cref="Gems"/> (by row) was ever saved.</summary>
+    public List<SavedGem>? SkillGems { get; init; }
     public List<SavedItem>? Items { get; init; }
     /// <summary>"resolve": a PoE2 character's saved skill bar.</summary>
     public List<int>? SkillSlots { get; init; }
+    /// <summary>"resolve": a PoE2 character's saved persistent skills' switches; null: never saved.</summary>
+    public List<int>? SkillSwitches { get; init; }
     /// <summary>"resolve": a PoE2 character's active weapon set (0 or 1; wave 48).</summary>
     public int WeaponSet { get; init; }
     /// <summary>"resolve": the PoE2 stash of the character's account (wave 47).</summary>
@@ -183,8 +234,6 @@ public sealed record ControlResponse
     public List<uint>? Microtransactions { get; init; }
     /// <summary>"resolve": the character's worn cosmetics (wave 56).</summary>
     public List<SavedCosmeticPoe2>? Cosmetics { get; init; }
-    /// <summary>"resolve": the character's lit checkpoints per area.</summary>
-    public List<SavedCheckpointsPoe2>? Checkpoints { get; init; }
     /// <summary>"resolve": the account's unopened mystery boxes (a MtxTypes HASH32 per box; wave 58).</summary>
     public List<uint>? MysteryBoxes { get; init; }
     /// <summary>"resolve" and "set_character_slots": the account's bought character slots, and
@@ -194,8 +243,12 @@ public sealed record ControlResponse
     /// <summary>"resolve": the account's guild (null: none) and its guild stash's items (wave 60).</summary>
     public SavedGuild? Guild { get; init; }
     public List<SavedItem>? GuildStash { get; init; }
+    /// <summary>"resolve": the account's Earnings and Sales History (null: none saved).</summary>
+    public SavedMerchant? Merchant { get; init; }
     /// <summary>"resolve": the character's endgame Atlas (null: none saved; wave 105).</summary>
     public SavedAtlasPoe2? Atlas { get; init; }
+    /// <summary>"resolve": the area the PoE2 character's caravan stands by; null: none saved.</summary>
+    public string? CaravanStop { get; init; }
 }
 
 public sealed record ControlInstance(ulong Id, long CreatedUnix, int SecondsLeft, List<string> Players);

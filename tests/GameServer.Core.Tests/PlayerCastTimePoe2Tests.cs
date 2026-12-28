@@ -60,6 +60,17 @@ public class PlayerCastTimePoe2Tests
         Assert.Empty(InstanceGemsPoe2.CastTimeStats(Spark.Effect with { Types = ["Spell", "Attack"] }, null, new SkillModifiers()));
     }
 
+    // The client logs "missing attack duration in config editor" and plays 1.0 s for a Command without it (lab, 2026-12-27).
+    [Fact]
+    public void A_command_carries_its_cast_time_too()
+    {
+        if (!Protocol.Poe2Build.Is100) return;
+        var command = Spark.Effect with { Types = ["CommandsMinions"], CastMs = 400 };
+        Assert.Equal([(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, 400)], InstanceGemsPoe2.CastTimeStats(command, null, new SkillModifiers()));
+        Assert.Equal(0.4, InstanceSessionPoe2.ActionSeconds(command, null, null), 6);
+        Assert.Empty(InstanceGemsPoe2.CastTimeStats(command with { Types = ["Warcry"] }, null, new SkillModifiers()));
+    }
+
     [Fact]
     public void The_main_hand_carries_its_total_base_attack_duration()
     {

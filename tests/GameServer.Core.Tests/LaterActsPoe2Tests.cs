@@ -8,8 +8,8 @@ namespace GameServer.Core.Tests;
 /// points, the caravan's travel (C→S 0x143) and the towns' connection travel (C→S 0x5b), with the real ids, hashes and
 /// connections of WorldAreas (build 26744644). The served areas are global: the tests of this class run one at a time
 /// and serve Act 1 alone again after.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]
-public class LaterActsPoe2Tests : IDisposable
+[Collection(SharedState.Name)]
+public class LaterActsPoe2Tests : SharedState
 {
     static readonly Poe2Areas.Area G2Town = new("G2_town", 0x6a61, 32,
         ["G2_1", "G2_2", "G2_4_1", "G2_5_1", "G2_6", "G2_8", "G2_10_1", "G2_11", "G2_12", "G2_13", "G2_3a", "G3_1", "ExpeditionSubArea_Kalguur_Act2",
@@ -33,10 +33,11 @@ public class LaterActsPoe2Tests : IDisposable
         Poe2Travel.Current = Caravan;
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         Poe2Areas.ServeLaterActs([]);
         Poe2Travel.Current = null;
+        base.Dispose();
     }
 
     const string Animate = "Metadata/MiscellaneousObjects/AreaTransition_Animate";
@@ -64,6 +65,54 @@ public class LaterActsPoe2Tests : IDisposable
         Assert.Null(Poe2Areas.ByHash(0x1234));
         Assert.Null(Poe2Areas.ById("G2_x"));
         Assert.Equal(["G2_2"], Poe2Areas.LaterActs.Select(a => a.Id));
+    }
+
+    // An area without a level sends the character on to a town: no visit, no opening flag, no town waypoint saved.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_area_that_sends_the_character_on_is_not_visited(bool stays)
+    {
+        var quests = new Poe2Quests(["Visited-G2_7", "TitanGrottoEntranceOpen", "Visited-G2_town"], [new("G2_town", G2Town.Hash, 32, true)],
+            entered: new Dictionary<string, string[]> { ["G2_7"] = ["Visited-G2_7"], ["G2_town"] = ["Visited-G2_town"] },
+            granted: new Dictionary<string, string[]> { ["G2_7"] = ["TitanGrottoEntranceOpen"] });
+        List<string> flags = [], waypoints = [];
+        foreach (var area in new[] { new Poe2Areas.Area("G2_7", 0x1b0e, 27, ["G2_town"], Act: 2), G2Town })
+            _ = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100), quests: quests, area: area,
+                onQuestFlags: flags.AddRange, onWaypoints: waypoints.AddRange, entered: stays);
+
+        string[] visited = stays ? ["TitanGrottoEntranceOpen", "Visited-G2_7", "Visited-G2_town"] : [], reached = stays ? ["G2_town"] : [];
+        Assert.Equal(visited, flags.Order(StringComparer.Ordinal));
+        Assert.Equal(reached, waypoints);
+    }
+
+    [Fact]
+    public void Alvas_talk_at_the_sealed_gate_opens_the_way_to_the_drowned_city()
+    {
+        var g3_8 = new Poe2Areas.Area("G3_8", 0x1b0d, 39, ["G3_town"], Act: 3);
+        Poe2Areas.ServeLaterActs([G3Town, G3_1, G3_3, G3_14, g3_8]);
+        const string room = "Metadata/Terrain/Gallows/Act3/3_town/Rooms/town_01.arm";
+        Placed entrance = new("Metadata/Terrain/Gallows/Act3/3_town/Objects/SunkenCityEntrance", "Metadata/Effects/Spells/portal/portal.ao", room, 425, 264, 0)
+            { Way = "entrance5", Scripted = true };
+
+        var exit = Assert.Single(Poe2Areas.Exits(G3Town, [entrance], []));
+        Assert.Equal((g3_8.Hash, "AlvaG3BarrierQuestSeen"), (exit.DestinationHash16, exit.OpenFlag));
+        Assert.False(exit.Open(new HashSet<string> { "WaterLevelLowered" }));
+        Assert.True(exit.Open(new HashSet<string> { "AlvaG3BarrierQuestSeen" }));
+    }
+
+    [Fact]
+    public void The_desert_map_opens_the_world_panel_that_moves_the_caravan()
+    {
+        var table = Poe2ServerObjects.Of(new Poe2ServerObjects.ObjectType(Poe2Travel.MapTable, ["Positioned", "Animated", "InteractionAction", "NPC"]), 205, 200);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            serverObjects: [table], quests: Poe2Quests.Empty, area: G2Town) { LaterActsTravel = true };
+        var sent = Act2And3QuestsPoe2Tests.Open(session, 0x1001);
+
+        // Kind 0, the table, mode 1: the only mode in which the client's pin sends 0x143.
+        Assert.Contains(sent, m => m.SequenceEqual(InstanceWaypointsPoe2.OpenUi(0, 0x1001, 1)));
+        Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(0x1001)));
+        Assert.Contains(Poe2Travel.MapTableSeen, session.QuestFlags);
     }
 
     [Fact]
@@ -135,6 +184,89 @@ public class LaterActsPoe2Tests : IDisposable
     }
 
     [Fact]
+    public void The_caravan_goes_into_the_sandstorm_with_the_player_aboard()
+    {
+        // CaravanStops row 3 of build 27491293: G2_3s, which WorldAreas has without a topology, so it is no served area.
+        Poe2Travel.Current = Caravan with { Stops = [.. Caravan.Stops, new(Caravan.Stops.Count, "G2_3s", "InSandstormTown")] };
+        int storm = Caravan.Stops.Count;
+        var session = Session(G2Town, flags: ["AncientGateKeyHeld"]);
+        var sent = session.Handle(CaravanStop(storm), 1);
+        Assert.Contains("InSandstormTown", session.QuestFlags);
+        Assert.Null(session.LeavingTo);
+        Assert.Null(session.TravelRefused);
+        Assert.DoesNotContain(sent, m => m.Length > 1 && m[0] == 0x02 && m[1] == 0xf1);
+        Assert.Empty(Session(G2_2).Handle(CaravanStop(storm), 1));        // not in the caravan
+    }
+
+    [Fact]
+    public void The_caravan_in_the_sandstorm_has_left_the_last_stop_and_leaves_the_storm_with_its_flag()
+    {
+        const string Storm = "InSandstormTown", Horn = "AncientGateKeyHeld";
+        Poe2Travel.Current = Caravan with { Stops = [.. Caravan.Stops, new(Caravan.Stops.Count, "G2_3s", Storm)] };
+        int storm = Caravan.Stops.Count;
+        var stops = new List<string>();
+        IReadOnlyCollection<string> saved = [];
+        var quests = new Poe2Quests([Horn, Storm], []);
+        InstanceSessionPoe2 Aboard(IEnumerable<string> flags)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100), walkSpeed: 10, questFlags: flags, quests: quests, area: G2Town,
+                exits: [new(205, 200, G2_2.Hash, Index: 1)], onQuestFlags: f => saved = f) { LaterActsTravel = true, OnCaravanStop = stops.Add };
+            s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            return s;
+        }
+        void ClickExit(InstanceSessionPoe2 s, double at)
+        {
+            s.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + s.ExitId(0).ToString("X8") + "000000CD" + "000000C8"), at);
+            s.Handle(InstanceCombatPoe2Tests.Release, at);
+            s.Tick(at + 3);
+        }
+        var parked = Aboard([Horn]);
+        ClickExit(parked, 1);
+        Assert.Equal(G2_2.Hash, parked.LeavingTo);
+
+        var session = Aboard([Horn]);
+        session.Handle(CaravanStop(storm), 1);
+        ClickExit(session, 2);
+        Assert.Null(session.LeavingTo);                                    // the way out leads to the stop before
+        Assert.Equal((storm, "G2_3s"), (session.CaravanStopTaken, Assert.Single(stops)));
+        Assert.Contains(Storm, saved);
+
+        var sent = session.Handle(CaravanStop(0), 6);                      // a stop without a flag of its own
+        Assert.Equal(G2_1.Hash, session.LeavingTo);
+        Assert.Equal(["G2_3s", "G2_1"], stops);
+        Assert.DoesNotContain(Storm, session.QuestFlags);
+        Assert.DoesNotContain(Storm, saved);
+        Assert.Contains(Horn, saved);
+        Assert.Contains(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, quests.FlagRows(session.QuestFlags)), sent);
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(G2_1.Hash), sent[^1]);
+    }
+
+    // The end of Act 1: by default to the dock (Act 1's way in), where the first step of Act 2 is; not by the waypoint.
+    [Theory]
+    [InlineData(true, "G1_town", "G2_1", (ushort)0xf9cf, false)]
+    [InlineData(true, "G2_town", "G3_1", (ushort)0x7aec, true)]
+    [InlineData(false, "G1_town", "G2_1", (ushort)0xf9cf, false)]
+    public void A_dialogue_that_ends_an_act_travels_to_the_next_unless_switched_off(bool travels, string from, string to, ushort hash, bool atWaypoint)
+    {
+        var hooded = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/HoodedMentor", ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC"],
+            Talk: [new(8, "Quests", Script: $"triggerer.EnableWaypoint({to}); triggerer.AreaTransitionTo({to}, false, 0.1); triggerer.FinishNPCChat();")], NpcRow: 279);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100), walkSpeed: 10, area: Poe2Areas.ById(from),
+            serverObjects: [Poe2ServerObjects.Of(hooded, 210, 200)], quests: new([], [new(from, Poe2Areas.ById(from)!.Hash, 1, true), new(to, hash, 2, false)]));
+        if (!travels) session.QuestTravel = false;
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + session.ServerObjectId(0).ToString("X8") + "000000D2" + "000000C8"), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        var sent = session.Handle(Convert.FromHexString("00A10008"), 2);
+
+        Assert.Contains(to, session.Waypoints);
+        Assert.Null(session.TravelRefused);
+        Assert.Equal(travels ? hash : (ushort?)null, session.LeavingTo);
+        Assert.Equal(travels, sent.Any(m => m.SequenceEqual(InstanceProtocolPoe2.ChangeArea(hash))));
+        Assert.Equal(atWaypoint, session.LeavingAtWaypoint);
+    }
+
+    [Fact]
     public void From_a_town_a_world_panel_pin_of_its_own_connection_travels_without_a_waypoint()
     {
         var port = Session(G4Town);
@@ -144,6 +276,135 @@ public class LaterActsPoe2Tests : IDisposable
         Assert.Empty(Session(G4Town).Handle(TravelTo(G2_2.Hash), 1));     // not a connection of the port
         Assert.Empty(Session(G4_1_1).Handle(TravelTo(G4Town.Hash), 1));   // not a town
         Assert.Empty(Session(G4Town, travel: false).Handle(TravelTo(G4_1_1.Hash), 1));
+    }
+
+    // WorldAreas RequiredFlags: "Travel to Arastas" needs the captain's spear pieces.
+    [Fact]
+    public void A_towns_travel_needs_the_flags_of_the_area()
+    {
+        const string flag = "G4CaptainSpearPiecesAcquiredSeen";
+        var arastas = new Poe2Areas.Area("G4_8b", 0xfed3, 52, ["G4_town", "G4_10"], Act: 4, RequiredFlags: [flag]);
+        var beyond = new Poe2Areas.Area("G4_10", 0x1234, 52, ["G4_8b"], Act: 4);
+        var port = G4Town with { Connections = ["G3_town", "G4_1_1", "G4_8b"] };
+        Poe2Areas.ServeLaterActs([port, arastas, beyond, G4_1_1, G3_1]);
+
+        var without = Session(port);
+        Assert.Empty(without.Handle(TravelTo(arastas.Hash), 1));
+        Assert.Null(without.LeavingTo);
+        Assert.Contains(flag, without.TravelRefused);
+        Assert.Contains("refused", without.TakeTravelNote());
+        Assert.Null(without.TakeTravelNote());
+        Assert.NotEmpty(without.Handle(TravelTo(G4_1_1.Hash), 2));        // the refusal holds nothing else up
+        Assert.Null(without.TravelRefused);
+
+        var with = Session(port, flags: [flag]);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(arastas.Hash)], with.Handle(TravelTo(arastas.Hash), 1));
+        Assert.Null(with.TakeTravelNote());
+
+        // Who was there before, or behind it, or in a later act, is not shut out.
+        IReadOnlyList<string> Entered(string area) => ["Visited-" + area];
+        Assert.False(Poe2Travel.Gate(port, arastas, new HashSet<string> { "Visited-G4_town", "Visited-G4_1_1", "Visited-G3_1" }, Entered).Open);
+        foreach (string seen in (string[])["Visited-G4_8b", "Visited-G4_10"])
+            Assert.True(Poe2Travel.Gate(port, arastas, new HashSet<string> { seen }, Entered).Open);
+        Poe2Areas.ServeLaterActs([port, arastas, new("G5_1", 0x2345, 54, [], Act: 5)]);
+        Assert.True(Poe2Travel.Gate(port, arastas, new HashSet<string> { "Visited-G5_1" }, Entered).Open);
+    }
+
+    [Fact]
+    public void Travel_stays_open_and_is_logged_where_the_server_never_sets_the_flag()
+    {
+        string[] never = ["ExpeditionQuestDesharComplete", "ExpeditionQuestTheBonePitsComplete", "ExpeditionQuestKethComplete"];
+        var expedition = new Poe2Areas.Area("ExpeditionSubArea_Kalguur_Act2", 0x3456, 25, ["G2_town"], Act: 2, RequiredFlags: never);
+        var mixed = new Poe2Areas.Area("G2_11", 0x4567, 25, ["G2_town"], Act: 2, RequiredFlags: ["NEVER_SET", "SandstormHornUsed"]);
+        Poe2Areas.ServeLaterActs([G2Town, expedition, mixed]);
+
+        var session = Session(G2Town);
+        Assert.Empty(session.Handle(TravelTo(mixed.Hash), 1));            // a flag the server does set is still asked for
+        Assert.NotEmpty(session.Handle(TravelTo(expedition.Hash), 2));
+        Assert.Null(session.TravelRefused);
+        Assert.Contains("never sets", session.TakeTravelNote());
+    }
+
+    [Fact]
+    public void The_caravans_stops_need_the_flags_of_their_areas()
+    {
+        Poe2Areas.ServeLaterActs([G2Town, G2_1, G2_2 with { RequiredFlags = ["RisuRevealedTraitorsPassage"] }]);
+        var session = Session(G2Town);
+        Assert.Empty(session.Handle(CaravanStop(1), 1));
+        Assert.DoesNotContain("CaravanToTraitorsPassage", session.QuestFlags);
+        Assert.NotEmpty(Session(G2Town, flags: ["RisuRevealedTraitorsPassage"]).Handle(CaravanStop(1), 1));
+    }
+
+    // "Set Sail" at another island's dock: BoatCaptainFemale's option 0, and hers after Tavakai (server-objects-later.json).
+    [Theory]
+    [InlineData("BoatCaptainFemale")]
+    [InlineData("BoatCaptainFemaleTavakaiDefeated", "AratasAmbushComplete", "Act4BossDefeated")]
+    public void The_ship_sails_from_any_dock_while_its_panel_is_open(string captain, params string[] flags)
+    {
+        Poe2Areas.Area port = G4Town with { Connections = [.. G4Town.Connections, "G4_2_1", "G4_7"] }, shrike = new("G4_2_1", 0x1b0d, 47, ["G4_town"], Act: 4);
+        Poe2Areas.ServeLaterActs([G2_2, port, G4_1_1, shrike]);   // G4_7 is not served
+        var type = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act4/LilyRothsCrew/" + captain, ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC"],
+            Talk: [new(0, "Quests", Requires: ["MakoruSetSail"], Script: "triggerer.SendOpenScreen( WaypointScreen, 0, 3 ); triggerer.FinishNPCChat();", Text: "Set Sail")]);
+        InstanceSessionPoe2 Dock(bool asked = true)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+                serverObjects: [Poe2ServerObjects.Of(type, 210, 200)], questFlags: ["MakoruSetSail", .. flags], quests: Poe2Quests.Empty, area: G4_1_1)
+                { LaterActsTravel = true, OpenScreens = true };
+            Act2And3QuestsPoe2Tests.Open(s, 0x1001);
+            if (asked) Assert.Contains(s.Handle(Convert.FromHexString("00A10000"), 2), m => m.SequenceEqual(InstanceWaypointsPoe2.OpenUi(0, 0, 3)));
+            return s;
+        }
+
+        foreach (var to in new[] { shrike, port })
+        {
+            var sails = Dock();
+            Assert.Equal([InstanceProtocolPoe2.ChangeArea(to.Hash)], sails.Handle(TravelTo(to.Hash), 3));
+            Assert.Equal((to.Hash, false), (sails.LeavingTo, sails.LeavingAtWaypoint));
+        }
+        // Where the port's own pins do not lead either, and without her panel.
+        foreach (ushort hash in new[] { G2_2.Hash, G4_1_1.Hash })
+        {
+            var stays = Dock();
+            Assert.Empty(stays.Handle(TravelTo(hash), 3));
+            Assert.Contains("G4_1_1", stays.TravelRefused);
+        }
+        Assert.Empty(Dock(asked: false).Handle(TravelTo(shrike.Hash), 3));
+        // The panel closes for a walk, and for the next one spoken to.
+        var walked = Dock();
+        walked.Handle(HeldSkillsPoe2Tests.Move(-180, 0), 3);
+        walked.Tick(4);
+        Assert.Empty(walked.Handle(TravelTo(shrike.Hash), 4));
+        var again = Dock();
+        again.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + "00001001" + "000000D2" + "000000C8"), 3);
+        again.Handle(InstanceCombatPoe2Tests.Release, 3);
+        again.Tick(5);
+        Assert.Empty(again.Handle(TravelTo(shrike.Hash), 5));
+    }
+
+    // "Return to Ship" and "Travel to Shore": the crew's options on an island's shore and aboard (server-objects-later.json).
+    [Theory]
+    [InlineData("returntoboat", 3649, 207)]
+    [InlineData("rowtoshore", 563, 803)]
+    [InlineData("returntoboat", null, null)]   // Game_POE2_ROW_BOAT=0
+    public void The_crews_row_boat_takes_the_player_to_the_ship_and_ashore(string row, int? x, int? y)
+    {
+        Placed deck = new(Poe2Travel.ShipWaypoint, null, null, 3641, 207, 0), landing = new(Poe2Travel.RowBoatLanding, null, null, 555, 803, 0);
+        var ways = Poe2Travel.RowBoatWays([deck, landing], null);
+        Assert.Equal(2, ways.Count);
+        Assert.Empty(Poe2Travel.RowBoatWays([landing], null));   // no ship beside it
+        Assert.Empty(Poe2Travel.RowBoatWays([deck], null));
+        var type = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act4/KaruiFirstMate/KaruiFirstMateDinghyShore", ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC"],
+            Talk: [new(0, "Quests", Excludes: ["SettingSail"], Script: $"triggerer.DispatchRulesetEvent({row}); triggerer.FinishNPCChat();")]);
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            serverObjects: [Poe2ServerObjects.Of(type, 210, 200)], quests: Poe2Quests.Empty, area: G4_1_1)
+            { RowBoatWays = x is null ? new Dictionary<string, (int X, int Y)>() : ways };
+        Act2And3QuestsPoe2Tests.Open(s, 0x1001);
+        var sent = s.Handle(Convert.FromHexString("00A10000"), 2);
+
+        Assert.Contains(sent, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(0)));
+        Assert.Null(s.LeavingTo);
+        Assert.Equal(x is null ? [] : new (int, int)[] { (x.Value, y!.Value) }, s.InAreaTaken.Select(t => t.To));
+        Assert.Equal(x is not null, sent.Any(m => m.SequenceEqual(InstanceMovementPoe2.Teleport(0x1000, x ?? 0, y ?? 0))));
     }
 
     [Fact]
@@ -161,6 +422,40 @@ public class LaterActsPoe2Tests : IDisposable
     }
 
     [Fact]
+    public void A_connection_is_reached_by_an_exit_the_caravan_or_the_World_panel()
+    {
+        Placed[] doors = [new(Poe2Travel.CaravanExitType, "generic_cylinder_red_1.ao", "town_Worship.arm", 563, 297, 0.26f)];
+        string? Way(Poe2Areas.Area from, Poe2Areas.Area to, Placed[] objects, params AreaTransitionObjectPoe2[] exits) => Poe2Travel.WayTo(from, to, exits, objects);
+
+        Assert.Equal("exit", Way(G2_2, G2Town, [], new AreaTransitionObjectPoe2(10, 10, G2Town.Hash)));
+        Assert.Null(Way(G2_2, G2Town, [], new AreaTransitionObjectPoe2(10, 10, G2_1.Hash)));
+        Assert.Null(Way(G2_2, G2Town, [], new AreaTransitionObjectPoe2(10, 10, G2Town.Hash, InAreaTarget: (20, 20))));   // stairs
+        Assert.Equal("caravan", Way(G2Town, G2_2, doors));
+        Assert.Equal("caravan", Way(G2Town, G3_1, doors));      // an area of stop 1's
+        Assert.Null(Way(G2Town, G2_2, []));
+        Assert.Equal("World panel", Way(G4Town, G4_1_1, []));
+    }
+
+    [Fact]
+    public void A_player_of_an_area_without_a_level_goes_to_the_nearest_town_and_never_back_to_it()
+    {
+        string[] Towns(Poe2Areas.Area failed) => [.. Poe2Travel.RescueTowns(failed).Select(a => a.Id)];
+
+        Assert.Equal(["G2_town", "G3_town", "G1_town"], Towns(G3_1));   // the towns it connects to, its act's, Act 1's
+        Assert.Equal(["G2_town", "G1_town"], Towns(G2_2));
+        Assert.Equal(["G1_town"], Towns(G3Town));
+        Assert.Empty(Towns(Poe2Areas.ById("G1_town")!));
+
+        Poe2Areas.Area map = new("MapMire", 0x7001, 65, []), hub = new("G_Endgame_Town", 0x7002, 65, [], Town: true);
+        try
+        {
+            Poe2Areas.ServeEndgame([map, hub]);
+            Assert.Equal(["G1_town"], Towns(map));                       // no hub without the endgame's rules
+        }
+        finally { Poe2Areas.ServeEndgame([]); }
+    }
+
+    [Fact]
     public void Without_an_exit_back_the_arrival_is_a_marker_then_the_waypoint_then_an_exit_then_an_npc()
     {
         Placed marker = new("Metadata/MiscellaneousObjects/AreaTransition_Auto", null, "r.arm", 50, 60, 0);
@@ -173,6 +468,16 @@ public class LaterActsPoe2Tests : IDisposable
         Assert.Equal((508, 500), Poe2Travel.FallbackArrival([npc], exits, null));
         Assert.Equal((708, 700), Poe2Travel.FallbackArrival([npc], [], null));
         Assert.Null(Poe2Travel.FallbackArrival([], [], null));
+        // An island of Act 4 (G4_11_1b seed 2): on the shore, not by the waypoint of the ship beside it or the ladder on its deck.
+        Placed[] island = [new("Metadata/Terrain/Gallows/Act4/4_town/Objects/WaypointBoat", null, null, 3641, 207, 0),
+            new(Poe2Travel.ShipLadder, null, null, 3702, 168, 0), new(Poe2Travel.RowBoatLanding, null, null, 555, 803, 0)];
+        Assert.Equal((563, 803), Poe2Travel.FallbackArrival(island, [], null));
+        Assert.Equal((563, 803), Poe2Areas.Arrival(G4Town.Hash, [new(3702, 168, G4Town.Hash)], island, null));
+        // An endgame map: by its return portal, whatever its first object is (MapVaalCity's is a water source at (1311, 2553)).
+        var portal = new Poe2Areas.PlacedObject(Poe2Travel.MapPortalType, null, null, 1391, 2071, 0);
+        Assert.Equal((1399, 2071), Poe2Travel.FallbackArrival([npc, waypoint, portal], exits, null));
+        // The nearest ground, however far: never a cell nobody can stand on.
+        Assert.Equal((700, 760), Poe2Travel.FallbackArrival([npc], [], (x, y) => x == 700 && y == 760));
         // A marker off the walkable ground is passed over.
         Assert.Equal((308, 292), Poe2Travel.FallbackArrival([marker, waypoint], exits, (x, y) => x >= 300));
     }

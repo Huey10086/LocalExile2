@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The items the Buyback tab offers, oldest first.</summary>
     public IReadOnlyList<SoldItem> Buyback { get { lock (_lock) return [.. _sold]; } }
 
-    // Reward picks and vendor buys share 0xb6 on 1.0. Keep ids unique across windows in this session so a
+    // Reward picks and vendor buys are the same message, 0xa9. Keep ids unique across windows in this session so a
     // delayed pick cannot buy a new shop or buyback line.
     private readonly Dictionary<uint, ShopLine> _shop = [];
     private uint _nextShopItemId = InstanceNpcsPoe2.FirstShopItemId;
@@ -54,11 +54,13 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_shopOpen || entry.Item.HasUnresolvedSocket || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
         int gold = SellPrice(entry.Item, type);
-        // A partial credit would still take the entire item and charge full price on buyback.
+        // Without room for the whole price nothing is sold: a part would still take the item, and Buyback asks for all of it.
         if (gold <= 0 || gold > uint.MaxValue - _gold || from.Remove(entry.Id) is not { } removed) return [];
+        // An idol is sold once: its used flag goes with the gold, or it could be taken and sold again.
+        using var together = IsIdol(entry.Item) ? SaveTogether() : default;
         _gold += (uint)gold;
         TradeChanged();
-        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
+        return [removed, GoldMessage(), .. IdolsSold([entry.Item]), .. RememberSold([new(entry.Item, type, gold)]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
     }
 
     /// <summary>Saves a vendor trade (a buy, a sale, a buyback): the whole inventory after it with the experience and gold,
@@ -68,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
     // A trade only moves items between the vendor and the character: a stash move was saved when it was made.
     private void TradeChanged()
     {
-        if (OnTrade is null) { ProgressChanged(); ItemsChanged(); return; }
+        if (OnTrade is null || _saveTogether is not null) { ProgressChanged(); ItemsChanged(); return; }
         OnTrade(SaveItems(), new(_experience, _gold));
         if (measure is not null) MeasureLoadout();
     }
@@ -158,15 +160,8 @@ public sealed partial class InstanceSessionPoe2
         return stock.Tabs;
     }
 
-    // A rolled line bought: it leaves its vendor's stock (by reference: two lines can be alike).
-    private void TakeFromStock(Poe2Shops.Offer offer)
-    {
-        if (VendorStocks.Get(_shopRow) is not { } stock) return;
-        VendorStocks.Set(_shopRow, stock with
-        {
-            Tabs = [.. stock.Tabs.Select(t => t with { Offers = [.. t.Offers.Where(o => !ReferenceEquals(o, offer))] }).Where(t => t.Offers.Count > 0)],
-        });
-    }
+    /// <summary>Gets, right before an item save, what to undo outside the character should that save fail or never go out.</summary>
+    public Action<Action>? OnNextItemsLost { get; init; }
 
     /// <summary>The unique items a gamble can give (null: none); <see cref="Uniques"/> unless set apart.</summary>
     private Poe2UniquePool? GambleUniques => Uniques;
@@ -216,9 +211,9 @@ public sealed partial class InstanceSessionPoe2
     // Câ†’S 0xa9 / 0xad: a shop line bought. A supplies line stays (sent again, as PoE1's gem vendors replenish); a rolled
     // line or gamble base leaves (wave 71); the item goes to the cell the client chose in the main inventory, else to the first free one. Not
     // enough gold or no room: only the gold is sent again (the client shows the price it cannot pay).
-    private IReadOnlyList<byte[]> BuyFromShop(uint itemId, uint? inventory, byte x, byte y)
+    private IReadOnlyList<byte[]> BuyFromShop(uint itemId, uint? inventory, byte x, byte y, uint count = 0)
     {
-        string what = $"buy 0x{itemId:x} into {(inventory is uint at ? $"0x{at:x}" : "any")} at {x},{y}";
+        string what = $"buy {(count > 0 ? $"{count} of " : "")}0x{itemId:x} into {(inventory is uint at ? $"0x{at:x}" : "any")} at {x},{y}";
         if (_talkingTo == 0 || !_shop.TryGetValue(itemId, out var line))
         {
             VendorLog?.Invoke($"{what}: refused, {(_talkingTo == 0 ? "no vendor open" : $"not a line of the window ({_shop.Count} lines)")}");
@@ -229,31 +224,51 @@ public sealed partial class InstanceSessionPoe2
             VendorLog?.Invoke($"{what}: refused, not the main inventory (0x{_mainInventory.InventoryId:x})");
             return [];
         }
-        if (line.Offer.Gold > _gold)
+        // A quantity: of a supply that stays up to a stack of the item; a line sold once goes whole. The client never asks for
+        // part of a Buyback stack: with Shift it takes all of it (0x14051b61b, 0x14051caba), and with less gold than the
+        // whole line costs it sends nothing (0x14051d9ec).
+        int stack = Math.Max(1, line.Offer.Stack), pieces = count > 0 ? (int)Math.Min(count, int.MaxValue) : stack;
+        bool once = !line.Offer.Restock || line.Sold is not null || line.Offer.Item is not null;
+        if (pieces != stack && (once || pieces > line.Type.MaxStack))
         {
-            VendorLog?.Invoke($"{what}: refused, {line.Offer.Gold} gold asked, {_gold} held");
+            VendorLog?.Invoke($"{what}: refused, the line is {stack} of {line.Type.Id}{(once ? ", once" : "")}");
+            return [];
+        }
+        long price = Poe2Shops.PriceOf(line.Offer, pieces);
+        if (price > _gold)
+        {
+            VendorLog?.Invoke($"{what}: refused, {price} gold asked, {_gold} held");
             return [GoldMessage()];
         }
         // A Buyback line gives back the very item sold (its mods, rarity, charges), not a new one of its type; a gamble
         // base turns into a random item of its class (wave 71).
         var type = line.Type;
         var item = line.Sold?.Item;
+        bool gamble = false;
         if (item is null && line.Type.Id.EndsWith("Gamble", StringComparison.Ordinal))
         {
             item = Poe2Shops.Gamble(_itemTypes, line.Type, Math.Max(1, _level), _random, _modTable, GambleUniques);
             if (item is null || _itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { } got) return [GoldMessage()];
             type = got;
+            gamble = true;
         }
-        item ??= Poe2Shops.Create(line.Type, line.Offer);
-        byte[]? change = inventory is not null && type.MaxStack <= 1 ? _mainInventory.Restore(item, type.Width, type.Height, x, y) : null;
+        item ??= Poe2Shops.Create(line.Type, line.Offer with { Stack = pieces });
+        byte[]? change = inventory is not null ? PlaceBought(item, type, x, y) : null;
         change ??= _mainInventory.Add(item, type.Width, type.Height, type.MaxStack);
         if (change is null)
         {
             VendorLog?.Invoke($"{what}: refused, no room for {type.Id}");
             return [GoldMessage()];
         }
-        VendorLog?.Invoke($"{what}: {type.Id} for {line.Offer.Gold} gold");
-        _gold -= (uint)line.Offer.Gold;
+        // Omen of Gambling: "a 50% chance of costing no Gold and not consuming this Omen"; the other half pays and spends it.
+        byte[]? omen = null;
+        if (gamble && ActiveOmenEntries().Any(o => o.Type.Id.EndsWith("/" + OmenGambling, StringComparison.Ordinal)))
+        {
+            if (_random.Next(2) == 0) price = 0;
+            else omen = SpendOmen(OmenGambling);
+        }
+        VendorLog?.Invoke($"{what}: {type.Id} for {price} gold");
+        _gold -= (uint)price;
         byte[] shown;
         if (line.Sold is { } sold)
         {
@@ -265,7 +280,9 @@ public sealed partial class InstanceSessionPoe2
         {
             // A rolled item or a gamble base is sold once (wave 71): it leaves the tab and the vendor's stock.
             _shop.Remove(line.ItemId);
-            TakeFromStock(line.Offer);
+            // The stock outlives this session, the purchase only once it is saved.
+            var putBack = VendorStocks.Take(_shopRow, line.Offer);
+            OnNextItemsLost?.Invoke(putBack);
             uint revision = _shopRevisions[line.Tab] = _shopRevisions.GetValueOrDefault(line.Tab) + 1;
             shown = InstanceInventoriesPoe2.InventoryChange(line.Tab, revision, [line.ItemId], [], InstanceNpcsPoe2.ShopManager);
         }
@@ -277,7 +294,27 @@ public sealed partial class InstanceSessionPoe2
         }
         TradeChanged();
         return line.Sold is not null ? [shown, change, GoldMessage(), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Buyback)]
-            : [shown, change, GoldMessage()];
+            : omen is null ? [shown, change, GoldMessage()] : [shown, change, GoldMessage(), omen];
+    }
+
+    // A bought item into the cell chosen: a free one, or onto a stack of its type with room for all of it. Null elsewhere
+    // (nothing changes; it then goes to the first place free).
+    private byte[]? PlaceBought(Item item, Poe2Items.ItemType type, byte x, byte y)
+    {
+        var under = _mainInventory.Overlaps(x, y, type.Width, type.Height);
+        bool fits = under.Count == 0 || under.Count == 1 && under[0].Item.TypeHash == item.TypeHash && under[0].Item.StackSize + item.StackSize <= type.MaxStack;
+        return fits ? _mainInventory.Place(item, type.Width, type.Height, x, y, type.MaxStack)?.Change : null;
+    }
+
+    // C→S 0xab (1.0's wire 0xb8, a Ctrl + click), static and not seen live: a line of the open window at the first free
+    // place, as it is (count 0) or a number of its items (with Shift). A message that is not exactly it buys nothing: it
+    // is as long as an 0xa9, so one that was not understood must not be read as that.
+    private IReadOnlyList<byte[]> BuyQuantity(ReadOnlySpan<byte> message)
+    {
+        if (InstanceNpcsPoe2.ReadBuyQuantity(message) is { } buy)
+            return BuyFromShop(buy.ItemId, buy.InventoryId == _mainInventory.InventoryId ? null : buy.InventoryId, 0, 0, buy.Count);
+        VendorLog?.Invoke($"buy with Ctrl: not understood, nothing bought: {Convert.ToHexString(message)}");
+        return [];
     }
 
     // The dialogue's end closes the buy window too (the Buyback list stays for the next one).

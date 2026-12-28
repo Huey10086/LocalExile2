@@ -8,6 +8,8 @@ namespace GameServer.Data.Ggpk;
 ///
 /// Header:
 ///   i32 @ 0   decompressed data size
+///   i32 @ 4   size of the chunks in the file
+///   i32 @ 12  codec (3: stored)
 ///   i32 @ 36  chunk count
 ///   i32 @ 40  compression granularity (uncompressed bytes per chunk)
 ///   i32 @ 60  chunk compressed sizes[chunkCount]
@@ -17,6 +19,9 @@ namespace GameServer.Data.Ggpk;
 public static class BundleFile
 {
     private const int DecompressedSizeOffset = 0;
+    private const int StoredSizeOffset = 4;
+    private const int CodecOffset = 12;
+    private const int StoredCodec = 3;
     private const int ChunkCountOffset = 36;
     private const int GranularityOffset = 40;
     private const int ChunkSizesOffset = 60;
@@ -24,92 +29,94 @@ public static class BundleFile
     public static int DecompressedSize(ReadOnlySpan<byte> bundle)
         => BinaryPrimitives.ReadInt32LittleEndian(bundle[DecompressedSizeOffset..]);
 
-    public static byte[] DecompressWhole(ReadOnlySpan<byte> bundle, IOodleDecoder decoder)
-    {
-        int size = DecompressedSize(bundle);
-        return DecompressSlice(bundle, 0, size, decoder);
-    }
-
-    public static byte[] DecompressSlice(ReadOnlySpan<byte> bundle, int sliceOffset, int sliceSize, IOodleDecoder decoder)
+    public static byte[] DecompressWhole(ReadOnlyMemory<byte> bundle, IOodleDecoder decoder)
     {
         ArgumentNullException.ThrowIfNull(decoder);
-        if (sliceSize < 0)
-            throw new GgpkFormatException($"negative slice size {sliceSize}");
+        return DecompressSlice(bundle, 0, DecompressedSize(bundle.Span), decoder);
+    }
 
-        int decompressedSize = BinaryPrimitives.ReadInt32LittleEndian(bundle[DecompressedSizeOffset..]);
-        int chunkCount = BinaryPrimitives.ReadInt32LittleEndian(bundle[ChunkCountOffset..]);
-        int granularity = BinaryPrimitives.ReadInt32LittleEndian(bundle[GranularityOffset..]);
+    public static byte[] DecompressSlice(ReadOnlyMemory<byte> bundle, int sliceOffset, int sliceSize, IOodleDecoder decoder)
+    {
+        ArgumentNullException.ThrowIfNull(decoder);
+        var layout = Layout.Read((at, size) => Part(at, size).ToArray());
+        return layout.Slice(sliceOffset, sliceSize, chunk => layout.Unpack(chunk, Part(layout.Start(chunk), layout.CompressedSize(chunk)), decoder));
 
-        if (sliceOffset < 0 || sliceOffset > decompressedSize || sliceSize > decompressedSize - sliceOffset)
-            throw new GgpkFormatException("bundle slice outside decompressed data");
+        ReadOnlyMemory<byte> Part(long at, int size) => at >= 0 && size >= 0 && at + size <= bundle.Length ? bundle.Slice((int)at, size)
+            : throw new GgpkFormatException($"bundle ends at {bundle.Length}, needed up to {at + size}");
+    }
 
-        // Stored bundles on 1.0 use either plain chunks or a two-byte CC 02 prefix on each chunk.
-        // Never infer the codec from matching sizes alone. Other encodings still need the decoder.
-        if (BinaryPrimitives.ReadInt32LittleEndian(bundle[12..]) == 3)
+    /// <summary>A bundle's header: where each chunk lies in the file, and how much it holds.</summary>
+    public sealed class Layout
+    {
+        private readonly int _granularity;
+        private readonly int[] _compressed;
+        private readonly long[] _starts;
+
+        // Stored bundles on 1.0 use either plain chunks (0) or a two-byte CC 02 prefix on each chunk (2); -1: compressed.
+        private readonly int _prefix;
+
+        public int DecompressedSize { get; }
+
+        private Layout(int decompressedSize, int granularity, int[] compressed, int prefix)
         {
-            int stored = BinaryPrimitives.ReadInt32LittleEndian(bundle[4..]);
-            if (stored == decompressedSize || stored == decompressedSize + 2L * chunkCount)
-            {
-                int prefix = stored == decompressedSize ? 0 : 2;
-                if (granularity <= 0 || chunkCount != (decompressedSize + (long)granularity - 1) / granularity
-                    || ChunkSizesOffset + 4L * chunkCount + stored > bundle.Length)
-                    throw new GgpkFormatException("invalid stored bundle header or truncated data");
-                int at = ChunkSizesOffset + 4 * chunkCount;
-                var slice = new byte[sliceSize];
-                for (int i = 0; i < chunkCount; i++)
-                {
-                    int offset = i * granularity;
-                    int length = Math.Min(granularity, decompressedSize - offset);
-                    int size = BinaryPrimitives.ReadInt32LittleEndian(bundle[(ChunkSizesOffset + i * 4)..]);
-                    if (size != length + prefix || prefix != 0 && (bundle[at] != 0xcc || bundle[at + 1] != 2))
-                        throw new GgpkFormatException($"invalid stored chunk at {i}");
-                    int start = Math.Max(offset, sliceOffset);
-                    int end = Math.Min(offset + length, sliceOffset + sliceSize);
-                    if (start < end)
-                        bundle.Slice(at + prefix + (start - offset), end - start).CopyTo(slice.AsSpan(start - sliceOffset));
-                    at += size;
-                }
-                return slice;
-            }
+            (DecompressedSize, _granularity, _compressed, _prefix) = (decompressedSize, granularity, compressed, prefix);
+            _starts = new long[compressed.Length];
+            long at = ChunkSizesOffset + (long)compressed.Length * 4;
+            for (int i = 0; i < compressed.Length; at += compressed[i++]) _starts[i] = at;
+            if (prefix < 0) return;
+            if (granularity <= 0 || compressed.Length != (decompressedSize + (long)granularity - 1) / granularity)
+                throw new GgpkFormatException("invalid stored bundle header");
+            for (int i = 0; i < compressed.Length; i++)
+                if (compressed[i] != Size(i) + prefix) throw new GgpkFormatException($"invalid stored chunk at {i}");
         }
 
-        var result = new byte[sliceSize];
-        int chunkBegin = ChunkSizesOffset + (chunkCount * 4);
-        int decompOffset = 0;
-        int destOffset = 0;
-
-        for (int idx = 0; idx < chunkCount; idx++)
+        /// <summary>Reads it through <paramref name="read"/> (offset, size → bytes).</summary>
+        public static Layout Read(Func<long, int, byte[]> read)
         {
-            int chunkSize = BinaryPrimitives.ReadInt32LittleEndian(bundle.Slice(ChunkSizesOffset + (idx * 4), 4));
-            // Still validate every chunk boundary, but a tiny terrain file should not
-            // allocate a copy of every unrelated block in the same bundle.
-            var chunk = bundle.Slice(chunkBegin, chunkSize);
-
-            int decompChunkSize = (idx == chunkCount - 1)
-                ? decompressedSize - decompOffset
-                : granularity;
-
-            if (decompChunkSize > 0
-                && Math.Max(decompOffset, sliceOffset) < Math.Min(decompOffset + decompChunkSize, sliceOffset + sliceSize))
-            {
-                int begin = Math.Max(sliceOffset - decompOffset, 0);
-                int end = Math.Min(sliceOffset + sliceSize - decompOffset, decompChunkSize);
-
-                byte[] raw = decoder.Decompress(chunk.ToArray(), decompChunkSize);
-                if (raw.Length < end)
-                    throw new GgpkFormatException($"chunk produced {raw.Length} bytes, need {end}");
-
-                raw.AsSpan(begin, end - begin).CopyTo(result.AsSpan(destOffset));
-                destOffset += end - begin;
-            }
-
-            decompOffset += decompChunkSize;
-            chunkBegin += chunkSize;
+            ReadOnlySpan<byte> head = read(0, ChunkSizesOffset);
+            int chunks = BinaryPrimitives.ReadInt32LittleEndian(head[ChunkCountOffset..]);
+            int granularity = BinaryPrimitives.ReadInt32LittleEndian(head[GranularityOffset..]);
+            if (chunks < 0 || (chunks > 1 && granularity <= 0)) throw new GgpkFormatException($"{chunks} chunks of {granularity} bytes");
+            ReadOnlySpan<byte> table = read(ChunkSizesOffset, chunks * 4);
+            var sizes = new int[chunks];
+            for (int i = 0; i < chunks; i++) sizes[i] = BinaryPrimitives.ReadInt32LittleEndian(table[(i * 4)..]);
+            int decompressed = BinaryPrimitives.ReadInt32LittleEndian(head[DecompressedSizeOffset..]);
+            // Never infer the codec from matching sizes alone. Other encodings still need the decoder.
+            int stored = BinaryPrimitives.ReadInt32LittleEndian(head[StoredSizeOffset..]);
+            int prefix = BinaryPrimitives.ReadInt32LittleEndian(head[CodecOffset..]) != StoredCodec ? -1
+                : stored == decompressed ? 0 : stored == decompressed + 2L * chunks ? 2 : -1;
+            return new Layout(decompressed, granularity, sizes, prefix);
         }
 
-        if (destOffset != sliceSize)
-            throw new GgpkFormatException($"bundle slice incomplete: wrote {destOffset} of {sliceSize} bytes");
+        /// <summary>A chunk's bytes out of what the file holds of it: a stored one's as they are, else the decoder's.</summary>
+        public byte[] Unpack(int chunk, ReadOnlyMemory<byte> packed, IOodleDecoder decoder)
+        {
+            if (_prefix < 0) return decoder.Decompress(packed, Size(chunk));
+            if (_prefix != 0 && (packed.Span[0] != 0xcc || packed.Span[1] != 2)) throw new GgpkFormatException($"invalid stored chunk at {chunk}");
+            return packed[_prefix..].ToArray();
+        }
 
-        return result;
+        public long Start(int chunk) => _starts[chunk];
+        public int CompressedSize(int chunk) => _compressed[chunk];
+        public int Size(int chunk) => chunk == _compressed.Length - 1 ? DecompressedSize - chunk * _granularity : _granularity;
+
+        /// <summary>The bundle's bytes from <paramref name="offset"/>, out of the chunks they lie in (<paramref name="unpacked"/>).</summary>
+        public byte[] Slice(int offset, int size, Func<int, byte[]> unpacked)
+        {
+            if (size < 0 || offset < 0 || (long)offset + size > DecompressedSize)
+                throw new GgpkFormatException($"slice {offset} + {size} of a bundle of {DecompressedSize} bytes");
+            var result = new byte[size];
+            for (int done = 0; done < size;)
+            {
+                int chunk = _compressed.Length == 1 ? 0 : (offset + done) / _granularity, begin = offset + done - chunk * _granularity;
+                if (chunk >= _compressed.Length) throw new GgpkFormatException($"bundle slice incomplete: {done} of {size} bytes");
+                int part = Math.Min(size - done, Size(chunk) - begin);
+                byte[] raw = unpacked(chunk);
+                if (raw.Length < begin + part) throw new GgpkFormatException($"chunk produced {raw.Length} bytes, need {begin + part}");
+                raw.AsSpan(begin, part).CopyTo(result.AsSpan(done));
+                done += part;
+            }
+            return result;
+        }
     }
 }

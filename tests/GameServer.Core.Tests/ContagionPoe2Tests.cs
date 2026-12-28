@@ -10,10 +10,10 @@ namespace GameServer.Core.Tests;
 /// corpses (1.0.1, live 2026-12-25).</summary>
 public class ContagionPoe2Tests
 {
-    const uint First = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint First = InstanceGemsPoe2.FirstGemSkillId;
 
-    internal static byte[] CastAt(int dx, int dy, uint skill = First) =>
-        Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF00" + dx.ToString("X8") + dy.ToString("X8"));
+    internal static byte[] CastAt(int dx, int dy, uint? skill = null) =>
+        Convert.FromHexString("01A500" + (skill ?? First).ToString("X8") + "0400FF00" + dx.ToString("X8") + dy.ToString("X8"));
     internal static byte[] CastOn(uint target, int x, int y) =>
         Convert.FromHexString("01A500" + First.ToString("X8") + "0400FF08" + target.ToString("X8") + x.ToString("X8") + y.ToString("X8"));
     static ushort Id(byte[] m) => BinaryPrimitives.ReadUInt16BigEndian(m);
@@ -237,7 +237,7 @@ public class ContagionPoe2Tests
         var s = Both(Contagion(120), drain, [20, 1000], [(220, 200), (220, 212)]);
         Click(s, CastAt(20, 0), 0);
         Run(s, 0.033, 1);
-        Click(s, CastAt(20, 0, First + 1), 1.02);
+        Click(s, CastAt(20, 0, InstanceGemsPoe2.GemSkillId(1)), 1.02);
         double most = 0, from = 0, to = 0;
         for (double t = 1.05; t < 12; t += 0.033)
         {
@@ -257,8 +257,8 @@ public class ContagionPoe2Tests
     public void A_minion_raised_from_a_contagious_corpse_infects_what_it_hits()
     {
         var unearth = Unearth() with { Levels = [.. Unearth().Levels.Select(l => l with { Combat = l.Combat! with { Sets = null } })] };   // no spikes: the minion's hits only
-        var s = Both(Contagion(60 * 40), unearth, 1000, (215, 200), (235, 200));
-        // 25 seconds at 40 a second kill 0; 1 is out of the spread's reach (20 cells).
+        var s = Both(Contagion(60 * 40), unearth, 1000, (215, 200), (242, 200));
+        // 25 seconds at 40 a second kill 0; 1 is out of the spread's reach (20 cells and its body).
         double t = 0;
         while (s.MonsterLife(0) > 0 && t < 60)
         {
@@ -266,7 +266,7 @@ public class ContagionPoe2Tests
             for (int k = 0; k < 60; k++) s.Tick(t += 0.033);
         }
         Assert.Equal((0, 1000), (s.MonsterLife(0), s.MonsterLife(1)));
-        Click(s, CastAt(15, 0, First + 1), t += 1.1);
+        Click(s, CastAt(15, 0, InstanceGemsPoe2.GemSkillId(1)), t += 1.1);
         var sent = new List<byte[]>();
         for (int k = 0; k < 150 && s.MonsterSpellDot(1) == 0; k++) sent.AddRange(s.Tick(t += 0.033));
         Assert.Equal(40, s.MonsterSpellDot(1), 6);
@@ -286,7 +286,7 @@ public class ContagionPoe2Tests
             Click(s, CastOn(s.MonsterId(0), 215, 200), t);
             for (int k = 0; k < 60; k++) s.Tick(t += 0.033);
         }
-        Click(s, CastAt(15, 0, First + 1), t += 1.1);
+        Click(s, CastAt(15, 0, InstanceGemsPoe2.GemSkillId(1)), t += 1.1);
         for (int k = 0; k < 200 && s.MonsterLife(1) > 0; k++) s.Tick(t += 0.033);
         for (int k = 0; k < 5; k++) s.Tick(t += 0.033);
         Assert.Equal(0, s.MonsterLife(1));

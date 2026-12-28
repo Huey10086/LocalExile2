@@ -8,7 +8,8 @@ namespace GameServer.Core.World;
 /// seed 1 has two pairs: <c>stairs_down_1.arm</c> / <c>stairs_up_1.arm</c> (both "uniqueA1") and
 /// <c>stairs_up_2.arm</c> / <c>stairs_down_2.arm</c> (both "uniqueB0"); its other rooms carry "unique1", "unique4" ...
 /// (no letter) and hold no transition. The room tags come from the server's generation of the level
-/// (GameServer.Data's Poe2InAreaTransitions.RoomTags).
+/// (GameServer.Data's Poe2InAreaTransitions.RoomTags). A transition whose line says "teleportN" leads to the level's
+/// telepadN point instead (<see cref="Poe2Areas.PlacedObject.Target"/>); the letters serve levels without that.
 /// </summary>
 public static class Poe2InAreaExits
 {
@@ -19,7 +20,8 @@ public static class Poe2InAreaExits
 
     /// <summary>One end of an in-area way: the transition at (<see cref="X"/>, <see cref="Y"/>) in <see cref="Room"/>
     /// takes the player to the transition at (<see cref="ToX"/>, <see cref="ToY"/>).</summary>
-    public sealed record End(string Tag, int X, int Y, int ToX, int ToY, string Room, string ToRoom, float Rotation, string? Model)
+    public sealed record End(string Tag, int X, int Y, int ToX, int ToY, string Room, string ToRoom, float Rotation, string? Model,
+        string? OpenFlag = null, string? OpenedBy = null)
     {
         public override string ToString() =>
             $"{Tag}: ({X}, {Y}) {Path.GetFileName(Room)} → ({ToX}, {ToY}) {Path.GetFileName(ToRoom)}";
@@ -29,14 +31,18 @@ public static class Poe2InAreaExits
     public static bool IsWayTag(string tag) => tag.Length >= 2 && char.IsLetter(tag[0]) && tag.Skip(1).All(char.IsDigit);
 
     /// <summary>The in-area ends among the objects: each AreaTransition in a room with a way tag, paired with the one other
-    /// transition whose room has the same letter. A letter with other than two transitions is left out, with a note.</summary>
+    /// transition whose room has the same letter, after the ones with a target of their own (of any type that extends a
+    /// transition: Ogham Manor's boss elevator, the Act 5 town's ladders, the Cradle's arena; one of two at the same cell with the same
+    /// target, KethSanctum's boss door and its other name). A letter with other than two transitions is left out, with a note.</summary>
     public static List<End> Pair(IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyDictionary<string, string> roomTags,
         List<string>? notes = null)
     {
-        var tagged = objects
+        var ends = objects.Where(o => o.Target is not null && o.Room is not null && Poe2Areas.IsExit(o))
+            .DistinctBy(o => (o.X, o.Y, o.Target))
+            .Select(o => new End(o.Way!, o.X, o.Y, o.Target!.Value.X, o.Target.Value.Y, o.Room!, "telepad", o.Rotation, o.Model, o.OpenFlag, o.OpenedBy)).ToList();
+        var tagged = objects.Where(o => o.Way is null)
             .Where(o => TransitionTypes.Contains(o.Type) && o.Room is not null && roomTags.TryGetValue(o.Room, out var t) && IsWayTag(t))
             .Select(o => (Object: o, Tag: roomTags[o.Room!])).ToList();
-        var ends = new List<End>();
         foreach (var letter in tagged.GroupBy(t => char.ToUpperInvariant(t.Tag[0])))
         {
             var two = letter.ToList();
@@ -53,8 +59,9 @@ public static class Poe2InAreaExits
     }
 
     /// <summary>The ends as exits of the area itself (its own HASH16 as the destination, the partner's cell as the
-    /// in-area target).</summary>
+    /// in-area target). In a town they have an exit index, which the client reads there for every transition
+    /// (<see cref="AreaTransitionObjectPoe2.Index"/>); no connection is theirs, so 0.</summary>
     public static IEnumerable<AreaTransitionObjectPoe2> Exits(Poe2Areas.Area area, IEnumerable<End> ends) =>
-        ends.Select(e => new AreaTransitionObjectPoe2(e.X, e.Y, area.Hash, Index: null, Rotation: e.Rotation, Model: e.Model,
-            InAreaTarget: (e.ToX, e.ToY)));
+        ends.Select(e => new AreaTransitionObjectPoe2(e.X, e.Y, area.Hash, Index: area.Town ? 0 : null, Rotation: e.Rotation,
+            Model: e.Model, InAreaTarget: (e.ToX, e.ToY), OpenFlag: e.OpenFlag, OpenedBy: e.OpenedBy));
 }

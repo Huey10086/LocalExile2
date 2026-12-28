@@ -20,9 +20,48 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
 {
     public long Milliseconds { get; init; }
 
+    /// <summary>The projectile grid (<see cref="Walkability.Projectile"/>), one value a cell as <c>Walk</c>.</summary>
+    public byte[]? Projectile { get; init; }
+    /// <summary>Whether the doodads closed <see cref="Projectile"/> by the client's rule (<see cref="ShotShapesIn"/>).</summary>
+    public bool ShotShapes { get; init; }
+
+    /// <summary>Whether the doodads of an area close the projectile grid with their projectile shapes only, as the client's do (build 27491293,
+    /// <c>0x14218be80</c>: the counter of the shapes is not set back for the second grid, <c>0x14218c089</c>). In every area: the client's own
+    /// grid was recorded in twelve (2026-12-27) and is the same cell for cell. Game_POE2_SHOT_SHAPES=0 lays the walk shapes on it too, as before:
+    /// shots and sight then stop at low things the client shoots over. A list of area ids (G5_11,G1_4) turns the client's rule on in those only.</summary>
+    internal static bool ShotShapesIn(string areaId, string? setting) => setting switch
+    {
+        null or "" or "1" => true, "0" => false,
+        _ => setting.Split(',', StringSplitOptions.TrimEntries).Contains(areaId, StringComparer.OrdinalIgnoreCase),
+    };
+
+
+    /// <summary>The objects of <see cref="Objects"/> whose models close the ground once they are sent; not in <c>Walk</c>.</summary>
+    public IReadOnlyList<ObjectHull> Hulls { get; init; } = [];
+
+    /// <summary>The ground heights (<see cref="CellHeights"/>), one a cell as <c>Walk</c>.</summary>
+    public short[]? Heights { get; init; }
+
     /// <summary>The placed rooms' named points in area cells (<see cref="AreaObjects.RoomPoints"/>: a boss room's
     /// "mapboss", PORTING-POE2.md wave 75).</summary>
     public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+
+    /// <summary>The level's telepads, number to cell (<see cref="Poe2Transitions.Telepads"/>): where a "teleportN" way or a
+    /// script's MovePlayerToTelepad( N ) leads.</summary>
+    public IReadOnlyDictionary<int, (int X, int Y)> Telepads { get; init; } = new Dictionary<int, (int X, int Y)>();
+
+    /// <summary>The varieties (MonsterVarieties Id) of the area's WorldAreas row's bosses, in its order: the rooms'
+    /// "mapbossN" points name the N-th.</summary>
+    public IReadOnlyList<string> Bosses { get; init; } = [];
+
+    /// <summary>WorldAreas Bosses_MonsterVarietiesKeys (+0x9c) as MonsterVarieties ids.</summary>
+    static IReadOnlyList<string> BossesOf(Func<string, byte[]?> read, string areaId)
+    {
+        RawDat? Table(string name) => (read($"Data/Balance/{name}.datc64") ?? read($"Data/{name}.datc64")) is { } data ? new(data) : null;
+        if (Table("WorldAreas") is not { } areas || Table("MonsterVarieties") is not { } varieties) return [];
+        int row = areas.Find(r => areas.String(r, 0) == areaId);
+        return row < 0 ? [] : [.. areas.RefList(row, 0x9c).Select(b => varieties.String(b, 0))];
+    }
 
     /// <summary>The placed rooms' "uniqueXN" graph tags (room path → "A1" …, <see cref="Poe2InAreaTransitions"/>): Ogham
     /// Manor's stairs rooms pair by letter into in-area ways (PORTING-POE2.md wave 86).</summary>
@@ -38,6 +77,10 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>The NPCs the level's tiles place (<see cref="AreaObjects.Poe2TileNpcs"/>: the Act 1 story glyphs of the
     /// camp, the Grelwood and the Grim Tangle), apart from <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
     public IReadOnlyList<Poe2PlacedObject> TileNpcs { get; init; } = [];
+
+    /// <summary>The chests the level's tiles place (<see cref="AreaObjects.Poe2TileChests"/>), apart from
+    /// <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
+    public IReadOnlyList<Poe2PlacedObject> TileChests { get; init; } = [];
 
     /// <summary>Every NPC type a tile of the level's TileSets can place (<see cref="AreaObjects.Poe2TileSetNpcTypes"/>),
     /// for `lg.ps1 poe2 objects` (server_objects.py's type list); only when <see cref="Generate"/> is asked for them.</summary>
@@ -80,6 +123,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         var notes = new List<string>();
         var result = LevelGenerator.Generate(files, area, seed, DefaultVariant, notes: notes);
         var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
+        walk.OwnShapes = ShotShapesIn(areaId, Environment.GetEnvironmentVariable("Game_POE2_SHOT_SHAPES"));
         var stage = new DoodadStage(files, result.Random, result.Grid, walk, notes);
         try { stage.Run(result.Records); }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException or InvalidOperationException or FileNotFoundException)
@@ -92,17 +136,41 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
             if (strings is null && read("Data/Balance/ClientStrings.datc64") is { } data) strings = new RawDat(data);
             return strings?.Find(r => strings.String(r, 0) == id) is int row and >= 0 ? row : null;
         }
-        return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, Poe2Objects.Of(files, result), AreaObjects.Rooms(result),
+        var ground = CellHeights.Build(result.Grid, t => files.Walk(t.Path));
+        var objects = WithMarkerHeights(Poe2Objects.Of(files, result), ground, result);
+        return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, objects, AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
-        { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
+        { Milliseconds = clock.ElapsedMilliseconds, Projectile = walk.Projectile, ShotShapes = walk.OwnShapes, Hulls = stage.HullsOf(objects), Heights = ground, Points = AreaObjects.RoomPoints(result), Telepads = Poe2Transitions.Telepads(result), Bosses = BossesOf(read, areaId), RoomTags = Poe2InAreaTransitions.RoomTags(result),
           EntranceSets = Poe2Exits.Sets(result), Teleports = Poe2Teleports.Of(result, files.Text, ClientString, notes),
           QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
           // The model the client built for the record when it loaded the tile (TileObject.ClientModel): a story glyph's
           // type (StoryGlyphBase) has none of its own, so without it the glyph is clickable but not drawn (live
           // 2026-12-01), and the record's .ao alone is no file (the client stops: "… is non-virtual and does not have a
           // physical file").
-          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation, HeightOf(o, ground, result)))],
+          TileChests = [.. AreaObjects.Poe2TileChests(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
           TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
+    }
+
+    /// <summary>How far above or below the ground (world units) a tile's NPC must be placed to be served with its record's height.
+    /// Ours: nearer ones stand on the terrain as before.</summary>
+    internal const float OffTheGround = 20;
+
+    // On the terrain the Water Goddess was not to be seen (lab 2026-12-27): her mesh lies at most 74 units over her own place
+    // (WaterGoddess.sm's box, up to 36.9, times the 2.01 of her .ao) and the altar is 95 high, so all of her was inside it. The
+    // other tile NPCs' records are as far off, up (a notice on a wall) or down (a plinth at the foot of a raised cell).
+    static float? HeightOf(PlacedTileObject o, short[] ground, GenerationResult result) =>
+        OffTheGroundAt(o.Z, ground[o.Y * result.Grid.Width * 23 + o.X]);
+
+    /// <summary>The height a record's z gives above ground of a height (units of <see cref="CellHeights"/>), null on the terrain.</summary>
+    internal static float? OffTheGroundAt(float z, short ground) => !float.IsNaN(z) && MathF.Abs(z - ground * -7.8125f) > OffTheGround ? z : null;
+
+    // The bosses' height markers that stand on the ground (Poe2Bosses.IsHeightMarker), with the ground's height as world z.
+    static IReadOnlyList<Poe2PlacedObject> WithMarkerHeights(IReadOnlyList<Poe2PlacedObject> objects, short[] ground, GenerationResult result)
+    {
+        bool Needs(Poe2PlacedObject o) => o.Height is null && GameServer.Core.World.Poe2Bosses.IsHeightMarker(o.Type);
+        if (!objects.Any(Needs)) return objects;
+        return [.. objects.Select(o => Needs(o) ? o with { Height = ground[o.Y * result.Grid.Width * 23 + o.X] * -7.8125f } : o)];
     }
 
     /// <summary>The generated level against a capture (its walk grid of <paramref name="width"/> × <paramref name="height"/>

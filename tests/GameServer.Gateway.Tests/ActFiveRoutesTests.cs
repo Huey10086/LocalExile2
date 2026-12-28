@@ -5,7 +5,8 @@ using Xunit;
 
 namespace GameServer.Gateway.Tests;
 
-public class ActFiveRoutesTests
+[Collection(SharedState.Name)]
+public class ActFiveRoutesTests : SharedState
 {
     static readonly Poe2Areas.Area Cradle = new("G5_13", 1, 59, ["G5_12", "G5_14"], Act: 5);
     const string Anchor = "Metadata/Terrain/Gallows/Act5/5_13/Objects/AreaTransition_";
@@ -35,11 +36,18 @@ public class ActFiveRoutesTests
             area: Cradle, walkable: layout.Walkable);
         session.Handle(Convert.FromHexString("009A000000000000000000"), -InstanceSessionPoe2.ArrivalSeconds);
         session.Handle(Convert.FromHexString("00630080B400000000"), 0);
-        for (int i = 1; i <= 20 && session.InAreaTaken.Count == 0; i++) session.Tick(i * .1);
-        Assert.Single(session.InAreaTaken);
-        Assert.Equal((140, 20), session.Walk.Cell(2));
+        for (int i = 1; i <= 20; i++) session.Tick(i * .1);
         session.Handle(Convert.FromHexString("0063000000000000"), 2);
-        session.Tick(3);
+
+        // Walking over it takes nothing, a click takes it once.
+        Assert.InRange(session.Walk.Cell(2).X, 36, 60);
+        Assert.Empty(session.InAreaTaken);
+        session.Handle(Convert.FromHexString($"01A5002000C2660400FF08{session.ExitId(1):X8}{exits[1].GridX:X8}{exits[1].GridY:X8}"), 2.1);
+        for (int i = 22; i <= 60; i++) session.Tick(i * .1);
+        Assert.Equal((140, 20), Assert.Single(session.InAreaTaken).To);
+        Assert.Equal((140, 20), session.Walk.Cell(6));
+        session.Handle(Convert.FromHexString("0063000000000000"), 6);
+        session.Tick(7);
         Assert.Single(session.InAreaTaken);
         Assert.Null(session.LeavingTo);
     }
@@ -89,8 +97,11 @@ public sealed partial class RealWorldPoe2Tests
             Assert.Equal(2, links.Length);
             var entry = Assert.Single(links, e => paths.CanReachGate(e, walk));
             var landing = entry.InAreaTarget!.Value;
-            var back = Assert.Single(links, e => (e.GridX, e.GridY) == landing);
-            Assert.Equal((entry.GridX, entry.GridY), back.InAreaTarget);
+            // Each leads to its telepad point, beside the other.
+            var back = Assert.Single(links, e => e != entry);
+            Assert.InRange(Distance((back.GridX, back.GridY), landing), 1, 30 * 30);
+            Assert.InRange(Distance((entry.GridX, entry.GridY), back.InAreaTarget!.Value), 1, 30 * 30);
+            Assert.True(walk(landing.X, landing.Y));
             var arena = new Routes(layout, landing, [], []);
             var next = Assert.Single(exits, e => e.DestinationHash16 == Poe2Areas.ById("G5_14")!.Hash);
             Assert.True(arena.CanReachGate(next, walk));
@@ -100,7 +111,7 @@ public sealed partial class RealWorldPoe2Tests
             Assert.Equal(2u, seed);
             var map = await levels.Load(terraces.Id, seed);
             Assert.Equal("generated", map.Source);
-            var row = Inspect(terraces, map, seed, "TerracesAudit", 0x714f0001);
+            var row = Inspect(terraces, map, seed, 0x714f0001);
             Assert.True(row.Walkable);
             Assert.Equal(2, row.Gates);
             Assert.Equal(row.Gates, row.Reachable);

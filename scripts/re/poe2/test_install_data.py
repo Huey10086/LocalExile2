@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -69,22 +70,23 @@ class InstallDataTests(unittest.TestCase):
     def test_explicit_profile_reaches_the_generator_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             for value, expected in (("1.0.0", "1.0"), (" 1.0.1 ", "1.0.1")):
-                stage = Path(tmp) / expected
+                stage, bundles = Path(tmp) / expected, self.bundles(Path(tmp) / f"game{expected}")
 
                 def generate(root, stage, steps, build):
                     self.assertEqual(os.environ["Game_POE2_BUILD"], expected)
-                    (root / "data").mkdir()
+                    (root / "data/poe2").mkdir(parents=True)
+                    (root / "data/poe2/a.json").write_text("[1]")
                     return ["poe2/a.json"]
 
                 with patch.dict(os.environ, Game_POE2_BUILD=value), \
-                        patch.object(sys, "argv", ["install_data.py", "--stage", str(stage)]), \
+                        patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), "--bundles", str(bundles)]), \
                         patch.object(install_data, "preflight", return_value=[]), \
                         patch.object(install_data, "steam_build", return_value="200"), \
                         patch.object(install_data, "generate", generate):
                     install_data.main()
                 manifest = json.loads((stage / "manifest.json").read_text())
                 self.assertEqual(expected, manifest["profile"])
-                self.assertIn("both Steam build 200", self.verify(manifest, profile=value))
+                self.assertIn("both Steam build 200", self.verify(manifest, files=manifest["files"], profile=value))
 
     def test_matching_steam_ids_cannot_mix_profiles(self):
         with self.assertRaisesRegex(SystemExit, "expected 1.0.1"):
@@ -113,6 +115,17 @@ class InstallDataTests(unittest.TestCase):
         for staged in ("unknown", None):
             with self.subTest(staged):
                 self.assertIn("does not name its Steam build", self.verify(self.STAGE | {"steamBuild": staged}))
+
+    def test_every_script_a_step_imports_goes_into_the_stage(self):
+        # Imported from the checkout instead, a helper reads and writes the checkout's data/poe2.
+        copied = {*install_data.STEPS, *install_data.HELPERS}
+        elsewhere = {"buff_impls", "pe2", "calc_emu", "client_calc"}     # behind options no step uses
+        for name in sorted(copied):
+            text = (install_data.HERE / (name + ".py")).read_text(encoding="utf-8")
+            for line in re.findall(r"^\s*(?:import|from) (.+)", text, re.M):
+                for module in re.findall(r"\w+", line.split(" import ")[0]):
+                    if (install_data.HERE / (module + ".py")).is_file():
+                        self.assertIn(module, copied | elsewhere, name)
 
     def test_checkout_contains_all_inputs_for_a_full_stage(self):
         # Stub the private bundles and installed prerequisites. All generator
@@ -171,19 +184,108 @@ class InstallDataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Incomplete"):
                 install_data.validate(root, "client_tables", "unknown")
 
-    def test_later_stage_requires_all_three_catalogues(self):
+    def test_later_and_endgame_stages_require_their_catalogues(self):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             (data / "poe2").mkdir()
-            for name in ("monster-varieties-later", "server-objects-later"):
+            for name in ("monster-varieties-later", "server-objects-later", "monster-varieties-endgame", "monster-varieties-strongbox", "monster-weapons"):
                 (data / f"poe2/{name}.json").write_text("[1]")
             with self.assertRaises(FileNotFoundError):
                 install_data.validate(data, "monster_varieties_later", "unknown")
-            (data / "poe2/monster-packs-later.json").write_text("[1]")
-            outputs = [path for step in install_data.LATER_STEPS
+            with self.assertRaises(FileNotFoundError):
+                install_data.validate(data, "monster_varieties_endgame", "unknown")
+            with self.assertRaises(FileNotFoundError):
+                install_data.validate(data, "monster_varieties_strongbox", "unknown")
+            for name in ("later", "endgame", "strongbox"):
+                (data / f"poe2/monster-packs-{name}.json").write_text("[1]")
+            outputs = [path for step in (*install_data.LATER_STEPS, *install_data.ENDGAME_STEPS, "monster_weapons_again")
                        for path in install_data.validate(data, step, "unknown")]
             self.assertEqual(outputs, ["poe2/monster-varieties-later.json", "poe2/monster-packs-later.json",
-                                       "poe2/server-objects-later.json"])
+                                       "poe2/monster-varieties-strongbox.json", "poe2/monster-packs-strongbox.json",
+                                       "poe2/server-objects-later.json", "poe2/monster-varieties-endgame.json",
+                                       "poe2/monster-packs-endgame.json", "poe2/monster-weapons.json"])
+
+    def test_every_catalogue_the_server_reads_is_generated(self):
+        # The DefaultPath constants of the server's loaders. uniques.json has its own step in the notes (poe2-1.0.md).
+        read = {name for source in (install_data.REPO / "src").rglob("*.cs")
+                for name in re.findall(r'DefaultPath = "data/(poe2/[a-z0-9-]+\.json)"', source.read_text(encoding="utf-8"))}
+        self.assertIn("poe2/monster-weapons.json", read)
+        made = {f"poe2/{stem}.json" for step in install_data.STEPS
+                for stem in (step.replace("_", "-"), *install_data.EXTRA_OUTPUTS.get(step, []),
+                             *install_data.SHOP_OUTPUTS.get(step, []))}
+        self.assertEqual(read - made, {"poe2/uniques.json"})
+
+    def test_shop_files_need_the_clients_cached_catalogue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, shop = Path(tmp) / "data", Path(tmp) / "ShopData"
+            (data / "poe2").mkdir(parents=True)
+            shop.mkdir()
+            (data / "poe2/mtx.json").write_text("[1]")
+            with patch.object(install_data, "SHOP_DATA", shop):
+                self.assertEqual(install_data.validate(data, "mtx", "unknown"), ["poe2/mtx.json"])
+                (shop / "catalogue.json").write_text("{}")
+                with self.assertRaises(FileNotFoundError):
+                    install_data.validate(data, "mtx", "unknown")
+
+    @staticmethod
+    def bundles(tmp):
+        bundles = Path(tmp) / "common/poe2/Bundles2"
+        bundles.mkdir(parents=True)
+        (bundles / "_.index.bin").write_bytes(b"index")
+        return bundles
+
+    BASE = [s for s in install_data.STEPS if s != "client_constants"]     # the steps of a 1.0 stage
+
+    def staged_steps(self, shop, options=("--later-acts",)):
+        steps = []
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / "stage"
+
+            def generate(root, stage, chosen, build):
+                steps.extend(chosen)
+                (root / "data").mkdir()
+                return []
+
+            with patch.dict(os.environ, Game_POE2_BUILD="1.0"), \
+                    patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), *options,
+                                               "--bundles", str(self.bundles(tmp))]), \
+                    patch.object(install_data, "preflight", return_value=[]), \
+                    patch.object(install_data, "has_shop_catalogue", return_value=shop), \
+                    patch.object(install_data, "generate", generate), contextlib.redirect_stdout(io.StringIO()):
+                install_data.main()
+            self.assertIs(json.loads((stage / "manifest.json").read_text())["partial"], False)
+        return steps
+
+    def test_a_stage_without_a_shop_catalogue_is_still_whole(self):
+        later = [*self.BASE, *install_data.LATER_STEPS, *install_data.AGAIN_STEPS]
+        self.assertEqual(self.staged_steps(True), later)
+        self.assertEqual(self.staged_steps(False), [s for s in later if s != "mystery_boxes"])
+
+    def test_the_files_made_from_every_variety_come_after_the_last_varieties(self):
+        self.assertEqual(self.staged_steps(True, ("--endgame",)),
+                         [*self.BASE, *install_data.ENDGAME_STEPS, *install_data.AGAIN_STEPS])
+        self.assertEqual(self.staged_steps(True, ("--later-acts", "--endgame")),
+                         [*self.BASE, *install_data.LATER_STEPS, *install_data.ENDGAME_STEPS, *install_data.AGAIN_STEPS])
+        # Each script that reads the variety files (variety_files.py) is one of those steps.
+        readers = {p.stem for p in install_data.HERE.glob("*.py")
+                   if "variety_files.load" in p.read_text(encoding="utf-8") and not p.stem.startswith("test_")}
+        self.assertEqual(readers, set(install_data.AGAIN))
+
+    def test_a_script_leaves_no_arguments_for_the_next(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stage = Path(tmp), Path(tmp) / "stage"
+            scripts = root / "scripts/re/poe2"
+            scripts.mkdir(parents=True)
+            (stage / "logs").mkdir(parents=True)
+            (root / "data/poe2").mkdir(parents=True)
+            body = ("import sys\nassert len(sys.argv) == 1\nsys.argv = ['x', 'left behind']\n"
+                    "open({!r}, 'w').write('[1]')\n")
+            for name in ("supports", "crafting"):
+                (scripts / (name + ".py")).write_text(body.format(str(root / f"data/poe2/{name}.json")))
+            with patch.object(sys, "argv", ["install_data.py", "--stage", "x"]), patch.object(sys, "path", sys.path[:]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                outputs = install_data.generate(root, stage, ["supports", "crafting"], "unknown")
+            self.assertEqual(outputs, ["poe2/supports.json", "poe2/crafting.json"])
 
     def test_endgame_stage_requires_both_indexes_and_a_full_base(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -227,14 +329,15 @@ class InstallDataTests(unittest.TestCase):
                     self.assertEqual("monster_varieties_endgame" in steps, "--endgame" in args)
                     self.assertEqual("monster_varieties_later" in steps, "--later-acts" in args)
                     if "--later-acts" in args:
-                        self.assertLess(steps.index("monster_varieties_later"), steps.index("monster_skills"))
-                    self.assertEqual("bosses_late" in steps, "--late-bosses" in args)
+                        self.assertLess(steps.index("monster_varieties_later"), steps.index("monster_skills_again"))
+                    self.assertIn("bosses_late", steps)     # every full stage has them, with or without --late-bosses
                     self.assertNotIn("POE2_ENDGAME", os.environ)
                     (root / "data").mkdir()
                     return []
 
                 with patch.dict(os.environ, Game_POE2_BUILD="1.0", POE2_ENDGAME="1"), \
-                        patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), *args]), \
+                        patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), *args,
+                                                   "--bundles", str(self.bundles(Path(tmp) / f"game{n}"))]), \
                         patch.object(install_data, "preflight", return_value=[]), \
                         patch.object(install_data, "steam_build", return_value="unknown"), \
                         patch.object(install_data, "generate", generate):
@@ -255,12 +358,22 @@ class InstallDataTests(unittest.TestCase):
 
             with patch.dict(os.environ, Game_POE2_BUILD="1.0", QUEST_OBJECTS_OUT=str(live)), \
                     patch.object(sys, "argv", ["install_data.py", "--stage", str(stage),
-                                               "--bundles", str(Path(tmp) / "common/poe2/Bundles2")]), \
+                                               "--bundles", str(self.bundles(tmp))]), \
                     patch.object(install_data, "preflight", return_value=[]), \
                     patch.object(install_data, "generate", generate):
                 install_data.main()
             self.assertEqual(live.read_text(), "original")
             self.assertEqual((stage / "data/poe2/quest-objects.json").read_text(), "staged")
+            # What the Gateway compares at its start goes along with the data.
+            made = json.loads((stage / "data/poe2/stage.json").read_text())
+            self.assertEqual(("1.0", "unknown", hashlib.sha256(b"index").hexdigest()), (made["profile"], made["steamBuild"], made["index"]))
+            self.assertEqual({"poe2/quest-objects.json": hashlib.sha256(b"staged").hexdigest()}, made["files"])
+            self.assertIn("poe2/stage.json", json.loads((stage / "manifest.json").read_text())["files"])
+
+    def test_the_clip_scripts_name_the_build_they_read(self):
+        for name, build in (("animation_clips", "steam_build(Path(dat.BUNDLES))"), ("player_clips", "ac.BUILD")):
+            source = (install_data.HERE / (name + ".py")).read_text(encoding="utf-8")
+            self.assertIn(f"\nBUILD = {build}\n", source)
 
 
 if __name__ == "__main__":

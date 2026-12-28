@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -10,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>The quest reward window (<see cref="RewardWindow"/>; the Gateway's default since 2026-12-01,
 /// Game_POE2_REWARD_WINDOW=0 turns it off): every offer that is not the direct hand-over of one quest item (Renly's
 /// single gem, TheOutcast's three charms) opens S→C 0xa8 on a manager-1 inventory of the choices. The client picks
-/// one with wire 0xb6 on 1.0 (legacy 0xa9 / 0xad). Off: the first item is given (wave 97).</item>
+/// one with 0xa9 (1.0's wire 0xb6) or 0xad. Off: the first item is given (wave 97).</item>
 /// <item>An NPCTalk script's SendOpenScreen (<see cref="OpenScreens"/>, Game_POE2_OPEN_SCREENS=1): S→C 0x98 with the
 /// screen's kind (<see cref="Poe2Screens"/>): the Hooded One's respec opens the passive tree with 1, Finn's currency
 /// exchange its window.</item>
@@ -40,14 +41,25 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> UseQuestObject(int i, double now)
     {
         var o = _objects[i];
+        if (CanDetonate(i))
+        {
+            foreach (var m in Detonate(i, now)) yield return m;
+            yield break;
+        }
         if (string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase))
         {
-            int k = Poe2QuestObjects.ObelisksDone(_questFlags);
-            if (o.TransitionState == 2 || k >= Poe2QuestObjects.ObeliskFlags.Length) yield break;
-            _objects[i] = Poe2QuestObjects.ObeliskUsed(o, k);
-            foreach (var m in ObjectAgain(i)) yield return m;
-            foreach (var m in DropQuestItemAt(o.GridX, o.GridY, Poe2QuestObjects.Runes[k])) yield return m;
-            foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+            int k = Poe2QuestObjects.NextRune(HadQuestItem);
+            if (o.TransitionState == 2 || k < 0 || i == _guardedObelisk) yield break;
+            if (RustKingOf(i) is var king and >= 0)
+            {
+                (_guardedObelisk, _guardingKing) = (i, king);
+                _objects[i] = Poe2QuestObjects.ObeliskGuarded(o);
+                foreach (var m in ObjectAgain(i)) yield return m;
+                foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+                foreach (var m in WakeDormant(king, (_monsters[king].Object.GridX, _monsters[king].Object.GridY), now)) yield return m;
+                yield break;
+            }
+            foreach (var m in OpenObelisk(i, k)) yield return m;
             yield break;
         }
         if (Poe2QuestObjects.Summons.GetValueOrDefault(o.TypePath) is { } summon)
@@ -63,20 +75,214 @@ public sealed partial class InstanceSessionPoe2
             if (_objects[ally].Present(_questFlags))
             {
                 yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(ally), InstanceEntities.ObjectTypeHash(_objects[ally].CreationPath), _objects[ally].Blob());
-                _emerging.Add((ally, summon.State, now + summon.EmergeMs / 1000.0));
+                if (summon.EmergeMs > 0) _emerging.Add((ally, summon.State, now + summon.EmergeMs / 1000.0));
             }
             if (summon.Flag is { } flag) foreach (var m in SetQuestFlags([flag])) yield return m;
             yield break;
         }
-        if (string.Equals(o.TypePath, Poe2LaterQuests.GoddessBurn, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(o.TypePath, Poe2QuestObjects.BallistaLever, StringComparison.OrdinalIgnoreCase))
         {
-            foreach (var m in IgniteGoddess(i, now)) yield return m;
+            foreach (var m in PullBallistaLever(i, now)) yield return m;
+            yield break;
+        }
+        if (Poe2ScriptedWays.Openables.GetValueOrDefault(o.TypePath) is { } state)
+        {
+            if (o.State(state) != 0) yield break;
+            _objects[i] = o.WithState(state, 1);
+            foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+            foreach (var m in OpenWays(o.TypePath)) yield return m;
             yield break;
         }
         if (Poe2QuestObjects.Uses.GetValueOrDefault(o.TypePath) is not { } use
             || !use.Requires.All(_questFlags.Contains) || use.Excludes.Any(_questFlags.Contains)) yield break;
+        if (use.Drop is not null && !LaterActsQuests) yield break;   // "Ignite the Goddess" (Poe2LaterQuests.GoddessBurn): only with the later acts
+        // The Cradle's sarcophagus: spawned 1 first, whose event plays the entrance; the flag's 2 shows the icons.
+        if (string.Equals(o.TypePath, Poe2QuestObjects.CradleSarcophagus, StringComparison.OrdinalIgnoreCase))
+            for (int k = 0; k < _objects.Length; k++)
+                if (_objects[k].TypePath is Poe2QuestObjects.InnocenceCradle or Poe2QuestObjects.HoodedMentorCradle && _objects[k].State("spawned") == 0)
+                {
+                    var before = _objects[k];
+                    _objects[k] = before.WithState("spawned", 1);
+                    foreach (var m in InPlaceUpdates(k, before, _objects[k])) yield return m;
+                }
+        if (string.Equals(o.TypePath, Poe2QuestObjects.RisuCage, StringComparison.OrdinalIgnoreCase))
+        {
+            if (o.State("open") != 0) yield break;
+            _objects[i] = o.WithHeldState("open", 1);
+            foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+            int risu = Array.FindIndex(_objects, r => string.Equals(r.TypePath, Poe2QuestObjects.Risu, StringComparison.OrdinalIgnoreCase));
+            if (risu < 0) yield break;
+            var caged = _objects[risu];
+            _objects[risu] = caged.WithHeldState("freed", 1);
+            foreach (var m in InPlaceUpdates(risu, caged, _objects[risu])) yield return m;
+            if (Poe2ClientFunctions.Of(caged.TypePath, "enable_targetable") is { } enable)
+                foreach (var m in CallClientFunction(ServerObjectId(risu), enable)) yield return m;
+            yield break;
+        }
+        // The Waterways' lever goes through water_level 1 (its lights go out) to 2, the flag's.
+        if (string.Equals(o.TypePath, Poe2QuestObjects.WaterwaysLever, StringComparison.OrdinalIgnoreCase))
+        {
+            _objects[i] = o.WithState("water_level", 1);
+            foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+        }
+        // The Sea Gate's lever: on_state_activated_2 plays the pull. Its 1 has a create event only, so the state is not in place by
+        // its name (Poe2QuestTriggers.PlayedInPlace).
+        if (string.Equals(o.TypePath, Poe2QuestObjects.SeaGateLever, StringComparison.OrdinalIgnoreCase))
+        {
+            _objects[i] = o.WithState("activated", 2);
+            foreach (var m in InPlaceUpdates(i, o, _objects[i])) yield return m;
+        }
+        foreach (var m in DropUseReward(o, now)) yield return m;
+        foreach (var m in SwingBell(o)) yield return m;
+        if (Poe2QuestObjects.IdolOf(o.TypePath) is { } idol) foreach (var m in TakeIdol(idol)) yield return m;
+        StartArenaTest(o.TypePath);
         foreach (var m in SetQuestFlags(use.Sets)) yield return m;
+        if (use.Drop is not null)
+        {
+            _usedForDrop = true;
+            yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
+            if (_objects.Any(g => Poe2LaterQuests.Goddesses.Contains(g.TypePath, StringComparer.OrdinalIgnoreCase) && g.State("burned") == 1))
+                _useDropAt = now + Poe2LaterQuests.GoddessBurnMs / 1000.0;
+        }
+        if (string.Equals(o.TypePath, Poe2QuestObjects.WellOfPassing, StringComparison.OrdinalIgnoreCase))
+            _laterFunctions.Add((i, ["EndInteractionReal", "ShowWeapons"], now + Poe2QuestObjects.WellSeconds));
         foreach (var m in SetQuestFlags(Poe2QuestObjects.AfterUse(_questFlags))) yield return m;
+        foreach (var m in StartBeastEnd(i, now)) yield return m;
+    }
+
+    // An idol into the main inventory; it stays where it is without room for it.
+    private IReadOnlyList<byte[]> TakeIdol(string id)
+    {
+        if (HadQuestItem(id) || !_itemTypes.TryGetValue(id, out var type) || _quests.QuestItemOf(id) is not { } quest) return [];
+        if (_mainInventory.Add(Poe2Items.Create(type, 1), type.Width, type.Height, type.MaxStack) is not { } added) return [InventoryFull()];
+        using var together = SaveTogether();   // the idol and its held flag
+        ItemsChanged();
+        return [added, .. SetQuestFlags([quest.Held])];
+    }
+
+    private bool IsIdol(Item item) =>
+        _itemTypesByHash.GetValueOrDefault(item.TypeHash)?.Id.StartsWith(Poe2QuestObjects.IdolItem, StringComparison.Ordinal) == true;
+
+    // The idols among sold items: used, no longer held.
+    private IEnumerable<byte[]> IdolsSold(IEnumerable<Item> sold)
+    {
+        foreach (var item in sold)
+        {
+            if (_itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { } type || !type.Id.StartsWith(Poe2QuestObjects.IdolItem, StringComparison.Ordinal)
+                || _quests.QuestItemOf(type.Id) is not { Used: { } used } quest) continue;
+            _questFlags.Remove(quest.Held);
+            foreach (var m in SetQuestFlags([used])) yield return m;
+        }
+    }
+
+    // The bell beside the clicked one swings (BellCosmeticAnimated: on_state_active_1).
+    private IEnumerable<byte[]> SwingBell(ServerObjectPoe2 o)
+    {
+        if (Poe2GemRewards.Bells.All(b => b.Bell != o.TypePath)) yield break;
+        string swinging = o.TypePath[..(o.TypePath.LastIndexOf("/Bell", StringComparison.Ordinal) + "/Bell".Length)] + Poe2QuestObjects.SwingingBell;
+        int near = Enumerable.Range(0, _objects.Length).Where(k => string.Equals(_objects[k].TypePath, swinging, StringComparison.OrdinalIgnoreCase))
+            .DefaultIfEmpty(-1).MinBy(k => k < 0 ? 0 : Distance((_objects[k].GridX, _objects[k].GridY), (o.GridX, o.GridY)));
+        if (near < 0) yield break;
+        var before = _objects[near];
+        _objects[near] = before.WithState("active", 1);
+        foreach (var m in InPlaceUpdates(near, before, _objects[near])) yield return m;
+    }
+
+    // The one-time reward of a clicked object (Poe2GemRewards), as a chest gives its own.
+    private IEnumerable<byte[]> DropUseReward(ServerObjectPoe2 o, double now)
+    {
+        if (MapRun is null && Poe2GemRewards.Bells.FirstOrDefault(b => b.Bell == o.TypePath) is { } bell && _itemTypes.TryGetValue(bell.Item, out var orb))
+        {
+            var at = _walkable?.Invoke(o.GridX, o.GridY) == false ? Walk.Cell(now) : (o.GridX, o.GridY);
+            var orbs = bell.Flags.Select(f => (Flag: f, Item: Poe2Items.Create(orb, 1))).ToList();
+            LogDrops(o.TypePath, "quest object", ChestLevel, [.. orbs.Select(b => b.Item)]);
+            foreach (var ((flag, item), cell) in orbs.Zip(DropCells((at.Item1, at.Item2), [.. orbs.Select(b => b.Item)])))
+            {
+                var ground = new WorldItemObjectPoe2(cell.X, cell.Y, item);
+                uint id = _nextItemId++;
+                _groundItems[id] = ground;
+                _gemRewards[id] = flag;
+                foreach (var m in GroundItemMessage(id, ground)) yield return m;
+            }
+            yield break;
+        }
+        if (GemReward(o.TypePath, ChestLevel, out var with) is not { } reward) yield break;
+        var (x, y) = _walkable?.Invoke(o.GridX, o.GridY) == false ? Walk.Cell(now) : (o.GridX, o.GridY);
+        Item[] drops = with is null ? [reward.Item] : [reward.Item, with];
+        LogDrops(o.TypePath, "quest object", ChestLevel, drops);
+        foreach (var (item, cell) in drops.Zip(DropCells((x, y), drops)))
+        {
+            var ground = new WorldItemObjectPoe2(cell.X, cell.Y, item);
+            uint id = _nextItemId++;
+            _groundItems[id] = ground;
+            if (ReferenceEquals(item, reward.Item)) _gemRewards[id] = reward.Flag;
+            foreach (var m in GroundItemMessage(id, ground)) yield return m;
+        }
+    }
+
+    // Whether what the area's used object leaves (Poe2QuestObjects.Use.Drop) has been looked after on this visit.
+    private bool _useDropSettled;
+    private bool _usedForDrop;    // used on this visit: what it leaves falls now
+    private double? _useDropAt;   // not before this: the goddess burns
+
+    // The Water Goddess' Essence of Water, once her cinders were used and the player is near. One left on the ground is gone
+    // with the visit and its click does nothing more, so a later visit drops it again until the character has had it.
+    private IEnumerable<byte[]> UseDropTick(double now)
+    {
+        if (!LaterActsQuests || _useDropSettled || _pausedAt is not null || now < _useDropAt) yield break;
+        if (Array.Find(_objects, o => Poe2QuestObjects.Uses.GetValueOrDefault(o.TypePath)?.Drop is not null) is not { } from)
+        {
+            _useDropSettled = true;
+            yield break;
+        }
+        var use = Poe2QuestObjects.Uses[from.TypePath];
+        if (!use.Excludes.Any(_questFlags.Contains) || !_itemTypes.ContainsKey(use.Drop!)) yield break;
+        var player = Walk.Cell(now);
+        double dx = player.X - from.GridX, dy = player.Y - from.GridY, distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > Poe2LaterQuests.EssenceRadius) yield break;
+        _useDropSettled = true;
+        // She stands on an altar: the first walkable cell from her towards the player, else the player's own.
+        var at = player;
+        for (int step = 0; step < distance; step++)
+        {
+            int x = from.GridX + (int)Math.Round(dx * step / distance), y = from.GridY + (int)Math.Round(dy * step / distance);
+            if (!WalkableCell(x, y)) continue;
+            at = (x, y);
+            break;
+        }
+        // Not used on this visit: it fell on an earlier one.
+        foreach (var m in DropQuestItemAt(at.X, at.Y, use.Drop!, falls: _usedForDrop)) yield return m;
+    }
+
+    // The obelisk whose Rust King fights, and he among the monsters.
+    private int _guardedObelisk = -1, _guardingKing = -1;
+
+    private IEnumerable<byte[]> OpenObelisk(int i, int k)
+    {
+        var o = _objects[i];
+        _objects[i] = Poe2QuestObjects.ObeliskUsed(o, k);
+        foreach (var m in ObjectAgain(i)) yield return m;
+        foreach (var m in DropQuestItemAt(o.GridX, o.GridY, Poe2QuestObjects.Runes[k])) yield return m;
+        foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
+    }
+
+    // The Rust King the i-th obelisk calls (the nearest one kept back), or -1: only the area's last closed one does, and
+    // not for a character that has slain him (it left the rune behind).
+    private int RustKingOf(int i)
+    {
+        bool Closed(ServerObjectPoe2 o) => string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase) && o.TransitionState != 2;
+        if (_objects.Count(Closed) != 1 || _questFlags.Contains(Poe2QuestObjects.RustKingSlain)) return -1;
+        return DormantOf(Poe2QuestObjects.RustKing).DefaultIfEmpty(-1)
+            .MinBy(k => k < 0 ? 0 : Distance((_monsters[k].Object.GridX, _monsters[k].Object.GridY), (_objects[i].GridX, _objects[i].GridY)));
+    }
+
+    // After a boss's death: the Rust King's obelisk opens and gives the final rune.
+    private IEnumerable<byte[]> GuardedObeliskFreed(int monster)
+    {
+        if (monster != _guardingKing || _guardedObelisk < 0) return [];
+        int i = _guardedObelisk, k = Poe2QuestObjects.NextRune(HadQuestItem);
+        (_guardedObelisk, _guardingKing) = (-1, -1);
+        return k < 0 ? [] : OpenObelisk(i, k);
     }
 
     // The summoned allies coming out of their portal: the object, its state (emerged / spawned) and when it goes to 1.
@@ -96,15 +302,36 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // The client Functions of an object still to be called.
+    private readonly List<(int Object, string[] Names, double At)> _laterFunctions = [];
+
+    private IEnumerable<byte[]> LaterFunctions(double now)
+    {
+        foreach (var due in _laterFunctions.Where(f => now >= f.At).ToList())
+        {
+            _laterFunctions.Remove(due);
+            foreach (string name in due.Names)
+                if (Poe2ClientFunctions.Of(_objects[due.Object].TypePath, name) is { } function)
+                    foreach (var m in CallClientFunction(ServerObjectId(due.Object), function)) yield return m;
+        }
+    }
+
     // A quest item on the ground at a cell, unless the character has had it.
-    private IEnumerable<byte[]> DropQuestItemAt(int x, int y, string typeId)
+    private IEnumerable<byte[]> DropQuestItemAt(int x, int y, string typeId, bool falls = true)
     {
         if (HadQuestItem(typeId) || !_itemTypes.TryGetValue(typeId, out var type)) yield break;
-        var ground = new WorldItemObjectPoe2(x, y, Poe2Items.Create(type, 1));
+        var item = Poe2Items.Create(type, 1);
+        var cell = DropCell((x, y), item);
+        var ground = new WorldItemObjectPoe2(cell.X, cell.Y, item);
         uint id = _nextItemId++;
         _groundItems[id] = ground;
-        yield return InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob());
+        foreach (var m in GroundItemMessage(id, ground, falls)) yield return m;
+        foreach (var m in QuestItemDropped(typeId)) yield return m;
     }
+
+    // A quest item now on the ground: its "dropped" flag, if it has one (the tracker's "Pick up ...").
+    private IEnumerable<byte[]> QuestItemDropped(string typeId) =>
+        Poe2QuestTriggers.DroppedFlags.TryGetValue(typeId, out var flag) ? SetQuestFlags([flag]) : [];
 
     // Each trigger once: in reach with its flags, it sets its flags and drops its item there.
     private IEnumerable<byte[]> QuestTriggerTick(double now)
@@ -119,8 +346,94 @@ public sealed partial class InstanceSessionPoe2
             _firedTriggers.Add(i);
             if (t.Drop is { } drop) foreach (var m in DropQuestItemAt(t.X, t.Y, drop)) yield return m;
             foreach (var m in SetQuestFlags(t.Sets)) yield return m;
+            if (t.Later is { } later) DelayFlags([later], now);
+            foreach (string flag in t.Sets)
+                if (Poe2ClientFunctions.WithFlag.TryGetValue(flag, out var call) && Poe2ClientFunctions.Of(call.Owner, call.Name) is { } function
+                    && Array.FindIndex(_objects, o => string.Equals(o.TypePath, call.Owner, StringComparison.OrdinalIgnoreCase)) is >= 0 and var owner)
+                    foreach (var m in CallClientFunction(ServerObjectId(owner), function)) yield return m;
         }
     }
+
+    // ---- The quest items ordinary monsters carry, and the clan relics -----------------------------------------------------
+
+    /// <summary>The level's places of quest items an ordinary monster drops (<see cref="Poe2QuestObjects.DropMarkers"/>).</summary>
+    public IReadOnlyList<Poe2Areas.PlacedObject> QuestDropMarkers { get; init; } = [];
+
+    private Dictionary<int, List<string>>? _questCarriers;
+
+    // The quest items this monster's death brings, each until the character has had it.
+    private IEnumerable<Item> CarriedQuestItems(int monster)
+    {
+        if (!LaterActsQuests || QuestDropMarkers.Count == 0) yield break;
+        _questCarriers ??= FindQuestCarriers();
+        foreach (string id in _questCarriers.GetValueOrDefault(monster) ?? [])
+            if (!HadQuestItem(id) && _itemTypes.TryGetValue(id, out var type)) yield return Poe2Items.Create(type);
+    }
+
+    // The nearest monster to each marker that fights, drops items and is there from the start: not a boss, whose drops are its own.
+    private Dictionary<int, List<string>> FindQuestCarriers()
+    {
+        var carriers = new Dictionary<int, List<string>>();
+        var able = Enumerable.Range(0, _monsters.Count).Where(k => _monsters[k] is { Dormant: false, Attack: not null } m && BossTable.Find(m.VarietyId) is null
+            && !_noRewards.Contains(k) && (m.Rolled is not { } mods || mods[Poe2ItemFind.NoDrops] == 0 && mods[Poe2ItemFind.NoDropsOrExperience] == 0)).ToList();
+        if (able.Count == 0) return carriers;
+        foreach (var marker in QuestDropMarkers)
+        {
+            if (!Poe2QuestObjects.DropMarkers.TryGetValue(marker.Type, out var item)) continue;
+            int nearest = able.MinBy(k => Distance((_monsters[k].Object.GridX, _monsters[k].Object.GridY), (marker.X, marker.Y)));
+            if (!carriers.TryGetValue(nearest, out var items)) carriers[nearest] = items = [];
+            if (!items.Contains(item)) items.Add(item);
+        }
+        return carriers;
+    }
+
+    /// <summary>C→S code 0x2d5 (1.0's wire 0x2f6): u8 route, u8 1 for the Kabala Clan Relic, 0 for the Sun Clan Relic: a slot of the
+    /// relic window clicked (built at 0x140fb8840, writer 0x141815010, build 27491293; not seen live).</summary>
+    public const ushort RelicChoiceId = 0x2d5;
+
+    // The relic goes into the altar (its used flag takes the item) and becomes the one in use; the other's bonus ends. Null for
+    // any other message; nothing away from the altar or without the relic.
+    private IReadOnlyList<byte[]>? ChooseRelic(ReadOnlySpan<byte> message)
+    {
+        if (message.Length < 4 || BinaryPrimitives.ReadUInt16BigEndian(message) != RelicChoiceId) return null;
+        var (relic, other) = message[3] != 0 ? (Poe2QuestObjects.SerpentRelic, Poe2QuestObjects.HyenaRelic) : (Poe2QuestObjects.HyenaRelic, Poe2QuestObjects.SerpentRelic);
+        if (!_objects.Any(o => string.Equals(o.TypePath, Poe2QuestObjects.RelicAltar, StringComparison.OrdinalIgnoreCase))
+            || !HadQuestItem(relic.Item) || _questFlags.Contains(relic.Active)) return [];
+        NoteSheetKeys();
+        _questFlags.Remove(other.Active);
+        return [.. SetQuestFlags([relic.Used, "OneMedallionUsed", "MedallionsUsedMaster", relic.Active]), PassivesMessage()];
+    }
+
+    /// <summary>C→S code 0x2d6 (1.0's wire 0x2f7): u8 route, u8 1 for the left side, the mana, 0 for the right, the life: a side of the
+    /// Goddess of Justice's window (built at 0x140fac5d0; the left is the first widget, whose node is 0xe088: 0x140fac2da and
+    /// 0x140fad8d2, build 27491293; not seen live).</summary>
+    public const ushort JusticeChoiceId = 0x2d6;
+
+    // One of the two is in use; nothing away from her or for the one that is.
+    private IReadOnlyList<byte[]>? ChooseJustice(ReadOnlySpan<byte> message)
+    {
+        if (message.Length < 4 || BinaryPrimitives.ReadUInt16BigEndian(message) != JusticeChoiceId) return null;
+        var (scale, other) = message[3] != 0 ? (Poe2QuestObjects.ManaScale, Poe2QuestObjects.LifeScale) : (Poe2QuestObjects.LifeScale, Poe2QuestObjects.ManaScale);
+        if (!_objects.Any(o => string.Equals(o.TypePath, Poe2QuestObjects.JusticeStatue, StringComparison.OrdinalIgnoreCase))
+            || _questFlags.Contains(scale.Active)) return [];
+        NoteSheetKeys();
+        _questFlags.Remove(other.Active);
+        return [.. SetQuestFlags([Poe2QuestObjects.JusticePowered, scale.Active]), PassivesMessage()];
+    }
+
+    /// <summary>Whether the tree (0x3a) names the relic in use, so that the altar's window shows it: on unless Game_POE2_RELIC_NODE=0. Not
+    /// seen live yet. Read in build 27491293: the choice goes with its node only (0x1422d8ca0 drops a choice whose node is not
+    /// allocated). The node needs no connection (+0x1eb, 0x1422b3b88) and costs no point (free and +0x1eb: 0x1422b6e64), but its quest
+    /// flag must be in the tree's own set (+0x2b8), and what fills that is not known: without it the client drops the node alone.
+    /// A tree with more points spent than the character has is an exception in the client (0x1422b29b3), at every login.</summary>
+    public static bool RelicInTree { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RELIC_NODE") != "0";
+
+    // The relic and the scale in use, each as its node and the choice of it.
+    private IEnumerable<(ushort Node, ushort Choice)> RelicInUse() => !RelicInTree ? [] :
+        new[] { Poe2QuestObjects.SerpentRelic, Poe2QuestObjects.HyenaRelic }.Where(r => _questFlags.Contains(r.Active)).Take(1)
+            .Select(r => (Poe2QuestObjects.RelicNode, r.Node))
+            .Concat(new[] { Poe2QuestObjects.LifeScale, Poe2QuestObjects.ManaScale }.Where(s => _questFlags.Contains(s.Active)).Take(1)
+                .Select(s => (Poe2QuestObjects.JusticeNode, s.Node)));
 
     // ---- The reward window --------------------------------------------------------------------------------------------
 
@@ -151,9 +464,9 @@ public sealed partial class InstanceSessionPoe2
         var slot = InstanceNpcsPoe2.ShopTabSlot;
         var grid = new Poe2Inventory(inventory, slot.Width, slot.Height, InstanceNpcsPoe2.ShopManager);
         var items = new List<InventoryItem>();
-        foreach (var reward in offer.Rewards)
+        for (int n = 0; n < offer.Rewards.Count; n++)
         {
-            if (RewardItem(reward) is not var (type, item) || grid.FreeCell(type.Width, type.Height) is not { } cell) continue;
+            if (RewardItem(offer.Rewards[n], offer.RarityOf(n)) is not var (type, item) || grid.FreeCell(type.Width, type.Height) is not { } cell) continue;
             grid.Restore(item, type.Width, type.Height, cell.X, cell.Y);
             uint id = _nextShopItemId++;
             items.Add(new(id, cell.X, cell.Y, item));
@@ -169,9 +482,9 @@ public sealed partial class InstanceSessionPoe2
         ];
     }
 
-    // 1.0 reward pick (wire 0xb6) or legacy 0xa9 / 0xad on a choice: it goes to the main inventory with the offer's gold and taken flags, the window's
+    // 0xa9 (1.0's wire 0xb6, live 2026-12-19) or 0xad on a choice: it goes to the main inventory with the offer's gold and taken flags, the window's
     // inventory is emptied (PoE1's window then finishes and closes) and the dialogue ends. Null for any other item id.
-    // Legacy handling: the choices sit in a manager-1 grid like a shop tab's. The method that places a held item taken from such
+    // The choices sit in a manager-1 grid like a shop tab's. The method that places a held item taken from such
     // a grid (0x14047c3c0, a slot of 24 vtables from 0x142feefa8 on) builds 0xa9 with the held item's id (+0x6f0), the
     // target inventory and cell; the grids' Ctrl + click (0x140476f80) builds 0xad with the item alone. That the reward
     // panel's grid (game UI +0x860, opened by 0x140ddbce0 from the +0x12d0 listener 0x140ff0780) goes through them is
@@ -183,8 +496,9 @@ public sealed partial class InstanceSessionPoe2
         if (inventory is uint into && into != _mainInventory.InventoryId) return [];
         byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1
             ? _mainInventory.Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;
-        if ((placed ?? _mainInventory.Add(choice.Item, choice.Type.Width, choice.Type.Height, choice.Type.MaxStack)) is not { } added) return [];
+        if ((placed ?? _mainInventory.Add(choice.Item, choice.Type.Width, choice.Type.Height, choice.Type.MaxStack)) is not { } added) return [InventoryFull()];
         var sent = new List<byte[]> { added };
+        using var together = SaveTogether();   // the item, its gold and the flag that closes the offer
         ItemsChanged();
         if (open.Offer.Gold > 0)
         {
@@ -212,9 +526,14 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- SendOpenScreen -----------------------------------------------------------------------------------------------
 
-    private IEnumerable<byte[]> OpenScreen(NpcTalk talk)
+    private IEnumerable<byte[]> OpenScreen(NpcTalk talk, int npc)
     {
-        if (OpenScreens && Poe2Screens.Parse(talk.Script) is { } screen)
-            yield return InstanceWaypointsPoe2.OpenUi(screen.Kind, screen.Argument);
+        if (Poe2Screens.Parse(talk.Script, ServerObjectId(npc)) is not { } screen) yield break;
+        if (screen is { Kind: InstanceWaypointsPoe2.WorldPanelUi, B: InstanceWaypointsPoe2.ShipMode }) _shipPanelAt = Walk.Cell(observationTime);
+        bool bench = Benches && screen.Kind is InstanceBenchesPoe2.GemReshapingUi or InstanceBenchesPoe2.InstillingUi
+            or InstanceBenchesPoe2.AnvilUi;
+        if (bench) (_salvageBench, _benchUi, _revealed) = (0, screen.Kind, []);
+        if (OpenScreens || bench)
+            yield return InstanceWaypointsPoe2.OpenUi(screen.Kind, screen.A, screen.B, screen.C);
     }
 }

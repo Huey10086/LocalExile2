@@ -70,7 +70,7 @@ public class QuestRewardWindowPoe2Tests
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
             levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types,
-            serverObjects: [Poe2ServerObjects.Of(type, 210, 200)], questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"))
+            serverObjects: [Poe2ServerObjects.Of(type, 210, 200)], questFlags: [.. flags, "Met-Renly"], quests: Quests, area: Poe2Areas.ById("G1_town"))
         { RewardWindow = window };
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);

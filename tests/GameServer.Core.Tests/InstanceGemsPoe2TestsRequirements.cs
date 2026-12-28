@@ -12,7 +12,8 @@ public class InstanceGemsPoe2TestsRequirements
     static readonly byte[] Release = Convert.FromHexString("01AC00");
     static readonly byte[] SetOne = [0x00, 0xfe, 0x00, 0], SetTwo = [0x00, 0xfe, 0x00, 1];
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);   // 15 strength, 7 dexterity, 7 intelligence
-    const uint Main = 1, Weapon1 = 3, Ring1 = 7, SkillSlots = 63, Slam = InstanceGemsPoe2.FirstGemSkillId;
+    const uint Main = 1, Weapon1 = 3, Ring1 = 7, SkillSlots = 63;
+    static readonly uint Slam = InstanceGemsPoe2.FirstGemSkillId;
     const int GemLevel = 5, NeededLevel = 14, NeededStrength = 28;
 
     // ItemExperiencePerLevel type 0 (and ActorLevel at gem level 1).
@@ -81,7 +82,7 @@ public class InstanceGemsPoe2TestsRequirements
         var session = new InstanceSessionPoe2(player, itemTypes: Types, mods: Mods, gems: gems, gemTable: table, random: new Random(1),
             levelStarts: [.. Enumerable.Range(0, 100).Select(i => (uint)i * 100)],
             items: [new SavedItem(Weapon1, 0, 0, Club.Hash, 1), .. ring is null ? Array.Empty<SavedItem>() : [ring], .. items ?? []],
-            onItems: saves is null ? null : saves.Items.Add, onGems: saves is null ? null : saves.Gems.Add,
+            onItems: saves is null ? null : saves.Items.Add, onGems: saves is null ? null : g => saves.Gems.Add(Poe2SavedGems.ToRows(table, g, out _)),
             skillSlots: [2 << 24 | (int)Slam], onSkillSlots: saves is null ? null : saves.Bar.Add,
             passiveNodes: passive is null ? null : new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node> { [OneNode] = new(OneNode, "n", "n", passive) }),
             passives: passive is null ? null : [Poe2Passives.Encode(OneNode, 0)], chests: chests,
@@ -109,8 +110,8 @@ public class InstanceGemsPoe2TestsRequirements
 
     static void PutOnRing(InstanceSessionPoe2 s, double now) => Assert.NotEmpty(s.Handle(Place(Ring1), now));
 
-    static bool Started(IEnumerable<byte[]> sent, uint skill = Slam) => sent.Any(m => m.Length > 2 && (m[0] << 8 | m[1]) == InstanceSkillsPoe2.ActionStartedId
-        && Convert.ToHexString(m).Contains(skill.ToString("X8")));
+    static bool Started(IEnumerable<byte[]> sent, uint? skill = null) => sent.Any(m => m.Length > 2 && (m[0] << 8 | m[1]) == InstanceSkillsPoe2.ActionStartedId
+        && Convert.ToHexString(m).Contains((skill ?? Slam).ToString("X8")));
 
     // Uses the slam at the ground and says whether it started and what it cost.
     static (bool Started, int Mana) Try(InstanceSessionPoe2 s, double now)
@@ -198,7 +199,7 @@ public class InstanceGemsPoe2TestsRequirements
         var session = InWorld(ring: WornRing(NeededStrength - Warrior.Strength), supports: [Brutality], saves: saves);
         var gems = session.Gems.ToList();
         var item = Assert.Single(session.SkillSlots);
-        uint cost = 17;                                                                      // 14 × 120 %
+        uint cost = 16;                                                                      // 14 × 120 %, cut to a whole number as the client does (SkillModifiers.Cost)
         Assert.Equal((true, (int)cost), Try(session, 1));
 
         TakeOffRing(session, 5);
@@ -279,7 +280,7 @@ public class InstanceGemsPoe2TestsRequirements
         var session = InWorld(level: 1, saves: saves, items: [new SavedItem(Main, 0, 0, Uncut.Hash, 1), new SavedItem(Main, 1, 0, Uncut.Hash, 1)]);
         var uncut = session.MainInventory.Select(e => e.Id).ToList();
 
-        Assert.NotEmpty(session.Handle(Convert.FromHexString("005F00" + RollingSlam.Row.ToString("X8") + Main.ToString("X8") + uncut[0].ToString("X8")), 1));
+        Assert.NotEmpty(session.Handle(Convert.FromHexString("005F00" + RollingSlam.Row.ToString("X8") + Main.ToString("X8") + uncut[0].ToString("X8") + InstanceGemsPoe2Tests.CutTail), 1));
         uint first = session.SkillSlots.Single(e => e.X == 0).Id;
         Assert.NotEmpty(session.Handle(Convert.FromHexString("006000" + Main.ToString("X8") + uncut[1].ToString("X8") + SkillSlots.ToString("X8")
             + first.ToString("X8") + "FF"), 2));

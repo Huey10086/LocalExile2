@@ -14,7 +14,8 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class MonsterWalk
 {
-    /// <summary>The length of a sent direction (the client's own, wave 12).</summary>
+    /// <summary>The longest direction sent (the client's own, wave 12). A target nearer than that gets a direction that ends on
+    /// it (<see cref="DirectionTo"/>): the client makes the Move's aim of it.</summary>
     public const int DirectionLength = 180;
 
     /// <summary>A walking object's move is sent again at least this often (seconds), to correct the client's.</summary>
@@ -34,7 +35,7 @@ public sealed class MonsterWalk
 
     public MonsterWalk(int x, int y, double speed)
     {
-        (_fromX, _fromY, To, Speed) = (x, y, (x, y), speed);
+        (_fromX, _fromY, To, Speed, _seen) = (x, y, (x, y), speed, (x, y));
     }
 
     /// <summary>Cells per second.</summary>
@@ -48,6 +49,7 @@ public sealed class MonsterWalk
     /// <summary>Told to walk in a direction, not yet to stop.</summary>
     public bool Walking { get; private set; }
     public (int X, int Y) Direction { get; private set; }
+    private (int X, int Y) _heading;   // the direction at full length, to tell a turn from a target come nearer
 
     /// <summary>How the client turns a direction into the Move's aim: Actor own cell + floor(direction × 0.092)
     /// (0x1421a36c0, constant 0x143622a04, floor 0x140168860): 180 units is 16 cells.</summary>
@@ -69,7 +71,9 @@ public sealed class MonsterWalk
     public Func<double, (int X, int Y), (int X, int Y), IReadOnlyList<(int X, int Y)>>? ClientPath { get; set; }
 
     // The client's walk since the last direction move: each re-path's time, position, path and speed.
-    private readonly record struct Plan(double T, double X, double Y, IReadOnlyList<(int X, int Y)> Path, double Speed);
+    // Due: when the client searches again: after RepathSeconds, or as soon as it has reached the Move's aim, from where it walks on in the
+    // same direction without a stop (recorded with build 27491293: in range, stop, re-path and the next Move in one frame).
+    private readonly record struct Plan(double T, double X, double Y, IReadOnlyList<(int X, int Y)> Path, double Speed, double Due);
     private readonly List<Plan> _plans = [];
 
     private bool Simulating => _plans.Count > 0;
@@ -83,12 +87,77 @@ public sealed class MonsterWalk
     private Plan PlanAt(double t, double x, double y)
     {
         var cell = CellOf(x, y);
-        return new(t, x, y, ClientPath!(t, cell, AimFrom(cell)), Speed);
+        var aim = AimFrom(cell);
+        var path = ClientPath!(t, cell, aim);
+        double due = RepathSeconds;
+        if (aim != cell && path.Count > 1 && path[^1] == aim) due = Math.Min(due, Length(x, y, path) / Math.Max(0.1, Speed));
+        return new(t, x, y, path, Speed, t + due);
+    }
+
+    // The way from (x, y) along a path's cells after the first.
+    private static double Length(double x, double y, IReadOnlyList<(int X, int Y)> path)
+    {
+        double length = 0;
+        foreach (var (wx, wy) in path.Skip(1))
+        {
+            length += Math.Sqrt((wx - x) * (wx - x) + (wy - y) * (wy - y));
+            (x, y) = (wx, wy);
+        }
+        return length;
+    }
+
+    // The direction whose cells (AimFrom) are exactly (dx, dy): floor(direction × 0.092) gives them back for either sign.
+    private static (int X, int Y) DirectionTo(int dx, int dy) =>
+        ((int)MathF.Ceiling(dx / UnitsToCells), (int)MathF.Ceiling(dy / UnitsToCells));
+
+    /// <summary>The walk may still step through bodies: its search began inside one or on too narrow ground
+    /// (<see cref="Poe2Bodies.WalkUntilBlocked"/>, wayOut; set by <see cref="ClientPath"/>, which has the bodies of that moment), and
+    /// it has not been on a free cell since.</summary>
+    public bool WayOut { get; set; }
+
+    // The last cell the walk was let into (KeepOff).
+    private (int X, int Y) _entered;
+
+    /// <summary>The last cell <see cref="KeepOff"/> let the walk into (at its start, the cell it began on).</summary>
+    public (int X, int Y) LetInto => _entered;
+
+    /// <summary>The cell the object stands on for the others: the last one <see cref="KeepOff"/> let it into while it walks
+    /// along a client path, else the estimate's.</summary>
+    public (int X, int Y) StandsOn(double now) => Walking && Simulating ? _entered : Cell(now);
+
+    /// <summary>
+    /// The client's check of every cell the walk enters (0x141dea180 → 0x141dea740): the cells entered since the last call are
+    /// asked in turn, and at the first that <paramref name="inBody"/> says is inside another's body, the object stands on the
+    /// one before until its next re-path. A path is searched round the bodies as they were then; this is what keeps two
+    /// objects that walk at the same time apart. With <see cref="WayOut"/> it steps through bodies
+    /// until its first free cell.
+    /// </summary>
+    public void KeepOff(double now, Func<(int X, int Y), bool> inBody) => KeepOff(now, (_, enters) => inBody(enters));
+
+    /// <summary>The same asked with the cell the step leaves and the one it enters.</summary>
+    public void KeepOff(double now, Func<(int X, int Y), (int X, int Y), bool> refused)
+    {
+        if (!(Walking && Simulating)) return;
+        var cell = Cell(now);
+        if (cell == _entered) return;
+        foreach (var next in Poe2Projectiles.LineCells(_entered, cell))
+        {
+            if (!refused(_entered, next)) WayOut = false;
+            else if (!WayOut)
+            {
+                double timer = _plans[^1].T;
+                _plans.Clear();
+                _plans.Add(new(timer, _entered.X, _entered.Y, [_entered], Speed, timer + RepathSeconds));
+                return;
+            }
+            _entered = next;
+        }
     }
 
     // Starts the client's walk again from (x, y) at `now` (a direction move went out, or the object was put elsewhere).
     private void Replan(double x, double y, double now)
     {
+        if (!Simulating) _entered = CellOf(x, y);
         _plans.Clear();
         if (ClientPath is not null && Walking && Direction != (0, 0)) _plans.Add(PlanAt(now, x, y));
     }
@@ -111,11 +180,11 @@ public sealed class MonsterWalk
     // The client's walk at `now`: the re-paths due by then are made (lazily, once each), then the last one walked on.
     private (double X, double Y) Simulated(double now)
     {
-        while (now >= _plans[^1].T + RepathSeconds)
+        while (now >= _plans[^1].Due)
         {
             var last = _plans[^1];
-            double t = last.T + RepathSeconds;
-            var (x, y) = Along(last, RepathSeconds);
+            double t = last.Due;
+            var (x, y) = Along(last, t - last.T);
             _plans.Add(PlanAt(t, x, y));
         }
         for (int k = _plans.Count - 1; k >= 0; k--)
@@ -144,15 +213,28 @@ public sealed class MonsterWalk
     /// and could ask the first object back).</summary>
     public (int X, int Y) KnownCell(double now)
     {
-        if (!(Walking && Simulating)) return Cell(now);
-        for (int k = _plans.Count - 1; k >= 0; k--)
-            if (_plans[k].T <= now)
-            {
-                var (x, y) = Along(_plans[k], now - _plans[k].T);
-                return CellOf(x, y);
-            }
-        return CellOf(_plans[0].X, _plans[0].Y);
+        var (x, y) = KnownPosition(now);
+        return CellOf(x, y);
     }
+
+    /// <summary><see cref="KnownCell"/> with its fraction: a reading, no re-path is made.</summary>
+    public (double X, double Y) KnownPosition(double now)
+    {
+        if (!(Walking && Simulating)) return Position(now);
+        for (int k = _plans.Count - 1; k >= 0; k--)
+            if (_plans[k].T <= now) return Along(_plans[k], now - _plans[k].T);
+        return (_plans[0].X, _plans[0].Y);
+    }
+
+    /// <summary>The cell the object will have at <paramref name="then"/> if nothing new is sent after <paramref name="now"/>:
+    /// on along the client path it walks at <paramref name="now"/>, up to the leg's end. Makes no re-path.</summary>
+    public (int X, int Y) CellAhead(double now, double then)
+    {
+        if (!(Walking && Simulating)) return Cell(then);
+        Position(now);
+        return KnownCell(Math.Max(now, Math.Min(then, Arrive)));
+    }
+
 
     // Where Drift was last brought up to date.
     private (double X, double Y)? _driftAt;
@@ -162,10 +244,29 @@ public sealed class MonsterWalk
     /// bends the client back onto the line but does not fix a lag along it). <see cref="Synced"/> clears it.</summary>
     public double Drift { get; private set; }
 
+    // The cell the object was last seen on, and how often it was another than the time before.
+    private (int X, int Y) _seen;
+    private int _steps;
+
+    private void See((int X, int Y) cell)
+    {
+        if (cell == _seen) return;
+        (_seen, _steps) = (cell, _steps + 1);
+    }
+
+    /// <summary>A count that grows whenever the object has moved to another cell since it was last asked for or the walk last
+    /// turned, stopped or was put elsewhere: two equal ones mean that it stood still between, also when its cell is the same again.</summary>
+    public int Steps(double now)
+    {
+        See(Cell(now));
+        return _steps;
+    }
+
     // Adds the walk since the last update to Drift.
     private void TrackDrift(double now)
     {
         var p = Position(now);
+        See(CellOf(p.X, p.Y));
         if (_driftAt is { } last)
             Drift += Math.Sqrt((p.X - last.X) * (p.X - last.X) + (p.Y - last.Y) * (p.Y - last.Y)) * MonsterCrowd.SpeedTolerance;
         _driftAt = p;
@@ -183,6 +284,8 @@ public sealed class MonsterWalk
     /// </summary>
     public void Anchor((int X, int Y) cell, double now)
     {
+        See(Cell(now));
+        _seen = cell;   // the estimate is set right, the object did not move
         var (x, y) = ((double)cell.X, (double)cell.Y);
         if (Walking && now < Arrive)
         {
@@ -190,6 +293,7 @@ public sealed class MonsterWalk
             (_fromX, _fromY, Start, Arrive) = (x, y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
         }
         else (_fromX, _fromY, To, Start, Arrive) = (x, y, cell, now, now);
+        _entered = cell;
         if (Simulating) Replan(x, y, now);
         (Drift, _driftAt) = (0, (x, y));
     }
@@ -213,6 +317,36 @@ public sealed class MonsterWalk
         (_fromX, _fromY, To, Start, Arrive, Walking) = (cell.X, cell.Y, cell, now, now, false);
         _plans.Clear();
         _driftAt = (cell.X, cell.Y);
+        See(cell);
+    }
+
+    /// <summary>A push has put it on <paramref name="cell"/>. The client's walk outlasts one and goes on from there at once in its direction (the lab's
+    /// Titan, build 27491293, 2026-12-27, 16:09:36: pushed 1.4 cells back in 0.12 s, then on at full speed, while the server's stood until its next
+    /// decision, ten cells behind); one that does not walk stands there. No message.</summary>
+    public void PushedTo((int X, int Y) cell, double now)
+    {
+        if (!Walking)
+        {
+            Place(cell, now);
+            return;
+        }
+        double drift = Drift;       // (nothing was heard of the client's own place)
+        Anchor(cell, now);
+        Drift = drift;
+    }
+
+    /// <summary>Another speed from now on, also for the leg in progress: a client that is told a stat takes it at its next step. No message.</summary>
+    public void Pace(double speed, double now)
+    {
+        if (Math.Abs(speed - Speed) < 1e-9) return;
+        TrackDrift(now);
+        var (x, y) = Position(now);
+        bool goes = Walking && now < Arrive;
+        Speed = speed;
+        if (!goes) return;
+        double dx = To.X - x, dy = To.Y - y;
+        (_fromX, _fromY, Start, Arrive) = (x, y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
+        if (Simulating) Replan(x, y, now);
     }
 
     /// <summary>Stands where the estimate is at <paramref name="now"/>; the stop to send when it was walking.</summary>
@@ -240,22 +374,46 @@ public sealed class MonsterWalk
         return new Order(0, 0, To.X, To.Y);
     }
 
+    /// <summary>Whether the walk has got anywhere since its last leg was planned (half a cell; a body or a wall can hold it).</summary>
+    public bool CameOn(double now)
+    {
+        var (x, y) = Position(now);
+        return Math.Abs(x - _fromX) + Math.Abs(y - _fromY) >= 0.5;
+    }
+
+    /// <summary>It does not leave its place before this time (a pinned monster).</summary>
+    public double HeldUntil { get; set; } = double.NegativeInfinity;
+
     /// <summary>Walks on to <paramref name="target"/> from where the estimate is at <paramref name="now"/>; the move to send
     /// (a new or turned direction, a correction, or a stop when already there), or null. A correction is due every
-    /// <paramref name="correction"/> seconds (infinity: only on a turn).</summary>
-    public Order? Go((int X, int Y) target, double now, double correction = CorrectionSeconds)
+    /// <paramref name="correction"/> seconds (infinity: only on a turn). With <paramref name="onlyWithAWay"/> it stands, and
+    /// nothing but a stop is sent, while <see cref="ClientPath"/> finds no way for the order: a client whose object is a cell
+    /// beside the estimate may find one, and walks off alone.</summary>
+    public Order? Go((int X, int Y) target, double now, double correction = CorrectionSeconds, bool onlyWithAWay = false)
     {
+        if (now < HeldUntil) return Stop(now);
         TrackDrift(now);
         var (x, y) = Position(now);
         var at = ((int)Math.Round(x), (int)Math.Round(y));
         double dx = target.X - x, dy = target.Y - y, length = Math.Sqrt(dx * dx + dy * dy);
         if (target == at || length < 0.5) return Stop(now);
+        bool over = Walking && now >= Arrive;
         (_fromX, _fromY, To, Start, Arrive) = (x, y, target, now, now + length / Math.Max(0.1, Speed));
-        var direction = ((int)Math.Round(dx * DirectionLength / length), (int)Math.Round(dy * DirectionLength / length));
-        bool turned = Math.Abs(direction.Item1 - Direction.X) + Math.Abs(direction.Item2 - Direction.Y) >= TurnThreshold;
-        if (Walking && !turned && now - _lastSent < correction - 1e-9) return null;
-        (Walking, Direction, _lastSent) = (true, direction, now);
+        var heading = ((int)Math.Round(dx * DirectionLength / length), (int)Math.Round(dy * DirectionLength / length));
+        bool turned = Math.Abs(heading.Item1 - _heading.X) + Math.Abs(heading.Item2 - _heading.Y) >= TurnThreshold;
+        if (Walking && !turned && !over && now - _lastSent < correction - 1e-9) return null;
+        // The client searches a way to the aim, not to the target: one past a target nearer than the longest direction made
+        // it look for a way through or round whoever stands there.
+        var direction = DirectionTo(target.X - at.Item1, target.Y - at.Item2);
+        if ((long)direction.X * direction.X + (long)direction.Y * direction.Y > DirectionLength * DirectionLength) direction = heading;
+        bool walked = Walking;
+        (Walking, Direction, _heading, _lastSent) = (true, direction, heading, now);
         Replan(x, y, now);
-        return new Order(direction.Item1, direction.Item2, at.Item1, at.Item2);
+        if (onlyWithAWay && Simulating && _plans[^1].Path.Count < 2)
+        {
+            Walking = walked;
+            return Stop(now);
+        }
+        return new Order(direction.X, direction.Y, at.Item1, at.Item2);
     }
 }

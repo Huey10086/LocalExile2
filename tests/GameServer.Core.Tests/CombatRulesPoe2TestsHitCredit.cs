@@ -1,6 +1,7 @@
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.TestSupport;
 
 namespace GameServer.Core.Tests;
 
@@ -8,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// combat rules' misses. Two bow skills, First and Second, against still zombies with evasion.</summary>
 public class CombatRulesPoe2TestsHitCredit
 {
-    const uint First = InstanceGemsPoe2.FirstGemSkillId, Second = First + 1;
+    static readonly uint First = InstanceGemsPoe2.FirstGemSkillId, Second = InstanceGemsPoe2.GemSkillId(1);
     const string PowerOnKill = "skill_grant_X_power_charges_against_normal_and_magic_monsters",
         FrenzyOnKill = "skill_grant_X_frenzy_charges_against_normal_and_magic_monsters",
         EnduranceOnStun = "chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%",
@@ -19,7 +20,7 @@ public class CombatRulesPoe2TestsHitCredit
 
     // The start of a monster's evasion counter: at 5 % to hit, 99 lands the first attack and 0 misses it. The counter starts
     // anew when no attack met the monster for 3.33 s, and an attack that lands leaves it where the next one misses.
-    sealed class Counter : Random
+    sealed class Counter() : SteadyRandom(1)
     {
         public bool Lands = true;
         public int Landed;   // each attack that lands rolls for a critical hit
@@ -81,6 +82,19 @@ public class CombatRulesPoe2TestsHitCredit
             Assert.Equal((1, true), (_counter.Landed, Session.LastAttackMissed));
         }
 
+        // The same without the combat rules, so that both land, First's before Second's.
+        public void LandTogether()
+        {
+            Session.CombatRules = false;
+            Use(First, 0);
+            _now += 1.5;
+            Use(Second, 0);
+            int life = Session.MonsterLife(0);
+            Session.Tick(_now += 1.5);
+            Assert.InRange(Session.MonsterLife(0), 1, life - 150);
+            Assert.True(Session.MonsterHeavyStunned(0, _now));
+        }
+
         void Use(uint skill, int monster)
         {
             var (x, y) = monster == 0 ? (15, 0) : (0, 15);
@@ -135,6 +149,32 @@ public class CombatRulesPoe2TestsHitCredit
 
         Assert.InRange(fight.Session.MonsterLife(0), 1, 40);
         Assert.Equal(expected, fight.Charges(ChargeTypePoe2.Endurance));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void A_stun_gives_the_charges_of_its_own_skill_when_another_lands_in_the_same_tick(bool firstGives, int expected)
+    {
+        var gives = Stat(EnduranceOnStun, 100);
+        var fight = new Fight(330, firstGives ? gives : [], firstGives ? [] : gives, stun: 500);   // First's hit stuns, Second's lands after it
+
+        fight.LandTogether();
+
+        Assert.Equal(expected, fight.Charges(ChargeTypePoe2.Endurance));
+    }
+
+    // "Attack Hits Aggravate any Bleeding on targets which is older than {0} second".
+    [Fact]
+    public void An_attack_that_missed_aggravates_no_bleeding()
+    {
+        var fight = new Fight(5000, [], []);
+        fight.Session.BonusPlayerStats["aggravate_bleeding_older_than_ms_on_hit"] = 1000;
+        WornStats.Call(fight.Session, "SpellAddDot", 0, "bleeding", 1.0, 60.0, 0.0);
+        Assert.False(fight.Shoot(First, fresh: false));
+        Assert.False(fight.Session.MonsterBleedingAggravated(0));
+        Assert.True(fight.Shoot(First, fresh: true));
+        Assert.True(fight.Session.MonsterBleedingAggravated(0));
     }
 
     [Fact]

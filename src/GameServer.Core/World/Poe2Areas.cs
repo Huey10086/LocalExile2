@@ -14,17 +14,41 @@ public static class Poe2Areas
     /// <param name="Level">The area level: its monsters' level (the client logs "Generating level N area").</param>
     /// <param name="Town">A town's logins start in its middle, not by its first exit.</param>
     /// <param name="Act">WorldAreas +0x10 (the interludes are 6); Act 1's table leaves it 1.</param>
-    public sealed record Area(string Id, ushort Hash, byte Level, string[] Connections, bool Town = false, int Act = 1);
-
-    // No campaign character means the legacy direct-to-camp route. A Riverbank visit alone
-    // does not finish the introduction, even if the character levelled up before disconnecting.
-    public static ushort LoginArea(Accounts.Character? character)
+    /// <param name="LevelFlags">WorldAreas QuestFlags (+0x272): each one the character has raises the area's level by 1
+    /// (<see cref="AtLevel"/>).</param>
+    /// <param name="RequiredFlags">WorldAreas RequiredFlags (+0x4c): the quest flags travel from a town needs
+    /// (<see cref="Poe2Travel.Gate"/>). Act 1's table leaves them out.</param>
+    public sealed record Area(string Id, ushort Hash, byte Level, string[] Connections, bool Town = false, int Act = 1,
+        string[]? LevelFlags = null, string[]? RequiredFlags = null)
     {
+        /// <summary>The area as a character with <paramref name="questFlags"/> finds it: its level raised by 1 for each of
+        /// its <see cref="LevelFlags"/>, as the 1.0 client works out the level it shows (0x140d5e7d0: AreaLevel +0x26, then
+        /// +1 per QuestFlags entry every player has).</summary>
+        public Area AtLevel(IReadOnlyCollection<string>? questFlags) =>
+            LevelFlags is null || questFlags is null || LevelFlags.Count(questFlags.Contains) is not (> 0 and var raised) ? this
+                : this with { Level = (byte)Math.Min(byte.MaxValue, Level + raised) };
+    }
+
+    /// <summary>The towns (WorldAreas IsTown, 1.0 rows 128, 145, 183, 203, 228, 247 and 477): Id and HASH16. A character
+    /// shares them with everyone in its league, at seed 1 (<see cref="InstanceRegistry"/>).</summary>
+    public static readonly (string Id, ushort Hash)[] Towns =
+    [
+        ("G1_town", 0x3f70), ("G2_town", 0x6a61), ("G3_town", 0xf1ed), ("G4_town", 0xd423), ("G5_town", 0xf981), ("G6_town", 0xa973),
+        ("G_Endgame_Town", 0x196e),
+    ];
+
+    // The area a login enters, and its seed (0: none asked for). The area left, with the same seed: 32 of 32 logins in a client
+    // log of the official 1.0 game (2026-12-11 to 2026-12-20), in towns, campaign areas and maps, also hours later.
+    // No campaign character means the legacy direct-to-camp route. For a character saved before its area was: a Riverbank
+    // visit alone does not finish the introduction, even if the character levelled up before disconnecting.
+    public static (ushort Hash, uint Seed) LoginArea(Accounts.Character? character)
+    {
+        if (character?.Poe2LastArea is { } left) return (left.Area, left.Seed);
         bool riverbank = character is { AreaId: "G1_1", LastTown: null, Waypoints: null or { Count: 0 } }
             && (character.Level == 1 || character.QuestFlags?.Contains("Visited-G1_1") == true)
             && character.QuestFlags?.Any(f => f is "MillerDefeated" or "MillerRewardTaken"
                 || (f.StartsWith("Visited-", StringComparison.Ordinal) && f != "Visited-G1_1")) != true;
-        return ById(riverbank ? "G1_1" : "G1_town")!.Hash;
+        return (ById(riverbank ? "G1_1" : "G1_town")!.Hash, 0);
     }
 
     // On the 1.0 campaign dataset two seed-1 layouts fail to place overlap tiles.
@@ -48,8 +72,8 @@ public static class Poe2Areas
         new("G1_5", 0x42ef, 5, ["G1_4"]),
         new("G1_6", 0x21db, 6, ["G1_4", "G1_7"]),
         new("G1_7", 0xe911, 7, ["G1_6", "G1_8", "G1_11", "G1_8", "G1_9", "G1_9"]),
-        new("G1_8", 0x918a, 8, ["G1_7", "G1_7"]),
-        new("G1_9", 0x2bcc, 8, ["G1_7", "G1_7"]),
+        new("G1_8", 0x918a, 8, ["G1_7", "G1_7"], LevelFlags: ["Visited-G1_9"]),
+        new("G1_9", 0x2bcc, 8, ["G1_7", "G1_7"], LevelFlags: ["Visited-G1_8"]),
         new("G1_10", 0x65b2, 15, ["G1_4"]),
         new("G1_11", 0xa117, 10, ["G1_7", "G1_13_1", "G1_12"]),
         new("G1_12", 0xac89, 11, ["G1_11"]),
@@ -130,7 +154,9 @@ public static class Poe2Areas
     public const int EntrancePointReach = 40;
 
     static readonly HashSet<string> ExitTypes =
-        ["Metadata/MiscellaneousObjects/AreaTransition", "Metadata/MiscellaneousObjects/AreaTransition_Animate"];
+        ["Metadata/MiscellaneousObjects/AreaTransition", "Metadata/MiscellaneousObjects/AreaTransition_Animate",
+         // The Mastodon Badlands' way into the Lightless Passage: an AreaTransition_Animate and no more.
+         "Metadata/Terrain/Gallows/Act2/2_5/Objects/LightlessPassageTransition"];
     const string ArrivalType = "Metadata/MiscellaneousObjects/AreaTransition_Auto";
     /// <summary>How far an exit's arrival marker (AreaTransition_Auto, in the same room) can be: 14–18 cells in
     /// Clearfell's exit rooms.</summary>
@@ -138,9 +164,30 @@ public static class Poe2Areas
 
     /// <summary>A placed object; <paramref name="Height"/> is its room line's fixed height (world z, negative is up), null
     /// for none or unknown (a capture does not record it: <see cref="WithHeights"/>); <paramref name="Placement"/> tells
-    /// a boss from the others of its variety in the area (<see cref="Poe2Bosses.Place"/>), null for everything else.</summary>
+    /// a boss from the others of its variety in the area (<see cref="Poe2Bosses.Place"/>), null for everything else. <paramref name="Way"/> is what the level graph says an
+    /// area transition serves ("entranceK", "teleportN", "…disabled…": GameServer.Data's Poe2Transitions), null when
+    /// unknown; <paramref name="Target"/> the cell an open "teleportN" leads to within the area;
+    /// <paramref name="OpenFlag"/> the quest flag the transition's type is sent or shown with, <paramref name="Scripted"/> that a
+    /// script of the real server opens it, unknown here (both GameServer.Data's Poe2Transitions.OpeningOf);
+    /// <paramref name="OpenedBy"/> what opens it in the instance (<see cref="Poe2ScriptedWays"/>).</summary>
     public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null,
-        string? Placement = null);
+        string? Placement = null, string? Way = null, (int X, int Y)? Target = null, string? OpenFlag = null, bool Scripted = false,
+        string? OpenedBy = null);
+
+    /// <summary>Whether an object is a transition a player can take: one of the two plain types, or another type that extends
+    /// them (its line then has a way) and that no script opens.</summary>
+    public static bool IsExit(PlacedObject o) => ExitTypes.Contains(o.Type) || o.Way is not null && !o.Scripted;
+
+    /// <summary>The objects with the ways of <paramref name="generated"/> (the level generated at the same seed), by type
+    /// and cell: a walk-map capture records none.</summary>
+    public static IReadOnlyList<PlacedObject> WithWays(IReadOnlyList<PlacedObject> objects, IReadOnlyList<PlacedObject> generated)
+    {
+        var ways = new Dictionary<(string, int, int), PlacedObject>();
+        foreach (var g in generated)
+            if (g.Way is not null) ways.TryAdd((g.Type, g.X, g.Y), g);
+        return [.. objects.Select(o => o.Way is null && ways.TryGetValue((o.Type, o.X, o.Y), out var g) 
+            ? o with { Way = g.Way, Target = g.Target, OpenFlag = g.OpenFlag, Scripted = g.Scripted } : o)];
+    }
 
     /// <summary>The objects with the fixed heights of <paramref name="generated"/> (the level generated at the same seed):
     /// each object takes the height of the generated one of its type at its cell. A walk-map capture records no height,
@@ -181,14 +228,18 @@ public static class Poe2Areas
     public static bool ExitsRuled(Area area, IReadOnlyList<PlacedObject> objects)
     {
         var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
-        return objects.Where(o => ExitTypes.Contains(o.Type)).All(o => Rule(rules, o) is not null);
+        return objects.Where(IsExit).All(o => Rule(rules, o) is not null);
     }
+
+    static int? EntranceIndex(string? way) =>
+        way is not null && System.Text.RegularExpressions.Regex.Match(way, @"^entrance(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
 
     static string? Rule((string Fragment, string Destination)[] rules, PlacedObject o) =>
         rules.FirstOrDefault(r => (o.Room?.Contains(r.Fragment) ?? false) || (o.Model?.Contains(r.Fragment) ?? false)).Destination;
 
     /// <summary>The area's exits among its objects, each with its destination; one note per exit left out. A
-    /// hand-written rule (<see cref="ExitRules"/>) wins; else <paramref name="entrances"/> (room path → K, the level
+    /// hand-written rule (<see cref="ExitRules"/>) wins; else the way its own line serves (<see cref="PlacedObject.Way"/>);
+    /// else <paramref name="entrances"/> (room path → K, the level
     /// graph's "entranceK" of the exit's room, from the server's own generation of the level) gives the area's K-th
     /// connection. With <paramref name="roomTags"/> (room path → the graph's "uniqueXN" tag, wave 86), the transitions
     /// of rooms tagged with a letter pair up as in-area ways (<see cref="Poe2InAreaExits"/>), after the other exits.</summary>
@@ -202,16 +253,35 @@ public static class Poe2Areas
     /// the Act 3 camp's two exits by entrance1 and entrance2).</param>
     public static IReadOnlyList<AreaTransitionObjectPoe2> Exits(Area area, IReadOnlyList<PlacedObject> objects, List<string> notes,
         IReadOnlyDictionary<string, int>? entrances = null, IReadOnlyDictionary<string, string>? roomTags = null,
-        IReadOnlyDictionary<string, string>? roomDestinations = null, IReadOnlyList<(string Room, int Index, int X, int Y)>? entrancePoints = null)
+        IReadOnlyDictionary<string, string>? roomDestinations = null, IReadOnlyList<(string Room, int Index, int X, int Y)>? entrancePoints = null,
+        IReadOnlyDictionary<int, (int X, int Y)>? telepads = null)
     {
         var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
         var exits = new List<AreaTransitionObjectPoe2>();
+        objects = [.. objects.Select(o => Poe2ScriptedWays.Opened(area.Id, o, objects, telepads))];
         List<Poe2InAreaExits.End> inArea = roomTags is null ? [] : Poe2InAreaExits.Pair(objects, roomTags, notes);
-        foreach (var o in objects.Where(o => ExitTypes.Contains(o.Type)))
+        foreach (var o in objects.Where(o => o.Scripted))
+            notes.Add($"{o.Type.Split('/')[^1]} at ({o.X}, {o.Y}) in {o.Room?.Split('/')[^1]}: {o.Way}, opened by a script or a click; not created");
+        foreach (var o in objects.Where(IsExit))
         {
             if (inArea.Any(e => e.X == o.X && e.Y == o.Y && e.Room == o.Room)) continue;
             string where = $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y}) in {o.Room?.Split('/')[^1]}";
+            // The way the exit's own line serves. A closed teleport is an arena's way back in or out during the fight: no
+            // exit of the area, whatever else its room leads to.
+            if (o.Way is not null && o.Way.StartsWith("teleport", StringComparison.Ordinal))
+            {
+                notes.Add($"{where}: {o.Way}, {(o.Way.Contains("disabled") ? "closed" : "no telepad")}; not created");
+                continue;
+            }
+            // The plain exits a graph closes ("entrance2disabled", the way on from Ogham Village's gate) are served open.
+            if (!ExitTypes.Contains(o.Type) && o.Way!.Contains("disabled", StringComparison.Ordinal))
+            {
+                notes.Add($"{where}: {o.Way}, closed; not created");
+                continue;
+            }
             string? destination = Rule(rules, o);
+            if (destination is null && EntranceIndex(o.Way) is int own && own >= 1 && own <= area.Connections.Length)
+                destination = area.Connections[own - 1];
             if (destination is null && o.Room is not null && entrances is not null && entrances.TryGetValue(o.Room, out int k))
             {
                 if (k < 1 || k > area.Connections.Length) { notes.Add($"{where}: entrance{k}, but the area has {area.Connections.Length} connections; not created"); continue; }
@@ -227,8 +297,9 @@ public static class Poe2Areas
             if (destination is null) { notes.Add($"{where}: no destination known, not created"); continue; }
             if (ById(destination) is not { } to) { notes.Add($"{where}: {destination} is not served, not created"); continue; }
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
-            exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? exits.Count : null, Rotation: o.Rotation,
-                Model: o.Model));
+            // There it is the connection's, as the caravan's exits have it (Poe2Travel.CaravanDoors), where the line names one.
+            exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? EntranceIndex(o.Way) - 1 ?? exits.Count : null,
+                Rotation: o.Rotation, Model: o.Model, OpenFlag: o.OpenFlag, Way: o.Way, OpenedBy: o.OpenedBy));
         }
         // The client's exit index stays the one it had among all the ways out, the unused ones included.
         foreach (var ((areaId, destination), (x, y)) in MainExit)
@@ -247,24 +318,77 @@ public static class Poe2Areas
         return exits;
     }
 
-    /// <summary>Where a player coming from <paramref name="cameFrom"/> appears: the arrival marker by the exit back to it
+    /// <summary>Where a player coming from <paramref name="cameFrom"/> appears: the point the exit's own room names for it
+    /// ("entranceK" of its line's entrance, or "entrance"; <paramref name="points"/>), which nearly every way
+    /// out of a campaign area has, mostly 10 to 40 cells before the exit and walkable in all of them. That the official server arrives there is inferred from the
+    /// names. Without one: the arrival marker by the exit back to it
     /// when it stands on walkable ground, else a walkable cell a few cells from that exit (the town's gates have no
     /// marker; Clearfell's markers sit in the exit tiles' blocked border, 14 cells outside the walkable ground: a player
-    /// put there walked through walls on the server while the client held it back, live 2026-11-04); null when no exit
-    /// leads back.</summary>
+    /// put there walked through walls on the server while the client held it back, live 2026-11-04). Not by the ladder of the ship beside an Act 4 island,
+    /// which nothing served leads off, but where its row boat lands (<see cref="Poe2Travel.LandingType"/>). Null when no exit leads back, or none a player
+    /// can stand by.</summary>
     public static (int X, int Y)? Arrival(ushort cameFrom, IReadOnlyList<AreaTransitionObjectPoe2> exits,
-        IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable)
+        IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable, IReadOnlyList<Poe2Bosses.RoomPoint>? points = null)
     {
-        if (exits.FirstOrDefault(e => e.DestinationHash16 == cameFrom) is not { } back) return null;
+        // Of several, one its own line names an open entrance, else one no line names (G3_12: entrance1, not the doors of
+        // the boss's room), else a closed one.
+        if (exits.Where(e => e.DestinationHash16 == cameFrom).MinBy(e => e.Way is null ? 1 : e.Way.Contains("disabled", StringComparison.Ordinal) ? 2 : 0)
+            is not { } back) return null;
+        if (objects.Any(o => o.Type == Poe2Travel.ShipLadder && (o.X, o.Y) == (back.GridX, back.GridY))
+            && objects.FirstOrDefault(o => o.Type == Poe2Travel.LandingType) is { } landing) return Near(landing.X, landing.Y, walkable);
         var marker = objects.Where(o => o.Type == ArrivalType && Chebyshev(o.X, o.Y, back) <= ArrivalMarkerReach)
             .MinBy(o => Chebyshev(o.X, o.Y, back));
-        return marker is not null && (walkable is null || walkable(marker.X, marker.Y)) ? (marker.X, marker.Y) : Near(back.GridX, back.GridY, walkable);
+        if (walkable is null) return marker is not null ? (marker.X, marker.Y) : Near(back.GridX, back.GridY, null);
+        var trigger = InstanceSessionPoe2.ExitTrigger(back.GridX, back.GridY, walkable);
+        // No ground within reach of the exit (G5_1's way back to Act 4, "entrance1disabled", out at sea): not arrived at.
+        if (!walkable(trigger.X, trigger.Y)) return null;
+        if (EntrancePoint(back, trigger, objects, walkable, points) is { } named) return named;
+        return marker is not null && walkable(marker.X, marker.Y)
+            && Math.Max(Math.Abs(marker.X - trigger.X), Math.Abs(marker.Y - trigger.Y)) > InstanceSessionPoe2.ExitReach
+            ? (marker.X, marker.Y) : BesideTrigger(trigger, walkable);
+    }
+
+    // The walkable "entranceK" point of an exit's room for the entranceK its line serves, else the nearest "entrance", out of
+    // the exit's reach.
+    static (int X, int Y)? EntrancePoint(AreaTransitionObjectPoe2 exit, (int X, int Y) trigger, IReadOnlyList<PlacedObject> objects,
+        Func<int, int, bool> walkable, IReadOnlyList<Poe2Bosses.RoomPoint>? points)
+    {
+        if (points is null || objects.FirstOrDefault(o => o.X == exit.GridX && o.Y == exit.GridY && o.Way == exit.Way)?.Room is not { } room) return null;
+        string? numbered = EntranceIndex(exit.Way) is int k ? $"entrance{k}" : null;
+        return points.Where(p => p.Room == room && (p.Name == numbered || p.Name == "entrance") && walkable(p.X, p.Y)
+                && Math.Max(Math.Abs(p.X - trigger.X), Math.Abs(p.Y - trigger.Y)) > InstanceSessionPoe2.ExitReach)
+            .OrderBy(p => p.Name == numbered ? 0 : 1).ThenBy(p => Chebyshev(p.X, p.Y, exit)).Select(p => ((int X, int Y)?)(p.X, p.Y)).FirstOrDefault();
+    }
+
+    /// <summary>The first walkable cell on the squares 8 to 20 cells around the cell an exit is taken at, on the ground
+    /// joined to it there: that cell can be up to <see cref="InstanceSessionPoe2.MaxExitTriggerShift"/> cells from the
+    /// exit's own, so squares around the exit could end inside its reach. Null when that ground is smaller.</summary>
+    static (int X, int Y)? BesideTrigger((int X, int Y) trigger, Func<int, int, bool> walkable)
+    {
+        const int near = 8, far = 20;
+        var joined = new HashSet<(int X, int Y)> { trigger };
+        var next = new Queue<(int X, int Y)>(joined);
+        while (next.TryDequeue(out var c))
+        {
+            foreach (var (dx, dy) in ((int, int)[])[(1, 0), (-1, 0), (0, 1), (0, -1)])
+            {
+                var n = (X: c.X + dx, Y: c.Y + dy);
+                if (Math.Max(Math.Abs(n.X - trigger.X), Math.Abs(n.Y - trigger.Y)) <= far && walkable(n.X, n.Y) && joined.Add(n)) next.Enqueue(n);
+            }
+        }
+        for (int r = near; r <= far; r++)
+            for (int d = -r; d <= r; d++)
+                foreach (var cell in ((int, int)[])[(trigger.X + d, trigger.Y - r), (trigger.X + d, trigger.Y + r), (trigger.X - r, trigger.Y + d), (trigger.X + r, trigger.Y + d)])
+                    if (joined.Contains(cell)) return cell;
+        return null;
     }
 
     static int Chebyshev(int x, int y, AreaTransitionObjectPoe2 exit) => Math.Max(Math.Abs(x - exit.GridX), Math.Abs(y - exit.GridY));
 
     /// <summary>The first walkable cell on the squares 8 to 20 cells around (x, y), out of the exit's reach
-    /// (<see cref="InstanceSessionPoe2.ExitReach"/>); (x + 8, y) without a walk map.</summary>
+    /// (<see cref="InstanceSessionPoe2.ExitReach"/>); (x + 8, y) without a walk map. With none there (the camp's way to
+    /// the Riverbank, 24 cells inside the lumbermill's wall), those around the cell the exit is taken from, else that
+    /// cell.</summary>
     static (int X, int Y) Near(int x, int y, Func<int, int, bool>? walkable)
     {
         if (walkable is null) return (x + 8, y);
@@ -272,7 +396,8 @@ public static class Poe2Areas
             for (int d = -r; d <= r; d++)
                 foreach (var (cx, cy) in new[] { (x + d, y - r), (x + d, y + r), (x - r, y + d), (x + r, y + d) })
                     if (walkable(cx, cy)) return (cx, cy);
-        return (x, y);
+        var trigger = InstanceSessionPoe2.ExitTrigger(x, y, walkable);
+        return trigger == (x, y) ? trigger : Near(trigger.X, trigger.Y, walkable);
     }
 
     const string WaypointType = "Metadata/MiscellaneousObjects/Waypoint";
@@ -281,14 +406,24 @@ public static class Poe2Areas
     /// object (<see cref="Near"/>); null when the capture places none. Any waypoint type counts: the Grelwood's is
     /// Waypoint_LongActivationRadius (live 2026-11-30: matching only Waypoint put the player at the camp's spawn cell).</summary>
     public static (int X, int Y)? WaypointArrival(IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable) =>
-        objects.FirstOrDefault(o => o.Type == WaypointType || o.Type.StartsWith(WaypointType + "_", StringComparison.Ordinal)) is { } w
+        objects.FirstOrDefault(o => IsWaypointType(o.Type) && !o.Type.EndsWith(PastWaypoint, StringComparison.Ordinal)) is { } w
             ? Near(w.X, w.Y, walkable) : null;
+
+    /// <summary>Whether an object type is a waypoint: Waypoint.ot, its variants, and the Ziggurat Encampment's
+    /// (Terrain/Gallows/Act3/3_town/Objects: WaypointTimePresent.ot and WaypointTimePast.ot, which extend Waypoint.ot).</summary>
+    public static bool IsWaypointType(string type) => type[(type.LastIndexOf('/') + 1)..] is var name
+        && (name is "Waypoint" or "WaypointTimePresent" || name == PastWaypoint || name.StartsWith("Waypoint_", StringComparison.Ordinal));
+
+    /// <summary>The encampment's waypoint in the past (its MinimapIcon shows with G3InThePast, the other's hides): nobody
+    /// arrives at it.</summary>
+    public const string PastWaypoint = "WaypointTimePast";
 
     /// <summary>How a transfer's ticket left its area: <paramref name="From"/> (its HASH16) by an exit, or
     /// <paramref name="ByWaypoint"/> from the World panel (wave 27): the new connection arrives by the exit back, or by
     /// the destination's waypoint. Through a town portal (Poe2TownPortals): <paramref name="ByPortal"/>, arriving at
-    /// <paramref name="At"/> (the portal's cell, back in its instance) or else by the town's portal back.</summary>
-    public sealed record Transfer(ushort From, bool ByWaypoint = false, bool ByPortal = false, (int X, int Y)? At = null);
+    /// <paramref name="At"/> (the portal's cell, back in its instance) or else by the town's portal back.
+    /// <paramref name="Landing"/>: the named point its way ends at (<see cref="Poe2ScriptedWays.Opener.Landing"/>).</summary>
+    public sealed record Transfer(ushort From, bool ByWaypoint = false, bool ByPortal = false, (int X, int Y)? At = null, string? Landing = null);
 
     /// <summary>The area each transfer's ticket left; the new connection arrives accordingly. In memory: a Gateway
     /// restart drops the client to the login anyway.</summary>

@@ -43,21 +43,64 @@ public static class InstanceProtocolPoe2
     /// (<see cref="ActorSkillsPoe2"/>), so a granted skill is not selectable without it. u8 route, u8 merge (0 = replace
     /// the list, 0x1421386c0; else update entries, 0x142138af0), u8 count, then per entry: u32 skill id (big-endian),
     /// u8 (+4), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
-    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa), 3 bytes (+0xb; the client toggles them
-    /// through C→S 0x67), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
+    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa: the weapon sets the skill may
+    /// be used with, bit n = set n; <paramref name="setsOf"/>, else <see cref="AllWeaponSets"/>), 3 bytes (+0xb: <see cref="SkillSwitch"/>,
+    /// <paramref name="switchOf"/>), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
     /// On build 26744644 (case 0x142116218) the full list goes to 0x142148000 and a merge to 0x142148430, which only
     /// overwrites entries it finds by id: a merge cannot add a skill to the list (InstanceSessionPoe2.SkillListUpdate).
     /// </summary>
-    public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false)
+    public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false, Func<uint, SkillSwitch>? switchOf = null,
+        Func<uint, byte>? setsOf = null)
     {
         var w = new LoginWriter().U16(SkillListId).U8(0).U8(merge ? (byte)1 : (byte)0).U8(checked((byte)skills.Count));
         foreach (var (id, slots) in skills)
         {
             w.U32(id).U8(0);
             for (int i = 0; i < SkillBarSlotBytes; i++) w.U8((byte)(slots >> (8 * i)));
-            w.U8(0).U8(0).U8(0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
+            var on = switchOf?.Invoke(id) ?? default;
+            w.U8(0).U8(0).U8(setsOf?.Invoke(id) ?? AllWeaponSets).U8(on.Set1).U8(on.Set2).U8(on.Set3).Bytes(new byte[24]).Bytes(new byte[24]);
         }
         return w.ToArray();
+    }
+
+    /// <summary>The boxes "Used with weapon set N" of a skill, all ticked (each clears or sets its bit of the entry's +0xa,
+    /// 0x142522ae0). The gem panel (0x140be04f0) takes a set out of a gem's when the entry has neither the set's bit nor its
+    /// switch; without a set left it says "Not usable with current Weapon Set settings" and disables the icon, so no click on
+    /// it binds the skill or switches it on (live 2026-12-25). That a skill starts with every set is inferred from
+    /// the gem item's own mask, which the client's constructor sets to 7 (0x1421f67d5); the official value is not known.</summary>
+    public const byte AllWeaponSets = 7;
+
+    /// <summary>A persistent skill's switch in a skill list entry, per weapon set (+0xb: the client's 0x140bf90f0 reads the
+    /// byte of the set in hand): 0 = off, else on, for a minion skill how many minions. Off, the skill menu offers
+    /// "Activate" when the set's pool has the Spirit (0x140bf9170), else nothing; on, "Deactivate".</summary>
+    public readonly record struct SkillSwitch(byte Set1, byte Set2, byte Set3)
+    {
+        public static readonly SkillSwitch On = new(1, 1, 1);
+        public byte At(int weaponSet) => weaponSet switch { 0 => Set1, 1 => Set2, _ => Set3 };
+        public bool In(int weaponSet) => At(weaponSet) != 0;
+
+        /// <summary>The sets it is on for, bit n = set n.</summary>
+        public int Sets => (In(0) ? 1 : 0) | (In(1) ? 2 : 0) | (In(2) ? 4 : 0);
+        public static SkillSwitch Of(int sets, byte value = 1) =>
+            new((sets & 1) != 0 ? value : (byte)0, (sets & 2) != 0 ? value : (byte)0, (sets & 4) != 0 ? value : (byte)0);
+    }
+
+    public const ushort SkillConfigId = 0x67;
+
+    /// <summary>C→S 0x67 (1.0: wire 0x72, write 0x14215fd90; sent by 0x1424f8600 for all three weapon sets and by
+    /// 0x1424f87b0 for one, after the client set its own entry): one skill's whole entry as in <see cref="SkillList"/>
+    /// behind the route byte. Its weapon sets (+0xa) and its
+    /// switch are read here.</summary>
+    public static (uint SkillId, byte Sets, SkillSwitch Switch)? ReadSkillConfig(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < 7 || BinaryPrimitives.ReadUInt16BigEndian(m) != SkillConfigId) return null;
+        int at = 3 + 4 + 1 + SkillBarSlotBytes;
+        for (int optional = 0; optional < 2; optional++)
+        {
+            if (at >= m.Length) return null;
+            at += m[at] != 0 ? 2 : 1;
+        }
+        return m.Length == at + 1 + 3 + 48 ? (BinaryPrimitives.ReadUInt32BigEndian(m[3..]), (byte)(m[at] & AllWeaponSets), new(m[at + 1], m[at + 2], m[at + 3])) : null;
     }
 
     /// <summary>The skill entry's slot mask is 5 bytes: 40 skill bar slots.</summary>
@@ -100,6 +143,20 @@ public static class InstanceProtocolPoe2
     /// </summary>
     public static byte[] ChangeArea(ushort destinationHash16, byte u8 = 0) =>
         new LoginWriter().U16(ChangeAreaId).U8(0).U16(destinationHash16).U8(u8).ToArray();
+
+    /// <summary>S→C 0x28 (1.0: wire 0x2d, reader 0x14253b8b0): why the server ends the connection. Its handler (0x14250967e →
+    /// 0x142506c50) stores the code and the text and closes the socket itself.</summary>
+    public const ushort DisconnectId = 0x28;
+
+    /// <summary>The reason without a message. When the connection ends the client logs and shows "Abnormal disconnect: " with the
+    /// reason's text (0x1411d3150): the message's own, else the BackendErrors row of code - 1 (0x1411ce070). Only this code,
+    /// the one after the table's last (738 rows in 1.0, 742 in 1.0.1: 0x140148513), has no text, and then nothing is shown. A connection that just closes gets code 0xf,
+    /// "An unexpected disconnection occurred." (0x142509557). 0.5.5 compares with 0x2d2 (0x14101d6aa).</summary>
+    public static ushort NoDisconnectReason => Poe2Build.Is101 ? (ushort)0x2e7 : Poe2Build.Is100 ? (ushort)0x2e3 : (ushort)0x2d2;
+
+    /// <summary>S→C <see cref="DisconnectId"/>: u8 route, u16 code (a BackendErrors row + 1), the text to show in its place.</summary>
+    public static byte[] Disconnect(ushort code, string text = "") =>
+        new LoginWriter().U16(DisconnectId).U8(0).U16(code).WStr(text).ToArray();
 
     /// <summary>
     /// S→C 0x29 (reader 0x142152020, class size 0x98; handled by the in-game state's slot 0xf8, 0x14100b2a0, "Got

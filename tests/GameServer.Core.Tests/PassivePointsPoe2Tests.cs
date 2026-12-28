@@ -191,7 +191,7 @@ public class PassivePointsPoe2Tests
         session.Tick(1);
         var picked = session.Handle(Option(0), 1).Concat(session.Handle(Goodbye, 2)).ToList();
 
-        Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId, session.Sheet.Stats), picked);
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId, [.. session.Sheet.Stats, .. QuiverPoe2Tests.EmptyHands]), picked);
         Assert.Contains((SpiritKey, 30), session.Sheet.Stats);
         Assert.DoesNotContain(picked, m => m[1] == InstancePassivesPoe2.CharacterPassivesId && m[0] == 0);
     }

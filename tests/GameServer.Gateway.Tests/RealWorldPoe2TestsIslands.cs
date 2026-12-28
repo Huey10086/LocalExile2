@@ -13,10 +13,8 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
 {
     static string? SkipReason(bool later)
     {
-        string? stage = Environment.GetEnvironmentVariable("LE2_STAGE");
-        return string.IsNullOrWhiteSpace(stage) ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-            : !Poe2Build.Is100 ? "The staged data is for the PoE2 1.0 profile."
-            : later && !File.Exists(Path.Combine(stage, Poe2ServerObjects.LaterPath)) ? "The stage has no server-objects-later.json (install_data.py --later-acts)."
+        return RealWorldPoe2Tests.SkipReason is { } reason ? reason
+            : later && !LocalStage.Has(Poe2ServerObjects.LaterPath) ? "The stage has no server-objects-later.json (install_data.py --later-acts)."
             : null;
     }
 
@@ -29,7 +27,7 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
         (Poe2Travel.Enabled, Poe2Travel.Current) = (false, null);
     }
 
-    static string Stage(string file) => Path.Combine(Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!), file);
+    static string Stage(string file) => LocalStage.Of(file);
 
     sealed record Served(Poe2Areas.Area Area, IReadOnlyList<AreaTransitionObjectPoe2> Exits, IReadOnlyList<Poe2Areas.PlacedObject> Objects,
         ServerLevelsPoe2.AreaData Layout, Func<int, int, bool> Walkable)
@@ -76,26 +74,33 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
     [InlineData("G4_3_1", 1)]
     [InlineData("G4_7", 1)]
     [InlineData("G4_11_1a", 1)]
-    [InlineData("G4_11_1b", 1)]
+    [InlineData("G4_11_1b", 2)]   // seed 1 stops the generator, and the client (Agents/docs/re/011-level-generation.md)
     [InlineData("G4_14", 1)]
     public void A_ship_from_the_port_lands_at_the_row_boat(string id, uint seed)
     {
         var island = Open(id, seed);
         var boat = Assert.Single(island.Objects, o => o.Type == Poe2Travel.LandingType);
-        Assert.DoesNotContain(island.Objects, o => o.Type.Contains("/Waypoint", StringComparison.Ordinal));   // though WorldAreas says it has one
-        Assert.DoesNotContain(island.Exits, e => e.DestinationHash16 == Poe2Areas.ById("G4_town")!.Hash);
+        // The waypoint WorldAreas says it has is on the deck of the ship beside it, out of reach on foot.
+        var onDeck = Assert.Single(island.Objects, o => o.Type.Contains("/Waypoint", StringComparison.Ordinal));
+        Assert.EndsWith("/4_ship/Rooms/boat_01.arm", onDeck.Room);
+        // So is the only way back to the port, the ladder on that deck.
+        var ladder = Assert.Single(island.Exits, e => e.DestinationHash16 == Poe2Areas.ById("G4_town")!.Hash);
+        Assert.InRange(Distance((ladder.GridX, ladder.GridY), onDeck.X, onDeck.Y), 0, 100);
+        var ashore = island.Exits.Where(e => e != ladder).ToList();
 
         var at = island.ArriveFrom("G4_town");
 
         Assert.InRange(Distance(at, boat.X, boat.Y), 0, 16);
         Assert.Equal(at, island.ArriveFrom("G4_town", byWaypoint: true));
         var reached = island.Reached(at);
-        Assert.All(island.Exits, e => Assert.True(reached(e.GridX, e.GridY)));
+        Assert.False(reached(onDeck.X, onDeck.Y));
+        Assert.False(reached(ladder.GridX, ladder.GridY));
+        Assert.All(ashore, e => Assert.True(reached(e.GridX, e.GridY)));
         Assert.All(island.Objects.Where(o => o.Type.EndsWith("/Checkpoint", StringComparison.Ordinal)), o => Assert.True(reached(o.X, o.Y)));
         // On foot from the area behind it a player still comes by that exit.
         if (id != "G4_1_1") return;
         var back = island.ArriveFrom("G4_1_2");
-        var exit = Assert.Single(island.Exits);
+        var exit = Assert.Single(ashore);
         Assert.InRange(Distance(back, exit.GridX, exit.GridY), 0, 20);
         Assert.True(Distance(back, boat.X, boat.Y) > 500);
     }
@@ -109,15 +114,17 @@ public sealed class RealWorldPoe2TestsIslands(LocalBundles bundles) : IClassFixt
         Assert.InRange(Distance(at, waypoint.X, waypoint.Y), 0, 20);
         var reached = port.Reached(at);
 
-        // The port's people as the Gateway serves them by default: Makoru is among them, on ground of its own.
+        // The port's people as the Gateway serves them by default: Makoru is among them, on her ship at anchor, ground of its
+        // own, and on the one at the pier.
         var notes = new List<string>();
         var types = Poe2ServerObjects.WithLater(Poe2ServerObjects.Load(Stage(Poe2ServerObjects.DefaultPath)),
             Poe2ServerObjects.LoadLater(Stage(Poe2ServerObjects.LaterPath)), liveLayoutsOnly: true, notes);
         var placed = Poe2ServerObjects.InArea(Poe2Areas.WithTileNpcs(port.Objects, port.Layout.TileNpcs), types, notes);
         ServerObjectPoe2 One(string name) => Assert.Single(placed, o => o.TypePath == "Metadata/NPC/Four_Act4/" + name);
-        var makoru = One("LilyRothsCrew/BoatCaptainFemale");
-        Assert.True(port.Walkable(makoru.GridX, makoru.GridY));
-        Assert.False(reached(makoru.GridX, makoru.GridY));
+        var captains = placed.Where(o => o.TypePath == "Metadata/NPC/Four_Act4/LilyRothsCrew/BoatCaptainFemale").ToList();
+        Assert.All(captains, c => Assert.True(port.Walkable(c.GridX, c.GridY)));
+        var makoru = Assert.Single(captains, c => !reached(c.GridX, c.GridY));
+        Assert.Single(captains, c => reached(c.GridX, c.GridY));
         Assert.True(reached(One("KaruiWarshipCaptain").GridX, One("KaruiWarshipCaptain").GridY));
 
         // Her talk that sets sail asks for the Boat Charter. Those who offer it (Rog, Alva) are not served by default.

@@ -14,6 +14,9 @@ namespace GameServer.Data.Terrain.Generation;
 /// beside Biomes; empty: none given). 246 rows, 166 maps;</item>
 /// <item>EndgameMapBiomes (0xa0): Id +0, WorldArea +0x30, BossWorldArea +0x40. Water, Mountain, Grass, Forest, Swamp,
 /// Desert, the four cities, Ocean, Island, OriathCity;</item>
+/// <item>1.0 only: EndgameMaps (0xf9) ObjectiveDescription +0x94, a row of ClientStrings2 (Id +0): what completes a special
+/// area. MonsterVarieties (0x416) Name +0x110: "[DNT-UNUSED] Dog Trader", an NPC that stands in as the boss of areas the game
+/// does not offer (MapInferno, MapVaalVillage), is no boss here;</item>
 /// <item>MapTiers (0x10): Tier +0, Level +4 (1 → 65 ... 16 → 80).</item>
 /// </list>
 /// </summary>
@@ -28,11 +31,12 @@ public static class Poe2EndgameData
     {
         byte[]? Table(string name) => read($"Data/Balance/{name}.datc64") ?? read($"Data/{name}.datc64");
         if (Table("WorldAreas") is not { } worldAreas || Table("EndgameMaps") is not { } endgameMaps) return null;
-        return Build(worldAreas, endgameMaps, Table("EndgameMapLocations"), Table("EndgameMapBiomes"), Table("MapTiers"), Table("MonsterVarieties"));
+        return Build(worldAreas, endgameMaps, Table("EndgameMapLocations"), Table("EndgameMapBiomes"), Table("MapTiers"), Table("MonsterVarieties"), Table("ClientStrings2"));
     }
 
     /// <summary>Builds the endgame from the tables' bytes (the optional ones may be null).</summary>
-    public static Endgame? Build(byte[] worldAreas, byte[] endgameMaps, byte[]? locations, byte[]? biomes, byte[]? mapTiers, byte[]? varieties)
+    public static Endgame? Build(byte[] worldAreas, byte[] endgameMaps, byte[]? locations, byte[]? biomes, byte[]? mapTiers, byte[]? varieties,
+        byte[]? strings = null)
     {
         var wa = new RawDat(worldAreas);
         var em = new RawDat(endgameMaps);
@@ -71,7 +75,8 @@ public static class Poe2EndgameData
                 {
                     if (bs[i] < 0 || bs[i] >= biomeIds.Count) continue;
                     // No weights at all: each biome 100; a shorter list leaves the rest at 0 (never spawned).
-                    int weight = ws.Length == 0 ? 100 : i < ws.Length ? ws[i] : 0;
+                    // The game's go up to 200; the limit keeps their sum within an int whatever the table says.
+                    int weight = ws.Length == 0 ? 100 : i < ws.Length ? Math.Min(ws[i], 1_000_000) : 0;
                     w[biomeIds[bs[i]]] = Math.Max(w.GetValueOrDefault(biomeIds[bs[i]]), weight);
                 }
             }
@@ -79,6 +84,7 @@ public static class Poe2EndgameData
 
         var mv = varieties is null ? null : new RawDat(varieties);
         string[] varietyIds = mv is null ? [] : [.. Enumerable.Range(0, mv.Count).Select(r => mv.String(r, 0))];
+        bool Unused(int row) => mv is { RowSize: 0x416 } && mv.String(row, 0x110).StartsWith("[DNT-UNUSED]", StringComparison.Ordinal);
         var bosses = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         var areas = new List<Poe2Areas.Area>();
         foreach (int row in mapAreas.Distinct())
@@ -89,14 +95,22 @@ public static class Poe2EndgameData
             if (topologies == 0) continue;
             if (wa.RowSize >= 0xac)
             {
-                var list = wa.RefList(row, 0x9c).Where(v => v >= 0 && v < varietyIds.Length).Select(v => varietyIds[v]).ToList();
+                var list = wa.RefList(row, 0x9c).Where(v => v >= 0 && v < varietyIds.Length && !Unused(v)).Select(v => varietyIds[v]).ToList();
                 if (list.Count > 0) bosses[id] = list;
             }
             areas.Add(new Poe2Areas.Area(id, wa.U16(row, 0x2a), (byte)Math.Clamp(wa.I32(row, 0x26), 1, 255), [], town, 10));
         }
 
+        var objectives = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (strings is not null && em.RowSize == 0xf9)
+        {
+            var s = new RawDat(strings);
+            for (int r = 0; r < em.Count; r++)
+                if (AreaId(mapAreas[r]) is { } id && em.Ref(r, 0x94) is int text and >= 0 && text < s.Count) objectives[id] = s.String(text, 0);
+        }
+
         var tiers = new Dictionary<int, int>();
-        if (mapTiers is { Length: >= 12 })
+        if (mapTiers is not null)
         {
             var t = new RawDat(mapTiers);
             // Only keep tiers supported by MapRun and levels usable by the encounter. A bad duplicate must not
@@ -110,7 +124,7 @@ public static class Poe2EndgameData
 
         var maps = weights.Where(kv => kv.Key != hub && areas.Any(a => a.Id == kv.Key))
             .Select(kv => new Poe2Atlas.MapChoice(kv.Key, kv.Value)).OrderBy(m => m.Area, StringComparer.Ordinal).ToList();
-        var rules = new Poe2Atlas.Rules(hub, landBiomes.Count > 0 ? landBiomes : biomeIds, maps, bosses);
+        var rules = new Poe2Atlas.Rules(hub, landBiomes.Count > 0 ? landBiomes : biomeIds, maps, bosses, objectives);
         return new Endgame(rules, tiers.Count > 0 ? new Poe2Waystones.Tiers(tiers) : Poe2Waystones.Tiers.Default, areas);
     }
 }

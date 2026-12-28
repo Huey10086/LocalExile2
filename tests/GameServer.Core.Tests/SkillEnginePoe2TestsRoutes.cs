@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// against what a session does with the same gem.</summary>
 public class SkillEnginePoe2TestsRoutes
 {
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 100_000;
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
@@ -134,9 +134,9 @@ public class SkillEnginePoe2TestsRoutes
     }
 
     [Fact]
-    public void An_unsupported_skill_swings_the_weapon_or_raises_unearths_minion()
+    public void An_unsupported_skill_plays_its_action_alone()
     {
-        Assert.Equal((100, 0, true), Use(Buff));
-        Assert.True(Use(Totem) is { Lost: 0, Minions: > 0 });
+        Assert.Equal((0, 0, true), Use(Buff));                       // no attack: its action, and no swing of the weapon
+        Assert.Equal((0, 0, true), Use(Totem));                      // nor another skill's minion
     }
 }

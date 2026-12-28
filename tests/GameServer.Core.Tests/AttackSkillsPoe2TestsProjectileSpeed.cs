@@ -9,7 +9,8 @@ namespace GameServer.Core.Tests;
 /// of the attack changes.</summary>
 public class AttackSkillsPoe2TestsProjectileSpeed
 {
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId, SkillSlots = 63, Player = InstanceSessionPoe2.DefaultPlayerId;
+    const uint SkillSlots = 63, Player = InstanceSessionPoe2.DefaultPlayerId;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 100_000, Faster = 4001, Slower = 4002, Stopped = 4003;
     const double Speed = InstanceSessionPoe2.ProjectileCellsPerSecond, Tick = 0.001;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
@@ -137,7 +138,7 @@ public class AttackSkillsPoe2TestsProjectileSpeed
         var gem = Attack(Arrow, projectiles);
         var ranges = new[] { new int[0], [Faster], [Slower] }.Select(s =>
         {
-            var range = new Range(gem, s, null, (203, 200)).Shoot(x: 3, hold: true).To(4, 0.01);
+            var range = new Range(gem, s, null, (212, 200)).Shoot(x: 12, hold: true).To(4, 0.01);
             range.Session.Handle(Release, 4);
             return range.To(6, 0.01);
         }).ToList();
@@ -145,7 +146,8 @@ public class AttackSkillsPoe2TestsProjectileSpeed
         foreach (var range in ranges)
         {
             Assert.Equal(ranges[0].Starts, range.Starts);
-            Assert.Equal(ranges[0].Starts.Count * projectiles * 10, Life - range.Session.MonsterLife(0));
+            // A volley strikes an enemy once, however many of its arrows meet it (VolleyHitsPoe2).
+            Assert.Equal(ranges[0].Starts.Count * 10, Life - range.Session.MonsterLife(0));
         }
     }
 

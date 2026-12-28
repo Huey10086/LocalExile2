@@ -10,10 +10,10 @@ namespace GameServer.Core.World;
 /// MonsterIncreasedSpeedAura1 → 79 → 104 <c>monster_mod_speed</c>, MonsterEnergyShieldAura1 → 86 → 107
 /// <c>monster_aura_energy_shield</c>, MonsterResistanceAura1 → 84 → 106 <c>monster_aura_resists</c>, each radius 50.
 /// The templates' <c>_4</c> is [1, 2] for these (allies) and [3] for the ones that hit the player (Temporal 1885
-/// <c>archnemesis_time_bubble</c> r 32, Hinder 1407 <c>generic_buff_aura</c> r 36, Prevent Recovery 110
+/// <c>archnemesis_time_bubble</c> r 32, Hinder 385 (build 27491293) <c>generic_buff_aura</c> r 36, Prevent Recovery 110
 /// <c>monster_aura_executioner</c> r 42, Flask Removal 1881 <c>monster_flask_drain_aura</c> r 36): read as the side the
-/// aura affects. Of the enemy auras the server plays Hinder (<see cref="Hinders"/>); the others need player systems it
-/// lacks (action speed, recovery cap, flask charge drain) and do not roll.</item>
+/// aura affects. Of the enemy auras the server plays Hinder (<see cref="Hinders"/>); the others have no counterpart here
+/// (the bubble's action speed, recovery cap, flask charge drain) and do not roll.</item>
 /// <item><b>Grounds</b> (Mods MonsterMetadata: a daemon the official server spawns): "Heated" / "Frosted" /
 /// "Electrocuting" (MonsterBurning/Chilled/ShockedGroundOnDeath1, <c>GroundOnDeath/*DaemonParent</c>) lay a ground where
 /// the monster dies; "of Flames" / "of Ice" / "of Electricity" (Monster*GroundTrail1, <c>Archnemesis/*WalkerDaemon</c>)
@@ -25,7 +25,7 @@ namespace GameServer.Core.World;
 /// </list>
 /// The client's text for these mods is in <c>data/statdescriptions/monster_stat_descriptions.csd</c>
 /// ("Burns Ground on Death", "Chills Ground on Death", ...) and its art in the daemons' client .ot
-/// (<c>MonsterModBurningGroundBuildup</c> effect packs), which the server does not send.
+/// (<c>MonsterModBurningGroundBuildup</c> effect packs), sent with Game_POE2_MONSTER_WARNINGS=1 (InstanceSessionPoe2.Warnings.cs).
 /// </summary>
 public static class Poe2MonsterModEffects
 {
@@ -60,6 +60,9 @@ public static class Poe2MonsterModEffects
     /// <summary>Whether a mod is the aura that hinders the player.</summary>
     public static bool Hinders(Poe2MonsterRarity.Mod mod) => mod.Id == HinderAuraMod;
 
+    /// <summary>The aura that hinders the player.</summary>
+    public static readonly Aura HinderAura = new("generic_buff_aura", 36, false);
+
     /// <summary>The grounds (on death from rows 6969 / 7087; the trails ours).</summary>
     public static readonly IReadOnlyDictionary<string, Ground> Grounds = new Dictionary<string, Ground>(StringComparer.Ordinal)
     {
@@ -85,22 +88,28 @@ public static class Poe2MonsterModEffects
     public static Aura? AuraOf(Poe2MonsterRarity.Mod mod) =>
         mod.AuraBuff is { } buff ? new Aura(buff, mod.AuraRadius, mod.AuraAllies) : Auras.GetValueOrDefault(mod.Id);
 
+    /// <summary>"MonsterHealingNova1" (InstanceSessionPoe2.MonsterRecovery).</summary>
+    public const string HealingNova = "MonsterHealingNova1";
+
     /// <summary>Whether a mod that needs more than its stats (a buff, a daemon, no stats) has a server counterpart here and
-    /// may roll with <c>Game_POE2_MONSTER_MODS=1</c>: an allied aura, the Hinder aura or a ground.</summary>
-    public static bool Supported(Poe2MonsterRarity.Mod mod) => Grounds.ContainsKey(mod.Id) || Hinders(mod) || AuraOf(mod) is { Allies: true };
+    /// may roll with <c>Game_POE2_MONSTER_MODS=1</c>: an allied aura, the Hinder aura, a ground or the Healing Nova.</summary>
+    public static bool Supported(Poe2MonsterRarity.Mod mod) => mod.Id == HealingNova || Hinders(mod) || Grounds.ContainsKey(mod.Id) || AuraOf(mod) is { Allies: true };
 
     // ---- Stats -----------------------------------------------------------------------------------------------------
 
     /// <summary>A monster's resistance to a damage type from its mods (percent): the type's
     /// <c>base_*_damage_resistance_%</c>, plus <c>base_resist_all_elements_%</c> for fire, cold and lightning; capped at
     /// 75 + the type's <c>base_maximum_*_damage_resistance_%</c> (PoE's monster cap). Physical: 0.</summary>
-    public static int Resistance(Func<string, int> stat, Poe2DamageType type)
+    /// <param name="added">What else is in the sum before the cap (percent): its base, its curses (below 0) and, taken off last, its
+    /// exposures. The client caps last (1.0: 0x14271f680 the sum, 0x14271f8f0 at least −200 and at most the maximum, itself at most 90),
+    /// so a lowering eats what lies above the cap first.</param>
+    public static int Resistance(Func<string, int> stat, Poe2DamageType type, int added = 0)
     {
         string? name = TypeName(type);
         if (name is null) return 0;
-        int res = stat($"base_{name}_damage_resistance_%");
+        int res = stat($"base_{name}_damage_resistance_%") + added;
         if (type is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning) res += stat("base_resist_all_elements_%");
-        return Math.Min(res, MaximumResistance + stat($"base_maximum_{name}_damage_resistance_%"));
+        return Poe2CombatRules.CappedResistance(res, MaximumResistance + stat($"base_maximum_{name}_damage_resistance_%"));
     }
 
     /// <summary>The monsters' resistance cap before mods (PoE's 75 %).</summary>
@@ -149,7 +158,14 @@ public static class Poe2MonsterModEffects
     /// <summary>The stun threshold's factor: (1 + <c>stun_threshold_+%</c>) × (1 + <c>poise_threshold_+%_final_from_rarity</c>)
     /// ("of Stone Skin" 3.5; a magic monster 1.26, a rare 2.25, a unique 6).</summary>
     public static double StunThresholdFactor(Func<string, int> stat) =>
-        Math.Max(0.1, (1 + stat("stun_threshold_+%") / 100.0) * (1 + stat("poise_threshold_+%_final_from_rarity") / 100.0));
+        Math.Max(0.1, OwnStunThreshold(stat) * RarityPoise(stat));
+
+    /// <summary>The part of it that is the stun's alone: 1 + <c>stun_threshold_+%</c>.</summary>
+    public static double OwnStunThreshold(Func<string, int> stat) => Math.Max(0.1, 1 + stat("stun_threshold_+%") / 100.0);
+
+    /// <summary>The part the poise threshold itself has, and so all four bars: 1 + <c>poise_threshold_+%_final_from_rarity</c>
+    /// (1.0's intermediary_poise_threshold, 0x142643be0).</summary>
+    public static double RarityPoise(Func<string, int> stat) => Math.Max(0.1, 1 + stat("poise_threshold_+%_final_from_rarity") / 100.0);
 
     /// <summary>An aura's more damage on a monster whose own increased damage is <paramref name="increased"/> (damage_+% +
     /// physical_damage_+%, already in its attack): (1 + (increased + aura) / 100) / (1 + increased / 100).</summary>

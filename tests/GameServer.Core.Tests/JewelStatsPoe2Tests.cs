@@ -5,8 +5,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-[Collection(nameof(Poe2Uniques))]
-public class JewelStatsPoe2Tests
+[Collection(SharedState.Name)]
+public class JewelStatsPoe2Tests : SharedState
 {
     static readonly Poe2Items.ItemType Blade = new("Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/FourTwoHandSwordUnique3",
         2019, "Primordial Blade", 168880640, 2, 4, 90, 4959, ["Base", "LocalStats", "Mods", "Wieldable", "Weapon", "Sockets"],
@@ -104,14 +104,14 @@ public class JewelStatsPoe2Tests
             var session = new InstanceSessionPoe2(player, itemTypes: Types.Values.ToDictionary(t => t.Id), items: [sword],
                 gemTable: table, gems: gems);
             session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
-            GrantedSkillPoe2 Gem(uint slot) => session.PlayerSkills.Single(s => s.Id == InstanceGemsPoe2.FirstGemSkillId + slot);
+            GrantedSkillPoe2 Gem(int slot) => session.PlayerSkills.Single(s => s.Id == InstanceGemsPoe2.GemSkillId(slot));
             int Cost() => Gem(0).Stats!.Single(s => s.Key == InstanceGemsPoe2.ManaCostStat).Value;
             Assert.Equal((20739u, 32), (Gem(0).EffectsPerLevelRow, Cost()));
             Assert.Equal(26514u, Assert.Single(Gem(0).AdditionalStatSetRows!));
             Assert.Equal(20734u, Gem(1).EffectsPerLevelRow);
             Assert.Equal(29661u, session.PlayerSkills.Single(s => s.Id == Poe2StartingSkills.WeaponGrantedSkillId).EffectsPerLevelRow);
             session.Handle([0, 0xfe, 0, 1], 1);
-            Assert.Equal((20734u, 22), (Gem(0).EffectsPerLevelRow, Cost()));
+            Assert.Equal((20734u, 21), (Gem(0).EffectsPerLevelRow, Cost()));     // 18 × 1.2 = 21.6, cut
             session.Handle([0, 0xfe, 0, 0], 2);
             Assert.Equal((20739u, 32), (Gem(0).EffectsPerLevelRow, Cost()));
             Assert.Equal(gems, session.Gems);

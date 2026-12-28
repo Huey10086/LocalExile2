@@ -6,7 +6,7 @@ namespace GameServer.Gateway.Tests;
 /// <summary>PoE2: which checkpoints are lit when a character enters (PORTING-POE2.md, "Boss checkpoints"). A campaign
 /// area's are saved with the character; an endgame map's belong to its instance, as each run is a new one. The served
 /// areas are global: this class shares the endgame collection and clears them after.</summary>
-[Collection(nameof(EndgamePoe2Tests))]
+[Collection(SharedState.Name)]
 public class MapCheckpointsPoe2Tests : IDisposable
 {
     const ushort Clearfell = 0x9875, Crypt = 0x4444;

@@ -100,6 +100,9 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
     /// <summary>How many spawn locations the room has (its first point list, room data +0x188, 0x30 bytes each).</summary>
     public int PointCount { get; init; }
 
+    /// <summary>How many entries the room's dictionary has.</summary>
+    public int DictionaryCount { get; init; } = int.MaxValue;
+
     /// <summary>The room's unit overlap (room data +1, header after version 21).</summary>
     public int Overlap { get; init; }
 
@@ -139,6 +142,12 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
 
     /// <summary>A file's bytes as they are (tables), uncached.</summary>
     public byte[]? Raw(string path) => read(path);
+
+    readonly Dictionary<string, bool> _exists = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the game files hold <paramref name="path"/>.</summary>
+    public bool Exists(string path) =>
+        _exists.TryGetValue(path, out bool known) ? known : _exists[path] = read(path) is not null;
 
     public GroundType? Ground(string? path) => path is null ? null : Get("gt", path, d =>
     {
@@ -227,6 +236,21 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     }
 
     readonly Dictionary<string, int> _walkFlags = new(StringComparer.OrdinalIgnoreCase);
+
+    readonly Dictionary<string, byte> _layers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Tile data +0x170 (<see cref="TileWalk.LayerOf"/>), the base tile's for a tile without one of its own.</summary>
+    public byte Layer(string path)
+    {
+        if (_layers.TryGetValue(path, out byte known)) return known;
+        byte layer = 0;
+        if (read(path) is { } data)
+        {
+            TileWalk.FlagsAt(data, out var baseTile, out _);
+            layer = TileWalk.LayerOf(data) ?? (baseTile is null ? (byte)0 : Layer(baseTile));
+        }
+        return _layers[path] = layer;
+    }
 
     readonly Dictionary<string, bool> _transitionTiles = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, bool> _transitionTypes = new(StringComparer.OrdinalIgnoreCase);
@@ -371,13 +395,13 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         // fields the file gives itself, in this order from byte 5: bit 3 its own tag and key (as above, 50 bytes), bit 1
         // a string (the file's own .tmd), bit 2 a string (setter +0x50, not read by the generator), bit 5 its orientation
         // restriction byte (setter +0x58, tile data +0x171; its unique-mesh data follows later). Bit 4 marks its packed
-        // sub-tiles (its hull, with a size the key gives), which the generator does not read. Bits 0 and 6 are not
-        // ported (Breach tower and Lake tiles have 0x2a / 0x1c, 2026-10-27).
+        // sub-tiles (its hull, with a size the key gives), which the generator does not read. Bit 6 is a list of string
+        // pairs at the end of the file (PoE2, from version 15), which the client reads and drops.
         if (Str(0) is { } basePath)
         {
             byte own = h[4];
-            if ((own & ~0x3f) != 0) throw new NotSupportedException($"{path}: a tile over a base tile with fields 0x{own:x2} of its own is not ported");
-            // Bit 0: its mesh (u32) first, and later its own vertex blocks; then bit 3's tag and key (or bit 4's 2-byte size),
+            if ((own & ~0x7f) != 0) throw new NotSupportedException($"{path}: a tile over a base tile with fields 0x{own:x2} of its own is not ported");
+            // Bit 0: its mesh (u32) first; then bit 3's tag and key (or bit 4's 2-byte size),
             // then the u16 vertex-flags word, then (bit 5) the restriction byte.
             int keyAt = 5 + ((own & 1) != 0 ? 4 : 0);
             int flagsAt = keyAt + ((own & 8) != 0 ? 50 : (own & 0x10) != 0 ? 2 : 0);
@@ -386,15 +410,21 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             var (ownTag, ownKey, ownRaw) = (own & 8) != 0 ? TagAndKey(keyAt) : (baseTile.Tag, baseTile.Key, baseTile.KeyGrounds);
             string?[] ownGrounds = baseTile.VertexGrounds;
             sbyte[] ownHeights = baseTile.VertexHeights;
-            if ((own & 9) != 0 && flagsAt + 2 <= h.Length)
+            // A tile with a key of its own has vertices of its own: blocks the word leaves out are empty, not the base
+            // tile's (PoE2 1.0 0x142d949b3 builds them blank and always hands them to 0x1421813e0, which clears the
+            // old ones first; G5_11's StatueNoShadow_01.tdt over Statue_01.tdt).
+            if ((own & 8) != 0)
             {
-                ushort vf = BinaryPrimitives.ReadUInt16LittleEndian(h.AsSpan(flagsAt));
-                var (vg, vh) = (vf & 2) != 0 ? VertexBlock(h, table.Length, ownKey.Width, ownKey.Height, (vf & 1) != 0, (own & 8) != 0 ? keyAt : 8, overBase: true)
-                    : (vf & 1) != 0 ? (null, HeightBlock(h, table.Length, ownKey)) : (null, null);
-                // Blocks the word leaves out stay the base tile's (the Theatre's BackStageThickWall_St_05, its own mesh
-                // over St_01 with the word 0, keeps St_01's black_inside_wall vertices).
-                if (vg is not null) ownGrounds = [.. vg.Select(o => o == uint.MaxValue ? null : TableString(table, o))];
-                if (vh is not null) ownHeights = vh;
+                ushort word = BinaryPrimitives.ReadUInt16LittleEndian(h.AsSpan(flagsAt));
+                (ownGrounds, ownHeights) = ([], []);
+                if ((word & 3) != 0)
+                {
+                    int verticesAt = TileWalk.VerticesAt(data);
+                    if (verticesAt <= 0) throw new InvalidDataException($"{path}: its vertices were not found");
+                    var (vg, vh) = Vertices(data, verticesAt, word, ownKey);
+                    if (vg is not null) ownGrounds = [.. vg.Select(o => o == uint.MaxValue ? null : TableString(table, o))];
+                    if (vh is not null) ownHeights = vh;
+                }
             }
             if (ownKey.Width != baseTile.Width || ownKey.Height != baseTile.Height)
                 throw new NotSupportedException($"{path}: a tile over a base tile of another size is not ported");
@@ -408,14 +438,19 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 VertexGrounds = ownGrounds,
                 VertexHeights = ownHeights,
                 Restriction = (own & 0x20) != 0 && at < h.Length ? h[at] : baseTile.Restriction,
-                ObjectsFile = table.Split('\0').FirstOrDefault(x => x.EndsWith(".tmd", StringComparison.OrdinalIgnoreCase)) ?? baseTile.ObjectsFile,
+                // Bit 1: the file gives the .tmd itself, and an empty name is none (1.0 0x142d93f40; the broken lawn's "_blank"
+                // tiles drop the base tile's spawner with it).
+                ObjectsFile = table.Split('\0').FirstOrDefault(x => x.EndsWith(".tmd", StringComparison.OrdinalIgnoreCase)) ?? ((own & 2) != 0 ? null : baseTile.ObjectsFile),
                 NoMeshObjects = (own & 3) == 0,
             };
         }
         var (tag, key, rawGrounds) = TagAndKey(8);
         // The u16 after the key says which vertex blocks the tile has (bit 2 grounds, bit 1 heights).
         ushort flags = h.Length >= 60 ? BinaryPrimitives.ReadUInt16LittleEndian(h.AsSpan(58)) : (ushort)0;
-        var (grounds, heights) = (flags & 2) != 0 ? VertexBlock(h, table.Length, key.Width, key.Height, (flags & 1) != 0)
+        // Read front to back (TileWalk.VerticesAt); a file that does not read that way is searched for the block.
+        var (grounds, heights) = TileWalk.VerticesAt(data) is > 0 and var blockAt && Vertices(data, blockAt, flags, key) is var block &&
+            (block.Grounds is null || block.Grounds.All(o => o == uint.MaxValue || o < table.Length)) ? block
+            : (flags & 2) != 0 ? VertexBlock(h, table.Length, key.Width, key.Height, (flags & 1) != 0)
             : (flags & 1) != 0 ? (null, HeightBlock(h, table.Length, key)) : (null, null);
         // 0x1429f31a0: from version 10, a tile without a base tile has one more byte after the flags word, its
         // orientation restriction mask (tile data +0x171, set by 0x141d7d7e0).
@@ -440,22 +475,30 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return s.Length == 0 ? null : s;
     }
 
+    /// <summary>The vertex block at its offset in the file (<see cref="TileWalk.VerticesAt"/>), null for what the flags
+    /// word leaves out.</summary>
+    static (uint[]? Grounds, sbyte[]? Heights) Vertices(byte[] data, int at, ushort flags, TileKey key)
+    {
+        int n = (key.Width + 1) * (key.Height + 1), heightsAt = at + ((flags & 2) != 0 ? 4 * n : 0);
+        if (heightsAt + ((flags & 1) != 0 ? n : 0) > data.Length) return (null, null);
+        return ((flags & 2) == 0 ? null : [.. Enumerable.Range(0, n).Select(i => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at + 4 * i)))],
+            (flags & 1) == 0 ? null : [.. data.AsSpan(heightsAt, n).ToArray().Select(b => (sbyte)b)]);
+    }
+
     /// <summary>The vertex block of a .tdt (<c>0x1429f31a0</c>: (w + 1) × (h + 1) u32 ground strings when the flags
     /// word has bit 2, then as many i8 heights with bit 1, then two u32 strings and a byte). It follows the sub-tile
-    /// records, whose packing (<c>0x1429f59a0</c>) is not ported, so the block is found by a scan from the end: the
+    /// records; for a file those do not read in, the block is found by a scan from the end: the
     /// last place where every value is a string offset and the four corners are the key's corner grounds (the header's,
     /// grounds left out of keys included), followed by two string offsets (after the heights when
     /// <paramref name="hasHeights"/>).</summary>
-    static (uint[]? Grounds, sbyte[]? Heights) VertexBlock(byte[] h, int tableLength, int w, int ht, bool hasHeights, int keyAt = 8,
-        bool overBase = false)
+    static (uint[]? Grounds, sbyte[]? Heights) VertexBlock(byte[] h, int tableLength, int w, int ht, bool hasHeights, int keyAt = 8)
     {
         int n = (w + 1) * (ht + 1);
         uint U(int at) => BinaryPrimitives.ReadUInt32LittleEndian(h.AsSpan(at));
         bool Valid(uint o) => o == uint.MaxValue || o < tableLength;
         int g = keyAt + 22;
         uint c0 = U(g), c1 = U(g + 4), c2 = U(g + 8), c3 = U(g + 12);
-        // A tile over a base tile ends with its block (no two strings after it).
-        for (int p = h.Length - 4 * n - (hasHeights ? n : 0) - (overBase ? 0 : 8); p >= 58; p--)
+        for (int p = h.Length - 4 * n - (hasHeights ? n : 0) - 8; p >= 58; p--)
         {
             if (U(p) != c0 || U(p + 4 * w) != c1 || U(p + 4 * (n - 1)) != c2 || U(p + 4 * (n - 1 - w)) != c3) continue;
             bool ok = true;
@@ -464,7 +507,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             var grounds = new uint[n];
             for (int i = 0; i < n; i++) grounds[i] = U(p + 4 * i);
             int after = p + 4 * n, tail = after + (hasHeights ? n : 0);
-            if (overBase ? tail != h.Length : tail + 8 > h.Length || !Valid(U(tail)) || !Valid(U(tail + 4))) continue;
+            if (tail + 8 > h.Length || !Valid(U(tail)) || !Valid(U(tail + 4))) continue;
             return (grounds, hasHeights ? [.. h.AsSpan(after, n).ToArray().Select(b => (sbyte)b)] : null);
         }
         return (null, null);
@@ -528,7 +571,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
             // An edge type header ("path.et" mode, 0x141fef920) files its lines under its own key (+0x40 / +0xc0),
             // which no ported stage reads.
             else if (t.Count == 2 && t[0].Quoted && t[1].IsNumber) current = null;
-            else if (t.Count >= 2 && t[0].IsNumber && t[1].Quoted && current is not null) current.Add((t[0].Int, TerrainText.Resolve(path, t[1].Text), t.Count > 2 ? Orientation.Parse(t[2].Text) : 8));
+            // Of several orientation words the last one stands (1.0 0x142db1650: "I FI R180 FR180" is FR180).
+            else if (t.Count >= 2 && t[0].IsNumber && t[1].Quoted && current is not null) current.Add((t[0].Int, TerrainText.Resolve(path, t[1].Text), t.Count > 2 ? Orientation.Parse(t[^1].Text) : 8));
         }
         // A header without lines makes no group: its ground takes the default ones (the Gardens hideout's empty
         // "BlackInsideWall", 2026-10-27).
@@ -628,7 +672,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         string?[] vertexGrounds = [];
         if (inner > 0 && last is not null && last.Count == inner && last.All(t => t.IsNumber && !t.Text.Contains('.')))
             vertexGrounds = [.. last.Select(t => Path(file, t.Int))];
-        return new RoomDef(path, file.Tag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), Doodads = file.Doodads, Points = file.Points };
+        // The reader keeps no tag of a "special…" room: with its number read, the tag becomes "" (PoE2 27491293
+        // 0x142da7a41, the same in 26744644). DungeonRoomSet reads the number from the file itself.
+        string roomTag = file.Tag.StartsWith("special", StringComparison.Ordinal) ? "" : file.Tag;
+        return new RoomDef(path, roomTag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), DictionaryCount = file.Dictionary.Count, VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), Doodads = file.Doodads, Points = file.Points };
     }
 
     /// <summary><c>0x141d808c0</c>, as <c>0x141ff3210</c> turns a room slot into its key: per side, no edge puts both

@@ -88,4 +88,13 @@ public class Poe2WorldMapTests
         Assert.False(Poe2WorldMap.Fits([0], [4], 0, 1));
         Assert.False(Poe2WorldMap.Fits([0], [6], 0, 2));
     }
+
+    /// <summary>The fitting pairs are a sorted set (<c>0x1424066b0</c>): G2_9_1, G2_9_2 and G3_7 list their topologies or
+    /// orientations in another order than the table's, and the seed picks by place in the list.</summary>
+    [Fact]
+    public void Fitting_topologies_are_in_the_order_of_their_rows_and_orientations()
+    {
+        var any = new TopologyInfo("a.dgr", [7, 3, 3, 0], 1, [8]);
+        Assert.Equal([(4, 0), (4, 3), (4, 7), (9, 0), (9, 3), (9, 7)], Poe2WorldMap.Fitting([(9, any), (4, any)], [2]));
+    }
 }

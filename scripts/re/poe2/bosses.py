@@ -4,7 +4,9 @@
 
 - The bosses: the MonsterVarieties rows of WorldAreas Bosses_MonsterVarietiesKeys in every area that is not a map
   (the acts, the interludes, the trials, the pinnacle and league arenas: 69 areas on build 26744644), plus
-  EXTRA_VARIETIES (the varieties a fight hands over to: Count Geonor's wolf form, Jamanra's second stage ...).
+  EXTRA_VARIETIES (the varieties a fight hands over to: Count Geonor's wolf form, Jamanra's second stage ...),
+  ROOM_VARIETIES (Iktab, whom the arena's room places beside the boss WorldAreas names) and
+  PART_VARIETIES (a part of a boss that fights beside it: the Devourer's tail; no areas, as nothing places it).
 - Per boss: Id, row, Name, the areas (WorldAreas Id, AreaLevel; repeated as the row repeats the boss), "killFlag" (MonsterVarieties Questflag's QuestFlags
   Id: the flag its death sets), "bar" (MonsterVarieties BossHealthBar), the multipliers, and its skills.
 - Per skill (each GrantedEffects entry): the GrantedEffects row and Id, its ActiveSkills Id ("melee",
@@ -14,11 +16,14 @@
   and implicit flags, "minion" when it has a MinionType, and "skillId" / "artVariation" / "hitEffect" (GrantedEffects
   +0x9b / +0x9f / +0xa3, which become skill_behaviour_variation / skill_art_variation / damage_hit_effect_index) when
   not 0.
+- "dropDelayMs": the .ot's set_monster_delay_item_drops_millis, how long after its death its drops fall.
 - A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
   row and the objects it creates), decoded as the client reads them, and a move_daemon skill's "daemon" (its MoveDaemon
   row's monster): spawned_objects.py.
 - A geometry_attack / geometry_spell skill's "geometry" (its GeometryAttack row: the shape the client collects its
   targets in), decoded as the client reads it: geometry_attacks.py.
+- A monster_soulrend skill's "projectile" (its Projectiles row: id, speed, radius, useTarget) and "types" (its
+  ActiveSkillTypes): projectile_art.py.
 - POE2_BOSSES_OUT writes elsewhere (to compare with the file in use).
 
 The session gives a boss every skill in this order (its Actor skill ids 0x102 + k), so a boss action can name any of
@@ -32,9 +37,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
+import cooldowns  # noqa: E402
 import dat  # noqa: E402
 import spawned_objects  # noqa: E402
 import geometry_attacks  # noqa: E402
+import projectile_art  # noqa: E402
 
 OUT = os.environ.get("POE2_BOSSES_OUT") or os.path.join(REPO, "data", "poe2", "bosses.json")
 
@@ -55,9 +62,19 @@ EXTRA_VARIETIES = {
     "Metadata/Monsters/Baron/BaronBossCorruptedWolfForm": "G1_15",
     "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2": "G4_11_2",
     "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3": "G4_11_2",
+    "Metadata/Monsters/TheBeast/Phase3/TheBeastPhase3": "G6_6_2",
+    "Metadata/Monsters/PrimordialBlightBoss/PrimordialBlightBoss": "G5_8_2",
     "Metadata/Monsters/VoodooKing/VoodooKingBoss2": "G1_12",
     "Metadata/Monsters/VoodooKing/VoodooKingBoss3": "G1_12",
 }
+
+# Bosses their area's WorldAreas row does not name: the boss room itself places them, by a point of their type. Iktab beside
+# Ekbab in Act2/2_5_2/Rooms/Unique/boss_01.arm, the only one of the campaign's rooms.
+ROOM_VARIETIES = {"Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultist_NecromancerBoss": "G2_5_2"}
+
+# Varieties that fight beside a boss, woken by its script, with skills of their own.
+# The Unwanted is born in Ursea's fight, and in her map copy's: the one variety either .ot preloads.
+PART_VARIETIES = ["Metadata/Monsters/MudBurrower/MudBurrowerTailBoss_", "Metadata/Monsters/MidWifeandBaby/Baby/BabyBoss__"]
 
 
 def boss_areas(areas, by_id, with_maps=True):
@@ -70,11 +87,14 @@ def boss_areas(areas, by_id, with_maps=True):
         for b in a["Bosses_MonsterVarietiesKeys"] or []:
             found.setdefault(b, []).append({"area": a["Id"], "level": a["AreaLevel"]})
     area_by_id = {a["Id"]: a for a in areas}
-    for vid, area in EXTRA_VARIETIES.items():
+    for vid, area in {**EXTRA_VARIETIES, **ROOM_VARIETIES}.items():
         if vid in by_id and area in area_by_id:
             entry = {"area": area, "level": area_by_id[area]["AreaLevel"]}
             if entry not in found.setdefault(by_id[vid], []):
                 found[by_id[vid]].append(entry)
+    for vid in PART_VARIETIES:
+        if vid in by_id:
+            found.setdefault(by_id[vid], [])
     return found
 
 
@@ -92,11 +112,10 @@ def ot_text(path):
     return b.decode("utf-8", "replace")
 
 
-def starting_effects(type_path):
-    """The GrantedEffects Ids the type's .ot chain grants through its server Actor's `leveled_starting_effects`
-    (BossBase.ot: "CTS1BossFightStart", the ChangeToStance1BossFightStart effect its introsequence uses, "added through
-    the actor component in here"), child first, each once; the client blocks are not read."""
-    out, todo, seen = [], [type_path], set()
+def server_blocks(roots):
+    """The server part (all before the client block) of each .ot of the chains of a variety's types (dat.ot_roots), child
+    first."""
+    todo, seen = list(reversed(roots)), set()
     while todo:
         p = todo.pop(0)
         if p in seen:
@@ -105,14 +124,30 @@ def starting_effects(type_path):
         text = ot_text(p + ".ot")
         if text is None:
             continue
-        server = re.split(r"(?m)^\s*client\s*$", text)[0]
+        yield re.split(r"(?m)^\s*client\s*$", text)[0]
+        todo += [n for line in re.findall(r'(?m)^\s*extends\s+(.+)$', text) for n in re.findall(r'"([^"]+)"', line)
+                 if n != "nothing"]
+
+
+def starting_effects(roots):
+    """The GrantedEffects Ids the .ot chains of a variety's types grant through its server Actor's `leveled_starting_effects`
+    (BossBase.ot: "CTS1BossFightStart", the ChangeToStance1BossFightStart effect its introsequence uses, "added through
+    the actor component in here"), child first, each once."""
+    out = []
+    for server in server_blocks(roots):
         for m in re.finditer(r'leveled_starting_effects\s*=\s*"([^"]*)"', server):
             for e in re.split(r"[;,\s]+", m.group(1)):
                 if e and e not in out:
                     out.append(e)
-        todo += [n for line in re.findall(r'(?m)^\s*extends\s+(.+)$', text) for n in re.findall(r'"([^"]+)"', line)
-                 if n != "nothing"]
     return out
+
+
+def drop_delay(roots):
+    """The .ot chains' set_monster_delay_item_drops_millis (the child's wins), or None."""
+    for server in server_blocks(roots):
+        if m := re.search(r"(?m)^\s*set_monster_delay_item_drops_millis\s*=\s*(\d+)", server):
+            return int(m.group(1))
+    return None
 
 
 def main():
@@ -124,6 +159,8 @@ def main():
     stat_ids = [r["Id"] for r in dat.table("Stats")]
     set_rows = dat.table("GrantedEffectStatSets")
     animations = [r["Id"] for r in dat.table("Animation")]
+    skill_types = [r["Id"] for r in dat.table("ActiveSkillType")]
+    art_projectile = projectile_art.resolver(stat_ids)
     per_level, stat_sets = {}, {}
     gepl = dat.table("GrantedEffectsPerLevel")
     for i, r in enumerate(gepl):
@@ -160,6 +197,8 @@ def main():
             out["animation"] = animations[e["Animation"]]
         if first and first["Cooldown"]:
             out["cooldownMs"] = first["Cooldown"]
+        if group := cooldowns.group_of(first):
+            out["cooldownGroup"] = group
         if multiplier:
             out["multiplier"] = multiplier
         if constants:
@@ -181,10 +220,14 @@ def main():
         # The shape the client's Geometry action collects its targets in (geometry_attacks.py): the server's hit test.
         if out["active"] in geometry_attacks.KINDS and (g := geometry_attacks.geometry_attack(e["SkillID"])) is not None:
             out["geometry"] = g
+        # The projectile a MonsterSoulrend action fires, and the types its count goes by, as monster_skills.py has them.
+        if out["active"] == "monster_soulrend" and (shot := art_projectile(e, constants)) is not None:
+            out["projectile"], out["types"] = shot, projectile_art.types_of(e, active, skill_types)
         return out
 
     # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.
     found = boss_areas(areas, by_id, with_maps=os.environ.get("POE2_BOSSES_MAPS", "1") != "0")
+    roots = dat.ot_roots([varieties[row] for row in found])
     bosses = []
     for row in sorted(found):
         v = varieties[row]
@@ -195,8 +238,10 @@ def main():
                        "skills": [skill(e) for e in v["GrantedEffects"] or []]
                        # The .ot's starting effects after the variety's own (ids 0x102 + k go on unchanged), unless
                        # MonsterVarieties already grants them.
-                       + [dict(skill(effect_rows[s]), starting=True) for s in starting_effects(v["BaseMonsterTypeIndex"])
+                       + [dict(skill(effect_rows[s]), starting=True) for s in starting_effects(roots[v["Id"]])
                           if s in effect_rows and effect_rows[s] not in (v["GrantedEffects"] or [])]})
+        if delay := drop_delay(roots[v["Id"]]):
+            bosses[-1]["dropDelayMs"] = delay
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("{\"bosses\": [\n" + ",\n".join(" " + json.dumps(b, separators=(",", ":"), ensure_ascii=False) for b in bosses) + "\n]}\n")
@@ -204,4 +249,5 @@ def main():
 
 
 if __name__ == "__main__":
+    dat.refuse_arguments(__doc__)
     main()

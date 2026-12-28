@@ -13,9 +13,19 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="InAreaTarget">For an in-area transition (Ogham Manor's stairs, wave 86): the cell of its partner
 /// transition in the same area, where taking it puts the player (S→C 0x1dd) instead of changing area. Its
 /// <paramref name="DestinationHash16"/> is then the area's own. Null for an exit to another area.</param>
+/// <param name="OpenFlag">The quest flag it opens with (its type's serialisation_start_flag or per-player state): not in the
+/// world until the character has it. Null: always there.</param>
+/// <param name="Way">What its room line serves ("entrance1", "entrance2disabled"; World.Poe2Areas.PlacedObject.Way); null: unknown.</param>
+/// <param name="OpenedBy">The object type whose use, or the monster variety whose death, opens it in the instance
+/// (World.Poe2ScriptedWays).</param>
 public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort DestinationHash16, int? Index = null, float Rotation = 0,
-    string? Model = null, (int X, int Y)? InAreaTarget = null)
+    string? Model = null, (int X, int Y)? InAreaTarget = null, string? OpenFlag = null, string? Way = null,
+    string? OpenedBy = null)
 {
+    /// <summary>Whether it is there for a character with these quest flags, after these openers of the instance.</summary>
+    public bool Open(IReadOnlySet<string> questFlags, IReadOnlySet<string>? openers = null) =>
+        (OpenFlag is null || questFlags.Contains(OpenFlag)) && (OpenedBy is null || openers?.Contains(OpenedBy) == true);
+
     public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
     /// <summary>The ride of an in-area transition with an object type of its own (Ogham Manor's lift), or null.</summary>

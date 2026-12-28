@@ -188,9 +188,12 @@ public class Act2And3QuestsPoe2TestsGoddess
     {
         static bool Open(int x, int y) => Math.Max(Math.Abs(x - 200), Math.Abs(y - 200)) > 24;
         var session = Session([Plea], walkable: Open);
+        // She is seen over her altar, though none can walk on it (the interaction asks for a line of sight, over the area's shot grid).
+        session.ShotGrid = ([.. Enumerable.Repeat((byte)5, 400 * 400)], 400, 400);
         Use(session, Burn, 0);
         var stood = session.Walk.Cell(4);
-        Assert.Equal((200, 200 - Poe2LaterQuests.GoddessReach), stood);
+        // The first cell in the client's range: her 32, his size of 4 and hers, less than that apart (Poe2ClientReach.InRange).
+        Assert.Equal((200, 161), stood);
         session.Tick(20);
         var (id, ground) = Assert.Single(session.GroundItems);
         Assert.Equal((200, 175), (ground.GridX, ground.GridY));

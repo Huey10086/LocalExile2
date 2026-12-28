@@ -65,7 +65,7 @@ public class MinionsPoe2TestsSupports
             variety, null, new Poe2Monsters.Attack(damage, damage, 1000, 6, 21391, 26777));
     }
 
-    static uint Slot(int slot) => InstanceGemsPoe2.FirstGemSkillId + (uint)slot;
+    static uint Slot(int slot) => InstanceGemsPoe2.GemSkillId(slot);
 
     // One definition per variety and level, as the Gateway makes them: the minions of every skill share it.
     readonly Dictionary<(string, byte), Poe2Monster> _definitions = [];
@@ -77,14 +77,16 @@ public class MinionsPoe2TestsSupports
     }
 
     // The player with a gem in each slot and its supports; the zombie to fight 14 cells east, and corpses round it.
-    InstanceSessionPoe2 Session((int Gem, int[] Supports)[] slots, int zombieDamage = 40, uint zombieLife = 1_000_000)
+    // `further`: a corpse 10 cells west and one 10 north, for Unearth's later uses.
+    InstanceSessionPoe2 Session((int Gem, int[] Supports)[] slots, int zombieDamage = 40, uint zombieLife = 1_000_000, bool further = false)
     {
         int[] gems = [.. slots.Select((s, slot) => Poe2Gems.Encode(s.Gem, 1, slot)),
             .. slots.SelectMany((s, slot) => s.Supports.Select((row, socket) => Poe2Gems.EncodeSupport(row, 1, slot, socket)))];
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100_000, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(Table, gems)]),
             monsters: [Monster("Metadata/Monsters/Zombies/Live", 1735, 214, 200, zombieLife, zombieDamage),
-                .. Enumerable.Range(0, 8).Select(k => Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210 + k % 4, k < 4 ? 197 : 203, 0, 5))],
+                .. Enumerable.Range(0, 8).Select(k => Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210 + k % 4, k < 4 ? 197 : 203, 0, 5)),
+                .. further ? new[] { Monster("Metadata/Monsters/Zombies/Corpse", 1736, 190, 200, 0, 5), Monster("Metadata/Monsters/Zombies/Corpse", 1736, 200, 190, 0, 5) } : []],
             gems: gems, gemTable: Table, minionAt: level => Definition(Poe2Monsters.UnearthMinion, 1706, level), random: new Random(1))
         {
             MinionOf = (variety, level) => variety switch
@@ -96,6 +98,9 @@ public class MinionsPoe2TestsSupports
         return session;
     }
 
+    // At one of the `further` corpses.
+    static byte[] UseAt(uint skill, uint target, int x, int y) =>
+        Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF08" + target.ToString("X8") + x.ToString("X8") + y.ToString("X8"));
     static byte[] UseAt(uint skill, uint target) =>
         Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF08" + target.ToString("X8") + "000000D2" + "000000C8");
     static byte[] UseHere(uint skill) => Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF00" + "00000000" + "00000000");
@@ -183,12 +188,13 @@ public class MinionsPoe2TestsSupports
     [Fact]
     public void Unearths_supports_are_on_its_constructs_at_every_use()
     {
-        // The first use takes all eight corpses and raises one construct (the limit); the later ones raise its body again.
-        var session = Session([(Unearth, [FeedingFrenzy])]);
+        // The first use takes all eight corpses and raises one construct (the limit). Its body is no corpse to use ("Generally,
+        // slain Allies do not leave usable Corpses", KeywordPopups Corpse), so each later use has a corpse of its own.
+        var session = Session([(Unearth, [FeedingFrenzy])], further: true);
         for (int round = 0; round < 3; round++)
         {
             double at = round * 10;
-            session.Handle(UseAt(Slot(0), session.MonsterId(1)), at);
+            session.Handle(round == 0 ? UseAt(Slot(0), session.MonsterId(1)) : UseAt(Slot(0), session.MonsterId(8 + round), round == 1 ? 190 : 200, round == 1 ? 200 : 190), at);
             session.Handle(InstanceCombatPoe2Tests.Release, at);
             var sent = session.Tick(at + 0.6);
             Assert.Single(sent, m => Id(m) == InstanceProtocolPoe2.CreateObjectId);
@@ -206,11 +212,13 @@ public class MinionsPoe2TestsSupports
         var session = Session([(RaiseZombie, [FeedingFrenzy]), (Warriors, []), (PainOffering, []), (BoneOffering, [])]);
         Run(session, 0, 1);
         session.Handle(UseHere(Slot(2)), 1);      // each impales a warrior; the third fights on, and they come back
-        session.Handle(UseHere(Slot(3)), 1.01);
+        Run(session, 1, 2.2);                     // an offering stands once it is cast; another use before that would end the cast
+        session.Handle(UseHere(Slot(3)), 2.2);
+        Run(session, 2.2, 3.3);
         HashSet<int> zombiesDealt = [], zombiesTook = [], warriorsDealt = [], warriorsTook = [];
         for (int round = 0; round < 4; round++)
         {
-            double at = 1.1 + round * 6.3;
+            double at = 3.3 + round * 6.3;
             session.Handle(UseAt(Slot(0), session.MonsterId(1 + round)), at);
             session.Tick(at + 0.6);
             uint zombie = Assert.Single(session.MinionsOf(Slot(0)));
@@ -230,7 +238,7 @@ public class MinionsPoe2TestsSupports
     [InlineData(true)]     // taken out between Unearth's use and its raise: the use's supports count
     public void A_support_taken_out_leaves_with_the_next_summoning(bool raising)
     {
-        var session = Session([(raising ? Unearth : RaiseZombie, [FeedingFrenzy])]);
+        var session = Session([(raising ? Unearth : RaiseZombie, [FeedingFrenzy])], further: raising);
         session.Handle(UseAt(Slot(0), session.MonsterId(1)), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
         double removed = raising ? 0.2 : 0.61;
@@ -241,7 +249,7 @@ public class MinionsPoe2TestsSupports
         Assert.Empty(session.GemModifiers(Slot(0)).Applied);
 
         var before = Run(session, removed, 6.8);
-        session.Handle(UseAt(Slot(0), session.MonsterId(2)), 7);
+        session.Handle(raising ? UseAt(Slot(0), session.MonsterId(9), 190, 200) : UseAt(Slot(0), session.MonsterId(2)), 7);   // Unearth took the others
         session.Handle(InstanceCombatPoe2Tests.Release, 7);
         var after = Run(session, 7, 13);
 

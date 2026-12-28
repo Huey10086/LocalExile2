@@ -10,10 +10,13 @@ using GameServer.Core.World;
 // the first item at once instead.
 partial class Program
 {
-    static readonly bool Poe2QuestObjectsOn = Poe2QuestObjects.Enabled;
-    static readonly bool Poe2QuestKillsOn = Environment.GetEnvironmentVariable("Game_POE2_QUEST_KILLS") == "1";
-    static readonly bool Poe2RewardWindowOn = Environment.GetEnvironmentVariable("Game_POE2_REWARD_WINDOW") != "0";
-    static readonly bool Poe2OpenScreensOn = Environment.GetEnvironmentVariable("Game_POE2_OPEN_SCREENS") == "1";
+    static bool Poe2QuestObjectsOn = Poe2QuestObjects.Enabled;
+    static bool Poe2QuestKillsOn = Environment.GetEnvironmentVariable("Game_POE2_QUEST_KILLS") == "1";
+    static bool Poe2RewardWindowOn = Environment.GetEnvironmentVariable("Game_POE2_REWARD_WINDOW") != "0";
+    static bool Poe2OpenScreensOn = Environment.GetEnvironmentVariable("Game_POE2_OPEN_SCREENS") == "1";
+    // The crew's row boat between an island of Act 4 and the ship beside it (Poe2Travel.RowBoatWays): off with Game_POE2_ROW_BOAT=0.
+    // Seen in the client on 2026-12-27: after "Return to Ship" she stands on the deck by the mast and walks there.
+    static bool Poe2RowBoatOn = Environment.GetEnvironmentVariable("Game_POE2_ROW_BOAT") != "0";
 
     static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2QuestObjectTypes = new(() =>
     {
@@ -23,33 +26,17 @@ partial class Program
         return types;
     });
 
-    // The intro room supplies two spawn markers but no static NPC. Use the spare marker
-    // and its orientation until the server-side cinematic placement is known.
-    internal static Poe2Areas.PlacedObject? RiverbankGuide(ServerLevelsPoe2.AreaData layout,
-        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlySet<string> flags)
-    {
-        if (flags.Overlaps(["SamuelZombieAttackSeen", "MillerSeen", "MillerDefeated", "MillerRewardSeen", "MillerRewardTaken", "Visited-G1_town"]) ||
-            objects.Concat(layout.QuestTiles).Concat(layout.TileNpcs).Any(o => o.Type.Equals(Poe2QuestObjects.WoundedMan, StringComparison.OrdinalIgnoreCase)))
-            return null;
-        foreach (var p in layout.Points)
-            if (p.Name == "default2" && p.Room.EndsWith("/entrance_intro.arm", StringComparison.OrdinalIgnoreCase) &&
-                layout.Walkable?.Invoke(p.X, p.Y) == true)
-                return new(Poe2QuestObjects.WoundedMan, "Metadata/NPC/Four_Act1/intro_zombie_interact/introsettlerpeasant01bloody.ao",
-                    p.Room, p.X, p.Y, p.Angle);
-        return null;
-    }
-
     /// <summary>The objects the area's server objects are made from: with the quest objects on, the level's plus the
-    /// quest objects its tiles place (Leitis, the rune stakes) and the ally of each summon point (Una at the Grim Tangle's
+    /// quest objects its tiles place (the Riverbank's wounded man, Leitis, the rune stakes) and the ally of each summon point (Una at the Grim Tangle's
     /// and the Tree of Souls' "Summon Una", Finn at each "Summon Finn"), created by the point's click, or on entry once
     /// summoned.</summary>
     static IReadOnlyList<Poe2Areas.PlacedObject> Poe2WithQuestObjects(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects,
-        ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags)
+        ServerLevelsPoe2.AreaData layout)
     {
         if (!Poe2QuestObjectsOn) return objects;
         var added = new List<Poe2Areas.PlacedObject>(layout.QuestTiles);
-        if (Poe2AreaId(hash) == "G1_1" && RiverbankGuide(layout, objects, flags) is { } guide) added.Add(guide);
         added.AddRange(Poe2QuestObjects.SummonedAllies(objects));
+        added.AddRange(Poe2QuestObjects.CampHunters(layout.Points.Select(p => new Poe2Areas.PlacedObject(p.Name, null, p.Room, p.X, p.Y, p.Angle))));
         if (added.Count > 0)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: quest objects " + string.Join(", ", added.Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})")));
         return added.Count == 0 ? objects : [.. objects, .. added];
@@ -84,7 +71,14 @@ partial class Program
     /// the Grelwood (OldForestGlyph1 "Count's Sentencing", GrimtangleTransitionDown_02) and Root Hollow (GrimTangleGlyph1
     /// "The Way Out", GrimTangle/thickwall/CcSS_glyph_01). Served as the room-placed glyphs are, from server-objects.json
     /// (Agents/docs/poe2-npcs.md).</summary>
-    internal static readonly bool Poe2TileNpcsOn = Environment.GetEnvironmentVariable("Game_POE2_TILE_NPCS") != "0";
+    internal static bool Poe2TileNpcsOn = Environment.GetEnvironmentVariable("Game_POE2_TILE_NPCS") != "0";
+
+    /// <summary>Game_POE2_TILE_HEIGHTS (on unless "0"): a tile's NPC is served at the height its record gives (the Water Goddess on
+    /// her altar, the notices on their walls). Off: every one of them stands on the terrain, as before 2026-12-27.</summary>
+    internal static bool Poe2TileHeightsOn = Environment.GetEnvironmentVariable("Game_POE2_TILE_HEIGHTS") != "0";
+
+    internal static IReadOnlyList<Poe2Areas.PlacedObject> Poe2AtTheirHeights(IReadOnlyList<Poe2Areas.PlacedObject> tileNpcs) =>
+        Poe2TileHeightsOn ? tileNpcs : [.. tileNpcs.Select(o => o with { Height = null })];
 
     /// <summary>The objects plus the level's tile NPCs (<see cref="Poe2TileNpcsOn"/>), each once
     /// (<see cref="Poe2Areas.WithTileNpcs"/>).</summary>
@@ -92,29 +86,39 @@ partial class Program
         ServerLevelsPoe2.AreaData layout)
     {
         if (!Poe2TileNpcsOn || layout.TileNpcs.Count == 0) return objects;
-        var all = Poe2Areas.WithTileNpcs(objects, layout.TileNpcs);
+        var all = Poe2Areas.WithTileNpcs(objects, Poe2AtTheirHeights(layout.TileNpcs));
         if (all.Count != objects.Count)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: tile NPCs " +
-                string.Join(", ", all.Skip(objects.Count).Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})")));
+                string.Join(", ", all.Skip(objects.Count).Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})" + (o.Height is float z ? FormattableString.Invariant($" height {z:0}") : ""))));
         return all;
     }
 
-    /// <summary>The area's quest chests at their rooms' named points (the Lute Box, the Blacksmith's Chest).</summary>
-    static IReadOnlyList<ChestObjectPoe2> Poe2QuestChests(string remote, ushort hash, ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags)
+    /// <summary>The area's quest chests at their rooms' named points (the Lute Box, the Blacksmith's Chest, the Riverbank's
+    /// two tutorial chests with the class's items).</summary>
+    static IReadOnlyList<ChestObjectPoe2> Poe2QuestChests(string remote, ushort hash, ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags,
+        int classRow, string? startingGem)
     {
         if (!Poe2QuestObjectsOn) return [];
         var table = Poe2ChestTable.Value;
         var chests = new List<ChestObjectPoe2>();
         foreach (var p in layout.Points)
-            if (Poe2QuestObjects.Chests.ContainsKey(p.Name) && table.Types.TryGetValue(p.Name, out var type) && Poe2Chests.Writable(type))
-                chests.Add(Poe2QuestObjects.ChestOf(type, p.X, p.Y, p.Angle, flags, new Random(HashCode.Combine(hash, p.X, p.Y))));
+            if (Poe2TutorialChests.Of(table, p.Name, p.X, p.Y, p.Angle, classRow, startingGem, flags) is { } tutorial)
+                chests.Add(tutorial);
+        foreach (var p in Poe2QuestObjects.ChestsIn(Poe2QuestChestPlaces(layout)))
+            if (table.Types.TryGetValue(p.Type, out var type) && Poe2Chests.Writable(type))
+                chests.Add(Poe2QuestObjects.ChestOf(type, p.X, p.Y, p.Rotation, flags, new Random(ServerRandom.Seed(hash, (uint)p.X, (uint)p.Y))));
         if (chests.Count > 0)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: quest chests " +
                 string.Join(", ", chests.Select(c => $"{c.TypePath.Split('/')[^1]} ({c.GridX}, {c.GridY}){(c.Opened ? " opened" : "")}")));
         return chests;
     }
 
-    /// <summary>The area's proximity triggers: the memorial gate (quest objects on), and without the boss framework
+    /// <summary>All a level places that can be a quest chest: its points, its objects and its tiles' chests.</summary>
+    internal static IEnumerable<Poe2Areas.PlacedObject> Poe2QuestChestPlaces(ServerLevelsPoe2.AreaData layout) =>
+        [.. layout.Points.Select(p => new Poe2Areas.PlacedObject(p.Name, null, null, p.X, p.Y, p.Angle)), .. layout.Objects ?? [], .. layout.TileChests];
+
+    /// <summary>The area's proximity triggers: the memorial gate (quest objects on), the quest markers (on by default),
+    /// and without the boss framework
     /// (Game_POE2_QUEST_KILLS=1) each Act 1 boss's spot with its kill flags and quest item.</summary>
     static IReadOnlyList<Poe2QuestObjects.Trigger> Poe2QuestTriggers(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects,
         ServerLevelsPoe2.AreaData layout)
@@ -122,6 +126,11 @@ partial class Program
         var triggers = new List<Poe2QuestObjects.Trigger>();
         string id = Poe2AreaId(hash);
         if (Poe2QuestObjectsOn) triggers.AddRange(Poe2QuestObjects.GateTriggers(objects));
+        // 2026-12-05: the rooms' server-only quest markers (Poe2QuestMarkers; on unless Game_POE2_QUEST_MARKERS=0): the
+        // "seen" / "nearby" / "entrance" steps no client file sets.
+        // A capture lacks the no_serialise markers: its generation's (layout.QuestMarkers) are added, each cell once.
+        if (Poe2QuestMarkers.Enabled)
+            triggers.AddRange(Poe2QuestMarkers.Triggers(objects.Concat(layout.QuestMarkers).DistinctBy(o => (o.Type, o.X, o.Y))));
         if (Poe2QuestKillsOn && !Poe2Bosses.Enabled && id.StartsWith("G1_", StringComparison.Ordinal))
         {
             // Only the bosses with kill flags: Count Geonor has none, his room's trigger is the Putrid Wolf's.

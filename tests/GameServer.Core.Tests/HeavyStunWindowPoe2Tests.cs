@@ -58,6 +58,25 @@ public class HeavyStunWindowPoe2Tests
         Assert.False(session.PlayerHeavyStunWindowOpen(1.1));
     }
 
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(12, true)]
+    public void A_heavy_stun_of_the_player_halves_its_gains_for_ten_seconds(double again, bool heavy)
+    {
+        // 106.4 stun against 100 life; at a gain of 1 / (1 + HeavyStunThresholdModifierPlayer 100 %) only 53.2, until 11 s
+        // (HeavyStunModifierDurationPlayer 10 s; 1.0.0, 0x14221b000).
+        var session = Blocker("shield_block", seconds: 2, life: 100);
+        session.PlayerHeavyStunnableOverride = true;
+        session.Tick(0);
+        session.Tick(1);
+        Assert.True(session.PlayerHeavyStunned(1.1));
+        session.Tick(again - 1);
+        session.Tick(again + 0.01);
+        Assert.Equal(20, session.PlayerLife);
+        Assert.Equal(heavy, session.PlayerHeavyStunned(again + 0.1));
+        Assert.Equal(heavy ? 0 : 0.532, session.PlayerStunShare, 6);
+    }
+
     [Fact]
     public void After_the_action_the_player_is_immune_again()
     {
@@ -134,7 +153,7 @@ public class HeavyStunWindowPoe2Tests
     // The Warrior (life 58) at (200, 200) with a gem of the given ActiveSkill in slot 0, whose action lasts `seconds`
     // (its stat set as the window skills': no decay during the action, 2000 ms after it); a zombie in reach at (205, 200)
     // swinging every 2 s for 40, hitting at 1 s. Stuns on (Game_POE2_STUN).
-    static InstanceSessionPoe2 Blocker(string activeSkill, double seconds)
+    static InstanceSessionPoe2 Blocker(string activeSkill, double seconds, uint life = 58)
     {
         var gem = new Poe2Gems.Gem("Metadata/Items/Gem/SkillGemTest", 3965, activeSkill, 1, 404, 405, 4, Poe2Gems.SkillKind, 1, 0, 0, 0,
             new Poe2Gems.Effect(342, activeSkill + "Player", 2, activeSkill, activeSkill, CastMs: 1000, Types: ["Channel"],
@@ -149,7 +168,7 @@ public class HeavyStunWindowPoe2Tests
         var attack = new Poe2Monsters.Attack(40, 40, 2000, 7, 21391, 26777);
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
             variety, null, attack);
-        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 100,
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, Mana: 100,
             Skills: [.. warrior, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(warrior))]);
         var session = new InstanceSessionPoe2(player, monsters: [zombie], random: new Random(1), gems: gems, gemTable: table)
         {

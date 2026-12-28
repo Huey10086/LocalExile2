@@ -89,7 +89,9 @@ public static class InstanceGealPoe2
             if (v.Type == Value.ObjectType)
             {
                 var ids = v.Objects ?? [];
-                w.U8(checked((byte)ids.Count)).U8(Value.ObjectType);
+                w.U8(checked((byte)ids.Count));
+                if (ids.Count == 0) continue;     // the client reads no type after a count of 0 (1.0: 0x142172cff)
+                w.U8(Value.ObjectType);
                 foreach (uint id in ids) w.U32(id);
             }
             else if (v.Type == Value.IntegerType) w.U8(1).U8(Value.IntegerType).U32((uint)v.Integer);
@@ -98,11 +100,19 @@ public static class InstanceGealPoe2
         return w.ToArray();
     }
 
-    /// <summary>Wire id of <see cref="SetVariables"/> (code 0x301; wire ids are the code's plus 3 from 0x2f1 up).</summary>
-    public const ushort SetVariablesId = 0x304;
+    /// <summary>Code id of <see cref="SetVariables"/>. The client's world factory builds the message for wire id 0x301
+    /// (the jump table of <c>0x142197070</c> at <c>0x142198cf4</c>: 0x301 goes to the case <c>0x142198815</c>), and the
+    /// Gateway adds 3 to the code's ids from 0x2f1 up. Until 2026-12-09 this was 0x304, the wire id taken for a code id
+    /// plus 3: it went out as wire 0x307, a message of the main factory, and the client lost the stream on entering the
+    /// Grelwood ("Unable to deserialise packet", thrown by <c>0x1421d5fe0</c>).</summary>
+    /// <remarks>1.0 (build 27491293): the code id shifts to wire 0x322, whose world factory case <c>0x142572d75</c> makes the
+    /// same class (0x38, vtable <c>0x143ac7dc0</c>, reader <c>0x14246ed00</c>: the object header, a compact length, that many
+    /// bytes). Those bytes: from <c>0x1421a1f27</c> n × (u32 LE hash, u8, the value by <c>0x1421b3720</c>: u8 count, and only
+    /// if that is not 0 a u8 type; type 1 count × u32 LE, others by the table <c>0x143a8ae90</c>, 0xb by <c>0x1421b5d90</c>).</remarks>
+    public const ushort SetVariablesId = 0x2fe;
 
     /// <summary>
-    /// S→C <b>0x304</b> (code 0x301): set an object's GEAL variables. World group (factory case <c>0x142198815</c>, class
+    /// S→C <b>0x2fe</b> (wire 0x301): set an object's GEAL variables. World group (factory case <c>0x142198815</c>, class
     /// 0x38, vtable <c>0x1435227f8</c>, reader <c>0x141f7b4c0</c>): the object header (u32 BE object → +0x10, u32, u8,
     /// u16), a compact unsigned length and that many bytes. The handler (<c>0x142143b00</c>, after finding the object by
     /// the header, case <c>0x142145937</c>) reads them with <c>0x141e7fa60</c>: u8 n, then n × (u32 <b>little-endian</b>
@@ -114,7 +124,7 @@ public static class InstanceGealPoe2
         SetValues(objectId, [.. variables.Select(v => (v.Name, Value.Int(v.Value)))]);
 
     /// <summary>
-    /// S→C <b>0x304</b> with any <see cref="Value"/>: an integer (type 0xb, count × i32 little-endian) or an object list
+    /// S→C <b>0x2fe</b> with any <see cref="Value"/>: an integer (type 0xb, count × i32 little-endian) or an object list
     /// (type 1). The value reader <c>0x141e8d110</c> takes type 1 itself: u8 count, u8 1, then count × u32
     /// <b>little-endian</b> entity ids (read raw, <c>0x141e8d1bb</c>); each id is looked up (<c>0x141e80670</c>) and an
     /// object the client has goes into the value's list (0x28-byte entries), one it does not have yet is left to
@@ -138,6 +148,7 @@ public static class InstanceGealPoe2
             {
                 var ids = value.Objects ?? [];
                 blob.Add(checked((byte)ids.Count));
+                if (ids.Count == 0) continue;     // no type after a count of 0 here either (1.0: 0x1421b375f)
                 blob.Add(Value.ObjectType);
                 foreach (uint id in ids)
                 {

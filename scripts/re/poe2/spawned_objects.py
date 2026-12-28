@@ -65,6 +65,8 @@ def _raw_rows(path, size):
     dat.fetch([path])
     b = open(dat.cached(path), "rb").read()
     n = struct.unpack_from("<I", b, 0)[0]
+    if b.find(b"\xbb" * 8, 4) - 4 != n * size:
+        raise SystemExit(f"{path}: rows of another size than {size}, read the client's fields again")
     return [b[4 + r * size: 4 + (r + 1) * size] for r in range(n)]
 
 
@@ -158,6 +160,11 @@ def spawn_object(skill_id):
                 clip = default_clip(ot["model"])
                 if clip:
                     entry.update(clip)
+        # The monster its type preloads, which it turns into (Volatile Plants' TreeVolatileSpawner).
+        import animation_clips
+        m = re.search(r'preload_monster_variety\s*=\s*"([^"]+)"', animation_clips.read_text(path + ".ot") or "")
+        if m:
+            entry["becomes"] = m.group(1)
         objects.append(entry)
     return {"row": r["_row"], "placement": r["_3"], "orientation": r["_10"], "serverSpawns": r["_13"] == 2,
             "objects": objects}

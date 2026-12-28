@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.World;
 
@@ -20,7 +21,7 @@ public static class Poe2MonsterPacks
     public sealed record Leader(int Chance, int Count, IReadOnlyList<string> Varieties);
 
     /// <summary>A MonsterPacks row: between Min and Max members, each a variety picked by weight; its weight among the
-    /// area's rows, its leader, the members every pack of it has (AdditionalMonsters × AdditionalCounts), and whether
+    /// area's rows, its leader, the additional members (AdditionalMonsters × AdditionalCounts, <see cref="AdditionalRule"/>), and whether
     /// it can be magic or rare (<see cref="Upgrade"/>: the row's bool at +0xa6, false on big single monsters, patrols
     /// and formations).</summary>
     public sealed record Pack(string Id, int Min, int Max, IReadOnlyList<(string Variety, int Weight)> Entries,
@@ -37,6 +38,29 @@ public static class Poe2MonsterPacks
     /// MinCount–MaxCount entries, as before wave 66).</summary>
     public static bool Extras { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PACK_EXTRAS") != "0";
 
+    /// <summary>What a row's AdditionalMonsters and AdditionalCounts mean (<c>Game_POE2_PACK_EXTRAS</c> = all, one or none). The table
+    /// speaks against All: 352 of the 375 rows with a leader chance of 1-99 % name that leader here again, whole rosters stand
+    /// here with 10 at one kind and 1 at the others, and 36 rows name a monster twice with other numbers, as weights would
+    /// (PORTING-POE2.md, wave 66). When the draw is made is in no table: One (the default since 2026-12-27) and None are inferred.</summary>
+    public enum AdditionalRule
+    {
+        /// <summary>Every pack has all of them, each as often as its number says.</summary>
+        All,
+        /// <summary>One, drawn by the numbers as weights, joins every pack.</summary>
+        One,
+        /// <summary>The one drawn is the rare monster of a pack that gets one; other packs have none. A row without random members is
+        /// the one drawn.</summary>
+        None,
+    }
+
+    public static AdditionalRule Additions { get; set; } = RuleOf(Environment.GetEnvironmentVariable("Game_POE2_PACK_EXTRAS"));
+    public static AdditionalRule RuleOf(string? setting) => setting?.Trim().ToLowerInvariant() switch
+    {
+        "all" => AdditionalRule.All,
+        "none" => AdditionalRule.None,
+        _ => AdditionalRule.One,
+    };
+
     /// <summary>The packs by WorldAreas id; empty without the file.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<Pack>> Load(string path = DefaultPath)
     {
@@ -52,7 +76,8 @@ public static class Poe2MonsterPacks
     /// with Game_POE2_LATER_ACTS=1.</summary>
     public const string LaterPath = "data/poe2/monster-packs-later.json";
 
-    /// <summary>Optional map packs. The Gateway loads them only with Game_POE2_ENDGAME=1.</summary>
+    /// <summary>The endgame maps' packs (EndgameMaps.MonsterPacks; `POE2_ENDGAME=1 monster_varieties.py`), read only with
+    /// Game_POE2_ENDGAME=1.</summary>
     public const string EndgamePath = "data/poe2/monster-packs-endgame.json";
 
     /// <summary>Act 1's packs with the later file's areas added; an area both have keeps Act 1's.</summary>
@@ -92,45 +117,126 @@ public static class Poe2MonsterPacks
     /// <param name="clear">The arrival and the exits: no pack starts near them.</param>
     /// <param name="packOf">Filled, when given, with each placed member's pack (0, 1, ... in placing order).</param>
     /// <param name="rows">Filled, when given, with each pack's row (by pack index).</param>
+    /// <param name="keepOut">Where no pack's centre may be (<see cref="Poe2IntroClear"/>).</param>
+    /// <param name="sizeOf">A variety's body size: no member starts inside another's body, where the client would refuse it
+    /// every step (<see cref="Poe2Bodies.Blocks"/>). A pack too large for its radius stands that much wider.</param>
+    /// <param name="companions">Filled, when given, with whether each placed member is the additional one drawn for its pack
+    /// (never with <see cref="AdditionalRule.All"/>). With <see cref="AdditionalRule.None"/> the caller then keeps it only in a
+    /// pack with a rare (<see cref="Poe2MonsterRarity.Companions"/>); without the list it is left out here.</param>
+    /// <remarks>Every rule draws the same dice: what One and None leave out is placed like the rest and then taken away, so a
+    /// fixed seed has the same packs, rows, members and places under each.</remarks>
     public static List<Poe2Areas.PlacedObject> Place(IReadOnlyList<Pack> packs, Func<int, int, bool> walkable, int width,
         int height, int walkableCells, IReadOnlyList<(int X, int Y)> clear, Random random, List<int>? packOf = null,
-        List<Pack>? rows = null)
+        List<Pack>? rows = null, Func<int, int, bool>? keepOut = null, Func<string, int>? sizeOf = null,
+        List<bool>? companions = null)
     {
         var placed = new List<Poe2Areas.PlacedObject>();
         if (packs.Count == 0 || width <= 0 || height <= 0) return placed;
         int count = Math.Clamp(walkableCells / CellsPerPack, MinimumPacks, MaximumPacks);
         var centres = new List<(int X, int Y)>();
+        var stays = new List<(int Pack, bool Stays, bool Companion)>();
         for (int tries = 0; centres.Count < count && tries < count * 400; tries++)
         {
             var c = (X: random.Next(width), Y: random.Next(height));
-            if (!Open(walkable, c, 3) || clear.Any(p => Near(p, c, ClearOfArrival)) || centres.Any(p => Near(p, c, ClearOfPacks)))
+            if (!Open(walkable, c, 3) || clear.Any(p => Near(p, c, ClearOfArrival)) || centres.Any(p => Near(p, c, ClearOfPacks))
+                || keepOut?.Invoke(c.X, c.Y) == true)
                 continue;
             centres.Add(c);
             var pack = PickRow(packs, random);
             rows?.Add(pack);
-            var members = Members(pack, random);
+            var members = Everyone(pack, random, out int own);
+            int drawn = Drawn(pack, own, Salt(c));
             for (int m = 0, spots = 0; m < members.Count && spots < members.Count * 30; spots++)
             {
-                var at = (X: c.X + random.Next(-PackRadius, PackRadius + 1), Y: c.Y + random.Next(-PackRadius, PackRadius + 1));
-                if (!Open(walkable, at, 1) || placed.Any(o => o.X == at.X && o.Y == at.Y)) continue;
+                int radius = PackRadius + (sizeOf is null ? 0 : spots / 10), size = sizeOf?.Invoke(members[m]) ?? 0;
+                var at = (X: c.X + random.Next(-radius, radius + 1), Y: c.Y + random.Next(-radius, radius + 1));
+                if (!Open(walkable, at, 1) || placed.Any(o => o.X == at.X && o.Y == at.Y
+                    || sizeOf is not null && Poe2Bodies.Blocks(at, size, new(o.X, o.Y, sizeOf(o.Type))))) continue;
                 placed.Add(new(members[m], null, null, at.X, at.Y, (float)(random.NextDouble() * Math.Tau)));
-                packOf?.Add(centres.Count - 1);
+                bool companion = Additions != AdditionalRule.All && m == drawn;
+                stays.Add((centres.Count - 1, Additions == AdditionalRule.All || m < own || companion && (Additions == AdditionalRule.One || own == 0 || companions is not null), companion));
                 m++;
             }
         }
-        return placed;
+        packOf?.AddRange(stays.Where(s => s.Stays).Select(s => s.Pack));
+        companions?.AddRange(stays.Where(s => s.Stays).Select(s => s.Companion));
+        return [.. placed.Where((_, i) => stays[i].Stays)];
     }
 
-    /// <summary>One pack's varieties: MinCount–MaxCount entries by weight, then (with <see cref="Extras"/>) its
-    /// leader at its chance and its additional members.</summary>
-    public static List<string> Members(Pack pack, Random random)
+    /// <summary>The walk map of what a player who comes in at <paramref name="from"/> reaches on foot and by the
+    /// <paramref name="ways"/> within the area, each once its near end is reached. Who takes a way, or comes in beside the
+    /// ground, stands on the walkable cell nearest to it.</summary>
+    public static Func<int, int, bool> Reached(Func<int, int, bool> walkable, int width, int height, (int X, int Y) from,
+        IEnumerable<((int X, int Y) From, (int X, int Y) To)> ways, out int cells)
     {
-        int n = random.Next(Math.Max(1, pack.Min), Math.Max(pack.Min, pack.Max) + 1);
+        var reached = new bool[width * height];
+        var next = new Queue<(int X, int Y)>();
+        int count = 0;
+        void Visit(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= width || y >= height || reached[y * width + x] || !walkable(x, y)) return;
+            reached[y * width + x] = true;
+            count++;
+            next.Enqueue((x, y));
+        }
+        bool Reaches((int X, int Y) c) => c.X >= 0 && c.Y >= 0 && c.X < width && c.Y < height && reached[c.Y * width + c.X];
+        (int X, int Y) Ground((int X, int Y) c) => InstanceSessionPoe2.ExitTrigger(c.X, c.Y, walkable);
+        var left = ways.Select(w => (From: Ground(w.From), To: Ground(w.To))).ToList();
+        for ((int X, int Y)? start = Ground(from); start is { } s;)
+        {
+            Visit(s.X, s.Y);
+            while (next.TryDequeue(out var c))
+            {
+                Visit(c.X + 1, c.Y); Visit(c.X - 1, c.Y); Visit(c.X, c.Y + 1); Visit(c.X, c.Y - 1);
+            }
+            int way = left.FindIndex(w => Reaches(w.From));
+            start = way < 0 ? null : left[way].To;
+            if (way >= 0) left.RemoveAt(way);
+        }
+        cells = count;
+        return (x, y) => Reaches((x, y));
+    }
+
+    /// <summary>One pack's varieties: MinCount–MaxCount entries by weight (none when both are 0: G1-mudgolem is
+    /// its additional member alone), then (with <see cref="Extras"/>) its leader at its chance and its additional
+    /// members, by <see cref="Additions"/>.</summary>
+    /// <param name="salt">Where the pack stands (<see cref="Salt"/>): draws the additional one without a die of
+    /// <paramref name="random"/>, so what is rolled after it stays the same under each rule.</param>
+    public static List<string> Members(Pack pack, Random random, uint salt = 0)
+    {
+        var all = Everyone(pack, random, out int own);
+        if (Additions == AdditionalRule.All || own == all.Count) return all;
+        int drawn = Drawn(pack, own, salt);
+        return Additions == AdditionalRule.One || own == 0 ? [.. all.Take(own), all[drawn]] : [.. all.Take(own)];
+    }
+
+    /// <summary>A place as the salt of a draw, well mixed: neighbours differ in every bit.</summary>
+    public static uint Salt((int X, int Y) at, int number = 0)
+    {
+        uint h = unchecked((uint)at.X * 73856093u ^ (uint)at.Y * 19349663u ^ (uint)number * 83492791u);
+        h = unchecked((h ^ h >> 16) * 0x45d9f3bu);
+        h = unchecked((h ^ h >> 16) * 0x45d9f3bu);
+        return h ^ h >> 16;
+    }
+
+    // The index, among the members, of the additional one the weights draw; -1 without any.
+    static int Drawn(Pack pack, int own, uint salt)
+    {
+        int total = Extras ? pack.Additional?.Sum(a => a.Count) ?? 0 : 0;
+        return total <= 0 ? -1 : own + (int)(salt % (uint)total);
+    }
+
+    // As AdditionalRule.All has them: the random members and the leader (own of them), then every additional one.
+    static List<string> Everyone(Pack pack, Random random, out int own)
+    {
+        int n = random.Next(pack.Min, Math.Max(pack.Min, pack.Max) + 1);
         var members = new List<string>();
         for (int i = 0; i < n; i++) members.Add(Pick(pack.Entries, random));
+        own = members.Count;
         if (!Extras) return members;
         if (pack.Leader is { Varieties.Count: > 0 } leader && random.Next(100) < leader.Chance)
             for (int i = 0; i < leader.Count; i++) members.Add(leader.Varieties[random.Next(leader.Varieties.Count)]);
+        own = members.Count;
         foreach (var (variety, extra) in pack.Additional ?? [])
             for (int i = 0; i < extra; i++) members.Add(variety);
         return members;

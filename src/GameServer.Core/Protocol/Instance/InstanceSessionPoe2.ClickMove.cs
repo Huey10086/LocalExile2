@@ -9,6 +9,10 @@ public sealed partial class InstanceSessionPoe2
     private (int X, int Y) _lastClickEcho;
     private Queue<(int X, int Y)>? _clickPath;
 
+    // What the player's paths go over: the area's walk layer without what stands closed to him.
+    private Poe2Pathfinder.Area? PlayerGround => _walkArea is { } area && _playerWalkable is { } open
+        ? new Poe2Pathfinder.Area(area.Width, area.Height, (a, b) => open(a, b) ? area.Walk(a, b) : 0, area.LargestBody) : _walkArea;
+
     // Ground uses and 0x1a8 give offsets. The other cursor updates name absolute cells.
     // Release ends retargeting, but a short click still walks all the way to the destination.
     private IReadOnlyList<byte[]> ClickMove(int x, int y, double now, bool absoluteCell = false)
@@ -18,13 +22,8 @@ public sealed partial class InstanceSessionPoe2
         if (Math.Abs(dx) > 512 || Math.Abs(dy) > 512) return [];
         var goal = (X: from.X + (int)dx, Y: from.Y + (int)dy);
         IReadOnlyList<(int X, int Y)> path = [goal];
-        if (_walkArea is { } area)
-        {
-            var ground = _playerWalkable is { } open
-                ? new Poe2Pathfinder.Area(area.Width, area.Height, (a, b) => open(a, b) ? area.Walk(a, b) : 0, area.LargestBody)
-                : area;
-            path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false).Waypoints;
-        }
+        if (PlayerGround is { } ground)
+            path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, Outside(from, BodiesNear(from, now)), monster: false, player: true).Waypoints;
         _clickHeld = true;
         PrepareMove((int)dx, (int)dy, now);
         _clickPath = new(path.SkipWhile(p => p == from));

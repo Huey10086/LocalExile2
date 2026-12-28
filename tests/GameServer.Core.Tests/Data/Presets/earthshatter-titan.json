@@ -1,0 +1,1997 @@
+{
+ "name": "earthshatter-titan",
+ "class": "Warrior",
+ "level": 100,
+ "ascendancy": "Titan",
+ "source": "maxroll Earthshatter Titan, variant Aspirational (tree and worn items; names and numbers only)",
+ "tree": "1_0",
+ "nodes": [
+  {
+   "id": 1466,
+   "name": "Clawed Hammer"
+  },
+  {
+   "id": 2645,
+   "name": "Skullcrusher"
+  },
+  {
+   "id": 3027,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 3980,
+   "name": "Area Damage"
+  },
+  {
+   "id": 3988,
+   "name": "Empowered Attack Damage"
+  },
+  {
+   "id": 4527,
+   "name": "Attribute",
+   "attribute": "dex"
+  },
+  {
+   "id": 5642,
+   "name": "Behemoth"
+  },
+  {
+   "id": 5710,
+   "name": "Brutal"
+  },
+  {
+   "id": 5920,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 6153,
+   "name": "Life Regeneration"
+  },
+  {
+   "id": 6529,
+   "name": "Armour"
+  },
+  {
+   "id": 6872,
+   "name": "Armour Applies to Cold Damage Hits"
+  },
+  {
+   "id": 7721,
+   "name": "Relentless"
+  },
+  {
+   "id": 9163,
+   "name": "Armour"
+  },
+  {
+   "id": 10100,
+   "name": "Attribute",
+   "attribute": "dex"
+  },
+  {
+   "id": 10362,
+   "name": "Armour"
+  },
+  {
+   "id": 10474,
+   "name": "Attack Area"
+  },
+  {
+   "id": 12276,
+   "name": "Mace Aftershock Chance"
+  },
+  {
+   "id": 12418,
+   "name": "Empowered Attack Damage"
+  },
+  {
+   "id": 13715,
+   "name": "Stun Buildup"
+  },
+  {
+   "id": 13937,
+   "name": "Mace Aftershock Chance"
+  },
+  {
+   "id": 13980,
+   "name": "Split the Earth"
+  },
+  {
+   "id": 14693,
+   "name": "Mace Aftershock Chance"
+  },
+  {
+   "id": 15738,
+   "name": "Aftershock Chance"
+  },
+  {
+   "id": 16168,
+   "name": "Attribute",
+   "attribute": "dex"
+  },
+  {
+   "id": 16626,
+   "name": "Impact Area"
+  },
+  {
+   "id": 16845,
+   "name": "Attribute",
+   "attribute": "dex"
+  },
+  {
+   "id": 17029,
+   "name": "Blade Catcher"
+  },
+  {
+   "id": 17138,
+   "name": "Melee Damage"
+  },
+  {
+   "id": 18448,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 18629,
+   "name": "Block"
+  },
+  {
+   "id": 19424,
+   "name": "Strength"
+  },
+  {
+   "id": 19674,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 21387,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 21684,
+   "name": "Block and Shield Defences"
+  },
+  {
+   "id": 23307,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 23570,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 25482,
+   "name": "Beef"
+  },
+  {
+   "id": 26278,
+   "name": "Giants Bellow"
+  },
+  {
+   "id": 26437,
+   "name": "Armour Break"
+  },
+  {
+   "id": 26532,
+   "name": "Armour"
+  },
+  {
+   "id": 26725,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 27296,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 27418,
+   "name": "Strength"
+  },
+  {
+   "id": 27726,
+   "name": "Armour"
+  },
+  {
+   "id": 29041,
+   "name": "Slow Effect on You"
+  },
+  {
+   "id": 30115,
+   "name": "Hulking Form"
+  },
+  {
+   "id": 31388,
+   "name": "Slow Effect on You"
+  },
+  {
+   "id": 32416,
+   "name": "Sturdy Metal"
+  },
+  {
+   "id": 33939,
+   "name": "Armour Applies to Cold Damage Hits"
+  },
+  {
+   "id": 35453,
+   "name": "Slam Area of Effect"
+  },
+  {
+   "id": 35921,
+   "name": "Attack Area"
+  },
+  {
+   "id": 36629,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 38345,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 38646,
+   "name": "Armour"
+  },
+  {
+   "id": 39347,
+   "name": "Breaking Blows"
+  },
+  {
+   "id": 40415,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 40539,
+   "name": "Aftershock Chance"
+  },
+  {
+   "id": 41031,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 41493,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 41657,
+   "name": "Armour"
+  },
+  {
+   "id": 42111,
+   "name": "Armour Break"
+  },
+  {
+   "id": 42275,
+   "name": "Earthbreaker"
+  },
+  {
+   "id": 44017,
+   "name": "Resolute Technique"
+  },
+  {
+   "id": 44952,
+   "name": "Made to Last"
+  },
+  {
+   "id": 45992,
+   "name": "Armour"
+  },
+  {
+   "id": 46674,
+   "name": "Attack Area"
+  },
+  {
+   "id": 47263,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 48006,
+   "name": "Devastation"
+  },
+  {
+   "id": 48014,
+   "name": "Honourless"
+  },
+  {
+   "id": 50253,
+   "name": "Aftershocks"
+  },
+  {
+   "id": 50444,
+   "name": "Aftershock Chance"
+  },
+  {
+   "id": 51129,
+   "name": "Pile On"
+  },
+  {
+   "id": 51394,
+   "name": "Unimpeded"
+  },
+  {
+   "id": 51903,
+   "name": "Melee Damage"
+  },
+  {
+   "id": 51921,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 52298,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 52403,
+   "name": "Aftershock Chance"
+  },
+  {
+   "id": 52574,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 52829,
+   "name": "Mace Aftershock Chance and Stun Buildup"
+  },
+  {
+   "id": 53089,
+   "name": "Attack Area"
+  },
+  {
+   "id": 53308,
+   "name": "Melee Damage"
+  },
+  {
+   "id": 53443,
+   "name": "Area Damage"
+  },
+  {
+   "id": 53719,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 53785,
+   "name": "Attack Area"
+  },
+  {
+   "id": 54228,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 54232,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 54485,
+   "name": "Strength"
+  },
+  {
+   "id": 55058,
+   "name": "Melee Damage against Immobilised"
+  },
+  {
+   "id": 55478,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 56959,
+   "name": "Groundbreaking"
+  },
+  {
+   "id": 57703,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 58953,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 59372,
+   "name": "Crushing Impacts"
+  },
+  {
+   "id": 59767,
+   "name": "Reverberating Impact"
+  },
+  {
+   "id": 59777,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 59945,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 60064,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 60620,
+   "name": "Strength"
+  },
+  {
+   "id": 60634,
+   "name": "Colossal Capacity"
+  },
+  {
+   "id": 62034,
+   "name": "Prism Guard"
+  },
+  {
+   "id": 63114,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 63790,
+   "name": "Melee Damage against Immobilised"
+  },
+  {
+   "id": 64240,
+   "name": "Battle Fever"
+  },
+  {
+   "id": 64327,
+   "name": "Defender's Resolve"
+  },
+  {
+   "id": 64443,
+   "name": "Impact Force"
+  },
+  {
+   "id": 64807,
+   "name": "Attack Area Damage and Area"
+  },
+  {
+   "id": 1155,
+   "name": "Devastation",
+   "weaponSet": 1
+  },
+  {
+   "id": 4948,
+   "name": "Armour Break",
+   "weaponSet": 1
+  },
+  {
+   "id": 8987,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 10286,
+   "name": "Armour Break and Armour",
+   "weaponSet": 1
+  },
+  {
+   "id": 13482,
+   "name": "Punctured Lung",
+   "weaponSet": 1
+  },
+  {
+   "id": 15892,
+   "name": "Damage vs Armour Broken Enemies",
+   "weaponSet": 1
+  },
+  {
+   "id": 20251,
+   "name": "Splitting Ground",
+   "weaponSet": 1
+  },
+  {
+   "id": 20350,
+   "name": "Armour Break",
+   "weaponSet": 1
+  },
+  {
+   "id": 20989,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 21184,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 21426,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 21453,
+   "name": "Breakage",
+   "weaponSet": 1
+  },
+  {
+   "id": 25300,
+   "name": "Armour Break",
+   "weaponSet": 1
+  },
+  {
+   "id": 28542,
+   "name": "The Molten One's Gift",
+   "weaponSet": 1
+  },
+  {
+   "id": 29646,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 30118,
+   "name": "Fissure Duration",
+   "weaponSet": 1
+  },
+  {
+   "id": 30136,
+   "name": "Damage vs Armour Broken Enemies",
+   "weaponSet": 1
+  },
+  {
+   "id": 30141,
+   "name": "Attribute",
+   "weaponSet": 1,
+   "attribute": "str"
+  },
+  {
+   "id": 33496,
+   "name": "Chance for Branching Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 35220,
+   "name": "Ruination",
+   "weaponSet": 1
+  },
+  {
+   "id": 38066,
+   "name": "Armour Break and Armour",
+   "weaponSet": 1
+  },
+  {
+   "id": 42984,
+   "name": "Chance for Additional Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 43235,
+   "name": "Chance for Branching Fissures",
+   "weaponSet": 1
+  },
+  {
+   "id": 62785,
+   "name": "Armour Break",
+   "weaponSet": 1
+  },
+  {
+   "id": 1169,
+   "name": "Urgent Call",
+   "weaponSet": 2
+  },
+  {
+   "id": 3446,
+   "name": "Attribute",
+   "weaponSet": 2,
+   "attribute": "str"
+  },
+  {
+   "id": 9528,
+   "name": "Warcry Cooldown Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 9750,
+   "name": "Warcry Cooldown",
+   "weaponSet": 2
+  },
+  {
+   "id": 17999,
+   "name": "Warcry Cooldown and Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 26070,
+   "name": "Bolstering Yell",
+   "weaponSet": 2
+  },
+  {
+   "id": 27082,
+   "name": "Attribute",
+   "weaponSet": 2,
+   "attribute": "str"
+  },
+  {
+   "id": 27540,
+   "name": "Warcry Power Counted",
+   "weaponSet": 2
+  },
+  {
+   "id": 28564,
+   "name": "Warcry Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 29762,
+   "name": "Guttural Roar",
+   "weaponSet": 2
+  },
+  {
+   "id": 35876,
+   "name": "Admonisher",
+   "weaponSet": 2
+  },
+  {
+   "id": 38053,
+   "name": "Deafening Cries",
+   "weaponSet": 2
+  },
+  {
+   "id": 38130,
+   "name": "Warcry Cooldown Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 38707,
+   "name": "Attribute",
+   "weaponSet": 2,
+   "attribute": "str"
+  },
+  {
+   "id": 40328,
+   "name": "Warcry Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 42026,
+   "name": "Warcry Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 51561,
+   "name": "Attribute",
+   "weaponSet": 2,
+   "attribute": "str"
+  },
+  {
+   "id": 53194,
+   "name": "Warcry Cooldown Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 62200,
+   "name": "Warcry Cooldown Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 62216,
+   "name": "Empowered Attack Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 62498,
+   "name": "Attribute",
+   "weaponSet": 2,
+   "attribute": "str"
+  },
+  {
+   "id": 62973,
+   "name": "Warcry Power Counted",
+   "weaponSet": 2
+  },
+  {
+   "id": 63813,
+   "name": "Warcry Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 63979,
+   "name": "Warcry Cooldown",
+   "weaponSet": 2
+  }
+ ],
+ "assumptions": [
+  "gem levels, qualities and the supports of Sunder, Seismic Cry (but Echoing Cry and Raging Cry) and Shroud",
+  "the spirit gems",
+  "the dagger and the values of Redblade Banner",
+  "which weapon set the two groups of 24 nodes belong to",
+  "the choice of the attribute nodes",
+  "quest choices"
+ ],
+ "skills": [
+  {
+   "weaponSets": [
+    1
+   ],
+   "gems": [
+    {
+     "name": "Earthshatter",
+     "skill": "EarthshatterPlayer",
+     "level": 20,
+     "quality": 20,
+     "gem": "Metadata/Items/Gems/SkillGemEarthshatter"
+    },
+    {
+     "name": "Uul-Netol's Embrace",
+     "skill": "SupportUulNetolsEmbracePlayer",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gem/SupportGemUulNetolsEmbrace"
+    },
+    {
+     "name": "Vorana's Siege",
+     "skill": "SupportVoranasSiege",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gem/SupportGemVoranasSiege"
+    },
+    {
+     "name": "Armour Explosion",
+     "skill": "SupportArmourExplosionPlayer",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gem/SupportGemArmourExplosion"
+    },
+    {
+     "name": "Rapid Attacks II",
+     "skill": "SupportRapidAttacksPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+    },
+    {
+     "name": "Aftershock II",
+     "skill": "SupportAftershockChancePlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemAftershockTwo"
+    }
+   ]
+  },
+  {
+   "weaponSets": [
+    1
+   ],
+   "gems": [
+    {
+     "name": "Sunder",
+     "skill": "SunderPlayer",
+     "level": 20,
+     "quality": 20,
+     "gem": "Metadata/Items/Gems/SkillGemSunder"
+    },
+    {
+     "name": "Heft",
+     "skill": "SupportHeftPlayer",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gem/SupportGemHeft"
+    },
+    {
+     "name": "Magnified Area II",
+     "skill": "SupportMagnifiedAreaPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+    },
+    {
+     "name": "Rapid Attacks II",
+     "skill": "SupportRapidAttacksPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemMartialTempoTwo"
+    }
+   ]
+  },
+  {
+   "weaponSets": [
+    2
+   ],
+   "gems": [
+    {
+     "name": "Seismic Cry",
+     "skill": "SeismicCryPlayer",
+     "level": 20,
+     "quality": 20,
+     "gem": "Metadata/Items/Gems/SkillGemSeismicCry"
+    },
+    {
+     "name": "Echoing Cry",
+     "skill": "SupportEchoingCryPlayer",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemEchoingCry"
+    },
+    {
+     "name": "Raging Cry",
+     "skill": "SupportRagingCryPlayer",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gem/SupportGemRagingCry"
+    },
+    {
+     "name": "Cooldown Recovery II",
+     "skill": "SupportCooldownRecoveryPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+    },
+    {
+     "name": "Magnified Area II",
+     "skill": "SupportMagnifiedAreaPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+    }
+   ]
+  },
+  {
+   "weaponSets": [
+    2
+   ],
+   "gems": [
+    {
+     "name": "Shroud",
+     "skill": "ShroudPlayer",
+     "level": 9,
+     "quality": 20,
+     "gem": "Metadata/Items/Gems/SkillGemShroud"
+    },
+    {
+     "name": "Cooldown Recovery II",
+     "skill": "SupportCooldownRecoveryPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo"
+    }
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Herald of Ash",
+     "skill": "HeraldOfAshPlayer",
+     "level": 20,
+     "quality": 20,
+     "gem": "Metadata/Items/Gems/SkillGemHeraldOfAsh"
+    },
+    {
+     "name": "Magnified Area II",
+     "skill": "SupportMagnifiedAreaPlayerTwo",
+     "level": 1,
+     "quality": 0,
+     "gem": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+    }
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Scavenged Plating",
+     "skill": "ScavengedPlatingPlayer",
+     "level": 20,
+     "quality": 20,
+     "gem": "Metadata/Items/Gem/SkillGemScavengedPlating"
+    }
+   ]
+  }
+ ],
+ "items": [
+  {
+   "slot": "weapon1",
+   "base": "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace3Endgame",
+   "baseName": "Flanged Mace",
+   "rarity": "rare",
+   "itemLevel": 82,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamagePercent8",
+     "hash": 31168,
+     "values": [
+      243
+     ],
+     "text": "243% increased Physical Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalAddedPhysicalDamage7",
+     "hash": 4550,
+     "values": [
+      21,
+      31
+     ],
+     "text": "Adds 21 to 31 Physical Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedAccuracy5",
+     "hash": 27955,
+     "values": [
+      155
+     ],
+     "text": "+155 to Accuracy Rating"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedAttackSpeed7",
+     "hash": 33355,
+     "values": [
+      25
+     ],
+     "text": "25% increased Attack Speed"
+    },
+    {
+     "section": "explicit",
+     "id": "AdditionalFissure1",
+     "hash": 44480,
+     "values": [
+      60
+     ],
+     "text": "Skills which create Fissures have a 60% chance to create an additional Fissure"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/SoulCoreSpeed",
+     "name": "Soul Core of Quipolatl"
+    }
+   ],
+   "name": "Sorrow Breaker"
+  },
+  {
+   "slot": "ring1",
+   "base": "Metadata/Items/Rings/FourRing10",
+   "baseName": "Gold Ring",
+   "rarity": "rare",
+   "itemLevel": 81,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "RingImplicitItemFoundRarityIncrease1",
+     "hash": 3891,
+     "values": [
+      15
+     ],
+     "text": "15% increased Rarity of Items found"
+    },
+    {
+     "section": "explicit",
+     "id": "AddedPhysicalDamage7",
+     "hash": 49237,
+     "values": [
+      11,
+      16
+     ],
+     "text": "Adds 11 to 16 Physical Damage to Attacks"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife7",
+     "hash": 25711,
+     "values": [
+      108
+     ],
+     "text": "+108 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "ItemFoundRarityIncreasePrefix3",
+     "hash": 2567,
+     "values": [
+      32
+     ],
+     "text": "32% increased Rarity of Items found"
+    },
+    {
+     "section": "explicit",
+     "id": "FireResist7",
+     "hash": 56312,
+     "values": [
+      36
+     ],
+     "text": "+36% to Fire Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "ManaLeech3",
+     "hash": 43633,
+     "values": [
+      690
+     ],
+     "text": "Leech 6.9% of Physical Attack Damage as Mana"
+    }
+   ],
+   "sockets": [],
+   "name": "Rage Twirl"
+  },
+  {
+   "slot": "gloves",
+   "base": "Metadata/Items/Armours/Gloves/FourGlovesStr4Endgame",
+   "baseName": "Ornate Mitts",
+   "rarity": "rare",
+   "itemLevel": 80,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRating7__",
+     "hash": 37238,
+     "values": [
+      185
+     ],
+     "text": "+185 to Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRatingPercent2",
+     "hash": 53995,
+     "values": [
+      42
+     ],
+     "text": "42% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife9",
+     "hash": 11324,
+     "values": [
+      153
+     ],
+     "text": "+153 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedAttackSpeed4",
+     "hash": 20070,
+     "values": [
+      16
+     ],
+     "text": "16% increased Attack Speed"
+    },
+    {
+     "section": "explicit",
+     "id": "FireResist6",
+     "hash": 58674,
+     "values": [
+      35
+     ],
+     "text": "+35% to Fire Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "SoulInfluenceFireAndChaosResistance",
+     "hash": 57673,
+     "values": [
+      13
+     ],
+     "text": "+13% to Fire and Chaos Resistances"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/TalismanSpecial1",
+     "name": "Idol of Sirrius"
+    }
+   ],
+   "name": "Brimstone Clutches"
+  },
+  {
+   "slot": "helmet",
+   "base": "Metadata/Items/Armours/Helmets/FourHelmetStr7Endgame",
+   "baseName": "Imperial Greathelm",
+   "rarity": "rare",
+   "itemLevel": 100,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "enchant",
+     "id": "GrantedPassive",
+     "hash": 19051,
+     "values": [
+      8831
+     ],
+     "text": "Allocates Tempered Mind"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRating8",
+     "hash": 19474,
+     "values": [
+      221
+     ],
+     "text": "+221 to Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRatingPercent7",
+     "hash": 5282,
+     "values": [
+      100
+     ],
+     "text": "100% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife10",
+     "hash": 60280,
+     "values": [
+      179
+     ],
+     "text": "+179 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "Strength8",
+     "hash": 4242,
+     "values": [
+      33
+     ],
+     "text": "+33 to Strength"
+    },
+    {
+     "section": "explicit",
+     "id": "LightningResist8",
+     "hash": 50880,
+     "values": [
+      45
+     ],
+     "text": "+45% to Lightning Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "ArmourAppliesToElementalDamage5",
+     "hash": 48520,
+     "values": [
+      43
+     ],
+     "text": "+43% of Armour also applies to Elemental Damage"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/AugmentAnoint",
+     "name": "Raven-Touched Shard"
+    },
+    {
+     "base": "Metadata/Items/SoulCores/RuneOlrothsLegacyKeeperoftheArc",
+     "name": "Legacy of Keeper of the Arc"
+    }
+   ]
+  },
+  {
+   "slot": "body",
+   "base": "Metadata/Items/Armours/BodyArmours/FourBodyStr10Endgame",
+   "baseName": "Warlord Cuirass",
+   "rarity": "rare",
+   "itemLevel": 81,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "BodyArmourImplicitArmourAppliesToElementalDamage1",
+     "hash": 59028,
+     "values": [
+      20
+     ],
+     "text": "+20% of Armour also applies to Elemental Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRating9_",
+     "hash": 47286,
+     "values": [
+      246
+     ],
+     "text": "+246 to Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRatingPercent8_",
+     "hash": 2679,
+     "values": [
+      103
+     ],
+     "text": "103% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife10",
+     "hash": 60280,
+     "values": [
+      177
+     ],
+     "text": "+177 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "ColdResist7",
+     "hash": 39738,
+     "values": [
+      38
+     ],
+     "text": "+38% to Cold Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "ArmourAppliesToElementalDamage6",
+     "hash": 41466,
+     "values": [
+      46
+     ],
+     "text": "+46% of Armour also applies to Elemental Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "LifeRegeneration8_",
+     "hash": 21441,
+     "values": [
+      1092
+     ],
+     "text": "18.2 Life Regeneration per second"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneEnhanceGreater",
+     "name": "Greater Iron Rune"
+    },
+    {
+     "base": "Metadata/Items/SoulCores/RuneEnhanceGreater",
+     "name": "Greater Iron Rune"
+    }
+   ],
+   "name": "Demon Keep"
+  },
+  {
+   "slot": "belt",
+   "base": "Metadata/Items/Belts/FourBelt9",
+   "baseName": "Heavy Belt",
+   "rarity": "unique",
+   "itemLevel": 100,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "BeltImplicitIncreasedStunThreshold1",
+     "hash": 58995,
+     "values": [
+      30
+     ],
+     "text": "30% increased Stun Threshold"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueIncreasedLife3",
+     "hash": 46638,
+     "values": [
+      60
+     ],
+     "text": "+60 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueStrength2",
+     "hash": 56973,
+     "values": [
+      20
+     ],
+     "text": "+20 to Strength"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueDexterity2",
+     "hash": 3117,
+     "values": [
+      20
+     ],
+     "text": "+20 to Dexterity"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueGainRareMonsterModsOnKill1",
+     "hash": 12984,
+     "values": [
+      1
+     ],
+     "text": "When you kill a Rare monster, you gain its Modifiers for 60 seconds"
+    }
+   ],
+   "sockets": [],
+   "name": "Headhunter"
+  },
+  {
+   "slot": "amulet",
+   "base": "Metadata/Items/Amulets/FourAmulet10",
+   "baseName": "Gold Amulet",
+   "rarity": "rare",
+   "itemLevel": 100,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "enchant",
+     "id": "GrantedPassive",
+     "hash": 19051,
+     "values": [
+      27513
+     ],
+     "text": "Allocates Material Solidification"
+    },
+    {
+     "section": "implicit",
+     "id": "AmuletImplicitItemFoundRarityIncrease1",
+     "hash": 30120,
+     "values": [
+      20
+     ],
+     "text": "20% increased Rarity of Items found"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife9",
+     "hash": 11324,
+     "values": [
+      159
+     ],
+     "text": "+159 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "MaximumLifeIncrease3",
+     "hash": 63919,
+     "values": [
+      8
+     ],
+     "text": "8% increased maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalMeleeSkillGemLevel3",
+     "hash": 36667,
+     "values": [
+      3
+     ],
+     "text": "+3 to Level of all Melee Skills"
+    },
+    {
+     "section": "explicit",
+     "id": "Strength8",
+     "hash": 4242,
+     "values": [
+      33
+     ],
+     "text": "+33 to Strength"
+    },
+    {
+     "section": "explicit",
+     "id": "AllResistances6",
+     "hash": 40636,
+     "values": [
+      18
+     ],
+     "text": "+18% to all Elemental Resistances"
+    },
+    {
+     "section": "explicit",
+     "id": "GenesisTreeAmuletColdDamageAsPortionOfDamage",
+     "hash": 37236,
+     "values": [
+      20
+     ],
+     "text": "Gain 20% of Physical Damage as Extra Cold Damage"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "ring2",
+   "base": "Metadata/Items/Rings/FourRing9",
+   "baseName": "Prismatic Ring",
+   "rarity": "rare",
+   "itemLevel": 74,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "RingImplicitAllResistances1",
+     "hash": 36326,
+     "values": [
+      10
+     ],
+     "text": "+10% to all Elemental Resistances"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife7",
+     "hash": 25711,
+     "values": [
+      102
+     ],
+     "text": "+102 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedMana11",
+     "hash": 59620,
+     "values": [
+      162
+     ],
+     "text": "+162 to maximum Mana"
+    },
+    {
+     "section": "explicit",
+     "id": "ItemFoundRarityIncreasePrefix3",
+     "hash": 2567,
+     "values": [
+      35
+     ],
+     "text": "35% increased Rarity of Items found"
+    },
+    {
+     "section": "explicit",
+     "id": "LightningResist6",
+     "hash": 6954,
+     "values": [
+      33
+     ],
+     "text": "+33% to Lightning Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "LifeLeech3",
+     "hash": 47938,
+     "values": [
+      732
+     ],
+     "text": "Leech 7.32% of Physical Attack Damage as Life"
+    }
+   ],
+   "sockets": [],
+   "name": "Hypnotic Grip"
+  },
+  {
+   "slot": "offhand1",
+   "base": "Metadata/Items/Armours/Shields/FourShieldStr13",
+   "baseName": "Blacksteel Tower Shield",
+   "rarity": "unique",
+   "itemLevel": 81,
+   "quality": 20,
+   "corrupted": true,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueLocalIncreasedPhysicalDamageReductionRatingPercent2",
+     "hash": 8264,
+     "values": [
+      147
+     ],
+     "text": "147% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueDamageGainedAsFirePerBlock1",
+     "hash": 42301,
+     "values": [
+      1
+     ],
+     "text": "Gain 1% of damage as Fire damage per 1% Chance to Block"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueFireResist8",
+     "hash": 17735,
+     "values": [
+      30
+     ],
+     "text": "+30% to Fire Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueChaosResist30",
+     "hash": 16335,
+     "values": [
+      29
+     ],
+     "text": "+29% to Chaos Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueStunThreshold12",
+     "hash": 38172,
+     "values": [
+      159
+     ],
+     "text": "+159 to Stun Threshold"
+    },
+    {
+     "section": "enchant",
+     "id": "CorruptionLocalBlockChance1",
+     "hash": 10070,
+     "values": [
+      12
+     ],
+     "text": "12% increased Block chance"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/TalismanOx",
+     "name": "Ox Idol"
+    }
+   ],
+   "name": "Chernobog's Pillar"
+  },
+  {
+   "slot": "boots",
+   "base": "Metadata/Items/Armours/Boots/FourBootsStr2Endgame",
+   "baseName": "Bulwark Greaves",
+   "rarity": "rare",
+   "itemLevel": 82,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "MovementVelocity6",
+     "hash": 28402,
+     "values": [
+      35
+     ],
+     "text": "35% increased Movement Speed"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedPhysicalDamageReductionRating7__",
+     "hash": 37238,
+     "values": [
+      187
+     ],
+     "text": "+187 to Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedLife8",
+     "hash": 13916,
+     "values": [
+      124
+     ],
+     "text": "+124 to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "ColdResist5",
+     "hash": 19708,
+     "values": [
+      29
+     ],
+     "text": "+29% to Cold Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "LightningResist7",
+     "hash": 57757,
+     "values": [
+      38
+     ],
+     "text": "+38% to Lightning Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "ConquerorsBootsImmuneToChill1",
+     "hash": 56106,
+     "values": [
+      1
+     ],
+     "text": "Immune to Chill"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneSpecial9",
+     "name": "Farrul's Rune of the Chase"
+    }
+   ],
+   "name": "Phoenix Slippers"
+  },
+  {
+   "slot": "flask1",
+   "base": "Metadata/Items/Flasks/FourFlaskLife9",
+   "baseName": "Ultimate Life Flask",
+   "rarity": "magic",
+   "itemLevel": 66,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "FlaskIncreasedRecoveryAmount6",
+     "hash": 58428,
+     "values": [
+      67
+     ],
+     "text": "67% increased Amount Recovered"
+    },
+    {
+     "section": "explicit",
+     "id": "FlaskChargesAddedIncreasePercent5__",
+     "hash": 8112,
+     "values": [
+      57
+     ],
+     "text": "57% increased Charges gained"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "charm1",
+   "base": "Metadata/Items/Flasks/FourCharm12",
+   "baseName": "Golden Charm",
+   "rarity": "unique",
+   "itemLevel": 100,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueCharmBoarPossess1",
+     "hash": 52093,
+     "values": [
+      20
+     ],
+     "text": "Possessed by the Spirit of the Boar for 20 seconds on use"
+    }
+   ],
+   "sockets": [],
+   "name": "Rite of Passage"
+  },
+  {
+   "slot": "charm2",
+   "base": "Metadata/Items/Flasks/FourCharm2",
+   "baseName": "Staunching Charm",
+   "rarity": "unique",
+   "itemLevel": 71,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueFlaskFillChargesPerMinute1",
+     "hash": 12600,
+     "values": [
+      9
+     ],
+     "text": "Gains 0.15 Charges per Second"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueCharmCreateConsecratedGround1",
+     "hash": 24809,
+     "values": [
+      1,
+      14,
+      4000
+     ],
+     "text": "Creates Consecrated Ground on use"
+    }
+   ],
+   "sockets": [],
+   "name": "Sanguis Heroum"
+  },
+  {
+   "slot": "flask2",
+   "base": "Metadata/Items/Flasks/FourFlaskMana7",
+   "baseName": "Gargantuan Mana Flask",
+   "rarity": "unique",
+   "itemLevel": 79,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueAlwaysDrinkingFlask1",
+     "hash": 3647,
+     "values": [
+      1
+     ],
+     "text": "This Flask cannot be Used but applies its Effect constantly"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueFlaskRecoveryAmount1",
+     "hash": 22893,
+     "values": [
+      -71
+     ],
+     "text": "71% reduced Amount Recovered"
+    }
+   ],
+   "sockets": [],
+   "name": "Lavianga's Spirits"
+  },
+  {
+   "slot": "jewel:26725",
+   "base": "Metadata/Items/Jewels/JewelDiamond",
+   "baseName": "Diamond",
+   "rarity": "unique",
+   "itemLevel": 76,
+   "quality": 0,
+   "corrupted": true,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueJewelSpecificSkillLevelBonus1",
+     "hash": 17719,
+     "values": [
+      84,
+      3
+     ],
+     "text": "+3 to Level of all Earthshatter Skills"
+    }
+   ],
+   "sockets": [],
+   "name": "Prism of Belief"
+  },
+  {
+   "slot": "jewel:40415",
+   "base": "Metadata/Items/Jewels/JewelDiamond",
+   "baseName": "Diamond",
+   "rarity": "unique",
+   "itemLevel": 82,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueHeartPrefixIncreasedSkillSpeed",
+     "hash": 19959,
+     "values": [
+      5
+     ],
+     "text": "5% increased Skill Speed"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueHeartPrefixDamageGainedAsChaos",
+     "hash": 54983,
+     "values": [
+      12
+     ],
+     "text": "Gain 12% of Damage as Extra Lightning Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueHeartSuffixIncreasedAttackSpeed",
+     "hash": 29555,
+     "values": [
+      3
+     ],
+     "text": "3% increased Attack Speed"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueHeartSuffixDebuffTimePassed",
+     "hash": 23701,
+     "values": [
+      6
+     ],
+     "text": "Debuffs on you expire 6% faster"
+    }
+   ],
+   "sockets": [],
+   "name": "Heart of the Well"
+  },
+  {
+   "slot": "jewel:58953",
+   "base": "Metadata/Items/Jewels/JewelDiamond",
+   "baseName": "Diamond",
+   "rarity": "unique",
+   "itemLevel": 82,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueConquerorJewelLesserAffinity1",
+     "hash": 65054,
+     "values": [
+      5
+     ],
+     "text": "Grants Lesser Impact Affinity"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueConquerorJewelModerateAffinity1",
+     "hash": 9707,
+     "values": [
+      47
+     ],
+     "text": "Grants Moderate Siege Affinity"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueConquerorJewelGreaterAffinity1",
+     "hash": 5022,
+     "values": [
+      15
+     ],
+     "text": "Grants Greater Assault Affinity"
+    }
+   ],
+   "sockets": [],
+   "name": "Pale Sovereign's Demand"
+  },
+  {
+   "slot": "weapon2",
+   "base": "Metadata/Items/Weapons/OneHandWeapons/Daggers/FourDagger3",
+   "baseName": "Simple Dagger",
+   "rarity": "rare",
+   "itemLevel": 82,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedAttackSpeed8",
+     "hash": 51396,
+     "values": [
+      28
+     ],
+     "text": "LocalIncreasedAttackSpeed8"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneEnhanceGreater",
+     "name": "Greater Iron Rune"
+    }
+   ]
+  },
+  {
+   "slot": "offhand2",
+   "base": "Metadata/Items/Armours/Shields/FourShieldStr7",
+   "baseName": "Heraldric Tower Shield",
+   "rarity": "unique",
+   "name": "Redblade Banner",
+   "itemLevel": 82,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueLocalBlockChance5",
+     "hash": 1788,
+     "values": [
+      30
+     ],
+     "text": "(20-30)% increased Block chance"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueLocalIncreasedPhysicalDamageReductionRatingPercent27",
+     "hash": 29072,
+     "values": [
+      120
+     ],
+     "text": "(80-120)% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueStrength10",
+     "hash": 1799,
+     "values": [
+      30
+     ],
+     "text": "+(20-30) to Strength"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueStunThreshold9",
+     "hash": 24100,
+     "values": [
+      150
+     ],
+     "text": "+(100-150) to Stun Threshold"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueEnemiesInPresenceMonsterPowerDoubled1",
+     "hash": 29203,
+     "values": [
+      1
+     ],
+     "text": "Enemies in your Presence have double Power"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueShieldRedbladeFerocity1",
+     "hash": 35723,
+     "values": [
+      20,
+      8000
+     ],
+     "text": "Gain Redblade Ferocity for 8 seconds when your Warcry counts at least 20 Power"
+    }
+   ],
+   "sockets": []
+  }
+ ],
+ "questFlags": [
+  "UnaSkillBookUsed",
+  "CrowbellSkillBookUsed",
+  "FinalLetterSkillBookUsed",
+  "SerpentClanCasterBossDropUsed",
+  "QuadrillaBossSkillBookUsed",
+  "SacrificialHeartDestroyed",
+  "A4BlindBeastSkillBookUsed",
+  "A4Tattoo4Used",
+  "CyclopsBoss-InterludePart1SkillBookUsed",
+  "DwarvenPipeBoss-InterludePart2SkillBookUsed",
+  "Oriana-InterludePart3SkillBookUsed",
+  "BeastKilled-InterludeFinalSkillBookUsed",
+  "AscendancyPoints1",
+  "AscendancyPoints2",
+  "AscendancyPoints3",
+  "AscendancyPoints4",
+  "HaveAscendancy",
+  "SpiritDraught1Used",
+  "SpiritDraught2Used",
+  "GemcrustSkullUsed",
+  "FinnPotionUsed",
+  "ManorGargoyleUsed",
+  "CroneDropUsed",
+  "SoulCoreConsumableUsed",
+  "G4_1_1-DigestedSulphitePotionUsed",
+  "MedallionHyenaActive",
+  "SnakeLadyPotionUsed2",
+  "JusticeScaleActive1",
+  "Act4KaomTotemUsed",
+  "Tattoo3_2Used",
+  "Tattoo2_2Used",
+  "Tattoo1_2Used"
+ ],
+ "bar": {
+  "1": "Earthshatter",
+  "2": "Sunder",
+  "3": "Seismic Cry",
+  "4": "Shroud"
+ },
+ "unmapped": {
+  "approximate": [
+   {
+    "what": "weapon1 Flanged Mace: 243% increased Physical Damage",
+    "why": "outside LocalIncreasedPhysicalDamagePercent8's range; the value is kept"
+   },
+   {
+    "what": "ring1 Gold Ring: 32% increased Rarity of Items found",
+    "why": "outside ItemFoundRarityIncreasePrefix3's range; the value is kept"
+   },
+   {
+    "what": "ring2 Prismatic Ring: 35% increased Rarity of Items found",
+    "why": "outside ItemFoundRarityIncreasePrefix3's range; the value is kept"
+   }
+  ],
+  "mods": []
+ }
+}

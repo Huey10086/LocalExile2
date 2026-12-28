@@ -13,7 +13,7 @@ public class SupportsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
-    const uint SlamId = InstanceGemsPoe2.FirstGemSkillId, MainInventory = 1, SkillSlots = 63;
+    static readonly uint SlamId = InstanceGemsPoe2.FirstGemSkillId, MainInventory = 1, SkillSlots = 63;
 
     static Poe2Supports.Support Support(int row, string name, int cost, string[] allowed, string[] excluded, Dictionary<string, int> stats,
         string[]? added = null, int crafting = 1) =>
@@ -146,7 +146,7 @@ public class SupportsPoe2Tests
 
         var slam = Mods(589, 4127, 4169, 4037);
         Assert.Equal(1 / 1.15, slam.ActionTimeMultiplier(attack: true), 6);
-        Assert.Equal(Math.Sqrt(1.35), slam.RadiusMultiplier, 6);
+        Assert.Equal(1.16, slam.RadiusMultiplier, 6);   // √1.35 = 1.1619 in whole percent, as the client has it
         Assert.Equal(1.3 * 0.7, slam.CostMultiplier, 6);                        // Magnified Area's 130 %, Efficiency's 30 % less
         Assert.Equal(13, slam.Cost(14));                                        // 12.74
 
@@ -154,6 +154,28 @@ public class SupportsPoe2Tests
         Assert.Equal(2, ignite.AilmentChanceMore[AilmentPoe2.Ignite]);
         Assert.Equal(20, ignite.AilmentChanceOf(AilmentPoe2.Ignite, 10));
         Assert.True(Mods(498, 4218).CannotCrit);
+    }
+
+    [Fact]
+    public void The_1_0_supports_stats_go_where_the_old_ones_went()
+    {
+        SkillModifiers Of(params (string Stat, int Value)[] stats)
+        {
+            var m = new SkillModifiers();
+            foreach (var (stat, value) in stats) Assert.NotNull(SupportsPoe2.ApplyStat(m, stat, value));
+            return m;
+        }
+        // Chain I-III: less hit damage only after chaining.
+        var chain = Of(("support_chain_hit_damage_+%_final_after_chaining", -50));
+        Assert.Equal(1, chain.DamageMultiplier(DamageType.Fire), 6);
+        Assert.Equal(0.5, chain.DamageMultiplier(DamageType.Fire, conditions: new HashSet<string> { SupportsPoe2.Conditions.ChainedHit }), 6);
+        // Culling Strike I and II.
+        Assert.True(Of(("culling_strike_vs_rare_or_unique_enemy", 1)).CullsRareOrUnique);
+        // Brutality I and II: gained as physical, less elemental; Ignite I: 30 % more chance.
+        var brutality = Of(("non_skill_base_all_damage_%_to_gain_as_physical", 25), ("support_steel_infusion_elemental_damage_+%_final", -50));
+        var dealt = brutality.Apply(DamagePoe2.Of(DamageType.Fire, 100));
+        Assert.Equal((25, 50), ((int)dealt.Physical, (int)dealt.Fire));
+        Assert.Equal(1.3, Of(("support_ignition_chance_to_ignite_+%_final", 30)).AilmentChanceMore[AilmentPoe2.Ignite], 6);
     }
 
     [Fact]
@@ -185,7 +207,7 @@ public class SupportsPoe2Tests
         Assert.Equal(190, stats[Poe2StartingSkills.HundredTimesAttacksPerSecond]);                 // 165 × 1.15 = 189.75
         Assert.Equal(650 * 190 / 100, stats[Poe2StartingSkills.HundredTimesDamagePerSecond]);
         Assert.Equal(606, stats[Poe2StartingSkills.MainHandBaseWeaponAttackDurationMs]);
-        Assert.Equal(17, stats[InstanceGemsPoe2.ManaCostStat]);                                     // 14 × 1.2
+        Assert.Equal(16, stats[InstanceGemsPoe2.ManaCostStat]);                                     // 14 × 1.2, cut
         Assert.Equal(1 / 1.15, InstanceGemsPoe2.SupportedCombat(RollingSlam, 1, [(G(4127), 1)])!.ActionTimeMultiplier, 6);
 
         // Fire Attunement: the gained fire gets its own stats, the totals are the sum.
@@ -294,7 +316,7 @@ public class SupportsPoe2Tests
     public void An_uncut_support_gem_cuts_the_supports_of_its_level_only()
     {
         byte[] Cut(InstanceSessionPoe2 s, int row) => Convert.FromHexString("005F00" + ((uint)row).ToString("X8") + MainInventory.ToString("X8")
-            + s.MainInventory.Single(e => e.Item.TypeHash == UncutSupport.Hash).Id.ToString("X8"));
+            + s.MainInventory.Single(e => e.Item.TypeHash == UncutSupport.Hash).Id.ToString("X8") + InstanceGemsPoe2Tests.CutTail);
         var session = InWorld([Poe2Gems.Encode(589, 1, 0)], items: [new SavedItem(MainInventory, 0, 0, UncutSupport.Hash, 2)]);
 
         Assert.Empty(session.Handle(Cut(session, 4155), 0));               // Culling Strike I: level 2
@@ -334,25 +356,30 @@ public class SupportsPoe2Tests
         normal.Tick(0.6);
         Assert.True(normal.MonsterLife(0) > 0);
 
-        // ... and kills a rare one at 10 % of its life: its life never rests at 1–10, the hit that would leave it there
-        // kills it; without the support (the same rolls) it does.
-        bool RestsLow(IEnumerable<int> gems)
+        // ... and kills a rare one that has 10 % of its life or less before the hit; without the support it takes several.
+        bool SurvivesALowHit(IEnumerable<int> gems)
         {
-            var rare = Zombie(203, 200, 100) with { Rolled = new Poe2MonsterRarity.Rolled(MonsterRarity.Rare, [], [], new Dictionary<string, int>()) };
+            var rare = Zombie(203, 200, 200) with { Rolled = new Poe2MonsterRarity.Rolled(MonsterRarity.Rare, [], [], new Dictionary<string, int>()) };
             var s = InWorld(gems, monsters: [rare]);
-            bool low = false;
+            bool survived = false, wasLow = false;
+            void TickTo(double t)
+            {
+                int before = s.MonsterLife(0);
+                s.Tick(t);
+                wasLow |= s.MonsterLife(0) is > 0 and <= 20;
+                survived |= before <= 20 && s.MonsterLife(0) is int after and > 0 && after < before;
+            }
             for (double t = 0; t < 600 && s.MonsterLife(0) > 0; t += 5)   // time for the mana to come back
             {
                 s.Handle(UseAt(SlamId, (int)(t / 5) % 2 == 0 ? 8 : -8, 0), t);   // back and forth: the roll carries the player
-                s.Tick(t + 0.6);
-                low |= s.MonsterLife(0) is > 0 and <= 10;
-                s.Tick(t + 1.9);
-                low |= s.MonsterLife(0) is > 0 and <= 10;
+                TickTo(t + 0.6);
+                TickTo(t + 1.9);
             }
             Assert.Equal(0, s.MonsterLife(0));
-            return low;
+            Assert.True(wasLow);   // the hit that leaves it low does not cull it
+            return survived;
         }
-        Assert.False(RestsLow([Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4155, 1, 0, 0)]));
-        Assert.True(RestsLow([Poe2Gems.Encode(589, 1, 0)]));
+        Assert.False(SurvivesALowHit([Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4155, 1, 0, 0)]));
+        Assert.True(SurvivesALowHit([Poe2Gems.Encode(589, 1, 0)]));
     }
 }

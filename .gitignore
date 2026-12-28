@@ -24,6 +24,8 @@ PathOfExile*.exe
 # Installed server mods (the sample is in samples/).
 /mods/
 /captures/
+# Per client build, made from the executable and tables by update_check.py (hashes, layouts, addresses).
+/scripts/re/poe2/update_check/references/
 
 # --- Secrets ---
 *.pfx
@@ -74,6 +76,16 @@ desktop.ini
 # --- Local agent handoff notes ---
 /HANDOFF.md
 /HANDOFF-history.md
+# Ledgers the scripts write from the client's tables and texts (scripts/re/poe2/ledgers.py and others)
+/Agents/docs/poe2-messages.json
+/Agents/docs/poe2-currency.md
+/Agents/docs/poe2-gear-stats.md
+/Agents/docs/poe2-keystones-ascendancies.md
+/Agents/docs/poe2-spirit-gems.md
+/Agents/docs/poe2-gem-coverage.md
+/Agents/docs/poe2-passive-stats.md
+/Agents/docs/poe2-skill-survey.md
+/Agents/docs/poe2-uniques-*.md
 # Local level generation reports
 /scripts/re/levelgen/gate-latest.json
 /scripts/re/levelgen/survey-latest.json

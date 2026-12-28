@@ -3,16 +3,21 @@ server needs to land their hits when the client's animations do (PORTING-POE2.md
 
     python scripts/re/poe2/animation_clips.py ["<install>/Bundles2"]      (or set POE2_BUNDLES)
 
-Inputs: data/poe2/monster-varieties.json (monster_varieties.py; also -later.json when present), the Steam bundles
+Inputs: data/poe2/monster-varieties*.json (monster_varieties.py, variety_files.py), the Steam bundles
 through steamdump (cached in Tools/re/out/poe2, as dat.py and monster_varieties.py do).
 
 For every variety:
 - its MonsterVarieties AOFiles (the client builds the object with one of them) and ACTFiles;
 - slow_animations_go_to_idle: the .ot chain's `Actor { slow_animations_go_to_idle = ... }` (Actor resource +0x102,
   field registration 0x141e4ab50), first value child-first;
-- action_attack_or_cast_time_uses_animation_length: the .ot chain's Stats (Monster.ot sets it to 1);
+- action_attack_or_cast_time_uses_animation_length: the .ot chain's Stats (Monster.ot sets it to 1; a few set it back to 0,
+  written `set_action_...`: Count Geonor, Tavakai, the Raven Trickster);
 - "stance": MonsterVarieties `Stance`, when set: the ACT stance the client creates the monster in (the Mud Burrow's
   ranged Flesh Larva: "stance2", the only stance its SpellProjectile, static_spell_projectile_01, exists in);
+- "asks": the key the client asks for each GrantedEffects entry that names no Animation and is not in "skills", by its
+  action class (asked_keys): what decides whether the client can play the entry as an action of its own;
+- "stances": for every `stance` block of the ACT and its parents, the keys it adds to the top-level ones (an actor in that
+  stance finds them, one in another stance does not); absent without one that adds any;
 - "acts": the ACT's top-level keys, with the keys of the variety's stance block over them (other stance blocks are
   skipped), as pools of entries {"clip", options...}. The options are the
   ACT modifiers the client's ACT parser 0x142934d90 reads: weight, speed, attack_time, min_speed, max_speed,
@@ -23,24 +28,47 @@ For every .ao a variety uses ("rigs"): its rig (.amd: the AnimationController me
 an ACT pool names, its length (ms) and:
 - "events": every named event in ms, the .amd's (unless an .ao sets exclude_metadata_events) and the .ao chain's
   AnimationController StandardEventType events (child first: a child's clip replaces its parent's);
+- "contactAt": the "position" (x, y: model space, world units) of each "contact" of "events", in the same order; null for
+  one without a position or from the .amd; absent when none has one. It is where a geometry skill of origin 3 is centred
+  (Poe2GeometryAttack.ContactCell);
+- "contactRef": the "contact_ref" of the same events in the same way (the event's +0x54: point 10 of a geometry skill, client
+  0x14207fc30; null for one without, or all zero, which the client takes for none);
 - "trail": the MeleeTrailEventType [time, end_time] in ms (the visual swing trail);
+- "moves": the clip's MoveEventType events, by which the client moves the object itself while an action plays the clip
+  (PORTING-POE2.md, "A clip that moves its actor"). The event's data is `a b c mode d e direction scale` (parser 0x1420806d0):
+  "turns" a turn of the facing aims the rest again (b), "toTarget" stops at the action's target (c), "dash" goes by the
+  action's own step (d), "mode" Everything | Terrain | Nothing | LeapOver | ObjectsOnly, "push" (e). "path": [[ms, units
+  ahead since the start], ...], from the event's position, else from the clip's root motion (0x142333a70) times scale;
+  "side": units to the side (+x), only with a position that has one;
+- "glides": the clip's PathfindActionComponentType events, by which the client carries the object along itself (glide_of);
 - "slow": [slow_begin, slow_end] ms when the clip has both (SlowAnimationHandler 0x141b8d600 finds them);
 - "patterns": the .ao chain's Melee section damage patterns of the clip (parser 0x141d47f60), as the client stores them:
   shape (Cone, Rectangle, Circle, Hourglass, Crescent), direction (Forward, Left, Right), rotation and angle (radians),
   length, width, x_axis_scale, offset, local_offset (world units), key_frames [[clip fraction, sweep progress], ...],
-  increment_damage_stage.
+  increment_damage_stage ("stage"), damage_statset_index ("set": the stat set the strike deals its damage by),
+  previous_patterns_to_exclude_from ("excludes": how many patterns before it keep whom they struck from it),
+  "stays" (move_with_initiator false, is_detached): its sweep does not go with an actor that the clip moves.
 
+"strikeShares": for each effect of a variety with further stat sets (GrantedEffects Id): "effect" (its row) and "shares",
+what a strike of each set deals (1/10000 of the hit; the main set first, then AdditionalStatSets in order), as
+"damage_statset_index" counts them (client 0x141d540e0). null where the share is open: the main set and a further one both
+have a BaseMultiplier and the further one has no UseSetAttackMulti. The client's builder of the sets' stats (0x1421cb160)
+then reads as main + own, which gives some skills less than nothing (Earthrend's readied slam -40 %), so it is not used.
 "animations": Animation.dat by Id: [row, the row's second bool] (the Actor's slow clamp skips categories with it set:
 0x141e6642f reads the row's +9).
 "fallbacks": Animation.dat by Id: the key the client plays instead when the variety's ACT lacks it (the row's +0xa;
 the ACT lookup 0x141e63680 follows it recursively: MeleeCombo and MeleeFire -> Melee, OffFrenzy -> Frenzy,
 SpellAreaOfEffectFire -> SpellProjectileFire -> SpellProjectile -> SpellAreaOfEffect).
+"emergeMs" (per variety): its .ot declares the basic action Emerge and its ACT has a clip for it; how long that lasts.
 "actMovementSpeed" (per variety): the ACT's `movement_speed` in the variety's stance (world units per second), for the
 walk-speed audit.
 
 Views: an .ao's AnimationController names clips cut from another (`view_of = "run_01" view_name = "x" view_begin = 220
 view_end = 999`, ms; or the JSON "view": {"of", "begin", "end"}, seconds); both are read.
 
+"root" of a clip: its rig's root motion (units ahead, evenly spaced over it; not of a view); "turns": how it turns the object
+meanwhile ("kind", "data": rig); "aims": [from ms, to ms, degrees a second (0: at once), change], when it takes the action's
+aim along to the target as it turns (recorded on build 27491293; "90 0 0" left it); "tableCharges": how the table_charge skills run (table_charges).
 A clip the data cannot resolve is listed in "gaps" with the reason; nothing is guessed.
 """
 import json
@@ -48,20 +76,21 @@ import os
 import re
 import struct
 import sys
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import dat  # noqa: E402
+import variety_files  # noqa: E402
+from install_data import steam_build  # noqa: E402
 
 BUNDLES = sys.argv[1] if len(sys.argv) > 1 else dat.BUNDLES
 dat.BUNDLES = BUNDLES
 CACHE = dat.CACHE
 OUT = os.environ.get("POE2_CLIPS_OUT", os.path.join(REPO, "data", "poe2", "animation-clips.json"))
-VARIETY_FILES = [os.path.join(REPO, "data", "poe2", "monster-varieties.json"),
-                 os.path.join(REPO, "data", "poe2", "monster-varieties-later.json")]
-BUILD = "26744644"
+BUILD = steam_build(Path(dat.BUNDLES))
 
 
 def cached(path):
@@ -138,10 +167,10 @@ def json_list(body):
 
 # ---- .ot: slow_animations_go_to_idle and the stats -------------------------------------------------------------------
 
-def ot_chain(path):
-    """The .ot files of a type, child first, each extends chain walked depth first (the client loads parents first, so
+def ot_chain(roots):
+    """The .ot files of a variety's types (dat.ot_roots), child first, each extends chain walked depth first (the client loads parents first, so
     the first value found child-first is the one in force)."""
-    out, todo, seen = [], [path], set()
+    out, todo, seen = [], list(reversed(roots)), set()
     while todo:
         p = todo.pop(0)
         if p in seen:
@@ -165,9 +194,11 @@ def ot_bool(chain, section, key):
 
 
 def ot_stat(chain, stat):
+    """A stat of the Stats sections, child first. `set_<stat>` is the same stat (BaronHumanForm.ot and Boss3.ot put it back to 0
+    that way: "Set to 1 in Monster.ot")."""
     for t in chain:
         body = block(t, "Stats")
-        if body and (m := re.search(r'^\s*' + re.escape(stat) + r'\s*=\s*(-?\d+)', body, re.M)):
+        if body and (m := re.search(r'^\s*(?:set_)?' + re.escape(stat) + r'\s*=\s*(-?\d+)', body, re.M)):
             return int(m.group(1))
     return None
 
@@ -368,6 +399,31 @@ def act_keys_of_text(text, keys=None, stance=None):
     return keys
 
 
+def act_stance_names(path, seen=None):
+    """The names of the `stance` blocks of an ACT and its parents."""
+    seen = set() if seen is None else seen
+    if path in seen:
+        return set()
+    seen.add(path)
+    fetch([path])
+    text = read_text(path)
+    if text is None:
+        return set()
+    toks = tokens(text)
+    names = {toks[i + 1] for i, t in enumerate(toks[:-2]) if t == "stance" and (toks[i + 2] == "{" or toks[i + 2].startswith('"'))}
+    if (m := re.search(r'^\s*parent\s+"([^"]+)"', text, re.M)):
+        names |= act_stance_names(m.group(1), seen)
+    return names
+
+
+def act_stance_keys(paths):
+    """{stance: [the keys it adds to the ACTs' top-level ones]} ("stances" above)."""
+    def keys(stance):
+        return {k for p in paths for k in act_keys(p, stance=stance)}
+    top = keys(None)
+    return {n: added for n in sorted({n for p in paths for n in act_stance_names(p)}) if (added := sorted(keys(n) - top))}
+
+
 # ---- .ao / .amd ---------------------------------------------------------------------------------------------------------
 
 def ao_chain(ao):
@@ -392,11 +448,13 @@ def text_views(body):
     `view_end = ms` complete it (the .ao reader 0x141d4d660 reads view_of / view_name, 0x141d50900 the rest: view_begin
     must not pass the source's length and leaves length − begin, view_end ≥ begin leaves end − begin; whole ms, as the
     .amd's lengths). {name: {"of", "begin" (ms), "end" (ms, optional)}}; the JSON form ("view": {"of", "begin", "end"}
-    in seconds) is read by rig() itself. WerewolfProwler.ao's howl_01b (its Frenzy) and SkeletonBasic.ao's
+    in seconds) is read by rig() itself. `view_exclude_event = "SoundEvent"` names an event type ("SoundEventType" in the JSON) the
+    view does not take over from its source ("exclude"): the source's own .ao events are the view's otherwise
+    (inherited_events; MercurialArmourCaster.ao's attack_enrage_01 keeps attack_01's contact). WerewolfProwler.ao's howl_01b (its Frenzy) and SkeletonBasic.ao's
     spellcast_unarmed_01_fire / attack_bow_lightning_01 are such views."""
     head = (body or "").split("animations", 1)[0]
     out, cur = {}, None
-    for m in re.finditer(r'\b(view_of|view_name|view_begin|view_end)\s*=\s*("([^"]*)"|-?\d+)', head):
+    for m in re.finditer(r'\b(view_of|view_name|view_begin|view_end|view_exclude_event)\s*=\s*("([^"]*)"|-?\d+)', head):
         key, raw, text = m.group(1), m.group(2), m.group(3)
         if key == "view_of":
             cur = {"of": text}
@@ -404,6 +462,8 @@ def text_views(body):
             continue
         elif key == "view_name":
             out.setdefault(text, cur)
+        elif key == "view_exclude_event":
+            cur.setdefault("exclude", []).append(text)
         elif key == "view_begin":
             cur["begin"] = int(raw)
         else:
@@ -419,9 +479,114 @@ def amd_of(chain):
     return None
 
 
+def root_at(samples, length, ms):
+    """The clip's root motion (units ahead) at a time: its samples lie evenly over the clip, straight between two (0x1421bb4b0)."""
+    if len(samples) < 2 or length <= 0:
+        return 0.0
+    at = min(max(ms / length, 0.0), 1.0) * (len(samples) - 1)
+    i = min(int(at), len(samples) - 2)
+    return samples[i] + (samples[i + 1] - samples[i]) * (at - i)
+
+
+def move_of(event, samples, length, begin=0):
+    """One MoveEventType event as "moves" has it; None when its data is not the form the client's parser reads.
+    `samples` and `length` are the source clip's, `begin` where a view of it starts (ms)."""
+    d = str(event.get("data") or "").split()
+    if len(d) < 7 or not isinstance(event.get("end_time"), (int, float)):
+        return None
+    start, end = int(round(event["time"] * 1000)), int(round(event["end_time"] * 1000))
+    if end <= start:
+        return None
+    scale = float(d[7]) if len(d) > 7 else 1.0
+    pos = event.get("position")
+    pos = [float(x) for x in pos] if isinstance(pos, list) and len(pos) == 3 else [0.0, 0.0, 0.0]
+    if any(pos):
+        path = [[start, 0.0], [end, round(-pos[1] * scale, 2)]]
+    else:
+        step = length / (len(samples) - 1) if len(samples) > 1 and length > 0 else 0
+        inner = [k * step - begin for k in range(len(samples))] if step else []
+        times = [start] + [t for t in inner if start < t < end] + [end]
+        zero = root_at(samples, length, begin + start)
+        path = [[round(t, 1), round((root_at(samples, length, begin + t) - zero) * scale, 2)] for t in times]
+        if not any(u for _, u in path):
+            path = [[start, 0.0], [end, 0.0]]
+    return {"from": start, "to": end, "mode": d[3], "path": path,
+            **({"turns": True} if d[1] == "1" else {}), **({"toTarget": True} if d[2] == "1" else {}),
+            **({"dash": True} if d[4] == "1" else {}), **({"push": int(d[5])} if d[5] != "0" else {}),
+            **({"side": round(pos[0] * scale, 2)} if pos[0] else {})}
+
+
+COURSE, LEAST_COURSE = 24, 20    # steps of a glide's course; units (some two cells) its root must move to have one
+GLIDE_ENDS = ("DontPlace", "ThreatRange", "MaximumActionDistance", "Specified")
+
+
+def glide_of(event, samples, length, begin=0):
+    """One PathfindActionComponentType event; None when it goes no way; ValueError when its data is not the form the client's parser
+    0x142083930 reads. The base
+    action starts it for players and monsters alike (0x141d7ca50, event kind 0x2d): the object is carried towards the action's aim
+    along a path it can walk, by itself, as the client is sent nothing. `samples`, `length` and `begin` as in move_of.
+    The data: units, tolerance, direction, _, _, back, input, _, conditional, _, faces, curved, _, [facing],
+    [curve: a count, then time, value and kind of each point], how it ends, [cells of "Specified"], degrees.
+    The fifth of the ten words after the direction (0x142083930: the event's +0xd0; 0x141ed7810: +0x78 of the action's glide) has a faster action
+    go less far; it is 1 in every player clip, so the server takes it as given.
+    "units" ahead: the data's, else how far the clip moves its root from the event's start to its end (0x141ed54e0). "curve":
+    [[share of the event's time, speed], ...]. "end": how it is placed by the target
+    (Specified: "cells" from it). "course": the share of the root's way behind it at COURSE even steps of the event's time, by which
+    the client's pace goes (filmed on 2026-12-27, not read); none for a root that hardly moves. "back": away from the aim. "input": along the held direction. "conditional": only while a byte
+    of the playing animation is set, whose meaning is not read."""
+    d = str(event.get("data") or "").split()
+    unreadable = ValueError(f"unreadable PathfindActionComponentType data {event.get('data')!r}")
+    if len(d) < 14 or not isinstance(event.get("end_time"), (int, float)):
+        raise unreadable
+    try:
+        units, flags, at = float(d[0]), [int(w) for w in d[3:13]], 13 + (d[10] == "1")
+        curve = []
+        if flags[8]:
+            count, at = int(d[at]), at + 1
+            curve = [[float(d[at + 3 * i]), float(d[at + 3 * i + 1])] for i in range(count)]
+            at += 3 * count
+        end = d[at]
+        cells = int(float(d[at + 1])) if end == "Specified" else None
+    except (IndexError, ValueError):
+        raise unreadable from None
+    if end not in GLIDE_ENDS or curve and (len(curve) < 2 or curve[-1][0] <= curve[0][0]):
+        raise unreadable
+    start, stop = int(round(event["time"] * 1000)), int(round(event["end_time"] * 1000))
+    if stop <= start:
+        return None
+    zero = root_at(samples, length, begin + start)
+    whole = root_at(samples, length, begin + stop) - zero
+    if units <= 0:
+        units = abs(whole)
+    if units <= 0:
+        return None
+    course = [round((root_at(samples, length, begin + start + (stop - start) * k / COURSE) - zero) / whole, 3) for k in range(COURSE + 1)] \
+        if abs(whole) >= LEAST_COURSE else None
+    first, last = (curve[0][0], curve[-1][0]) if curve else (0, 1)
+    return {"from": start, "to": stop, "units": round(units, 2), "end": end,
+            **({"cells": cells} if cells is not None else {}),
+            **({"curve": [[round((t - first) / (last - first), 5), round(v, 5)] for t, v in curve]} if curve else {}),
+            **({"course": course} if course else {}),
+            **({"back": True} if flags[2] else {}), **({"input": True} if flags[3] else {}),
+            **({"conditional": True} if flags[5] else {})}
+
+
+def table_charges():
+    """{its number, _0 (a table_charge skill's "skillId"): how its charge runs} of TableCharge. The client never starts a skill
+    whose number has no row (57, Siro's TCGemlingBossBloodHuntEmpowered: 0 of 11 uses). Shown by the client
+    (2026-12-26): "start" plays ChargeStart first, "speed" is in world units a second (_1 over _2: 5.3 cells a frame of 1/30 s seen), "past" the cells past the target its
+    aim lies. The run itself goes at the actor's own movement speed with "haste" percent more (_18), which grows by "hasteASecond" (_20) up to
+    "hasteMost" (_19) (1.0 0x141c90130; recorded 59.5, 159 and 26 cells a second for 45 + 32 %, 32 + 400 % and 16 + 65 %); "speed" paces its clip. "near" and "far" are the least and the most distance its action starts from (byte 0x3e and 0x42 of the row, read by the
+    class in the 1.0 client, 0x14169e600 and 0x14169e620)."""
+    return {str(r["_0"]): {"start": bool(r["_3"]), "speed": round(r["_1"] / r["_2"], 1), "past": r["_10"],
+                              "near": r["_8"], "far": r["_9"],
+                              "haste": r["_18"], "hasteMost": r["_19"], "hasteASecond": r["_20"]} for r in dat.table("TableCharge")}
+
+
 def amd_clips(amd):
-    """{clip: (length ms, [(event, ms), ...])} of a rig .amd (version 5 text: a count line, then per clip "<name>" /
-    once|loop|loopnoint / <length ms> / <event count> / per event "<name>" / <ms> / "<x y z>", then two lines)."""
+    """{clip: (length ms, [(event, ms), ...], [root motion sample, ...])} of a rig .amd (version 5 text: a count line, then
+    per clip "<name>" / once|loop|loopnoint / <length ms> / <event count> / per event "<name>" / <ms> / "<x y z>", then the
+    root motion (a count and that many units ahead) and one more line)."""
     fetch([amd])
     text = read_text(amd)
     if text is None:
@@ -439,12 +604,88 @@ def amd_clips(amd):
                 if lines[j + 1].lstrip("-").isdigit():
                     events.append((lines[j].strip('"'), int(lines[j + 1])))
                 j += 3
-            out[m.group(1)] = (int(lines[i + 2]), events)
+            root = lines[j].split() if j < len(lines) else []
+            root = [float(x) for x in root[1:]] if root and root[0].isdigit() and int(root[0]) == len(root) - 1 else []
+            out[m.group(1)] = (int(lines[i + 2]), events, root)
             i = j
         else:
             i += 1
     if len(lines) < 2 or not lines[1].isdigit() or int(lines[1]) != len(out):
         return None
+    return out
+
+
+def strike_shares(effects, wanted):
+    """{GrantedEffects Id: {"effect", "shares"}} of the effects with further stat sets ("strikeShares" above)."""
+    sets, multipliers = dat.table("GrantedEffectStatSets"), {}
+    for r in dat.table("GrantedEffectStatSetsPerLevel"):
+        multipliers.setdefault(r["StatSet"], set()).add(r["BaseMultiplier"])
+
+    def only(s):
+        values = multipliers.get(s) or {0}
+        return next(iter(values)) if len(values) == 1 else None     # by level: not read
+
+    out = {}
+    for e in sorted(wanted):
+        further = effects[e]["AdditionalStatSets"] or []
+        main = only(effects[e]["StatSet"]) if further else None
+        if main is None or main <= -10000:
+            continue
+        shares = [10000 + main]
+        for s in further:
+            own = only(s)
+            if own is None or main and own and not sets[s]["UseSetAttackMulti"]:
+                shares.append(None)
+            else:
+                shares.append(10000 + (own if own or sets[s]["UseSetAttackMulti"] else main))
+        out[effects[e]["Id"]] = {"effect": e, "shares": shares}
+    return out
+
+
+def amd_motion(amd):
+    """{clip: [units, ...]}: the root motion of a rig .amd, how far the clip has moved its root ahead at evenly spaced moments
+    from its start to its end (the first of the two lines after a clip's events: a count, then the values)."""
+    flat = (read_text(amd) or "").replace("\r", "")
+    motion = {}
+    for m in re.finditer(r'"([^"]+)"\s+(?:once|loop|loopnoint)\s+\d+\s+(\d+)\n', flat):
+        at = m.end()
+        for _ in range(3 * int(m.group(2))):
+            at = flat.find("\n", at) + 1
+        values = flat[at:flat.find("\n", at)].split()
+        if len(values) > 2 and values[0].isdigit() and int(values[0]) == len(values) - 1:
+            motion[m.group(1)] = [float(v) for v in values[1:]]
+    return motion
+
+
+TURNS = {"StartTargetUpdateEventType": "update", "StartFaceEventType": "face", "StartRotateEventType": "rotate"}
+
+# What a view takes over of its source's own events, of the types read here.
+VIEW_TYPES = ("StandardEventType", "MeleeTrailEventType", "MoveEventType", "PathfindActionComponentType", *TURNS)
+
+
+def with_face_ends(events, length):
+    """The events with an end for each StartFaceEventType: unlike the other turns it has none of its own (220 of 220 in the bosses' .ao
+    files) but ends at the next EndFaceEventType, else with the clip (`length`, seconds)."""
+    ends = sorted(e["time"] for e in events if isinstance(e, dict) and e.get("type") == "EndFaceEventType" and isinstance(e.get("time"), (int, float)))
+    return [{**e, "end_time": next((t for t in ends if t >= e["time"]), length)}
+            if isinstance(e, dict) and e.get("type") == "StartFaceEventType" and isinstance(e.get("time"), (int, float)) and "end_time" not in e else e
+            for e in events]
+
+
+def inherited_events(events, begin, end, exclude, types=VIEW_TYPES):
+    """The events a view of [begin, end] (ms) takes over from its source, as the client copies them (0x14207cc50): both ends
+    count; the times are counted from the view's begin, an end time is cut to its length (0x14207d5f0). `exclude` names the types
+    left out; "StandardEvent" leaves out all of these alike (the mask 0x7ffefffc0001 at 0x14207cd30)."""
+    if "StandardEvent" in exclude:
+        return []
+    out, at, length = [], begin / 1000, (end - begin) / 1000
+    for e in events:
+        if not isinstance(e, dict) or e.get("type") not in types or e["type"][:-len("Type")] in exclude \
+                or not isinstance(e.get("time"), (int, float)) or not begin <= round(e["time"] * 1000, 3) <= end:
+            continue
+        until = e.get("end_time")
+        out.append({**e, "time": e["time"] - at,
+                    **({"end_time": min(until - at, length)} if isinstance(until, (int, float)) else {})})
     return out
 
 
@@ -464,7 +705,7 @@ def rig(ao):
     for path, t in chain:
         for name, v in text_views(block(t, "AnimationController")).items():
             # Statement views are in ms; the JSON form's are seconds.
-            views.setdefault(name, {"of": v["of"], "begin": v.get("begin", 0) / 1000,
+            views.setdefault(name, {"of": v["of"], "begin": v.get("begin", 0) / 1000, "exclude": v.get("exclude", []),
                                     **({"end": v["end"] / 1000} if "end" in v else {})})
         listed = json_list(block(t, "AnimationController"))
         if listed is None:
@@ -481,33 +722,63 @@ def rig(ao):
                 melee.setdefault(c["name"], c.get("melee_data") or {})
     clips = {}
     for name in set(base) | set(views):
+        own = [e for e in (controller.get(name) or {}).get("events") or [] if isinstance(e, dict)]
         if name in views:
             v = views[name]
             src = v.get("of")
             if src not in base:
                 notes.append(f"view {name} of unknown clip {src}")
                 continue
-            length = base[src][0]
+            length, whole, root = base[src][0], base[src][0], base[src][2]
             begin = int(round(float(v.get("begin", 0)) * 1000))
             end = int(round(float(v["end"]) * 1000)) if "end" in v else length
             clip_len, amd_events = end - begin, [(e, t - begin) for e, t in base[src][1] if begin <= t < end]
+            own += inherited_events(with_face_ends((controller.get(src) or {}).get("events") or [], length / 1000), begin, end, v.get("exclude", []))
         else:
-            clip_len, amd_events = base[name]
+            clip_len, amd_events, root = base[name]
+            begin, whole = 0, clip_len
+        own = with_face_ends(own, clip_len / 1000)
         events = {} if exclude else {}
         if not exclude:
             for e, t in amd_events:
                 events.setdefault(e, []).append(t)
-        trail, slow = None, None
-        for e in (controller.get(name) or {}).get("events") or []:
-            if not isinstance(e, dict) or not isinstance(e.get("time"), (int, float)):
+        contact_at = [(t, None, None) for t in events.get("contact", [])]
+        trail, slow, moves, glides, turns = None, None, [], [], []
+        for e in own:
+            if not isinstance(e.get("time"), (int, float)):
                 continue
             ms = int(round(e["time"] * 1000))
             if e.get("type") == "StandardEventType" and e.get("name"):
                 events.setdefault(e["name"], []).append(ms)
+                if e["name"] == "contact":
+                    at = e.get("position")
+                    ref = e.get("contact_ref")
+                    contact_at.append((ms, [float(at[0]), float(at[1])] if isinstance(at, list) and len(at) == 3 else None,
+                                       [float(ref[0]), float(ref[1])] if isinstance(ref, list) and len(ref) == 3 and any(ref) else None))
+            elif e.get("type") in TURNS and isinstance(e.get("end_time"), (int, float)) and e["end_time"] > e["time"]:
+                # How the object turns to its target meanwhile (client 0x141c1bff0, 0x141c16110), degrees a second:
+                # target update "rate change _" (from rate to rate + change over the event), face "left range right" (right
+                # -1: as left), 0 at once; rotate "degrees _": that far from where it looks, over the event.
+                words = [float(w) for w in str(e.get("data") or "").split()]
+                if words:
+                    turns.append({"at": ms, "end": int(round(e["end_time"] * 1000)), "kind": TURNS[e["type"]], "data": words})
             elif e.get("type") == "MeleeTrailEventType" and trail is None and isinstance(e.get("end_time"), (int, float)):
                 trail = [ms, int(round(e["end_time"] * 1000))]
+            elif e.get("type") == "MoveEventType":
+                if (move := move_of(e, root, whole, begin)) is not None:
+                    moves.append(move)
+                else:
+                    notes.append(f"{name}: unreadable MoveEventType data {e.get('data')!r}")
+            elif e.get("type") == "PathfindActionComponentType":
+                try:
+                    if (glide := glide_of(e, root, whole, begin)) is not None:
+                        glides.append(glide)
+                except ValueError as bad:
+                    notes.append(f"{name}: {bad}")
         for k in events:
             events[k].sort()
+        contact_at.sort(key=lambda c: c[0])
+        contact_ref, contact_at = [ref for _, _, ref in contact_at], [at for _, at, _ in contact_at]
         if "slow_begin" in events and "slow_end" in events:
             slow = [events["slow_begin"][0], events["slow_end"][0]]
         patterns = []
@@ -520,9 +791,24 @@ def rig(ao):
                 "xScale": float(p.get("x_axis_scale", 1)),
                 "offset": [float(x) for x in p.get("offset", [0, 0])],
                 "localOffset": [float(x) for x in p.get("local_offset", [0, 0])],
-                "keys": keys, **({"stage": True} if p.get("increment_damage_stage") else {})})
-        clips[name] = {"length": clip_len, **({"events": events} if events else {}), **({"trail": trail} if trail else {}),
-                       **({"slow": slow} if slow else {}), **({"patterns": patterns} if patterns else {})}
+                "keys": keys, **({"stage": True} if p.get("increment_damage_stage") else {}),
+                # The stat set of the action's effect this strike deals its damage by (0 the main one, n the n-th further
+                # one; client 0x141d540e0). Left out when the pattern names none: the action's own, 0 for a plain Melee.
+                # How many patterns before it keep whom they struck from this one.
+                **({"excludes": p["previous_patterns_to_exclude_from"]} if p.get("previous_patterns_to_exclude_from") else {}),
+                **({"set": p["damage_statset_index"]} if isinstance(p.get("damage_statset_index"), int) else {}),
+                **({"stays": True} if p.get("move_with_initiator") is False or p.get("is_detached") else {})})
+        clips[name] = {"length": clip_len, **({"events": events} if events else {}),
+                       **({"contactAt": contact_at} if any(contact_at) else {}),
+                       **({"contactRef": contact_ref} if any(contact_ref) else {}), **({"trail": trail} if trail else {}),
+                       **({"slow": slow} if slow else {}), **({"moves": sorted(moves, key=lambda m: m["from"])} if moves else {}),
+                       **({"glides": sorted(glides, key=lambda g: g["from"])} if glides else {}),
+                       **({"root": [round(u, 3) for u in root]} if root and name not in views else {}),
+                       # Where a target update takes the action's aim along to its target (its third word 1), for a clip that strikes.
+                       **({"aims": aims} if (aims := [[t["at"], t["end"], *(t["data"] + [0.0])[:2]] for t in turns
+                          if t["kind"] == "update" and len(t["data"]) > 2 and t["data"][2] == 1]) and "contact" in events else {}),
+                       # Only a clip that moves its object needs its turns.
+                       **({"turns": turns} if moves and turns else {}), **({"patterns": patterns} if patterns else {})}
     return clips, amd, notes
 
 
@@ -582,11 +868,68 @@ def class_defaults(animation, effects):
         if cls == "MonsterProjectileWeapon":
             return "SpectralThrow" if constant(effect, "animation_effect_variation") == 1 else "Throw"
         if cls == "MonsterProjectileSpell":
-            row = spell_rows.get(constant(effect, "monster_projectile_variation"))
+            variation = constant(effect, "monster_projectile_variation")   # 1.0 has it as the effect's SkillID only
+            row = spell_rows.get(effects[effect]["SkillID"] if variation is None else variation)
             return animation[row["Animation"]]["Id"] if row and row.get("Animation") is not None else None
         return None
     assert "Throw" in ids and "SpectralThrow" in ids and animation[1]["Id"] == "Melee"
     return default
+
+
+# The action classes by the function at vtable +0x800 of Steam build 27491293 (26744644's +0x720), which gives the row a
+# skill without an Animation asks for. Registered by name through 0x141c25dc0.
+GEOMETRY = {"GeometryAttack", "GeometrySpell"}
+PROJECTILES = {"GeometryProjectiles", "GeometryProjectilesAttack"}
+CHARGES = {"TableCharge", "ShieldCharge"}
+BY_KIND = {"CastGroundEffect", "SummonSpecificMonsters", "EmptyActionAttack", "EmptyActionSpell", "EffectDrivenAttack",
+           "EffectDrivenSpell", "TriggerBeam", "ExecuteGEAL"}
+
+
+def asked_keys(animation, effects):
+    """A function effect -> the Animation Id the client asks for a GrantedEffects row that names none, for the classes
+    class_defaults leaves out; None for one that was not read (its kind goes on unchecked). Build 27491293:
+    - GEOMETRY: 0x141c30220: row 38 SpellAreaOfEffect for a spell (+0x10 = 1), 13 GroundSlam for an attack (0), else 0
+      Idle. Live 2026-12-26: Siro's GAGemlingBossGemBlastSlam asked GroundSlam, his GSGemlingBossGemBlast
+      SpellAreaOfEffect ("PeekCombo failed", 0x142226580, names the row the ACT lacks);
+    - PROJECTILES: 0x141cfc9c0: 36 SpellProjectile for a spell, else 1 Melee;
+    - MonsterMortar: 0x141f763b0: the Animation of the skill's MonsterMortar row (+0x1c);
+    - CHARGES: 0x141c8f200: 10 Charge (154 ChargeStart with a wind-up);
+    - BY_KIND: 0, and the action's start takes the kind's: SpellAreaOfEffect, Melee or Idle (class_defaults; a channelled
+      skill's is not listed)."""
+    import dat as _dat
+    active = _dat.table("ActiveSkills")
+    action_types = _dat.table("ActionTypes")
+    types = [r["Id"] for r in _dat.table("ActiveSkillType")]
+    stat_ids = [r["Id"] for r in _dat.table("Stats")]
+    set_rows = _dat.table("GrantedEffectStatSets")
+    mortars = {r["Id"]: r for r in _dat.table("MonsterMortar")}
+
+    def asked(effect):
+        e = effects[effect]
+        a = e["ActiveSkill"]
+        if a is None or active[a]["ActionType"] is None:
+            return None
+        cls = action_types[active[a]["ActionType"]]["Id"]
+        own = {types[t] for t in (active[a]["ActiveSkillTypes"] or []) + (e["AddedActiveSkillTypes"] or [])
+               if t not in (e["ExcludedActiveSkillTypes"] or [])}
+        kind = 0 if "Attack" in own else 1 if "Spell" in own else 2
+        if cls in GEOMETRY:
+            return ("GroundSlam", "SpellAreaOfEffect", "Idle")[kind]
+        if cls in PROJECTILES:
+            return "SpellProjectile" if kind == 1 else "Melee"
+        if cls in CHARGES:
+            return "Charge"
+        if cls == "MonsterMortar":
+            s = e["StatSet"]
+            constants = {} if s is None else dict(zip([stat_ids[k] for k in set_rows[s]["ConstantStats"] or []],
+                                                      set_rows[s]["ConstantStatsValues"] or []))
+            row = mortars.get(constants.get("skill_behaviour_variation", e["SkillID"]))
+            return animation[row["Animation"]]["Id"] if row and row["Animation"] is not None else None
+        if cls in BY_KIND and "Channel" not in own:
+            return ("Melee", "SpellAreaOfEffect", "Idle")[kind]
+        return None
+    assert [animation[i]["Id"] for i in (1, 10, 13, 36, 38)] == ["Melee", "Charge", "GroundSlam", "SpellProjectile", "SpellAreaOfEffect"]
+    return asked
 
 
 # ---- main -------------------------------------------------------------------------------------------------------------
@@ -605,14 +948,11 @@ def prefetch(roots, children):
 
 
 def main():
-    varieties = []
-    for f in VARIETY_FILES:
-        if os.path.exists(f):
-            varieties += [v["id"] for v in json.load(open(f, encoding="utf-8"))]
-    varieties = sorted(set(varieties))
+    varieties = sorted(v["id"] for v in variety_files.load())
     table = {r["Id"]: r for r in dat.table("MonsterVarieties")}
     rows = [table[v] for v in varieties if v in table]
-    prefetch({r["BaseMonsterTypeIndex"] + ".ot" for r in rows}, lambda p, t: [e + ".ot" for e in extends_of(t)])
+    roots = dat.ot_roots(rows)
+    prefetch({t + ".ot" for types in roots.values() for t in types}, lambda p, t: [e + ".ot" for e in extends_of(t)])
     prefetch({a for r in rows for a in r["ACTFiles"] or []},
              lambda p, t: re.findall(r'^\s*parent\s+"([^"]+)"', t, re.M))
 
@@ -626,16 +966,16 @@ def main():
     animation = dat.table("Animation")
     effects = dat.table("GrantedEffects")
     class_default = class_defaults(animation, effects)
+    asked_key = asked_keys(animation, effects)
     out = {"build": BUILD, "animations": {r["Id"]: [i, bool(r["_2"])] for i, r in enumerate(animation)},
            "fallbacks": fallbacks(animation), "rigs": {}, "varieties": {}, "gaps": []}
-    rigs = {}
+    rigs, struck = {}, set()
     for vid in varieties:
         row = table.get(vid)
         if row is None:
             out["gaps"].append({"variety": vid, "reason": "not a MonsterVarieties Id"})
             continue
-        base = row["BaseMonsterTypeIndex"]
-        chain = ot_chain(base)
+        chain = ot_chain(roots[vid])
         acts = {}
         stance = row.get("Stance") or None
         act_speed = None
@@ -655,15 +995,32 @@ def main():
         # default: class_default): the server's 0x1c8 names the skill, the client plays the key's pool (PORTING-POE2.md
         # wave 45: UrchinSlingProjectile -> Snipe). A key the ACT lacks falls back through "fallbacks".
         skills = {}
+        struck.update(row["GrantedEffects"] or [])
         for e in row["GrantedEffects"] or []:
             if effects[e]["Animation"] is not None:
                 skills[str(e)] = animation[effects[e]["Animation"]]["Id"]
             elif (k := class_default(e)) is not None:
                 skills[str(e)] = k
+        asks = {str(e): k for e in row["GrantedEffects"] or [] if str(e) not in skills and (k := asked_key(e)) is not None}
+        # The Emerge a type declares as a basic action (its .ot chain) and its ACT has a clip for in the default stance (else
+        # the action would have none): the longest clip it can play, in ms.
+        emerge = None
+        if any(re.search(r'\bbasic_action\s*=\s*"Emerge"', t) for t in chain):
+            plain = {}
+            for act in row["ACTFiles"] or []:
+                for k, e in act_keys(act).items():
+                    plain.setdefault(k, e)
+            if "Emerge" in plain:
+                names = {p["clip"] for e in (plain["Emerge"], acts.get("Emerge") or {}) for p in e.get("pool", [])}
+                lengths = [c["length"] for ao in aos for n in names if (c := rigs[ao]["clips"].get(n))]
+                emerge = max(lengths, default=0) or None
         out["varieties"][vid] = {
             "aos": aos,
+            **({"emergeMs": emerge} if emerge else {}),
             **({"stance": stance} if stance else {}),
+            **({"stances": stances} if (stances := act_stance_keys(row["ACTFiles"] or [])) else {}),
             "skills": skills,
+            **({"asks": asks} if asks else {}),
             "slowToIdle": ot_bool(chain, "Actor", "slow_animations_go_to_idle"),
             "usesAnimationLength": ot_stat(chain, "action_attack_or_cast_time_uses_animation_length") == 1,
             **({"actMovementSpeed": act_speed} if act_speed is not None else {}),
@@ -691,6 +1048,8 @@ def main():
                 ok_c &= bool((c.get("events") or {}).get("contact"))
         melee_pattern += ok_p
         melee_contact += ok_c
+    out["strikeShares"] = strike_shares(effects, struck)
+    out["tableCharges"] = table_charges()
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, separators=(",", ":"))

@@ -2,8 +2,8 @@
 
     python scripts/re/poe2/bosses_late.py ["C:/.../Path of Exile 2/Bundles2"]
 
-Scope (WorldAreas, Bosses_MonsterVarietiesKeys): Act 4 rows (kind "act4"), Act 6 rows (the three interludes,
-"interlude"), the trials Sanctum_1..4 (Trial of the Sekhemas) and G3_10 (Trial of Chaos) ("trial"), and every
+Scope (WorldAreas, Bosses_MonsterVarietiesKeys): Act 4 rows (kind "act4"), Act 5 rows ("act5"), Act 6 rows
+("interlude": the three interludes until 0.5, the dreams and the Beast in 1.0), the trials Sanctum_1..4 (Trial of the Sekhemas) and G3_10 (Trial of Chaos) ("trial"), and every
 IsMapArea row with bosses: the pinnacle and league arenas ("pinnacle", PINNACLE below) and the maps ("map").
 Also: B0's act 3 extras (Design, Programming_Lite: "other"), Tavakai's second and third stages, and every
 BossHealthBar variety in no area's Bosses column ("standalone": the STANDALONE / CRUEL / league copies; no areas).
@@ -16,7 +16,9 @@ Per boss variety:
 - from its .ot (the base type's own file): the StateMachine's shared states (the fight's phases and arena switches)
   and set_monster_delay_item_drops_millis (the drop delay after the death);
 - every GrantedEffects entry ("skills"): its ActiveSkills id (the kind of move), Animation key, the clip its .act
-  gives that key, the clip's length and its first gameplay event (contact / target / slam ...: the telegraph, ms),
+  gives that key (LATER_STANCES: in the stance the skill is used in), the clip's length and its first gameplay event (contact / target / slam ...: the telegraph, ms); "clips": the key's clip
+  outside the stances and in each stance with one of its own, with all its named events (the times of a move's parts) and
+  where on the boss they are ("at"),
   GrantedEffectsPerLevel's cooldown and stored uses, the stat sets' BaseEffectiveness and
   DamageIncrementalEffectiveness, their float damage stats (spell_minimum/maximum_base_<type>_damage,
   base_<type>_damage_to_deal_per_minute) and the shape stats (radius, duration, action distance, projectiles,
@@ -38,8 +40,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 if len(sys.argv) > 1:
     os.environ["POE2_BUNDLES"] = sys.argv[1]
 sys.path.insert(0, HERE)
+import cooldowns  # noqa: E402
 import dat  # noqa: E402
 sys.argv = sys.argv[:1] + ([os.environ["POE2_BUNDLES"]] if "POE2_BUNDLES" in os.environ else [])
+import animation_clips  # noqa: E402  (act_keys)
 import monster_varieties as mvs  # noqa: E402  (fetch, read_text, act_clips, clip_events)
 
 OUT = os.path.join(REPO, "data", "poe2", "bosses-late.json")
@@ -48,9 +52,14 @@ PINNACLE = re.compile(r"^(MapUberBoss_|BreachDomain_|ChayulaLeague_TowerBoss|Rit
 TRIALS = {"Sanctum_1", "Sanctum_2", "Sanctum_3", "Sanctum_4", "G3_10"}
 # B0's inventory (bosses/B0-bosses.md) gives B3 these act 3 rows too: the Ritual design area and the Incursion test.
 OTHER = {"Design", "Programming_Lite"}
-# The varieties a fight hands over to (B0's EXTRA_VARIETIES): Tavakai's second and third stages.
+# The varieties a fight hands over to (B0's EXTRA_VARIETIES): Tavakai's second and third stages, the Beast's last.
 EXTRA_VARIETIES = {"Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2": ("G4_11_2", "act4"),
-                   "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3": ("G4_11_2", "act4")}
+                   "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3": ("G4_11_2", "act4"),
+                   "Metadata/Monsters/TheBeast/Phase3/TheBeastPhase3": ("G6_6_2", "interlude")}
+# Skills a boss uses in a later stance of its .act only, where their key has another clip (BossAttack1: Lumerius's
+# banner_slam_01, and phase2_dash_attack_01 in stance3). By the skill's id: the client names no such link.
+LATER_STANCES = [(re.compile("LumeriusBossP2"), "stance3"),
+                 (re.compile("MidwifeBossDualWield|MidwifeSummonBabies2"), "stance3")]
 SHAPE = ["active_skill_area_of_effect_radius_+%_final", "base_skill_effect_duration", "spell_maximum_action_distance_+%",
          "attack_maximum_action_distance_+", "number_of_additional_projectiles", "projectile_spread_radius",
          "monster_projectile_variation", "monster_dodge_direction", "monster_dodge_distance",
@@ -58,6 +67,8 @@ SHAPE = ["active_skill_area_of_effect_radius_+%_final", "base_skill_effect_durat
          "active_skill_base_physical_damage_%_to_convert_to_fire", "active_skill_base_physical_damage_%_to_convert_to_cold",
          "active_skill_base_physical_damage_%_to_convert_to_lightning", "active_skill_base_area_of_effect_radius",
          "ground_caustic_art_variation"]
+# Ids of rows, which no sum makes sense of.
+VARIATIONS = {"monster_projectile_variation", "ground_caustic_art_variation", "monster_dodge_direction"}
 TYPES = ["physical", "fire", "cold", "lightning", "chaos"]
 GAMEPLAY_EVENTS = ["contact", "slam", "target", "fire", "projectile", "impact", "cast", "explode", "release"]
 
@@ -73,16 +84,26 @@ def kind_of(area):
         return "map"
     if area["Act"] == 4:
         return "act4"
+    if area["Act"] == 5:
+        return "act5"
     if area["Act"] == 6:
         return "interlude"
     return None
 
 
-def clip_timing(variety, key):
-    """(clip, length ms, first gameplay event ms) of the clip the .act gives the animation key, or Nones."""
+def clips_of(variety, key, effect):
+    """The clips the .act gives a skill's animation key, in the stance the skill is used in."""
+    stance = next((s for pattern, s in LATER_STANCES if pattern.search(effect)), None)
+    if stance is None:
+        return mvs.act_clips(variety, key)
+    return [e["clip"] for act in variety["ACTFiles"] or [] for e in keys_in(act, stance).get(key, {}).get("pool", [])]
+
+
+def clip_timing(variety, key, effect):
+    """(clip, length ms, first gameplay event ms) of the clip the .act gives the skill's animation key, or Nones."""
     if not key:
         return None, None, None
-    clips = mvs.act_clips(variety, key)
+    clips = clips_of(variety, key, effect)
     if not clips:
         return None, None, None
     clip = clips[0]
@@ -107,16 +128,112 @@ def clip_timing(variety, key):
     return clip, None, None
 
 
-def ot_facts(base):
-    """(shared states, drop delay ms) from the base type's own .ot."""
-    path = base + ".ot"
-    mvs.fetch([path])
-    text = mvs.read_text(path) or ""
+def stances_of(variety):
+    """The stance names of the variety's .act files and their parents, in the files' order."""
+    names, todo, seen = [], list(variety["ACTFiles"] or []), set()
+    while todo:
+        path = todo.pop(0)
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        animation_clips.fetch([path])
+        text = animation_clips.read_text(path) or ""
+        toks = animation_clips.tokens(text)
+        names += [toks[i + 1] for i, t in enumerate(toks[:-1]) if t == "stance" and toks[i + 1] not in names]
+        todo += re.findall(r'^\s*parent\s+"([^"]+)"', text, re.M)
+    return names
+
+
+_rigs = {}
+
+
+def rig_clips(ao):
+    """animation_clips.rig's clips of an .ao, each with "at": {event: [[x, y] or None, ...]}, where its named events are (model
+    space, world units; in the order of their times), for the events with a place."""
+    if ao not in _rigs:
+        clips = animation_clips.rig(ao)[0] or {}
+        seen = set()
+        for _, text in animation_clips.ao_chain(ao):
+            for c in animation_clips.json_list(animation_clips.block(text, "AnimationController")) or []:
+                if not isinstance(c, dict) or c.get("name") not in clips or c["name"] in seen:
+                    continue
+                seen.add(c["name"])
+                at = {}
+                for e in sorted((e for e in c.get("events") or [] if isinstance(e, dict) and isinstance(e.get("time"), (int, float))),
+                                key=lambda e: e["time"]):
+                    if e.get("type") == "StandardEventType" and e.get("name"):
+                        place = e.get("position")
+                        at.setdefault(e["name"], []).append([round(float(v), 1) for v in place[:2]] if isinstance(place, list) and len(place) == 3 else None)
+                # (An event the rig has too, from the .amd, would shift the order: then no place is told.)
+                clips[c["name"]]["at"] = {n: v for n, v in at.items() if any(v) and len(v) == len(clips[c["name"]].get("events", {}).get(n, []))}
+        _rigs[ao] = clips
+    return _rigs[ao]
+
+
+def prefetch(aos, acts):
+    """Fetches the .ao and .act files with their parents and rigs in a few runs of the extractor, a generation at a time."""
+    todo, seen = set(aos) | set(acts), set()
+    while todo:
+        animation_clips.fetch(todo)
+        seen |= todo
+        found = set()
+        for p in todo:
+            text = animation_clips.read_text(p) or ""
+            if p.endswith(".act"):
+                found.update(re.findall(r'^\s*parent\s+"([^"]+)"', text, re.M))
+            elif p.endswith(".ao"):
+                found.update(e if e.endswith(".ao") else e + ".ao" for e in animation_clips.extends_of(text))
+                if (m := re.search(r'\bmetadata\s*=\s*"([^"]+)"', animation_clips.block(text, "AnimationController") or "")):
+                    found.add(m.group(1))
+        todo = found - seen
+
+
+_keys = {}
+
+
+def keys_in(act, stance):
+    if (act, stance) not in _keys:
+        _keys[act, stance] = animation_clips.act_keys(act, stance=stance)
+    return _keys[act, stance]
+
+
+_stances = {}
+
+
+def stance_clips(variety, key):
+    """Each clip the .act gives the key, outside the stances (no "stance") and in those that have another one: its length
+    and its named events (ms), as the client's rig has them. The camera's, the sound's and the turning's (bb_) are left out.
+    Which of a pool's clips the client plays is its choice: the first is taken, "pool" says how many there are."""
+    out = []
+    acts = tuple(variety["ACTFiles"] or [])
+    if acts not in _stances:
+        _stances[acts] = stances_of(variety)
+    for stance in [None, *_stances[acts]]:
+        clips = [e["clip"] for act in variety["ACTFiles"] or []
+                 for e in keys_in(act, stance).get(key, {}).get("pool", [])]
+        if not clips or any(c["clip"] == clips[0] for c in out):
+            continue
+        found = next((r[clips[0]] for ao in variety["AOFiles"] or [] if clips[0] in (r := rig_clips(ao))), None)
+        entry = {**({"stance": stance} if stance else {}), "clip": clips[0], **({"pool": len(clips)} if len(clips) > 1 else {})}
+        if found:
+            entry["ms"] = found["length"]
+            events = {n: t for n, t in found.get("events", {}).items() if n != "audio" and not n.startswith("bb_")}
+            if events: entry["events"] = events
+            if (at := {n: v for n, v in found.get("at", {}).items() if n in events}): entry["at"] = at
+        out.append(entry)
+    return out
+
+
+def ot_facts(roots):
+    """(shared states, drop delay ms) from the own .ot files of the variety's types (dat.ot_roots), without their parents."""
+    paths = [r + ".ot" for r in roots]
+    mvs.fetch(paths)
+    text = "\n".join(mvs.read_text(p) or "" for p in paths)
     states = []
     if (m := re.search(r'define_shared_state\s*=\s*"([^"]*)"', text)):
         states = [s.strip() for s in m.group(1).split(";") if s.strip()]
-    delay = re.search(r"set_monster_delay_item_drops_millis\s*=\s*(\d+)", text)
-    return states, int(delay.group(1)) if delay else None
+    delay = re.findall(r"set_monster_delay_item_drops_millis\s*=\s*(\d+)", text)      # the last file's is in force
+    return states, int(delay[-1]) if delay else None
 
 
 def main():
@@ -153,10 +270,13 @@ def main():
         key = anim[g["Animation"]]["Id"] if g["Animation"] is not None else None
         levels = sorted(per_level.get(i, []), key=lambda r: r["Level"])
         first = levels[0] if levels else None
-        clip, length, hit = clip_timing(variety, key)
+        clip, length, hit = clip_timing(variety, key, g["Id"])
         out = {"effect": g["Id"], "row": i, "skill": a, "animation": key, "clip": clip, "clipMs": length, "hitMs": hit,
                "cooldownMs": first["Cooldown"] if first else 0, "uses": first["StoredUses"] if first else 0,
+               **({"cooldownGroup": group} if (group := cooldowns.group_of(first)) else {}),
+               **({"clips": in_stances} if key and (in_stances := stance_clips(variety, key)) else {}),
                "sets": []}
+        main_shape, main_share = {}, 0
         for s in [g["StatSet"]] + (g["AdditionalStatSets"] or []):
             if s is None:
                 continue
@@ -176,8 +296,19 @@ def main():
             dot = {t: round(floats[f"base_{t}_damage_to_deal_per_minute"], 4) for t in TYPES
                    if f"base_{t}_damage_to_deal_per_minute" in floats}
             shape = {k: v for k, v in {**const, **added}.items() if k in SHAPE}
-            if rows and rows[0]["BaseMultiplier"]:
-                entry["moreDamagePermyriad"] = rows[0]["BaseMultiplier"]
+            share = rows[0]["BaseMultiplier"] if rows else 0
+            if not out["sets"]:
+                main_shape, main_share = shape, share
+            else:
+                # As the client composes a further set (0x1422d3770): on top of the main one's stats, less the ignored ones;
+                # the share of the damage is its own by UseSetAttackMulti, else the main one's.
+                ignored = {sid(k) for k in st["IgnoredStats"] or []}
+                kept = {k: v for k, v in main_shape.items() if k not in ignored}
+                shape = {k: kept.get(k, 0) + shape.get(k, 0) if k not in VARIATIONS else shape.get(k, kept.get(k))
+                         for k in {**kept, **shape}}
+                share = share if share or st["UseSetAttackMulti"] else main_share
+            if share:
+                entry["moreDamagePermyriad"] = share
             summons = sorted({summoned[v] for k, v in {**const, **added}.items()
                               if ("minion" in (k or "") or "summon" in (k or "")) and v in summoned})
             if summons: entry["summons"] = summons
@@ -204,14 +335,16 @@ def main():
     placements = [(b, a, k) for b, a, k in placements if not (mv[b]["Name"] or "").startswith("[DNT")]
 
     # One steamdump run for every file the bosses need (a run per file takes seconds).
+    roots = dat.ot_roots([mv[b] for b in sorted({b for b, _, _ in placements})])
     paths = set()
     for b in {b for b, _, _ in placements}:
         v = mv[b]
         paths.update(v["ACTFiles"] or []); paths.update(v["AOFiles"] or [])
-        paths.add((v["BaseMonsterTypeIndex"] or v["Id"]) + ".ot")
+        paths.update(t + ".ot" for t in roots[v["Id"]])
     paths = sorted(p for p in paths if p)
     for i in range(0, len(paths), 200):
         mvs.fetch(paths[i:i + 200])
+    prefetch([p for p in paths if p.endswith(".ao")], [p for p in paths if p.endswith(".act")])
 
     bosses = {}
     for b, area, kind in placements:
@@ -220,7 +353,7 @@ def main():
         if v["Id"] in bosses:
             bosses[v["Id"]]["areas"] += where
             continue
-        states, delay = ot_facts(v["BaseMonsterTypeIndex"] or v["Id"])
+        states, delay = ot_facts(roots[v["Id"]])
         lines = {}
         for r in lines_of.get(v["Id"], []):
             move = re.sub(r"_?(\d+|Random)$", "", r["Id"]) or r["Id"]

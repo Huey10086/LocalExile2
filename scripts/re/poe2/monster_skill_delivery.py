@@ -5,6 +5,9 @@
 For each skill of data/poe2/monster-skills.json (monster_skills.py): its ActiveSkills kind, the client's action class
 (ActiveSkills ActionType -> ActionTypes Id, the class the 0x1c8 builds), how its effect reaches the screen (the
 delivery), what the server does with it (Poe2MonsterSkills.MoveOf's rules, mirrored in server_kind below) and the status.
+A variety with a bow in its main hand (data/poe2/monster-weapons.json, monster_weapons.py) fires its default attack:
+the client builds the projectile class of ActionTypes Melee for it. POE2_MONSTER_SKILLS and POE2_MONSTER_WEAPONS name
+other copies of the two files.
 The delivery kinds:
 - melee: the swing is the client's animation; the server hits at the clip's contact.
 - projectile / mortar: the client draws the projectile itself from the monster's 0x1c8 (Metadata/Projectiles/
@@ -35,6 +38,13 @@ RANGED_AREAS = {"rain_of_arrows", "rain_of_spores", "incendiary_shot", "fragment
 DASHES = {"dash_to_target", "dash_attack_to_target", "leap_slam", "shield_charge", "table_charge"}
 GROUND = "monster_cast_ground_effect_location"
 SHAPES = {1: "circle", 2: "sector", 3: "rectangle", 4: "ring sector"}   # GeometryAttack +0x28 (geometry_attacks.py)
+BOWS = set()    # the varieties with a bow in the main hand (Poe2MonsterWeapons.Holds), filled by main()
+
+
+def bow_shot(s, monster):
+    """Poe2MonsterSkills.MoveOf's bowShot: the default attack of a variety that holds a bow."""
+    return (s["active"] == "melee" and monster["id"] in BOWS and s.get("arrow")
+            and "skill_can_fire_arrows" in (s.get("flags") or []))
 
 
 def server_kind(s, parts, monster):
@@ -58,6 +68,8 @@ def server_kind(s, parts, monster):
         return "teleport (0x1dd)"
     if a in DASHES:
         return "dash"
+    if bow_shot(s, monster):
+        return "projectile"
     if a in ("melee", "blade_flurry"):
         return "melee"
     if a == "monster_mortar":
@@ -119,6 +131,8 @@ def status(delivery, kind, s):
     if delivery == "melee":
         return "hit at the clip's contact"
     if delivery in ("projectile", "mortar"):
+        if kind == "projectile" and s["active"] == "monster_soulrend" and s.get("dot"):
+            return "client-drawn; server shot timed at the contact, leaves its damage over time (no hit damage in its stat set)"
         if kind in ("projectile", "mortar"):
             return "client-drawn; server shot timed at the contact, hit names the action's clone"
         return "client-drawn; server hits as " + kind
@@ -169,6 +183,12 @@ def spawned_part(move, parts):
 def main():
     path = os.environ.get("POE2_MONSTER_SKILLS") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
     data = json.load(open(path, encoding="utf-8"))
+    weapons = os.environ.get("POE2_MONSTER_WEAPONS") or os.path.join(REPO, "data", "poe2", "monster-weapons.json")
+    if os.path.exists(weapons):
+        # Poe2MonsterWeapons.Holds: ItemClasses row 13 (Bow) in the main hand with a Weapon1 and a Weapon2, and no bow or
+        # crossbow (rows 13, 80) in the off hand.
+        BOWS.update(m["id"] for m in json.load(open(weapons, encoding="utf-8"))["monsters"]
+                    if m.get("mainClass") == 13 and m.get("weapon1") and m.get("weapon2") and m.get("offClass") not in (13, 80))
     actions = {r["Id"]: r for r in dat.table("ActiveSkills")}
     types = dat.table("ActionTypes")
     print("| Monster | Skill | Role | ActiveSkills (client class) | Delivery | Server | Status |")
@@ -185,7 +205,7 @@ def main():
             row = actions.get(a)
             cls = types[row["ActionType"]]["Id"] if row and row.get("ActionType") is not None else "?"
             kind = server_kind(s, parts, m)
-            d = delivery_of(a)
+            d = "projectile (a bow: the projectile class of Melee)" if bow_shot(s, m) else delivery_of(a)
             if d == "action" and (own := [delivery_of(p["active"]) for p in parts if delivery_of(p["active"]) != "action"]):
                 d = own[0] + " (its part)"      # an empty action fires its part (the crab's spike burst)
             name = m.get("name") or m["id"].split("/")[-1]

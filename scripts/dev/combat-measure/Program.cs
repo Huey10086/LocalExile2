@@ -91,7 +91,7 @@ string Case(string label, bool enabled)
     var usePunch = Convert.FromHexString("01A500000001020400FF0800001001000000D2000000C8");
     void Cast(char letter, double t)
     {
-        uint skill = InstanceGemsPoe2.FirstGemSkillId + (letter == 'B' ? 1u : 0u);
+        uint skill = InstanceGemsPoe2.GemSkillId(letter == 'B' ? 1 : 0);
         Input(Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF000000000500000000"), t);
         Input(Convert.FromHexString("01AC00"), t);
     }

@@ -1509,7 +1509,7 @@
     "title": "Distinguish boss checkpoints on the area map",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "InstanceCheckpointsPoe2.Destination carries a Boss flag. Destinations currently passes false for every checkpoint and the session notes that boss checkpoints are not placed.",
+    "evidence": "InstanceCheckpointsPoe2.Destination carries a Boss flag. Destinations passes false for every checkpoint. The CheckpointBoss types are placed and work as checkpoints; that they are what the flag means is not confirmed.",
     "task": "Trace a confirmed 1.0 boss checkpoint from area placement to its map entry. Carry the classification through the existing checkpoint model and preserve the normal numbering and activation rules.",
     "verify": "Use a mixed area with a waypoint, ordinary checkpoint and boss checkpoint. Only the confirmed boss destination gets the flag. Check the unlit case, map reopen, travel and resurrection.",
     "files": [
@@ -1522,7 +1522,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Checkpoint_Endgame_Boss.ot of Steam build 27491293 has set_boss_checkpoint; 134 of the 183 endgame maps that generate at seed 1 place it, and the list matches the placed checkpoints in all 183. Tests cover a mixed area, the unlit case, map reopen, travel and Resurrect. Windows and Linux suites run; no live client."
+    "proof": "PoE2 1.0 · Checkpoint_Endgame_Boss.ot of build 27491293 has set_boss_checkpoint (PORTING-POE2.md, Boss checkpoints). Core CheckpointTravelPoe2Tests: Only_the_boss_checkpoint_of_a_mixed_area_has_the_boss_flag, A_boss_checkpoint_is_listed_only_once_it_is_lit_and_keeps_its_flag_when_the_map_opens_again and Travel_and_Resurrect_go_to_the_boss_checkpoint_as_to_any_other passed offline on synthetic rows. The object data must be generated again for the maps to have them. Not seen live. Checkpoint_Endgame_Boss.ot of Steam build 27491293 has set_boss_checkpoint; 134 of the 183 endgame maps that generate at seed 1 place it, and the list matches the placed checkpoints in all 183. Tests cover a mixed area, the unlit case, map reopen, travel and Resurrect. Windows and Linux suites run; no live client."
   },
   {
     "id": "WORLD-05",
@@ -1591,7 +1591,7 @@
     "title": "Recheck later-act generation failures on 1.0",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Poe2LaterRescue sends a player back to town when a later area has no generated layout. Its historical list of affected areas predates the current 1.0 data profile.",
+    "evidence": "Poe2LaterRescue sends a player back to town when a later area has no generated layout. Which seeds of 1 to 100 stop is recorded (Agents/docs/re/011-level-generation.md, The campaign over 100 seeds). Exits, arrivals and rescue towns of the 93 served areas on seeds 1 to 6, build 27491293: same page, The later acts as the Gateway serves them (RealWorldPoe2Tests.Audit_later_areas_and_rescue_destinations). Every area has a level and a walkable arrival, 80 a reachable exit. Left: the full suites, and poe2 audit --later for the objects.",
     "task": "Run a repeatable generation audit for the served areas in Acts 2–4 and the interludes using matching private data. Include the historical G2_7, G3_12 and P3_1 examples. Classify missing terrain, unreachable arrivals and missing exits separately.",
     "verify": "Report build, seeds, attempted areas, reachable areas and actual rescue destinations. Reduce the first repeatable failure to a small regression test. Confirm that a failed rescue never points right back to the same area.",
     "files": [
@@ -1613,7 +1613,7 @@
     "title": "Recover a waystone run with no reachable objective",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "RunNode consumes a waystone after activation. A later generation failure can send the character to the hub, and SetObjective logs an unfinishable node when no boss or rare target is placed.",
+    "evidence": "Activation tries five seeds and keeps the waystone when none generates, or when the area has neither a boss nor packs (11 areas of the land biomes: merchants, hideouts, Conquerors, MapUniqueSelenite). SetObjective still logs an unfinishable node when a listed boss is not placed, or when an area without a boss rolled no rare monster.",
     "task": "Give failed map generation and missing objectives a defined recovery path. Check the generated encounter before committing the run where possible, otherwise roll back the failed activation once and explain the result to the player.",
     "verify": "Cover no layout, no eligible enemies and a valid populated map. A failed run must leave the character able to retry without a duplicated or lost waystone, a completed node or a stranded portal. A valid map still spends one waystone.",
     "files": [
@@ -1626,7 +1626,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · EndgamePoe2Tests.A_failed_map_keeps_the_waystone_and_a_retry_spends_it_once passed all five synthetic failures. A_refused_replacement_keeps_the_previous_portals and The_checked_layout_and_monsters_are_reused_only_for_the_accepted_run also passed."
+    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.A_seed_the_server_cannot_generate_is_passed_over_and_a_map_it_never_can_keeps_the_waystone, A_map_that_nothing_completes_gives_its_waystone_back_once, A_map_with_its_boss_stays_open_and_keeps_the_waystone_spent and Gateway EndgamePoe2Tests.A_map_with_a_boss_needs_it_served_and_any_other_needs_packs, A_level_opens_only_with_a_place_for_a_listed_boss passed offline. Also Core EndgamePoe2Tests.The_hub_goes_on_while_a_map_is_made_and_only_a_made_one_takes_the_waystone, Gateway EndgamePoe2Tests.A_map_without_a_level_sends_its_player_to_the_hub_also_with_the_later_acts, A_waystones_map_has_its_packs_only_where_its_player_comes and, on the game's own levels, MapPacksPoe2Tests. Not seen live. EndgamePoe2Tests.A_failed_map_keeps_the_waystone_and_a_retry_spends_it_once passed all five synthetic failures. A_refused_replacement_keeps_the_previous_portals and The_checked_layout_and_monsters_are_reused_only_for_the_accepted_run also passed."
   },
   {
     "id": "WORLD-10",
@@ -1646,7 +1646,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Unresolved mapping documented: a Location of the Atlas panel is a fixed node of the client's own Atlas (scripts/re/poe2/atlas_locations.py: 717 of 717 and 611 of 611 distinct, hub at (8, 7)), while the server draws its own hex Atlas. EndgamePoe2TestsAtlasLocations sends the client's Traverse at revealed, locked, completed and unknown places: no map opens and no waystone or portal is spent. /atlas stays the comparison path. Passed in the offline suite."
+    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Unresolved mapping documented (PORTING-POE2.md, \"The Atlas panel's Locations\"): a Location of the Atlas panel is a fixed node of the client's own Atlas (scripts/re/poe2/atlas_locations.py: 717 of 717 and 611 of 611 distinct, hub at (8, 7)), while the server draws its own hex Atlas. Core EndgamePoe2TestsAtlasLocations sends the client's Traverse at revealed, locked, completed and unknown places: no map opens and no waystone or portal is spent. EndgamePoe2Tests.The_atlas_panels_messages_are_dropped_and_keep_the_waystone does the same for the panel's other messages. /atlas stays the comparison path. Passed offline. Not seen live."
   },
   {
     "id": "WORLD-11",
@@ -2283,7 +2283,7 @@
     "title": "Verify the Fallen Hooded One on the 1.0 client",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "TreeOfSoulsReleasePoe2Tests checks the release and later placement. The 1.0 profile suppresses the earlier controller link messages, and the current release notes still call for a live check.",
+    "evidence": "TreeOfSoulsReleasePoe2Tests checks the release and later placement. The controller link messages go out on 1.0 too (wire 0x322, on by default, read from build 27491293). An upstream live check of 2026-12-24 (6b0f87a75) passed without them; with them it is still to do, with Game_POE2_MENTOR_CONTROLLER=0 as the comparison.",
     "task": "Use a private test character at the final Tree of Souls stake. Observe release, visibility, dialogue and Una’s next step, then leave, return and reconnect. Record which quest object settings were active.",
     "verify": "Report the client build and outcomes for the initial release and both returns. Verify one visible mentor, no trapped quest step and no duplicate animation or item consumption on re-entry.",
     "files": [
@@ -2336,7 +2336,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Act1QuestsPoe2TestsFinale carries one character's saves through Ogham Manor, the camp and the Vastiri Outskirts, with QuestTravel off and on: a lost wolf fight and an unfinished character open nothing, the hand-in pays once, Travel East needs the heard conversation and activates the waypoint once, and a reload or a second kill repeats nothing. Windows and Linux suites; not tried in a live client."
+    "proof": "PoE2 1.0 · Act1QuestsPoe2TestsFinale (from upstream 775de27ba) carries one character's saves through Ogham Manor, the camp and the Vastiri Outskirts, with QuestTravel off and on: a lost wolf fight and an unfinished character open nothing, the hand-in pays once, Travel East needs the heard conversation, activates the waypoint once and ends at the dock, and a reload or a second kill repeats nothing. Passed in the Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "QUEST-07",
@@ -2403,7 +2403,7 @@
     "title": "Verify campaign completion unlocks the Ziggurat Refuge",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Poe2Endgame.Unlocked accepts several flags or a development override. Unit tests cover the flags, while the campaign path that earns them needs verification on the 1.0 profile.",
+    "evidence": "Poe2Endgame.Unlocked accepts DoryaniGoToZigguratEndgameSeen, Visited-G_Endgame_Town or a development override. The first is set by Doryani's first talk on the beach after the Beast (G6_6_2, its option's sets), the second by entering the hub. EndgamePoe2TestsUnlock covers the talk, the lock and the reconnect; a walk through the final campaign handoff is not recorded yet.",
     "task": "Trace one eligible character through the final campaign handoff to the endgame hub with the open-to-all override off. Verify the actual flag source on the target build, including the late campaign and interlude steps that apply.",
     "verify": "Document the prerequisite and producer for every accepted route tested. Confirm an earlier character stays locked, a completed character reaches the hub, and the unlock survives reconnect without a development override.",
     "files": [
@@ -5097,7 +5097,7 @@
     "title": "Finish a rare-monster map after portal travel",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "SetObjective falls back to RareMonsters for a map with no named boss and counts both rare and unique enemies. Completion depends on the remaining objective set.",
+    "evidence": "SetObjective falls back to RareMonsters only for an area WorldAreas lists no boss for, and counts both rare and unique enemies. It stands in for the area's own objective (EndgameMaps ObjectiveDescription).",
     "task": "Build a map fixture with one rare and one unique target plus a normal pack. Kill the rare, take a portal out and back into the same instance, then defeat the surviving unique. Exercise a duplicate kill event.",
     "verify": "The normal pack grants no completion, exactly one target remains after re-entry, the last kill grants one completion and repeating it grants nothing. A named map boss still takes precedence when supplied.",
     "files": [
@@ -5908,14 +5908,14 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "ShopPoe2TestsGems sells skill, spirit and support gems at several levels and qualities, a gem without a table row and ordinary equipment: the sell window's offer, the gold paid there, on a Ctrl + click and from the cursor, and the buyback price agree, and the gem comes back with its level and quality."
+    "proof": "PoE2 1.0 · ShopPoe2Tests.A_gem_sells_at_the_price_the_client_shows (skill gem levels 1, 2 and 20, 20 % quality, a support and a lineage support: the sell window's offer, the quick sale's gold and the buyback agree) passed in the offline suite. ShopPoe2TestsGems sells skill, spirit and support gems at several levels and qualities, a gem without a table row and ordinary equipment: the sell window's offer, the gold paid there, on a Ctrl + click and from the cursor, and the buyback price agree, and the gem comes back with its level and quality."
   },
   {
     "id": "TRADE-02",
     "title": "Account for granted skills in vendor valuations",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "The client adds the GoldInherentSkillPricesPerLevel price of the skill item an identified weapon carries, at that skill's level, to the base before every multiplier. The server attaches such an item only to Echo of Kalandra, whose skill has no price.",
+    "evidence": "The client adds the GoldInherentSkillPricesPerLevel price of the skill item an identified weapon carries, at that skill's level, to the base before every multiplier. On the server Poe2Shops.ItemValue adds the GoldInherentSkillPricesPerLevel price of the granted skill, which is also sent as a nested item (on by default since its tooltips were seen in the client on 2026-12-27; Game_POE2_GRANTED_SKILL_ITEMS=0 leaves both out). The order is the 1.0 client's code; that the real server sends the skill, and its level 1, are not confirmed. GrantedSkillItemsPoe2Tests covers the quote, the credit, the buyback and a unique's bonus once; no live vendor quote was compared.",
     "task": "Compare the vendor quote for a matched pair of bases with and without an inherent skill. Identify which levels and item categories qualify on the target build. Add only a confirmed additional term.",
     "verify": "Check a normal base, a granted-skill base and a named unique. Compare the offered and credited totals and show the unique bonus is applied once.",
     "files": [
@@ -5942,7 +5942,7 @@
     "title": "Keep sale acceptance tied to the displayed quote",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "ReadTradeAccept returns the revision the player saw. The session checks that the read succeeded, then calls AcceptSale without passing that revision.",
+    "evidence": "AcceptSale compares the accepted revision with the vendor offer's and sells nothing for an earlier one, or when an offered item changed since the quote; the quote then goes out again. SalePoe2TestsRevision covers adding, taking back and re-offering an item, a currency used on an offered item, the 0xd2 answer and Cancel, for gold and for the disenchant. Not checked with a live client.",
     "task": "Track which vendor offer revision is displayed. Accept a matching confirmation and refresh the quote when a previous offer was changed. Keep the alternate trade-answer path covered.",
     "verify": "After adding or removing a second item, a delayed confirmation pays nothing and preserves the current offer. Confirmation of the displayed revision pays once. Verify both gold and disenchant windows.",
     "files": [
@@ -5962,7 +5962,7 @@
     "title": "Use partial stacks when planning multi-item payouts",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "AcceptSale and SellListed estimate space with CanHold using rectangle sizes. Add can also grow existing currency stacks.",
+    "evidence": "Poe2Inventory.CanAdd plans a payout: stacks with room first, then free cells. AcceptSale's disenchant and, with Game_POE2_EARNINGS=0, SellListed check it before they pay; SalePoe2TestsPayout covers full backpacks, one unit too many and a mixed payout. Not checked with a live client.",
     "task": "Build a non-mutating payout plan for multiple currencies that accounts for partial stacks, reserved quantities and newly occupied cells. Use the plan for disenchant and local merchant sales.",
     "verify": "A full backpack can accept the payout when existing stacks absorb all units. If one more unit cannot fit, the listing or offer and all balances stay unchanged. Check a mixed two-currency payout.",
     "files": [
@@ -5982,7 +5982,7 @@
     "title": "Keep buyback consistent across both sale routes",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Direct Sell calls RememberSold. The gold branch of AcceptSale clears its grid and pays the total without that call.",
+    "evidence": "Items sold through the sell window join the Buyback list at their own price, as a quick sale's do, within the same limit. ShopPoe2TestsBuyback buys one item of a two-item sale back with its mods, a stack whole, compares both routes, and checks that a taken-back, cancelled or disenchanted item leaves no entry. Not checked in a live client.",
     "task": "Compare expected buyback behavior for quick sale and the multi-item sell window. If both should populate buyback, record the accepted entries with their individual prices and reuse the existing history limit.",
     "verify": "Buy back one item from a two-item sale and verify its modifiers, quantity and original price. Cancelling or disenchanting must create no gold buyback entries.",
     "files": [
@@ -6001,7 +6001,7 @@
     "title": "Keep vendor stock isolated across character changes",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Poe2VendorStockStore is keyed by character name and retained for the Gateway lifetime. Poe2VendorStocks caches each vendor’s level and tabs.",
+    "evidence": "Poe2VendorStockStore keeps each character's stock by its id for the Gateway lifetime (taken over from upstream ac38b7741); ShopPoe2TestsIdentity and a Gateway test cover purchases, level refreshes, a rename, a deletion and a reused name.",
     "task": "Test two characters using the same vendor and a newly created character reusing an old name in disposable storage. If stock leaks across identities, scope the cache to stable character identity and remove obsolete entries.",
     "verify": "A returning character keeps its depleted stock across visits and gets one refresh per gained level. Other characters and a replacement character do not inherit those purchases.",
     "files": [
@@ -6041,7 +6041,7 @@
     "title": "Define where local merchant proceeds should appear",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Local sales pay the backpack. History waits for the saved payout. Tests cover a full bag, a disabled buyer, a rename, stale writes and lost replies across reconnects. The client's Earnings tab is a list of balances (S→C 0x2e2) laid out on pages it creates itself.",
+    "evidence": "SellListed pays the merchant Earnings tab, which is saved with the account together with the Sales History; Game_POE2_EARNINGS=0 pays the backpack. That both belong to the account and not to a character is inferred, and neither has been seen in the client after a restart. With the backpack, history waits for the saved payout; tests cover a full bag, a disabled buyer, a rename, stale writes and lost replies across reconnects. The client's Earnings tab is a list of balances (S→C 0x2e2) laid out on pages it creates itself.",
     "task": "Check whether the current local client exposes a distinct earnings inventory. Document its capacity and withdrawal behavior if present, and retain one clear destination for every completed local sale.",
     "verify": "A sale shows one matching history entry and one payout. Verify a full destination, relog and a delayed sale. A disabled local buyer must leave listings intact during area entry.",
     "files": [
@@ -6626,7 +6626,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "A map run's waystone chance adds waystones to its monsters' drops, by that much of their share of the items, in one roll after all the others of the kill. EndgamePoe2TestsWaystoneChance checks both sides of the threshold, no and negative increase, the caps, that the other drops stay the same, and the same kill in the campaign. Windows and Linux suites; not tried in a live client."
+    "proof": "PoE2 1.0 · Core EndgamePoe2TestsWaystoneChance, EndgamePoe2Tests.A_final_map_stat_multiplies_and_a_conditional_one_does_not_count and DropsPoe2Tests.No_ordinary_kill_or_chest_gives_a_waystone_above_the_maps_tier passed offline. Kills only, not chests. mods.json has no waystone mods yet, so an ordinary run has no such chance. EndgamePoe2TestsBossRewards: a map boss's own 25 % waystone and experience (MonsterMapBossT2). Not seen live. A map run's waystone chance adds waystones to its monsters' drops, by that much of their share of the items, in one roll after all the others of the kill. EndgamePoe2TestsWaystoneChance checks both sides of the threshold, no and negative increase, the caps, that the other drops stay the same, and the same kill in the campaign. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "ATLAS-02",
@@ -6645,16 +6645,16 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Agents/docs/poe2-monster-effectiveness.md traces the waystone mods' effectiveness through the client's keyword text and stat functions: less damage taken through Toughness, more experience and items, for every monster of the map, each result a whole percent; no damage bonus. The server applies it. EndgamePoe2TestsEffectiveness has made-up mods and a worked example beside a map without them. Windows and Linux suites; the experience factor and summoned monsters follow the text; not tried in a live client."
+    "proof": "PoE2 1.0 · Agents/docs/poe2-monster-effectiveness.md and Core EndgamePoe2TestsEffectiveness, MonsterShieldPoe2Tests.A_maps_effectiveness_counts_before_the_shield and AscendancyStatesPoe2Tests.Decimating_strikes_take_a_share_of_the_life_with_an_opening_blow passed offline. The experience factor and summoned monsters are inferred from the client text. mods.json has no waystone mods yet. Not seen live. Agents/docs/poe2-monster-effectiveness.md traces the waystone mods' effectiveness through the client's keyword text and stat functions: less damage taken through Toughness, more experience and items, for every monster of the map, each result a whole percent; no damage bonus. The server applies it. EndgamePoe2TestsEffectiveness has made-up mods and a worked example beside a map without them. Windows and Linux suites; the experience factor and summoned monsters follow the text; not tried in a live client."
   },
   {
     "id": "ATLAS-03",
     "title": "Keep portal counts correct during rapid re-entry",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "TakePortal updates the remaining count atomically. Entered writes the instance separately, and Complete replaces the open map record.",
-    "task": "Exercise overlapping portal use, first entry and objective completion. Protect the current run against a delayed update from a previous run in the same area.",
-    "verify": "Use a deterministic interleaving. Only six portal takes succeed, the instance is stable, and late completion cannot replace a newer map or grant its rewards.",
+    "evidence": "The open map was recognised by its area alone, so a town portal into an older map of the same area took over the newer run and completed its node. Portals are not counted: KeywordPopups row 320 allows leaving and re-entry without limit.",
+    "task": "Tie a run to the seed of its instance. Protect the current run against an entry or a late kill from a previous run in the same area.",
+    "verify": "Open two runs of one area. The older instance has no run and leaves the newer one's instance and node alone, an expired map is made again at its seed, and opening another map closes the old town portal.",
     "files": [
       "src/GameServer.Core/World/Poe2Endgame.cs",
       "src/GameServer.Gateway/Program.Poe2Endgame.cs",
@@ -6664,27 +6664,27 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.Portal_reservations_overlapping_first_entry_and_completion_keep_one_instance_and_six_uses and A_late_boss_kill_cannot_complete_a_replacement_run_in_the_same_area passed. Gateway An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards passed."
+    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.An_older_run_of_the_same_area_neither_takes_over_the_open_one_nor_completes_it, A_maps_town_portal_leads_back_into_its_run_and_closes_when_another_map_opens and Gateway EndgamePoe2Tests.An_older_map_of_the_same_area_has_no_run_and_leaves_the_open_ones_instance passed offline. Not seen live. Core EndgamePoe2Tests.Portal_reservations_overlapping_first_entry_and_completion_keep_one_instance_and_six_uses and A_late_boss_kill_cannot_complete_a_replacement_run_in_the_same_area passed. Gateway An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards passed."
   },
   {
     "id": "ATLAS-04",
     "title": "Recover a failed Atlas save",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "SavePoe2Atlas reports a failed set_atlas call in the log. Completed nodes are saved separately from open portals.",
+    "evidence": "SavePoe2Atlas only logged a failed set_atlas, and the open map with its spent waystone was in the Gateway's memory only, so a restart lost it.",
     "task": "Simulate one failed acknowledgement after completing a node. Keep a pending update scoped to the right character, reconcile with the latest state and surface a persistent failure.",
     "verify": "Reconnect with a disposable save. Verify one completed node, unchanged seed and the same revealed neighbours after retry. Never write the result to a different character.",
     "files": [
       "src/GameServer.Gateway/Program.Poe2Endgame.cs",
       "src/GameServer.Core/World/Poe2Endgame.cs",
       "src/GameServer.Auth/InstanceDirectory.cs",
-      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
     ],
-    "test": "EndgamePoe2Tests",
+    "test": "Poe2InventorySavesTestsOverlap",
     "suite": "Gateway",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · Gateway EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas passed for failures before and after commit. A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect verified character isolation and recovery on a disposable save."
+    "proof": "PoE2 1.0 · Gateway Poe2InventorySavesTestsOverlap.A_completed_node_is_saved_again_after_a_failure, A_failed_write_keeps_the_waystone_or_the_map_it_opened, A_waystone_and_the_map_it_opened_are_stored_in_one_write and Core EndgamePoe2Tests.The_save_decides_about_the_open_map_and_a_completed_node_stays, An_open_map_outlives_a_restart_and_is_completed_after_it passed offline. Also Gateway Poe2InventorySavesTestsOverlap.The_atlas_comes_back_from_the_database_after_both_servers_restart. Not seen live. Gateway EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas passed for failures before and after commit. A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect verified character isolation and recovery on a disposable save."
   },
   {
     "id": "ATLAS-05",
@@ -7222,13 +7222,14 @@
     "title": "Verify buff list lengths for 1.0",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "The checked-in buff-lists.json is empty. The exporter needs a per-implementation trailing count for some buff messages.",
-    "task": "Compare the list length for one active skill buff and one debuff with authorized local observations. Trace the count through the generator and the outgoing record.",
+    "evidence": "buff-lists.json has the lengths for build 27491293, measured in the client's code: 372 implementations need no list, 88 need one and 2 have no safe length. buffs.py stops, with nothing written, on an empty file, another client, other buff definitions or an implementation nobody measured (test_buffs.py). The buffs that go out with a list are described in PORTING-POE2.md, Contagion crash.",
+    "task": "See one skill buff and one debuff with a list that is not empty in the real client, with authorized local observations, and compare the list length.",
     "verify": "Use synthetic records to check exact length, removal and the next message boundary. Keep unknown implementations explicit and publish no captures.",
     "files": [
       "src/GameServer.Core/Protocol/Instance/InstanceBuffsPoe2.cs",
       "scripts/re/poe2/buff-lists.json",
       "scripts/re/poe2/buffs.py",
+      "scripts/re/poe2/test_buffs.py",
       "tests/GameServer.Core.Tests/BuffMessagesPoe2Tests.cs"
     ],
     "test": "BuffMessagesPoe2Tests",

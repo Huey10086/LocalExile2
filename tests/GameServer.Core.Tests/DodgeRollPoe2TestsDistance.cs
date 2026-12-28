@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -43,7 +44,9 @@ public class DodgeRollPoe2TestsDistance
     static byte[] RollAt(int x, int y) => Convert.FromHexString("01A5" + "00" + Poe2StartingSkills.DodgeRollId.ToString("X8") + "0400FF00" + x.ToString("X8") + y.ToString("X8"));
 
     static byte[] Record(int start, int travel) => InstanceGemsPoe2.ActorSkills(0x1000, [Poe2StartingSkills.For(Warrior).Single(s => s.Id == Poe2StartingSkills.DodgeRollId) with
-        { Stats = [(InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel)] }]);
+        { Stats = [.. Poe2Build.Is100 ? [(InstanceSessionPoe2.UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
+            (InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel),
+            .. Poe2Build.Is100 ? [(InstanceSessionPoe2.VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>()] }]);
 
     // Rolls east: the cells it goes, and what goes to the client before the roll's own action.
     static (int Cells, List<byte[]> Before) Roll(InstanceSessionPoe2 session, double now)
@@ -51,7 +54,9 @@ public class DodgeRollPoe2TestsDistance
         session.Tick(now);
         int from = session.Walk.Cell(now).X;
         var sent = session.Handle(RollAt(1, 0), now).ToList();
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, from, 200, from + 1, 200, Poe2StartingSkills.DodgeRollId, 0x0400), sent[^1]);
+        // The number of the roll among the player's actions is in the message too.
+        Assert.Contains(Enumerable.Range(0x8001, 9), n => sent[^1].AsSpan().SequenceEqual(
+            InstanceSkillsPoe2.ActionStarted(0x1000, from, 200, from + 1, 200, Poe2StartingSkills.DodgeRollId, 0x0400, sequence: (ushort)n)));
         Assert.Equal(200, session.RollEnd!.Value.Y);
         return (session.RollEnd!.Value.X - from, sent[..^1]);
     }
@@ -177,7 +182,7 @@ public class DodgeRollPoe2TestsDistance
     }
 
     [Fact]
-    public void A_turn_in_the_middle_spends_only_what_is_left_of_the_distance()
+    public void A_turn_in_the_middle_leaves_the_longer_roll_its_way()
     {
         var session = InWorld([(NotRecent, 20)]);
         session.Handle(Move(1, 0), 0);
@@ -185,11 +190,14 @@ public class DodgeRollPoe2TestsDistance
         session.Handle(Convert.FromHexString("02E60000"), 0.1);             // the key let go: no sprint
         session.Tick(0.5);
         var middle = session.Walk.Cell(0.5);
-        Assert.Equal((233, 200), middle);
+        Assert.InRange(middle.X, 240, 255);                                 // fast first, as the clip
+        Assert.Equal(200, middle.Y);
         session.Handle(Move(1, 1), 0.5);
-        var end = session.RollEnd!.Value;
-        Assert.True(end.Y > 205);
-        Assert.InRange(Math.Sqrt(Math.Pow(end.X - middle.X, 2) + Math.Pow(end.Y - middle.Y, 2)), 32, 34);
+        // The client keeps a roll to its end (0x14010c9b0, 0x141e5e388) and walks the new way after it.
+        Assert.Equal((266, 200), session.RollEnd!.Value);
+        session.Tick(1);
+        Assert.Equal((266, 200), session.Walk.Cell(1));
+        Assert.True(session.Walk.Cell(2).Y > 205);
     }
 
     // C→S 0x63 in lockstep: a direction, no cell.
@@ -207,10 +215,12 @@ public class DodgeRollPoe2TestsDistance
         var session = InWorld([(Base, 4)], items: [new SavedItem(3, 0, 0, Club.Hash, 1)]);
         Roll(session, 0);
         var record = session.PlayerSkills.Single(s => s.Id == Poe2StartingSkills.DodgeRollId);
-        Assert.Equal([50, 50], record.Stats!.Select(s => s.Value));
+        Assert.Equal([50, 50], record.Stats!.Where(s => s.Key == InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat || s.Key == InstanceSessionPoe2.DodgeRollTravelDistanceStat).Select(s => s.Value));
 
         Assert.NotEmpty(session.Handle([0x00, 0xfe, 0x00, 1], 2));          // the other weapon set, empty
-        Assert.Equal(record, session.PlayerSkills.Single(s => s.Id == Poe2StartingSkills.DodgeRollId));
+        var kept = session.PlayerSkills.Single(s => s.Id == Poe2StartingSkills.DodgeRollId);
+        Assert.Equal(record.RecordStats, kept.RecordStats);
+        Assert.Equal(record with { Stats = null }, kept with { Stats = null });
         Assert.Empty(Roll(session, 3).Before);
     }
 }

@@ -45,7 +45,7 @@ public class BenchesPoe2Tests
     };
 
     // A Random whose Next(max) always gives the same value (the quality left over between 5 % steps).
-    sealed class Fixed(int value) : Random
+    sealed class Fixed(int value) : SteadyRandom
     {
         public override int Next(int maxValue) => Math.Min(value, maxValue - 1);
     }
@@ -86,7 +86,7 @@ public class BenchesPoe2Tests
     [Fact]
     public void The_bench_types_are_written_with_the_components_of_their_ot_chains()
     {
-        foreach (var t in Poe2Benches.Types) Assert.True(ServerObjectPoe2.CanSerialize(t.Id, t.Components), t.Id);
+        foreach (var t in Poe2Benches.Types) Assert.True(ServerObjectPoe2.CanSerialize(t.Components), t.Id);
         var bench = Poe2ServerObjects.Of(Poe2Benches.Types[0], 0, 0);
         Assert.Equal(["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine", "Transitionable", "MinimapIcon"], bench.Components);
         // Positioned 17, BaseEvents 0, Animated 1 + WStr32, InteractionAction 1, StateMachine 2 (no states), Transitionable 1,
@@ -217,6 +217,35 @@ public class BenchesPoe2Tests
         Assert.False(session.SalvageBenchOpen);
     }
 
+    /// <summary>The benches of the Act 2 and Act 3 towns: Renly's one unlock serves all three.</summary>
+    [Theory]
+    [InlineData(Poe2Benches.Salvage2Path)]
+    [InlineData(Poe2Benches.Salvage3Path)]
+    public void The_later_towns_benches_salvage_with_the_first_ones_unlock(string path)
+    {
+        var bench = Poe2Benches.Types.Single(t => t.Id == path);
+        var body = new SavedItem(Main, 0, 0, Types[Body].Hash, 1, Craft: new SavedCraft(Quality: 10, Sockets: [0]));
+        IReadOnlyList<byte[]> Click3(InstanceSessionPoe2 s)
+        {
+            s.Handle(Click(0x1003), 0);
+            s.Handle(InstanceCombatPoe2Tests.Release, 0);
+            return s.Tick(1);
+        }
+        var locked = Session([], [body], extra: bench);
+        Assert.Equal(1, locked.ServerObjects[2].TransitionState);
+        Click3(locked);
+        Assert.False(locked.SalvageBenchOpen);
+
+        var session = Session([Poe2Benches.ToolsUsed], [body], extra: bench);
+        Assert.Equal((path, (byte)2), (session.ServerObjects[2].TypePath, session.ServerObjects[2].TransitionState));
+        uint id = Assert.Single(session.MainInventory).Id;
+        Assert.Empty(session.Handle(SalvageMessage(Main, id), 0));       // no window yet
+        Assert.Contains(InstanceBenchesPoe2.OpenSalvageBench(0x1003), Click3(session));
+        Assert.Equal(3, HandleWire(session, [.. SalvageMessage(Main, id), .. CloseSalvageWire], 2).Count);
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
+        Assert.False(session.SalvageBenchOpen);
+    }
+
     [Fact]
     public void Salvaging_an_item_replaces_it_with_its_currency()
     {
@@ -327,7 +356,7 @@ public class BenchesPoe2Tests
     public void Renly_takes_the_tools_and_the_bench_comes_alive()
     {
         var tools = new SavedItem(Main, 0, 0, Types[InstanceSessionPoe2.CraftingBenchTools].Hash, 1);
-        var session = Session(["CraftingBenchToolsHeld"], [tools], true, Renly);
+        var session = Session(["CraftingBenchToolsHeld", "Met-Renly"], [tools], true, Renly);
         session.Handle(Click(0x1003), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
         session.Tick(1);
@@ -351,7 +380,7 @@ public class BenchesPoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
             levelStarts: [0, 1, 2], itemTypes: Types, items: [tools],
             serverObjects: [Poe2ServerObjects.Of(Renly, 210, 200)],
-            questFlags: ["CraftingBenchToolsHeld"], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"))
+            questFlags: ["CraftingBenchToolsHeld", "Met-Renly"], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"))
         { Benches = false, QuestObjectsOn = true };
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
@@ -390,7 +419,7 @@ public class BenchesPoe2Tests
     public void Without_the_switch_renlys_option_takes_nothing()
     {
         var tools = new SavedItem(Main, 0, 0, Types[InstanceSessionPoe2.CraftingBenchTools].Hash, 1);
-        var session = Session(["CraftingBenchToolsHeld"], [tools], false, Renly);
+        var session = Session(["CraftingBenchToolsHeld", "Met-Renly"], [tools], false, Renly);
         session.Handle(Click(0x1003), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
         session.Tick(1);

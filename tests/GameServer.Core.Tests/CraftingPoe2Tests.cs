@@ -6,7 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 crafting (PORTING-POE2.md, wave 72; written without a live test): every currency of
 /// <see cref="Poe2Crafting"/>, the omens, essences and runes, and the session's use of them.</summary>
-[Collection(nameof(Poe2Uniques))]
+[Collection(SharedState.Name)]
 public partial class CraftingPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -32,13 +32,13 @@ public partial class CraftingPoe2Tests
     static Poe2Items.ItemType OmenType(string id, uint hash) => new(Cur + id, 1, id, hash, 1, 1, 1, 2001, ["Base", "Stack", "Toggleable", "Usable"], 10);
 
     static readonly Poe2Items.ItemType MirrorType = Orb("CurrencyDuplicate", 0x70000001), ChanceType = Orb("CurrencyUpgradeRandomly", 0x70000002),
-        ExaltType = Orb("CurrencyAddModToRare", 0x70000003), ScrapType = Orb("CurrencyArmourQuality", 0x70000004),
+        ExaltType = Orb("CurrencyAddModToRare", 0x70000003), PerfectExaltType = Orb("CurrencyAddModToRare3", 0x70000006), ScrapType = Orb("CurrencyArmourQuality", 0x70000004),
         GreaterExaltationOmen = OmenType(Poe2Crafting.OmenGreaterExaltation, 0x70000005);
 
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types = new Dictionary<string, Poe2Items.ItemType>
     {
         [Wand.Id] = Wand, [Cuirass.Id] = Cuirass, [Helmet.Id] = Helmet, [Rune.Id] = Rune, [MirrorType.Id] = MirrorType,
-        [ChanceType.Id] = ChanceType, [ExaltType.Id] = ExaltType, [ScrapType.Id] = ScrapType, [GreaterExaltationOmen.Id] = GreaterExaltationOmen,
+        [ChanceType.Id] = ChanceType, [ExaltType.Id] = ExaltType, [PerfectExaltType.Id] = PerfectExaltType, [ScrapType.Id] = ScrapType, [GreaterExaltationOmen.Id] = GreaterExaltationOmen,
     };
 
     static Poe2ModTable.Mod Mod(string id, ushort hash, string kind, int level, string family, string tag, params (string Id, int Min, int Max)[] stats) =>
@@ -57,7 +57,7 @@ public partial class CraftingPoe2Tests
     static readonly Poe2ModTable.Mod Armour = Mod("LocalArmour1", 302, Poe2ModTable.Prefix, 1, "LocalArmour", "body_armour", ("local_base_physical_damage_reduction_rating", 10, 20));
     static readonly Poe2ModTable.Mod StrRes = Mod("FireRes1", 303, Poe2ModTable.Suffix, 1, "FireResistance", "body_armour", ("base_fire_damage_resistance_%", 6, 10));
     static readonly Poe2ModTable.Mod Corruption = new("CorruptionIncreasedLife1", 401, "", "corrupted", 1, 9, ["CorruptionLife"],
-        [new("maximum_life_+%", 4, 6)], [("default", 1)]);
+        [new("maximum_life_+%", 4, 6)], [("default", 1)], Source: Poe2ModTable.CorruptedPool);
     static readonly Poe2ModTable Table = new([Spell, Mana, Fire, BigSpell, Cast, Int, Regen, BigCast, Life, Armour, StrRes]);
     static readonly Poe2ModTable WithCorruption = new([Spell, Mana, Fire, BigSpell, Cast, Int, Regen, BigCast, Life, Armour, StrRes, Corruption]);
 
@@ -87,12 +87,14 @@ public partial class CraftingPoe2Tests
     [Fact]
     public void Greater_orbs_only_roll_mods_of_their_minimum_level()
     {
+        // Two tiers of the same modifier: the one below the minimum never comes. A modifier without a tier that high keeps its best.
+        var high = Mod("Mana6", 105, Poe2ModTable.Prefix, 60, "Mana", "wand", ("base_maximum_mana", 80, 90)) with { Type = Mana.Type };
+        var table = new Poe2ModTable([Mana, high, Cast]);
+        var seen = new HashSet<ushort>();
         for (int seed = 0; seed < 40; seed++)
-        {
-            var item = Use(Cur + "CurrencyUpgradeToMagic2", WandItem(ItemRarity.Normal, 70), Wand, seed)!.Item;
-            Assert.True(Table.ByHash(Explicits(item).Single().Hash)!.Level >= 44);
-        }
-        Assert.Null(Use(Cur + "CurrencyUpgradeToMagic2", WandItem(ItemRarity.Normal, 40), Wand));   // no mod of level 44 fits
+            seen.Add(Explicits(Poe2Crafting.Apply(Cur + "CurrencyUpgradeToMagic2", WandItem(ItemRarity.Normal, 70), Wand, Ctx(seed) with { Mods = table })!.Item).Single().Hash);
+        Assert.Equal([high.Hash, Cast.Hash], seen.Order());
+        Assert.Null(Use(Cur + "CurrencyUpgradeToMagic2", WandItem(ItemRarity.Normal, 40), Wand));   // item level below 44
         Assert.Equal(44, Poe2Crafting.DefaultTiered[Cur + "CurrencyUpgradeToMagic2"]);
         Assert.Equal(50, Poe2Crafting.DefaultTiered[Cur + "CurrencyRerollRare3"]);
     }
@@ -209,13 +211,13 @@ public partial class CraftingPoe2Tests
             Assert.Equal(25, Explicits(item)[0].Values[0]);                                   // fractured
             foreach (var m in Explicits(item)) Assert.InRange(m.Values[0], Table.ByHash(m.Hash)!.Stats[0].Min, Table.ByHash(m.Hash)!.Stats[0].Max);
             changed |= Explicits(item)[1].Values[0] != 10;
-            Assert.Equal(start.Mods[0], item.Mods[0]);                                        // the implicit stays
+            Assert.InRange(item.Mods[0].Values[0], 5, 10);                                    // the implicit is rerolled too
         }
         Assert.True(changed);
         var blessed = Use(Poe2Crafting.DivineOrb, start, Wand, 4, Poe2Crafting.OmenBlessed)!;
         Assert.Equal(Explicits(start), Explicits(blessed.Item));
         Assert.InRange(Use(Poe2Crafting.BlessedOrb, start, Wand, 5)!.Item.Mods[0].Values[0], 5, 10);
-        Assert.Null(Use(Poe2Crafting.DivineOrb, WandItem(ItemRarity.Normal), Wand));
+        Assert.Null(Use(Poe2Crafting.DivineOrb, Poe2Items.Create(Cuirass), Cuirass));                // no mod at all
     }
 
     [Fact]
@@ -229,22 +231,34 @@ public partial class CraftingPoe2Tests
     [Fact]
     public void Vaal_always_corrupts_and_picks_among_its_outcomes()
     {
-        var seen = new HashSet<string>();
+        // Non-unique equipment (web:poe2wiki.net/wiki/Corrupted): no change, up to three mods rerolled into new ones, an
+        // enchantment, a socket past the limit; as likely.
+        var seen = new HashSet<Poe2Crafting.CorruptionOutcome>();
         var start = Poe2Items.Create(Cuirass) with { Rarity = ItemRarity.Magic, Mods = [Ex(Life, 30)] };
         for (int seed = 0; seed < 80; seed++)
         {
-            var item = Poe2Crafting.Apply(Poe2Crafting.VaalOrb, start, Cuirass, Ctx(seed) with { Mods = WithCorruption })!.Item;
+            var item = Poe2Crafting.Corrupt(start, Cuirass, Ctx(seed) with { Mods = WithCorruption }, out var what)!.Item;
             Assert.True(item.Corrupted);
-            seen.Add(item.Sockets.Count == 1 ? "socket" : item.Mods.Any(m => m.Section == ModSection.Enchant) ? "enchant"
-                : item.Mods.Single().Values[0] != 30 ? "reroll" : "none");
+            seen.Add(what);
+            switch (what)
+            {
+                case Poe2Crafting.CorruptionOutcome.Socket: Assert.Single(item.Sockets); break;
+                case Poe2Crafting.CorruptionOutcome.Enchant: Assert.Contains(item.Mods, m => m.Section == ModSection.Enchant); break;
+                case Poe2Crafting.CorruptionOutcome.Reroll: Assert.NotEqual(Life.Hash, Explicits(item).Single().Hash); break;
+                default: Assert.Equal(start.Mods, item.Mods); break;
+            }
         }
-        Assert.Equal(["enchant", "none", "reroll", "socket"], seen.Order());
+        Assert.Equal([Poe2Crafting.CorruptionOutcome.None, Poe2Crafting.CorruptionOutcome.Reroll, Poe2Crafting.CorruptionOutcome.Enchant,
+            Poe2Crafting.CorruptionOutcome.Socket], seen.Order());
         for (int seed = 0; seed < 30; seed++)
         {
-            var o = Use(Poe2Crafting.VaalOrb, Poe2Items.Create(Cuirass), Cuirass, seed, Poe2Crafting.OmenCorruption)!;
-            Assert.Single(o.Item.Sockets);                     // the only outcome left for a normal cuirass without enchants in the table
+            var o = Poe2Crafting.Corrupt(Poe2Items.Create(Cuirass), Cuirass, Ctx(seed, Poe2Crafting.OmenCorruption), out var what)!;
+            Assert.NotEqual(Poe2Crafting.CorruptionOutcome.None, what);
             Assert.Equal([Poe2Crafting.OmenCorruption], o.OmensUsed);
         }
+        // The socket outcome stops at the item's cells (a 2x2 helmet: four).
+        var full = Poe2Items.Create(Helmet) with { Sockets = [.. Enumerable.Repeat(new ItemSocket(SocketColour.White), 4)] };
+        for (int seed = 0; seed < 30; seed++) Assert.Equal(4, Poe2Crafting.Corrupt(full, Helmet, Ctx(seed))!.Item.Sockets.Count);
         var corrupted = Poe2Items.Create(Cuirass) with { Corrupted = true };
         Assert.Null(Use(Poe2Crafting.VaalOrb, corrupted, Cuirass));
         Assert.Null(Use(Poe2Crafting.OrbOfAlchemy, corrupted, Cuirass));
@@ -265,10 +279,17 @@ public partial class CraftingPoe2Tests
         var normal = Poe2Items.Create(Cuirass);
         Assert.Null(Use(Poe2Crafting.OrbOfChance, normal, Cuirass));
         var unique = normal with { Rarity = ItemRarity.Unique };
-        Assert.Equal(unique, Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(1) with { Unique = (_, _) => unique })!.Item);
-        Assert.Equal(Poe2Crafting.OutcomeKind.Destroyed, Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(1) with { Unique = (_, _) => null })!.Kind);
-        var kept = Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(1, Poe2Crafting.OmenChance) with { Unique = (_, _) => null })!;
-        Assert.Equal((Poe2Crafting.OutcomeKind.Changed, normal), (kept.Kind, kept.Item));
+        Assert.Null(Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(1) with { Unique = (_, _) => null }));   // the base has no unique
+        int made = 0, lost = 0, kept = 0;
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var plain = Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(seed) with { Unique = (_, _) => unique })!;
+            if (plain.Kind == Poe2Crafting.OutcomeKind.Destroyed) lost++; else { made++; Assert.Equal(unique.Mods, plain.Item.Mods); Assert.Equal(unique with { Mods = plain.Item.Mods }, plain.Item); }
+            var omen = Poe2Crafting.Apply(Poe2Crafting.OrbOfChance, normal, Cuirass, Ctx(seed, Poe2Crafting.OmenChance) with { Unique = (_, _) => unique })!;
+            Assert.Equal(Poe2Crafting.OutcomeKind.Changed, omen.Kind);
+            if (omen.Item == normal) kept++;
+        }
+        Assert.True(made > 0 && lost > 0 && kept > 0);                                 // the odds themselves have no source
     }
 
     [Fact]
@@ -295,8 +316,8 @@ public partial class CraftingPoe2Tests
     public void Quality_currencies_add_by_rarity_up_to_twenty_on_their_own_items()
     {
         Assert.Equal(5, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass), Cuirass)!.Item.Quality);
-        Assert.Equal(2, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { Rarity = ItemRarity.Magic }, Cuirass)!.Item.Quality);
-        Assert.Equal(1, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { Rarity = ItemRarity.Rare }, Cuirass)!.Item.Quality);
+        Assert.Equal(2, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { ItemLevel = 60 }, Cuirass)!.Item.Quality);
+        Assert.Equal(1, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { ItemLevel = 82 }, Cuirass)!.Item.Quality);
         Assert.Equal(20, Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { Quality = 18 }, Cuirass)!.Item.Quality);
         Assert.Null(Use(Poe2Crafting.ArmourersScrap, Poe2Items.Create(Cuirass) with { Quality = 20 }, Cuirass));
         Assert.Null(Use(Poe2Crafting.ArmourersScrap, WandItem(ItemRarity.Normal), Wand));
@@ -361,9 +382,55 @@ public partial class CraftingPoe2Tests
         var socketed = Poe2Items.Create(Cuirass) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] };
         var item = Use(Rune.Id, socketed, Cuirass)!.Item;
         Assert.Equal(Rune.Hash, item.Sockets.Single().Gem!.TypeHash);
-        Assert.Null(Use(Rune.Id, item, Cuirass));                                              // no empty socket left
         Assert.Null(Use(Rune.Id, Poe2Items.Create(Cuirass), Cuirass));                         // no socket
         Assert.Null(Use(Rune.Id, WandItem(ItemRarity.Normal) with { Sockets = [new(SocketColour.White)] }, Wand));   // no row for a wand
+    }
+
+    [Fact]
+    public void A_rune_replaces_the_one_in_the_only_socket_unless_that_is_bound()
+    {
+        Item Held(params Poe2Items.ItemType[] runes) =>
+            Poe2Items.Create(Cuirass) with { Sockets = [.. runes.Select(r => new ItemSocket(Poe2Crafting.AugmentSocketColour, Poe2Items.Create(r)))] };
+        Assert.Equal([Rune.Hash], Put(Rune, Held(OtherRune), Cuirass)!.Sockets.Select(s => s.Gem!.TypeHash));
+        Assert.Null(Put(Rune, Held(BoundRune), Cuirass));
+        Assert.Equal([BoundRune.Hash, Rune.Hash], Put(Rune, Held(BoundRune, OtherRune), Cuirass)!.Sockets.Select(s => s.Gem!.TypeHash));
+        Assert.Null(Put(Rune, Held(OtherRune, OtherRune), Cuirass));                           // which one is not said
+    }
+
+    [Fact]
+    public void A_weapon_rune_goes_into_martial_weapons_beside_its_caster_classes()
+    {
+        Item Socketed(Poe2Items.ItemType type) => Poe2Items.Create(type) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] };
+        Assert.NotNull(Put(OtherRune, Socketed(Mace), Mace));
+        Assert.NotNull(Put(OtherRune, Socketed(Wand), Wand));
+        Assert.Null(Put(OtherRune, Socketed(Cuirass) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] }, Cuirass));
+    }
+
+    [Fact]
+    public void Only_the_runes_that_may_go_into_corrupted_and_sanctified_items()
+    {
+        var empty = Poe2Items.Create(Cuirass) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] };
+        foreach (var item in new[] { empty with { Corrupted = true }, empty with { Sanctified = true } })
+        {
+            Assert.NotNull(Put(Rune, item, Cuirass));
+            Assert.Null(Put(BoundRune, item, Cuirass));
+        }
+        Assert.NotNull(Put(BoundRune, empty, Cuirass));
+    }
+
+    static readonly Poe2Items.ItemType OtherRune = new("Metadata/Items/SoulCores/WeaponRune", 1, "Weapon Rune", 0x71000001, 1, 1, 1, 1, ["Base", "Stack", "SoulCore"], 10),
+        BoundRune = new("Metadata/Items/SoulCores/BoundRune", 1, "Bound Rune", 0x71000002, 1, 1, 1, 1, ["Base", "Stack", "SoulCore"], 10),
+        Mace = new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1", 1, "Mace", 0x71000003, 2, 3, 1, 1,
+            ["Base", "Mods", "Weapon", "Quality", "Sockets"], ClassName: "One Hand Mace", Tags: ["default", "weapon", "mace"]);
+
+    static Item? Put(Poe2Items.ItemType rune, Item item, Poe2Items.ItemType type)
+    {
+        var data = new Poe2CraftingData(new Dictionary<string, int>(), [],
+            [new(Rune.Id, "Rune", 0, true, true, [new("Armour", [], [], 5)]),
+             new(OtherRune.Id, "Rune", 0, true, true, [new("Martial Or Caster Weapon", ["Wand", "Staff", "Sceptre"], [], 0)]),
+             new(BoundRune.Id, "Rune", 0, true, true, [new("Armour", [], [], 5)], Corrupted: false, Bound: true)]);
+        var runes = new[] { Rune, OtherRune, BoundRune }.ToDictionary(r => r.Id);
+        return Poe2Crafting.Apply(rune.Id, item, type, new(Table, new Random(1)) { Data = data, TypeOf = id => runes.GetValueOrDefault(id) })?.Item;
     }
 
     // ---- The session ------------------------------------------------------------------------------------------------
@@ -404,10 +471,11 @@ public partial class CraftingPoe2Tests
     [Fact]
     public void An_orb_of_chance_may_destroy_the_item()
     {
-        var session = InWorld([new SavedItem(Main, 0, 0, ChanceType.Hash, 2), new SavedItem(Main, 2, 0, Cuirass.Hash, 1)], unique: (_, _) => null);
+        var session = InWorld([new SavedItem(Main, 0, 0, ChanceType.Hash, 2), new SavedItem(Main, 2, 0, Cuirass.Hash, 1),
+            new SavedItem(Weapon1, 0, 0, Wand.Hash, 1)], unique: (type, _) => Poe2Items.Create(type) with { Rarity = ItemRarity.Unique });
         var reply = session.Handle(UseOn(Main, IdOf(session, ChanceType), Main, IdOf(session, Cuirass)), 0);
         Assert.Equal(["00DE", "00DE"], Ids(reply));
-        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Cuirass.Hash);
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Cuirass.Hash && e.Item.Rarity == ItemRarity.Normal);
         // a worn item is not destroyed: the use is refused
         Assert.Empty(session.Handle(UseOn(Main, IdOf(session, ChanceType), Weapon1, session.Weapon1.Single().Id), 0));
     }
@@ -426,6 +494,42 @@ public partial class CraftingPoe2Tests
         Assert.Equal(4, Explicits(session.MainInventory.First(e => e.Item.TypeHash == Wand.Hash).Item).Count);
         Assert.Empty(session.ActiveOmens);
         Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == GreaterExaltationOmen.Hash);
+    }
+
+    [Fact]
+    public void The_bone_of_an_unrevealed_modifier_comes_through_the_save()
+    {
+        var veil = new SavedVeil("Metadata/Items/Currency/AbyssalBenchTicketWeapon", true);
+        var wand = new SavedItem(Main, 2, 0, Wand.Hash, 1, ItemLevel: 49, Rarity: 2, Mods: [new(Spell.Hash, [30], Veil: veil), new(Cast.Hash, [10])]);
+        string json = System.Text.Json.JsonSerializer.Serialize(wand);
+        Assert.Equal(1, json.Split("\"Veil\"").Length - 1);   // nothing is written for the other modifiers
+        var session = InWorld([System.Text.Json.JsonSerializer.Deserialize<SavedItem>(json)!]);
+        var item = session.MainInventory.Single().Item;
+        Assert.Equal([veil, null], Explicits(item).Select(m => m.Veil));
+        var saved = session.SavedItems.Single(i => i.TypeHash == Wand.Hash);
+        Assert.Equal([veil, null], saved.Mods!.Select(m => m.Veil));
+        // It is the server's own: the client gets the same bytes without it. A save must still see the difference.
+        var without = item with { Mods = [.. item.Mods.Select(m => m with { Veil = null })] };
+        Assert.Equal(without.Payload(), item.Payload());
+        var comparer = InstanceSessionPoe2.SavedItemComparer.Instance;
+        Assert.False(comparer.Equals(saved, saved with { Mods = [.. saved.Mods!.Select(m => m with { Veil = null })] }));
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<SavedMod>("""{"Hash":5,"Values":[1],"Flags":1}""")!.Veil);
+    }
+
+    [Fact]
+    public void A_refused_Perfect_orb_stays_and_so_does_the_active_omen()
+    {
+        var session = InWorld([new SavedItem(Main, 0, 0, PerfectExaltType.Hash, 2), new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 1),
+            new SavedItem(Main, 2, 0, Wand.Hash, 1, ItemLevel: 49, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])])]);
+        session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0);
+        var before = session.SavedItems.ToList();
+
+        session.Handle(UseOn(Main, IdOf(session, PerfectExaltType), Main, IdOf(session, Wand)), 0);
+
+        Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
+        Assert.Equal(2, session.MainInventory.Single(e => e.Item.TypeHash == PerfectExaltType.Hash).Item.StackSize);
+        Assert.Equal(2, Explicits(session.MainInventory.First(e => e.Item.TypeHash == Wand.Hash).Item).Count);
+        Assert.Equal(before.Count, session.SavedItems.Count());
     }
 
     [Fact]
@@ -473,7 +577,7 @@ public partial class CraftingPoe2Tests
         var current = GreaterExaltationOmen;
         Assert.True(InstanceSessionPoe2.IsOmen(current));
         Assert.False(InstanceSessionPoe2.IsOmen(current with { Components = ExaltType.Components }));
-        Assert.False(InstanceSessionPoe2.IsOmen(ExaltType with { Components = current.Components }));
+        Assert.True(InstanceSessionPoe2.IsOmen(ExaltType with { Components = current.Components }));    // the component alone makes one, wherever its row lies
         Assert.True(InstanceSessionPoe2.IsOmen(current with
         {
             Id = "Metadata/Items/Omens/" + Poe2Crafting.OmenGreaterExaltation, Components = ExaltType.Components
@@ -582,14 +686,16 @@ public partial class CraftingPoe2Tests
 
     // The numbers are the server's provisional values. Check what the session actually sends and persists.
     [Theory]
-    [InlineData(ItemRarity.Normal, 5, 0)]
-    [InlineData(ItemRarity.Magic, 2, 0)]
-    [InlineData(ItemRarity.Normal, 5, 19)]
-    [InlineData(ItemRarity.Magic, 2, 19)]
-    [InlineData(ItemRarity.Rare, 1, 1)]
-    [InlineData(ItemRarity.Unique, 1, 1)]
-    public void Armour_quality_spends_one_scrap_per_change_and_survives_a_reload(ItemRarity rarity, int gain, byte initial)
+    [InlineData(ItemRarity.Normal, 0)]
+    [InlineData(ItemRarity.Magic, 0)]
+    [InlineData(ItemRarity.Normal, 19)]
+    [InlineData(ItemRarity.Magic, 19)]
+    [InlineData(ItemRarity.Rare, 1)]
+    [InlineData(ItemRarity.Unique, 1)]
+    public void Armour_quality_spends_one_scrap_per_change_and_survives_a_reload(ItemRarity rarity, byte initial)
     {
+        int gain = Poe2Crafting.QualityPerUse(30);       // by the item's level, whatever its rarity
+        Assert.InRange(gain, 1, 5);
         const uint word = 4567;
         var previous = Poe2Uniques.Current;
         try
@@ -636,6 +742,34 @@ public partial class CraftingPoe2Tests
     }
 
     [Fact]
+    public void An_omen_tells_the_client_whether_it_is_active()
+    {
+        // Base, Stack, Toggleable (u8), Usable (nothing): the active state is the last byte.
+        var omen = Poe2Items.Create(GreaterExaltationOmen);
+        Assert.Equal(0, omen.Payload()[^1]);
+        Assert.Equal(1, (omen with { Active = true }).Payload()[^1]);
+    }
+
+    [Fact]
+    public void An_active_omen_is_off_after_a_relog_and_so_is_the_rest_of_a_used_stack()
+    {
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var session = InWorld([new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 3)], saved);
+        session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0);
+        var kept = Assert.Single(session.SavedItems, s => s.TypeHash == GreaterExaltationOmen.Hash);
+
+        var again = InWorld([kept, new SavedItem(Main, 0, 0, ExaltType.Hash, 2),
+            new SavedItem(Main, 2, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])])]);
+        Assert.Empty(again.ActiveOmens);      // which are active is not saved
+        Assert.Equal(3, again.MainInventory.Single(e => e.Item.TypeHash == GreaterExaltationOmen.Hash).Item.StackSize);
+        WornStats.SwitchOn(again, 0, GreaterExaltationOmen.Hash);
+        Assert.Equal([GreaterExaltationOmen.Id], again.ActiveOmens);
+        again.Handle(UseOn(Main, IdOf(again, ExaltType), Main, IdOf(again, Wand)), 0);
+        Assert.Empty(again.ActiveOmens);
+        Assert.Equal(2, again.MainInventory.Single(e => e.Item.TypeHash == GreaterExaltationOmen.Hash).Item.StackSize);
+    }
+
+    [Fact]
     public void Quality_corruption_fractures_and_sockets_come_back_after_a_relog()
     {
         var saved = new List<IReadOnlyList<SavedItem>>();
@@ -650,6 +784,20 @@ public partial class CraftingPoe2Tests
         Assert.Equal((12, true, 1, 9), ((int)again.Quality, again.Corrupted, (int)again.FracturedCount, (int)again.DefenceBaseRoll));
         Assert.DoesNotContain(again.Mods, m => m.Section == ModSection.Enchant);       // a mod the table does not know is dropped
         Assert.Equal([Rune.Hash, 0u], again.Sockets.Select(s => s.Gem?.TypeHash ?? 0u));
+    }
+
+    [Fact]
+    public void A_crafted_modifier_is_still_one_after_a_relog_and_older_saves_load()
+    {
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var session = InWorld([new SavedItem(Main, 0, 0, ScrapType.Hash, 3), new SavedItem(Main, 2, 0, Cuirass.Hash, 1, Rarity: 2,
+            Mods: [new(Life.Hash, [30], ItemMod.CraftedFlag), new(StrRes.Hash, [7], ItemMod.DesecratedFlag), new(Armour.Hash, [12])])], saved);
+        session.Handle(UseOn(Main, IdOf(session, ScrapType), Main, IdOf(session, Cuirass)), 0);
+        var record = Assert.Single(saved[^1], s => s.TypeHash == Cuirass.Hash);
+        string json = System.Text.Json.JsonSerializer.Serialize(record);
+        var again = InWorld([System.Text.Json.JsonSerializer.Deserialize<SavedItem>(json)!]).MainInventory.Single().Item;
+        Assert.Equal([(true, false), (false, true), (false, false)], again.Mods.Select(m => (m.Crafted, m.Desecrated)));
+        Assert.Equal(0, System.Text.Json.JsonSerializer.Deserialize<SavedMod>("""{"Hash":301,"Values":[30]}""")!.Flags);
     }
 
     [Fact]

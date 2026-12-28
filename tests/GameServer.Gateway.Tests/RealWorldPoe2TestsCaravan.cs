@@ -18,17 +18,15 @@ public sealed class RealWorldPoe2TestsCaravan(LocalBundles bundles) : IClassFixt
     {
         get
         {
-            string? stage = Environment.GetEnvironmentVariable("LE2_STAGE");
-            return string.IsNullOrWhiteSpace(stage) ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
-                : !Poe2Build.Is100 ? "The staged data is for the PoE2 1.0 profile."
-                : !Poe2QuestObjects.Load(Objects(stage)).Values.Any(t => t.ClientMade) ? "The stage is older than the caravan's blockers (quest_objects.py)." : null;
+            return RealWorldPoe2Tests.SkipReason is { } reason ? reason
+                : !Poe2QuestObjects.Load(Objects).Values.Any(t => t.ClientMade) ? "The stage is older than the caravan's blockers (quest_objects.py)." : null;
         }
     }
 
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = SkipReason; }
     sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = SkipReason; }
 
-    static string Objects(string stage) => Path.Combine(Path.GetFullPath(stage), Poe2QuestObjects.DefaultPath);
+    static string Objects => LocalStage.Of(Poe2QuestObjects.DefaultPath);
 
     public void Dispose()
     {
@@ -47,7 +45,7 @@ public sealed class RealWorldPoe2TestsCaravan(LocalBundles bundles) : IClassFixt
         var floor = layout.Walkable!;
         var (none, objects) = Program.Poe2Layout("test", town.Hash, seed, layout);
         Assert.Empty(none);
-        var types = Poe2QuestObjects.Load(Objects(Environment.GetEnvironmentVariable("LE2_STAGE")!));
+        var types = Poe2QuestObjects.Load(Objects);
         var held = Program.Poe2HeldBlockers("test", town.Hash, objects, types);
         Assert.Equal(["CaravanBlocker", "CaravanBlocker2", "CaravanUnblocker"], held.Select(b => b.Type.Split('/')[^1]).Order());
         Assert.All(held, b => Assert.Equal((386, 351, 10), (b.GridX, b.GridY, b.Keys.Size)));
@@ -58,10 +56,11 @@ public sealed class RealWorldPoe2TestsCaravan(LocalBundles bundles) : IClassFixt
         {
             const uint ticket = 0xc0ffee08;
             Poe2Areas.CameFrom[ticket] = new(Poe2Areas.ById(stop.Area)!.Hash);
-            var exits = Program.Poe2CaravanExits("test", ticket, "RealRampTester", town.Hash, objects, none);
+            var exits = Program.Poe2CaravanExits("test", ticket, null, town.Hash, objects, none);
+            int parked = Program.Poe2CaravanStop(ticket, null, town.Hash)!.Index;   // before the arrival forgets where the player came from
             Cell spawn = Program.Poe2Spawn("test", ticket, town.Hash, exits, objects, floor);
             var exit = Assert.Single(exits);
-            Assert.Equal((Council, Poe2Areas.ById(stop.Area)!.Hash, stop.Index), ((exit.GridX, exit.GridY), exit.DestinationHash16, Poe2Travel.Parked["RealRampTester"]));
+            Assert.Equal((Council, Poe2Areas.ById(stop.Area)!.Hash, stop.Index), ((exit.GridX, exit.GridY), exit.DestinationHash16, parked));
 
             foreach (var time in Times)
             {
@@ -76,7 +75,8 @@ public sealed class RealWorldPoe2TestsCaravan(LocalBundles bundles) : IClassFixt
                 }
 
                 var leaving = Enter();
-                Walk(leaving, Route(floor, spawn, Council));
+                Walk(leaving, Route(floor, spawn, Council), out double now);
+                ClickExit(leaving, exit, now);
                 Assert.Equal(exit.DestinationHash16, leaving.LeavingTo);
 
                 var down = Enter();
@@ -84,7 +84,6 @@ public sealed class RealWorldPoe2TestsCaravan(LocalBundles bundles) : IClassFixt
                 Assert.Null(down.LeavingTo);
                 Assert.Equal(open ? Reveal : (at.X, 340), at);
             }
-            Poe2Travel.Parked.TryRemove("RealRampTester", out _);
         }
 
         // Closed, the blockers leave no way round: the ground below cannot be reached from the deck at all.

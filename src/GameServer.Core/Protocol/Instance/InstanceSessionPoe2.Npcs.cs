@@ -3,17 +3,17 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>The area's NPCs and other server objects (PORTING-POE2.md, wave 27): a click on an NPC walks the player
-/// into reach (as an attack or a pickup), then opens its dialogue (S→C 0xa3); its options set quest flags and play
+/// into range (InstanceSessionPoe2.WalkUps.cs), then opens its dialogue (S→C 0xa3); its options set quest flags and play
 /// their talks (C→S 0xa1, 0xa4); a click on the waypoint walks there, activates it (S→C 0x5a), then opens the World
 /// panel (S→C 0x98 kind 0).</summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How near (in cells) the player stops from an NPC to talk: NPC.ot's object_size 5 plus a cell.</summary>
+    /// <summary>Cells from an NPC or another object that are always within its interaction's range.</summary>
     public const int TalkReach = 6;
 
-    private sealed record PendingTalk(uint Npc, (int X, int Y) From, (int X, int Y) Stop, double Start, double Arrive);
+    internal sealed record PendingTalk(uint Npc, GroundWay Way);
 
-    private PendingTalk? _talk;
+    internal PendingTalk? _talk;
 
     // The NPC whose dialogue window is open (0 = none), whether one of its talks plays in it, and the flag that talk sets
     // once heard (Continue).
@@ -39,41 +39,47 @@ public sealed partial class InstanceSessionPoe2
 
     private bool IsNpc(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].IsNpc;
 
-    // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints, the stash (wave 47) and the healing well.
-    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].Present(_questFlags) &&
-        (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
-            || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed)
-            || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));
+    // The objects a click walks to and uses: NPCs (not one the client keeps a player from clicking, Poe2NpcTargets), the
+    // waypoint, the checkpoints, the stash (wave 47), the healing well and the crafting benches.
+    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].Present(_questFlags) && !Poe2WoundedMan.IsDead(_objects[i]) &&
+        (_objects[i].IsNpc && Poe2NpcTargets.Clickable(_objects[i]) != false
+            || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
+            || _objects[i].IsGuildStash && GuildStashUsable || IsBench(i) && BenchUnlocked(i)
+            || Poe2QuestObjects.IsUseObject(_objects[i].TypePath) || Poe2EssencePrisons.IsPrison(_objects[i].TypePath) || _objects[i].Shrine is { Used: false } || CanDetonate(i));
+
+    // The object's interaction_distance_override: the data's (15 where it says none), and for the Water Goddess on her altar at least the known one.
+    private static int InteractionDistanceOf(ServerObjectPoe2 o) =>
+        Math.Max(o.InteractionDistance, Poe2LaterQuests.Reach(o.TypePath) ?? 0);
 
     private IReadOnlyList<byte[]> BeginTalk(uint id, UseSkillPoe2 use, double now)
     {
         CancelAttack(now);
-        CancelPickup(now);
-        CancelPortalWalk(now);
+        EndObjectWalks(now);
         var npc = _objects[ServerObjectIndex(id)!.Value];
         var from = Walk.Cell(now);
-        double dx = npc.GridX - from.X, dy = npc.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
-        double walk = Math.Max(0, distance - (Poe2LaterQuests.Reach(npc.TypePath) ?? TalkReach));
-        var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        _talk = new(id, from, stop, now, now + walk / _walkSpeed);
-        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, npc.GridX, npc.GridY, use.SkillId, use.Flags, id)];
+        // The wounded man's InteractionAction asks for its exact position, in front of him.
+        _talk = new(id, Poe2WoundedMan.Is(npc) && Poe2WoundedMan.InteractionCell(npc) is var exact
+            ? WayInto(from, exact, cell => cell == exact, now)
+            : WayInto(from, (npc.GridX, npc.GridY), cell => InInteractionRange(cell, (npc.GridX, npc.GridY), npc.InteractionSize, InteractionDistanceOf(npc)), now));
+        return [StartPlayerAction(from.X, from.Y, npc.GridX, npc.GridY, use.SkillId, use.Flags, id)];
     }
 
     // A move drops the talk, the walk estimate where the approach has brought the player by now.
     private void CancelTalk(double now)
     {
-        if (_talk is not { } t || now >= t.Arrive) return;
-        double f = t.Arrive <= t.Start ? 1 : Math.Clamp((now - t.Start) / (t.Arrive - t.Start), 0, 1);
-        if (t.Stop != t.From)
-            Walk.Place((int)Math.Round(t.From.X + (t.Stop.X - t.From.X) * f), (int)Math.Round(t.From.Y + (t.Stop.Y - t.From.Y) * f), now);
+        if (_talk is not { } t || now >= t.Way.Arrive) return;
+        PlaceOn(t.Way, now);
         _talk = null;
     }
 
     private IEnumerable<byte[]> TalkTick(double now)
     {
-        if (_talk is not { } t || now < t.Arrive) yield break;
-        _talk = null;
-        if (t.Stop != t.From) Walk.Place(t.Stop.X, t.Stop.Y, now);
+        if (_talk is not { } t) yield break;
+        PlaceOn(t.Way, now);
+        if (now < t.Way.Arrive) yield break;
+        (_talk, _shipPanelAt) = (null, null);
+        var used = _objects[ServerObjectIndex(t.Npc)!.Value];
+        if (!Poe2WoundedMan.Is(used) && !Reached(t.Way, (used.GridX, used.GridY), used.InteractionSize, InteractionDistanceOf(used))) yield break;
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsWaypoint)
         {
             // As PoE1's server: the click activates the waypoint (the client plays it) before the panel opens.
@@ -103,22 +109,53 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in OpenGuildStash(t.Npc)) yield return m;   // wave 60
             yield break;
         }
-        if (IsSalvageBench(ServerObjectIndex(t.Npc)!.Value))
+        if (IsBench(ServerObjectIndex(t.Npc)!.Value))
         {
-            if (OpenBench(t.Npc) is { } bench) yield return bench;   // wave 106
+            if (OpenBench(t.Npc) is not { } bench) yield break;
+            yield return bench;   // wave 106
+            // No client file says what "use" is: its window opening is our choice.
+            if (_benchUi == InstanceBenchesPoe2.WellOfSoulsUi) foreach (var m in SetQuestFlags([Poe2Benches.WellUsed])) yield return m;
             yield break;
         }
-        if (Poe2QuestObjects.IsUseObject(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath))
+        if (used.Shrine is not null)
+        {
+            foreach (var m in UseShrine(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;
+            yield break;
+        }
+        if (PrisonOf(_objects[ServerObjectIndex(t.Npc)!.Value]) is { } prison)
+        {
+            foreach (var m in CrackPrison(ServerObjectIndex(t.Npc)!.Value, prison, now)) yield return m;
+            yield break;
+        }
+        if (Poe2QuestObjects.IsUseObject(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath) || CanDetonate(ServerObjectIndex(t.Npc)!.Value))
         {
             foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;   // wave 102
             yield break;
         }
+        if (LaterActsTravel && string.Equals(used.TypePath, Poe2Travel.MapTable, StringComparison.OrdinalIgnoreCase))
+        {
+            // Its first NPCTalk row is the introduction: no text, its own flag to start and to finish.
+            if (!_questFlags.Contains(Poe2Travel.MapTableSeen))
+                foreach (var m in SetQuestFlags([Poe2Travel.MapTableSeen])) yield return m;
+            yield return InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, t.Npc, InstanceWaypointsPoe2.CaravanMode);
+            yield break;
+        }
+        // 2026-12-05 (Poe2QuestMarkers.OnInteract, Game_POE2_QUEST_MARKERS): the step a click on the NPC itself is
+        // (Leitis freed), set before her options show.
+        if (Poe2QuestMarkers.Enabled
+            && Poe2QuestMarkers.InteractFlags(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath, _questFlags) is { Count: > 0 } freed)
+            foreach (var m in SetQuestFlags(freed)) yield return m;
         (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
         // The NPC's own "interaction start" client Function (S→C 0x2ba): Lachlann's bitterguy_interaction_start and
         // Shambrin's shambrin_interaction_start turn them to the player (talking 1, ControlZone 15) until the player
         // walks off (their ControlZone's on_exit). Poe2ClientFunctions.InteractionStart.
         if (Poe2ClientFunctions.InteractionStartOn && Poe2ClientFunctions.InteractionStart(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath) is { } start)
             foreach (var m in CallClientFunction(t.Npc, start)) yield return m;
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].Talks.Values.FirstOrDefault(r => r.RunsAtOnce && r.Available(_questFlags, _area?.Id)) is { } own)
+        {
+            foreach (var m in ChooseTalk((byte)own.Index, now)) yield return m;
+            yield break;
+        }
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
 
@@ -131,7 +168,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether "Buy or Sell items" also opens the NPC sale (0xd9); off: it brought up the Disenchant panel.</summary>
     public bool SaleWithShop { get; set; }
 
-    private IReadOnlyList<byte[]> ChooseTalk(byte option)
+    private IReadOnlyList<byte[]> ChooseTalk(byte option, double now)
     {
         if (_talkingTo == 0 || ServerObjectIndex(_talkingTo) is not int i) return [];
         var sent = new List<byte[]>();
@@ -142,14 +179,23 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
             return sent;
         }
-        if (!talk.Available(_questFlags)) return [];
+        if (!talk.Available(_questFlags, _area?.Id)) return [];
+        if (EndgameWay(talk) is { } way) return [.. EndDialogue(), .. SetQuestFlags(talk.FinishFlags), .. TakeExit(way, now) ?? []];
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
         // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
-        if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
+        // Until the item is in the backpack (the window is open, or no room for a direct one) the start flags that would close
+        // the option wait: A6BeastQuest's is the book's held flag, a loot cache's the offer's "taken" flag.
+        bool waits = rewardWindow is { Count: > 0 };
+        if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk, out waits));
         bool quest = talk.Category == "Quests" && (!talk.FinishesChat || talk.TalksBeforeFinishing);
         _acceptFlags = quest ? [.. talk.StartFlags] : [];
-        if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));
+        _acceptDelayed = quest ? DelaysOf(talk) : [];
+        if (!quest)
+        {
+            sent.AddRange(SetQuestFlags(waits ? talk.StartFlags.Except(talk.Excludes ?? []) : talk.StartFlags));
+            DelayFlags(DelaysOf(talk), now);
+        }
         if (rewardWindow is not null)
         {
             (_inNpcTalk, _finishFlag) = (false, null);
@@ -194,7 +240,7 @@ public sealed partial class InstanceSessionPoe2
         }
         else if (talk.FinishesChat || TravelsToHub(talk))
         {
-            sent.AddRange(FinishChat(talk, i));
+            sent.AddRange(FinishChat(talk, i, now));
             return sent;
         }
         else
@@ -203,6 +249,7 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
         }
         sent.AddRange(RunTalkScript(talk, i));
+        sent.AddRange(OpenScreen(talk, i));   // a window without the end of the chat: Elder Madox's Instilling
         return sent;
     }
 
@@ -215,23 +262,29 @@ public sealed partial class InstanceSessionPoe2
         foreach (var entry in _mainInventory.Items.ToList())
             if (Poe2Currency.Identify(entry.Item) is { } identified && _mainInventory.Replace(entry.Id, identified) is { } change)
                 sent.Add(change);
-        if (sent.Count > 0) ItemsChanged();
+        if (sent.Count == 0) return sent;
+        ItemsChanged();
+        // ClientStrings rows 7073 and 7074, IdentifyItemsChatMessage(Single). The client does not make this line itself: its
+        // code has neither their Ids nor their numbers (row + 1), as it has 7072's for the option without anything to
+        // identify (0x1421fa3f4). A line without a sender, as PoE1's server sent it.
+        sent.Add(InstanceShopPoe2.ChatLine(sent.Count == 1 ? "1 Item identified" : $"{sent.Count} Items identified"));
         return sent;
     }
 
     // C→S 0xa4: Goodbye, Esc or Continue at the end of a talk. As PoE1's server answers 0x85: after a talk, its finish
     // flag is set and the window goes back to the option list; otherwise the dialogue ends (object id 0).
-    private IReadOnlyList<byte[]> CloseTalk()
+    private IReadOnlyList<byte[]> CloseTalk(double now)
     {
         if (_talkingTo == 0 || !_inNpcTalk) return [.. EndDialogue()];
         var sent = new List<byte[]>();
         _inNpcTalk = false;
         if (_acceptFlags.Count > 0) sent.AddRange(SetQuestFlags(_acceptFlags));
-        _acceptFlags = [];
+        DelayFlags(_acceptDelayed, now);
+        (_acceptFlags, _acceptDelayed) = ([], []);
         if (_finishAfterTalk is var (after, npc))
         {
             _finishAfterTalk = null;
-            sent.AddRange(FinishChat(after, npc));
+            sent.AddRange(FinishChat(after, npc, now));
             return sent;
         }
         if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags(finish));
@@ -243,13 +296,17 @@ public sealed partial class InstanceSessionPoe2
     // An option's triggerer.FinishNPCChat(): the dialogue ends (0xa3, object 0), its finish flags are set and the rest of
     // its script runs (the NPC's own SetStateTo: Finn's depart 1; EnableWaypoint, AreaTransitionTo, ForceInteractWithNPC,
     // SendOpenScreen).
-    private List<byte[]> FinishChat(NpcTalk talk, int npc)
+    private List<byte[]> FinishChat(NpcTalk talk, int npc, double now)
     {
         var sent = new List<byte[]>(EndDialogue());
         sent.AddRange(SetQuestFlags(talk.FinishFlags));
         sent.AddRange(RunTalkScript(talk, npc));     // wave 97: EnableWaypoint, AreaTransitionTo
         sent.AddRange(ForceInteract(talk));          // wave 97: ForceInteractWithNPC
-        sent.AddRange(OpenScreen(talk));             // wave 102: SendOpenScreen
+        sent.AddRange(OpenScreen(talk, npc));             // wave 102: SendOpenScreen
+        sent.AddRange(ActivateLift(talk, npc, now));
+        if (LeavingTo is null && _playerLife > 0 && Poe2QuestTriggers.RulesetEvent(talk.Script) is { } row && RowBoatWays.TryGetValue(row, out var ashore))
+            sent.AddRange(TakeInAreaTransition(ashore, now));
+        TriggerInteraction(talk, now);
         return sent;
     }
 
@@ -259,6 +316,7 @@ public sealed partial class InstanceSessionPoe2
     {
         uint npc = _talkingTo;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk) = (0, false, null, [], null);
+        _acceptDelayed = [];
         CloseShop();
         CloseRewardWindow();
         foreach (var m in CloseSale()) yield return m;

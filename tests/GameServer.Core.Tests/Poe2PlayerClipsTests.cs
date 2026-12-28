@@ -85,14 +85,32 @@ public sealed class Poe2PlayerClipsTests
     }
 
     [Fact]
+    public void AnActionLongerThanItsClipPlaysTheClipSlower()
+    {
+        // The player's slow_animations_go_to_idle is 0 (the 1.0 constructor 0x14220d860, not set by Character.ot).
+        var (slow, gap) = Clips.Contact(Witch, "ContagionPlayer", Wand, null, 1.2);
+        Assert.Null(gap);
+        Assert.Equal(0.425 * 1.2, slow!.Contacts.Single(), 6);
+    }
+
+    [Fact]
     public void WhatTheDataCannotTimeIsAGap()
     {
         Assert.Contains("'then' parts time differently", Clips.Contact(Witch, "TestThenPlayer", Wand, null, 0.5).Gap);
         Assert.Contains("several pool entries", Clips.Contact(Witch, "TestPoolPlayer", Wand, null, 0.5).Gap);
-        Assert.Contains("below natural speed", Clips.Contact(Witch, "ContagionPlayer", Wand, null, 1.2).Gap);
         Assert.Contains("not in", Clips.Contact(Witch, "ContagionPlayer", 4, null, 1.0).Gap);   // no Bow stance in the excerpt
         Assert.Contains("no Animation key", Clips.Contact(Witch, "NoSuchPlayer", Wand, null, 1.0).Gap);
         Assert.Contains("no ACT", Clips.Contact("Metadata/Characters/Str/StrFour", "ContagionPlayer", Wand, null, 1.0).Gap);
+    }
+
+    [Fact]
+    public void AClipSlowerThanItsNaturalSpeedIsStretched()
+    {
+        // The player's slow_animations_go_to_idle is 0 (1.0 0x14220d9f2), so nothing clamps the rate at 1: 425 ms of the
+        // 1000 ms clip played over 1.2 s.
+        var (t, gap) = Clips.Contact(Witch, "ContagionPlayer", Wand, null, 1.2);
+        Assert.Null(gap);
+        Assert.Equal(0.51, t!.Contacts.Single(), 6);
     }
 
     [Fact]

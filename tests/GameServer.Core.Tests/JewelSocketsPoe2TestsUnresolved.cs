@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Sockets whose saved item the loaded data does not know: the record stays in its socket through moves and saves,
 /// and comes back once the data is complete again. Each case saves and loads through JSON, as Auth does.</summary>
-[Collection(nameof(Poe2Uniques))]
+[Collection(SharedState.Name)]
 public sealed class JewelSocketsPoe2TestsUnresolved : IDisposable
 {
     const uint Main = 1, Hand = 3, MerchantTab = 0x804, EchoWord = 2584912558, JewelWord = 77;

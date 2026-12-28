@@ -47,6 +47,18 @@ public class BossesLateScriptsPoe2TestsUnusable
     }
 
     [Fact]
+    public void An_unusable_record_leaves_a_script_registered_before_as_it_is()
+    {
+        var registry = new BossRegistryPoe2();
+        var mine = new BossScriptPoe2();
+        registry.Add([Triggered, "Metadata/Monsters/Test/Mine"], mine);
+        Assert.Equal(1, InstanceSessionPoe2.RegisterLate(registry, Poe2BossesLate.Parse($"[{string.Join(",", (string[])[.. Unusable, ValidRecord])}]")));
+        Assert.Same(mine, registry.Find(Triggered));
+        Assert.Same(mine, registry.Find("Metadata/Monsters/Test/Mine"));
+        Assert.NotNull(registry.Find(Valid));
+    }
+
+    [Fact]
     public void Unusable_records_alone_register_nothing()
     {
         var registry = Registered(out int added, Unusable);

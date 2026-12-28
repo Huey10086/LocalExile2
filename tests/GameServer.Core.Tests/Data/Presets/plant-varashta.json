@@ -1,0 +1,2102 @@
+{
+ "name": "plant-varashta",
+ "class": "Sorceress",
+ "level": 100,
+ "ascendancy": "Disciple of Varashta",
+ "source": "maxroll disciple-of-varashta-plant-build-guide, CI Late Game Swap",
+ "tree": "1_0",
+ "nodes": [
+  {
+   "id": 116,
+   "name": "Insightfulness"
+  },
+  {
+   "id": 344,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 517,
+   "name": "Stun and Ailment Threshold from Energy Shield"
+  },
+  {
+   "id": 904,
+   "name": "Mana Regeneration and Arcane Surge Effect"
+  },
+  {
+   "id": 1433,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 1755,
+   "name": "Spell Damage"
+  },
+  {
+   "id": 2254,
+   "name": "Pure Energy"
+  },
+  {
+   "id": 2732,
+   "name": "Mana Cost Efficiency"
+  },
+  {
+   "id": 3215,
+   "name": "Melding"
+  },
+  {
+   "id": 3251,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 4739,
+   "name": "Spell Damage"
+  },
+  {
+   "id": 4850,
+   "name": "Shock Effect and Mana Regeneration",
+   "weaponSet": 2
+  },
+  {
+   "id": 5314,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 5335,
+   "name": "Shimmering Mirage"
+  },
+  {
+   "id": 5501,
+   "name": "Critical Overload"
+  },
+  {
+   "id": 6356,
+   "name": "Physical Damage and Increased Duration",
+   "weaponSet": 1
+  },
+  {
+   "id": 6490,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 6715,
+   "name": "Energy Shield and Mana Regeneration"
+  },
+  {
+   "id": 7128,
+   "name": "Dangerous Blossom",
+   "weaponSet": 1
+  },
+  {
+   "id": 7338,
+   "name": "Abasement"
+  },
+  {
+   "id": 7405,
+   "name": "Shock Effect and Mana Regeneration",
+   "weaponSet": 2
+  },
+  {
+   "id": 7554,
+   "name": "Energy Shield Delay and Armour Applies to Elemental Damage"
+  },
+  {
+   "id": 8569,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 8616,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 8660,
+   "name": "Reverberation"
+  },
+  {
+   "id": 8821,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 8831,
+   "name": "Tempered Mind"
+  },
+  {
+   "id": 9009,
+   "name": "Return to Nature",
+   "weaponSet": 1
+  },
+  {
+   "id": 9642,
+   "name": "Dampening Shield"
+  },
+  {
+   "id": 10131,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 10382,
+   "name": "Attribute",
+   "attribute": "str"
+  },
+  {
+   "id": 11248,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 11672,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 11679,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 11736,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 12189,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 12851,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 13289,
+   "name": "Barya of Kelari"
+  },
+  {
+   "id": 14082,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 14446,
+   "name": "Attribute",
+   "attribute": "int",
+   "weaponSet": 1
+  },
+  {
+   "id": 14543,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 14666,
+   "name": "Stun and Ailment Threshold from Energy Shield"
+  },
+  {
+   "id": 15083,
+   "name": "Power Conduction",
+   "weaponSet": 2
+  },
+  {
+   "id": 15114,
+   "name": "Boundless Growth",
+   "weaponSet": 1
+  },
+  {
+   "id": 15304,
+   "name": "Cast Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 15408,
+   "name": "Energy Shield",
+   "weaponSet": 2
+  },
+  {
+   "id": 15782,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 15885,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 16109,
+   "name": "Impale Magnitude",
+   "weaponSet": 1
+  },
+  {
+   "id": 16466,
+   "name": "Mental Alacrity",
+   "weaponSet": 2
+  },
+  {
+   "id": 16721,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 16790,
+   "name": "Efficient Casting"
+  },
+  {
+   "id": 17246,
+   "name": "Surpassing Extraction Chance",
+   "weaponSet": 1
+  },
+  {
+   "id": 17602,
+   "name": "Stun and Ailment Threshold from Energy Shield"
+  },
+  {
+   "id": 18270,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 18286,
+   "name": "Maximum Impales",
+   "weaponSet": 1
+  },
+  {
+   "id": 18357,
+   "name": "Torturer's Thrill",
+   "weaponSet": 1
+  },
+  {
+   "id": 18651,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 18845,
+   "name": "Spell Damage"
+  },
+  {
+   "id": 18846,
+   "name": "Spell Area of Effect"
+  },
+  {
+   "id": 20032,
+   "name": "Erraticism"
+  },
+  {
+   "id": 20701,
+   "name": "Instruments of Power"
+  },
+  {
+   "id": 20848,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 22152,
+   "name": "Cast Speed",
+   "weaponSet": 2
+  },
+  {
+   "id": 22271,
+   "name": "Shock Chance",
+   "weaponSet": 2
+  },
+  {
+   "id": 22290,
+   "name": "Spell Damage if Critically Hit recently"
+  },
+  {
+   "id": 22314,
+   "name": "Elemental Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 22949,
+   "name": "Spell Area of Effect"
+  },
+  {
+   "id": 23039,
+   "name": "Energy Shield Delay and Armour Applies to Elemental Damage"
+  },
+  {
+   "id": 23764,
+   "name": "Alternating Current",
+   "weaponSet": 2
+  },
+  {
+   "id": 27388,
+   "name": "Aspiring Genius"
+  },
+  {
+   "id": 27785,
+   "name": "Lightning Penetration",
+   "weaponSet": 2
+  },
+  {
+   "id": 27900,
+   "name": "Physical Damage and Increased Duration"
+  },
+  {
+   "id": 28578,
+   "name": "Mana Regeneration and Arcane Surge Effect"
+  },
+  {
+   "id": 28839,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 29009,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 29123,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 29148,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 29502,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 30265,
+   "name": "Energy Shield"
+  },
+  {
+   "id": 31755,
+   "name": "Vivisection",
+   "weaponSet": 1
+  },
+  {
+   "id": 32239,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 32443,
+   "name": "Impale Magnitude",
+   "weaponSet": 1
+  },
+  {
+   "id": 32507,
+   "name": "Cut to the Bone"
+  },
+  {
+   "id": 32727,
+   "name": "Spell Impale Magnitude"
+  },
+  {
+   "id": 32859,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 32951,
+   "name": "Preservation"
+  },
+  {
+   "id": 33292,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 34187,
+   "name": "Plant Skill Damage",
+   "weaponSet": 1
+  },
+  {
+   "id": 34207,
+   "name": "Barya of Ruzhan"
+  },
+  {
+   "id": 34415,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 34840,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 35171,
+   "name": "Spell Area of Effect"
+  },
+  {
+   "id": 35503,
+   "name": "Shock Effect and Mana Regeneration",
+   "weaponSet": 2
+  },
+  {
+   "id": 35831,
+   "name": "Mana Regeneration"
+  },
+  {
+   "id": 35880,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 36302,
+   "name": "Practiced Signs"
+  },
+  {
+   "id": 36352,
+   "name": "Surpassing Extraction Chance",
+   "weaponSet": 1
+  },
+  {
+   "id": 37608,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 37974,
+   "name": "Energy Shield"
+  },
+  {
+   "id": 39037,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 39280,
+   "name": "Increased Duration"
+  },
+  {
+   "id": 40377,
+   "name": "Armour Applies to Elemental Damage and Energy Shield Delay"
+  },
+  {
+   "id": 41372,
+   "name": "Energy Shield and Mana Regeneration"
+  },
+  {
+   "id": 41645,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 41965,
+   "name": "Spell Damage"
+  },
+  {
+   "id": 43303,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 44669,
+   "name": "Increased Duration"
+  },
+  {
+   "id": 44872,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 45874,
+   "name": "Proliferating Weeds",
+   "weaponSet": 1
+  },
+  {
+   "id": 46091,
+   "name": "The Fourth Teaching"
+  },
+  {
+   "id": 46554,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 46628,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 46819,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 47177,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 47307,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 47976,
+   "name": "Attribute",
+   "attribute": "int",
+   "weaponSet": 1
+  },
+  {
+   "id": 48030,
+   "name": "Energy Shield"
+  },
+  {
+   "id": 48387,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 48736,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 48821,
+   "name": "Spell Critical Damage"
+  },
+  {
+   "id": 49363,
+   "name": "Wildsurge Incantation"
+  },
+  {
+   "id": 49512,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 50359,
+   "name": "Maximum Impales",
+   "weaponSet": 1
+  },
+  {
+   "id": 50498,
+   "name": "Brain Storm",
+   "weaponSet": 2
+  },
+  {
+   "id": 50816,
+   "name": "Intelligence"
+  },
+  {
+   "id": 51184,
+   "name": "Raw Power"
+  },
+  {
+   "id": 51335,
+   "name": "Affliction Enforcer",
+   "weaponSet": 2
+  },
+  {
+   "id": 51968,
+   "name": "Elemental Ailment Chance",
+   "weaponSet": 2
+  },
+  {
+   "id": 53524,
+   "name": "Spell Impale Magnitude"
+  },
+  {
+   "id": 54640,
+   "name": "Constricting"
+  },
+  {
+   "id": 55422,
+   "name": "Physical Damage"
+  },
+  {
+   "id": 55554,
+   "name": "Shock Chance",
+   "weaponSet": 2
+  },
+  {
+   "id": 56349,
+   "name": "Chaos Inoculation"
+  },
+  {
+   "id": 56703,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 56762,
+   "name": "Cast Speed"
+  },
+  {
+   "id": 56857,
+   "name": "Sacred Rituals"
+  },
+  {
+   "id": 57538,
+   "name": "Blighted Barbs",
+   "weaponSet": 1
+  },
+  {
+   "id": 57710,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 57928,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 58362,
+   "name": "Elemental Ailment Chance",
+   "weaponSet": 2
+  },
+  {
+   "id": 58389,
+   "name": "Surpassing Extraction Chance",
+   "weaponSet": 1
+  },
+  {
+   "id": 59362,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 59798,
+   "name": "Ailment Threshold from Energy Shield"
+  },
+  {
+   "id": 59799,
+   "name": "Stun Threshold from Energy Shield"
+  },
+  {
+   "id": 60028,
+   "name": "[Jewel] Socket"
+  },
+  {
+   "id": 61042,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 61403,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 62230,
+   "name": "Patient Barrier"
+  },
+  {
+   "id": 62436,
+   "name": "Energy Shield"
+  },
+  {
+   "id": 62677,
+   "name": "Attribute",
+   "attribute": "int"
+  },
+  {
+   "id": 63863,
+   "name": "Lightning Damage",
+   "weaponSet": 2
+  },
+  {
+   "id": 64223,
+   "name": "Energy Shield"
+  },
+  {
+   "id": 64770,
+   "name": "Morgana, the Storm Seer"
+  },
+  {
+   "id": 65393,
+   "name": "Mana Cost Efficiency"
+  }
+ ],
+ "skills": [
+  {
+   "gems": [
+    {
+     "name": "Entangle",
+     "gem": "Metadata/Items/Gem/SkillGemEntangle",
+     "skill": "EntanglePlayer",
+     "level": 20,
+     "quality": 20
+    },
+    {
+     "name": "Malignant Growth",
+     "gem": "Metadata/Items/Gems/SupportGemExplosiveGrowthTwo",
+     "skill": "SupportExplosiveGrowthPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Uruk's Smelting",
+     "gem": "Metadata/Items/Gems/SupportGemUruksSmelting",
+     "skill": "SupportUruksSmeltingPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Uul-Netol's Embrace",
+     "gem": "Metadata/Items/Gem/SupportGemUulNetolsEmbrace",
+     "skill": "SupportUulNetolsEmbracePlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Physical Mastery",
+     "gem": "Metadata/Items/Gems/SupportGemPhysicalMastery",
+     "skill": "SupportPhysicalMasteryPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Rapid Casting II",
+     "gem": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+     "skill": "SupportRapidCastingPlayerTwo",
+     "level": 1,
+     "quality": 0
+    }
+   ],
+   "weaponSets": [
+    1
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Thrashing Vines",
+     "gem": "Metadata/Items/Gem/SkillGemThrashingVines",
+     "skill": "ThrashingVinesPlayer",
+     "level": 20,
+     "quality": 20
+    },
+    {
+     "name": "Heft",
+     "gem": "Metadata/Items/Gem/SupportGemHeft",
+     "skill": "SupportHeftPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Considered Casting",
+     "gem": "Metadata/Items/Gem/SupportGemConsideredCasting",
+     "skill": "SupportConsideredCastingPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Efficiency II",
+     "gem": "Metadata/Items/Gems/SupportGemInspirationTwo",
+     "skill": "SupportEfficiencyPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Overabundance I",
+     "gem": "Metadata/Items/Gems/SupportGemOverabundance",
+     "skill": "SupportIncreaseLimitPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Magnified Area II",
+     "gem": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo",
+     "skill": "SupportMagnifiedAreaPlayerTwo",
+     "level": 1,
+     "quality": 0
+    }
+   ],
+   "weaponSets": [
+    1
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Thunderstorm",
+     "gem": "Metadata/Items/Gems/SkillGemThunderstorm",
+     "skill": "ThunderstormPlayer",
+     "level": 20,
+     "quality": 20
+    },
+    {
+     "name": "Shock",
+     "gem": "Metadata/Items/Gems/SupportGemConduction",
+     "skill": "SupportShockPlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Living Lightning II",
+     "gem": "Metadata/Items/Gem/SupportGemLivingLightningTwo",
+     "skill": "SupportLivingLightningPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Lightning Attunement",
+     "gem": "Metadata/Items/Gems/SupportGemLightningInfusion",
+     "skill": "SupportAddedLightningDamagePlayer",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Zenith II",
+     "gem": "Metadata/Items/Gem/SupportGemZenithTwo",
+     "skill": "SupportZenithPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Rapid Casting II",
+     "gem": "Metadata/Items/Gems/SupportGemArcaneTempoTwo",
+     "skill": "SupportRapidCastingPlayerTwo",
+     "level": 1,
+     "quality": 0
+    }
+   ],
+   "weaponSets": [
+    2
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Convalescence",
+     "gem": "Metadata/Items/Gem/SkillGemConvalescence",
+     "skill": "ConvalescencePlayer",
+     "level": 20,
+     "quality": 0
+    },
+    {
+     "name": "Second Wind II",
+     "gem": "Metadata/Items/Gems/SupportGemSecondWindTwo",
+     "skill": "SupportSecondWindPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Prolonged Duration II",
+     "gem": "Metadata/Items/Gems/SupportGemPersistenceTwo",
+     "skill": "ProlongedDurationSupportPlayerTwo",
+     "level": 1,
+     "quality": 0
+    },
+    {
+     "name": "Cooldown Recovery II",
+     "gem": "Metadata/Items/Gems/SupportGemIngenuityTwo",
+     "skill": "SupportCooldownRecoveryPlayerTwo",
+     "level": 1,
+     "quality": 0
+    }
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Mana Remnants",
+     "gem": "Metadata/Items/Gem/SkillGemManaRemnants",
+     "skill": "ManaRemnantsPlayer",
+     "level": 20,
+     "quality": 0
+    }
+   ]
+  },
+  {
+   "gems": [
+    {
+     "name": "Ravenous Swarm",
+     "gem": "Metadata/Items/Gem/SkillGemRavenousSwarm",
+     "skill": "RavenousSwarmPlayer",
+     "level": 20,
+     "quality": 0
+    }
+   ]
+  },
+  {
+   "grantedBy": "Tree:34207",
+   "gems": [
+    {
+     "name": "Ruzhan, the Blazing Sword",
+     "gem": "Metadata/Items/Gem/SkillGemAscendancySummonFireDjinn",
+     "skill": "SummonFireDjinnPlayer",
+     "level": 20,
+     "quality": 0
+    }
+   ]
+  },
+  {
+   "grantedBy": "Tree:13289",
+   "gems": [
+    {
+     "name": "Kelari, the Tainted Sands",
+     "gem": "Metadata/Items/Gem/SkillGemAscendancySummonSandDjinn",
+     "skill": "SummonSandDjinnPlayer",
+     "level": 20,
+     "quality": 0
+    },
+    {
+     "name": "Kurgal's Leash",
+     "gem": "Metadata/Items/Gem/SupportGemKurgalsLeash",
+     "skill": "SupportKurgalsLeashPlayer",
+     "level": 1,
+     "quality": 0
+    }
+   ]
+  }
+ ],
+ "items": [
+  {
+   "slot": "weapon1",
+   "base": "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff6",
+   "baseName": "Chiming Staff",
+   "rarity": "rare",
+   "name": "Mind Post",
+   "itemLevel": 81,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "MoreSpellDamageOnTwoHandWeapon8",
+     "hash": 51191,
+     "values": [
+      99
+     ],
+     "text": "staff_mod_all_spell_damage_+%_final 99"
+    },
+    {
+     "section": "explicit",
+     "id": "SpellDamageGainedAsColdTwoHand6",
+     "hash": 62460,
+     "values": [
+      60
+     ],
+     "text": "non_skill_base_all_damage_%_to_gain_as_cold 60"
+    },
+    {
+     "section": "explicit",
+     "id": "SpellDamageGainedAsLightningTwoHand6",
+     "hash": 27644,
+     "values": [
+      60
+     ],
+     "text": "non_skill_base_all_damage_%_to_gain_as_lightning 60"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalPhysicalSpellGemsLevelTwoHandWeaponPrefix5",
+     "hash": 59397,
+     "values": [
+      7
+     ],
+     "text": "physical_spell_skill_gem_level_+ 7"
+    },
+    {
+     "section": "explicit",
+     "id": "ManaRegenerationTwoHand4",
+     "hash": 23953,
+     "values": [
+      62
+     ],
+     "text": "mana_regeneration_rate_+% 62"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneSpecial6",
+     "name": "Saqawal's Rune of the Sky"
+    },
+    {
+     "base": "Metadata/Items/SoulCores/RuneSpecial5",
+     "name": "Hedgewitch Assandra's Rune of Wisdom"
+    }
+   ]
+  },
+  {
+   "slot": "offhand1",
+   "base": "Metadata/Items/Armours/Focii/FourFocus6Endgame",
+   "baseName": "Leyline Focus",
+   "rarity": "rare",
+   "name": "Beast Emblem",
+   "itemLevel": 72,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShield8",
+     "hash": 30930,
+     "values": [
+      62
+     ],
+     "text": "local_energy_shield 62"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShieldPercent5",
+     "hash": 7973,
+     "values": [
+      77
+     ],
+     "text": "local_energy_shield_+% 77"
+    },
+    {
+     "section": "explicit",
+     "id": "EssenceSpellSkillLevel1HPrefix1",
+     "hash": 20636,
+     "values": [
+      2
+     ],
+     "text": "spell_skill_gem_level_+ 2"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedCastSpeed6",
+     "hash": 17066,
+     "values": [
+      26
+     ],
+     "text": "base_cast_speed_+% 26"
+    },
+    {
+     "section": "explicit",
+     "id": "CorruptionSpellDamageOnWeapon1",
+     "hash": 80,
+     "values": [
+      69
+     ],
+     "text": "spell_damage_+% 69"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneLightningGreater",
+     "name": "Greater Storm Rune"
+    }
+   ]
+  },
+  {
+   "slot": "weapon2",
+   "base": "Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff6",
+   "baseName": "Chiming Staff",
+   "rarity": "rare",
+   "name": "Storm Song",
+   "itemLevel": 81,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "MoreSpellDamageOnTwoHandWeapon8",
+     "hash": 51191,
+     "values": [
+      95
+     ],
+     "text": "staff_mod_all_spell_damage_+%_final 95"
+    },
+    {
+     "section": "explicit",
+     "id": "SpellDamageGainedAsLightningTwoHand6",
+     "hash": 27644,
+     "values": [
+      58
+     ],
+     "text": "non_skill_base_all_damage_%_to_gain_as_lightning 58"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalLightningSpellGemsLevelTwoHandWeaponPrefix5",
+     "hash": 15081,
+     "values": [
+      5
+     ],
+     "text": "lightning_spell_skill_gem_level_+ 5"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedCastSpeedTwoHand4",
+     "hash": 22416,
+     "values": [
+      32
+     ],
+     "text": "base_cast_speed_+% 32"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneLightningPerfect",
+     "name": "Perfect Storm Rune"
+    },
+    {
+     "base": "Metadata/Items/SoulCores/RuneLightningPerfect",
+     "name": "Perfect Storm Rune"
+    }
+   ]
+  },
+  {
+   "slot": "offhand2",
+   "base": "Metadata/Items/Armours/Focii/FourFocus3",
+   "baseName": "Antler Focus",
+   "rarity": "unique",
+   "name": "Effigy of Cruelty",
+   "itemLevel": 80,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueLocalIncreasedEnergyShield10",
+     "hash": 33105,
+     "values": [
+      30
+     ],
+     "text": "+(20-30) to maximum Energy Shield"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueMoreSpellDamageOnFoci2",
+     "hash": 60436,
+     "values": [
+      18
+     ],
+     "text": "(13-18)% more Spell Damage"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueIntelligence41",
+     "hash": 37420,
+     "values": [
+      10
+     ],
+     "text": "+10 to Intelligence"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueChaosResist16",
+     "hash": 44196,
+     "values": [
+      13
+     ],
+     "text": "+(7-13)% to Chaos Resistance"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueCriticalWeaknessOnSpellCrit1",
+     "hash": 60159,
+     "values": [
+      3
+     ],
+     "text": "Critical Hits with Spells apply (1-3) Stacks of Critical Weakness"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "helmet",
+   "base": "Metadata/Items/Armours/Helmets/FourHelmetInt5Endgame",
+   "baseName": "Kamasan Tiara",
+   "rarity": "rare",
+   "name": "Chimeric Glance",
+   "itemLevel": 80,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShield8",
+     "hash": 30930,
+     "values": [
+      70
+     ],
+     "text": "local_energy_shield 70"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShieldPercent8",
+     "hash": 32187,
+     "values": [
+      130
+     ],
+     "text": "local_energy_shield_+% 130"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedMana3",
+     "hash": 9225,
+     "values": [
+      29
+     ],
+     "text": "base_maximum_mana 29"
+    },
+    {
+     "section": "explicit",
+     "id": "Intelligence8",
+     "hash": 5358,
+     "values": [
+      33
+     ],
+     "text": "additional_intelligence 33"
+    },
+    {
+     "section": "explicit",
+     "id": "FireResist6",
+     "hash": 58674,
+     "values": [
+      38
+     ],
+     "text": "base_fire_damage_resistance_% 38"
+    },
+    {
+     "section": "explicit",
+     "id": "LightningResist7",
+     "hash": 57757,
+     "values": [
+      36
+     ],
+     "text": "base_lightning_damage_resistance_% 36"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/AmanamusGaze",
+     "name": "Amanamu's Gaze"
+    }
+   ]
+  },
+  {
+   "slot": "body",
+   "base": "Metadata/Items/Armours/BodyArmours/FourBodyInt3Endgame",
+   "baseName": "Vile Robe",
+   "rarity": "rare",
+   "name": "Blight Jack",
+   "itemLevel": 79,
+   "quality": 30,
+   "corrupted": true,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShield11",
+     "hash": 19388,
+     "values": [
+      104
+     ],
+     "text": "local_energy_shield 104"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShieldPercent8",
+     "hash": 32187,
+     "values": [
+      145
+     ],
+     "text": "local_energy_shield_+% 145"
+    },
+    {
+     "section": "explicit",
+     "id": "FireResist6",
+     "hash": 58674,
+     "values": [
+      35
+     ],
+     "text": "base_fire_damage_resistance_% 35"
+    },
+    {
+     "section": "explicit",
+     "id": "ColdResist6",
+     "hash": 57784,
+     "values": [
+      31
+     ],
+     "text": "base_cold_damage_resistance_% 31"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneEnhanceGreater",
+     "name": "Greater Iron Rune"
+    },
+    {
+     "base": "Metadata/Items/SoulCores/TalismanSpecial6",
+     "name": "Idol of Maxarius"
+    }
+   ]
+  },
+  {
+   "slot": "gloves",
+   "base": "Metadata/Items/Armours/Gloves/FourGlovesStr4",
+   "baseName": "Bolstered Mitts",
+   "rarity": "unique",
+   "name": "Dreadfist",
+   "itemLevel": 100,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "UniqueLocalIncreasedPhysicalDamageReductionRatingPercent1",
+     "hash": 292,
+     "values": [
+      100
+     ],
+     "text": "(60-100)% increased Armour"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueCriticalMultiplier2",
+     "hash": 35175,
+     "values": [
+      30
+     ],
+     "text": "(20-30)% increased Critical Damage Bonus"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueImpaleOnCriticalHit1",
+     "hash": 51324,
+     "values": [
+      1
+     ],
+     "text": "Critical Hits Impale 1 times"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueAttackerTakesDamage8",
+     "hash": 30077,
+     "values": [
+      31,
+      49
+     ],
+     "text": "(20-31) to (32-49) Physical Thorns damage"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "boots",
+   "base": "Metadata/Items/Armours/Boots/FourBootsInt6Endgame",
+   "baseName": "Sekhema Sandals",
+   "rarity": "rare",
+   "name": "Damnation Stride",
+   "itemLevel": 80,
+   "quality": 21,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "MovementVelocity5",
+     "hash": 36633,
+     "values": [
+      30
+     ],
+     "text": "base_movement_velocity_+% 30"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShield6",
+     "hash": 36202,
+     "values": [
+      42
+     ],
+     "text": "local_energy_shield 42"
+    },
+    {
+     "section": "explicit",
+     "id": "LocalIncreasedEnergyShieldPercent4",
+     "hash": 183,
+     "values": [
+      64
+     ],
+     "text": "local_energy_shield_+% 64"
+    },
+    {
+     "section": "explicit",
+     "id": "ItemFoundRarityIncrease3",
+     "hash": 61963,
+     "values": [
+      18
+     ],
+     "text": "base_item_found_rarity_+% 18"
+    },
+    {
+     "section": "explicit",
+     "id": "FireResist6",
+     "hash": 58674,
+     "values": [
+      35
+     ],
+     "text": "base_fire_damage_resistance_% 35"
+    },
+    {
+     "section": "explicit",
+     "id": "ReducedFreezeDuration3",
+     "hash": 39057,
+     "values": [
+      48
+     ],
+     "text": "base_self_freeze_duration_-% 48"
+    }
+   ],
+   "sockets": [
+    {
+     "base": "Metadata/Items/SoulCores/RuneLightningGreater",
+     "name": "Greater Storm Rune"
+    }
+   ]
+  },
+  {
+   "slot": "amulet",
+   "base": "Metadata/Items/Amulets/FourAmulet5",
+   "baseName": "Lapis Amulet",
+   "rarity": "rare",
+   "name": "Rune Gorget",
+   "itemLevel": 79,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "AmuletImplicitIntelligence1",
+     "hash": 40822,
+     "values": [
+      13
+     ]
+    },
+    {
+     "section": "enchant",
+     "id": "GrantedPassive",
+     "hash": 19051,
+     "values": [
+      43082
+     ],
+     "text": "mod_granted_passive_hash 43082"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedMana4",
+     "hash": 4695,
+     "values": [
+      43
+     ],
+     "text": "base_maximum_mana 43"
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedSpirit5",
+     "hash": 8691,
+     "values": [
+      50
+     ],
+     "text": "base_spirit_from_equipment 50"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalSpellGemsLevel3",
+     "hash": 7919,
+     "values": [
+      4
+     ],
+     "text": "spell_skill_gem_level_+ 4"
+    },
+    {
+     "section": "explicit",
+     "id": "CastSpeedJewellery6",
+     "hash": 28579,
+     "values": [
+      39
+     ],
+     "text": "base_cast_speed_+% 39"
+    },
+    {
+     "section": "explicit",
+     "id": "Intelligence5",
+     "hash": 46613,
+     "values": [
+      22
+     ],
+     "text": "additional_intelligence 22"
+    },
+    {
+     "section": "explicit",
+     "id": "AbyssModAmuletKurgalPrefixEnergyShieldFromEquippedBody",
+     "hash": 33652,
+     "values": [
+      48
+     ],
+     "text": "maximum_energy_shield_from_body_armour_+% 48"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "ring1",
+   "base": "Metadata/Items/Rings/FourRingBreach",
+   "baseName": "Breach Ring",
+   "rarity": "rare",
+   "name": "Mind Circle",
+   "itemLevel": 78,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "RingImplicitMaximumQualityAdditional1",
+     "hash": 63471,
+     "values": [
+      20
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "IncreasedMana12",
+     "hash": 37177,
+     "values": [
+      179
+     ],
+     "text": "base_maximum_mana 179"
+    },
+    {
+     "section": "explicit",
+     "id": "ItemFoundRarityIncrease3",
+     "hash": 61963,
+     "values": [
+      17
+     ],
+     "text": "base_item_found_rarity_+% 17"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalIncreaseSpellSkillGemLevel1",
+     "hash": 32787,
+     "values": [
+      1
+     ],
+     "text": "spell_skill_gem_level_+ 1"
+    },
+    {
+     "section": "explicit",
+     "id": "CastSpeedJewellery6",
+     "hash": 28579,
+     "values": [
+      32
+     ],
+     "text": "base_cast_speed_+% 32"
+    },
+    {
+     "section": "explicit",
+     "id": "LightningResist7",
+     "hash": 57757,
+     "values": [
+      36
+     ],
+     "text": "base_lightning_damage_resistance_% 36"
+    },
+    {
+     "section": "explicit",
+     "id": "AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull",
+     "hash": 56899,
+     "values": [
+      23
+     ],
+     "text": "spell_damage_+%_while_es_full 23"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "ring2",
+   "base": "Metadata/Items/Rings/FourRing4",
+   "baseName": "Sapphire Ring",
+   "rarity": "rare",
+   "name": "Plague Whorl",
+   "itemLevel": 74,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "RingImplicitColdResistance1",
+     "hash": 13606,
+     "values": [
+      25
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "ItemFoundRarityIncrease3",
+     "hash": 61963,
+     "values": [
+      22
+     ],
+     "text": "base_item_found_rarity_+% 22"
+    },
+    {
+     "section": "explicit",
+     "id": "GlobalIncreaseSpellSkillGemLevel1",
+     "hash": 32787,
+     "values": [
+      1
+     ],
+     "text": "spell_skill_gem_level_+ 1"
+    },
+    {
+     "section": "explicit",
+     "id": "CastSpeedJewellery6",
+     "hash": 28579,
+     "values": [
+      25
+     ],
+     "text": "base_cast_speed_+% 25"
+    },
+    {
+     "section": "explicit",
+     "id": "AbyssModRingAmuletKurgalPrefixSpellDamageWhileEnergyShieldFull",
+     "hash": 56899,
+     "values": [
+      20
+     ],
+     "text": "spell_damage_+%_while_es_full 20"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "belt",
+   "base": "Metadata/Items/Belts/FourBelt9",
+   "baseName": "Heavy Belt",
+   "rarity": "unique",
+   "name": "Headhunter",
+   "itemLevel": 70,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "BeltImplicitIncreasedStunThreshold1",
+     "hash": 58995,
+     "values": [
+      25
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueIncreasedLife3",
+     "hash": 46638,
+     "values": [
+      41
+     ],
+     "text": "+(40-60) to maximum Life"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueStrength2",
+     "hash": 56973,
+     "values": [
+      36
+     ],
+     "text": "+(10-20) to Strength"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueDexterity2",
+     "hash": 3117,
+     "values": [
+      31
+     ],
+     "text": "+(10-20) to Dexterity"
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueGainRareMonsterModsOnKill1",
+     "hash": 12984,
+     "values": [
+      1
+     ],
+     "text": "When you kill a Rare monster, you gain its Modifiers for 60 seconds"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "flask1",
+   "base": "Metadata/Items/Flasks/FourFlaskLife9",
+   "baseName": "Ultimate Life Flask",
+   "rarity": "magic",
+   "name": null,
+   "itemLevel": 79,
+   "quality": 11,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "FlaskIncreasedRecoverySpeed5",
+     "hash": 45578,
+     "values": [
+      65
+     ],
+     "text": "local_flask_recovery_speed_+% 65"
+    },
+    {
+     "section": "explicit",
+     "id": "FlaskExtraCharges5",
+     "hash": 24740,
+     "values": [
+      55
+     ],
+     "text": "local_max_charges_+% 55"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "flask2",
+   "base": "Metadata/Items/Flasks/FourFlaskMana9",
+   "baseName": "Ultimate Mana Flask",
+   "rarity": "magic",
+   "name": null,
+   "itemLevel": 83,
+   "quality": 20,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "FlaskIncreasedRecoveryOnLowMana5",
+     "hash": 15346,
+     "values": [
+      95
+     ],
+     "text": "local_flask_amount_to_recover_+%_when_on_low_mana 95"
+    },
+    {
+     "section": "explicit",
+     "id": "FlaskFillChargesPerMinute3",
+     "hash": 19982,
+     "values": [
+      15
+     ],
+     "text": "local_flask_gain_X_charges_every_minute 15"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "charm1",
+   "base": "Metadata/Items/Flasks/FourCharm1",
+   "baseName": "Thawing Charm",
+   "rarity": "magic",
+   "name": null,
+   "itemLevel": 35,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "CharmImplicitUseOnFreeze1",
+     "hash": 26281,
+     "values": [
+      1
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "CharmGainLifeOnUse3",
+     "hash": 27362,
+     "values": [
+      86
+     ],
+     "text": "charm_recover_X_life_when_used 86"
+    },
+    {
+     "section": "explicit",
+     "id": "FlaskFillChargesPerMinute2",
+     "hash": 33495,
+     "values": [
+      12
+     ],
+     "text": "local_flask_gain_X_charges_every_minute 12"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "charm2",
+   "base": "Metadata/Items/Flasks/FourCharm7",
+   "baseName": "Silver Charm",
+   "rarity": "unique",
+   "name": "The Fall of the Axe",
+   "itemLevel": 80,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "CharmImplicitUseOnSlow1",
+     "hash": 64212,
+     "values": [
+      1
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueCharmOnslaughtDuringEffect1",
+     "hash": 28410,
+     "values": [
+      1
+     ],
+     "text": "Grants Onslaught during effect"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "charm3",
+   "base": "Metadata/Items/Flasks/FourCharm12",
+   "baseName": "Golden Charm",
+   "rarity": "unique",
+   "name": "Rite of Passage",
+   "itemLevel": 81,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "implicit",
+     "id": "CharmImplicitUseOnRareUniqueKill1",
+     "hash": 16118,
+     "values": [
+      1
+     ]
+    },
+    {
+     "section": "explicit",
+     "id": "UniqueCharmStagPossess1",
+     "hash": 28517,
+     "values": [
+      18
+     ],
+     "text": "Possessed by Spirit Of The Stag for 18 seconds on use"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "jewel:29123",
+   "base": "Metadata/Items/Jewels/JewelInt",
+   "baseName": "Sapphire",
+   "rarity": "rare",
+   "name": "Dread Gaze",
+   "itemLevel": 80,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "JewelSpellDamage",
+     "hash": 27224,
+     "values": [
+      12
+     ],
+     "text": "spell_damage_+% 12"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelPlantDamage",
+     "hash": 29611,
+     "values": [
+      15
+     ],
+     "text": "plant_skill_damage_+% 15"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelCastSpeed",
+     "hash": 25061,
+     "values": [
+      4
+     ],
+     "text": "base_cast_speed_+% 4"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelManaonKill",
+     "hash": 45364,
+     "values": [
+      2
+     ],
+     "text": "maximum_mana_%_gained_on_kill 2"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "jewel:344",
+   "base": "Metadata/Items/Jewels/JewelInt",
+   "baseName": "Sapphire",
+   "rarity": "rare",
+   "name": "Mind Star",
+   "itemLevel": 80,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "JewelSpellDamage",
+     "hash": 27224,
+     "values": [
+      12
+     ],
+     "text": "spell_damage_+% 12"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelPlantDamage",
+     "hash": 29611,
+     "values": [
+      15
+     ],
+     "text": "plant_skill_damage_+% 15"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelCastSpeed",
+     "hash": 25061,
+     "values": [
+      4
+     ],
+     "text": "base_cast_speed_+% 4"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelManaonKill",
+     "hash": 45364,
+     "values": [
+      2
+     ],
+     "text": "maximum_mana_%_gained_on_kill 2"
+    }
+   ],
+   "sockets": []
+  },
+  {
+   "slot": "jewel:60028",
+   "base": "Metadata/Items/Jewels/JewelInt",
+   "baseName": "Sapphire",
+   "rarity": "rare",
+   "name": "Rune Bliss",
+   "itemLevel": 80,
+   "quality": 0,
+   "corrupted": false,
+   "mods": [
+    {
+     "section": "explicit",
+     "id": "JewelSpellDamage",
+     "hash": 27224,
+     "values": [
+      12
+     ],
+     "text": "spell_damage_+% 12"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelPlantDamage",
+     "hash": 29611,
+     "values": [
+      15
+     ],
+     "text": "plant_skill_damage_+% 15"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelCastSpeed",
+     "hash": 25061,
+     "values": [
+      4
+     ],
+     "text": "base_cast_speed_+% 4"
+    },
+    {
+     "section": "explicit",
+     "id": "JewelManaonKill",
+     "hash": 45364,
+     "values": [
+      2
+     ],
+     "text": "maximum_mana_%_gained_on_kill 2"
+    }
+   ],
+   "sockets": []
+  }
+ ],
+ "questFlags": [
+  "UnaSkillBookUsed",
+  "CrowbellSkillBookUsed",
+  "FinalLetterSkillBookUsed",
+  "SerpentClanCasterBossDropUsed",
+  "QuadrillaBossSkillBookUsed",
+  "SacrificialHeartDestroyed",
+  "A4BlindBeastSkillBookUsed",
+  "A4Tattoo4Used",
+  "CyclopsBoss-InterludePart1SkillBookUsed",
+  "DwarvenPipeBoss-InterludePart2SkillBookUsed",
+  "Oriana-InterludePart3SkillBookUsed",
+  "BeastKilled-InterludeFinalSkillBookUsed",
+  "AscendancyPoints1",
+  "AscendancyPoints2",
+  "AscendancyPoints3",
+  "AscendancyPoints4",
+  "HaveAscendancy",
+  "SpiritDraught1Used",
+  "SpiritDraught2Used",
+  "GemcrustSkullUsed",
+  "FinnPotionUsed",
+  "ManorGargoyleUsed",
+  "CroneDropUsed",
+  "SoulCoreConsumableUsed",
+  "G4_1_1-DigestedSulphitePotionUsed",
+  "MedallionHyenaActive",
+  "SnakeLadyPotionUsed2",
+  "JusticeScaleActive1",
+  "Act4KaomTotemUsed",
+  "Tattoo3_2Used",
+  "Tattoo2_2Used",
+  "Tattoo1_2Used"
+ ],
+ "bar": {
+  "1": "Entangle",
+  "2": "Thunderstorm",
+  "3": "Thrashing Vines",
+  "4": "Sigil of Power",
+  "5": "CommandSandDjinnKnifeThrowPlayer",
+  "6": "CommandFireDjinnLivingBombPlayer",
+  "7": "Convalescence"
+ },
+ "assumptions": [
+  "The gear, tree, ascendancy and quest rewards are the guide's CI Late Game Swap. OWN CHOICE: the three tree jewels, the staff of weapon set II, 27785 and 58362 in weapon set II, the charm slot from an Idol of Maxarius in place of one Greater Iron Rune (the 1.0 Heavy Belt has one charm slot, the guide shows two), gem level 20 and 20 % quality, and the supports the guide does not name: Physical Mastery and Rapid Casting II on Entangle, Overabundance I and Magnified Area II on Thrashing Vines, Zenith II and Rapid Casting II on Thunderstorm."
+ ],
+ "unmapped": {
+  "approximate": [
+   {
+    "what": "Mind Post: +7 to Level of all Physical Spell Skills",
+    "why": "above the modifier's 5: two come from its corruption; kept in one modifier"
+   },
+   {
+    "what": "Mind Post: 7% of Damage as each Element, +1 to Level of all Spell Skills",
+    "why": "two runes: Saqawal's Rune of the Sky and Hedgewitch Assandra's Rune of Wisdom"
+   },
+   {
+    "what": "Beast Emblem: 69% increased Spell Physical Damage",
+    "why": "no such modifier in the 1.0 data: put on as increased Spell Damage"
+   },
+   {
+    "what": "Beast Emblem: 18% to Lightning Resistance",
+    "why": "a Greater Storm Rune"
+   },
+   {
+    "what": "Chimeric Glance: 130% increased Energy Shield",
+    "why": "above the single modifier's 110: the guide adds two modifiers up"
+   },
+   {
+    "what": "Blight Jack: +104 and 145% Energy Shield",
+    "why": "above one modifier's range: the guide adds two modifiers up"
+   },
+   {
+    "what": "Blight Jack: 36% increased Armour, Evasion and Energy Shield",
+    "why": "an enchantment that was not found; one Greater Iron Rune gives 18%"
+   }
+  ]
+ }
+}

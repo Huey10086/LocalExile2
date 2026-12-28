@@ -34,13 +34,16 @@ public sealed partial class InstanceSessionPoe2
         return false;
     }
 
+    /// <summary>Whether the caravan's scene is sent (the Gateway: unless Game_POE2_TOWN_SCENE=0).</summary>
+    public bool TownScene { get; init; } = true;
+
     // The caravan's scene for the client's next look at it, when a quest flag changes in the town (live, build 27491293:
     // this message alone leaves the ramp up on entering). The scene it enters in is 0x1e's, Poe2Travel.EntryScene, by the
     // same rule: only the Hooded One's reveal, for which it lowers the side ramp, and only while the ramp's blockers leave
     // the way open. Any other scene keeps that ramp up, as no scene at all does. 1.0's message; 0.5.5's was not read.
     private IEnumerable<byte[]> TownSceneMessages()
     {
-        if (Poe2Build.Is100 && LaterActsTravel && _area is { } here && here.Id == Poe2Travel.Current?.Town
+        if (TownScene && Poe2Build.Is100 && LaterActsTravel && _area is { } here && here.Id == Poe2Travel.Current?.Town
             && Poe2Travel.SideRampOpen(_heldBlockers, _questFlags))
             yield return InstanceProtocolPoe2.TownScene(Poe2Travel.RevealScene);
     }

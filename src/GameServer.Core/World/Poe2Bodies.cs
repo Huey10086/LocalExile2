@@ -13,17 +13,23 @@ namespace GameServer.Core.World;
 /// </list>
 /// Who counts, by the code: a tile entry of category 0 (a `blocking` object, Monster.ot and Character.ot; the insert
 /// <c>0x141d11e40</c>) whose Positioned team word (<c>+0x1e0</c>) has the mover's bit 15 (the team table
-/// <c>0x142f1cc20</c> is asked only when the bit differs), which would make every monster a body to every other. The
-/// client nevertheless draws monsters overlapping, so the session applies this to the other monsters only with
-/// <c>Game_POE2_MONSTER_BODIES=1</c>. Pushing
-/// (<c>0x141df03c0</c>) needs a non-zero pushiness on the body pushed (type data <c>+0x14</c>, base_pushiness: Monster.ot
-/// sets none), so no one pushes a monster aside. The NoCollisionCallback (<c>0x141dd9945</c>) that lets a walk pass
+/// <c>0x142f1cc20</c> is asked only when the bit differs), so every monster is a body to every other. Client 1.0 does the
+/// same (<c>0x1420f4710</c>, <c>0x1421168a0</c>, <c>0x1420f5210</c>) and could push a body whose pushiness is 10 below
+/// the mover's (<c>0x1420fb150</c>), but only in an area whose 0x1e message sets the pushing bit (the third of its flag
+/// bytes, bit 7 → world <c>+0xd8</c>); ours does not, so every body stops the mover. The NoCollisionCallback (<c>0x141dd9945</c>) that lets a walk pass
 /// through bodies is only for an object whose Player component has <c>+0x3e4</c> set or whose Pathfinding has
 /// <c>+0x53d</c> set, which the Actor copies from the stat virtual_phase_through_objects (client key 0x10a2, Stats row
 /// 4257; <c>0x141e68bb0</c>, <c>0x141e691cf</c>): a phasing monster would pass through every body.
 /// </summary>
 public static class Poe2Bodies
 {
+    /// <summary>An Ice Crystal's pushiness: FrostWallBase.ot pushiness_size 4, times ten as the client reads it (0x1420ed330).</summary>
+    public const int IceCrystalPushiness = 40;
+
+    /// <summary>Whether a mover of this pushiness (MonsterVarieties) pushes an Ice Crystal aside, which breaks it: more than 9 above the
+    /// crystal's (0x1420fb150).</summary>
+    public static bool PushesIceCrystals(int pushiness) => pushiness > IceCrystalPushiness + 9;
+
     /// <summary>
     /// Whether a mover of <paramref name="moverSize"/> (Positioned max(object_size, secondary_object_size)) may not step
     /// into <paramref name="cell"/> because of <paramref name="body"/>: d² &lt; (mover size + body size)², whole cells
@@ -37,15 +43,26 @@ public static class Poe2Bodies
         return dx * dx + dy * dy < (long)reach * reach;
     }
 
+    /// <summary>Whether any of <paramref name="bodies"/> <see cref="Blocks"/> the cell.</summary>
+    public static bool Blocked((int X, int Y) cell, int moverSize, IReadOnlyList<Poe2Pathfinder.Body> bodies)
+    {
+        foreach (var body in bodies) if (Blocks(cell, moverSize, body)) return true;
+        return false;
+    }
+
     /// <summary>
     /// The part of <paramref name="path"/> (waypoints, start first) the client walks before a step is refused: each
     /// segment is stepped cell by cell as the Positioned stepper does (<see cref="Poe2Projectiles.LineCells"/>), and the
     /// first cell that a body <see cref="Blocks"/> ends the walk on the cell before it (reason 3, <c>0x141deadc1</c>; the
-    /// object stands until its Actor re-paths). A start already inside a body can still only step into cells outside
-    /// every body. Returns <paramref name="path"/> itself when nothing blocks.
+    /// object stands until its Actor re-paths). Returns <paramref name="path"/> itself when nothing blocks.
+    /// <para><paramref name="wayOut"/>: the walk's search began inside a body or on ground too narrow for the mover. The client
+    /// then lets it step through bodies until the first cell that is free of them all (Positioned <c>+0x1e4</c> bit 2: set by
+    /// MoveTo's search at <c>0x1421ffd6c</c> when the older search says so (<c>0x1421bd45e</c>) and there is a path; asked and
+    /// cleared by the step check, <c>0x1420f4fd1</c>–<c>0x1420f5110</c>). Without it a start inside a body can only step into cells
+    /// outside every body.</para>
     /// </summary>
     public static IReadOnlyList<(int X, int Y)> WalkUntilBlocked(IReadOnlyList<(int X, int Y)> path, int moverSize,
-        IReadOnlyList<Poe2Pathfinder.Body> bodies)
+        IReadOnlyList<Poe2Pathfinder.Body> bodies, bool wayOut = false)
     {
         if (path.Count < 2 || bodies.Count == 0) return path;
         var cur = path[0];
@@ -53,9 +70,10 @@ public static class Poe2Bodies
         {
             foreach (var cell in Poe2Projectiles.LineCells(cur, path[k]))
             {
-                foreach (var body in bodies)
+                bool blocked = Blocked(cell, moverSize, bodies);
+                if (!blocked) wayOut = false;
+                else if (!wayOut)
                 {
-                    if (!Blocks(cell, moverSize, body)) continue;
                     var walked = new List<(int X, int Y)>(k + 1);
                     for (int j = 0; j < k; j++) walked.Add(path[j]);
                     if (cur != walked[^1]) walked.Add(cur);

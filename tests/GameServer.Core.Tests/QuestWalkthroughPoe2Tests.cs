@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The Act 1–2 quest walk-through's fixes (Agents/docs/poe2-quests-act1-2.md, 2026-12-04): the NPCs'
 /// interaction-start client Functions (Lachlann, Shambrin), the quest blockers (the Grim Tangle's roots, the memorial gate,
-/// the Cemetery arena's exit gate) and the fallen Hooded One's controller link (S→C 0x304 with an object value).</summary>
+/// the Cemetery arena's exit gate) and the fallen Hooded One's controller link (S→C 0x2fe with an object value).</summary>
 public class QuestWalkthroughPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -40,7 +40,7 @@ public class QuestWalkthroughPoe2Tests
     // --- Lachlann's and Shambrin's click path -------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(Poe2ClientFunctions.Lachlann, "bitterguy_interaction_start")]
+    [InlineData(Poe2ClientFunctions.LachlannGate, "bitterguy_interaction_start")]
     [InlineData(Poe2ClientFunctions.Shambrin, "shambrin_interaction_start")]
     public void Opening_the_dialogue_calls_the_npc_interaction_start_function_first(string type, string function)
     {
@@ -57,11 +57,46 @@ public class QuestWalkthroughPoe2Tests
         Assert.True(call >= 0 && talk > call, "the interaction start, then the dialogue");
     }
 
+    // server_objects.py's row for 1.0's BitterGuyGate, with the "Introduction" of his 13 options.
+    static readonly Poe2ServerObjects.ObjectType Gate = Type("""
+        {"id":"Metadata/NPC/Four_Act1/BitterGuyGate","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon","Transitionable","StateMachine","ControlZone"],
+         "model":"Metadata/NPC/Four_Act1/BitterGuy.ao","sharedStates":[["visible",1],["entered_arena",0],["idle_talking",0]],"questFlagStates":[["visible",0,"GraveyardKeysUsed"]],
+         "talk":[{"index":0,"category":"Gossip","requires":[],"excludes":[],"start":["BitterGuyQuestReceived"],"finish":"BitterGuyQuestReceived","script":"triggerer.FinishNPCChat(); triggerer.SetQuestFlag( BitterGuyQuestReceived );"}],
+         "npcRow":298,"sharedTimers":1,"talkFrom":"Metadata/Monsters/NPC/BitterGuy"}
+        """);
+
+    [Fact]
+    public void Lachlann_waits_at_the_memorial_gate_until_the_keys_are_used()
+    {
+        var notes = new List<string>();
+        var types = new Dictionary<string, Poe2ServerObjects.ObjectType> { [Gate.Id] = Gate };
+        var lachlann = Assert.Single(Poe2ServerObjects.InArea([new(Gate.Id, null, null, 100, 100, 0)], types, notes));
+        Assert.Empty(notes);
+        // StateMachine (3 states, 1 timer) at the end; ControlZone writes nothing; the tasks byte.
+        var end = new BlobWriter().U8(3).U8(1);
+        foreach (int v in new[] { 1, 0, 0 }) end.CompactI(v).U8(0x02);
+        end.U32(0).U8(0).U8(0);
+        Assert.Equal(end.ToArray(), lachlann.Blob()[^end.ToArray().Length..]);
+
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 103, GridY: 100, Life: 58), walkSpeed: 10, serverObjects: [lachlann]);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        session.Handle(Convert.FromHexString("00A10000"), 1);
+        Assert.Contains("BitterGuyQuestReceived", session.QuestFlags);
+        Assert.Equal(1, session.ServerObjects[0].State("visible"));
+        Assert.Equal(0, lachlann.ForFlags(new HashSet<string> { "GraveyardKeysUsed" }).State("visible"));
+
+        // One the server could not create would be named in the Gateway's log.
+        Assert.Equal([Gate.Id], Poe2QuestObjects.NotCreated([Gate.Id], new Dictionary<string, Poe2ServerObjects.ObjectType>()).Select(m => m.Type));
+    }
+
     [Fact]
     public void Another_npc_gets_no_interaction_start()
     {
         Assert.Null(Poe2ClientFunctions.InteractionStart("Metadata/NPC/Four_Act1/Renly"));
-        Assert.Equal("bitterguy_interaction_start", Poe2ClientFunctions.InteractionStart("metadata/monsters/npc/bitterguy")!.Name);
+        Assert.Equal("bitterguy_interaction_start", Poe2ClientFunctions.InteractionStart("metadata/npc/four_act1/bitterguygate")!.Name);
     }
 
     // --- Quest blockers -------------------------------------------------------------------------------------------------
@@ -93,7 +128,7 @@ public class QuestWalkthroughPoe2Tests
         var roots = Poe2ServerObjects.InArea([new(Roots.Id, Roots.Model, null, 426, 330, 0)],
             new Dictionary<string, Poe2ServerObjects.ObjectType> { [Roots.Id] = Roots }, []);
         Assert.Single(roots);
-        Assert.True(ServerObjectPoe2.CanSerialize(roots[0].TypePath, roots[0].Components));
+        Assert.True(ServerObjectPoe2.CanSerialize(roots[0].Components));
 
         var closed = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 426, GridY: 345, Life: 58), walkSpeed: 10, serverObjects: roots);
         Assert.True(closed.QuestBlocked(426, 336));
@@ -136,25 +171,38 @@ public class QuestWalkthroughPoe2Tests
         Assert.Same(without, Poe2MentorController.WithController(without));
     }
 
+    // The client's world factory 0x142197070 builds this message (case 0x142198815, reader 0x141f7b4c0) for wire id 0x301:
+    // its jump table at 0x142198cf4, indexed by id - 0x2e7. As 0x307, which the main factory builds as another message,
+    // the client lost the stream on entering the Grelwood ("Unable to deserialise packet", live 2026-12-09).
+    [Fact]
+    public void Set_variables_goes_out_as_the_world_factorys_0x301()
+    {
+        Assert.Equal(0x301, Poe2WireIds.Client055f.ToWire(InstanceGealPoe2.SetVariablesId));
+        // 1.0's world factory (build 27491293) makes the same class in its case 0x142572d75, for wire id 0x322.
+        Assert.Equal(0x322, Poe2WireIds.Client100.ToWire(InstanceGealPoe2.SetVariablesId));
+        byte[] m = InstanceGealPoe2.SetVariables(0x1003, ("x", 1));
+        Assert.Equal(InstanceGealPoe2.SetVariablesId, BinaryPrimitives.ReadUInt16BigEndian(m));
+    }
+
     [Fact]
     public void An_object_value_is_count_type_one_and_little_endian_ids()
     {
         byte[] m = InstanceGealPoe2.SetValues(0x10203, ("controller", InstanceGealPoe2.Value.Object(0x11223344)));
-        // u16 0x304, the object header (u32 BE object, u32, u8, u16), compact length 12, then n 1, the name hash (LE), u8 0,
+        // u16 0x2fe, the object header (u32 BE object, u32, u8, u16), compact length 12, then n 1, the name hash (LE), u8 0,
         // count 1, type 1, the id little-endian (the reader 0x141e8d110 reads it raw).
         var blob = new byte[12];
         blob[0] = 1;
         BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(1), InstanceGealPoe2.NameHash("controller"));
         (blob[5], blob[6], blob[7]) = (0, 1, 1);
         BinaryPrimitives.WriteUInt32LittleEndian(blob.AsSpan(8), 0x11223344);
-        Assert.Equal([.. Convert.FromHexString("0304" + "00010203" + "00000000" + "00" + "0000" + "0C"), .. blob], m);
+        Assert.Equal([.. Convert.FromHexString("02FE" + "00010203" + "00000000" + "00" + "0000" + "0C"), .. blob], m);
         Assert.Equal(0x785a7d77u, InstanceGealPoe2.NameHash("controller"));
         // The integer form is the one SetVariables wrote before.
         Assert.Equal(InstanceGealPoe2.SetVariables(5, ("x", 7)), InstanceGealPoe2.SetValues(5, ("x", InstanceGealPoe2.Value.Int(7))));
     }
 
     [Fact]
-    public void Entering_links_the_fallen_hooded_one_and_his_controller_only_on_supported_builds()
+    public void Entering_links_the_fallen_hooded_one_and_his_controller()
     {
         var objects = Poe2ServerObjects.InArea(Poe2MentorController.WithController([new(Fallen.Id, Fallen.Model, null, 1288, 558, 5.68f)]),
             new Dictionary<string, Poe2ServerObjects.ObjectType> { [Fallen.Id] = Fallen, [Controller.Id] = Controller }, []);
@@ -167,14 +215,11 @@ public class QuestWalkthroughPoe2Tests
         byte[] toController = InstanceGealPoe2.SetValues(controller, ("mentor", InstanceGealPoe2.Value.Object(mentor)));
         int a =sent.ToList().FindIndex(m => m.AsSpan().SequenceEqual(toMentor));
         int b = sent.ToList().FindIndex(m => m.AsSpan().SequenceEqual(toController));
-        if (Poe2Build.Is100)
-        {
-            Assert.Equal((-1, -1), (a, b));
-            Assert.DoesNotContain(sent, m => m.Length >= 2 && (m[0] << 8 | m[1]) == InstanceGealPoe2.SetVariablesId);
-        }
-        else Assert.True(a >= 0 && b >= 0, "both links sent");
+        Assert.True(a >= 0 && b >= 0, "both links sent");
+        // On 1.0 too, as its world factory's 0x322.
+        Assert.All([sent[a], sent[b]], m => Assert.Equal(0x322, Poe2WireIds.Client100.ToWire(BinaryPrimitives.ReadUInt16BigEndian(m))));
         // The controller type writes: Positioned, BaseEvents (none), Transitionable, StateMachine (0 states, 0 timers).
-        Assert.True(ServerObjectPoe2.CanSerialize(Controller.Id, Controller.Components));
+        Assert.True(ServerObjectPoe2.CanSerialize(Controller.Components));
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, objects[0].Blob()[19..23]);
     }
 }

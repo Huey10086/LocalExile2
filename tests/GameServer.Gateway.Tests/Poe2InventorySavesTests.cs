@@ -341,4 +341,114 @@ public class Poe2InventorySavesTests
         Assert.Equal(2, calls.Count);                   // 60 gold was never saved without the item
         Assert.Equal("rejected", Assert.Single(errors));
     }
+
+    [Fact]
+    public async Task The_area_transfer_waits_for_quest_flags_and_a_lost_save_of_them_does_not_stop_it()
+    {
+        var first = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var steps = new List<string>();
+        var writes = new Poe2InventorySaves(9, (request, _) =>
+        {
+            Assert.Equal(9u, request.Ticket);
+            steps.Add(request.Op);
+            return steps.Count == 1 ? first.Task : Task.FromResult(new ControlResponse { Ok = true });
+        }, Assert.Fail);
+        string? error = null;
+        writes.Report(new() { Op = "set_quest_flags", Flags = ["A"] }, saved => error = saved.Error);
+        writes.Report(new() { Op = "set_waypoints", Flags = ["B"] }, saved => Assert.True(saved.Ok));
+        var transfer = writes.TransferOnceSaved(() => { steps.Add("transfer"); return Task.CompletedTask; });
+        Assert.False(transfer.IsCompleted);
+        Assert.Equal(["set_quest_flags"], steps);
+        first.SetException(new IOException("lost"));
+        Assert.True(await transfer);
+        Assert.Equal(nameof(IOException), error);
+        Assert.Equal(["set_quest_flags", "set_waypoints", "transfer"], steps);
+    }
+
+    [Fact]
+    public async Task A_gem_change_goes_out_with_the_item_save_it_belongs_to_and_no_other()
+    {
+        var calls = new List<ControlRequest>();
+        var writes = new Poe2InventorySaves(1, (request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(new ControlResponse { Ok = true });
+        }, Assert.Fail);
+        writes.GemsWithNextItems([new(5, 2, 0)]);
+        writes.SaveProgress(1, 2);
+        writes.Save([], []);
+        writes.Save([]);
+        Assert.True(await writes.Drain());
+        Assert.Equal(["set_progress", "set_items", "set_items"], calls.Select(c => c.Op));
+        Assert.Null(calls[0].SkillGems);
+        Assert.Equal([new SavedGem(5, 2, 0)], calls[1].SkillGems!);
+        Assert.Null(calls[2].SkillGems);
+    }
+
+    // Everything one action changed is in the one request, whichever callback told it.
+    [Fact]
+    public async Task Gems_flags_passives_gold_the_merchant_and_the_atlas_go_out_in_one_item_save_and_a_refused_one_is_undone()
+    {
+        var calls = new List<ControlRequest>();
+        int undone = 0;
+        var writes = new Poe2InventorySaves(1, (request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(new ControlResponse { Error = "refused" });
+        }, _ => { });
+        SavedMerchant sold = new([new(5, 2)]);
+        SavedAtlasPoe2 atlas = new(7, [0]);
+        writes.GemsWithNextItems([new(5, 2, 0)]);
+        writes.AtlasWithNextItems(atlas);
+        writes.WithNextItems(new(new(7, 8), ["Flag"], [9]));
+        writes.MerchantWithNextItems(sold);
+        writes.IfNextItemsLost(() => undone++);
+        writes.Save([new(1, 0, 0, 5, 2)], []);
+        Assert.False(await writes.Drain());
+
+        var call = Assert.Single(calls);
+        Assert.Equal(("set_items", new SavedProgress(7, 8), sold, atlas), (call.Op, call.Progress, call.Merchant, call.Atlas));
+        Assert.Equal([new SavedGem(5, 2, 0)], call.SkillGems!);
+        Assert.Equal(["Flag"], call.Flags!);
+        Assert.Equal([9], call.Values!);
+        Assert.Equal(1, undone);
+    }
+
+    [Fact]
+    public async Task The_merchants_ledger_goes_out_with_the_item_save_of_its_sale_and_no_other()
+    {
+        var calls = new List<ControlRequest>();
+        var writes = new Poe2InventorySaves(1, (request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(new ControlResponse { Ok = true });
+        }, Assert.Fail);
+        SavedMerchant sold = new([new(5, 2)]), taken = new([]);
+        writes.MerchantWithNextItems(sold);
+        writes.SaveProgress(1, 2);
+        writes.Save([], []);
+        writes.Save([]);
+        writes.MerchantWithNextItems(taken);
+        writes.Save([new(1, 0, 0, 5, 2)]);
+        Assert.True(await writes.Drain());
+        Assert.Equal([null, sold, null, taken], calls.Select(c => c.Merchant));
+    }
+
+    [Fact]
+    public void A_character_that_enters_again_ends_its_earlier_session_only()
+    {
+        var sessions = new Poe2LiveSessions();
+        var ended = new List<int>();
+        var first = sessions.Enter("Exile", 1, () => ended.Add(1));
+        sessions.Enter("Other", 2, () => ended.Add(2));
+        Assert.Empty(ended);
+        var again = sessions.Enter("exile", 4, () => ended.Add(4));
+        Assert.Equal([1], ended);
+        sessions.Leave(first);   // the ended one goes; the later one is still the character's
+        sessions.Enter("Exile", 3, () => ended.Add(3));   // loaded before 4, but arrives after it
+        Assert.Equal([1, 3], ended);
+        sessions.Leave(again);
+        sessions.Enter("Exile", 5, () => ended.Add(5));
+        Assert.Equal([1, 3], ended);
+    }
 }

@@ -46,10 +46,13 @@ public static class Poe2QuestBlocking
         [property: JsonPropertyName("block_quest_flag")] string? Block = null,
         [property: JsonPropertyName("unblock_quest_flag")] string? Unblock = null,
         [property: JsonPropertyName("block_quest_flag_all")] string? BlockAll = null,
-        [property: JsonPropertyName("unblock_quest_flag_all")] string? UnblockAll = null)
+        [property: JsonPropertyName("unblock_quest_flag_all")] string? UnblockAll = null,
+        [property: JsonPropertyName("block_league_flag")] string? BlockLeague = null,
+        [property: JsonPropertyName("unblock_league_flag")] string? UnblockLeague = null)
     {
-        public IEnumerable<string> BlockFlags => new[] { Block, BlockAll }.OfType<string>();
-        public IEnumerable<string> UnblockFlags => new[] { Unblock, UnblockAll }.OfType<string>();
+        // A league flag stands in the same two entries of the type and is asked the same way (1.0 0x1420ea4f0).
+        public IEnumerable<string> BlockFlags => new[] { Block, BlockAll, BlockLeague }.OfType<string>();
+        public IEnumerable<string> UnblockFlags => new[] { Unblock, UnblockAll, UnblockLeague }.OfType<string>();
     }
 
     public const string GrimTangleRoots = "Metadata/QuestObjects/Four_Act1/GrimTangleRootsBlocking";
@@ -70,6 +73,26 @@ public static class Poe2QuestBlocking
         [.. from o in objects
             where types.TryGetValue(o.Type, out var t) && t is { ClientMade: true, Blocking: not null }
             select new Held(o.Type, o.X, o.Y, types[o.Type].Blocking!)];
+
+    /// <summary>The caravan's client-made blockers (build 27491293's .ot files), for a quest-objects.json written before
+    /// quest_objects.py had "clientMade".</summary>
+    static readonly IReadOnlyDictionary<string, Keys> CaravanRamp = new Dictionary<string, Keys>(StringComparer.OrdinalIgnoreCase)
+    {
+        [Poe2Travel.TownObjects + "CaravanBlocker"] = new(10, Block: "CaravanStopping"),
+        [Poe2Travel.TownObjects + "CaravanBlocker2"] = new(10, Unblock: "A2PerennialKingSlain"),
+        [Poe2Travel.TownObjects + "CaravanUnblocker"] = new(10, BlockAll: "Visited-G3_1"),
+    };
+
+    /// <summary>The types of a quest-objects.json, with the caravan's ramp when the file is older than its "clientMade"
+    /// entries: without them nothing holds the ramp, its scene never comes, and the story stops before Act 3. No file at all
+    /// stays empty.</summary>
+    public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> WithClientMade(IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types)
+    {
+        if (types.Count == 0 || types.Values.Any(t => t.ClientMade)) return types;
+        var with = new Dictionary<string, Poe2ServerObjects.ObjectType>(types, StringComparer.OrdinalIgnoreCase);
+        foreach (var (type, keys) in CaravanRamp) with[type] = new(type, ["Positioned", "BaseEvents"], Blocking: keys, ClientMade: true);
+        return with;
+    }
 
     /// <summary>Whether the object blocks a player with these flags.</summary>
     public static bool Blocks(Keys keys, IReadOnlySet<string> flags) =>

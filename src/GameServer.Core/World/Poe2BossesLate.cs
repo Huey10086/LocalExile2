@@ -4,11 +4,11 @@ using System.Text.Json.Serialization;
 namespace GameServer.Core.World;
 
 /// <summary>
-/// The PoE2 bosses from Act 4 on (PORTING-POE2.md, wave 78): Act 4, the three interludes, the Trial of the Sekhemas and
+/// The PoE2 bosses from Act 4 on (PORTING-POE2.md, wave 78): Acts 4 to 6, the Trial of the Sekhemas and
 /// the Trial of Chaos, the map bosses and the pinnacle / league bosses, from data/poe2/bosses-late.json
 /// (scripts/re/poe2/bosses_late.py). Socket-free: the numbers and the move list the session's boss framework plays.
 /// </summary>
-public static class Poe2BossesLate
+public static partial class Poe2BossesLate
 {
     public const string DefaultPath = "data/poe2/bosses-late.json";
 
@@ -48,7 +48,15 @@ public static class Poe2BossesLate
     /// <summary>A GrantedEffects entry of the boss: its ActiveSkills id, the clip its animation key plays, the clip's
     /// length and first gameplay event (ms), its cooldown and stored uses.</summary>
     public sealed record Skill(string Effect, int Row, [property: JsonPropertyName("skill")] string? ActiveSkill,
-        string? Animation, string? Clip, int? ClipMs, int? HitMs, int CooldownMs, int Uses, StatSet[] Sets);
+        string? Animation, string? Clip, int? ClipMs, int? HitMs, int CooldownMs, int Uses, StatSet[] Sets, SkillClip[]? Clips = null, int CooldownGroup = 0)
+    {
+        /// <summary>The clip its key plays in a stance (null: outside any), or null.</summary>
+        public SkillClip? ClipIn(string? stance) => Clips?.FirstOrDefault(c => c.Stance == stance);
+    }
+
+    /// <summary>A clip a skill's key plays in one of the .act's stances: its length, its events (ms) and where on the model each is.</summary>
+    public sealed record SkillClip(string Clip, int Ms, string? Stance = null, Dictionary<string, int[]>? Events = null,
+        Dictionary<string, float[][]>? At = null);
 
     public sealed record Line(string Id, string Text);
 
@@ -143,7 +151,8 @@ public static class Poe2BossesLate
     /// <summary>A boss move at a level: when it lands (the telegraph: the clip's first gameplay event), how long the boss
     /// is busy (the clip), its range (cells), its area (cells; 0 = the default), its damage and adds.</summary>
     /// <param name="Selectable">The skill plays its own action (it has an animation key): the AI picks it. The others
-    /// are hits the selectable moves trigger (no cooldown, no clip).</param>
+    /// are hits the selectable moves trigger (no cooldown, no clip). An Act 5 boss's (and its map copy's) first skill, a melee,
+    /// is its basic attack without a key too (it plays Melee), and so is its <c>table_charge</c> with a cooldown (ChargeStart, ChargeEnd); the same skill of the other late bosses stays unpicked (open).</param>
     /// <param name="AttackMore">For an attack: × the boss's attack hit (BaseMultiplier and active_skill_damage_+%_final).</param>
     public sealed record Move(Skill Skill, MoveKind Kind, bool Selectable, int CooldownMs, int TelegraphMs, int ActionMs,
         int MaxCells, double RadiusCells, double AttackMore, bool IsSpell, IReadOnlyList<string> Summons,
@@ -162,6 +171,9 @@ public static class Poe2BossesLate
     public static IReadOnlyList<Move> Moves(Boss b)
     {
         var moves = new List<Move>();
+        // (A map copy of an Act 5 boss is known by the skills LeftOut and Triggers name: Phanos has none in LeftOut.)
+        bool act5 = PhasesOf(b) is [{ Change: not null }, ..] || b.Areas.Any(a => a.Kind == "act5")
+            || b.Skills?.Any(s => LeftOut.Contains(s.Effect) || Triggers.ContainsKey(s.Effect)) == true;
         foreach (var s in b.Skills ?? [])
         {
             var kind = KindOf(s);
@@ -169,11 +181,16 @@ public static class Poe2BossesLate
             int telegraph = s.HitMs is int h && h > 0 ? h : s.ClipMs is int c && c > 0 ? c / 2 : DefaultCastMs / 2;
             int action = Math.Max(telegraph, s.ClipMs is int c2 && c2 > 0 ? c2 : DefaultCastMs);
             int range = RangeCells(b, s, kind);
-            double radius = main is null ? 0 : RadiusOf(main);
+            // The area is that of the set that deals the damage (SpellAt).
+            double radius = (DamageSet(s) ?? main) is { } struck ? RadiusOf(struck) : 0;
             double more = main is null ? 1 : (1 + main.MoreDamagePermyriad / 10000.0) *
                 (1 + main.ShapeStat("active_skill_damage_+%_final") / 100.0);
-            bool spell = s.Sets.Any(x => x.Hit is not null || x.DotPerMinute is not null);
-            moves.Add(new Move(s, kind, s.Animation is not null, s.CooldownMs, telegraph, action, range, radius, more,
+            // (An attack whose only float damage is that of the ground it leaves deals its attack's hit: the Prisoner's
+            // GAPrisonerBossGigaCleave, Thrax's GACyclopsBossThrowFireSlam.)
+            bool spell = s.Sets.Any(x => x.Hit is not null || x.DotPerMinute is not null && kind is not (MoveKind.Melee or MoveKind.AreaAttack));
+            bool own = s.Animation is not null ? !LeftOut.Contains(s.Effect) : act5 && (moves.Count == 0 && kind == MoveKind.Melee
+                || s.ActiveSkill == "table_charge" && s.CooldownMs > 0);
+            moves.Add(new Move(s, kind, own, s.CooldownMs, telegraph, action, range, radius, more,
                 spell, [.. s.Sets.SelectMany(x => x.Summons ?? []).Distinct()], LinesFor(b, s)));
         }
         return moves;
@@ -181,7 +198,9 @@ public static class Poe2BossesLate
 
     /// <summary>A move's spell damage at a level (its first stat set with float damage).</summary>
     public static IReadOnlyList<Damage> SpellAt(Move m, int level) =>
-        m.Skill.Sets.FirstOrDefault(x => x.Hit is not null || x.DotPerMinute is not null) is { } s ? SpellDamage(s, level) : [];
+        DamageSet(m.Skill) is { } s ? SpellDamage(s, level) : [];
+
+    static StatSet? DamageSet(Skill s) => s.Sets.FirstOrDefault(x => x.Hit is not null || x.DotPerMinute is not null);
 
     static double RadiusOf(StatSet s)
     {
@@ -197,6 +216,9 @@ public static class Poe2BossesLate
         int spellPercent = set?.ShapeStat("spell_maximum_action_distance_+%") ?? 0;
         return kind switch
         {
+            // A move daemon's skill is a spell to the client (ActiveSkills' types; its class MoveDaemon has the common distance slot +0x278 = 0x141d812f0:
+            // 120 cells x (100 + the skill's %) for a spell, the hand's distance for an attack), not a move of the boss's body.
+            MoveKind.Dodge when s.ActiveSkill == "move_daemon" => Math.Max(1, (int)Math.Round(BaseSpellCells * (100 + spellPercent) / 100.0)),
             MoveKind.Melee or MoveKind.AreaAttack or MoveKind.Dodge => Math.Max(1, b.MaxAttackCells + plus),
             MoveKind.AreaSpell or MoveKind.Projectile or MoveKind.Summon or MoveKind.Action or MoveKind.Stance =>
                 Math.Max(1, (int)Math.Round(BaseSpellCells * (100 + spellPercent) / 100.0)),
@@ -260,42 +282,147 @@ public static class Poe2BossesLate
     /// contains one of <paramref name="Unlocks"/> are held back until it, those matching <paramref name="Locks"/> stop in
     /// it. The thresholds and what changes are the guides' (poe-vault's Act 4, interlude, Zarokh, Trialmaster, Xesht and
     /// Arbiter guides): the .ais that holds them is not in the bundles. Each name was matched to the boss's
-    /// GrantedEffects by its id.</summary>
+    /// GrantedEffects by its id. Where poe2wiki.net's boss page gives a number (fetched 2026-12-05 by
+    /// scripts/re/poe2/web/boss_pages.py) it replaced the guide's and says so ("web:poe2wiki"); the table of sources is
+    /// Agents/docs/poe2-boss-fights-web.md. An entry that ends in "$" is the end of an id ("BallThrow$": not
+    /// ...BallThrowFire).</summary>
     public sealed record PhaseRule(string Name, double EnterBelow, string[] Unlocks, string[]? Locks = null,
-        string? Note = null);
+        string? Note = null, bool Ballista = false, StageChange? Change = null, bool? Real = null,
+        (string Action, double Seconds)[]? Parts = null, Partner? Partner = null);
 
-    static PhaseRule P(string name, double below, string[] unlocks, string[]? locks = null, string? note = null) =>
-        new(name, below, unlocks, locks, note);
+    /// <summary>A phase that begins with the death of the fight's other boss (BossPhasePoe2.PartnerDies), and the seconds after which its life is full again.</summary>
+    public sealed record Partner(string Variety, double? FullLifeAfter = null);
+
+    static PhaseRule P(string name, double below, string[] unlocks, string[]? locks = null, string? note = null, bool ballista = false, bool? real = null) =>
+        new(name, below, unlocks, locks, note, ballista, Real: real);
+
+    /// <summary>What a boss does as a phase begins: its own skill for the change, the ACT key whose clip that plays, the shared
+    /// states set at named events of the clip (at once when the data does not time it), and the event at which its life is full
+    /// again (null: it is not), in which case it takes no damage for the clip.</summary>
+    public sealed record StageChange(string Effect, string Key, (string State, int Value, string Event)[] States, string? LifeBackAt = null);
+
+    /// <summary>The form a boss's fight goes on with (a MonsterVarieties row of its own, no boss of WorldAreas): the
+    /// variety, the share of life at which it takes over (null: at the boss's death), the boss's own skill whose clip is
+    /// the change, and the quest flags the change sets.</summary>
+    public sealed record NextForm(string Variety, double? EnterBelow = null, string? Effect = null, params string[] Flags)
+    {
+        /// <summary>The basic action whose clip is the change, for a boss without a skill for it.</summary>
+        public string? BasicAction { get; init; }
+
+        /// <summary>The event of the clip at which the old form goes, and the states its .ot hides it with.</summary>
+        public string LeavesAt { get; init; } = "invis1";
+        public (string State, int Value)[] Leaves { get; init; } = [("invis", 1), ("collidable", 0)];
+    }
+
+    /// <summary>
+    /// The fights of several forms, by MonsterVarieties Id. Tavakai: 50 % and 20 % are web:poe2wiki.net/wiki/
+    /// Tavakai,_the_Chieftain's; the skills are the varieties' (KaruiCaptainBossPhase1ToPhase2 plays t1_t2_transform_01,
+    /// the clip the Fallen's ChangeToStance1 plays too; Phase2ToPhase3 likewise t2_t3_transform_01); the flag is QuestStates
+    /// row 541's ("Follow Tavakai"). The Beast's second form dies with the clip transform_01 (its ACT's Death), which is the
+    /// third's ChangeToStance1 (TheBeastPhase3.act, stance2); only the third has am_final_boss_in_fight 1 and the kill flag.
+    /// The map copies change where the campaign's do (inferred: their .ot preload the next copy, no source has the number),
+    /// and none sets a flag: Tavakai's have the same skills. The King in the Mists' leaves (<c>hidden</c> 1 of his .ot) at the only
+    /// event of his clip morph_01, <c>unhighlightable</c> (inferred), 25 % as in Freythorn. Doryani has no skill for it: his .ot's
+    /// ChangeToStance3 plays transform_01, whose <c>attach_to_mech</c> ends at his mech, which rises with a transform_01 of the
+    /// same 12.3 s.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, NextForm> NextForms = new Dictionary<string, NextForm>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss"] = new("Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2", 0.50,
+            "KaruiCaptainBossPhase1ToPhase2", "Act4KaruiCaptainPhase1To2Chase"),
+        ["Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2"] = new("Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3", 0.20,
+            "KaruiCaptainBossPhase2ToPhase3"),
+        ["Metadata/Monsters/TheBeast/Phase2/TheBeastPhase2_"] = new("Metadata/Monsters/TheBeast/Phase3/TheBeastPhase3"),
+        ["Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_Map"] = new("Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2Map", 0.50,
+            "KaruiCaptainBossPhase1ToPhase2"),
+        ["Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2Map"] = new("Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3Map", 0.20,
+            "KaruiCaptainBossPhase2ToPhase3"),
+        ["Metadata/Monsters/VoodooKing/VoodooKingBoss2MAP"] = new("Metadata/Monsters/VoodooKing/VoodooKingBoss3MAP", 0.25,
+            "EASVoodooKingBecomeATree") { LeavesAt = "unhighlightable", Leaves = [("hidden", 1)] },
+        ["Metadata/Monsters/Doryani/DoryaniInThePast/DoryaniPastMap"] = new("Metadata/Monsters/DoryaniMechSuit/DoryaniMechMap", 0.50)
+            { BasicAction = "ChangeToStance3", LeavesAt = "attach_to_mech", Leaves = [("no_collision", 1)] },
+    };
+
+    /// <summary>The forms whose end gives flask charges: "Fixed a bug where the final Act 6 Boss fight was not granting Flask Charges
+    /// between phases" (web, patch notes of 1.0.0c). How many is not said: full flasks are ours.</summary>
+    public static readonly IReadOnlySet<string> RefillsFlasks = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "Metadata/Monsters/TheBeast/Phase1/TheBeastPhase1", "Metadata/Monsters/TheBeast/Phase2/TheBeastPhase2_" };
 
     /// <summary>The guides' phases by the variety's last path part (the campaign variety; map copies keep theirs).</summary>
     public static readonly IReadOnlyDictionary<string, PhaseRule[]> Phases = new Dictionary<string, PhaseRule[]>(StringComparer.OrdinalIgnoreCase)
     {
+        // Act 6: "Elemental Cocoon appears around halfway through" the second form (a guide; BeastCocoon.cs). Open: what the third form gains at 75 and 50 % (no
+        // guide names the attacks).
+        ["TheBeastPhase2_"] = [P("elemental cocoon", 0.50, ["ManifestCorruptionPhaseStart"])],
+        // The two Sentinels of the Sekhemas (floor 2): "when one twin dies, the other heals after a 10-second delay" (maxroll, 1.0). The enrage skill is the
+        // client's (its clip activate_stone_01), and so is the state: SentinelMaceBoss.ot takes phase 1 at a death for "both defeated". That "enraged" goes with it
+        // is read from its name. Open: the statues' fire and ice (firestatuedaemon, coldstatuedaemon), how much stronger he hits (no source).
+        ["SentinelMaceBoss__"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelUnarmedBoss", 10),
+            Change = new("EAAMarakethSentinelMaceBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
+        ["SentinelUnarmedBoss__"] = [P("alone", 0, []) with { Partner = new("Metadata/Monsters/MarakethSanctumTrial/Boss/SentinelMaceBoss", 10),
+            Change = new("EAAMarakethSentinelUnarmedBossEnrage", "SpellAreaOfEffect", [("phase", 1, ""), ("enraged", 1, "")]) }],
         // Act 4
-        ["ArenaBeastBoss"] = [P("raging combo", 0.75, ["FissureSlams", "Enrage"])],
+        // "Below 50% life: empowered by Sulphite and hasted" (maxroll). The client has the change (EASBlindBeastEnrage, enrage_01 of 6.8 s). How much faster no
+        // source says, and what puts him into the ACT's stance3 with the enraged clips is not known: neither is made.
+        ["ArenaBeastBoss"] = [P("raging combo", 0.75, ["FissureSlams", "Enrage"]),
+            P("sulphite", 0.50, [], note: "open: his haste") with { Change = new("EASBlindBeastEnrage", "Taunt", []) }],
         ["GoblinGiantBoss"] = [P("sulphite", 0.80, ["EatSulphite", "SulphiteVomit", "SulphiteBurp"])],
         ["CaptainRothBoss"] = [P("spirit barrage", 0.80, ["SoulMortar"])],
         ["MutantBird2NOUltimatum"] = [P("blood spit", 0.80, ["MutantBirdSpit"]),
             P("plagueling", 0.75, ["SummonDog", "BirdStorm"], note: "the Plagueling returns to the boss at 50 %")],
         ["GreatWhiteOne"] = [P("tornado dive", 0.85, ["Sandnado"])],
         ["SirenBoss"] = [P("scream", 0.85, ["Screech", "WaterJet"]), P("water bubble", 0.70, ["GeyserChase"]),
-            P("intermission 1", 0.65, [], note: "dives to the centre, petrifying gaze, minions"),
-            P("intermission 2", 0.35, [], note: "as 65 %, plus clockwise drowning bubbles")],
+            // Her intermission: into the water, the gaze (petrification_start_01, 7666 ms, loop, end) and out again, as SirenBoss.act's stances
+            // 3 and 4 go on from one another; the lengths of the loop, its end and the last leap are ours. 65 % is a guide's (S1; others say 60 %).
+            P("intermission 1", 0.65, [], note: "petrifying gaze; open: the minions, her way to the centre") with
+                { Parts = [("ChangeToStance3", 0.5), ("ChangeToStance4", 7.666 + 4), ("ChangeToStance3", 2.5), ("CTS1BossFightStart", 2.5)] },
+            // No second gaze: "One petrification phase only" (web, patch notes 0.5.2).
+            P("intermission 2", 0.35, [], note: "open: clockwise drowning bubbles (a guide's)")],
         ["PrisonerBoss"] = [P("frost slam", 0.85, ["TripleIceSlam"]),
             P("spear", 0.50, ["Spear", "ChillDonut", "GigaCleave"], ["Unarmed", "IcePunch", "DoubleFistSlam", "IceGroundPound", "TripleIceSlam"],
-                "regenerates from 50 % until a ballista hits him"),
-            P("blood tendrils", 0.20, ["BloodTendrils"], note: "a second ballista")],
+                "regenerates from 50 % until a ballista hits him", ballista: true),
+            // "he will become invulnerable again at 25% and 10% life, and must be quickly hit by a ballista"
+            // (web:poe2wiki.net/wiki/The_Prisoner; before: 20 %, a guide's).
+            P("blood tendrils", 0.25, ["BloodTendrils"], note: "a second ballista", ballista: true),
+            P("third ballista", 0.10, [], note: "invulnerable again until a ballista hits him (web:poe2wiki)", ballista: true)],
         ["YamaBoss"] = [P("retreating bolts", 0.85, ["JumpBackwards", "JumpForwards"]),
-            P("clones", 0.75, ["TotemPhase", "TotemRelocate"], note: "vanishes; chaos clones on the pillars"),
+            P("clones", 0.75, ["TotemPhase", "TotemRelocate"], note: "vanishes; chaos clones on the pillars", real: true),
             P("premonition", 0.65, ["Timestop", "TimeFreeze"], note: "time stops, four player clones, one explodes")],
         ["TwilightOrderOverlord"] = [P("earth eruption", 0.75, ["CircleMaze"]),
             P("boulders", 0.65, ["BoulderSummon", "LightningBarrage"]),
-            P("shrunken arena", 0.60, ["LineMaze", "PillarLift"]),
+            // Pillar Wall Smash "when reduced to 50% health ... making the arena smaller" (web:poe2wiki.net/wiki/
+            // Benedictus,_First_Herald_of_Utopia; before: 60 %, a guide's).
+            P("shrunken arena", 0.50, ["LineMaze", "PillarLift"], real: true),
             P("lightning beam", 0.40, ["SnakeTeleport", "LightningDonut"])],
         ["TwilightOrderGuardBoss"] = [P("holy beam", 0.25, ["Skybeam", "TwinAxe"], note: "or when the three mages' buffs are up")],
         ["KaruiCaptainBoss"] = [P("hulking slam", 0.95, ["SpiritChieftainSlam"]),
             P("sunder", 0.80, ["JadeSunder", "UnhingedCombo"]),
             P("the fallen", 0.50, ["Phase1ToPhase2"], note: "second arena, the totem gods"),
-            P("the consumed", 0.15, [], note: "a god's power with each dodge attack")],
+            // "After reaching 20% life, Tavakai will become invulnerable ... He will then transform into Tavakai, the
+            // Consumed" (web:poe2wiki.net/wiki/Tavakai,_the_Chieftain; before: 15 %, a guide's). The 50 % above matches.
+            P("the consumed", 0.20, [], note: "a god's power with each dodge attack")],
+        // Act 5: the client has each change (its skill, clip, states and the skills of either stage); no source gives the
+        // life at which Nero, Ursea and Thrax change: 50 % is ours. Which skill belongs to which stage is read from its
+        // name and from the ACT stance that has its clip (inferred).
+        // "When the first health bar empties, Lumerius restores his life and rises into the air" (web:theclick.gg/
+        // path-of-exile-2-lumerius); LumeriusBoss.ot heads the change "Phase 1 to Phase 2". That his look changes as his life
+        // returns (transform_01's "recover") is ours.
+        ["LumeriusBoss"] = [P("winged", 0, ["LumeriusBossP2"], ["BossBackSwing", "BossInwardsDonut", "BossDescryCannon", "BossHolyBolt",
+            "BossDunkSlam", "BossAntiGrav", "BossCommand"], "open: the fire and lightning donuts, the strikes that go on for the rest of the fight")
+            with { Change = new("CTS3LumeriusBossSwapToPhase2", "ChangeToStance3", [("second_phase_epk", 1, "recover")], "recover") }],
+        ["TwilightOrderHighPriestBoss"] = [P("demon", 0.50, ["DemonProj", "DemonicFlameblast", "DemonSummon", "RuneDemonTeleport", "DemonLasers"],
+            ["PriestHolyProj", "PriestRuneTeleport", "PriestLasers"], "open: the runes he draws power from, his demon clones")
+            with { Change = new("EASTwilightOrderHighPriestGetDemonPowers", "SpellProjectileCold", [("demonform", 1, "contact")]) }],
+        // Her ACT: the scissors outside any stance, the two blades in stance3, c_section_01 between them.
+        ["MidwifeBoss"] = [P("two blades", 0.50, ["DualWield", "SummonBabies2", "SpeedComboTEMP"], ["ScissorCombo", "SummonBabies1"],
+            "open: the babies (no summon in the data), her chases (ChangeToStance4, 5)")
+            with { Change = new("CTS3MidwifeBoss", "ChangeToStance3", [("belly_epk", 1, "belly_epk"), ("gave_birth", 1, "give_birth")]) }],
+        // "His weapon becomes engulfed in flames later in the encounter" (web:keengamer.com, the Act 5 walkthrough).
+        ["CyclopsBoss_"] = [P("burning ball", 0.50, ["L180Fire", "L90Fire", "R210Fire", "BossMeleeFire", "FlameSmash", "ThrowFireSlam", "BallThrowFire"],
+            ["MeleeL180$", "MeleeL90$", "MeleeR210$", "HulkSmash$", "ThrowSlam$", "BallThrow$",
+                // His ACT's "fire variants": Cleave (BossMeleeFire) for Melee, MeleeLightning (BossMeleeFireDistance20) for GroundSlam.
+                "MeleeAtAnimationSpeedUnique", "MASExtraAttackDistance20"])
+            with { Change = new("EASCyclopsBossBallThrowFire", "SpellProjectileFire", [("onfire", 1, "flame")]) }],
         // Interludes
         ["EzomyteReaperBoss"] = [P("hide in the storm", 0.90, ["Teleport"]), P("chaos cyclone", 0.75, ["Cyclone"])],
         ["FrozenOneBoss"] = [P("bell smash", 0.90, ["BrittleBell"]), P("ice crash", 0.75, ["IcicleCrash"])],
@@ -309,11 +436,13 @@ public static class Poe2BossesLate
         ["DevourerBossDuoHead"] = [P("eruption", 0.75, ["EpicBurrow", "Goop"]), P("poison barrage", 0.30, ["SprayProj"])],
         // Trials
         ["SilentSpiresApparition"] = [P("temporal traps", 0.50, ["BeamPhaseStart"]),
-            P("time trial 1", 0.60, ["TimeTrialStart"], note: "collect the hourglasses before the clock turns"),
-            P("time trial 2", 0.30, [], note: "as 60 %")],
+            P("time trial 1", 0.60, ["TimeTrialStart"], note: "collect the hourglasses before the clock turns", real: true),
+            P("time trial 2", 0.30, [], note: "as 60 %", real: true)],
         // Pinnacles
-        ["DemonClawBoss"] = [P("sword", 0.55, ["Slash", "JumpSlam", "Chasm", "MeleeSlamSeeds", "PulsingBall", "SeedInfusion", "OffscreenSlam"],
-            ["BulletHell", "FlameSeedMultiSpawn"], "picks up his sword from the middle of the arena")],
+        // "At <50% health, The Arbiter will briefly become immune, teleporting to the centre of arena and changing his
+        // hand sceptre into a sword" (web:poe2wiki.net/wiki/The_Arbiter_of_Ash; before: 55 %, a guide's).
+        ["DemonClawBoss"] = [P("sword", 0.50, ["Slash", "JumpSlam", "Chasm", "MeleeSlamSeeds", "PulsingBall", "SeedInfusion", "OffscreenSlam"],
+            ["BulletHell", "FlameSeedMultiSpawn"], "picks up his sword from the middle of the arena", real: true)],
         ["ItThatReturned"] = [P("arms", 0.60, ["SummonEshTul", "OpenPortals"], note: "arm slams and Tul and Esh together")],
     };
 
@@ -324,11 +453,13 @@ public static class Poe2BossesLate
         // A map copy (YamaBossMAP_, IcyOwlBossMap) plays its campaign variety's fight.
         string campaign = System.Text.RegularExpressions.Regex.Replace(tail, "(MAP|Map)[0-9]*_*$", "");
         return Phases.TryGetValue(tail, out var p) || Phases.TryGetValue(campaign, out p) || Phases.TryGetValue(campaign + "_", out p)
+            || Phases.TryGetValue(campaign.TrimEnd('_'), out p)     // KaruiCaptainBoss_Map
             ? [.. p.OrderByDescending(x => x.EnterBelow)] : [];
     }
 
     static bool Matches(string effect, string[]? parts) =>
-        parts is not null && parts.Any(p => effect.Contains(p, StringComparison.OrdinalIgnoreCase));
+        parts is not null && parts.Any(p => p.EndsWith('$') ? effect.EndsWith(p[..^1], StringComparison.OrdinalIgnoreCase)
+            : effect.Contains(p, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a move is usable at a life fraction under these phases: not held back for a phase not reached yet,
     /// not locked by the deepest phase reached.</summary>
@@ -344,7 +475,8 @@ public static class Poe2BossesLate
     // ---- The fight plan the session plays ------------------------------------------------------------------------
 
     /// <summary>A phase of the plan: its threshold and the moves the AI may pick in it.</summary>
-    public sealed record PhasePlan(string Name, double EnterBelow, IReadOnlyList<Move> Moves, string? Note = null);
+    public sealed record PhasePlan(string Name, double EnterBelow, IReadOnlyList<Move> Moves, string? Note = null, bool Ballista = false,
+        StageChange? Change = null, bool? Real = null, (string Action, double Seconds)[]? Parts = null, Partner? Partner = null);
 
     /// <summary>A boss's fight: its phases (the guides' thresholds; one phase without a guide), the adds its skills
     /// summon (one each per summon move: the counts are the .ais's), its rewards and its engage / death lines.</summary>
@@ -366,7 +498,7 @@ public static class Poe2BossesLate
         var rules = PhasesOf(b);
         var phases = new List<PhasePlan> { new("one", 1.0, [.. moves.Where(m => Usable(m, rules, 1.0))]) };
         foreach (var p in rules)
-            phases.Add(new(p.Name, p.EnterBelow, [.. moves.Where(m => Usable(m, rules, p.EnterBelow))], p.Note));
+            phases.Add(new(p.Name, p.EnterBelow, [.. moves.Where(m => Usable(m, rules, p.EnterBelow))], p.Note, p.Ballista, p.Change, p.Real, p.Parts, p.Partner));
         var adds = moves.SelectMany(m => m.Summons).GroupBy(v => v, StringComparer.OrdinalIgnoreCase)
             .Select(g => (g.Key, g.Count())).ToList();
         return new(b, phases, adds, RewardsOf(b), LinesFor(b, LineEvent.Engage), LinesFor(b, LineEvent.Death));
@@ -395,17 +527,39 @@ public static class Poe2BossesLate
         if (!m.IsSpell || level is null) return null;
         var hits = SpellAt(m, level.Level);
         double min = hits.Sum(h => h.Min), max = hits.Sum(h => h.Max);
-        if (max <= 0) return null;   // a damage over time only: the ground's ticks are not modelled
-        double attack = level.Damage * b.DamageMultiplier / 100.0, scale = attack > 0 ? (hit.Min + hit.Max) / 2.0 / attack : 1;
+        if (max <= 0) return null;   // a damage over time only: the ground's ticks are not modelled (a Soulrend's: SpellDot)
+        double scale = HitScale(b, level, hit);
         int lo = Math.Max(1, (int)Math.Round(min * scale));
         return (lo, Math.Max(lo, (int)Math.Round(max * scale)));
     }
 
+    static double HitScale(Boss b, Poe2Monsters.LevelStats level, (int Min, int Max) hit) =>
+        level.Damage * b.DamageMultiplier / 100.0 is > 0 and var attack ? (hit.Min + hit.Max) / 2.0 / attack : 1;
+
+    /// <summary>What a Soulrend leaves on the player (its stat set has a damage over time and no hit), scaled as <see cref="SpellHit"/>; null for
+    /// every other move.</summary>
+    public static MonsterDot? SpellDot(Move m, Boss b, Poe2Monsters.LevelStats? level, (int Min, int Max) hit)
+    {
+        if (m.Skill.ActiveSkill != "monster_soulrend" || level is null || DamageSet(m.Skill) is not { Hit: null } set) return null;
+        double seconds = set.ShapeStat("base_skill_effect_duration") / 1000.0;
+        return seconds > 0 && SpellAt(m, level.Level).FirstOrDefault(d => d.PerSecond > 0) is { } dot
+            ? new MonsterDot(dot.Type, dot.PerSecond * HitScale(b, level, hit), seconds) : null;
+    }
+
     /// <summary>The triggered hit a selectable move without damage of its own fires: the boss's non-selectable move with
     /// damage whose id shares the most words with it (two at least, the boss prefix aside), or null.
-    /// EASYamaTotemRelocate → GAYamaTotemRelocate.</summary>
+    /// EASYamaTotemRelocate → GAYamaTotemRelocate. <see cref="Triggers"/> says it where the words mislead. A monster_dodge is
+    /// a body move and fires none (Phanos's have only his name in common with his lacerates); nor does an action of which the data
+    /// says that it strikes nobody (<see cref="StrikesNobody"/>) when it has only the boss's name in common with the best match.</summary>
     public static Move? TriggeredBy(Move m, IReadOnlyList<Move> all)
     {
+        if (Triggers.TryGetValue(m.Effect, out var part))
+        {
+            if (part.Length == 0) return null;
+            // (A variety of the boss may have the part under another id: Phanos's third, "...Sanctified". Then its words.)
+            if (all.FirstOrDefault(t => t.Effect == part) is { } named) return named;
+        }
+        if (m.Skill.ActiveSkill == "monster_dodge") return null;
         var words = Words(m.Effect).Where(w => w.Length > 2 && !Ignored.Contains(w)).ToHashSet();
         Move? best = null; int bestScore = 1;
         foreach (var t in all)
@@ -415,11 +569,63 @@ public static class Poe2BossesLate
             int score = Words(t.Effect).Count(words.Contains);
             if (score > bestScore) (best, bestScore) = (t, score);
         }
-        return best;
+        return best is not null && StrikesNobody(m) && !SharesOwnWord(m, best, all) ? null : best;
     }
 
-    /// <summary>How often the AI picks a move among the ready ones: the basic attack 4, the rest 2 (ours, as B2's).</summary>
-    public static int Weight(Move m) => m.Kind == MoveKind.Melee && m.CooldownMs == 0 ? 4 : 2;
+    // Skills whose clip's one event says what they do, and that is no blow: the hexes of the King in the Mists set a debuff ("debuff"), his
+    // effigies are put down ("death_effigy"). Read from the .act's events (build 27491293).
+    static readonly HashSet<string> PlacesOnly = new(StringComparer.Ordinal)
+    {
+        "EASVoodooKingHexNoMovementAllowed", "EASVoodooKingHexNoStandingAllowed", "EASVoodooKingSummonEffigy", "EASVoodooKingSummonDeathAuraEffigy",
+    };
+
+    // The events of a clip that only move, hide, show or turn the boss.
+    static readonly System.Text.RegularExpressions.Regex MovesOnly = new(
+        "^((un)?highlightable|temp(_start|_end)?|move_.*|rotate_.*|(hit|leave)_ground|(non_)?immune_invis|tele(_out)?|set_tele_target|reappear|return|warp_dash|portal_clone_.*|dash_(hide|reappear)|phase(in|out)|hide_buff_visuals)$");
+
+    /// <summary>Whether the data says that an action strikes nobody: no stat set of it has damage, its class does nothing but play a clip
+    /// (empty_action_...) or teleport, whose contact is the teleport itself, and no event of its clips could set off a blow. A contact, a shot's,
+    /// a marker's or an unknown event leaves it open.</summary>
+    public static bool StrikesNobody(Move m)
+    {
+        if (m.Skill.Sets.Any(s => s.Hit is not null || s.DotPerMinute is not null)) return false;
+        if (PlacesOnly.Contains(m.Effect)) return true;
+        string active = m.Skill.ActiveSkill ?? "";
+        if (active.StartsWith("teleport", StringComparison.Ordinal)) return true;
+        return active.StartsWith("empty_action", StringComparison.Ordinal) && m.Skill.Clips is { Length: > 0 } clips
+            && clips.All(c => c.Events is null || c.Events.Keys.All(e => MovesOnly.IsMatch(e)));
+    }
+
+    /// <summary>Whether nothing but the boss's name links a move to the part whose hit it was given: no word of its own, no entry in <see cref="Triggers"/>.</summary>
+    public static bool ByNameOnly(Move m, Move part, IReadOnlyList<Move> all) =>
+        !ReferenceEquals(m, part) && !Triggers.ContainsKey(m.Effect) && !SharesOwnWord(m, part, all);
+
+    // Whether two skills of a boss have a word in common beside his name: the words that more than half of his skills have.
+    static bool SharesOwnWord(Move a, Move b, IReadOnlyList<Move> all)
+    {
+        var named = all.Count < 4 ? [] : all.SelectMany(m => Words(m.Effect).Distinct()).GroupBy(w => w).Where(g => g.Count() * 2 > all.Count).Select(g => g.Key).ToHashSet();
+        var words = Words(a.Effect).Where(w => w.Length > 2 && !Ignored.Contains(w) && !named.Contains(w)).ToHashSet();
+        return Words(b.Effect).Any(words.Contains);
+    }
+
+    /// <summary>Steps of a fight and the move each follows ("" for one that the fight itself starts): channelled skills with neither a cooldown nor
+    /// an end in the data, so no attacks to pick at random. The King in the Mists did his ritual 11 times a minute so, and as the client speaks one
+    /// of his lines (3.5 to 5.1 s) at every start of it and a new line stops the one before (0x1418cf470), he never finished one.
+    /// Inferred, as his AI is not in the client: that the ritual comes after the effigy (its lines are TheKingInTheMists_ActivateEffigyRandom, its
+    /// clip has teleport_to_ritual) and the vampire queen's dash through the blood waves after these (its id). The Prisoner's kneel is played by
+    /// InstanceSessionPoe2.BallistaKneel. Doryani's constant lightning has a clip in stance4 of his .act alone, the floating mech's return
+    /// (mech_return_start_01); the server does not serve that part of his fight.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Steps = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["GSVoodooKingRitual"] = "EASVoodooKingSummonEffigy", ["GAVQCBloodWavesVampDash"] = "EASVQCBloodWaves", ["GSPrisonerKneel"] = "",
+        ["GSDoryaniHumanBossConstantLightning"] = "",
+    };
+
+    /// <summary>The step that follows a move of the boss, or null.</summary>
+    public static string? StepAfter(Boss b, Move m) => Steps.FirstOrDefault(s => s.Value == m.Effect && b.Skills?.Any(k => k.Effect == s.Key) == true).Key;
+
+    /// <summary>How often the AI picks a move among the ready ones: the basic attack 4, the rest 2 (ours, as B2's), a step of the fight never.</summary>
+    public static int Weight(Move m) => Steps.ContainsKey(m.Effect) ? 0 : m.Kind == MoveKind.Melee && m.CooldownMs == 0 ? 4 : 2;
 
     // ---- Rewards and tiers ---------------------------------------------------------------------------------------
 
@@ -449,11 +655,21 @@ public static class Poe2BossesLate
 
     static int EnvInt(string name) => int.TryParse(Environment.GetEnvironmentVariable(name), out int v) ? v : 0;
 
-    /// <summary>The kind of the placement in an area ("act4", "interlude", "trial", "map", "pinnacle"), null elsewhere.</summary>
+    /// <summary>The kind of the placement in an area ("act4", "act5", "interlude", "trial", "map", "pinnacle"), null elsewhere.</summary>
     public static string? KindIn(Boss b, string area) =>
         b.Areas.FirstOrDefault(a => string.Equals(a.Area, area, StringComparison.OrdinalIgnoreCase))?.Kind;
 
     /// <summary>Life and damage more for a placement: the map boss scaling in maps, none elsewhere.</summary>
     public static (double Life, double Damage) PlacementMore(Boss b, string area) =>
         KindIn(b, area) == "map" ? (1 + MapBossLifePercent / 100.0, 1 + MapBossDamagePercent / 100.0) : (1, 1);
+
+    /// <summary>A boss as it is placed in an area, with that placement's life and damage. Its skills hit by its attack's damage.</summary>
+    public static Protocol.Instance.Poe2Monster Placed(Protocol.Instance.Poe2Monster m, Boss b, string area)
+    {
+        var (life, damage) = PlacementMore(b, area);
+        Poe2Monsters.Attack? More(Poe2Monsters.Attack? a) => a is null ? null : a with
+            { MinimumDamage = (int)Math.Max(0, Math.Round(a.MinimumDamage * damage)), MaximumDamage = (int)Math.Max(0, Math.Round(a.MaximumDamage * damage)) };
+        return (life, damage) == (1, 1) ? m
+            : m with { Object = m.Object with { Life = (uint)Math.Max(1, Math.Round(m.Object.Life * life)) }, Attack = More(m.Attack), Ranged = More(m.Ranged) };
+    }
 }

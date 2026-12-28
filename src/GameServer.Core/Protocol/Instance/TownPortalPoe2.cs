@@ -49,7 +49,8 @@ public static class TownPortalPoe2
     /// set by S→C 0x96, not by the cast), so the server ignores a press until then.</summary>
     public const double CastLockSeconds = 2.2097136974334719;
 
-    /// <summary>The portal's item: a Portal Scroll used from the inventory opens the same portal (one is spent).</summary>
+    /// <summary>A Portal Scroll used from the inventory opens the same portal (one is spent). The game has the item type but gives
+    /// none out (the user, 2026-12-25), and neither do we; a save from before may hold some.</summary>
     public const string PortalScrollType = "Metadata/Items/Currency/CurrencyPortal";
 
     public static bool IsCreate(ReadOnlySpan<byte> m) =>

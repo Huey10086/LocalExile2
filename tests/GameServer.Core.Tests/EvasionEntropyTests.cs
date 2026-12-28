@@ -4,7 +4,7 @@ namespace GameServer.Core.Tests;
 
 public class EvasionEntropyTests
 {
-    sealed class Draws(params int[] values) : Random
+    sealed class Draws(params int[] values) : SteadyRandom
     {
         public int Calls;
         public override int Next(int maxValue)

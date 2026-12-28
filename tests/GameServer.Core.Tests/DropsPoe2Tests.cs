@@ -26,8 +26,8 @@ public class DropsPoe2Tests
         ["Base", "LocalStats", "Mods", "Sockets"], ItemClass: 5, ClassName: "Ring", Tags: ["default", "ring"]);
     static readonly Poe2Items.ItemType Club = new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1", 2040, "Wooden Club",
         0x2a2a2a2a, 1, 3, 1, 4001, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Mace", Tags: ["default", "ring"]);
-    static readonly Poe2Items.ItemType Sword = new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1", 2100, "Shortsword",
-        0x2e2e2e2e, 1, 3, 1, 4005, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Sword");
+    static readonly Poe2Items.ItemType Hatchet = new("Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/FourOneHandAxe1", 2100, "Dull Hatchet",
+        0x2e2e2e2e, 1, 3, 1, 4005, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Axe");
     static readonly Poe2Items.ItemType LifeFlask = new("Metadata/Items/Flasks/FourFlaskLife1", 2623, "Lesser Life Flask", 0x31313131, 1, 2, 1, 5001,
         ["Base", "Mods", "Charges", "Flask"], Tags: ["default", "ring"], Flask: new(1, 50, 0, 30, 60, 10));
     static readonly Poe2Items.ItemType Charm = new("Metadata/Items/Flasks/FourCharm8", 2648, "Ruby Charm", 0x32323232, 1, 1, 5, 5002,
@@ -48,7 +48,7 @@ public class DropsPoe2Tests
 
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types = new[]
     {
-        Wisdom, TransmuteShard, Transmute, Augment, Regal, Exalted, Chaos, Divine, Alteration, Gold, Ring, Club, Sword, LifeFlask, Charm,
+        Wisdom, TransmuteShard, Transmute, Augment, Regal, Exalted, Chaos, Divine, Alteration, Gold, Ring, Club, Hatchet, LifeFlask, Charm,
         UncutType(Skill1, 1), UncutType(Skill2, 4), UncutType(Skill5, 15), UncutType(Skill15, 62), UncutType(Skill16, 62), UncutType(Support1, 1), UncutType(Spirit4, 11),
     }.ToDictionary(t => t.Id);
 
@@ -126,7 +126,7 @@ public class DropsPoe2Tests
         Assert.InRange(Share(i => currency.Contains(i.TypeHash)), 0.23, 0.27);
         Assert.InRange(Share(i => i.TypeHash == LifeFlask.Hash), 0.04, 0.06);
         Assert.InRange(Share(i => i.TypeHash == Charm.Hash), 0.015, 0.035);
-        Assert.DoesNotContain(items, i => i.TypeHash == Sword.Hash);         // an unreleased class
+        Assert.DoesNotContain(items, i => i.TypeHash == Hatchet.Hash);       // an unreleased class
         Assert.DoesNotContain(items, i => i.TypeHash == Alteration.Hash);    // PoE1's currency
     }
 
@@ -157,17 +157,18 @@ public class DropsPoe2Tests
     [Fact]
     public void Gear_rarity_grows_with_item_rarity()
     {
-        Assert.Equal((70.0, 24.0, 6.0), Poe2Currency.DropRarityChances(0));
-        var rare = Poe2Currency.DropRarityChances(167);
-        Assert.Equal(16.02, rare.Rare, 2);
-        Assert.Equal(64.08, rare.Magic, 2);
-        Assert.Equal((0.0, 4.0, 96.0), Poe2Currency.DropRarityChances(1500));
-        Assert.Equal((0.0, 94.0, 6.0), Poe2Currency.DropRarityChances(0, ItemRarity.Magic));
-        Assert.Equal((70.0, 30.0, 0.0), Poe2Currency.DropRarityChances(0, maximum: ItemRarity.Magic));
+        static (double, double, double) Two((double Normal, double Magic, double Rare) c) => (Math.Round(c.Normal, 2), Math.Round(c.Magic, 2), Math.Round(c.Rare, 2));
+        Assert.Equal((61.24, 32.1, 6.66), Two(Poe2Currency.DropRarityChances(0)));
+        Assert.Equal((80.62, 16.05, 3.33), Two(Poe2Currency.DropRarityChances(-50)));
+        Assert.Equal((100.0, 0.0, 0.0), Two(Poe2Currency.DropRarityChances(-100)));
+        Assert.Equal((0.0, 82.22, 17.78), Two(Poe2Currency.DropRarityChances(167)));    // a rare monster: just no normal ones
+        Assert.Equal((0.0, 0.0, 100.0), Two(Poe2Currency.DropRarityChances(1500)));
+        Assert.Equal((0.0, 93.34, 6.66), Two(Poe2Currency.DropRarityChances(0, ItemRarity.Magic)));
+        Assert.Equal((61.24, 38.76, 0.0), Two(Poe2Currency.DropRarityChances(0, maximum: ItemRarity.Magic)));
 
         var drops = Enumerable.Range(0, 4000).Select(seed => Poe2Drops.RollGear(Types, 10, 0, new Random(seed), Mods)!).ToList();
-        Assert.InRange(drops.Count(d => d.Rarity == ItemRarity.Rare) / 4000.0, 0.045, 0.075);
-        Assert.InRange(drops.Count(d => d.Rarity == ItemRarity.Magic) / 4000.0, 0.21, 0.27);
+        Assert.InRange(drops.Count(d => d.Rarity == ItemRarity.Rare) / 4000.0, 0.051, 0.083);
+        Assert.InRange(drops.Count(d => d.Rarity == ItemRarity.Magic) / 4000.0, 0.291, 0.351);
         // A rare has Rarity.datc64's 4–6 mods, 4 the most often; a magic one 1–2.
         var counts = drops.Where(d => d.Rarity == ItemRarity.Rare).Select(d => d.Mods.Count(m => m.Section == ModSection.Explicit)).ToList();
         Assert.All(counts, c => Assert.InRange(c, 4, 6));
@@ -181,7 +182,7 @@ public class DropsPoe2Tests
         var flasks = Enumerable.Range(0, 1000).Select(seed => Poe2Drops.RollFlask(Types, 10, 1500, new Random(seed), Mods, charm: false)!).ToList();
         Assert.All(flasks, f => Assert.NotEqual(ItemRarity.Rare, f.Rarity));
         Assert.Contains(flasks, f => f.Rarity == ItemRarity.Magic);
-        Assert.All(flasks, f => Assert.Equal(LifeFlask.Flask!.MaxCharges, f.Charges));
+        Assert.All(flasks, f => Assert.Equal(0, f.Charges));   // "Flasks can only hold charges while in a Flask slot"
         Assert.Null(Poe2Drops.RollFlask(Types, 4, 0, new Random(1), Mods, charm: true));   // the Ruby Charm drops from 5
         Assert.Equal(Charm.Hash, Poe2Drops.RollFlask(Types, 5, 0, new Random(1), Mods, charm: true)!.TypeHash);
     }
@@ -300,6 +301,33 @@ public class DropsPoe2Tests
         Assert.All(jewels, j => Assert.Equal((byte)25, j.ItemLevel));
     }
 
+    // The 16 waystones at the client's drop levels: tier 1 at 58, then 66 to 80 (64 + tier, the map's area level).
+    [Theory]
+    [InlineData(65, 1)]
+    [InlineData(69, 5)]
+    [InlineData(80, 16)]
+    public void No_ordinary_kill_or_chest_gives_a_waystone_above_the_maps_tier(int level, int tier)
+    {
+        var types = Types.Values.Concat(Enumerable.Range(1, 16).Select(t => Socketable("Maps/MapKeyTier" + t, 800 + t, t == 1 ? 58 : 64 + t, "Base", "Mods")))
+            .ToDictionary(t => t.Id);
+        var tiers = types.Values.Where(t => t.Id.Contains("MapKeyTier")).ToDictionary(t => t.Hash, t => int.Parse(t.Id.Split("Tier")[1]));
+        var tables = new Poe2DropTables(types, Gems, Mods);
+        void Check(int itemLevel, Func<Random, IEnumerable<Item>> roll)
+        {
+            var drops = Enumerable.Range(0, 3000).SelectMany(seed => roll(new Random(seed))).ToList();
+            var dropped = drops.Where(d => tiers.ContainsKey(d.TypeHash)).ToList();
+            Assert.Equal(Enumerable.Range(1, tier), dropped.Select(d => tiers[d.TypeHash]).Distinct().Order());
+            Assert.All(dropped, d => Assert.Equal(itemLevel, d.ItemLevel));
+            Assert.All(drops.Where(d => d.TypeHash == Ring.Hash), d => Assert.Equal(itemLevel, d.ItemLevel));   // its gear keeps the higher level
+        }
+        foreach (var rarity in new[] { MonsterRarity.Normal, MonsterRarity.Magic, MonsterRarity.Rare, MonsterRarity.Unique })
+        {
+            var kill = Poe2Drops.ForMonster(level, rarity) with { ItemQuantity = 9900, WaystoneChance = 100 };
+            Check(kill.ItemLevel, random => Poe2Drops.Roll(tables, kill, random));
+        }
+        Check(level, random => Poe2Drops.RollItems(tables, new(level, Source: Poe2DropSource.Chest), 10, 0, random));
+    }
+
     [Fact]
     public void Without_socketables_in_the_item_types_the_rolls_are_unchanged()
     {
@@ -312,7 +340,7 @@ public class DropsPoe2Tests
 
     static readonly Poe2UniquePool Uniques = new(
         [new Poe2UniqueDrop("Global Ring", Ring.Id), new Poe2UniqueDrop("Late Club", Club.Id, DropLevel: 30),
-         new Poe2UniqueDrop("Boss Ring", Ring.Id, Weight: 5, OnlyFrom: "Metadata/Monsters/Hags/UrchinHagBoss"),
+         new Poe2UniqueDrop("Boss Ring", Ring.Id, Weight: 5, OnlyFrom: ["Metadata/Monsters/Hags/UrchinHagBoss"]),
          new Poe2UniqueDrop("Unknown Base", "Metadata/Items/Rings/FourRing99")],
         (u, level, _) => Poe2Items.Create(Ring) with { Rarity = ItemRarity.Unique, ItemLevel = (byte)level, NameWords = [(uint)u.Name.Length] });
 
@@ -325,13 +353,13 @@ public class DropsPoe2Tests
         Assert.Equal(["Global Ring", "Late Club"], Poe2Drops.UniquesAt(tables, 30).Select(u => u.Name));
         Assert.Equal(["Global Ring", "Boss Ring"], Poe2Drops.UniquesAt(tables, 10, "Metadata/Monsters/Hags/UrchinHagBoss").Select(u => u.Name));
 
-        // Rare monsters (+167 % rarity): about one gear drop in 150 is a unique (UniqueChance 0.25 % × 2.67).
+        // Rare monsters (+167 % rarity): about one gear drop in 310 is a unique (Poe2ItemFind.Counted 0.12 % × 2.67).
         var drops = Enumerable.Range(0, 3000).SelectMany(seed => Poe2Drops.Roll(tables, Poe2Drops.ForMonster(10, MonsterRarity.Rare), new Random(seed))).ToList();
         int uniques = drops.Count(i => i.Rarity == ItemRarity.Unique), gear = drops.Count(i => i.Components.Contains("Mods"));
-        Assert.InRange(uniques / (double)gear, 0.002, 0.015);
+        Assert.InRange(uniques / (double)gear, 0.0012, 0.0062);
         Assert.All(drops.Where(i => i.Rarity == ItemRarity.Unique), i => Assert.Equal((uint)"Global Ring".Length, Assert.Single(i.NameWords)));
         // A boss's own unique only from that boss.
-        var beira = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables,
+        var beira = Enumerable.Range(0, 1500).SelectMany(seed => Poe2Drops.Roll(tables,
             Poe2Drops.ForMonster(10, MonsterRarity.Unique, varietyId: "Metadata/Monsters/Hags/UrchinHagBoss"), new Random(seed))).ToList();
         Assert.Contains(beira, i => i.Rarity == ItemRarity.Unique && i.NameWords.SequenceEqual([(uint)"Boss Ring".Length]));
     }
@@ -382,7 +410,7 @@ public class DropsPoe2Tests
 
     [Theory]
     [InlineData("Metadata/Monsters/Hags/UrchinHag1", "G1_2", new uint[] { 1, 2 })]
-    [InlineData(Hag, "G1_2", new uint[] { 1, 2, 3 })]
+    [InlineData(Hag, "G1_2", new uint[] { 3 })]                  // a boss's own come first (Poe2UniquePool.OwnFirst)
     [InlineData("Metadata/Monsters/Hags/UrchinHag1", Grelwood, new uint[] { 1, 2, 4 })]
     public void A_kill_drops_the_uniques_of_its_monster_and_of_the_area_it_happened_in(string monster, string area, uint[] words)
     {
@@ -413,6 +441,56 @@ public class DropsPoe2Tests
         var words = Enumerable.Range(0, 3000).Select(seed => Poe2Shops.Gamble(RingTypes, gamble, 100, new Random(seed), uniques: pool)!)
             .Where(i => i.Rarity == ItemRarity.Unique).Select(i => i.NameWords[0]).Distinct().Order();
         Assert.Equal([1u, 2u], words);
+    }
+
+    [Fact]
+    public void A_boss_with_uniques_of_its_own_drops_one_of_those_as_far_as_the_level_reaches()
+    {
+        const string boss = "Metadata/Monsters/Hags/UrchinHagBoss";
+        var pool = Uniques with { Drops = [.. Uniques.Drops.Select(u => u.OnlyFrom is null ? u : u with { DropLevel = 20 })] };
+        string[] From(Poe2UniquePool uniques, int level, string source) => [.. Enumerable.Range(0, 200)
+            .Select(seed => Poe2Drops.RollUnique(Tables with { Uniques = uniques }, level, new Random(seed), source)!.NameWords[0] == "Boss Ring".Length ? "own" : "any").Distinct().Order()];
+        Assert.Equal(["own"], From(pool, 20, boss));
+        Assert.Equal(["any"], From(pool, 19, boss));
+        Assert.Equal(["any"], From(pool, 20, "Metadata/Monsters/Other"));
+        Assert.Equal(["any", "own"], From(pool with { OwnFirst = false }, 20, boss));
+    }
+
+    // With the real tables at level 80. LE2_BOSS_UNIQUES names a file for the measurement; without it fewer kills are made.
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public void A_bosss_kill_gives_one_of_its_uniques_more_often_with_rarity()
+    {
+        if (!ItemWorldPoe2.Ready) return;
+        string? file = Environment.GetEnvironmentVariable("LE2_BOSS_UNIQUES");
+        var lines = new List<string>();
+        var pool = ItemWorldPoe2.Uniques.DropPool(ItemWorldPoe2.Types);
+        var words = ItemWorldPoe2.Uniques.All.Where(u => u.Word is not null).DistinctBy(u => u.Word).ToDictionary(u => u.Word!.Value, u => u.Name);
+        double Measure(bool ownFirst, int rarity, int kills)
+        {
+            var tables = new Poe2DropTables(ItemWorldPoe2.Types, null, ItemWorldPoe2.Mods, pool with { OwnFirst = ownFirst });
+            int own = 0, any = 0, all = 0;
+            foreach (var (boss, varieties, uniques) in Poe2Uniques.BossUniques)
+                for (int seed = 0; seed < kills; seed++)
+                {
+                    var names = Poe2Drops.Roll(tables, Poe2Drops.ForMonster(80, MonsterRarity.Unique, playerRarity: rarity, varietyId: varieties[0]), new Random(seed * 31 + boss.Length))
+                        .Where(i => i.Rarity == ItemRarity.Unique).Select(i => words[i.NameWords[0]]).ToList();
+                    if (ownFirst) Assert.All(names, n => Assert.Contains(n, uniques));
+                    if (names.Count > 0) any++;
+                    if (names.Any(uniques.Contains)) own++;
+                    all++;
+                }
+            lines.Add($"own first {ownFirst}, rarity {rarity} %: {all} kills, a unique in {100.0 * any / all:F2} %, one of its own in {100.0 * own / all:F2} %");
+            return (double)own / all;
+        }
+        int each = file is null ? 60 : 1000;
+        double plain = Measure(true, 0, each), more = Measure(true, 100, each), before = Measure(false, 0, each);
+        if (file is not null) Measure(false, 100, each);      // for the list alone
+        // What each boss can give of its own where it stands.
+        foreach (var b in Poe2Uniques.BossUniques)
+            lines.Add($"{b.Boss}: " + string.Join(", ", b.Uniques.Select(n => $"{n} {pool.Drops.FirstOrDefault(d => d.Name == n)?.DropLevel.ToString() ?? "not in the pool"}")));
+        if (file is not null) File.WriteAllLines(file, lines);
+        Assert.True(more > plain && plain > before, string.Join("\n", lines));
     }
 
     [Fact]

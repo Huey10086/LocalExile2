@@ -94,9 +94,9 @@ public class ClientMessagesPoe2Tests
     public void A_friend_answer_is_measured_by_its_wide_string()
     {
         // u8 route, wstr "Bob" (3 one-byte characters), u8, u8; then a 0x1ac.
-        var messages = SplitWire("020000" + "0003426F62" + "0100" + "01AC00", out _);
+        var messages = SplitWire("009D00" + "0003426F62" + "0100" + "01AC00", out _);
 
-        Assert.Equal(["0200000003426F620100", "01AC00"], messages);
+        Assert.Equal(["009D000003426F620100", "01AC00"], messages);
         Assert.Equal("Bob", Poe2ClientMessages.ReadFriendAnswer(Convert.FromHexString(messages[0])));
     }
 
@@ -186,7 +186,7 @@ public class ClientMessagesPoe2Tests
             .Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
 
         var (x, y) = session.Walk.Cell(1);
-        Assert.Contains(InstanceSkillsPoe2.ActionStarted(0x1000, x, y, x, y + 3, 0x102, 0x0400), starts);
+        Assert.Contains(InstanceSkillsPoe2.ActionStarted(0x1000, x, y, x, y + 3, 0x102, 0x0400, sequence: 0x8002), starts);
     }
 
     static readonly byte[] DodgeUse = Convert.FromHexString("01A500000001030400FF0000000007FFFFFFE8");

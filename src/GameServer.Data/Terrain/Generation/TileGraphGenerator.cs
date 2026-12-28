@@ -54,7 +54,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         var grid = _grid!;
         int bx = _ox, by = _oy;
         // 0x14203ece0: the TileSet's post-unique tiles.
-        PostUniqueTiles.Run(rng, grid, bx, by, Graph.Width, Graph.Height, Store, notes);
+        PostUniqueTiles.Run(rng, grid, 0, 0, grid.Width, grid.Height, Store, notes);
         // 0x142049d10 → 0x142044f30: per subgraph the outer ground (0x14201db80, needs the master's OuterGroundType) and
         // the outer buffer (0x14201ffa0).
         if (master.TryGetValue("OuterGroundType", out var outerGround))
@@ -63,7 +63,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
             // no height fixing.
             var ground = files.Ground(TerrainText.Resolve(masterPath, outerGround)) ?? throw new FileNotFoundException(outerGround);
             DungeonTiler.OuterGroundStart(grid, DungeonTiler.OuterTile(files, fills, ground),
-                (bx, by, bx + Graph.Width, by + Graph.Height), fixHeights: false);
+                (bx, by, bx + Graph.Width, by + Graph.Height), fixHeights: false, master);
         }
         if (_margins != (0, 0, 0, 0))
             new OuterBuffer(files, rng, new OuterBuffer.View(grid), bx, by, bx + Graph.Width, by + Graph.Height, Store, fills, notes).Run();
@@ -206,7 +206,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         grounds.FillUnset(GraphGround(Graph.DefaultGround), GraphGround(Graph.TopGround), GraphGround(Graph.BottomGround), levels);
         if (tiling.EdgePointTiles.Count != 0)
         {
-            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes);
+            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes)
+                { PoolHasTiles = PoolHasTiles, PoolCandidates = PoolCandidates };
             grounds.EdgePoints(tiling.EdgePointTiles, edgePoints, sideFill.FillSide);
         }
         grounds.Unlock();
@@ -215,7 +216,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         // (0x141fef240) is still idle: the levels are not stored yet (2_6_2 seed 1814151108's shrine keeps trims1).
         var roomSet = new DungeonRoomSet(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
         var placer = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store,
-            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes);
+            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes)
+        { PoolHasTiles = PoolHasTiles, PoolCandidates = PoolCandidates };
         AreaUniqueRooms(placer);
         Shrines(roomSet, placer);
         PreUniqueRooms(roomSet, placer);
@@ -233,7 +235,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         if (gftPath is null) throw new InvalidOperationException("Cannot tilise blank: Fill tile list is not specified");
         LevelGenerator.FillStarting?.Invoke(grid, _ox, _oy, Graph.Width, Graph.Height);
         var fills = files.FillTiles(gftPath);
-        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes) { TilePlaced = painter };
+        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes)
+        { TilePlaced = painter, PoolHasTiles = PoolHasTiles, PoolCandidates = PoolCandidates };
         fill.Run();
         overlays.FillEntry = (x, y, g, open) => fill.FillEntry(x, y, g, open);
         foreach (var pass in passes.Where(p => (p.Passes & 2) != 0)) overlays.Run(pass, saveTiles: true);
@@ -275,6 +278,10 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
                 if (!_grid!.Inside(x + u + _ox, y + v + _oy) || _grid[x + u + _ox, y + v + _oy] is not null) return false;
         return true;
     }
+
+    // The second store of 1.0 0x1423e8f70 (0x141fe89e0 before), which tilises every room placed here: a league room's own tiles (StoneCircle).
+    bool PoolHasTiles() => Pool?.HasTiles == true;
+    List<(TileDef Tile, int Orientation, int Weight)> PoolCandidates(string tag, TileKey key) => Pool?.Candidates(files, tag, key) ?? [];
 
     /// <summary><c>0x142115390</c>: with rows in the pool, the openings once; the rows in order, while the share (+0x144)
     /// lasts, each place a room (<c>0x142115680</c>): its only room, else its rooms shuffled (<c>Next(count)</c>, then

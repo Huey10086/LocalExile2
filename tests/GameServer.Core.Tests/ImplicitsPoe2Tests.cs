@@ -143,9 +143,9 @@ public class ImplicitsPoe2Tests
             // Magic and rare drops come unidentified (a Scroll of Wisdom shows them); a normal item is identified.
             Assert.Equal(item.Rarity == ItemRarity.Normal, item.Identified);
         }
-        // 6 % rare, 24 % magic (ours)
-        Assert.InRange(counts[ItemRarity.Rare], 70, 170);
-        Assert.InRange(counts[ItemRarity.Magic], 400, 570);
+        // 6.66 % rare, 32.1 % magic of 2000 (Poe2ItemFind.Counted)
+        Assert.InRange(counts[ItemRarity.Rare], 78, 189);
+        Assert.InRange(counts[ItemRarity.Magic], 538, 746);
     }
 
     [Fact]
@@ -204,7 +204,8 @@ public class ImplicitsPoe2Tests
         var saved = new List<IReadOnlyList<SavedItem>>();
         var session = InWorld([new SavedItem(Main, 0, 0, LazuliRing.Hash, 1, Implicits: [new(10576, [27])]),
             new SavedItem(Main, 1, 0, IronRing.Hash, 1, Rarity: 2, Mods: [new(Strength.Hash, [6]), new(Mana.Hash, [12])],
-                Implicits: [new(6949, [1, 4])], Name: [Dire.Hash, Bind.Hash])], saved);
+                Implicits: [new(6949, [1, 4])], Name: [Dire.Hash, Bind.Hash]),
+            new SavedItem(InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.Weapon1Row), 0, 0, Wand.Hash, 1)], saved);
 
         var lazuli = session.MainInventory.Single(e => e.Item.TypeHash == LazuliRing.Hash).Item;
         Assert.Equal(27, lazuli.Mods.Single().Values.Single());

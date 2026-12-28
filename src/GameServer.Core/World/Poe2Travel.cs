@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.World;
@@ -26,6 +25,11 @@ namespace GameServer.Core.World;
 /// </summary>
 public static class Poe2Travel
 {
+    /// <summary>The Desert Map near Asala, an NPC object: its click opens the World panel for the caravan
+    /// (<see cref="InstanceWaypointsPoe2.CaravanMode"/>). Its NPCTalk rows "Travel to ..." are no options to pick: they have
+    /// no script, only the line spoken.</summary>
+    public const string MapTable = "Metadata/Terrain/Gallows/Act2/2_town/Objects/MapTable", MapTableSeen = "MapTableIntroductionSeen";
+
     /// <summary>C→S 0x143: the caravan stop picked on the World panel (u8 route, u8 CaravanStops row).</summary>
     public const ushort CaravanStopId = 0x143;
     public const int CaravanStopLength = 4;
@@ -46,10 +50,19 @@ public static class Poe2Travel
         /// <summary>The stop row <paramref name="index"/>, or null.</summary>
         public Stop? At(int index) => index >= 0 && index < Stops.Count ? Stops[index] : null;
 
+        /// <summary>The stop by the area <paramref name="area"/>, or null.</summary>
+        public Stop? By(string? area) => area is null ? null : Stops.FirstOrDefault(s => s.Area == area);
+
+        /// <summary>The flags of the other stops among <paramref name="flags"/> once the caravan stands at <paramref name="stop"/>. They
+        /// go: a flag says where the caravan stands. Inferred: the map table's "Travel to the Sandstorm" (NPCTalk) is offered without
+        /// InSandstormTown alone, and QuestStates 137 "You have returned to the Sandstorm" needs nothing but it.</summary>
+        public IReadOnlyList<string> FlagsLeft(Stop stop, IEnumerable<string> flags) =>
+            [.. flags.Where(f => f != stop.QuestFlag && Stops.Any(s => s.QuestFlag == f))];
+
         /// <summary>The stop a player coming from <paramref name="area"/> left the caravan at: the stop by that area, or the
         /// one that reaches it.</summary>
         public Stop? Serving(string? area) =>
-            area is null ? null : Stops.FirstOrDefault(s => s.Area == area) ?? Stops.FirstOrDefault(s => s.Also?.Contains(area) == true);
+            area is null ? null : By(area) ?? Stops.FirstOrDefault(s => s.Also?.Contains(area) == true);
     }
 
     /// <summary>The caravan served (Act 2's), or null without Game_POE2_LATER_ACTS or the game's CaravanStops.</summary>
@@ -58,9 +71,6 @@ public static class Poe2Travel
     /// <summary>Whether the Gateway serves the later acts (Game_POE2_LATER_ACTS=1); the sessions' travel goes by their own
     /// <see cref="Protocol.Instance.InstanceSessionPoe2.LaterActsTravel"/>.</summary>
     public static bool Enabled { get; set; }
-
-    /// <summary>Where each character's caravan is parked (CaravanStops row), by character name; in memory.</summary>
-    public static readonly ConcurrentDictionary<string, int> Parked = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The area a 0x143 in <paramref name="here"/> travels to: the stop's area, when <paramref name="here"/> is the
     /// caravan's town, the row exists and its area is served; else null with the reason. The stop's quest flag is set by
@@ -74,12 +84,79 @@ public static class Poe2Travel
         return (to, $"caravan stop {stop}");
     }
 
+    /// <summary>The flag with which the client goes to the sandstorm (<see cref="StaysAboard"/>) instead of the stop by G2_2.</summary>
+    public const string SandstormStopFlag = "AncientGateKeyHeld";
+
+    /// <summary>The stop a 0x143 in <paramref name="here"/> takes the caravan to with the player still aboard, or null: one with
+    /// a quest flag whose area is no level. That is row 3, G2_3s (WorldAreas: no topologies), the sandstorm at the Halani
+    /// Gates, where the horn is blown in the caravan itself. The client sends it for the gates' pin: StopCaravanTown
+    /// (0x141815a90 in build 27491293) puts the stop of area hash 0xee53 (G2_3s) in the place of 0x9539's (G2_2) while the
+    /// character has the quest flag of hash 0xc4ecae23 (AncientGateKeyHeld, the horn).</summary>
+    public static Stop? StaysAboard(Poe2Areas.Area? here, int stop) =>
+        Current is { } caravan && here?.Id == caravan.Town && caravan.At(stop) is { QuestFlag: not null } s && Poe2Areas.ById(s.Area) is null ? s : null;
+
     /// <summary>The area a 0x5b from the town <paramref name="here"/> travels to without a waypoint: one of the town's
     /// own connections that is served (not the town itself); else null.</summary>
     public static Poe2Areas.Area? TownConnection(Poe2Areas.Area? here, ushort destination)
     {
         if (here is not { Town: true } || destination == here.Hash) return null;
         return Poe2Areas.ByHash(destination) is { } to && here.Connections.Contains(to.Id) ? to : null;
+    }
+
+    /// <summary>The RequiredFlags of a town's destinations that nothing on the server sets before the area is entered: the Act 2
+    /// Expedition area's three (its quests are not built) and NEVER_SET (G2_11, which the game itself never opens). Travel that
+    /// lacks only these stays open and is logged, so that nobody is shut out by what the server does not have.</summary>
+    public static readonly IReadOnlySet<string> UnsetFlags = new HashSet<string>(StringComparer.Ordinal)
+        { "NEVER_SET", "ExpeditionQuestDesharComplete", "ExpeditionQuestTheBonePitsComplete", "ExpeditionQuestKethComplete" };
+
+    /// <summary>Whether a character with <paramref name="flags"/> may travel from the town <paramref name="here"/> to
+    /// <paramref name="to"/> (WorldAreas RequiredFlags: "Travel to Arastas" needs G4CaptainSpearPiecesAcquiredSeen), with the
+    /// words for the log when it is refused or let through without them. Ours: a character that has been there, in an area
+    /// behind it or in a later act has passed the place and is let through (<paramref name="entered"/>: the flags entering an
+    /// area sets), and so is one that lacks <see cref="UnsetFlags"/> only.</summary>
+    public static (bool Open, string? Why) Gate(Poe2Areas.Area here, Poe2Areas.Area to, IReadOnlySet<string> flags, Func<string, IReadOnlyList<string>> entered)
+    {
+        var missing = (to.RequiredFlags ?? []).Where(f => !flags.Contains(f)).ToList();
+        if (missing.Count == 0) return (true, null);
+        string lacks = $"{here.Id} to {to.Id} without {string.Join(", ", missing)}";
+        bool Seen(string area) => entered(area).Any(flags.Contains);
+        var passed = new[] { to.Id }.Concat(to.Connections.Where(c => !here.Connections.Contains(c) && Poe2Areas.ById(c) is not { Town: true }))
+            .Concat(Poe2Areas.LaterActs.Where(a => !a.Town && a.Act > to.Act).Select(a => a.Id)).FirstOrDefault(Seen);
+        if (passed is not null) return (true, $"{lacks}: let through, the character was in {passed}");
+        return missing.All(UnsetFlags.Contains) ? (true, $"{lacks}: let through, the server never sets that") : (false, $"{lacks}: refused");
+    }
+
+    /// <summary>Act 4's port, from which the ship sails.</summary>
+    public const string Port = "G4_town";
+
+    /// <summary>The area a 0x5b from the ship's World panel (<see cref="InstanceWaypointsPoe2.ShipMode"/>) sails to from
+    /// <paramref name="here"/>: the port, or where the port's own pins lead (<see cref="TownConnection"/>); else null. Makoru and
+    /// her crew have "Set Sail" at the other docks too, without a condition on the area. That their panel's pin sends 0x5b, as
+    /// the port's does, is inferred.</summary>
+    public static Poe2Areas.Area? ShipDestination(Poe2Areas.Area? here, ushort destination)
+    {
+        if (destination == here?.Hash || Poe2Areas.ById(Port) is not { } port) return null;
+        return destination == port.Hash ? port : TownConnection(port, destination);
+    }
+
+    /// <summary>How a player gets from <paramref name="from"/> to its connection <paramref name="to"/>: by an exit, off the
+    /// parked caravan or by the town's World panel; null: not at all.</summary>
+    public static string? WayTo(Poe2Areas.Area from, Poe2Areas.Area to, IReadOnlyList<AreaTransitionObjectPoe2> exits, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        if (exits.Any(e => e.InAreaTarget is null && e.DestinationHash16 == to.Hash)) return "exit";
+        if (Current is { } caravan && caravan.Town == from.Id && caravan.Serving(to.Id) is not null)
+            return CaravanExit(from, objects, to.Id) is null ? null : "caravan";
+        return TownConnection(from, to.Hash) is null ? null : "World panel";
+    }
+
+    /// <summary>Where a player goes whose area <paramref name="failed"/> has no level, the first choice first: an endgame
+    /// map's hub, else the towns it connects to, its act's town and Act 1's camp; never the area itself.</summary>
+    public static IReadOnlyList<Poe2Areas.Area> RescueTowns(Poe2Areas.Area failed)
+    {
+        IEnumerable<Poe2Areas.Area?> towns = Poe2Areas.EndgameAreas.Any(a => a.Hash == failed.Hash) ? [Poe2Endgame.Hub]
+            : [.. failed.Connections.Select(Poe2Areas.ById).Where(a => a is { Town: true }),
+                .. Poe2Areas.LaterActs.Where(a => a.Town && a.Act == failed.Act)];
+        return [.. towns.Append(Poe2Areas.ById("G1_town")).OfType<Poe2Areas.Area>().Where(a => a.Hash != failed.Hash).DistinctBy(a => a.Hash)];
     }
 
     const string ArrivalType = "Metadata/MiscellaneousObjects/AreaTransition_Auto";
@@ -125,7 +202,7 @@ public static class Poe2Travel
     }
 
     // The caravan town's own objects.
-    const string TownObjects = "Metadata/Terrain/Gallows/Act2/2_town/Objects/";
+    internal const string TownObjects = "Metadata/Terrain/Gallows/Act2/2_town/Objects/";
 
     /// <summary>One of the caravan's ExitTransition objects: its connection index, the object, and whether it stands at
     /// the side ramp (else the council ramp).</summary>
@@ -176,18 +253,45 @@ public static class Poe2Travel
         return new AreaTransitionObjectPoe2(first.X, first.Y, to.Hash, Index: town.Town ? 0 : null, Rotation: first.Rotation, Model: first.Model);
     }
 
-    /// <summary>Where a player appears when Act 1's rules find no place (no exit back, wave 90): an arrival marker on
-    /// walkable ground, else by the area's waypoint, else where the row boat lands (<see cref="LandingType"/>), else by its
-    /// first exit, else by its first NPC or object, else null.</summary>
+    /// <summary>The portal back to the map device that every endgame map's entrance room places: its player comes out there.</summary>
+    public const string MapPortalType = "Metadata/MiscellaneousObjects/MapReturnPortal";
+
+    /// <summary>Where the crew's row boat lands on an island of Act 4: the shore's crew stands there. The ship lies beside the
+    /// island in the same level (ShipPlugin) with a waypoint of its own, and nothing served leads off it.</summary>
+    public const string RowBoatLanding = LandingType;
+
+    /// <summary>The way from that ship back to Kingsmarch, on its deck.</summary>
+    public const string ShipLadder = "Metadata/QuestObjects/Four_Act4/ShipRopeLadderTransition";
+
+    /// <summary>That ship's own waypoint, on its deck.</summary>
+    public const string ShipWaypoint = "Metadata/Terrain/Gallows/Act4/4_town/Objects/WaypointBoat";
+
+    /// <summary>Where the row boat takes the player on an island with a ship beside it, by the event the option of its crew dispatches
+    /// (NPCTalk "Return to Ship" and "Travel to Shore", <see cref="Poe2QuestTriggers.RulesetEvent"/>). The events belong to the area's
+    /// ruleset, which no client file spells out: the cell beside the deck's waypoint is ours, the shore's is the one the player arrives
+    /// at. Empty where the level lacks either.</summary>
+    public static IReadOnlyDictionary<string, (int X, int Y)> RowBoatWays(IReadOnlyList<Poe2Areas.PlacedObject> objects, Func<int, int, bool>? walkable)
+    {
+        var ways = new Dictionary<string, (int X, int Y)>(StringComparer.Ordinal);
+        if (objects.FirstOrDefault(o => o.Type == ShipWaypoint) is { } deck && objects.FirstOrDefault(o => o.Type == RowBoatLanding) is { } shore)
+            (ways["returntoboat"], ways["rowtoshore"]) = (Near(deck.X, deck.Y, walkable), Near(shore.X, shore.Y, walkable));
+        return ways;
+    }
+
+    /// <summary>Where a player appears when Act 1's rules find no place (no exit back, wave 90): by a map's own portal, else an
+    /// arrival marker on walkable ground, else by the area's waypoint, else where the row boat lands (<see cref="LandingType"/>;
+    /// the ship beside an island has a waypoint of its own type, <see cref="ShipWaypoint"/>), else by its first exit, else by its
+    /// first NPC or object, else null.</summary>
     public static (int X, int Y)? FallbackArrival(IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits,
         Func<int, int, bool>? walkable)
     {
+        if (objects.FirstOrDefault(o => o.Type == MapPortalType) is { } portal) return Near(portal.X, portal.Y, walkable);
         if (objects.FirstOrDefault(o => o.Type == ArrivalType && (walkable is null || walkable(o.X, o.Y))) is { } marker) return (marker.X, marker.Y);
         if (Poe2Areas.WaypointArrival(objects, walkable) is { } byWaypoint) return byWaypoint;
-        // Act 3's town has its own waypoint types (WaypointTimePresent).
-        if (objects.FirstOrDefault(o => o.Type.Contains("/Waypoint", StringComparison.Ordinal)) is { } other) return Near(other.X, other.Y, walkable);
         // An island's exits lead on (the Isle of Kin's to the Volcanic Warrens, at its far end): not where a ship arrives.
+        // Its shore, before the waypoint on the deck of the ship beside it.
         if (objects.FirstOrDefault(o => o.Type == LandingType) is { } landing) return Near(landing.X, landing.Y, walkable);
+        if (objects.FirstOrDefault(o => o.Type.Contains("/Waypoint", StringComparison.Ordinal)) is { } other) return Near(other.X, other.Y, walkable);
         if (exits.FirstOrDefault() is { } exit) return Near(exit.GridX, exit.GridY, walkable);
         // No exit at all (an island reached by boat, G4_6, G4_11_1a, G4_14): by its first NPC, else its first object.
         if ((objects.FirstOrDefault(o => o.Type.StartsWith("Metadata/NPC/", StringComparison.Ordinal)) ?? objects.FirstOrDefault()) is { } any)
@@ -195,10 +299,13 @@ public static class Poe2Travel
         return null;
     }
 
+    // A first object can be far from any ground (a water source behind MapVaalCity's river): the search goes on to it.
+    const int NearestGround = 1000;
+
     static (int X, int Y) Near(int x, int y, Func<int, int, bool>? walkable)
     {
         if (walkable is null) return (x + 8, y);
-        for (int r = 8; r <= 30; r++)
+        for (int r = 8; r <= NearestGround; r++)
             for (int d = -r; d <= r; d++)
                 foreach (var (cx, cy) in new[] { (x + d, y - r), (x + d, y + r), (x - r, y + d), (x + r, y + d) })
                     if (walkable(cx, cy)) return (cx, cy);

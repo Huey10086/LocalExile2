@@ -5,7 +5,7 @@ namespace GameServer.Gateway.Tests;
 
 /// <summary>Where the Gateway puts a player on an Act 4 island (Agents/docs/poe2-island-travel.md), on a made-up level with
 /// the objects of the Isle of Kin's way in and way on (build 27491293, seed 1).</summary>
-[Collection(nameof(LaterActsPoe2Tests))]   // both change the served areas
+[Collection(SharedState.Name)]   // both change the served areas
 public class LaterActsPoe2TestsIslands : IDisposable
 {
     static readonly Poe2Areas.Area Port = new("G4_town", 0xd423, 53, ["G3_town", "G4_1_1"], Town: true, Act: 4),

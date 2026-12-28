@@ -21,7 +21,8 @@ public static class StunPoe2
 {
     public const double LightStunSeconds = 0.5, HeavyStunSeconds = 2, DecayDelaySeconds = 8, DecaySharePerSecond = 0.05;
 
-    /// <summary>A light stun chance under this share of 1 is no chance.</summary>
+    /// <summary>A light stun chance under this share of 1 is no chance: the finished chance, after its scale (KeywordPopups row 57:
+    /// "Chances lower than 15% are treated as 0%"; GameConstants LightStunMinimumChance and ...Player 15).</summary>
     public const double MinimumLightStunChance = 0.15;
 
     /// <summary>The player's hits: physical damage and melee hits each build up 50 % more.</summary>
@@ -35,8 +36,8 @@ public static class StunPoe2
 
     /// <summary>Animation.datc64 rows (1.0.0, build 27347227; HeavyStun was 231 before) the client plays for S→C 0x1fc: TakeHit (a light stun) and
     /// HeavyStun.</summary>
-    public const ushort TakeHitAnimation = 5;
-    public static ushort HeavyStunAnimation => Poe2Build.Is101 ? (ushort)251 : Poe2Build.Is100 ? (ushort)250 : (ushort)231;
+    public const ushort TakeHitAnimation = 5, IdleAnimation = 0;
+    public static ushort HeavyStunAnimation => Poe2Build.Is100 ? Poe2Build.Animation(250) : (ushort)231;
 
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): is_light_stunned (row 18050), is_heavy_stunned
     /// (18051), poise_threshold (17374, virtual: the stun bar's denominator).</summary>
@@ -54,19 +55,26 @@ public static class StunPoe2
     };
 
     /// <summary>A hit's stun damage: its damage at the hit's stun multiplier, times the attacker's physical and melee more.</summary>
-    public static double StunDamage(int damage, int stunPercent, bool physical, bool melee, bool byPlayer)
+    public static double StunDamage(int damage, int stunPercent, bool physical, bool melee, bool byPlayer) =>
+        StunDamage(damage, stunPercent, physical ? 1.0 : 0, melee, byPlayer);
+
+    /// <summary>The same with the physical share (0 to 1) of the hit's damage: only that part takes the physical more. The client has
+    /// one multiplier for each damage type and only the physical one reads physical_hit_damage_stun_multiplier_+%_final_from_ot
+    /// (combined_physical_main_hand_hit_damage_stun_multiplier_+%_including_final 0x1427e2d60 against the fire one 0x1427e37e0).</summary>
+    public static double StunDamage(int damage, int stunPercent, double physical, bool melee, bool byPlayer)
     {
         double d = AttacksPoe2.StunBuildup(damage, stunPercent);
-        if (physical) d *= byPlayer ? PlayerPhysicalMore : MonsterPhysicalMore;
+        d *= 1 + ((byPlayer ? PlayerPhysicalMore : MonsterPhysicalMore) - 1) * physical;
         if (melee) d *= byPlayer ? PlayerMeleeMore : MonsterMeleeMore;
         return d;
     }
 
-    /// <summary>The light stun chance (0–1) of a hit of <paramref name="stunDamage"/> against <paramref name="threshold"/>.</summary>
-    public static double LightStunChance(double stunDamage, double threshold)
+    /// <summary>The light stun chance (0–1) of a hit of <paramref name="stunDamage"/> against <paramref name="threshold"/>, at the
+    /// game's <paramref name="scale"/> (<see cref="Poe2AilmentConstants.LightStunRatioScale"/>).</summary>
+    public static double LightStunChance(double stunDamage, double threshold, double scale = 1)
     {
         if (threshold <= 0 || stunDamage <= 0) return 0;
-        double chance = stunDamage / threshold;
+        double chance = stunDamage / threshold * scale;
         return chance < MinimumLightStunChance ? 0 : Math.Min(1, chance);
     }
 
@@ -157,6 +165,7 @@ public static class StunPoe2
     {
         "shield_block" or "hazardous_holdout" => new("ShieldBlock", 0, null, ClosesAtContact: true),
         "parry" => new("Parry", 0, 0.3, ClosesAtContact: false),
+        "duplicity" => new("Duplicity", 0, null, ClosesAtContact: false),      // by its text; its class is a parry's (0x141e988e0)
         "channel_shield_charge" => new("ChannelShieldCharge", 0.416, null, ClosesAtContact: false),
         "resonating_shield" => new("ShieldDrum", 0, null, ClosesAtContact: false),
         "runic_reprieve" => new("RuneWard", 0, null, ClosesAtContact: true),
@@ -210,11 +219,18 @@ public static class StunPoe2
     public static byte[] WithHeavyStun(byte[] actionHit)
     {
         var hit = (byte[])actionHit.Clone();
-        hit[hit.Length - 4 + HitBuildupPoe2.HeavyStun] = HitBuildupPoe2.Full;
+        hit[HitBuildupPoe2.At(hit) + HitBuildupPoe2.HeavyStun] = HitBuildupPoe2.Full;
         return hit;
     }
 
     public const ushort ActorAnimationId = 0x1fc;
+
+    /// <summary>What an interruption is, 1.0's last byte of 0x1fc (<see cref="ActorAnimation"/>), the client's own numbers
+    /// (InterruptActionsForDuration, 0x142223250: kept at Actor +0x2b8; it first takes the bits 1 and 4 off +0x2b4, then sets 1 for a
+    /// heavy stun and 4 for an electrocution): 0 none of them, 1 a heavy stun, 2 an electrocution, 3 a light stun or a block. While bit 1 is
+    /// set the client's stun bar gains nothing (0x14221a8e1), so a heavy stun sent as 0 takes the mark off the stun the client has just
+    /// begun by itself.</summary>
+    public enum Interruption : byte { Other = 0, HeavyStun = 1, Electrocution = 2, LightStun = 3 }
 
     /// <summary>
     /// S→C 0x1fc (world group, vtable 0x1434fe658, reader 0x141f796c0; the Actor handler 0x142159130 case 0x1fc): PoE1's
@@ -227,10 +243,12 @@ public static class StunPoe2
     /// FungusZombie varieties, 231). The player's Character.act has no TakeHit (only TakeHitForward … Right) and HeavyStun
     /// only inside weapon stance blocks; the client's own stun path (<see cref="WithLightStun"/>, <see cref="WithHeavyStun"/>) picks
     /// rows the Actor has. So 0x1fc is the monsters' stun here, never the player's.
+    /// 1.0 (build 27491293; wire 0x214, reader 0x14246c920): the same and one more byte (+0x28), which the handler's case (0x142533898)
+    /// gives the interruption as its last argument (<see cref="Interruption"/>).
     /// </summary>
-    public static byte[] ActorAnimation(uint objectId, float seconds, ushort animation) =>
+    public static byte[] ActorAnimation(uint objectId, float seconds, ushort animation, Interruption kind = Interruption.Other) =>
         new Login.LoginWriter().U16(ActorAnimationId).U32(objectId).U32(0).U8(0).U16(0)
-            .U32(BitConverter.SingleToUInt32Bits(seconds)).U16(animation).Bytes(new byte[Poe2Build.Is100 ? 1 : 0]).ToArray();   // 1.0.0 (wire 0x214, reader 0x142463a90): one more byte
+            .U32(BitConverter.SingleToUInt32Bits(seconds)).U16(animation).Bytes(Poe2Build.Is100 ? [(byte)kind] : []).ToArray();
 
     public enum Outcome { None, Light, Heavy }
 
@@ -272,10 +290,13 @@ public static class StunPoe2
         /// called only for a chance strictly between 0 and 1) interrupts. A stun never shortens one in progress.
         /// <paramref name="canHeavyStun"/> false is a target immune to heavy stun (a player, <see cref="PlayerHeavyStunnable"/>):
         /// as the client's bar lambda it gains nothing and only the light stun is rolled. <paramref name="lightThreshold"/>
-        /// (0: the threshold) is the light stun chance's own threshold (the player's grows with its recent stuns).</summary>
+        /// (0: the threshold) is the light stun chance's own threshold (the player's grows with its recent stuns).
+        /// <paramref name="crushing"/>: every hit is a Crushing Blow (Titan's Crushing Impacts).
+        /// <paramref name="fills"/> above 0: the hit fills that share of the bar, whatever it deals (a sprinting player).</summary>
         public Outcome Hit(double stunDamage, double threshold, MonsterRarity rarity, int stunPercent, Func<double> roll, double now,
             bool canLightStun = true, double buildupScale = 1, bool canHeavyStun = true, double heavySeconds = HeavyStunSeconds,
-            double lightSeconds = LightStunSeconds, double lightThreshold = 0)
+            double lightSeconds = LightStunSeconds, double lightThreshold = 0, bool crushing = false, bool fillsBar = true, double fills = 0,
+            double lightScale = 1, bool alwaysLight = false)
         {
             if (threshold <= 0 || stunDamage <= 0) return Outcome.None;
             Decay(threshold, now);
@@ -285,16 +306,24 @@ public static class StunPoe2
             {
                 bool primed = Primed(threshold, rarity);
                 // The heavy stun bar gains the stun damage × buildupScale (wave 92: GameConstants HeavyStunDamageScale with
-                // the client's bar); the light stun chance takes the stun damage itself.
-                Buildup += stunDamage * buildupScale;
-                if (Buildup >= threshold || primed && stunPercent >= CrushingStunPercent)
+                // the client's bar); the light stun chance takes the stun damage itself, at its own lightScale.
+                Buildup += fills > 0 ? threshold * fills : stunDamage * buildupScale;
+                // Brink's build-up stays under the full bar.
+                if (!fillsBar) Buildup = Math.Min(Buildup, Math.BitDecrement(threshold));
+                else if (Buildup >= threshold || primed && (crushing || stunPercent >= CrushingStunPercent))
                 {
                     Buildup = 0;
                     (StunnedUntil, Heavy) = (Math.Max(StunnedUntil, now + heavySeconds), true);
                     return Outcome.Heavy;
                 }
             }
-            double chance = canLightStun ? LightStunChance(stunDamage, lightThreshold > 0 ? lightThreshold : threshold) : 0;
+            else if (crushing && Primed(threshold, rarity))   // it builds none up, but still crushes
+            {
+                Buildup = 0;
+                (StunnedUntil, Heavy) = (Math.Max(StunnedUntil, now + heavySeconds), true);
+                return Outcome.Heavy;
+            }
+            double chance = canLightStun && alwaysLight ? 1 : canLightStun ? LightStunChance(stunDamage, lightThreshold > 0 ? lightThreshold : threshold, lightScale) : 0;
             if (chance <= 0 || chance < 1 && roll() >= chance) return Outcome.None;
             if (now + lightSeconds <= StunnedUntil) return Outcome.None;
             (StunnedUntil, Heavy) = (now + lightSeconds, false);

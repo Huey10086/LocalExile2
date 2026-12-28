@@ -23,8 +23,8 @@ public class InAreaStairsPoe2Tests : IDisposable
             RoomTags = new Dictionary<string, string> { ["r/stairs_down_1.arm"] = "A1", ["r/stairs_up_1.arm"] = "A1" },
         };
 
-    // Two paired staircases with enough approach room to leave and re-arm each landing.
-    // A ground move exercises click-to-move. Only a live client can tell us what clicking the object sends.
+    // Two paired staircases with enough approach room to leave each landing and take it again. Only a click takes a stair,
+    // the interaction ("object") or a press of the move button on it: walking over one, by the ground too, does not.
     [Theory]
     [InlineData("walk")]
     [InlineData("ground")]
@@ -58,8 +58,8 @@ public class InAreaStairsPoe2Tests : IDisposable
             var chest = new Poe2Chests.ChestType("Metadata/Chests/MossyChest11",
                 ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"],
                 "Metadata/Chests/MossyChests/MossyChest11.ao", "Chest", 25, Drops: 1);
-            // Eight cells is outside a stair's trigger but inside the guard for new area arrivals.
-            int approachDistance = scenario == "object-near" ? 8 : 14;
+            // From eight cells the interaction needs no walk.
+            int approachDistance = scenario == "object-near" ? 8 : scenario.StartsWith("object", StringComparison.Ordinal) ? 30 : 14;
             var session = new InstanceSessionPoe2(new(start.X - approachDistance, start.Y, 100), area: manor, exits: exits,
                 walkable: Walkable, chests: [Poe2Chests.Of(chest, start.X + 46, start.Y)])
             {
@@ -79,12 +79,21 @@ public class InAreaStairsPoe2Tests : IDisposable
 
             void Go(int x, int y, bool approach = true)
             {
-                if (approach && scenario.StartsWith("object", StringComparison.Ordinal))
+                if (approach && !scenario.StartsWith("object", StringComparison.Ordinal))
+                {
+                    int before = session.InAreaTaken.Count;
+                    Go(x, y, approach: false);
+                    Assert.InRange(Math.Max(Math.Abs(session.Walk.Cell(now).X - x), Math.Abs(session.Walk.Cell(now).Y - y)), 0, 1);
+                    Go(x - approachDistance, y, approach: false);
+                    Assert.Equal(before, session.InAreaTaken.Count);
+                }
+                if (approach)
                 {
                     var index = exits.ToList().FindIndex(e => (e.GridX, e.GridY) == (x, y));
                     Assert.True(index >= 0);
+                    string skill = scenario.StartsWith("object", StringComparison.Ordinal) ? "2000C266" : "20002909";
                     // Deliberately stale cursor cell. Resolve the exit from the entity ID.
-                    var click = Convert.FromHexString($"01A5002000C2660400FF08{session.ExitId(index):X8}0000000100000001");
+                    var click = Convert.FromHexString($"01A500{skill}0400FF08{session.ExitId(index):X8}0000000100000001");
                     Assert.NotEmpty(session.Handle(click, now));
                 }
                 else if (scenario is "ground" or "chest")
@@ -102,8 +111,9 @@ public class InAreaStairsPoe2Tests : IDisposable
                 {
                     var teleport = InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, to.X, to.Y);
                     int at = sent.FindIndex(m => m.SequenceEqual(teleport));
-                    Assert.True(at > 0);
-                    Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y), sent[at - 1]);
+                    if (scenario == "object-near") Assert.Equal((0, (x - approachDistance, y)), (at, from));   // in reach: he stands
+                    else Assert.True(at > 0);
+                    if (at > 0) Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y), sent[at - 1]);
                     Assert.Single(sent, m => m.SequenceEqual(teleport));
                 }
                 Assert.Null(session.LeavingTo);
@@ -146,6 +156,14 @@ public class InAreaStairsPoe2Tests : IDisposable
         session.Walk.WalkTo(200, 200, 0);
         for (int tick = 1; tick <= 125; tick++) session.Tick(tick * 0.02);
         Assert.Equal((200, 200), session.Walk.Cell(2.5));
+        double now = 2.5;
+        int stair = exits.ToList().FindIndex(e => (e.GridX, e.GridY) == (200, 200));
+        foreach (string skill in new[] { "2000C266", "20002909" })
+        {
+            session.Handle(Convert.FromHexString($"01A500{skill}0400FF08{session.ExitId(stair):X8}000000C8000000C8"), now);
+            for (int tick = 0; tick < 125; tick++) session.Tick(now += 0.02);
+        }
+        Assert.InRange(session.Walk.Cell(now).X, 180, 206);
         Assert.Empty(session.InAreaTaken);
         Assert.Null(session.LeavingTo);
     }

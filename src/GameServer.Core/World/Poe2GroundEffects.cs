@@ -65,15 +65,25 @@ public sealed class Poe2GroundEffects
     public GroundType? TypeAt(int row) => _typesByRow.GetValueOrDefault(row);
 
     /// <summary>The art of a kind at an art variation: PoE2's (version 2) row of that variation, else any row of it,
-    /// else the kind's variation 0 (version 2 first); null when the kind is not known.</summary>
+    /// else the kind's variation 0 (version 2 first); null when the kind is not known. A row whose .ao is not in the game
+    /// files (<see cref="ModelExists"/>) counts as no row.</summary>
     public GroundArt? Art(string typeId, int variation = 0)
     {
         if (Type(typeId) is not { } t) return null;
         return Pick(t.Row, variation) ?? (variation != 0 ? Pick(t.Row, 0) : null);
     }
 
-    GroundArt? Pick(int type, int variation) =>
-        _art.TryGetValue((type, variation), out var rows) ? rows.FirstOrDefault(r => r.Version == 2) ?? rows[0] : null;
+    /// <summary>Whether the client's files hold a model; null: every one counts (no game files). 178 .ao files the 1.0
+    /// table names are not in its bundles: row 32 (IgnitedGround 1000, Balbala's burning_grd.ao) is what the skills of
+    /// PerennialKingCorruptionTotem name, and an .ao that is no file ends the client.</summary>
+    public Func<string, bool>? ModelExists { get; set; }
+
+    GroundArt? Pick(int type, int variation)
+    {
+        if (!_art.TryGetValue((type, variation), out var all)) return null;
+        var rows = all.Where(r => r.Ao is not [var ao, ..] || ModelExists?.Invoke(ao) != false).ToList();
+        return rows.FirstOrDefault(r => r.Version == 2) ?? rows.FirstOrDefault();
+    }
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -113,6 +123,7 @@ public sealed class Poe2GroundEffects
         ("ground_vortex_lightning_art_variation", "LightningVortex"),
         ("ground_temporal_anomaly_art_variation", "TemporalAnomaly"),
         ("ground_desecration_art_variation", "Desecration"),
+        ("ground_consecration_art_variation", "Consecration"),
         ("ground_smoke_art_variation", "Smoke"),
         ("generic_ground_art_variation", "GenericGroundEffect"),
     ];

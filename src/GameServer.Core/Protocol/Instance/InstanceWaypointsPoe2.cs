@@ -13,6 +13,18 @@ public static class InstanceWaypointsPoe2
     public const byte WorldPanelUi = 0;
 
     /// <summary>
+    /// The World panel's mode that moves the Act 2 caravan, the second u32 of <see cref="OpenUi"/> (build 27491293: the
+    /// listener 0x141154d50 passes the first u32 and it to 0x140d4d640, which keeps them at the panel's +0x348 and +0x34c).
+    /// Only with mode 1 does a pin's click (0x140d52552) go to StopCaravanTown and so to C→S 0x143; without it a stop's pin
+    /// says "Return to the Desert Map near Asala to move the Caravan" (ClientStrings CaravanCantInteract). 0 is the
+    /// waypoint, 3 the port's ship (0x140d52587; the scripts' SendOpenScreen( WaypointScreen, 0, 3 )).
+    /// </summary>
+    public const uint CaravanMode = 1;
+
+    /// <summary>The World panel's mode of the port's ship (<see cref="CaravanMode"/>).</summary>
+    public const uint ShipMode = 3;
+
+    /// <summary>
     /// S→C 0x98 (reader 0x142155300, class size 0x30): PoE1's 0x7b "open a UI" with the route byte. u8 route, u8 kind,
     /// four u32 BE (PoE1's listener ignores them for the World panel; the server fills the first with the waypoint, which
     /// the panel's pin click sends back in 0x5b).

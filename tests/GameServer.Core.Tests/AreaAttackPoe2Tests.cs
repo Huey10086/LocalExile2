@@ -12,7 +12,7 @@ public class AreaAttackPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
-    const uint SlamId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint SlamId = InstanceGemsPoe2.FirstGemSkillId;
 
     // Rolling Slam level 1 as gems.json has it: +1000 ms, +20 action distance, the first slam at 75 % (radius 14), the
     // second at 150 % (radius 18).

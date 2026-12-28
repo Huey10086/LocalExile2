@@ -20,11 +20,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>BaseEvents, Pathfinding, Functions: no data. Preload: the client builds none (PORTING-POE2.md wave 75: its .ot
 /// type vtables have <c>ret 0</c> as the component builder), so no bytes and no component index. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
-/// <item>ControlZone: no data, written for checkpoints only (<see cref="ControlZoneTypes"/>). Its .ot section is empty
-/// (CheckpointBase.ot: <c>ControlZone { }</c>); PoE1's reader is a bare ret (Agents/docs/re/components.md); in build
-/// 26744644 the .ot type's vtable `0x1433b7bc8` (name getter `0x1416f4a40` → "ControlZone") builds the component
-/// with slot 19 `0x141702c90`, whose vtable `0x1433cea10` has `ret 0` (`0x14010c9b0`) in every slot from 12 to 23,
-/// the creation and update readers included. Not yet seen live.</item>
+/// <item>ControlZone, LimitedLifespan, Brackets: no data (each component's creation reader is <c>ret 0</c>, build 27491293).
+/// Buffs: u16 count 0. TriggerableBlockage: u8 0 (reader 0x142236b30: anything else is followed by its cells).</item>
+/// <item>Life and Actor, of an NPC that is no monster (the interlude's Djinn order): as a monster's, with its .ot's
+/// base_maximum_life (<see cref="MaximumLife"/>); at life 0 the Actor's reader (0x14252fc30) would want a death's data.</item>
 /// </list>
 /// Then the tasks byte. The flags byte 0x02 puts the object in the wake zone (wave 20).
 /// <para>NPC's second byte is the component's <c>+0x21</c>, which the NPC type data's <c>marker_enabled</c> (default 1)
@@ -42,7 +41,11 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 {
     static readonly HashSet<string> Supported =
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
-         "Transitionable", "StateMachine", "Functions", "HideoutDoodad", "Preload"];
+         "Transitionable", "StateMachine", "Functions", "HideoutDoodad", "Preload", "ControlZone", "LimitedLifespan", "Brackets",
+         "Buffs", "TriggerableBlockage", "Monolith", "Shrine"];
+
+    /// <summary>The components of an NPC with a life that is no monster, written only with a <see cref="MaximumLife"/>.</summary>
+    static readonly HashSet<string> Living = ["Life", "Actor", "ObjectMagicProperties"];
 
     /// <summary>
     /// The components a monster-shaped NPC adds to <see cref="Supported"/>: the monster's (written as
@@ -128,42 +131,31 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <inheritdoc cref="EndgameCheckpointPath"/>
     public const string EndgameBossCheckpointPath = "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss";
 
-    /// <summary>The types whose ControlZone is written (no data): the checkpoints (seen live in Clearfell) and RenlyIntro,
-    /// the blacksmith the camp shows first (left out, the camp had no blacksmith for "talk to the blacksmith", live
+    /// <summary>The blacksmith the camp shows first (left out, the camp had no blacksmith for "talk to the blacksmith", live
     /// 2026-11-29).</summary>
     public const string RenlyIntroPath = "Metadata/NPC/Four_Act1/RenlyIntro";
 
-    public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        CheckpointPath, EndgameCheckpointPath, EndgameBossCheckpointPath, RenlyIntroPath,
-        // Wave 102's quest objects (Game_POE2_QUEST_OBJECTS=1): the Red Vale's obelisks and the Grim Tangle's summon point.
-        World.Poe2QuestObjects.Obelisk, World.Poe2QuestObjects.SummonAllyGrimTangle,
-    };
+    /// <summary>Whether <see cref="Blob"/> can write a type with these components; one with a Life or an Actor needs its
+    /// <paramref name="maximumLife"/>.</summary>
+    public static bool CanSerialize(IReadOnlyList<string> components, uint maximumLife = 0) => components.Count > 0 &&
+        components[0] == "Positioned" && components.All(c => Supported.Contains(c) || maximumLife > 0 && Living.Contains(c));
 
-    /// <summary>Whether <see cref="Blob"/> can write a type with these components (ControlZone not included).</summary>
-    public static bool CanSerialize(IReadOnlyList<string> components) => components.Count > 0 &&
-        components[0] == "Positioned" && components.All(Supported.Contains);
+    /// <summary>What a shrine's component says (<see cref="World.Poe2Shrines"/>).</summary>
+    public ShrinePart? Shrine { get; init; }
 
-    /// <summary>Whether <see cref="Blob"/> can write this type: <see cref="CanSerialize(IReadOnlyList{string})"/>, and a
-    /// ControlZone for the <see cref="ControlZoneTypes"/>.</summary>
-    public static bool CanSerialize(string typePath, IReadOnlyList<string> components) => components.Count > 0 &&
-        components[0] == "Positioned" && components.All(c => Supported.Contains(c) || c == "ControlZone"
-            && (ControlZoneTypes.Contains(typePath) || LaterControlZoneTypes.ContainsKey(typePath)));
+    /// <summary>What a crystal's component says (<see cref="World.Poe2EssencePrisons"/>).</summary>
+    public MonolithPart? Monolith { get; init; }
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> LaterControlZoneTypes = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Lets a later-act type's ControlZone be written (wave 99, Poe2ServerObjects.WithLater, only with
-    /// Game_POE2_LATER_ACTS=1): its .ot merge lists it, and it carries no data.</summary>
-    public static void AllowControlZone(string typePath) => LaterControlZoneTypes[typePath] = 0;
+    /// <summary>The .ot's Stats base_maximum_life, for a type with a Life; 0 for the others.</summary>
+    public uint MaximumLife { get; init; }
 
     /// <summary>Whether the type talks (has the NPC component).</summary>
     public bool IsNpc => Components.Contains("NPC");
 
     /// <summary>Whether the type is a waypoint (opens the World panel).</summary>
     // Waypoint.ot and its variants (the Grelwood's Waypoint_LongActivationRadius: missed by the exact name, it was never
-    // activated nor saved, live 2026-11-29).
-    public bool IsWaypoint => TypePath[(TypePath.LastIndexOf('/') + 1)..] is var name
-        && (name == "Waypoint" || name.StartsWith("Waypoint_", StringComparison.Ordinal));
+    // activated nor saved, live 2026-11-29), and the Ziggurat Encampment's own two.
+    public bool IsWaypoint => World.Poe2Areas.IsWaypointType(TypePath);
 
     /// <summary>The personal stash's type (Stash.ot).</summary>
     public const string StashPath = "Metadata/MiscellaneousObjects/Stash";
@@ -182,16 +174,16 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public const string HealingWellPath = "Metadata/MiscellaneousObjects/HealingWell";
 
     /// <summary>Whether the type is a healing well (<see cref="HealingWellPath"/>): a click walks up and uses it.</summary>
-    public bool IsHealingWell => string.Equals(TypePath, HealingWellPath, StringComparison.OrdinalIgnoreCase);
+    public bool IsHealingWell => TypePath.StartsWith(HealingWellPath, StringComparison.OrdinalIgnoreCase);   // and the towns' own, HealingWellG2Town
 
-    /// <summary>Whether the type is a checkpoint: <see cref="CheckpointPath"/>, <see cref="EndgameCheckpointPath"/> or a
-    /// boss checkpoint. The campaign's other checkpoint types (CheckpointTutorial, CheckpointBoss ...) are still not
-    /// counted: an area's lit checkpoints are saved by their position among the ones that are.</summary>
+    /// <summary>Whether the type is a checkpoint (<see cref="CheckpointPath"/>, the maps' <see cref="EndgameCheckpointPath"/> or a boss's).
+    /// An area's lit checkpoints are saved by their position among the ones that are.</summary>
     public bool IsCheckpoint => IsBossCheckpoint || string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(TypePath, EndgameCheckpointPath, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(TypePath, EndgameCheckpointPath, StringComparison.OrdinalIgnoreCase)
+        || StateDefaults.Any(state => state.Name == "checkpoint_state");     // the Riverbank's, a boss's: CheckpointBase.ot's state
 
-    /// <summary>Whether the type's .ot says <c>set_boss_checkpoint = true</c> (BaseEvents): the area map shows it as a
-    /// boss checkpoint. A type's name does not say it: CheckpointBoss.ot is an ordinary checkpoint.</summary>
+    /// <summary>Whether the area map marks the checkpoint as the boss's: its .ot's BaseEvents <c>set_boss_checkpoint</c>
+    /// (Checkpoint_Endgame_Boss), not its name (the CheckpointBoss types do not have it).</summary>
     public bool IsBossCheckpoint { get; init; }
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
@@ -219,6 +211,20 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
         return this with { SharedStates = values };
     }
 
+    /// <summary>The object with one shared state set for the rest of the instance: no quest flag rule takes it back
+    /// (Risu's cage, opened by a click that sets no flag).</summary>
+    public ServerObjectPoe2 WithHeldState(string name, int value) => WithState(name, value) with { HeldStates = [.. HeldStates, name] };
+
+    /// <summary>The states <see cref="WithHeldState"/> set.</summary>
+    public IReadOnlyList<string> HeldStates { get; init; } = [];
+
+    /// <summary>The object with one shared state's default and value set; unchanged without that state.</summary>
+    public ServerObjectPoe2 WithDefault(string name, int value) =>
+        this with { StateDefaults = [.. StateDefaults.Select(s => s.Name == name ? (s.Name, value) : s)], SharedStates = WithState(name, value).SharedStates };
+
+    /// <summary>The cell of the drawn object this one is the clickable ghost of (<see cref="World.Poe2Ghosts"/>), or null.</summary>
+    public (int X, int Y)? GhostOf { get; init; }
+
     /// <summary>A shared state's value by its .ot name, or null.</summary>
     public int? State(string name)
     {
@@ -242,6 +248,19 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
         foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
         for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
     }
+
+    /// <summary>The type's Positioned object_size and its InteractionAction's interaction_distance_override (0: none) for the
+    /// client's interaction range (<see cref="World.Poe2ClientReach.InteractionMaximum"/>). A data file without them
+    /// ("interaction", since 2026-12-25) gives the kind's own: CheckpointBase.ot, Waypoint.ot, Stash.ot, GuildStash.ot,
+    /// HealingWell.ot, and for the rest what most of the NPCs have (302 of the 1.0 types).</summary>
+    public World.Poe2ServerObjects.InteractionKeys? Interaction { get; init; }
+
+    public int InteractionSize => (Interaction ?? KindInteraction).Size;
+
+    public int InteractionDistance => (Interaction ?? KindInteraction).Distance;
+
+    World.Poe2ServerObjects.InteractionKeys KindInteraction =>
+        IsCheckpoint ? new(2, 10) : IsWaypoint ? new(5, 10) : IsStash || IsGuildStash ? new(3) : IsHealingWell ? new(8) : new(4, 15);
 
     /// <summary>The type's define_shared_timer count (quest-objects.json "sharedTimers").</summary>
     public int SharedTimers { get; init; }
@@ -287,11 +306,11 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public ServerObjectPoe2 ForFlags(IReadOnlySet<string> questFlags)
     {
         var values = StateDefaults.Select((s, i) =>
-            SharedStates is not null && i < SharedStates.Count && !StateRules.Any(r => r.State == s.Name) ? SharedStates[i] : s.Default).ToArray();
+            SharedStates is not null && i < SharedStates.Count && (HeldStates.Contains(s.Name) || !StateRules.Any(r => r.State == s.Name)) ? SharedStates[i] : s.Default).ToArray();
         foreach (var (state, value, flag) in StateRules)
         {
             int i = StateDefaults.ToList().FindIndex(s => s.Name == state);
-            if (i >= 0 && questFlags.Contains(flag)) values[i] = value;
+            if (i >= 0 && questFlags.Contains(flag) && !HeldStates.Contains(state)) values[i] = value;
         }
         return TransitionFlag is { } transition
             ? this with { SharedStates = values, TransitionState = (byte)(questFlags.Contains(transition) ? 2 : 1) }
@@ -306,19 +325,29 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// Cemetery's memorial gate blockers and arena exit door), or null.</summary>
     public World.Poe2QuestBlocking.Keys? Blocking { get; init; }
 
+    /// <summary>The type's body from the data (server_objects.py's "body"); null in an older file.</summary>
+    public World.Poe2QuestBlocking.Keys? Body { get; init; }
+
+    /// <summary>The body that stops the player's walk now, before its flags are asked: the data's, a quest blocker's, or what the .ot files of
+    /// the checkpoints (2), the stash (3) and the essences' crystal (4) say, for a data file without "body". A shattered crystal has none
+    /// any more (Monolith.ot: on_transition_to_4 RemoveCollidability).</summary>
+    public World.Poe2QuestBlocking.Keys? StandingBody =>
+        Monolith is not null ? TransitionState >= World.Poe2EssencePrisons.Shattered ? null : Body ?? new(4)
+        : Body ?? Blocking ?? (IsCheckpoint ? new(2) : IsStash ? new(3) : null);
+
     /// <summary>Whether quest flags can change the object (a state rule or a transition flag).</summary>
     public bool FollowsQuestFlags => StateRules.Count > 0 || TransitionFlag is not null;
 
     public byte[] Blob()
     {
-        if (Monster is null ? !CanSerialize(TypePath, Components) : !CanSerializeMonster(Components))
+        if (Monster is null ? !CanSerialize(Components, MaximumLife) : !CanSerializeMonster(Components))
             throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(0x02);         // object flags: in the wake zone
         w.U8(0);            // base data entry count
         foreach (string c in Components)
         {
-            if (Monster is { } m && WriteMonsterPart(w, c, m.Life)) continue;
+            if ((Monster is not null || MaximumLife > 0) && WriteMonsterPart(w, c, Monster?.Life ?? MaximumLife)) continue;
             switch (c)
             {
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
@@ -332,12 +361,16 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 case "InteractionAction":
                     w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
                     break;
+                case "TriggerableBlockage": w.U8(0); break;
                 case "NPC": w.U8(1).U8(0xff); break;
                 case "MinimapIcon": w.U8(0x02); break;
+                case "Buffs": w.U16(0); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
                 case "StateMachine": WriteStateMachine(w); break;
-                // BaseEvents, Pathfinding, Functions, ControlZone, SectorEvents, HideoutDoodad (outside a hideout): no
+                case "Shrine": w.Bytes((Shrine ?? new(0xff, true, [])).Data()); break;
+                case "Monolith": w.Bytes((Monolith ?? new([])).Data()); break;
+                // BaseEvents, Pathfinding, Functions, ControlZone, LimitedLifespan, Brackets, SectorEvents, HideoutDoodad (outside a hideout): no
                 // data; Preload: not built.
             }
         }
@@ -371,6 +404,34 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
 }
 
+/// <summary>The component Shrine (build 27491293). Its creation (vtable +0x98: 0x14198e960 → 0x1421047e0): u8 the Shrines row, bit 7 set once
+/// it is used (0xff: none, nothing more but the next byte), a u8 kept at +0x25 (0 as built), u8 count and as many further rows (the
+/// additional effects), and an i32 kept at +0x60 whose meaning is open: the constructor's 3. Its update (vtable +0xb0: 0x14198e400): the same,
+/// then a raw u32 (+0x20) looked up among the players (their +0x184): the one found is shown the shrine's text, 0 is nobody. That it is
+/// the player's object id is inferred.</summary>
+public sealed record ShrinePart(byte Row, bool Used, IReadOnlyList<byte> Additional)
+{
+    public byte[] Data() => Row == 0xff ? [0xff, 0] : [(byte)(Row | (Used ? 0x80 : 0)), 0, (byte)Additional.Count, .. Additional, 3, 0, 0, 0];
+
+    public byte[] Update(uint usedBy) => [.. Data(), (byte)usedBy, (byte)(usedBy >> 8), (byte)(usedBy >> 16), (byte)(usedBy >> 24)];
+}
+
+/// <summary>
+/// The component Monolith, a crystal with essences (build 27491293). The client builds its own class (vtable 0x143932a30), whose creation
+/// reader is not its base's empty one: 0x141914fd0 reads u8 corrupted (+0xf0), a raw u16 the MonsterVarieties HASH16 (+0xe0), u8 count and as
+/// many raw u32 Essences HASH32 (+0xc8), and a raw u32 the imprisoned monster's object id (+0x104). Without them the client ends with "Buffer
+/// Underflow". Its update (0x1419153a0) is the same without the essences.
+/// <para>The crystal's label (0x140fbb330) shows the variety's name and the essences, but only once the client has an object of that id, and it
+/// then takes the variety for given (0x140fbb916 has no test for a missing row). So an id needs its variety; 0 and 0 show no label.</para>
+/// </summary>
+public sealed record MonolithPart(IReadOnlyList<uint> Essences, bool Corrupted = false, ushort Variety = 0, uint MonsterId = 0)
+{
+    public byte[] Data() => [(byte)(Corrupted ? 1 : 0), (byte)Variety, (byte)(Variety >> 8), checked((byte)Essences.Count),
+        .. Essences.SelectMany(Raw), .. Raw(MonsterId)];
+
+    static byte[] Raw(uint v) => [(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)];
+}
+
 /// <summary>
 /// The monster part of a monster-shaped NPC (<see cref="ServerObjectPoe2.Monster"/>): its MonsterVarieties row and the
 /// level its type is registered at (S→C 0x21, <c>"&lt;Id&gt;@&lt;level&gt;"</c>), and its life (the level's
@@ -388,8 +449,8 @@ public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 /// <param name="Category">The NPCTalkCategory Id: Gossip, Quests, QuestReward, BuyItems, SellItems, Music ...</param>
 /// <param name="Start">The flags set when the option is picked (QuestFlags1, PoE1's QuestFlag4).</param>
 /// <param name="Finish">The flag set once its talk has been heard (Continue; QuestFlag2, PoE1's QuestFlag5), or null.</param>
-/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag, inside a <c>Delay( seconds, { ... } )</c>
-/// that much later (<see cref="DelayedFlags"/>),
+/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag (inside a
+/// <c>Delay( seconds, { … } )</c> after it: <see cref="DelayedFlags"/>),
 /// <c>triggerer.FinishNPCChat()</c> ends the dialogue: at once, or after the talk when it is voiced
 /// (<see cref="TalksBeforeFinishing"/>).</param>
 /// <param name="Offer">A QuestReward option's QuestRewardOffers Id (NPCTalk QuestRewardOffersKey: Una's "UnaLute", the
@@ -397,9 +458,11 @@ public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 /// <param name="Sets">The other flags the option sets (NPCTalk column _5 beyond the start and finish columns): Finn in the
 /// Hunting Grounds' "Ominous Altars" (row 208) gives the quest, CanopyQuestReceived; a story glyph its Read* flag.</param>
 /// <param name="Voiced">The row has NPCTextAudio: its talk plays in the window.</param>
+/// <param name="Areas">The WorldAreas Ids the client offers the row in (NPCTalk WorldArea1); null: everywhere.</param>
+/// <param name="Text">The line the client writes for it (NPCTalk DialogueOption, without markup); null in older data.</param>
 public sealed record NpcTalk(int Index, string Category, string[]? Requires = null, string[]? Excludes = null,
     string[]? Start = null, string? Finish = null, string? Script = null, string? Offer = null, string[]? Sets = null,
-    bool Voiced = false)
+    bool Voiced = false, string? Text = null, string[]? Areas = null)
 {
     /// <summary>The flags set once the talk has been heard: the finish flag and <see cref="Sets"/>. A QuestReward
     /// option's _5 extras (A Crown of Stone Reward's EyeOfTheTitanUsed: the item handed in) are left to the reward
@@ -413,41 +476,43 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// (the songs, live with the chat ended at once: the client's Script2 plays them) keeps that.</summary>
     public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip";
 
-    /// <summary>Whether the client offers the option to a player with these flags.</summary>
-    public bool Available(IReadOnlySet<string> questFlags) =>
-        (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains);
+    /// <summary>Whether the row runs at the click on its NPC, with no list first: it has no line to choose and no talk to hear, and its
+    /// script ends the chat (Doryani at the time portal, A3CataclysmStop; the Hooded One before the cocoons). Whether the client would
+    /// list such a row is not known; that the server runs it is our choice.</summary>
+    public bool RunsAtOnce => Text == "" && FinishesChat && !Voiced;
 
-    /// <summary>The flags the Script sets with SetQuestFlag(flag) as it runs: not the ones inside a Delay
-    /// (<see cref="DelayedFlags"/>).</summary>
-    public IReadOnlyList<string> ScriptFlags => [.. FlagsOf(Script ?? "").Where(f => f.Seconds is null).Select(f => f.Flag)];
+    /// <summary>Whether the client offers the option to a player with these flags in this area (null: not known, or not asked).
+    /// Matiki's three "Eye of Hinekora" rows differ in nothing else: one for each place he is freed in.</summary>
+    public bool Available(IReadOnlySet<string> questFlags, string? area = null) =>
+        (area is null || Areas is null || Areas.Contains(area)) && (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains)
+        && !(World.Poe2Benches.HandInOf(Script) is { Item: null } unlock && questFlags.Contains(unlock.Unlocks));   // Farrow raises the anvil once
 
-    /// <summary>The flags the Script sets inside a <c>Delay( seconds, { ... } )</c>, and how long after it runs: the Grim
-    /// Tangle Una's "Fey Spirits" (NPCTalk 163 of build 27491293) sets GrimTangleRootsUnblocked 8 seconds into her song.
-    /// 9 rows of the table have one. A Delay inside a Delay counts from the outer one's end.</summary>
-    public IReadOnlyList<(double Seconds, string Flag)> DelayedFlags =>
-        [.. FlagsOf(Script ?? "").Where(f => f.Seconds is not null && f.Flag != NeverSet).Select(f => (f.Seconds!.Value, f.Flag))];
+    /// <summary>The flags the Script sets at once with SetQuestFlag(flag), or for the party or the session (this server keeps
+    /// them all with the character).</summary>
+    public IReadOnlyList<string> ScriptFlags => [.. FlagCalls().Where(f => f.Seconds <= 0).Select(f => f.Flag)];
 
-    // The SetQuestFlag calls of a script in order, each with the seconds of the Delay blocks it stands in (null: in none).
-    static IEnumerable<(double? Seconds, string Flag)> FlagsOf(string script, double? after = null)
+    /// <summary>The flags the Script sets later, from inside <c>Delay( seconds, { … } )</c>, with the seconds: the Grim
+    /// Tangle Una's GrimTangleRootsUnblocked, 8 s after her song began (NPCTalk 163). Nested delays add up.</summary>
+    public IReadOnlyList<(string Flag, double Seconds)> DelayedFlags => [.. FlagCalls().Where(f => f.Seconds > 0 && f.Flag != NeverSet)];
+
+    private IEnumerable<(string Flag, double Seconds)> FlagCalls()
     {
-        for (int at = 0; ;)
-        {
-            var call = Regex.Match(script[at..], @"SetQuestFlag\(\s*(?<flag>[\w\-]+)\s*\)|\bDelay\(\s*(?<seconds>\d+(\.\d+)?)\s*,\s*\{");
-            if (!call.Success) yield break;
-            at += call.Index + call.Length;
-            if (call.Groups["flag"].Success)
-            {
-                yield return (after, call.Groups["flag"].Value);
-                continue;
-            }
-            int end = at;
-            for (int depth = 1; end < script.Length; end++)
-                if (script[end] == '{') depth++;
-                else if (script[end] == '}' && --depth == 0) break;
-            double seconds = double.Parse(call.Groups["seconds"].Value, System.Globalization.CultureInfo.InvariantCulture);
-            foreach (var inner in FlagsOf(script[at..end], (after ?? 0) + seconds)) yield return inner;
-            at = end;
-        }
+        string script = Script ?? "";
+        var delays = Regex.Matches(script, @"\bDelay(?:IgnoringPause)?\(\s*(\d+(?:\.\d+)?)\s*,")
+            .Select(m => (From: m.Index, To: CallEnd(script, script.IndexOf('(', m.Index)),
+                Seconds: double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        return Regex.Matches(script, @"Set(?:Session|Party|PartySession)?QuestFlag(?:ForAll)?\(\s*([\w\-]+)\s*\)")
+            .Select(m => (m.Groups[1].Value, delays.Where(d => d.From < m.Index && m.Index < d.To).Sum(d => d.Seconds)));
+    }
+
+    // Where the call whose bracket opens at `open` ends (the script's end when it is not closed).
+    private static int CallEnd(string script, int open)
+    {
+        int depth = 0;
+        for (int i = open; i < script.Length; i++)
+            if (script[i] == '(') depth++;
+            else if (script[i] == ')' && --depth == 0) return i;
+        return script.Length;
     }
 
     /// <summary>Whether the player has picked the option and is not offered it again: a flag it sets is one that excludes
@@ -468,7 +533,7 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// <summary>Whether the Script ends the dialogue at once (triggerer.FinishNPCChat()).</summary>
     public bool FinishesChat => (Script ?? "").Contains("FinishNPCChat(", StringComparison.Ordinal);
 
-    /// <summary>Every flag picking the option sets: <see cref="Start"/> and the Script's. NEVER_SET is the table's "no
+    /// <summary>Every flag picking the option sets at once: <see cref="Start"/> and the Script's (<see cref="DelayedFlags"/> follow). NEVER_SET is the table's "no
     /// flag" (the story glyphs' QuestFlags1, as in the finish column) and is never set: options that require it stay
     /// hidden.</summary>
     public IEnumerable<string> StartFlags => (Start ?? []).Concat(ScriptFlags).Where(f => f != NeverSet);

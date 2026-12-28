@@ -11,7 +11,7 @@ public class HitBuildupPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Player = InstanceSessionPoe2.DefaultPlayerId;
-    const uint SpellId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint SpellId = InstanceGemsPoe2.FirstGemSkillId;
 
     static bool Is(byte[] m, ushort id) => m.Length >= 2 && (m[0] << 8 | m[1]) == id;
 
@@ -100,6 +100,68 @@ public class HitBuildupPoe2Tests
         Assert.InRange(session.MonsterStunShare(0) / share, 0.58 * 0.96, 0.58 * 1.04);
     }
 
+    // The bars' maximum is the poise threshold with the rarity in it, on the client too (0x14222cb25, 0x142643be0): 40 cold of a
+    // threshold of 142 fill 59 % of a normal monster's freeze bar and 9.9 % of a unique one's. The stats are monster-mods.json's.
+    [Theory]
+    [InlineData(MonsterRarity.Normal, 0, 1)]
+    [InlineData(MonsterRarity.Magic, 26, 1.26)]
+    [InlineData(MonsterRarity.Rare, 125, 2.25)]
+    [InlineData(MonsterRarity.Unique, 500, 6)]
+    public void The_rarity_raises_the_threshold_of_every_bar(MonsterRarity rarity, int poise, double times)
+    {
+        var s = Warrior(Heavy, 100_000, bar: true, Levels(142));
+        var monster = ((IReadOnlyList<Poe2Monster>)WornStats.Get(s, "_monsters")!)[0];
+        WornStats.Set(s, "_monsters", new List<Poe2Monster> { monster with { Rolled = new Poe2MonsterRarity.Rolled(rarity, [], [],
+            new Dictionary<string, int> { ["poise_threshold_+%_final_from_rarity"] = poise }) } });
+        byte[] hit = InstanceSkillsPoe2.ActionHit(Player, s.MonsterId(0), InstanceSkillsPoe2.MeleeHitFlags, 0x80, sequence: null);
+        WornStats.Call(s, "TrackHit", hit, 0, 1.0);
+        WornStats.Call(s, "BarColdLightning", 0, 40, 24, 1.0, true, 1.0, 0u, 1.0);
+
+        Assert.Equal(40 * 2.1 / 142 / times, s.MonsterBars(0).Freeze, 6);
+        Assert.Equal(24 * 1.7 / 142 / times, s.MonsterBars(0).Electrocute, 6);
+        // The client multiplies the byte by the threshold with the rarity in it.
+        double sent = HitBuildupPoe2.Decode(HitBuildupPoe2.Of(hit)[HitBuildupPoe2.Freeze]);
+        Assert.InRange(sent, 40 / 142.0 / times * 0.96, 40 / 142.0 / times * 1.04);
+        Assert.Equal(142 * times, (double)WornStats.Call(s, "PinThreshold", 0)!, 6);
+        Assert.Equal(142 * times, (double)WornStats.Call(s, "MonsterStunThreshold", 0)!, 6);   // once, as before
+    }
+
+    [Fact]
+    public void A_heavy_stun_makes_every_bar_gain_a_sixth_for_16_5_seconds()
+    {
+        // The client (1.0.0, 0x14221b000) divides a gain by 1 + the modifiers' sum / 100: GameConstants HeavyStunThresholdModifier
+        // 500 for HeavyStunModifierDuration 16.5 s.
+        var session = Warrior(Heavy, 100_000, bar: true, Levels(20));
+        double Strike(double at, out bool stunned)
+        {
+            var sent = session.Handle(UseOn(SpellId, session.MonsterId(0), 201, 200), at).ToList();
+            session.Handle(InstanceCombatPoe2Tests.Release, at + 0.01);
+            for (double t = at + 0.02; t < at + 1; t += 0.02) sent.AddRange(session.Tick(t));
+            stunned = session.MonsterHeavyStunned(0, at + 1);
+            return HitBuildupPoe2.Decode(HitBuildupPoe2.Of(Assert.Single(sent, m => Is(m, InstanceSkillsPoe2.ActionHitId)))[HitBuildupPoe2.HeavyStun]);
+        }
+        Strike(0, out bool first);
+        Assert.True(first);
+        // The byte still holds the whole share: the client applies the modifier itself. (1.9375 is the byte's largest.)
+        Assert.True(Strike(4, out bool second) >= 1.9);
+        Assert.False(second);
+        Assert.InRange(session.MonsterStunShare(0), 0.01, 0.99);
+        Strike(20, out bool third);
+        Assert.True(third);
+    }
+
+    [Fact]
+    public void The_modifiers_of_all_bars_add_up_and_end_each_on_its_own()
+    {
+        var m = new TimedModifiersPoe2();
+        Assert.Equal(1, m.Factor(0));
+        m.Add(Poe2AilmentConstants.HeavyStunThresholdModifier, Poe2AilmentConstants.HeavyStunModifierSeconds, 0);
+        m.Add(Poe2AilmentConstants.FreezeThresholdModifier, Poe2AilmentConstants.FreezeModifierSeconds, 1);
+        Assert.Equal(11, m.Factor(14.9));
+        Assert.Equal(6, m.Factor(15));
+        Assert.Equal(1, m.Factor(16.5));
+    }
+
     [Fact]
     public void Without_the_stun_bar_the_bytes_stay_empty()
     {
@@ -114,7 +176,7 @@ public class HitBuildupPoe2Tests
     // Lightning Bolt that can electrocute (base_lightning_damage_can_electrocute): 3-13 lightning in radius 8 at the aim.
     static readonly Poe2Gems.Gem ElectrocutingBolt = SpellsPoe2Tests.SpellGem("LightningBoltPlayer", ["Spell", "Area", "Lightning"], 850,
         [new("LightningBoltPlayer", ["is_area_damage", "base_lightning_damage_can_electrocute"],
-            new() { ["active_skill_base_area_of_effect_radius"] = 8 },
+            new() { ["active_skill_base_area_of_effect_radius"] = 8, ["active_skill_electrocutes_as_though_dealt_damage_+%_final"] = 900 },
             new() { ["spell_minimum_base_lightning_damage"] = 3, ["spell_maximum_base_lightning_damage"] = 13 })], mana: 0);
 
     static byte[] CastAt(int dx, int dy) =>
@@ -131,15 +193,16 @@ public class HitBuildupPoe2Tests
     [Fact]
     public void Lightning_that_can_electrocute_fills_the_electrocute_bar_and_electrocutes()
     {
-        // A threshold of 4: one bolt (3-13 × 1.7) fills it.
+        // A threshold of 13: one bolt (3-13 × 10 × 1.7) fills the electrocute bar, and never the heavy stun's (× 0.58), whose
+        // raised threshold would keep the electrocution out as on the client.
         var s = SpellsPoe2Tests.InWorld(ElectrocutingBolt, 1000, (230, 200));
         s.StunBar = true;
-        s.HitTypes = Levels(4);
+        s.HitTypes = Levels(13);
 
         var sent = Cast(s, 30, 0, 0.6);
 
         var hit = Assert.Single(sent, m => Is(m, InstanceSkillsPoe2.ActionHitId));
-        Assert.True(HitBuildupPoe2.Decode(HitBuildupPoe2.Of(hit)[HitBuildupPoe2.Electrocute]) >= 0.75);   // 3+ of 4
+        Assert.True(HitBuildupPoe2.Decode(HitBuildupPoe2.Of(hit)[HitBuildupPoe2.Electrocute]) >= 1.9);    // 30 of 13 at least: the byte's largest
         Assert.True(s.MonsterElectrocuted(0, 0.6));
         Assert.Contains(InstanceCombatPoe2.StatsUpdate(s.MonsterId(0), [(InstanceSessionPoe2.IsElectrocutedKey, 1)]), sent);
         var after = new List<byte[]>();
@@ -181,6 +244,50 @@ public class HitBuildupPoe2Tests
         Assert.Equal(0, s.MonsterBars(0).Freeze);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_freeze_of_a_monster_raises_its_threshold_for_14_seconds(bool bar)
+    {
+        // Ice Nova: 12-16 a nova. With the bar x 2.1 of 20, without it of the ailment threshold of 10: each nova freezes, one at
+        // a sixth does not (1.0.0, 0x14221b7ef: FreezeThresholdModifier 500 for FreezeModifierDuration 14 s).
+        var s = SpellsPoe2Tests.InWorld(SpellsPoe2Tests.Areas.IceNova, 1000, (210, 200));
+        s.StunBar = bar;
+        s.HitTypes = Levels(20);
+
+        Cast(s, 10, 0, 0.7);
+        Assert.True(s.IsMonsterFrozen(0, 0.7));
+        int life = s.MonsterLife(0);
+        Cast(s, 10, 12.5, 13.5);
+        Assert.True(s.MonsterLife(0) < life);
+        Assert.False(s.IsMonsterFrozen(0, 13.5));
+        if (bar) Assert.InRange(s.MonsterBars(0).Freeze, 12 * 2.1 / 6 / 20 - 1e-9, 16 * 2.1 / 6 / 20 + 1e-9);
+        Cast(s, 10, 15, 16);
+        Assert.True(s.IsMonsterFrozen(0, 16));
+    }
+
+    [Fact]
+    public void An_electrocution_of_a_monster_raises_its_threshold_for_15_seconds()
+    {
+        // 10 lightning x 10 x 1.7 of 100: each bolt electrocutes, one at a sixth fills 28 % (1.0.0, 0x14221bad9:
+        // ElectrocuteThresholdModifier 500 for ElectrocuteModifierDuration 15 s).
+        var bolt = SpellsPoe2Tests.SpellGem("LightningBoltPlayer", ["Spell", "Area", "Lightning"], 850,
+            [new("LightningBoltPlayer", ["is_area_damage", "base_lightning_damage_can_electrocute", "never_shock"],
+                new() { ["active_skill_base_area_of_effect_radius"] = 8, ["active_skill_electrocutes_as_though_dealt_damage_+%_final"] = 900 },
+                new() { ["spell_minimum_base_lightning_damage"] = 10, ["spell_maximum_base_lightning_damage"] = 10 })], mana: 0);
+        var s = SpellsPoe2Tests.InWorld(bolt, 1000, (230, 200));
+        s.StunBar = true;
+        s.HitTypes = Levels(100);
+
+        Cast(s, 30, 0, 0.6);
+        Assert.True(s.MonsterElectrocuted(0, 0.6));
+        Cast(s, 30, 13.5, 14.5);
+        Assert.False(s.MonsterElectrocuted(0, 14.5));
+        Assert.Equal(170 / 6.0 / 100, s.MonsterBars(0).Electrocute, 6);
+        Cast(s, 30, 16, 17);
+        Assert.True(s.MonsterElectrocuted(0, 17));
+    }
+
     // ---- Monsters hitting the player ----------------------------------------------------------------------------------
 
     const string IceZombie = "Metadata/Monsters/Test/IceZombie";
@@ -207,7 +314,7 @@ public class HitBuildupPoe2Tests
     // hitting at 1 s; optionally a Thawing Charm in the flask bar (wave 95's charms, switched on with it unless
     // `charmTriggers` says otherwise).
     static InstanceSessionPoe2 Fight(int damage, Poe2HitTypes.VarietyHits hits, bool ailments = true, bool charm = false,
-        bool? charmTriggers = null, Poe2Items.ItemType? charmType = null)
+        bool? charmTriggers = null, Poe2Items.ItemType? charmType = null, uint shield = 0, uint life = 58)
     {
         var skills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
         var variety = new Poe2Monsters.Variety(IceZombie, 1736, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000,
@@ -218,7 +325,7 @@ public class HitBuildupPoe2Tests
         var charmBase = charmType ?? ThawingCharm;
         var types = new Dictionary<string, Poe2Items.ItemType> { [charmBase.Id] = charmBase };
         SavedItem[] items = charm ? [new(InstanceFlasksPoe2.FlaskInventoryId, 2, 0, charmBase.Hash, 1)] : [];
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: skills),
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, EnergyShield: shield, Skills: skills),
             monsters: [zombie], random: new Random(1), itemTypes: types, items: items)
         {
             PlayerAilments = ailments, HitTypes = Levels(40, (IceZombie, hits)), Buffs = BuffTable, AilmentRandom = new Random(5),
@@ -323,7 +430,7 @@ public class HitBuildupPoe2Tests
     [Fact]
     public void Fire_ignites_and_burns_the_player_over_time()
     {
-        // 10 fire against a threshold of 29: 34 % × 20 × (1 + 1000 %) — certain; 20 % of 10 a second for 4 s.
+        // 10 fire against a threshold of 29: 34 % × 20 × (1 + 1000 %) — certain; 20 % of 10 a second for 5 s.
         var s = Fight(10, Hits(Poe2DamageType.Fire, ("ignite_chance_+%", 1000)));
         s.Tick(0);
         s.Tick(1);
@@ -349,6 +456,97 @@ public class HitBuildupPoe2Tests
         shock.Tick(1);
         Assert.Equal(0.2, shock.PlayerShock(1.5), 6);
         Assert.Contains("shocked", shock.BuffsOn(Player));
+    }
+
+    [Theory]
+    [InlineData("global_poison_on_hit", "poison", 4)]
+    [InlineData("global_bleed_on_hit", "bleeding", 5)]
+    [InlineData("ignite_chance_+%", "ignite", 5)]
+    public void Damage_over_time_on_the_player_has_the_1_0_duration(string stat, string kind, double seconds)
+    {
+        var s = Fight(100, Hits(kind == "ignite" ? Poe2DamageType.Fire : Poe2DamageType.Physical, (stat, 10_000)), life: 5000);
+        s.Tick(0);
+        s.Tick(1);
+        Assert.Equal(kind == "bleeding" ? 30 : 20, s.PlayerDots(1.1)[kind], 3);
+        Assert.True(s.PlayerDots(1 + seconds - 0.05).ContainsKey(kind));
+        Assert.False(s.PlayerDots(1 + seconds + 0.05).ContainsKey(kind));
+    }
+
+    [Theory]
+    [InlineData("global_poison_on_hit", false)]
+    [InlineData("global_bleed_on_hit", false)]
+    [InlineData("ignite_chance_+%", true)]
+    public void Poison_and_bleeding_pass_the_energy_shield_by(string stat, bool shielded)
+    {
+        // KeywordPopups rows 11 and 41: damage from bleeding and poison bypasses the energy shield.
+        var s = Fight(100, Hits(shielded ? Poe2DamageType.Fire : Poe2DamageType.Physical, (stat, 10_000)), life: 5000, shield: 1000);
+        s.Tick(0);
+        s.Tick(1);
+        Assert.Equal((5000, 900), (s.PlayerLife, s.PlayerEnergyShield));
+        for (double t = 1.05; t <= 2.5; t += 0.05) s.Tick(t);
+        Assert.Equal(shielded, s.PlayerEnergyShield < 900);
+        Assert.Equal(!shielded, s.PlayerLife < 5000);
+    }
+
+    [Theory]
+    [InlineData(8, 0)]                                                    // 27 % of the threshold of 29
+    [InlineData(9, 1)]                                                    // 31 %
+    public void A_chill_under_thirty_percent_leaves_the_player_alone(int cold, int chills)
+    {
+        var s = Fight(cold, Hits(Poe2DamageType.Cold, ("never_freeze", 1)));
+        s.Tick(0);
+        s.Tick(1);
+        Assert.Equal(chills, s.BuffsOn(Player).Count(b => b == "chilled"));
+    }
+
+    private sealed class Fixed(double value) : SteadyRandom
+    {
+        public override double NextDouble() => value;
+    }
+
+    [Fact]
+    public void Fire_hits_on_the_player_add_up_their_chance_to_ignite()
+    {
+        // 10 fire against 29: 6.9 % x 4.35 is 30 % a hit, and the roll is always 50: not the first, but the second.
+        var s = Fight(10, Hits(Poe2DamageType.Fire, ("ignite_chance_+%", 335)));
+        s.AilmentRandom = new Fixed(0.5);
+        s.Tick(0);
+        s.Tick(1);
+        Assert.False(s.PlayerDots(1.1).ContainsKey("ignite"));
+        s.Tick(2);
+        s.Tick(3);
+        Assert.True(s.PlayerDots(3.1).ContainsKey("ignite"));
+    }
+
+    // What cures an ignite takes the player's Flammability too (official notes of 0.3.0).
+    [Fact]
+    public void A_cured_ignite_takes_the_players_flammability()
+    {
+        var s = Fight(10, Hits(Poe2DamageType.Fire, ("ignite_chance_+%", 335)));
+        s.AilmentRandom = new Fixed(0.99);
+        s.Tick(0);
+        s.Tick(1);
+        Assert.True(s.PlayerFlammability(1.1) > 0);
+        WornStats.Call(s, "CleansePlayerAilment", PlayerAilmentPoe2.Poison, 1.2, new List<byte[]>());
+        Assert.True(s.PlayerFlammability(1.2) > 0);
+        WornStats.Call(s, "CleansePlayerAilment", PlayerAilmentPoe2.Ignite, 1.2, new List<byte[]>());
+        Assert.Equal(0, s.PlayerFlammability(1.2));
+    }
+
+    [Fact]
+    public void A_freeze_of_the_player_raises_its_threshold()
+    {
+        // 100 cold x 2 x 4 of 580 freezes at 1 s; the hit at the thaw gains a sixth of that, 133 (the client puts
+        // FreezeThresholdModifier 500 on any Actor, 0x14221b7ef).
+        var s = Fight(100, Hits(Poe2DamageType.Cold, ("active_skill_hit_damage_freeze_multiplier_+%_final", 300)), life: 580);
+        s.Tick(0);
+        s.Tick(1);
+        Assert.True(s.PlayerFrozen(1.5));
+        s.Tick(2);
+        s.Tick(3.05);
+        Assert.Equal(380, s.PlayerLife);
+        Assert.False(s.PlayerFrozen(3.1));
+        Assert.Equal(800 / 6.0 / 580, s.PlayerFreezeShare, 6);
     }
 
     [Fact]

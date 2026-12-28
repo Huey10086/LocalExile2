@@ -43,13 +43,15 @@ public sealed partial class InstanceSessionPoe2
     {
         var (w, h) = InstanceStashTabsPoe2.Size(_stashLayouts, type);
         var added = new List<SubStashTab>();
+        var pages = _boughtTabs.ElementAtOrDefault(storage - InstanceStashPoe2.TabCount)?.Pages;
         foreach (var (key, name, sub) in _stashLayouts.SubStashKeys(type))
         {
             if (sub is < 0 or >= 0x100) continue;   // its inventory id would be the next tab's
 
             var inventory = new Poe2Inventory(InstanceStashPoe2.SubStashInventoryId(storage, sub), w, h,
                 firstItemId: InstanceStashPoe2.SubStashFirstItemId(sub));
-            added.Add(new(storage, sub, key, name, type == Poe2StashLayouts.MapStash ? MapPageColour : 0, inventory));
+            var page = type == Poe2StashLayouts.MapStash ? pages?.FirstOrDefault(p => p.Key == key) : null;
+            added.Add(new(storage, sub, key, page?.Name ?? name, page?.Colour ?? (type == Poe2StashLayouts.MapStash ? MapPageColour : 0), inventory));
         }
         _subStashes.AddRange(added);
         return added;
@@ -99,9 +101,22 @@ public sealed partial class InstanceSessionPoe2
             return (_stashLayouts.WaystoneTier(type.Id) ?? type.WaystoneTier) is int tier && Poe2StashLayouts.MapKey(tier, (int)(sub.Key >> 8)) == sub.Key
                 ? new SubStashCell(true) : null;
         if (tabType == Poe2StashLayouts.UniqueStash && UniqueSlotOf(item) is { } slot
-            && Poe2StashLayouts.UniqueKey(slot.Type) == sub.Key && width <= slot.Width && height <= slot.Height)
+            && Poe2StashLayouts.UniqueKey(slot.Type) == sub.Key && slot.X + width <= sub.Inventory.Width && slot.Y + height <= sub.Inventory.Height
+            && _stashLayouts.FitsUniqueSlot(slot, width, height))
             return new SubStashCell(false, slot.X, slot.Y);
         return null;
+    }
+
+    // Whether an inventory holds this item where that entry lies: any but a stash tab with cells of its own does. A sub-stash asks
+    // SubStashCellOf; a slotted tab takes it in its own slot, in a spare one, and anything that fits in the crafting slot.
+    private bool KeepsPlace(Poe2Inventory into, Poe2Inventory.Entry at, Item item)
+    {
+        if (_itemTypesByHash.GetValueOrDefault(item.TypeHash) is not { } type) return true;
+        if (SubStashOf(into) is { } sub)
+            return SubStashCellOf(sub, item, type.Width, type.Height) is { } cell && (cell.Any || (cell.X, cell.Y) == (at.X, at.Y));
+        if (StashTypeOf(into) is not byte tab || !_stashLayouts.IsSlotted(tab)) return TabHolds(into, item.TypeHash);
+        return _stashLayouts.SlotAt(tab, at.X, at.Y) is { } slot && type.Width <= slot.Width && type.Height <= slot.Height
+            && (slot.Id == Poe2StashLayouts.CraftingSlot || TabHolds(into, item.TypeHash) && (slot.Item is null || slot.Item == type.Id));
     }
 
     /// <summary>A unique item's UniqueStashLayout cell: by its name word (the item's first name word, a Words HASH32) and
@@ -125,6 +140,28 @@ public sealed partial class InstanceSessionPoe2
         var listed = InstanceStashPoe2.ListedTabs(_boughtTabs, kind);
         var records = _subStashes.Where(s => listed.Contains(s.Storage)).ToList();
         return index >= first && index - first < records.Count ? records[index - first] : null;
+    }
+
+    // The tab settings (C→S 0xed, 0xee) on a page of a Map tab. Client 1.0's rename builder 0x1424d7040 and colour sender
+    // 0x1402fe820 change the record the index names when it has the key (+0x00), else the page of that key when the index
+    // names a Map tab (type 5), and nothing else; the tab's own name and colour stay. The page's record in the tab list
+    // (0x14e) brings both back: the Map page takes its name (+0x08) and colour (+0x2c) from it (0x140e97385).
+    private void SetPage(byte kind, ushort tab, ulong key, string? name = null, uint? colour = null)
+    {
+        var page = SubStashAt(kind, tab) is { } listed ? listed.Key == key ? listed : null
+            : StorageOf(kind, tab) is int stored ? _subStashes.FirstOrDefault(s => s.Storage == stored && s.Key == key) : null;
+        if (page is null || StashTypeOf(page.Storage) != Poe2StashLayouts.MapStash) return;
+        var set = page with { Name = name ?? page.Name, Colour = colour ?? page.Colour };
+        if (set == page) return;
+        _subStashes[_subStashes.IndexOf(page)] = set;
+        int bought = page.Storage - InstanceStashPoe2.TabCount;
+        var pages = _boughtTabs[bought].Pages ?? [];
+        var saved = pages.FirstOrDefault(p => p.Key == key) ?? new(key);
+        _boughtTabs[bought] = _boughtTabs[bought] with
+        {
+            Pages = [.. pages.Where(p => p.Key != key), saved with { Name = name ?? saved.Name, Colour = colour ?? saved.Colour }],
+        };
+        _onStashTabs?.Invoke([.. _boughtTabs], null);
     }
 
     // The sub-stash of a tab's that holds an item id (each sub-stash counts its ids in its own range).

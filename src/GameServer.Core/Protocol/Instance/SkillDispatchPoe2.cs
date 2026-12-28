@@ -58,7 +58,7 @@ public sealed record SkillDispatchPoe2(string EffectId, string Name, SkillRouteP
     /// <summary>A gem named "[DNT..." (do not translate): the game's own placeholder, not a released gem.</summary>
     public bool Placeholder => Name.Contains("DNT", StringComparison.Ordinal);
 
-    /// <summary>A skill the player uses that gets another skill's effect: a swing of the weapon, or Unearth's minion.</summary>
+    /// <summary>A skill the player uses that has no effect on the server: a session plays its action alone (ActionOnly), without a swing of the weapon or a minion.</summary>
     public bool Unsupported => Fallback && Route is (SkillRoutePoe2.WeaponSwing or SkillRoutePoe2.Minion) && NotCastBy is null && !Placeholder;
 
     /// <summary>The keys a gem's behaviour is looked up by: its ActiveSkills Id first, then its GrantedEffects Id.</summary>

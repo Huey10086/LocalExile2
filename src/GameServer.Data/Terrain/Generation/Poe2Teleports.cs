@@ -49,7 +49,7 @@ public static class Poe2Teleports
     /// <param name="text">Reads a text file of the game (an object type's .ot).</param>
     /// <param name="clientString">A ClientStrings Id's row, or null.</param>
     public static List<Poe2Teleport> Of(GenerationResult result, Func<string, string?> text, Func<string, int?> clientString, List<string>? notes = null) =>
-        Pair(Poe2Objects.RoomLines(result), AreaObjects.RoomPoints(result), text, clientString, notes);
+        Pair([.. Poe2Objects.RoomLines(result).Select(l => (l.Object, l.Room))], AreaObjects.RoomPoints(result), text, clientString, notes);
 
     /// <summary><see cref="Of"/> over the placed room lines and points.</summary>
     public static List<Poe2Teleport> Pair(IReadOnlyList<(PlacedTileObject Object, string Room)> lines, IReadOnlyList<Poe2RoomPoint> points,

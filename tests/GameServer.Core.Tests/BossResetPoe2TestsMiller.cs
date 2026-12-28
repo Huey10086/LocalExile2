@@ -184,8 +184,8 @@ public class BossResetPoe2TestsMiller
         {
             var dead = Enumerable.Range(1, Count).Where(n => !fight.Session.IsDormant(n) && fight.Session.MonsterLife(n) == 0).ToList();
             int k = time == 0 ? dead[0] : dead[^1];                       // the second time another one
-            var used = (byte[])Call("UseCorpse", Call("PickCorpse", BossId + (uint)k, (200, 200), fight.Now));
-            Assert.Equal(InstanceProtocolPoe2.RemoveObject(BossId + (uint)k), used);
+            var used = (List<byte[]>)Call("UseCorpse", Call("PickCorpse", BossId + (uint)k, (200, 200), fight.Now), fight.Now, 0, null);
+            Assert.Equal(InstanceProtocolPoe2.RemoveObject(BossId + (uint)k), Assert.Single(used));
             var reset = fight.DieAndReturn();
             Assert.All(Enumerable.Range(1, 5), n => Assert.Equal(n == k ? 0 : 1, Removed(reset, n)));
             WholeRoar(fight);

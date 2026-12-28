@@ -26,6 +26,44 @@ public class InstanceRegistryTests
         Assert.Equal(1u, a.Seed);
     }
 
+    [Theory]
+    [InlineData(0, 1)] [InlineData(1, 1)] [InlineData(42, 42)]
+    public void The_instances_are_numbered_from_the_first_one_asked_for(int first, int expected)
+    {
+        var reg = new InstanceRegistry { FirstId = (ulong)first };
+
+        Assert.Equal((ulong)expected, reg.Enter(Town, "A").Id);
+        Assert.Equal((ulong)expected + 1, reg.Enter(Clearfell, "A").Id);
+    }
+
+    [Theory]
+    [InlineData(0x6a61)] [InlineData(0xf1ed)] [InlineData(0xd423)] [InlineData(0xf981)] [InlineData(0xa973)] [InlineData(0x196e)]
+    public void The_later_acts_towns_and_the_endgame_hub_are_shared_towns_at_seed_1(int hash)
+    {
+        var reg = new InstanceRegistry { SeedFor = _ => 7 };
+
+        var town = reg.Enter((ushort)hash, "A");
+
+        Assert.Same(town, reg.Enter((ushort)hash, "B"));
+        Assert.Equal((true, 1u), (town.IsTown, town.Seed));
+    }
+
+    [Fact]
+    public void An_instance_keeps_the_quest_flags_it_was_made_with()
+    {
+        var flags = new List<string> { "Visited-G1_7" };
+        var reg = new InstanceRegistry { QuestFlagsOf = who => who == "A" ? flags : null };
+        const ushort tomb = 0x918a;
+
+        var before = reg.Enter(tomb, "A");
+        flags.Add("Visited-G1_9");
+
+        Assert.Same(before, reg.Enter(tomb, "A"));
+        Assert.Equal(["Visited-G1_7"], before.QuestFlags!);
+        Assert.Equal(["Visited-G1_7", "Visited-G1_9"], reg.EnterNew(tomb, "A").QuestFlags!);
+        Assert.Null(reg.Enter(Town, "A").QuestFlags);
+    }
+
     [Fact]
     public void Non_town_areas_can_have_many_instances_and_a_plain_entry_returns_to_the_previous_one()
     {
@@ -41,6 +79,18 @@ public class InstanceRegistryTests
         Assert.Same(first, reg.EnterExisting(first.Id, "B"));
         Assert.Contains("B", first.Players);
         Assert.Contains("A", fresh.Players);
+    }
+
+    [Fact]
+    public void A_login_with_the_seed_left_gets_that_instance_or_a_new_one_of_the_same_seed()
+    {
+        var reg = new InstanceRegistry { SeedFor = _ => 7 };
+        var left = reg.EnterNew(Clearfell, "A", seed: 42);
+        Assert.Same(left, reg.Enter(Clearfell, "A", seed: 42));
+        // After an Auth restart the instance is gone.
+        Assert.Equal(42u, new InstanceRegistry { SeedFor = _ => 7 }.Enter(Clearfell, "A", seed: 42).Seed);
+        Assert.Equal(43u, reg.Enter(Clearfell, "A", seed: 43).Seed);
+        Assert.Equal(1u, reg.Enter(Town, "A", seed: 42).Seed);
     }
 
     [Fact]
@@ -68,7 +118,7 @@ public class InstanceRegistryTests
         Assert.Equal(1u, shared.Seed);
         Assert.Same(shared, Assert.Single(reg.List(Town)));
         Assert.Same(shared, reg.EnterNew(Town, "Tour", seed: 1, allowTownSeed: true));
-        clock.Now += reg.Lifetime;
+        clock.Now += capture.Lifetime;
         Assert.Same(shared, reg.Enter(Town, "Visitor"));
         Assert.Null(reg.Get(capture.Id));
     }
@@ -86,6 +136,38 @@ public class InstanceRegistryTests
         Assert.Empty(reg.List(Clearfell));                        // gone after 6 minutes
         Assert.Null(reg.EnterExisting(coast.Id, "A"));
         Assert.NotSame(coast, reg.Enter(Clearfell, "A"));         // a new one
+    }
+
+    /// <summary>ClientStrings row 785 (1.0): "Instances stay open for 8-15 minutes".</summary>
+    [Fact]
+    public void Each_instance_draws_a_lifetime_of_8_to_15_minutes_once_and_goes_by_it()
+    {
+        var clock = new FakeClock();
+        var reg = new InstanceRegistry(clock);
+        var made = Enumerable.Range(0, 200).Select(i => reg.EnterNew(Clearfell, $"P{i}")).ToList();
+        var times = made.Select(i => i.Lifetime).ToList();
+        Assert.All(times, t => Assert.InRange(t, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(15)));
+        Assert.True(times.Min() < TimeSpan.FromMinutes(9) && times.Max() > TimeSpan.FromMinutes(14), $"{times.Min()} to {times.Max()}");
+
+        for (int i = 0; i < made.Count; i++) reg.Leave(made[i].Id, $"P{i}");
+        foreach (int minute in new[] { 8, 10, 12, 15 })
+        {
+            clock.Now = new FakeClock().Now + TimeSpan.FromMinutes(minute);
+            Assert.Equal(made.Where(m => m.Lifetime > TimeSpan.FromMinutes(minute)).Select(m => m.Id).Order(), reg.List(Clearfell).Select(m => m.Id).Order());
+        }
+        Assert.Equal(times, made.Select(i => i.Lifetime));
+    }
+
+    [Fact]
+    public void A_connection_that_closes_after_its_player_went_on_does_not_start_the_expiry_again()
+    {
+        var clock = new FakeClock();
+        var reg = new InstanceRegistry(clock) { Lifetime = TimeSpan.FromMinutes(8) };
+        var coast = reg.Enter(Clearfell, "A");
+        reg.Enter(Town, "A");
+        clock.Now += TimeSpan.FromMinutes(3);
+        reg.Leave(coast.Id, "A");
+        Assert.Equal(TimeSpan.FromMinutes(5), reg.TimeLeft(coast));
     }
 
     [Fact]
@@ -187,13 +269,53 @@ public class InstanceRegistryTests
     {
         var reg = new InstanceRegistry();
         const string league = "SSF Standard", firstId = "original-id", replacementId = "new-id";
-        var old = reg.Enter(Clearfell, "ReusableName", league, solo: true, soloIdentity: firstId);
+        var old = reg.Enter(Clearfell, "ReusableName", league, solo: true, identity: firstId);
         reg.Leave(old.Id, "ReusableName");
-        var replacement = reg.Enter(Clearfell, "ReusableName", league, solo: true, soloIdentity: replacementId);
+        var replacement = reg.Enter(Clearfell, "ReusableName", league, solo: true, identity: replacementId);
         Assert.NotSame(old, replacement);
-        Assert.Null(reg.EnterExisting(old.Id, "ReusableName", league, solo: true, soloIdentity: replacementId));
+        Assert.Null(reg.EnterExisting(old.Id, "ReusableName", league, solo: true, identity: replacementId));
         Assert.Equal(replacement, Assert.Single(reg.List(Clearfell, "ReusableName", league, solo: true,
-            soloIdentity: replacementId)));
+            identity: replacementId)));
+    }
+
+    // In a league played together the old instance stays open to all by the chooser, but a new character does not walk into
+    // it: the Miller its namesake killed is dead there, and without him nobody leaves the Riverbank.
+    [Fact]
+    public void Reusing_a_deleted_name_does_not_lead_into_the_old_characters_instance()
+    {
+        var reg = new InstanceRegistry();
+        const string league = "Standard", firstId = "original-id", replacementId = "new-id";
+        var old = reg.Enter(Clearfell, "ReusableName", league, identity: firstId);
+        reg.Arrive(old.Id, "ReusableName", firstId);
+        reg.Leave(old.Id, "ReusableName");
+
+        var replacement = reg.Enter(Clearfell, "ReusableName", league, identity: replacementId);
+        Assert.NotSame(old, replacement);
+        reg.Arrive(replacement.Id, "ReusableName", replacementId);
+        reg.Leave(replacement.Id, "ReusableName");
+
+        Assert.Same(old, reg.Enter(Clearfell, "NewName", league, identity: firstId));   // a rename keeps it
+        Assert.Same(replacement, reg.Enter(Clearfell, "ReusableName", league, identity: replacementId));
+    }
+
+    [Fact]
+    public void Areas_use_seed_1_or_Game_SEED_and_a_seed_per_instance_only_with_the_switch()
+    {
+        uint[] Seeds(string? fixedSeed, string? random)
+        {
+            var reg = new InstanceRegistry { SeedFor = InstanceRegistry.SeedRule(fixedSeed, random, new Random(5)) };
+            Assert.Equal(1u, reg.Enter(Town, "A").Seed);
+            return [.. Enumerable.Range(0, 4).Select(_ => reg.EnterNew(Clearfell, "A").Seed)];
+        }
+        Assert.Equal([1u, 1u, 1u, 1u], Seeds(null, null));
+        Assert.Equal([1u, 1u, 1u, 1u], Seeds(null, "0"));
+        Assert.Equal([2u, 2u, 2u, 2u], Seeds("2", "1"));
+        var random = Seeds(null, "1");
+        Assert.Equal(4, random.Distinct().Count());
+        Assert.DoesNotContain(0u, random);
+        // A login back asks for the seed left, also when that instance is gone.
+        var back = new InstanceRegistry { SeedFor = InstanceRegistry.SeedRule(null, "1", new Random(5)) };
+        Assert.Equal(random[0], back.Enter(Clearfell, "A", seed: random[0]).Seed);
     }
 
     [Fact]

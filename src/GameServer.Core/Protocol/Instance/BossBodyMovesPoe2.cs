@@ -12,6 +12,9 @@ public enum BossBodyMoveKind
     DashToTarget,
     /// <summary>ActionTypes Teleport: an instant move to the action's target cell at the clip's first contact.</summary>
     Teleport,
+    /// <summary>ActionTypes ShieldCharge: a run from the action's start along the line to the target, past it by
+    /// <c>shield_charge_extra_distance</c>, at the action's movement speed.</summary>
+    ShieldCharge,
 }
 
 /// <summary>
@@ -31,14 +34,23 @@ public enum BossBodyMoveKind
 /// vtable 0x1432d8548): the start (+0x1a0, 0x141517c10) keeps the boss's cell and the 0x1c8's target cell (+0x150 →
 /// +0x42c); with <c>skill_behaviour_variation</c> 0 or 1 nothing changes it (0x141ae88f0 works out other cells only for
 /// the variations 2–7, which no Act 1 boss teleport has). The first contact (+0x7b8, 0x141517420) puts the boss on that
-/// cell (Positioned, its centre: (cell + ½) × 250/23 units).</item>
-/// </list>
+/// cell (Positioned, its centre: (cell + ½) × 250/23 units). In 1.0 (start 0x1417401e0, contact 0x141e45d90) the variation 1 has
+/// a cell of its own too: <see cref="TeleportCell"/>.</item>
 /// The client reads a skill's stats from its Actor record only (<see cref="Poe2SkillRecordStats"/>), so the boss skill
 /// records carry the stats these actions read (<see cref="RecordStats"/>) and the server works with the same numbers.
-/// Not followed: ShieldCharge (0x141477c1a, vtable 0x143230c68; its speed 0x141a7ee30 is movement speed ×
-/// (1 + <c>movement_velocity_+permyriad</c> / 10000)) and TableCharge (0x141477be7), whose stops were measured on a live
-/// client (<see cref="ChargeStop"/>), the
-/// clips' MoveEvents (an .ao <c>MoveEventType</c>, the .ao reader's kind at 0x141d4ec91) and MinotaurBurrow.
+/// <item><b>ShieldCharge</b> (registered at 0x141477c1a, factory 0x14147adb0, vtable 0x143230c68; 2026-12-05): the
+/// factory keeps <c>skill_behaviour_variation</c> at +0x490 (0x14147af49). The start (+0x1a0, 0x141c7b370) asks its speed
+/// (0x141c7d270 → 0x141a7ee30, <see cref="ShieldChargeSpeed"/>; a speed of 0 ends the action at once) and, with variation
+/// 0 (every boss charge: none has the stat), plays its clip at once and sets its end (0x141c7bc20,
+/// <see cref="ShieldChargeEnd"/>): the run starts with the action, no wind-up. The collision callback (0x141c7cce0)
+/// compares the object it ran into with the target object (+0x148): with <c>shield_charge_continue_past_target</c> (every
+/// boss charge has the flag) it hits it (0x141c7d840, then the contact handler +0x818) and runs on, else it stops there.
+/// The run itself is a straight line here, cut by the walk map (the client's mover is not decoded further).</item>
+/// <item>Measured on a live client (build 27491293, <see cref="ChargeStop"/>; Agents/docs/poe2-act1-bosses.md): the body
+/// leaves about 0.8 s after the action, and without the charge stats in the record it stops short of the player.</item>
+/// </list>
+/// Not followed: MinotaurBurrow. A boss's table charge (0x141477be7) is Poe2TableCharge, the clips' MoveEvents (an .ao <c>MoveEventType</c>)
+/// are InstanceSessionPoe2.ClipMoves.cs for monsters and InstanceSessionPoe2.CompanionClipMoves.cs for companions.
 /// </summary>
 public static class BossBodyMovesPoe2
 {
@@ -46,12 +58,19 @@ public static class BossBodyMovesPoe2
     /// <c>Game_POE2_BOSS_BODY_MOVES=0</c> turns both off: the boss stays where the server has it, as before).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_BODY_MOVES") != "0";
 
+    /// <summary>Whether bosses start their ShieldCharges (env <c>Game_POE2_SHIELD_CHARGE=1</c>). Off: the client does not make
+    /// the run (live 2026-12-26: the Bloated Miller stood for the 1.03 s of a recorded charge, and in the fight he was put
+    /// 55 cells on by the next walk message), so a charge is a jump there. Why is not known; the decoding above was
+    /// read in build 26744644.</summary>
+    public static bool ShieldChargeStarts { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SHIELD_CHARGE") == "1";
+
     /// <summary>The body-move class of an ActiveSkills Id (ActiveSkills.ActionType: dash_to_target 403 → DashToTarget,
     /// dash_attack_to_target 811 → DashAttackToTarget, teleport 293 and teleport_no_los 294 → Teleport).</summary>
     public static BossBodyMoveKind KindOf(string? active) => active switch
     {
         "dash_to_target" or "dash_attack_to_target" => BossBodyMoveKind.DashToTarget,
         "teleport" or "teleport_no_los" => BossBodyMoveKind.Teleport,
+        "shield_charge" => BossBodyMoveKind.ShieldCharge,
         _ => BossBodyMoveKind.None,
     };
 
@@ -64,7 +83,14 @@ public static class BossBodyMovesPoe2
     {
         [BossBodyMoveKind.DashToTarget] = ["leap_slam_minimum_distance", "skill_maximum_travel_distance", "walk_emerge_extra_distance"],
         [BossBodyMoveKind.Teleport] = ["teleport_additional_distance_between_self_and_target", "leap_slam_minimum_distance"],
+        [BossBodyMoveKind.ShieldCharge] = ["shield_charge_extra_distance", "virtual_action_speed_+%", "movement_velocity_cap"],
     };
+
+    /// <summary>The record stat a ShieldCharge's speed reads for its skill's own movement bonus: the action's stats are the
+    /// record's over the owner's (0x141980e30), and its speed (0x141a7ee30) reads the final <c>movement_velocity_+permyriad</c>
+    /// (0xec), a virtual stat the server computes as it does for a magic monster's walk (<see cref="Poe2MonsterRarity"/>):
+    /// the skill's <c>base_movement_velocity_+%</c> × 100 (the Miller's charges 69 % → 6900).</summary>
+    public const string MovementPermyriad = "movement_velocity_+permyriad", BaseMovementPercent = "base_movement_velocity_+%";
 
     /// <summary>The stats a boss skill's Actor record carries for its body move (the constant stats of its set that its
     /// action reads), empty for none or when <see cref="Enabled"/> is off.</summary>
@@ -74,7 +100,10 @@ public static class BossBodyMovesPoe2
         var list = new List<(uint Key, int Value)>();
         foreach (string name in read)
             if (stats.TryGetValue(name, out int v) && v != 0 && Poe2SkillStatKeys.ByName.TryGetValue(name, out uint key)) list.Add((key, v));
-        return list;
+        if (KindOf(active) == BossBodyMoveKind.ShieldCharge && stats.TryGetValue(BaseMovementPercent, out int percent) && percent != 0
+            && Poe2SkillStatKeys.ByName.TryGetValue(MovementPermyriad, out uint mv))
+            list.Add((mv, percent * 100));
+        return list.OrderBy(p => p.Key).ToList();
     }
 
     /// <summary>
@@ -84,11 +113,12 @@ public static class BossBodyMovesPoe2
     /// then, when <paramref name="extra"/> (<c>walk_emerge_extra_distance</c>) is above 0 or d is above −extra, the vector
     /// scaled to d + extra with the client's half-up rounding (0x14016cc10); otherwise the target itself. All in grid
     /// cells (Positioned +0x444). A boss on its target leaps nowhere (the facing case, 0x141b0e2e3, is not taken). The
-    /// result is cut where <paramref name="walkable"/> refuses a cell on the straight line (the line walk 0x141b121c0,
-    /// a Bresenham walk from the boss: the last cell it accepts).
+    /// result is the last cell of the line <paramref name="walkable"/> accepts before one <paramref name="crosses"/> refuses
+    /// (the line walk 0x141b121c0, <see cref="Poe2MoveEnd"/>).
     /// </summary>
     public static (int X, int Y) DashDestination((int X, int Y) from, (int X, int Y) target, int minimumDistance, int maximumTravel,
-        int extra, Func<int, int, bool>? walkable = null)
+        int extra, Func<int, int, bool>? walkable = null,
+        Func<int, int, bool>? crosses = null)
     {
         var v = (X: target.X - from.X, Y: target.Y - from.Y);
         if (v.X == 0 && v.Y == 0) return from;
@@ -97,26 +127,103 @@ public static class BossBodyMovesPoe2
         if (maximumTravel != 0) d = MathF.Min(d, maximumTravel);
         if (extra > 0 || d > -extra) v = GeometryTriggerRun.ScaleTo(v, d + extra);
         var end = (from.X + v.X, from.Y + v.Y);
-        return walkable is null ? end : LastWalkable(from, end, walkable);
+        return walkable is null ? end : Poe2MoveEnd.Of(from, end, walkable, crosses ?? walkable);
     }
 
-    /// <summary>The last cell a straight Bresenham walk from <paramref name="from"/> to <paramref name="to"/> reaches before
-    /// a cell <paramref name="walkable"/> refuses (the boss's own cell when the first step is refused).</summary>
-    public static (int X, int Y) LastWalkable((int X, int Y) from, (int X, int Y) to, Func<int, int, bool> walkable)
+    /// <summary>
+    /// Where a ShieldCharge ends (0x141c7bc20, at the action's start): with <paramref name="extra"/>
+    /// (<c>shield_charge_extra_distance</c>, stat 0x1c6) not 0, the target cell moved on along the line from the boss by
+    /// that many cells, the vector scaled by max(0, (extra + d) / d) (0x14016cb70); with 0 the target cell itself (a
+    /// charge that ends on the player's cell, the Miller's Near). Cut where <paramref name="walkable"/> refuses a cell.
+    /// </summary>
+    public static (int X, int Y) ShieldChargeEnd((int X, int Y) from, (int X, int Y) target, int extra, Func<int, int, bool>? walkable = null,
+        Func<int, int, bool>? crosses = null)
     {
-        int dx = Math.Abs(to.X - from.X), dy = -Math.Abs(to.Y - from.Y), sx = from.X < to.X ? 1 : -1, sy = from.Y < to.Y ? 1 : -1;
-        int err = dx + dy, x = from.X, y = from.Y;
-        var last = from;
-        while (x != to.X || y != to.Y)
+        var v = (X: target.X - from.X, Y: target.Y - from.Y);
+        if (v.X == 0 && v.Y == 0) return from;
+        if (extra != 0)
         {
-            int e2 = 2 * err;
-            if (e2 >= dy) { err += dy; x += sx; }
-            if (e2 <= dx) { err += dx; y += sy; }
-            if (!walkable(x, y)) break;
-            last = (x, y);
+            float d = MathF.Sqrt(v.X * v.X + v.Y * v.Y);
+            v = GeometryTriggerRun.ScaleTo(v, MathF.Max(0, d + extra));
         }
-        return last;
+        var end = (from.X + v.X, from.Y + v.Y);
+        return walkable is null ? end : Poe2MoveEnd.Of(from, end, walkable, crosses ?? walkable);
     }
+
+    /// <summary>
+    /// A ShieldCharge's speed in cells per second (0x141a7ee30, the value it keeps at +0x48c): the mover's base speed
+    /// (the Pathfinding component's <c>+0x550</c>, MonsterVarieties MovementSpeed for a monster) × (1 +
+    /// <c>movement_velocity_+permyriad</c> / 10000) × (1 + max(<c>virtual_action_speed_+%</c>, −100) / 100, when not 0)
+    /// ÷ the action's speed factor (vtable +0x6f0, 1 for a boss at its normal speed), cut to <c>movement_velocity_cap</c>
+    /// when that is above 0 (0x1401528a0). The constants 10000 (0x1436246cc) and 100 (0x143623754) are the client's.
+    /// </summary>
+    public static double ShieldChargeSpeed(double baseCellsPerSecond, int movementPermyriad, int actionSpeedPercent = 0, int cap = 0,
+        double actionSpeedFactor = 1)
+    {
+        double speed = (movementPermyriad + 10000.0) / 10000.0;
+        if (actionSpeedPercent != 0) speed *= Math.Max(actionSpeedPercent, -100) / 100.0 + 1;
+        speed = speed * baseCellsPerSecond / (actionSpeedFactor > 0 ? actionSpeedFactor : 1);
+        return cap > 0 ? Math.Min(speed, cap) : speed;
+    }
+
+    /// <summary>When a ShieldCharge running from <paramref name="from"/> to <paramref name="end"/> at
+    /// <paramref name="cellsPerSecond"/> reaches <paramref name="target"/>'s place on its course (seconds from its start;
+    /// the collision with the target object, 0x141c7cce0): the target projected onto the course, clamped to it; null when
+    /// the course passes farther than <paramref name="reachCells"/> from the target.</summary>
+    public static double? ShieldChargeContact((int X, int Y) from, (int X, int Y) end, (int X, int Y) target, double cellsPerSecond,
+        double reachCells)
+    {
+        double dx = end.X - from.X, dy = end.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (cellsPerSecond <= 0) return null;
+        if (length == 0) return Math.Sqrt(Math.Pow(target.X - from.X, 2) + Math.Pow(target.Y - from.Y, 2)) <= reachCells ? 0 : null;
+        double along = Math.Clamp(((target.X - from.X) * dx + (target.Y - from.Y) * dy) / length, 0, length);
+        double px = from.X + dx / length * along, py = from.Y + dy / length * along;
+        if (Math.Sqrt(Math.Pow(target.X - px, 2) + Math.Pow(target.Y - py, 2)) > reachCells) return null;
+        return along / cellsPerSecond;
+    }
+
+    /// <summary>
+    /// Where a Teleport ends in the 1.0 client (0x141e46270), or null when he stays. Variation 0: the 0x1c8's target cell. 1, 3 and 4, worked out
+    /// at the start: <paramref name="extra"/> (teleport_additional_distance_between_self_and_target) cells from the target towards himself, and on
+    /// the nearest free ring round that; without the stat he stayed in all three uses filmed (the code read would put him beside her: why it does
+    /// not is open). 2 and 5, at the clip's contact: behind the target by the way it faces, extra + both sizes + 3 cells away, or on the nearest
+    /// free ring round that. A ring (0x141e45f00) begins at both object sizes and is searched from the corner the action's
+    /// <paramref name="sequence"/> gives; none free: his own cell. 6 and 7 are not followed.
+    /// </summary>
+    public static (int X, int Y)? TeleportCell(int variation, int extra, (int X, int Y) from, (int X, int Y) target, int size, int targetSize,
+        (double X, double Y) facing, int sequence, Func<(int X, int Y), bool> free)
+    {
+        (int X, int Y) goal;
+        switch (variation)
+        {
+            case 0: return target;
+            case 1 or 3 or 4 when extra != 0:
+                var towards = GeometryTriggerRun.ScaleTo((from.X - target.X, from.Y - target.Y), extra);
+                goal = (target.X + towards.X, target.Y + towards.Y);
+                break;
+            case 2 or 5:
+                if (facing == (0, 0)) facing = (0, -1);   // rotation 0
+                double behind = (extra + size + targetSize + 3) / Math.Sqrt(facing.X * facing.X + facing.Y * facing.Y);
+                goal = (target.X + (int)Math.Floor(-facing.X * behind + 0.5), target.Y + (int)Math.Floor(-facing.Y * behind + 0.5));
+                if (free(goal)) return goal;
+                break;
+            default: return null;
+        }
+        int right = (sequence & 1) != 0 ? -1 : 1, up = (sequence & 3) > 1 ? 1 : -1;
+        for (int ring = size + targetSize; ring < size + targetSize + TeleportRings; ring++)
+            for (int x = ring; x >= -ring; x--)
+                for (int y = ring; y >= -ring; y -= Math.Abs(x) == ring || ring == 0 ? 1 : 2 * ring)
+                    if (free((goal.X + right * x, goal.Y + up * y))) return (goal.X + right * x, goal.Y + up * y);
+        return from;
+    }
+
+    /// <summary>A spell's action distance (vtable +0x278, 0x141d812f0), the rings a teleport tries.</summary>
+    private const int TeleportRings = 120;
+
+    /// <summary>The last cell of the straight line from <paramref name="from"/> to <paramref name="to"/> before one
+    /// <paramref name="walkable"/> refuses (<see cref="Poe2MoveEnd"/> with one layer).</summary>
+    public static (int X, int Y) LastWalkable((int X, int Y) from, (int X, int Y) to, Func<int, int, bool> walkable) =>
+        Poe2MoveEnd.Of(from, to, walkable, walkable);
 
     /// <summary>How near the player's cell (centre to centre) the Miller's body stops a charge on contact, for a record
     /// without charge stats (Steam build 27491293: 10.0 to 11.1 cells over six clear charges begun farther off).</summary>

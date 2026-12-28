@@ -52,23 +52,40 @@ public class CheckpointsPoe2Tests
     }
 
     [Fact]
-    public void Only_the_checkpoint_and_renly_intro_write_a_control_zone()
+    public void Every_type_with_a_control_zone_is_served_and_the_first_checkpoint_is_one()
     {
-        Assert.True(ServerObjectPoe2.CanSerialize(ServerObjectPoe2.CheckpointPath, Components));
-        Assert.True(ServerObjectPoe2.CanSerialize(ServerObjectPoe2.RenlyIntroPath, ["Positioned", "NPC", "ControlZone"]));
-        Assert.False(ServerObjectPoe2.CanSerialize("Metadata/NPC/Four_Act1/OtherZoneNpc", ["Positioned", "NPC", "ControlZone"]));
-        Assert.False(ServerObjectPoe2.CanSerialize(Components));
-
         var notes = new List<string>();
-        var renly = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/OtherZoneNpc", ["Positioned", "NPC", "ControlZone"]);
+        // Lachlann at the cemetery gate and the Riverbank's checkpoint were left out for their ControlZone.
+        var gate = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/BitterGuyGate", ["Positioned", "NPC", "ControlZone"]);
+        var first = Type with { Id = ServerObjectPoe2.CheckpointPath + "Tutorial" };
         var placed = Poe2ServerObjects.InArea(
             [new Poe2Areas.PlacedObject(ServerObjectPoe2.CheckpointPath, null, "r.arm", 1037, 534, 0),
-             new Poe2Areas.PlacedObject(renly.Id, null, "r.arm", 10, 10, 0)],
-            new Dictionary<string, Poe2ServerObjects.ObjectType> { [Type.Id] = Type, [renly.Id] = renly }, notes);
+             new Poe2Areas.PlacedObject(first.Id, null, "r.arm", 20, 20, 0),
+             new Poe2Areas.PlacedObject(gate.Id, null, "r.arm", 10, 10, 0)],
+            new Dictionary<string, Poe2ServerObjects.ObjectType> { [Type.Id] = Type, [first.Id] = first, [gate.Id] = gate }, notes);
 
-        Assert.True(placed.Single().IsCheckpoint);
-        Assert.Equal([0, 0], placed.Single().SharedStates);
-        Assert.Single(notes);
+        Assert.Equal([true, true, false], placed.Select(o => o.IsCheckpoint));
+        Assert.Equal([0, 0], placed[0].SharedStates);
+        Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void The_server_refuses_no_cell_the_client_lets_her_stand_on_at_a_checkpoint()
+    {
+        // The checkpoint's body is 2 (object_size), hers 4: the client refuses a step to less than 6 cells from it, open ground or not.
+        var session = Session(new Saved(), objects: Checkpoint(230, 200));
+        var open = (Func<int, int, bool>)typeof(InstanceSessionPoe2).GetField("_playerWalkable", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(session)!;
+        var body = new GameServer.Core.World.Poe2Pathfinder.Body(230, 200, InstanceSessionPoe2.CheckpointFootprint);
+        int stands = 0;
+        for (int x = 220; x <= 240; x++)
+            for (int y = 190; y <= 210; y++)
+            {
+                if (GameServer.Core.World.Poe2Bodies.Blocks((x, y), GameServer.Core.World.Poe2ClientReach.Player.Size, body)) continue;
+                stands++;
+                Assert.True(open(x, y), $"({x}, {y})");
+            }
+        Assert.Equal(21 * 21 - 109, stands);      // 109 cells lie nearer than 6
+        Assert.False(open(232, 202));
     }
 
     [Fact]
@@ -93,6 +110,28 @@ public class CheckpointsPoe2Tests
     }
 
     [Theory]
+    [InlineData("CheckpointBoss")]            // before Diamora and Tavakai
+    [InlineData("CheckpointBoss_Blackjaw")]
+    [InlineData("CheckpointBoss_Rustking")]
+    [InlineData("CheckpointTutorial")]
+    public void A_variant_of_the_checkpoint_is_one_and_leaves_the_saved_positions_as_they_were(string variant)
+    {
+        var saved = new Saved();
+        var other = Poe2ServerObjects.Of(Type with { Id = "Metadata/MiscellaneousObjects/" + variant }, 230, 200, model: "c.ao");
+        // The level places the variant first; the save, older than its use, has the second plain one lit.
+        var session = Session(saved, activated: [1], objects: [other, Checkpoint(400, 400), Checkpoint(500, 200)]);
+        Assert.Equal((2, 1), (session.CheckpointObject(1), session.LastCheckpoint));
+
+        session.Handle(WalkEast, 0);
+        var sent = session.Tick(1.9);                          // at 219
+
+        Assert.Equal(1, session.ServerObject(0).State(InstanceSessionPoe2.CheckpointState));
+        Assert.Equal([1, 2], saved.Checkpoints);
+        Assert.Equal((0, 2), (session.CheckpointObject(2), session.LastCheckpoint));   // where Resurrect at Checkpoint revives
+        Assert.Contains(InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001), sent);
+    }
+
+    [Theory]
     [InlineData(225, 225, true)]
     [InlineData(226, 200, false)]
     public void A_checkpoint_lights_within_the_approach_range(int x, int y, bool lit)
@@ -114,6 +153,19 @@ public class CheckpointsPoe2Tests
             InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), again.Blob()),
             InstanceCheckpointsPoe2.List([new(1, false, 205, 200)]),
             InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001)], lit);
+    }
+
+    [Fact]
+    public void A_boss_checkpoint_comes_after_the_ordinary_ones_in_the_numbering()
+    {
+        var boss = Checkpoint(400, 400) with { TypePath = ServerObjectPoe2.CheckpointPath + "Boss" };
+        Assert.True(boss.IsCheckpoint);
+        var lit = Checkpoint(600, 600).WithState("checkpoint_state", 1).WithState("reveal_minimap", 1);
+        var update = InstanceProgressionPoe2.ComponentUpdate(0x1002, (byte)lit.ComponentIndex("StateMachine"), lit.StateMachineData());
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
+            serverObjects: [boss, Checkpoint(600, 600)], checkpoints: [0]);
+        Assert.Contains(session.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(update));
+        Assert.Equal([0], session.ActivatedCheckpoints);
     }
 
     [Fact]
@@ -175,9 +227,9 @@ public class CheckpointsPoe2Tests
 
         var revive = session.Handle(Convert.FromHexString("006C0000"), 3);
 
-        // Four cells from the checkpoint, on the side of the entry point.
-        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 204, 200), revive[2]);
-        Assert.Equal((204, 200), session.Walk.Cell(3));
+        // Six cells from the checkpoint, as near as its body lets him stand, on the side of the entry point.
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 202, 200), revive[2]);
+        Assert.Equal((202, 200), session.Walk.Cell(3));
     }
 
     [Fact]

@@ -11,7 +11,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// (<see cref="PressFlag"/>); while the button stays held the client sends the use again, with flags 0 and options bit 4
 /// (<see cref="ContinuationOption"/>), whenever what is under the cursor changes: a monster hovered (options 0x1B, with
 /// its id), the cursor off it or its target dead (0x13 or 0x10, at the ground). Live logs 2026-11-29: ~415 uses without
-/// 0x0400, all with bit 4; none with 0x0400 has it. In lockstep it then waits for the server's 0x1c8 as for a press.</item>
+/// 0x0400, all with bit 4; none with 0x0400 has it. In lockstep it then waits for the server's 0x1c8 as for a press.
+/// 1.0 (build 27491293): the key event 0x1401db310 calls the dispatcher 0x1401dcff0 with dl = 1, the held keys' timers
+/// 0x1401dad30 and 0x1401e73b0 call it with dl = 0, at most every 67 ms (0x43). Only dl = 0 gets past 0x1401de01b and
+/// 0x1401de064 to 0x1401de159, which sets bit 4: every use the timers repeat has it, no press has. So a key down for
+/// 0.1 s sends the press and one repeat.</item>
 /// <item>Re-aims of the action in progress (0x14211f1b0, every ~70 ms while the cursor moves, also after the button is let
 /// go while the action still plays): 0x1aa onto an object (u8 route, u32 object id, u32 skill id; vtable 0x1434fb8a0)
 /// when the cursor is on one, else 0x1a8 (u8 route, i32 x, i32 y relative to the player, u32 skill id; vtable
@@ -32,6 +36,9 @@ public static class InstanceHeldPoe2
     /// <summary>The 0x1a5 options bit of a use re-sent while the button stays held.</summary>
     public const byte ContinuationOption = 0x10;
 
+    /// <summary>The skill type (ActiveSkillType) of an instant skill that a held key does not use again.</summary>
+    public const string NoRepeatWhenHeld = "InstantNoRepeatWhenHeld";
+
     public const ushort AimAbsoluteId = 0x1a9, AimObjectId = 0x1aa, HeldAimId = 0x1a6, HeldTargetId = 0x1a7;
     public const int AimAbsoluteLength = 15, AimObjectLength = 11, HeldAimLength = 15, HeldTargetLength = 11;
 
@@ -46,8 +53,8 @@ public static class InstanceHeldPoe2
 
     public const ushort ActionTargetId = 0x1cb;
 
-    /// <summary>The action sequence of every 0x1c8 the server starts for the player (<see cref="InstanceSkillsPoe2.ActionStarted"/>'s
-    /// default), which 0x1cb must name.</summary>
+    /// <summary>The action sequence of a 0x1c8 without a number of its own (<see cref="InstanceSkillsPoe2.ActionStarted"/>'s
+    /// default). The player's have one each (InstanceSessionPoe2.StartPlayerAction); 0x1cb must name the current action's.</summary>
     public const ushort ServerSequence = 0xffff;
 
     /// <summary>

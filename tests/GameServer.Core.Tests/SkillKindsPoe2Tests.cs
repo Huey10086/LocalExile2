@@ -14,7 +14,8 @@ public class SkillKindsPoe2Tests
     const string Zombie = "Metadata/Monsters/Zombies/PlayerSummoned/PlayerSummonedZombie_";
     const string Warrior = "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonWarriorPlayerSummoned";
     const string Arsonist = "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonArsonistPlayerSummoned";
-    static readonly uint Slot0 = InstanceGemsPoe2.FirstGemSkillId, Slot1 = InstanceGemsPoe2.FirstGemSkillId + 1;
+    const string Hound = "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned";
+    static readonly uint Slot0 = InstanceGemsPoe2.FirstGemSkillId, Slot1 = InstanceGemsPoe2.GemSkillId(1);
 
     static Poe2Monster Monster(string id, ushort row, int x, uint life, int damage = 5, int reach = 6, int y = 200, byte level = 2)
     {
@@ -30,6 +31,7 @@ public class SkillKindsPoe2Tests
         Zombie => Monster(Zombie, 1661, 0, 70, damage: 7) with { Level = level },
         Warrior => Monster(Warrior, 1653, 0, 88, damage: 6) with { Level = level },
         Arsonist => Monster(Arsonist, 1659, 0, 55, damage: 9, reach: 80) with { Level = level },
+        Hound => Monster(Hound, 1660, 0, 100) with { Level = level, Attack = null },
         _ => null,
     };
 
@@ -76,7 +78,11 @@ public class SkillKindsPoe2Tests
     {
         Stats = new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 40, ["warcry_empowers_per_X_monster_power"] = 10,
             ["warcry_empowers_per_X_monster_power_mp_cap"] = 50, ["infernal_cry_exerted_attack_all_damage_%_to_gain_as_fire_%"] = 30 },
-    });
+    }) with
+    {
+        Effect = new(546, "InfernalCryPlayer", 546, "InfernalCryPlayer", "InfernalCryPlayer",
+            Sets: [new("InfernalCryPlayer", ["warcry_minimum_benefit_if_monster_power_present"], new Dictionary<string, int>())]),
+    };
     static readonly Poe2Gems.Gem DetonateDead = Gem(495, "DetonateDeadPlayer", new Poe2Gems.Combat(0, 0, [], Mana: 9)
     {
         BaseMinimum = 20, BaseMaximum = 20,
@@ -95,17 +101,18 @@ public class SkillKindsPoe2Tests
     static readonly byte[] SetOne = Convert.FromHexString("00FE0000"), SetTwo = Convert.FromHexString("00FE0001");
 
     static InstanceSessionPoe2 Session(Poe2Gems.Gem[] socketed, Poe2Monster[] monsters, int spirit = 0, uint life = 58,
-        Func<uint, string, int, byte[]?>? buff = null, IReadOnlyList<SavedItem>? items = null)
+        Func<uint, string, int, byte[]?>? buff = null, IReadOnlyList<SavedItem>? items = null,
+        IReadOnlyList<int>? switches = null, Action<IReadOnlyList<int>>? onSwitches = null, byte weaponSet = 0, bool enter = true)
     {
         var table = new Poe2Gems(socketed, [UncutTwo]).WithTags(new Dictionary<int, IReadOnlyList<int>> { [495] = [11, 4, 0] });
         int[] gems = [.. socketed.Select((g, slot) => Poe2Gems.Encode(g.Row, 1, slot))];
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)],
-                Stats: spirit > 0 ? [(InstanceSessionPoe2.BaseSpiritKey, spirit)] : null),
+                Stats: spirit > 0 ? [(InstanceSessionPoe2.SpiritKey, spirit)] : null),
             monsters: monsters, gems: gems, gemTable: table, random: new Random(1),
-            itemTypes: items is null ? null : ItemTypes, items: items)
-        { MinionOf = MinionOf, BuffMessage = buff };
-        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            itemTypes: items is null ? null : ItemTypes, items: items, weaponSet: weaponSet)
+        { MinionOf = MinionOf, BuffMessage = buff, OnSkillSwitches = onSwitches, SkillSwitches = switches };
+        if (enter) session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
 
@@ -170,6 +177,38 @@ public class SkillKindsPoe2Tests
         Assert.Equal([Slot0], session.ActivePersistent);
     }
 
+    static byte[] Out(InstanceSessionPoe2 s, InstanceGemsPoe2.DeployedChange change, uint number, uint minion) =>
+        InstanceGemsPoe2.ActorDeployed(s.PlayerId, [new(change, number, minion, Slot0, 10966, 9)]);
+
+    // The client's panel counts them (0x1421b0eb0) against the skill's switch: none counted read as "Not enough Spirit".
+    [Fact]
+    public void The_client_is_told_which_minions_a_persistent_skill_has_out()
+    {
+        if (!GameServer.Core.Protocol.Poe2Build.Is100 || GameServer.Core.Protocol.Poe2Build.Is101) return;   // 1.0.1: MinionCountPoe2Tests
+        var gem = Warriors with { Effect = Warriors.Effect with { Action = 10966, MinionType = 9 } };
+        var session = Session([gem], [Monster("Metadata/Monsters/Live", 1735, 203, 5000, damage: 100)], life: 5000);
+
+        var sent = session.Tick(0.1).Concat(session.Tick(0.7)).ToList();
+        uint[] first = [.. session.MinionsOf(Slot0)];
+        Assert.Equal(2, first.Length);
+        Assert.Contains(Out(session, InstanceGemsPoe2.DeployedChange.Add, 1, first[0]), sent);
+        Assert.Contains(Out(session, InstanceGemsPoe2.DeployedChange.Add, 2, first[1]), sent);
+        Assert.Contains(InstanceProtocolPoe2.SkillList([(Slot0, 0)], merge: true, _ => new(2, 2, 2)), sent);
+
+        // One that died keeps its place for the one that comes back.
+        double t = 0.7;
+        sent.Clear();
+        while (session.MinionsOf(Slot0).All(first.Contains) && t < 60) sent.AddRange(session.Tick(t += 0.05));
+        uint back = session.MinionsOf(Slot0).First(id => !first.Contains(id));
+        Assert.Contains(sent, m => m.SequenceEqual(Out(session, InstanceGemsPoe2.DeployedChange.Replace, 1, back))
+            || m.SequenceEqual(Out(session, InstanceGemsPoe2.DeployedChange.Replace, 2, back)));
+
+        var off = session.Handle(Switch(Slot0, 0, 0, 0), t);
+        Assert.Empty(session.MinionsOf(Slot0));
+        Assert.Equal(2, off.Count(m => m.Length == Out(session, InstanceGemsPoe2.DeployedChange.Remove, 1, back).Length
+            && Id(m) == InstanceProgressionPoe2.ComponentUpdateId && m[^1] == (byte)InstanceGemsPoe2.DeployedChange.Remove));
+    }
+
     [Fact]
     public void A_persistent_skill_needs_the_Spirit_it_reserves()
     {
@@ -188,15 +227,206 @@ public class SkillKindsPoe2Tests
             InstanceSessionPoe2.SpiritStats(100, 90)), sent);
     }
 
+    // Build 27491293 drops every attack, spell and roll of a player whose own stats hold a skill's cost, spirit_reservation.
+    [Fact]
+    public void The_Spirit_reserved_is_not_sent_as_a_skills_own_cost()
+    {
+        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var session = Session([HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 100);
+
+        var sent = session.Tick(0.1).Concat(session.Tick(0.6)).ToList();
+
+        Assert.Equal(30, session.SpiritReserved);
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId, [(Poe2Build.Stat(0x3deb), 100), (Poe2Build.Is101 ? 0x6f77u : 0x6f73u, 30)]), sent);     // spirit, spirit_reserved
+        Assert.DoesNotContain(InstanceCombatPoe2.StatsUpdate(session.PlayerId, [(Poe2Build.Stat(0x3deb), 100), (Poe2Build.Stat(0x3dfd), 30)]), sent);
+    }
+
+    // C→S 0x67 as the client writes it (0x14215fd90): the skill's entry, here with its two optional bytes absent.
+    static byte[] Switch(uint skill, byte set1, byte set2, byte set3) =>
+        Convert.FromHexString($"006700{skill:X8}0000000000000000" + $"00{set1:X2}{set2:X2}{set3:X2}" + new string('0', 96));
+
+    static byte[] Told(uint skill, bool on) => InstanceProtocolPoe2.SkillList([(skill, 0)], merge: true,
+        _ => on ? InstanceProtocolPoe2.SkillSwitch.On : default);
+
+    // The client's pools, the skill's switch and its buff: what its skill panel shows a persistent skill by.
+    [Fact]
+    public void A_herald_reserves_from_both_weapon_sets_pools_and_shows_as_switched_on()
+    {
+        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var herald = HeraldOfAsh with { Effect = HeraldOfAsh.Effect with { Action = 31276 } };
+        var session = Session([herald], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 100);
+        session.Buffs = new Poe2Buffs([new("herald_of_ash", 343, false, null, 0, false, [])]);
+
+        var on = session.Tick(0.1).Concat(session.Tick(0.6)).ToList();
+
+        Assert.Contains(InstanceCombatPoe2.SpiritReservation(session.PlayerId, 0, 30), on);
+        Assert.Contains(InstanceCombatPoe2.SpiritReservation(session.PlayerId, 1, 30), on);
+        // Client 1.0.1's first bar has the first gem's skill on Q and the gamepad's Y: slots 3 and 18.
+        Assert.Contains(InstanceProtocolPoe2.SkillList([(Slot0, Poe2Build.Is101 ? 1ul << 3 | 1ul << 18 : 0ul)], merge: true, _ => InstanceProtocolPoe2.SkillSwitch.On), on);
+        Assert.Contains(on, m => Id(m) == InstanceBuffsPoe2.AddBuffId && Convert.ToHexString(m).Contains("7A2C" + Slot0.ToString("X8")));   // 31276, the skill
+
+        var off = session.Handle(Switch(Slot0, 0, 0, 0), 0.7);
+        Assert.Empty(session.ActivePersistent);
+        Assert.Contains(InstanceCombatPoe2.SpiritReservation(session.PlayerId, 0, 0), off);
+        Assert.Contains(off, m => Id(m) == InstanceBuffsPoe2.RemoveBuffId);
+        Assert.DoesNotContain(off, m => Id(m) == InstanceProtocolPoe2.SkillListId);          // the client set its own entry
+        for (int i = 1; i <= 40; i++) session.Tick(0.7 + i * 0.05);
+        Assert.Empty(session.ActivePersistent);
+
+        session.Handle(Switch(Slot0, 1, 1, 1), 3);
+        Assert.Equal([Slot0], session.ActivePersistent);
+        Assert.Empty(session.Handle(Switch(Slot0, 1, 1, 1), 3.1));                           // another setting of the entry
+        Assert.Equal([Slot0], session.ActivePersistent);
+    }
+
+    // C→S 0x67 with the entry's weapon sets (+0xa), as an ordinary skill's boxes write them.
+    static byte[] Sets(uint skill, byte sets) => Convert.FromHexString($"006700{skill:X8}0000000000000000{sets:X2}000000" + new string('0', 96));
+
+    // The weapon sets (+0xa) and the switch (+0xb) the skill lists sent last gave a skill.
+    static string? Entry(IEnumerable<byte[]> sent, uint skill)
+    {
+        string? found = null;
+        foreach (var m in sent.Where(m => Id(m) == InstanceProtocolPoe2.SkillListId))
+            for (int at = 5; at < m.Length; at += 4 + 1 + 5 + 2 + 1 + 3 + 48)
+                if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at)) == skill) found = $"{m[at + 12]} {m[at + 13]}{m[at + 14]}{m[at + 15]}";
+        return found;
+    }
+
+    // Without a weapon set in its entry the client's gem panel disables a skill's icon: "Not usable with current Weapon Set
+    // settings" (0x140be04f0). A save from before the sets were kept has none, or only the persistent skills' switches.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_skill_starts_with_all_weapon_sets_whatever_the_save_has(bool withSwitches)
+    {
+        var session = Session([RaiseZombie, HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 100,
+            switches: withSwitches ? [0x100] : null, enter: false);
+
+        var sent = session.Handle(AreaGenerated, 0).Concat(session.Tick(0.6)).ToList();
+
+        Assert.Equal("7 000", Entry(sent, Slot0));
+        Assert.Equal(withSwitches ? "7 000" : "7 111", Entry(sent, Slot1));
+        Assert.Equal("7 000", Entry(sent, 0x20002909));                                      // walking, a skill without a gem
+    }
+
+    [Fact]
+    public void A_herald_switched_off_can_be_switched_on_again_by_the_panels_icon()
+    {
+        var session = Session([HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 100);
+        session.Tick(0.6);
+
+        // The panel's right click clears the three switches of the entry the client has (0x1424f8600) and leaves its sets.
+        session.Handle(Convert.FromHexString($"006700{Slot0:X8}000000000000000007000000" + new string('0', 96)), 0.7);
+        Assert.Empty(session.ActivePersistent);
+        // What the server sends of it next, here for a key of the bar, keeps the icon usable.
+        Assert.Equal("7 000", Entry(session.Handle(Convert.FromHexString("005C0003" + Slot0.ToString("X8")), 0.8), Slot0));
+
+        session.Handle(Convert.FromHexString($"006700{Slot0:X8}000000000000000007010101" + new string('0', 96)), 2);
+        Assert.Equal([Slot0], session.ActivePersistent);
+    }
+
+    [Fact]
+    public void A_skill_the_player_ties_to_one_weapon_set_stays_so_in_the_next_area()
+    {
+        IReadOnlyList<int>? saved = null;
+        InstanceSessionPoe2 Enter(out List<byte[]> sent)
+        {
+            var s = Session([RaiseZombie, HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 100,
+                switches: saved, onSwitches: list => saved = list, enter: false);
+            sent = [.. s.Handle(AreaGenerated, 0), .. s.Tick(0.6)];
+            return s;
+        }
+
+        var first = Enter(out _);
+        Assert.Equal([0x107], saved);
+        Assert.Empty(first.Handle(Sets(Slot0, 1), 1));                                       // set II's box cleared
+        Assert.Equal([0x030, 0x107], saved!.Order());
+        Assert.Equal("1 000", Entry(first.Handle(Convert.FromHexString("005C0003" + Slot0.ToString("X8")), 1.1), Slot0));
+
+        var second = Enter(out var sent);
+        Assert.Equal("1 000", Entry(sent, Slot0));
+        Assert.Equal([Slot1], second.ActivePersistent);
+        second.Handle(Sets(Slot0, 7), 1);                                                    // ticked again
+        Assert.Equal([0x107], saved);
+        Enter(out sent);
+        Assert.Equal("7 000", Entry(sent, Slot0));
+    }
+
+    // Each area is a new session, which the client takes the switches from.
+    [Fact]
+    public void The_players_switches_are_kept_for_the_next_area_and_per_weapon_set()
+    {
+        IReadOnlyList<int>? saved = null;
+        var other = Gem(543, "HeraldOfIcePlayer", new Poe2Gems.Combat(0, 0, []) { Spirit = 30 });
+        InstanceSessionPoe2 Enter(byte set = 0)
+        {
+            var s = Session([HeraldOfAsh, other], [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
+                switches: saved, onSwitches: list => saved = list, weaponSet: set);
+            s.BonusSpirit = 100;                                                             // a swap reckons the gear's again
+            s.Tick(0.1);
+            s.Tick(0.6);
+            return s;
+        }
+
+        var first = Enter();                                                                 // an older save has none: both go on
+        Assert.Equal([Slot0, Slot1], first.ActivePersistent);
+        Assert.Equal([0x007, 0x107], saved);
+
+        first.Handle(Switch(Slot0, 0, 0, 0), 0.7);                                           // off for both
+        var sent = first.Handle(Switch(Slot1, 1, 0, 1), 0.8);                                // off for set II only
+        Assert.Equal([0x000, 0x105], saved);
+        Assert.Equal([Slot1], first.ActivePersistent);
+        if (GameServer.Core.Protocol.Poe2Build.Is100)
+        {
+            Assert.Contains(InstanceCombatPoe2.SpiritReservation(first.PlayerId, 0, 30), sent);
+            Assert.Contains(InstanceCombatPoe2.SpiritReservation(first.PlayerId, 1, 0), sent);
+        }
+
+        first.Handle(SetTwo, 0.9);
+        first.Tick(1);
+        Assert.Empty(first.ActivePersistent);
+        first.Handle(SetOne, 1.1);
+        first.Tick(1.2);
+        Assert.Equal([Slot1], first.ActivePersistent);
+
+        Assert.Equal([Slot1], Enter().ActivePersistent);
+        var second = Enter(1);
+        Assert.Empty(second.ActivePersistent);
+        second.Handle(Switch(Slot0, 0, 1, 0), 0.7);
+        Assert.Equal([Slot0], second.ActivePersistent);
+        Assert.Equal([0x002, 0x105], saved);
+    }
+
+    // The client lets no skill be switched on without its Spirit, so one refused was never chosen.
+    [Fact]
+    public void A_herald_that_did_not_fit_stays_off_when_the_Spirit_is_free_again()
+    {
+        var other = Gem(543, "HeraldOfIcePlayer", new Poe2Gems.Combat(0, 0, []) { Spirit = 30 });
+        var session = Session([HeraldOfAsh, other], [Monster("Metadata/Monsters/Live", 1735, 300, 30)], spirit: 30);
+        session.Tick(0.1);
+        session.Tick(0.6);
+        Assert.Equal([Slot0], session.ActivePersistent);
+
+        Assert.Equal([Told(Slot1, false)], session.Handle(Switch(Slot1, 1, 1, 1), 0.7));      // refused: its switch is put back
+        session.Handle(Use(Slot1, 0, 0), 0.8);
+        session.Handle(Use(Slot0, 0, 0), 0.9);                                               // the first off by hand
+        for (int i = 1; i <= 40; i++) session.Tick(0.9 + i * 0.05);
+        Assert.Empty(session.ActivePersistent);
+
+        session.Handle(Switch(Slot1, 1, 1, 1), 3);
+        Assert.Equal([Slot1], session.ActivePersistent);
+    }
+
     // The client reads spirit_reservation as a skill's own cost, and a skill without it has the player's: with it on the
     // player the dodge roll cost Spirit and did not roll. The player's total is spirit_reserved.
     [Fact]
     public void The_players_reserved_spirit_is_not_a_cost_of_its_skills()
     {
+        if (!Poe2Build.Is100) return;      // before 1.0 it is the only key there is
         var stats = InstanceSessionPoe2.SpiritStats(200, 60);
         Assert.Equal((InstanceSessionPoe2.SpiritKey, 200), stats[0]);
         Assert.DoesNotContain(stats, s => s.Key == Poe2Build.Stat(0x3dfd));
-        Assert.Equal(Poe2Build.Is101 ? [(0x6f77u, 60)] : [], stats.Skip(1));
+        Assert.Equal([(Poe2Build.Is101 ? 0x6f77u : 0x6f73u, 60)], stats.Skip(1));
     }
 
     [Fact]
@@ -258,6 +488,24 @@ public class SkillKindsPoe2Tests
         Assert.Empty(session.MonsterDebuffs(0, 7.6));                                      // its 6 s
     }
 
+    // skill_curses_cannot_apply_to_targets_above_level: 20 at gem level 1, 78 at 17 and 0 from 18 on, where nothing limits it.
+    [Theory]
+    [InlineData(20, 20, true)]
+    [InlineData(20, 21, false)]
+    [InlineData(0, 85, true)]
+    public void A_curse_takes_monsters_up_to_its_level_and_all_of_them_without_one(int limit, int level, bool taken)
+    {
+        var combat = Enfeeble.Levels[0].Combat!;
+        var gem = Enfeeble with { Levels = [Enfeeble.Levels[0] with { Combat = combat with {
+            Stats = new Dictionary<string, int>(combat.Stats!) { ["skill_curses_cannot_apply_to_targets_above_level"] = limit } } }] };
+        var session = Session([gem], [Monster("Metadata/Monsters/Near", 1735, 204, 100) with { Level = (byte)level }]);
+
+        session.Handle(Use(Slot0, 4, 0), 0);
+        session.Tick(1.6);
+
+        Assert.Equal(taken, session.MonsterDebuffs(0, 1.6).Count > 0);
+    }
+
     // Without a test delegate the curse goes through K0's buff engine (ApplyBuff): kept on the monster, sent when
     // data/poe2/buffs.json has its row.
     [Fact]
@@ -287,6 +535,50 @@ public class SkillKindsPoe2Tests
     }
 
     [Fact]
+    public void A_monster_is_never_slowed_below_a_quarter_of_its_speed()
+    {
+        // KeywordPopups row 97 (Slow).
+        var slow = Gem(502, "TemporalChainsPlayer", new Poe2Gems.Combat(0, 0, [], Mana: 41)
+        {
+            Stats = new Dictionary<string, int> { ["base_skill_effect_duration"] = 6000, ["active_skill_base_area_of_effect_radius"] = 15,
+                ["base_skill_debuff_action_speed_+%_final_to_inflict"] = -80 },
+        });
+        var session = Session([slow], [Monster("Metadata/Monsters/Near", 1735, 204, 100)]);
+        session.Handle(Use(Slot0, 4, 0), 0);
+        session.Tick(0.1);
+        Assert.Equal(["TemporalChainsPlayer"], session.MonsterDebuffs(0, 0.2));
+        Assert.Equal(0.25, session.MonsterActionSpeed(0, 0.2), 9);
+    }
+
+    [Fact]
+    public void The_Infernal_Hounds_burn_builds_up_no_stun()
+    {
+        var gem = Gem(515, "SummonInfernalHoundPlayer", new Poe2Gems.Combat(0, 0, [], MinionLevel: 2) { Spirit = 30 }, minion: true);
+        var session = Session([gem], [Monster("Metadata/Monsters/Live", 1735, 208, 1000, damage: 1)], spirit: 30);
+        for (double t = 0.1; t < 3; t += 0.1) session.Tick(t);
+        Assert.Single(session.MinionsOf(Slot0));
+        Assert.True(session.MonsterLife(0) < 1000);                                         // only its burn: it has no attack
+        Assert.Equal(0, session.MonsterStunShare(0));
+    }
+
+    // 25 units of radius; four times the area makes it twice as wide.
+    [Fact]
+    public void Minions_with_more_area_burn_monsters_further_away()
+    {
+        int Burnt(int area)
+        {
+            var gem = Gem(515, "SummonInfernalHoundPlayer", new Poe2Gems.Combat(0, 0, [], MinionLevel: 2) { Spirit = 30 }, minion: true);
+            var session = Session([gem], [.. Enumerable.Range(0, 60).Select(k => Monster("Metadata/Monsters/Live", 1735, 202 + k, 100_000))], spirit: 30);
+            session.BonusPlayerStats["minion_skill_area_of_effect_+%"] = area;
+            for (double t = 0.1; t < 0.6; t += 0.1) session.Tick(t);
+            return Enumerable.Range(0, 60).Count(i => session.MonsterLife(i) < 100_000);
+        }
+        double plain = Burnt(0), wide = Burnt(300);   // twice the radius
+        Assert.True(plain > 3);
+        Assert.InRange(wide - plain, InstanceSessionPoe2.AreaCells(25) - 2, InstanceSessionPoe2.AreaCells(25) + 2);
+    }
+
+    [Fact]
     public void Flammability_makes_fire_hits_deal_more()
     {
         var session = Session([Flammability, DetonateDead],
@@ -299,6 +591,7 @@ public class SkillKindsPoe2Tests
 
         session.Handle(Use(Slot1, 5, 0), 1);
         session.Tick(1.5);
+        session.Tick(2);
 
         // Detonate Dead: 20 fire, and the corpse's 5 % (no life: 0) → 20 × 1.23.
         Assert.Equal(1000 - 25, session.MonsterLife(0));
@@ -313,13 +606,17 @@ public class SkillKindsPoe2Tests
         var before = session.MinionsOf(Slot0);
 
         session.Handle(Use(Slot1, 0, 0), 1);
+        Assert.Equal(before.Count, session.MinionsOf(Slot0).Count);                         // at the cast's contact
+        Assert.Equal(175, session.PlayerMana);
+        session.Tick(2);
 
         Assert.Single(session.MinionsOf(Slot0));                                            // one impaled
-        Assert.Equal(175, session.PlayerMana);
     }
 
     [Fact]
-    public void Herald_of_Ash_burns_round_a_kill_with_enough_overkill()
+    // "enemies you sufficiently Overkill with non-Herald Attacks" (ActiveSkills herald_of_ash): not with a spell. The rest is in
+    // HeraldsPoe2Tests.
+    public void Herald_of_Ash_takes_no_spells_kill()
     {
         var session = Session([HeraldOfAsh, DetonateDead],
             [Monster("Metadata/Monsters/Weak", 1735, 204, 4), Monster("Metadata/Monsters/Next", 1735, 205, 1000),
@@ -328,12 +625,13 @@ public class SkillKindsPoe2Tests
         Assert.Equal(30, session.SpiritReserved);
 
         session.Handle(Use(Slot1, 4, 0), 1);
-        session.Tick(1.5);                                                                  // 20 on a 4-life monster: 16 overkill
+        session.Tick(1.5);
+        session.Tick(2);                                                                    // 20 on a 4-life monster: 16 overkill
         Assert.Equal(0, session.MonsterLife(0));
         int after = session.MonsterLife(1);
-        for (int i = 1; i <= 8; i++) session.Tick(1.5 + i * 0.5);
+        for (int i = 1; i <= 8; i++) session.Tick(2 + i * 0.5);
 
-        Assert.Equal(after - 8, session.MonsterLife(1));                                    // half the overkill over 3 s
+        Assert.Equal(after, session.MonsterLife(1));
     }
 
     [Fact]
@@ -481,7 +779,7 @@ public class SkillKindsPoe2Tests
         if (level > 0) gems = [.. gems, Poe2Gems.Encode(gem.Row, level, 1)];
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)],
-                Stats: [(InstanceSessionPoe2.BaseSpiritKey, 100)]),
+                Stats: [(InstanceSessionPoe2.SpiritKey, 100)]),
             gems: gems, gemTable: table, random: new Random(1), itemTypes: ItemTypes, items: [new SavedItem(1, 0, 0, UncutTwo.Hash, 1)])
         { MinionOf = (id, at) => !available && id == Arsonist && at == 7 ? null : MinionOf(id, at) };
         entered = session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
@@ -502,8 +800,9 @@ public class SkillKindsPoe2Tests
         if (level == 0) Assert.Empty(session.MinionsOf(Slot1));
         else Assert.Equal(2, session.MinionLevel(Assert.Single(session.MinionsOf(Slot1))));
 
+        var before = session.MinionsOf(Slot1);
         var uncut = session.MainInventory.Single();
-        var request = level == 0 ? $"005F00{Arsonists.Row:X8}00000001{uncut.Id:X8}"
+        var request = level == 0 ? $"005F00{Arsonists.Row:X8}00000001{uncut.Id:X8}{InstanceGemsPoe2Tests.CutTail}"
             : $"00600000000001{uncut.Id:X8}0000003F{session.SkillSlots.Single(s => s.X == 1).Id:X8}FF";
         Assert.NotEmpty(session.Handle(Convert.FromHexString(request), 0.7));
         Assert.Empty(session.MainInventory);
@@ -521,9 +820,12 @@ public class SkillKindsPoe2Tests
         }
         else
         {
-            Assert.Empty(current);
+            // Who stands stays as it was, though nobody rises on entering anew (MinionGemChangesPoe2Tests has it with the real gems).
+            Assert.Equal(before, current);
+            Assert.Equal(2, session.MinionLevel(Assert.Single(current)));
+            Assert.Equal(90, session.SpiritReserved);
             Assert.Empty(fresh.MinionsOf(Slot1));
-            Assert.Equal(0, session.SpiritReserved);
+            Assert.Equal(0, fresh.SpiritReserved);
         }
         if (available)
         {
@@ -531,9 +833,18 @@ public class SkillKindsPoe2Tests
                 : InstanceProtocolPoe2.MonsterTypes([(1653, 2), (1659, 2), (1659, 7)]);
             Assert.Contains(types, entered);
         }
-        Assert.Equal(fresh.SpiritReserved, session.SpiritReserved);
+        if (available) Assert.Equal(fresh.SpiritReserved, session.SpiritReserved);
         session.Tick(15);  // past the old resummon delay
         Assert.Equal(current, session.MinionsOf(Slot1));
+        Assert.Equal(warriors, session.MinionsOf(Slot0));
+        if (available) return;
+
+        // With the last of them the skill ends: no Spirit held, and none comes back.
+        _ = ((IEnumerable<byte[]>)WornStats.Call(session, "HurtMinion", WornStats.Call(session, "FindMinion", current[0]), 1_000_000, 15.1)!).Count();
+        session.Tick(16);
+        session.Tick(40);
+        Assert.Empty(session.MinionsOf(Slot1));
+        Assert.Equal(0, session.SpiritReserved);
         Assert.Equal(warriors, session.MinionsOf(Slot0));
     }
 

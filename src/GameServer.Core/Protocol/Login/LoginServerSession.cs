@@ -40,7 +40,7 @@ public sealed class LoginServerSession(AccountService accounts)
         // The character list request carries the 0x04 record id; 0x15 must echo it or the client drops the list.
         U32Message { MessageId: 0x18 } m => Session is null ? [] : [CharacterListPoe2(_poe2RecordId = m.Value)],
         // Play: a byte and one pair per local player slot; the first pair's A is the character's index in the 0x15 list
-        // (0x1420e9ff0), its B the record id.
+        // (sender 0x1424cc000 on build 27491293), its B the record id.
         PlayPoe2 m => EnterGame(m.Pairs is [var first, ..] ? first.A : 0),
         CharacterDetailRequestPoe2 m => CharacterDetail(m),
         CreateCharacterPoe2 m => CreatePoe2(m),
@@ -134,7 +134,7 @@ public sealed class LoginServerSession(AccountService accounts)
         byte selected = LastPlayedIndex();
         return new(recordId,
             [.. characters.Select(c => new CharacterEntryPoe2(c.Name, c.League,
-                0, 0, (byte)Math.Clamp(c.Level, 0, 255), 0, Poe2ClassRow(c.Class), 0, 0, 0, 0, 0, 0))],
+                0, 0, (byte)Math.Clamp(c.Level, 0, 255), 0, Poe2ListClass(c), 0, 0, 0, 0, 0, 0))],
             selected, Poe2CharacterSlots(), 0, 0,
             selected < characters.Count ? Preview(characters[selected]) : [], [], 0, 0);
     }
@@ -148,6 +148,11 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Listed(m.Index) is not { } character) return [];
         return [new CharacterDetailPoe2(m.RecordId, m.Index, 0, 0, Preview(character), [], 0, 0)];
     }
+
+    // The list names a character and shows its portrait by the class byte of the tree, row and ascendancy (1.0: 0x1407e8de0 → 0x1407a90f0).
+    // Not seen live: only when it is opened by its name in Game_POE2_UNTRIED.
+    private static byte Poe2ListClass(Character c) => Instance.InstanceSessionPoe2.UntriedDefault.Contains(Instance.InstanceSessionPoe2.AscendancyShown)
+        ? Instance.InstancePassivesPoe2.ClassByte(Poe2ClassRow(c.Class), World.Poe2Passives.Split(c.Passives).Ascendancy) : Poe2ClassRow(c.Class);
 
     private byte[] Preview(Character c) => Poe2Preview is null ? [] : CharacterPreviewPoe2.Blob(Poe2Preview(c));
 
@@ -167,6 +172,9 @@ public sealed class LoginServerSession(AccountService accounts)
     private ILoginMessage[] EnterGame(uint index)
     {
         if (Session is null) return [];
+        // The index is into the last 0x15: the 1.0 sender (0x1424cc000 on build 27491293) checks it against the list that the 0x15
+        // case (0x1424ca662) stores. One past our list's end, or of a character gone since, is from a list that has changed: it
+        // names nobody, and without an answer the client waits ("Contacting Server..."). The current list goes with the refusal.
         if (Listed(index) is not { } chosen)
             return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(0x0f, ResultCharacterDoesNotExist, _poe2RecordId)];
         if (!HardcoreDeathRules.CanEnter(chosen))
@@ -179,7 +187,8 @@ public sealed class LoginServerSession(AccountService accounts)
         CharacterClass = chosen.Class;
         CharacterLevel = chosen.Level;
         CharacterLastTown = chosen.LastTown;
-        var (area, ticket) = Assign is not null ? Assign(this) : ((ushort)0x3f70, Keyring.NewTicket());
+        if ((Assign is not null ? Assign(this) : ((ushort)0x3f70, Keyring.NewTicket())) is not var (area, ticket))
+            return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(0x0f, ResultLeagueDoesNotExist, _poe2RecordId)];
         return [InstanceAssignment(area, ticket)];
     }
 
@@ -199,8 +208,9 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>The chosen character's last town (WorldAreas Id, null = none yet): where Play puts it.</summary>
     public string? CharacterLastTown { get; private set; }
 
-    /// <summary>Picks the area and ticket for Play (GameServer.Auth: the instance registry). Without a callback, use G1_town.</summary>
-    public Func<LoginServerSession, (ushort Area, uint Ticket)>? Assign { get; init; }
+    /// <summary>Picks the area and ticket for Play (GameServer.Auth: the instance registry). Without a callback, use G1_town. Null: the
+    /// character cannot enter in its league.</summary>
+    public Func<LoginServerSession, (ushort Area, uint Ticket)?>? Assign { get; init; }
 
     /// <summary>0x14 sending the client to <paramref name="areaHash16"/> on the instance server with
     /// <paramref name="ticket"/>. Only at character select: in game the client ignores login 0x14 and area changes use

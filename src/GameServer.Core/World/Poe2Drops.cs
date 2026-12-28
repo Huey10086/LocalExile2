@@ -9,18 +9,22 @@ public enum Poe2DropSource { Monster, Chest, Boss }
 /// What a drop is rolled for (<see cref="Poe2Drops.Roll"/>).
 /// <para><paramref name="AreaLevel"/>: the area's level (the monster's level; in an act area they are the same). The item
 /// level is it plus <paramref name="ItemLevelBonus"/>.</para>
-/// <para><paramref name="ItemQuantity"/> and <paramref name="ItemRarity"/>: increased item quantity and rarity in percent,
-/// everything summed (a magic monster's own +400 % / +25 %, the player's, a chest's). <see cref="Poe2Drops.ForMonster"/>
-/// fills them for a kill.</para>
+/// <para><paramref name="ItemQuantity"/> and <paramref name="ItemRarity"/>: increased item quantity and rarity in percent, the
+/// player's, the monster's or chest's and the area's together (<see cref="Poe2ItemFind.Together"/>).
+/// <see cref="Poe2Drops.ForMonster"/> fills them for a kill.</para>
+/// <para><paramref name="GoldRarity"/> and <paramref name="GoldFound"/>: what makes a gold pile larger, in percent: the
+/// monster's rarity's own bonus, and the player's gold_+%_from_enemies.</para>
+/// <para><paramref name="HalfMagic"/>: a unique monster without the guaranteed rare item, at least half of whose gear is magic
+/// (unique_monster_guarantee_50%_magic_items: the first act's early bosses).</para>
+/// <para><paramref name="KilledBefore"/>: a campaign boss after the character's first kill of it: no guaranteed rare item.</para>
 /// <para><paramref name="Rarity"/>: the monster's or chest's rarity; it decides the guarantees (a unique monster, a boss,
-/// a rare chest: at least one rare item; a magic chest: at least one magic item) and that a boss drops no normal
-/// gear.</para>
+/// a rare chest: at least one rare item; a magic chest: at least one magic item).</para>
 /// <para><paramref name="SourceId"/>: the monster's MonsterVarieties Id, and <paramref name="AreaId"/>: the WorldAreas Id
-/// of the area it was killed in, for the uniques restricted to one source (<see cref="Poe2UniqueDrop.OnlyFrom"/>; wave 71).</para>
+/// of the area it was killed in, for the uniques restricted to a source (<see cref="Poe2UniqueDrop.OnlyFrom"/>; wave 71).</para>
 /// </summary>
 public sealed record Poe2DropContext(int AreaLevel, MonsterRarity Rarity = MonsterRarity.Normal, int ItemQuantity = 0,
     int ItemRarity = 0, Poe2DropSource Source = Poe2DropSource.Monster, int ItemLevelBonus = 0, string? SourceId = null,
-    string? AreaId = null)
+    int GoldRarity = 0, int GoldFound = 0, bool HalfMagic = false, bool KilledBefore = false, string? AreaId = null)
 {
     /// <summary>The killed monster's effectiveness (percent): more quantity of items, on top of <see cref="ItemQuantity"/>.</summary>
     public int Effectiveness { get; init; }
@@ -30,6 +34,9 @@ public sealed record Poe2DropContext(int AreaLevel, MonsterRarity Rarity = Monst
 
     /// <summary>Increased chance (percent) for each item of a kill to be a waystone (<see cref="Poe2Waystones.MapRun.WaystoneChance"/>).</summary>
     public int WaystoneChance { get; init; }
+
+    /// <summary>A map boss's own waystone: its chance (percent) and the map's tier.</summary>
+    public (double Chance, int Tier) BossWaystone { get; init; }
 }
 
 /// <summary>The tables a drop is rolled from: the item types (data/poe2/item-types.json), the gems (gems.json; uncut
@@ -39,10 +46,10 @@ public sealed record Poe2DropTables(IReadOnlyDictionary<string, Poe2Items.ItemTy
     Poe2UniquePool? Uniques = null);
 
 /// <summary>A unique item that can drop (wave 71): its name, its base (BaseItemTypes Id), its weight among the uniques
-/// (1 when no weight is known: neither poe2db nor the wiki publish one), the item level it needs, and the one source it
-/// is restricted to (a MonsterVarieties or WorldAreas Id, as <paramref name="OnlyFromKind"/> says; null: the global pool,
+/// (1 when no weight is known: neither poe2db nor the wiki publish one), the item level it needs, and the sources it
+/// is restricted to (MonsterVarieties or WorldAreas Ids, as <paramref name="OnlyFromKind"/> says; null: the global pool,
 /// any monster or chest).</summary>
-public sealed record Poe2UniqueDrop(string Name, string BaseId, int Weight = 1, int DropLevel = 1, string? OnlyFrom = null,
+public sealed record Poe2UniqueDrop(string Name, string BaseId, int Weight = 1, int DropLevel = 1, IReadOnlyList<string>? OnlyFrom = null,
     Poe2UniqueSourceKind OnlyFromKind = Poe2UniqueSourceKind.Monster);
 
 /// <summary>What a restricted unique's source is: a monster (MonsterVarieties Id) or an area (WorldAreas Id: any monster
@@ -55,7 +62,12 @@ public sealed record Poe2UniqueSource(Poe2UniqueSourceKind Kind, string Id);
 /// <summary>The unique items the drops can give and how one is made (its mods are the unique's own, not in the client:
 /// the builder belongs to the unique tables). <paramref name="Create"/> gets the entry, the item level and the generator
 /// and returns the finished item (rarity Unique), or null when it cannot build it.</summary>
-public sealed record Poe2UniquePool(IReadOnlyList<Poe2UniqueDrop> Drops, Func<Poe2UniqueDrop, int, Random, Item?> Create);
+public sealed record Poe2UniquePool(IReadOnlyList<Poe2UniqueDrop> Drops, Func<Poe2UniqueDrop, int, Random, Item?> Create)
+{
+    /// <summary>Whether a unique from a monster with uniques of its own is one of those, as far as the item level reaches one (ours: no
+    /// source has a boss's chance for its own; how often it drops a unique at all stays as it is). Off: its own weigh as any other.</summary>
+    public bool OwnFirst { get; init; } = true;
+}
 
 /// <summary>
 /// PoE2 drops (PORTING-POE2.md, wave 67). The drop tables themselves are the official server's and not in the client; what
@@ -68,10 +80,10 @@ public sealed record Poe2UniquePool(IReadOnlyList<Poe2UniqueDrop> Drops, Func<Po
 /// <item>each item's kind by <see cref="KindWeights"/> among the kinds that have something at the item level;</item>
 /// <item>currency by <see cref="Currency"/> (the rarer orbs' weights × (1 + rarity / 100): PoE2's rarity makes currency
 /// "rarer", 0.2.0g);</item>
-/// <item>gear: a PoE2 base of a released class the item level reaches (<see cref="Poe2Items.IsGearBase"/>), each as likely,
+/// <item>gear: a PoE2 base of a released class the item level reaches (<see cref="Poe2Items.IsGeneralGearBase"/>), each as likely,
 /// magic / rare by <see cref="Poe2Currency.RollDropRarity"/> with the rarity;</item>
 /// <item>gold piles apart (<see cref="RollGold"/>);</item>
-/// <item>wave 71: a gear drop is a unique at <see cref="UniqueChance"/> when <see cref="Poe2DropTables.Uniques"/> has one
+/// <item>wave 71: a gear drop is a unique at <see cref="Poe2ItemFind.Base"/>'s chance when <see cref="Poe2DropTables.Uniques"/> has one
 /// (<see cref="RollUnique"/>); runes, soul cores, jewels and waystones by their DropLevel from whatever the item types
 /// hold (<see cref="Socketables"/>); an Act 1 boss also drops its quest item (<see cref="BossQuestItems"/>).</item>
 /// </list>
@@ -93,10 +105,11 @@ public static class Poe2Drops
         [Kind.Rune] = 15, [Kind.SoulCore] = 4, [Kind.Jewel] = 6, [Kind.Waystone] = 12,
     };
 
-    /// <summary>The chance (in hundredths of a percent, × (1 + rarity / 100)) that a gear drop is a unique when the unique
-    /// pool has one (ours, low confidence: PoE2's is server-side; this gives about one unique in 400 gear items without
-    /// rarity, and one in 25 from a unique boss's +1500 %).</summary>
-    public const int UniqueChance = 25;
+    /// <summary>The kinds a source with much item rarity drops much less of (web: PoE2's 0.2.0g notes name flasks, charms and
+    /// runes; by how much they do not say). Their weight is divided by the rarity's factor, so the number stays what a source
+    /// without rarity drops (inferred). The common currency they name too loses its share to the rare one in
+    /// <see cref="RollCurrency"/>.</summary>
+    public static readonly IReadOnlySet<Kind> RarerWithRarity = new HashSet<Kind> { Kind.Flask, Kind.Charm, Kind.Rune };
 
     /// <summary>The generic socketables and jewels a monster drops, by BaseItemTypes Id prefix under Metadata/Items/
     /// (wave 71, from BaseItemTypes: their DropLevel gates them). Left out as special sources, not the generic pool:
@@ -210,7 +223,7 @@ public static class Poe2Drops
     public const int DefaultGoldChance = 25;
     static int _goldChance = DefaultGoldChance;
 
-    /// <summary>The chance (percent, × (1 + rarity / 100)) that a gold pile is "rare gold" and its size
+    /// <summary>The chance (percent, whatever the item rarity) that a gold pile is "rare gold" and its size
     /// (<see cref="RareGoldMultiplier"/> ×): ours, after 0.2.0g's "rare gold" piles.</summary>
     public const int RareGoldChance = 4, RareGoldMultiplier = 5;
 
@@ -230,15 +243,23 @@ public static class Poe2Drops
     };
 
     /// <summary>A kill's context: the monster's level, its rarity and its rolled mods' item quantity, rarity and
-    /// higher-level gear (or <see cref="RarityBonus"/> for its rarity when it has none), plus the player's own.</summary>
+    /// higher-level gear (or <see cref="RarityBonus"/> for its rarity when it has none), times what the player's (diminishing,
+    /// <see cref="Poe2ItemFind.PlayerRarityFactor"/>) and the area's come to. The gold keeps the rarity's own bonus alone: 0.2.0g
+    /// calls it less likely with more rarity, not more, and rarity is not known to make it more (inferred). The monster's
+    /// <paramref name="potency"/> is its <see cref="Poe2DropContext.Effectiveness"/> (<see cref="Poe2MonsterEffectiveness.ItemQuantity"/>). <paramref name="killedBefore"/>: a campaign boss the character
+    /// has beaten already has no guaranteed rare (0.2.0g), unless it carries unique_monster_guarantee_one_rare.</summary>
     public static Poe2DropContext ForMonster(int level, MonsterRarity rarity, Poe2MonsterRarity.Rolled? rolled = null,
-        int playerQuantity = 0, int playerRarity = 0, string? varietyId = null)
+        int playerQuantity = 0, int playerRarity = 0, string? varietyId = null,
+        int areaQuantity = 0, int areaRarity = 0, int goldFound = 0, int potency = 0, bool killedBefore = false)
     {
         var (quantity, itemRarity, levels) = rolled is { } r
-            ? (r["monster_dropped_item_quantity_+%"], r["monster_dropped_item_rarity_+%"], r["monster_drop_higher_level_gear"])
+            ? (r[Poe2ItemFind.MonsterQuantity], r[Poe2ItemFind.MonsterRarityStat], r[Poe2ItemFind.MonsterItemLevels])
             : RarityBonus(rarity);
-        return new(level, rarity, quantity + playerQuantity, itemRarity + playerRarity,
-            rarity == MonsterRarity.Unique ? Poe2DropSource.Boss : Poe2DropSource.Monster, levels, varietyId);
+        return new(level, rarity, Poe2ItemFind.Together(Poe2ItemFind.PlayerQuantityFactor(playerQuantity), quantity, areaQuantity),
+            Poe2ItemFind.Together(Poe2ItemFind.PlayerRarityFactor(playerRarity), itemRarity, areaRarity),
+            rarity == MonsterRarity.Unique ? Poe2DropSource.Boss : Poe2DropSource.Monster, levels, varietyId,
+            RarityBonus(rarity).Rarity, goldFound, rolled?[Poe2ItemFind.HalfMagicGuarantee] is > 0,
+            killedBefore && rolled?[Poe2ItemFind.RareGuarantee] is not > 0) { Effectiveness = potency };
     }
 
     /// <summary>Every item the kill or chest drops, gold piles included, rolled on <paramref name="random"/>.</summary>
@@ -247,22 +268,27 @@ public static class Poe2Drops
         var drops = new List<Item>();
         if (tables.Types.Count == 0) return drops;
         int level = context.ItemLevel;
-        var minimum = MinimumGearRarity(context);
         int quantity = Poe2MonsterEffectiveness.ItemQuantity(context.ItemQuantity, context.Effectiveness);
         int count = Count(Poe2Items.DropChance, quantity, random);
-        var kinds = KindWeights.Where(k => Available(tables, k.Key, level)).ToList();
+        var kinds = KindsFor(tables, context);
         for (int i = 0; i < count && kinds.Count > 0; i++)
-            if (RollKind(tables, Pick(kinds, random), context, minimum, random) is { } item) drops.Add(item);
+            if (RollKind(tables, Pick(kinds, random), context, random) is { } item) drops.Add(item);
         if (Guarantee(context) is { } guaranteed && !drops.Any(d => d.Rarity >= guaranteed)
             && RollGear(tables.Types, level, context.ItemRarity, random, tables.Mods, guaranteed) is { } extra && extra.Rarity >= guaranteed)
             drops.Add(extra);
+        if (context.HalfMagic) HalveNormal(tables, context, drops, random);
         int piles = Count(GoldChance, quantity, random);
         for (int i = 0; i < piles; i++)
-            if (RollGold(tables.Types, context.AreaLevel, context.ItemRarity, random) is { } gold) drops.Add(gold);
+            if (RollGold(tables.Types, context.AreaLevel, context.GoldRarity, random, context.GoldFound) is { } gold) drops.Add(gold);
         // Last, so that every other roll of the kill stays as it is without them.
         int waystones = ExtraWaystones(kinds, count, context.WaystoneChance, random);
         for (int i = 0; i < waystones; i++)
-            if (RollKind(tables, Kind.Waystone, context, minimum, random) is { } waystone) drops.Add(waystone);
+            if (RollKind(tables, Kind.Waystone, context, random) is { } waystone) drops.Add(waystone);
+        // monster_map_key_of_at_least_same_tier_as_current_map_drop_chance_%: the map's own tier, as no chance for a higher one
+        // is known.
+        if (context.BossWaystone is { Chance: > 0 } boss && random.NextDouble() * 100 < boss.Chance
+            && SocketablesAt(tables.Types, Kind.Waystone, 100).FirstOrDefault(t => t.WaystoneTier == boss.Tier) is { } own)
+            drops.Add(Leveled(own, level, random));
         return drops;
     }
 
@@ -275,10 +301,9 @@ public static class Poe2Drops
         var drops = new List<Item>();
         if (tables.Types.Count == 0) return drops;
         int level = context.ItemLevel;
-        var minimum = MinimumGearRarity(context);
-        var kinds = KindWeights.Where(k => Available(tables, k.Key, level)).ToList();
+        var kinds = KindsFor(tables, context);
         for (int i = 0; i < count && kinds.Count > 0; i++)
-            if (RollKind(tables, Pick(kinds, random), context, minimum, random) is { } item) drops.Add(item);
+            if (RollKind(tables, Pick(kinds, random), context, random) is { } item) drops.Add(item);
         if (Guarantee(context) is { } guaranteed && !drops.Any(d => d.Rarity >= guaranteed))
         {
             // The guarantee takes the place of a drop (the count is the chest's), not one more.
@@ -289,8 +314,26 @@ public static class Poe2Drops
             }
         }
         for (int i = 0; i < goldPiles; i++)
-            if (random.NextDouble() * 100 < goldPercent && RollGold(tables.Types, context.AreaLevel, context.ItemRarity, random) is { } gold)
+            if (random.NextDouble() * 100 < goldPercent && RollGold(tables.Types, context.AreaLevel, context.GoldRarity, random, context.GoldFound) is { } gold)
                 drops.Add(gold);
+        return drops;
+    }
+
+    /// <summary>A fixed number of items of one kind (<paramref name="only"/>, null: any), gear only of the bases
+    /// <paramref name="gear"/> takes: a strongbox's. Where the level has none of them the items are any. A rare source has at
+    /// least one rare piece, a magic one a magic piece, when it gives gear.</summary>
+    public static IReadOnlyList<Item> RollOnly(Poe2DropTables tables, Poe2DropContext context, int count, Kind? only, Func<Poe2Items.ItemType, bool>? gear, Random random)
+    {
+        int level = context.ItemLevel;
+        List<Poe2Items.ItemType> bases = gear is null ? [] : [.. GearBases(tables.Types, level).Where(gear)];
+        if (only is not { } kind || !Available(tables, kind, level) || gear is not null && bases.Count == 0) return RollItems(tables, context, count, 0, random);
+        var drops = new List<Item>();
+        for (int i = 0; i < count; i++)
+        {
+            var least = i == 0 && kind == Kind.Gear ? Guarantee(context) ?? ItemRarity.Normal : ItemRarity.Normal;
+            if ((kind == Kind.Gear ? GearOf(bases.Count > 0 ? bases : GearBases(tables.Types, level), level, context.ItemRarity, random, tables.Mods, least)
+                : RollKind(tables, kind, context, random)) is { } item) drops.Add(item);
+        }
         return drops;
     }
 
@@ -303,25 +346,41 @@ public static class Poe2Drops
         return Math.Min(MaxItems, whole + (random.NextDouble() < expected - whole ? 1 : 0));
     }
 
+    // The kinds there are at the level with their weights for the context's rarity (RarerWithRarity).
+    static List<KeyValuePair<Kind, double>> KindsFor(Poe2DropTables t, Poe2DropContext c)
+    {
+        double factor = Math.Max(1, 1 + c.ItemRarity / 100.0);
+        return [.. KindWeights.Where(k => Available(t, k.Key, ReachOf(c, k.Key)))
+            .Select(k => KeyValuePair.Create(k.Key, RarerWithRarity.Contains(k.Key) ? k.Value / factor : k.Value))];
+    }
+
+    // At least half of the gear magic: the normal pieces past that are rolled again as magic or better.
+    static void HalveNormal(Poe2DropTables t, Poe2DropContext c, List<Item> drops, Random random)
+    {
+        var bases = GearBases(t.Types, c.ItemLevel).Select(b => b.Hash).ToHashSet();
+        var gear = Enumerable.Range(0, drops.Count).Where(i => bases.Contains(drops[i].TypeHash)).ToList();
+        var normal = gear.Where(i => drops[i].Rarity == ItemRarity.Normal).ToList();
+        foreach (int i in normal.Take(normal.Count - gear.Count / 2))
+            if (RollGear(t.Types, c.ItemLevel, c.ItemRarity, random, t.Mods, ItemRarity.Magic) is { } better) drops[i] = better;
+    }
+
     // The waystones a kill of `count` items gives on top for an increased waystone chance: that much more of their share
     // of the items (never more than every item), the whole part always, the fraction as a chance. Nothing is drawn without
     // the increase, without items or where no waystone drops.
-    static int ExtraWaystones(List<KeyValuePair<Kind, int>> kinds, int count, int chance, Random random)
+    static int ExtraWaystones(List<KeyValuePair<Kind, double>> kinds, int count, int chance, Random random)
     {
-        int weight = kinds.Where(k => k.Key == Kind.Waystone).Sum(k => k.Value);
+        double weight = kinds.Where(k => k.Key == Kind.Waystone).Sum(k => k.Value);
         if (chance <= 0 || count <= 0 || weight == 0) return 0;
-        double share = weight / (double)kinds.Sum(k => k.Value);
+        double share = weight / kinds.Sum(k => k.Value);
         double expected = count * Math.Min(1 - share, share * chance / 100.0);
         int whole = (int)Math.Floor(expected);
         return Math.Min(MaxItems - count, whole + (random.NextDouble() < expected - whole ? 1 : 0));
     }
 
-    // A boss drops no normal gear (0.2.0g: "Bosses no longer drop normal items").
-    static ItemRarity MinimumGearRarity(Poe2DropContext c) =>
-        c.Source == Poe2DropSource.Boss || (c.Source == Poe2DropSource.Monster && c.Rarity == MonsterRarity.Unique) ? ItemRarity.Magic : ItemRarity.Normal;
-
-    // 0.2.0g: a unique boss and a rare chest or strongbox guarantee a rare item, a magic chest a magic one.
-    static ItemRarity? Guarantee(Poe2DropContext c) => (c.Source, c.Rarity) switch
+    // 0.2.0g: a unique boss and a rare chest or strongbox guarantee a rare item, a magic chest a magic one. That a unique
+    // monster drops no normal gear follows from its rarity (the notes: "the rarity value at which Normal Items no longer
+    // drop"), so a player with much reduced rarity does get it there.
+    static ItemRarity? Guarantee(Poe2DropContext c) => c.HalfMagic || c.KilledBefore ? null : (c.Source, c.Rarity) switch
     {
         (_, MonsterRarity.Unique) or (Poe2DropSource.Boss, _) => ItemRarity.Rare,
         (Poe2DropSource.Chest, MonsterRarity.Rare) => ItemRarity.Rare,
@@ -329,9 +388,9 @@ public static class Poe2Drops
         _ => null,
     };
 
-    static Kind Pick(List<KeyValuePair<Kind, int>> kinds, Random random)
+    static Kind Pick(List<KeyValuePair<Kind, double>> kinds, Random random)
     {
-        int pick = random.Next(kinds.Sum(k => k.Value));
+        double pick = random.NextDouble() * kinds.Sum(k => k.Value);
         foreach (var (kind, weight) in kinds)
         {
             if (pick < weight) return kind;
@@ -339,6 +398,12 @@ public static class Poe2Drops
         }
         return kinds[^1].Key;
     }
+
+    // The level that decides which bases of a kind drop: the item level, and for a waystone the area's own. KeywordPopups
+    // MapBossMapDrop: only a powerful map boss "has a chance to drop a Waystone of a higher tier than the tier of that Map
+    // Area". So the higher levels of a rare or unique monster (monster_drop_higher_level_gear) are its gear's; that this holds
+    // for every ordinary drop is inferred. The powerful bosses are not told apart yet, so none gives a higher tier.
+    static int ReachOf(Poe2DropContext c, Kind kind) => kind == Kind.Waystone ? Math.Clamp(c.AreaLevel, 1, 100) : c.ItemLevel;
 
     static bool Available(Poe2DropTables t, Kind kind, int level) => kind switch
     {
@@ -353,13 +418,14 @@ public static class Poe2Drops
         _ => false,
     };
 
-    static Item? RollKind(Poe2DropTables t, Kind kind, Poe2DropContext c, ItemRarity minimum, Random random) => kind switch
+    static Item? RollKind(Poe2DropTables t, Kind kind, Poe2DropContext c, Random random) => kind switch
     {
         // No unique pool: nothing is drawn for it, so the rolls stay as before wave 71.
-        Kind.Gear => (t.Uniques is { Drops.Count: > 0 } && random.NextDouble() * 10000 < UniqueChance * Math.Max(0, 1 + c.ItemRarity / 100.0)
+        Kind.Gear => (t.Uniques is { Drops.Count: > 0 } && random.NextDouble() * 100 < Poe2ItemFind.Base.Unique * Math.Max(0, 1 + c.ItemRarity / 100.0)
                 ? RollUnique(t, c.ItemLevel, random, c.SourceId, c.AreaId) : null)
-            ?? RollGear(t.Types, c.ItemLevel, c.ItemRarity, random, t.Mods, minimum),
-        Kind.Rune or Kind.SoulCore or Kind.Waystone => RollSocketable(t.Types, kind, c.ItemLevel, random),
+            ?? RollGear(t.Types, c.ItemLevel, c.ItemRarity, random, t.Mods),
+        Kind.Rune or Kind.SoulCore => RollSocketable(t.Types, kind, c.ItemLevel, random, t.Mods, c.ItemRarity),
+        Kind.Waystone => RollSocketable(t.Types, kind, ReachOf(c, kind), random, t.Mods, c.ItemRarity, c.ItemLevel),
         Kind.Jewel => RollJewel(t, c.ItemLevel, c.ItemRarity, random),
         Kind.Currency => RollCurrency(t.Types, c.ItemLevel, c.ItemRarity, random),
         Kind.Flask => RollFlask(t.Types, c.ItemLevel, c.ItemRarity, random, t.Mods, charm: false),
@@ -373,7 +439,7 @@ public static class Poe2Drops
     // Loaded item tables are immutable. A new table gets its own pools and does not keep the old one alive.
     private sealed class GearPools(IReadOnlyDictionary<string, Poe2Items.ItemType> types)
     {
-        private readonly Poe2Items.ItemType[] _all = [.. types.Values.Where(Poe2Items.IsGearBase).OrderBy(b => b.Row)];
+        private readonly Poe2Items.ItemType[] _all = [.. types.Values.Where(Poe2Items.IsGeneralGearBase).OrderBy(b => b.Row)];
         private readonly System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<Poe2Items.ItemType>> _levels = new();
 
         private IReadOnlyList<Poe2Items.ItemType> Pool(int level) =>
@@ -385,6 +451,15 @@ public static class Poe2Drops
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<string, Poe2Items.ItemType>, GearPools> GearCache = new();
 
+    static readonly Dictionary<Kind, string> Kinds = Enum.GetValues<Kind>().ToDictionary(k => k, k => "kind " + k);
+
+    // What an item level reaches of an item table, by what is asked: every kill asks it for each kind of drop, and a search
+    // of the whole table took over a millisecond a kill.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Concurrent.ConcurrentDictionary<(string, int), object>> Reached = new();
+
+    static T Once<T>(object table, string what, int level, Func<T> find) where T : class =>
+        (T)Reached.GetOrCreateValue(table).GetOrAdd((what, level), _ => find());
+
     /// <summary>The gear bases an item level reaches (DropLevel), in BaseItemTypes order.</summary>
     public static IReadOnlyList<Poe2Items.ItemType> GearBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel) =>
         GearCache.GetValue(types, static t => new GearPools(t)).At(Math.Max(1, itemLevel));
@@ -395,7 +470,11 @@ public static class Poe2Drops
     public static Item? RollGear(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel, int rarity, Random random,
         Poe2ModTable? mods = null, ItemRarity minimum = ItemRarity.Normal)
     {
-        var bases = GearBases(types, itemLevel);
+        return GearOf(GearBases(types, itemLevel), itemLevel, rarity, random, mods, minimum);
+    }
+
+    static Item? GearOf(IReadOnlyList<Poe2Items.ItemType> bases, int itemLevel, int rarity, Random random, Poe2ModTable? mods, ItemRarity minimum)
+    {
         if (bases.Count == 0) return null;
         var type = bases[random.Next(bases.Count)];
         var item = Poe2Items.Create(type, 1, random) with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100), RequiredLevel = type.DropLevel };
@@ -405,8 +484,8 @@ public static class Poe2Drops
     /// <summary>The currency an item level reaches: <see cref="Currency"/> rows the item types hold whose DropLevel (and
     /// MinLevel) it reaches.</summary>
     public static IReadOnlyList<(Poe2Items.ItemType Type, CurrencyDrop Drop)> CurrencyAt(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel) =>
-        [.. Currency.Where(d => types.TryGetValue(d.Id, out var t) && t.DropLevel <= itemLevel && d.MinLevel <= itemLevel)
-            .Select(d => (types[d.Id], d))];
+        Once<IReadOnlyList<(Poe2Items.ItemType, CurrencyDrop)>>(types, "currency", itemLevel, () =>
+            [.. Currency.Where(d => types.TryGetValue(d.Id, out var t) && t.DropLevel <= itemLevel && d.MinLevel <= itemLevel).Select(d => (types[d.Id], d))]);
 
     /// <summary>One currency item by <see cref="Currency"/>'s weights, the rare ones × (1 + rarity / 100).</summary>
     public static Item? RollCurrency(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel, int rarity, Random random)
@@ -426,9 +505,10 @@ public static class Poe2Drops
 
     /// <summary>The life and mana flasks (FourFlaskLife / FourFlaskMana) or the charms (FourCharm) an item level reaches.</summary>
     public static IReadOnlyList<Poe2Items.ItemType> Flasks(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel, bool charm) =>
-        [.. types.Values.Where(t => t.Id.StartsWith("Metadata/Items/Flasks/Four", StringComparison.Ordinal)
-                && t.Id.Contains("Charm", StringComparison.Ordinal) == charm && t.DropLevel <= itemLevel)
-            .OrderBy(t => t.Row)];
+        Once<IReadOnlyList<Poe2Items.ItemType>>(types, charm ? "charm" : "flask", itemLevel, () =>
+            [.. types.Values.Where(t => t.Id.StartsWith("Metadata/Items/Flasks/Four", StringComparison.Ordinal)
+                    && t.Id.Contains("Charm", StringComparison.Ordinal) == charm && t.DropLevel <= itemLevel && !Poe2Items.IsSpecialBase(t))
+                .OrderBy(t => t.Row)]);
 
     /// <summary>A flask or charm, each base as likely, magic at times as gear is (never rare: PoE2 flasks and charms are
     /// normal or magic).</summary>
@@ -473,18 +553,32 @@ public static class Poe2Drops
     /// so runes and soul cores wait for it), in BaseItemTypes order.</summary>
     public static IReadOnlyList<Poe2Items.ItemType> SocketablesAt(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Kind kind, int itemLevel) =>
         Socketables.TryGetValue(kind, out var match)
-            ? [.. types.Values.Where(t => match(t.Id) && t.DropLevel <= Math.Max(1, itemLevel) && Item.CanSerialize(t.Components)).OrderBy(t => t.Row)]
+            ? Once<IReadOnlyList<Poe2Items.ItemType>>(types, Kinds[kind], itemLevel, () =>
+                [.. types.Values.Where(t => match(t.Id) && t.DropLevel <= Math.Max(1, itemLevel) && Item.CanSerialize(t.Components)).OrderBy(t => t.Row)])
             : [];
 
     /// <summary>One rune, soul core or waystone: each reachable base as likely (ours: the weights are server-side). A rune
-    /// line's tiers share its odds, so a Lesser rune keeps dropping after the normal one is reachable, as in play.</summary>
-    public static Item? RollSocketable(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Kind kind, int itemLevel, Random random)
+    /// line's tiers share its odds, so a Lesser rune keeps dropping after the normal one is reachable, as in play. A waystone is
+    /// normal, magic or rare with the chances of gear (inferred: no source gives a waystone's own), unidentified then.
+    /// <paramref name="itemLevel"/>: the item's own, when it is not the one that reaches the base.</summary>
+    public static Item? RollSocketable(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Kind kind, int level, Random random,
+        Poe2ModTable? mods = null, int rarity = 0, int? itemLevel = null)
     {
-        var bases = SocketablesAt(types, kind, itemLevel);
+        var bases = SocketablesAt(types, kind, level);
         if (bases.Count == 0) return null;
         var type = bases[random.Next(bases.Count)];
+        var item = Leveled(type, itemLevel ?? level, random);
+        return kind == Kind.Waystone && mods is { Count: > 0 }
+            ? Poe2Currency.RollDropRarity(item, type, mods, random, rarity, ItemRarity.Normal, Poe2ModTable.AllowsRarity(type, ItemRarity.Rare) ? ItemRarity.Rare : ItemRarity.Magic)
+            : item;
+    }
+
+    // One of a base, with the item level where the base has one.
+    static Item Leveled(Poe2Items.ItemType type, int itemLevel, Random random)
+    {
         var item = Poe2Items.Create(type, 1, random);
-        return Poe2Items.IsGearBase(type) || type.Components.Contains("Mods") ? item with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) } : item;
+        if (!Poe2Items.IsGearBase(type) && !type.Components.Contains("Mods")) return item;
+        return item with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) };
     }
 
     /// <summary>A jewel (Ruby, Emerald, Sapphire): magic or rare, never normal (PoE2's jewels drop with mods, ours as in
@@ -504,13 +598,15 @@ public static class Poe2Drops
     public static IReadOnlyList<Poe2UniqueDrop> UniquesAt(Poe2DropTables t, int itemLevel, string? sourceId = null, string? areaId = null) =>
         t.Uniques is not { } pool ? []
             : [.. pool.Drops.Where(u => u.Weight > 0 && u.DropLevel <= itemLevel && t.Types.ContainsKey(u.BaseId)
-                && (u.OnlyFrom is null || u.OnlyFrom.Length > 0 && string.Equals(u.OnlyFrom,
-                    u.OnlyFromKind == Poe2UniqueSourceKind.Area ? areaId : sourceId, StringComparison.OrdinalIgnoreCase)))];
+                && (u.OnlyFrom is not { } only || (u.OnlyFromKind == Poe2UniqueSourceKind.Area ? areaId : sourceId) is { Length: > 0 } source
+                    && only.Contains(source, StringComparer.OrdinalIgnoreCase)))];
 
-    /// <summary>A unique item by the entries' weights (<see cref="UniquesAt"/>), built by the pool; null with none.</summary>
+    /// <summary>A unique item by the entries' weights (<see cref="UniquesAt"/>; of a boss's own first, <see cref="Poe2UniquePool.OwnFirst"/>), built by the pool; null with none.</summary>
     public static Item? RollUnique(Poe2DropTables t, int itemLevel, Random random, string? sourceId = null, string? areaId = null)
     {
         var drops = UniquesAt(t, itemLevel, sourceId, areaId);
+        // An area's own only joins the pool: every monster there would otherwise give nothing else.
+        if (t.Uniques?.OwnFirst == true && drops.Where(u => u is { OnlyFrom: not null, OnlyFromKind: Poe2UniqueSourceKind.Monster }).ToList() is { Count: > 0 } own) drops = own;
         if (drops.Count == 0) return null;
         int pick = random.Next(drops.Sum(u => u.Weight));
         foreach (var u in drops)
@@ -521,7 +617,9 @@ public static class Poe2Drops
         return null;
     }
 
-    /// <summary>The base size of a gold pile at an area level (ours): 2 + 0.6 × level + 0.012 × level² coins, about 3 at
+    /// <summary>The base size of a gold pile at an area level. The numbers are ours: the official rule's are constants of
+    /// the server (GoldDropFlatAmount, GoldDropLevelAmount, GoldDropLevelExponentBase, GoldDropMagicMultiplier,
+    /// GoldDropRareMultiplier, GoldDropVarianceMultiplier), which the client's GameConstants table leaves out. 2 + 0.6 × level + 0.012 × level² coins, about 3 at
     /// level 1, 14 at 15, 45 at 40 and 127 at 80.</summary>
     public static double GoldBase(int areaLevel)
     {
@@ -530,13 +628,14 @@ public static class Poe2Drops
     }
 
     /// <summary>A gold pile, or null without the gold item type: <see cref="GoldBase"/> × 0.75–1.25 × (1 + rarity / 100),
-    /// × <see cref="RareGoldMultiplier"/> as "rare gold".</summary>
-    public static Item? RollGold(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int areaLevel, int rarity, Random random)
+    /// × <see cref="RareGoldMultiplier"/> as "rare gold", × (1 + found / 100): "increased Quantity of Gold Dropped by Slain Enemies". The rarity counts once, in the amount, where the official
+    /// constants have their magic and rare multipliers; not in the chance of rare gold too.</summary>
+    public static Item? RollGold(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int areaLevel, int rarity, Random random, int found = 0)
     {
         if (!types.TryGetValue(Poe2Items.GoldCoin, out var gold)) return null;
-        double boost = Math.Max(0, 1 + rarity / 100.0);
+        double boost = Math.Max(0, 1 + rarity / 100.0) * Math.Max(0, 1 + found / 100.0);
         double amount = GoldBase(areaLevel) * (0.75 + 0.5 * random.NextDouble()) * boost;
-        if (random.NextDouble() * 100 < RareGoldChance * boost) amount *= RareGoldMultiplier;
+        if (random.NextDouble() * 100 < RareGoldChance) amount *= RareGoldMultiplier;
         return Poe2Items.Create(gold, Math.Max(1, (int)Math.Round(amount)));
     }
 }

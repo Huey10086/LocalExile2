@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GameServer.Core.Accounts;
 using GameServer.Core.Saves;
+using GameServer.Core.World;
 
 namespace GameServer.Storage;
 
@@ -11,7 +12,9 @@ namespace GameServer.Storage;
 /// </summary>
 public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
 {
-    static readonly JsonSerializerOptions Opts = new();
+    // Either case: a field that an Auth of an older build kept without knowing it has the name it came with, and the Gateway's line
+    // (InstanceControl.Json) begins its names with a small letter.
+    static readonly JsonSerializerOptions Opts = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>The account store of Auth and the dev host: the save database (<see cref="SaveDatabase.DefaultPath"/>), with
     /// an account store from before it (data/accounts.json, <c>Game_DEV_DB</c>) imported once.</summary>
@@ -105,6 +108,41 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
         try { value = JsonSerializer.Deserialize<T>(json, Opts); }
         catch (JsonException e) { throw new UnreadableSaveException(db.Path, $"{typeof(T).Name} {what} in {db.Path} can't be read ({e.Message})", e); }
         return value ?? throw new UnreadableSaveException(db.Path, $"{typeof(T).Name} {what} in {db.Path} can't be read (null)", null);
+    }
+
+    /// <summary>Gives every character that only has its gems by row (<see cref="Character.Gems"/>) the same gems by item hash
+    /// (<see cref="Character.SkillGems"/>), where the record tells which client build the rows are of
+    /// (<see cref="Poe2GemRows055.Read"/>); the rows stay as they are. A record it does not tell is left alone. Returns a
+    /// line for each such character.</summary>
+    public IReadOnlyList<string> NameGems(Func<Poe2Gems> table) => db.Atomically(() =>
+    {
+        var records = new List<string>();
+        using (var c = db.Command("SELECT character FROM account_characters"))
+        using (var r = c.ExecuteReader())
+            while (r.Read()) records.Add(r.GetString(0));
+        var lines = new List<string>();
+        foreach (string json in records)
+        {
+            var character = Parse<Character>(json, "a character");
+            if (character.SkillGems is not null || character.Gems is not { Count: > 0 } rows) continue;
+            if (Poe2GemRows055.Read(rows, table(), SavedBefore100(json)) is not { } gems)
+            {
+                lines.Add($"{character.Name}: nothing tells which client build saved its {rows.Count} gems; taken as this one's");
+                continue;
+            }
+            Upsert(character with { SkillGems = gems }, onlyIfThere: true);
+            lines.Add($"{character.Name}: its {gems.Count} gems are saved by item now");
+        }
+        return lines;
+    });
+
+    // Items carry GemExperience since the commit before the first one that knew 1.0 (7a884ed, 2026-12-14), and a record is
+    // always written whole: one with an item without it has not been written since.
+    static bool SavedBefore100(string json)
+    {
+        using var record = JsonDocument.Parse(json);
+        return record.RootElement.TryGetProperty(nameof(Character.Items), out var items) && items.ValueKind == JsonValueKind.Array
+            && items.EnumerateArray().Any(i => !i.TryGetProperty(nameof(SavedItem.GemExperience), out _));
     }
 
     /// <summary>

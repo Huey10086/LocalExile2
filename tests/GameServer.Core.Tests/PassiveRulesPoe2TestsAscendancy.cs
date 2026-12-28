@@ -221,6 +221,88 @@ public class PassiveRulesPoe2TestsAscendancy
     }
 
     [Fact]
+    public void A_Lich_becomes_an_Abyssal_Lich_by_the_first_choices_message()
+    {
+        var c = new Character([Points]);
+        c.Choose(Lich);
+        c.With(Main, LichNode);
+        c.Choose(AbyssalLich);
+        Assert.Equal("ascendancy choice row 15 refused: no change without CanRespecAscendancy", Assert.Single(c.Log));
+        c.Expect(LichClass, pointsLeft: 1, Gold, have: true, Main, LichNode);
+
+        c = new Character([Points, Respec]);
+        c.Choose(Lich);
+        c.With(Main, LichNode);
+        c.Choose(AbyssalLich);
+        c.Expect(ascendancy: 6, pointsLeft: 2, Gold, have: true, Main);   // the window shows no price for a variant (0x140ea5070)
+    }
+
+    [Fact]
+    public void A_paid_change_goes_into_one_save_with_its_price()
+    {
+        var writes = new List<SavedWithItems>();
+        var alone = new List<string>();
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: Witch),
+            onPassives: _ => alone.Add("passives"), questPassivePoints: 5, passiveNodes: Nodes, gold: Gold,
+            onProgress: (_, _) => alone.Add("progress"), questFlags: [Points, Respec], onQuestFlags: _ => alone.Add("flags"))
+        { OnWithItems = writes.Add };
+        session.SetUpPassiveRules(Tree, rules: true, ascendancy: true);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(new LoginWriter().U16(InstancePassivesPoe2.FirstAscendancyChoiceId).U8(0).U8(Infernalist).ToArray(), 0);
+        Assert.Contains(Have, Assert.Single(writes).QuestFlags!);
+        Assert.NotNull(writes[0].Passives);
+        session.Handle(new LoginWriter().U16(InstancePassivesPoe2.AllocateId).U8(0).U16(Node).U8(0).U16(0).U8(0).ToArray(), 0);
+        alone.Clear();
+        writes.Clear();
+
+        session.Handle(new LoginWriter().U16(InstancePassivesPoe2.AscendancyChoiceId).U8(0).U8(Lich).ToArray(), 0);
+
+        Assert.Equal(LichClass, session.AscendancyClass);
+        Assert.Empty(alone);
+        var write = Assert.Single(writes);
+        Assert.Equal(Gold - 5 * Price, write.Progress!.Gold);
+        Assert.DoesNotContain((int)Node, write.Passives!);
+    }
+
+    [Fact]
+    public void A_test_class_is_earned_by_a_trial_too()
+    {
+        var c = new Character([Trial]);
+        c.Session.Handle(new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr("/ascendancy Lich").U8(0).ToArray(), 0);
+        c.Expect(LichClass, pointsLeft: 0, Gold, have: false);
+        c.Change(Lich);
+        c.Expect(LichClass, pointsLeft: 0, Gold, have: true);
+    }
+
+    [Fact]
+    public void Refunding_all_costs_the_sum_of_the_nodes_prices()
+    {
+        var c = new Character([Points]);
+        c.Choose(Infernalist);
+        c.With(Main, Node, Free, Offer, Option);
+        c.Receive("004400");
+        c.Expect(InfernalistClass, pointsLeft: 2, Gold - 11 * Price, have: true);
+    }
+
+    [Fact]
+    public void The_file_gives_the_factor_and_one_from_before_it_has_upstreams()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"passive-tree-{Guid.NewGuid():N}.json");
+        try
+        {
+            Poe2PassiveTree Read(string more)
+            {
+                File.WriteAllText(path, """{"roots":{},"nodes":{"4":{"adj":[],"asc":3},"5":{"adj":[],"asc":3,"free":true,"refundFactor":2},"6":{"adj":[]}}""" + more + "}");
+                return Poe2PassiveTree.Load(path);
+            }
+            var (old, now) = (Read(""), Read(""","ascendancyRespecCost":7"""));
+            Assert.Equal([5, 2, 1, 1], new ushort[] { 4, 5, 6, 7 }.Select(old.RefundFactor));
+            Assert.Equal(7, now.RefundFactor(4));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void An_ascendancy_nodes_refund_costs_five_times_as_much()
     {
         static string Refund(ushort node) => $"004300{node:X4}00";

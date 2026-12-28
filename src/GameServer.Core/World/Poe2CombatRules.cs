@@ -20,7 +20,8 @@ namespace GameServer.Core.World;
 /// PoB2's: armour reduction armour / (armour + 10 × damage); hit chance 1.25 × accuracy / (accuracy + 0.3 × evasion) clamped to
 /// 5–100 %; accuracy falls off linearly from 20 to 90 units (−90 % at 90); penetration cannot take a positive resistance
 /// below 0; resistances floor at −200; crit chance (base + flat) × (1 + increased) × more, at most 100 %; crit damage
-/// 1 + bonus / 100; leech instances recover 2 % of the pool per second (LeechRateBase).
+/// 1 + bonus / 100. KeywordPopups 28, 36 and 402: a leech gives its whole amount over one second, one instance of a pool at
+/// a time (PoB2's CalcOffence takes the highest active one).
 /// </summary>
 public static class Poe2CombatRules
 {
@@ -32,11 +33,15 @@ public static class Poe2CombatRules
     public const int PlayerBaseEvasion = 7, AccuracyPerLevel = 6, AccuracyPerDexterity = 8;
     public const int UnarmedCriticalChance = 500;          // hundredths of a percent: 5 %
     public const int PlayerCriticalBonus = 100, MonsterCriticalBonus = 30;
+
+    /// <summary>A player's minion: Monster.ot's 30 and the 70 that PlayerMinionIntrinsicStats (row 2) gives every one of them, spectres
+    /// and tamed beasts too. The client does not load that table. That the two add up is inferred: guides give minions the player's 100.</summary>
+    public const int PlayerMinionCriticalBonus = MonsterCriticalBonus + 70;
     public const double EnergyShieldRechargeDelaySeconds = 4;                 // BaseShieldRegenCooldownTimeMs 4000
     public const double EnergyShieldRechargePerSecond = 750 / 60.0 / 100;     // 12.5 % of the maximum a second
     public const double ManaRegenerationPerSecond = 240 / 60.0 / 100;         // 4 % of the maximum a second
     public const double AccuracyFalloffStartUnits = 20, AccuracyFalloffEndUnits = 90, MaxAccuracyRangePenalty = 90;
-    public const double LeechRatePerSecond = 0.02;
+    public const double LeechSeconds = 1;
     public const int EffectiveMaxDamageForLeech = 40000;
     public const double ShockChanceMultiplier = 25, IgniteChanceMultiplier = 20, ChillEffectMultiplier = 100, ChillMaxEffect = 50;
 
@@ -51,11 +56,12 @@ public static class Poe2CombatRules
     }
 
     /// <summary>The share (0–1) of a physical hit of <paramref name="damage"/> that armour takes off:
-    /// armour / (armour + 10 × damage), at most <paramref name="capPercent"/>.</summary>
+    /// armour / (armour + 10 × damage), at most <paramref name="capPercent"/>.
+    /// Negative armour adds to the hit by the same formula (client 0x1426fe100, <see cref="Poe2OffenceCalc.ArmourReduction"/>).</summary>
     public static double ArmourReduction(double armour, double damage, int capPercent = PlayerMaxPhysicalReduction)
     {
-        if (armour <= 0 || damage <= 0) return 0;
-        return Math.Min(capPercent / 100.0, armour / (armour + ArmourRatio * damage));
+        if (armour == 0 || damage <= 0) return 0;
+        return Math.Min(capPercent / 100.0, armour / (Math.Abs(armour) + ArmourRatio * damage));
     }
 
     /// <summary>The chance (percent) of a hit with <paramref name="accuracy"/> against <paramref name="evasion"/>:
@@ -91,13 +97,13 @@ public static class Poe2CombatRules
     /// <summary>The factor a resistance leaves of the damage.</summary>
     public static double ResistFactor(int resistance) => 1 - resistance / 100.0;
 
-    /// <summary>The block chance (percent): the shield's chance raised by the increase, at most the maximum (50 plus
+    /// <summary>The block chance (percent): the base raised by the increase, to nearest (the client's 0x14263b4f0), at most the maximum (50 plus
     /// additional_maximum_block_%, never above 90).</summary>
     public static int BlockChance(int shieldBlock, int increasedPercent, int additionalMaximum)
     {
         if (shieldBlock <= 0) return 0;
         int maximum = Math.Min(AbsoluteMaxBlock, BaseMaxBlock + additionalMaximum);
-        return Math.Clamp((int)Math.Floor(shieldBlock * (1 + increasedPercent / 100.0)), 0, maximum);
+        return Math.Clamp((int)Math.Round(shieldBlock * (100 + increasedPercent) / 100.0, MidpointRounding.AwayFromZero), 0, maximum);
     }
 
     /// <summary>The critical hit chance (percent): (base + flat) × (1 + increased) × more, 0–100. The base is in
@@ -106,7 +112,7 @@ public static class Poe2CombatRules
         Math.Clamp((baseHundredths / 100.0 + flatPercent) * (1 + increasedPercent / 100.0) * more, 0, 100);
 
     /// <summary>A critical hit's damage factor: 1 + bonus / 100 (the player's base bonus is 100, a monster's 30).</summary>
-    public static double CriticalMultiplier(int bonusPercent) => 1 + Math.Max(0, bonusPercent) / 100.0;
+    public static double CriticalMultiplier(double bonusPercent) => 1 + Math.Max(0, bonusPercent) / 100.0;
 
     /// <summary>The energy shield's recharge delay (seconds) with energy_shield_delay_-% (faster start).</summary>
     public static double RechargeDelay(int fasterPercent) =>
@@ -122,9 +128,14 @@ public static class Poe2CombatRules
 
     /// <summary>A chill's magnitude (percent slow): 100 × the cold damage's share of the threshold × the effect, at most
     /// 50. PoB2 chills only above 1 % (cold over threshold / 100).</summary>
-    public static double ChillEffect(double damage, double threshold, double effect = 1) =>
-        threshold <= 0 ? 0 : Math.Min(ChillMaxEffect, ChillEffectMultiplier * damage / threshold * effect);
+    public static double ChillEffect(double damage, double threshold, double effect = 1, double most = ChillMaxEffect) =>
+        threshold <= 0 ? 0 : Math.Min(most, ChillEffectMultiplier * damage / threshold * effect);
 
     /// <summary>The damage a leech counts: at most EffectiveMaxDamageForLeech.</summary>
     public static int LeechDamage(int damage) => Math.Min(damage, EffectiveMaxDamageForLeech);
+
+    /// <summary>The factor a monster's leech resistance (permyriad) leaves of a leech: none at 100 %
+    /// (stat_descriptions map_monsters_life_leech_resistance_permyriad: "{0:+d}% Monster Life Leech Resistance" up to 99,
+    /// "Cannot Leech Life from Monsters" from 100).</summary>
+    public static double LeechFactor(int resistancePermyriad) => 1 - Math.Clamp(resistancePermyriad, 0, 10_000) / 10_000.0;
 }

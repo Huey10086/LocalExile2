@@ -6,8 +6,11 @@ namespace GameServer.Data.Terrain.Generation;
 /// (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.objects.json): its object type (without a monster line's level suffix), model
 /// (.ao), the .arm room whose line placed it (null for a tile object), grid cell and angle (radians). <paramref name="Height"/>
 /// is the room line's fixed height (world z, negative is up; <see cref="RoomDoodad.FixedHeight"/>), null for none; a
-/// capture does not record it.</summary>
-public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null);
+/// capture does not record it. <paramref name="Way"/> is the graph description an area transition serves
+/// (<see cref="Poe2Transitions"/>), <paramref name="Target"/> the telepad cell an open "teleportN" leads to,
+/// <paramref name="OpenFlag"/> and <paramref name="Scripted"/> when a transition is open (<see cref="Poe2Transitions.Opening"/>).</summary>
+public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null,
+    string? Way = null, (int X, int Y)? Target = null, string? OpenFlag = null, bool Scripted = false);
 
 /// <summary>The server objects of a generated PoE2 level (Agents/docs/re/011-level-generation.md §7, PoE2): every typed
 /// line of the placed rooms, in the order the doodad stage visits them (record by record, room by room, line by line:
@@ -50,42 +53,77 @@ public static class Poe2Objects
     static string? Quoted(string line) =>
         line.IndexOf('"') is var a and >= 0 && line.LastIndexOf('"') is var b && b > a ? line[(a + 1)..b] : null;
 
-    /// <summary>Whether a type is one the server creates: not client-only, and no league object (<see cref="LeagueCategory"/>).</summary>
-    public static bool IsServerType(string type, Func<string, string?> text) => !NotServer.IsMatch(type) && LeagueCategory(text, type) is null;
+    /// <summary>The league this server stands for, as an object's <c>league_category</c> names it. The one place to change it.</summary>
+    public const string League = "Standard";
+
+    /// <summary>The types of <see cref="League"/> the server creates: the Verisium and its well in the last room of the Deserted
+    /// Post. They are the only two of the game's 10,397 .ot files (build 27491293) with this category; the same room holds the two
+    /// of "ForbiddenRites" and Act 4's tome and knowledge stone of "Expedition2" at their places.</summary>
+    public static readonly IReadOnlySet<string> LeagueTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/Terrain/Gallows/Leagues/Expedition/SubArea_Kalguur/Objects/VerisiumObjectAct4",
+        "Metadata/Terrain/Gallows/Leagues/Expedition/SubArea_Kalguur/Objects/WellVerisiumAct4",
+    };
+
+    /// <summary>Whether <see cref="LeagueTypes"/> are created (the Gateway's Game_POE2_DESERTED_POST; off until the real client has
+    /// shown them).</summary>
+    public static bool LeagueObjectsOn { get; set; }
+
+    /// <summary>Whether a type is one the server creates: not client-only, and no object of a league (<see cref="LeagueCategory"/>)
+    /// but the admitted ones of its own (<see cref="LeagueTypes"/>).</summary>
+    public static bool IsServerType(string type, Func<string, string?> text, bool? leagueObjects = null) =>
+        !NotServer.IsMatch(type) && (LeagueCategory(text, type) is not { } league || (leagueObjects ?? LeagueObjectsOn) && league == League && LeagueTypes.Contains(type));
 
     /// <summary>A monster line's type without its level suffix ("CourtGuardZombieUnarmed@0").</summary>
     public static string Bare(string type) => type.IndexOf('@') is var at and >= 0 ? type[..at] : type;
 
     /// <summary>Every typed room line (server types or not) placed as <see cref="AreaObjects.RoomWaypoints"/> places a
-    /// waypoint line: the cell turned by the room's code, the angle mirrored for codes 4–7 plus (code &amp; 3)·π/2.</summary>
-    public static List<(PlacedTileObject Object, string Room)> RoomLines(GenerationResult result)
+    /// waypoint line: the cell turned by the room's code, the angle mirrored for codes 4–7 plus (code &amp; 3)·π/2. With
+    /// <paramref name="text"/> (the game files' .ot), a transition line also has its way (<see cref="Poe2Transitions"/>).</summary>
+    public static List<(PlacedTileObject Object, string Room, string? Way)> RoomLines(GenerationResult result, Func<string, string?>? text = null)
     {
-        var placed = new List<(PlacedTileObject, string)>();
+        var placed = new List<(PlacedTileObject, string, string?)>();
+        var transitions = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        bool IsTransition(string type) =>
+            transitions.TryGetValue(type, out bool known) ? known : transitions[type] = Poe2Transitions.IsTransition(text!, type);
         foreach (var record in result.Records)
             foreach (var room in record.Rooms)
             {
                 int code = room.Orientation;
                 if (code is < 0 or > 7) continue;
-                foreach (var d in room.Room.Doodads)
+                var ways = text is null ? [] : Poe2Transitions.OfRoom(room, IsTransition);
+                for (int line = 0; line < room.Room.Doodads.Count; line++)
                 {
+                    var d = room.Room.Doodads[line];
                     if (string.IsNullOrEmpty(d.Type)) continue;
                     var (cx, cy) = Orientation.Map(code, (int)d.X, (int)d.Y, room.Room.Width * 23, room.Room.Height * 23);
                     float angle = code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
                     placed.Add((new PlacedTileObject(d.Type, d.Model, room.X * 23 + cx, room.Y * 23 + cy, angle, d.FixedHeight ?? float.NaN, code,
-                        d.Transition), room.Room.Path));
+                        d.Transition), room.Room.Path, ways.GetValueOrDefault(line)));
                 }
             }
         return placed;
     }
 
+    // A room line may double a slash (Act 3's town: "Doodads/Islands//KalguurTownCarts/KalguurTownCartFull01.ao"); the file has
+    // one, and only the name of a file is safe to send.
+    private static string? FilePath(string? model) => model?.Replace("//", "/");
+
     /// <summary>The level's server objects (see the class summary).</summary>
     public static List<Poe2PlacedObject> Of(TerrainCache files, GenerationResult result)
     {
         var objects = new List<Poe2PlacedObject>();
-        foreach (var (o, room) in RoomLines(result))
+        var telepads = Poe2Transitions.Telepads(result);
+        var links = Poe2Transitions.Links(result, t => Poe2Transitions.IsTransition(files.Text, t));
+        foreach (var (o, room, way) in RoomLines(result, files.Text))
             if (IsServerType(o.Type, files.Text))
-                objects.Add(new(Bare(o.Type), o.Model, room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z));
+            {
+                var opening = way is null ? default : Poe2Transitions.OpeningOf(files.Text, Bare(o.Type));
+                objects.Add(new(Bare(o.Type), FilePath(o.Model), room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, way,
+                    way == Poe2Transitions.Link ? Poe2Transitions.OtherEnd(links, room, o.X, o.Y) : Poe2Transitions.Target(way, telepads),
+                    opening.Flag, opening.Scripted));
+            }
         foreach (var o in AreaObjects.Transitions(files, result))
             if (IsServerType(o.Type, files.Text) && !objects.Any(p => p.Type == o.Type && p.X == o.X && p.Y == o.Y))
                 objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation));

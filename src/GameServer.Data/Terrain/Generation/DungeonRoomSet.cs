@@ -31,6 +31,18 @@ sealed class DungeonRoomSet
 
     public readonly List<DungeonRoom> All = [];
     readonly Dictionary<string, List<(int W, int H, int Weight)>> _sizes = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<DungeonRoom> _filedTwice = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The fill rooms as often as the client files them, in room set order.</summary>
+    IEnumerable<DungeonRoom> Fills(string? ground)
+    {
+        foreach (var r in All)
+        {
+            if (r.Weight == 0 || !IsFill(r) || !SameGround(r, ground)) continue;
+            yield return r;
+            if (_filedTwice.Contains(r)) yield return r;
+        }
+    }
 
     public DungeonRoomSet(TerrainCache files, string? path)
     {
@@ -59,7 +71,15 @@ sealed class DungeonRoomSet
                 string? own = r.Def?.Key.Edges.FirstOrDefault(e => e is not null) ?? (r.Exits.Any(e => e.Type is not null) ? Rooms : null);
                 if (own is not null) types.Add(own);
             }
-            foreach (var t in types) File(r, t!, weights, allowed);
+            foreach (var t in types)
+            {
+                File(r, t!, weights, allowed);
+                // 1.0 0x1423f72f0: under a virtual type (.et +0x48 flag 4) once more, under the first edge it is made of
+                // (+0x38). The filing of a fill room is part of it, so that one counts twice (G3_12's open rooms).
+                if (files.Edge(t) is not { Virtual: true } virtualType) continue;
+                if (virtualType.SubEdges[0] is { } sub) File(r, sub, weights, allowed);
+                if (r.Weight != 0 && IsFill(r)) _filedTwice.Add(r);
+            }
         }
         // 0x141ff6350: a door type's sizes are those with a weight that some room of the type allows.
         foreach (var (type, sizes) in weights)
@@ -135,9 +155,8 @@ sealed class DungeonRoomSet
     /// room of the ground adds (w, h) and, when not square, (h, w), each at its weight, in room set order.</summary>
     public IEnumerable<(int W, int H, int Weight)> FillSizes(string? ground)
     {
-        foreach (var r in All)
+        foreach (var r in Fills(ground))
         {
-            if (r.Weight == 0 || !IsFill(r) || !SameGround(r, ground)) continue;
             yield return (r.Width, r.Height, r.Weight);
             if (r.Width != r.Height) yield return (r.Height, r.Width, r.Weight);
         }
@@ -148,9 +167,8 @@ sealed class DungeonRoomSet
     /// (w, h), the odd ones at (h, w)) and weight.</summary>
     public IEnumerable<(DungeonRoom Room, int Mask, int Weight)> FillRooms(string? ground, int w, int h)
     {
-        foreach (var r in All)
+        foreach (var r in Fills(ground))
         {
-            if (r.Weight == 0 || !IsFill(r) || !SameGround(r, ground)) continue;
             if (r.Width == r.Height) { if (r.Width == w && r.Height == h) yield return (r, r.Mask, r.Weight); }
             else if (r.Width == w && r.Height == h) yield return (r, r.Mask & 0x55, r.Weight);
             else if (r.Height == w && r.Width == h) yield return (r, r.Mask & 0xaa, r.Weight);

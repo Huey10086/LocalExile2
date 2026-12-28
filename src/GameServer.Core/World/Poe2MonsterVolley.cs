@@ -24,11 +24,18 @@ namespace GameServer.Core.World;
 /// takes the plain branch (0x141beb34e: 0x141b23500 at the projectile's speed): it flies to its fan point (the
 /// MonsterMortar rows' projectiles have UseTargetLocation) without the scatter of <c>projectile_spread_radius</c> or the
 /// arc timing, which belong to the forks. It lands there and its area strikes.</para>
+/// <para><b>A clip with several contacts</b> (1.0, build 27491293): the contact event's handler (0x141d7ca50, the event's
+/// hash compared at 0x141d7cdad) calls the action's OnContact (vtable +0x248, 0x141cf5650) at every one, and each call
+/// releases a volley of its own (0x141cf60f0). Its size is <c>number_of_projectiles_override</c>, else vtable +0x9f8
+/// (<see cref="CountAt"/>).</para>
 /// </summary>
 public sealed record Poe2MonsterVolley(int Count, Poe2ProjectileCount.ActionKind Kind, Poe2Projectiles.ReleaseStats Release,
     Poe2Projectiles.FanStats Fan, bool UseTargetLocation, int CollisionRadius, float CellsPerSecond, float RangeCells,
     bool NeedsContact)
 {
+    /// <summary>Each of its projectiles may hit the same target (projectiles_can_shotgun; <see cref="Protocol.Instance.VolleyHitsPoe2"/>).</summary>
+    public bool CanShotgun { get; init; }
+
     /// <summary>Whether monster projectiles fly as the client's do (env <c>Game_POE2_MONSTER_PROJECTILE_FLIGHT</c>, on
     /// unless "0"; off: the earlier straight line from the monster's cell with the CollisionRadius + 1.5 cell width, and
     /// a mortar at the player's cell).</summary>
@@ -39,6 +46,23 @@ public sealed record Poe2MonsterVolley(int Count, Poe2ProjectileCount.ActionKind
 
     /// <summary>The player's body for the touch (<see cref="Poe2ClientReach.Player"/>: max(0, 4)).</summary>
     public static int PlayerSize => Poe2ClientReach.Player.Size;
+
+    /// <summary>Whether <c>distribute_projectiles_over_contact_points</c> shares the count between the clip's contacts:
+    /// the action's start (1.0: 0x141cf3aa0) then counts the clip's contact events. An override is read before the share
+    /// (0x141cf60f0), so it is fired whole at each; so is a single mortar (0x141f76050).</summary>
+    public bool Distributes { get; init; }
+
+    /// <summary>The same volley with so many more <c>number_of_additional_projectiles</c> (a rare's "of Splintering": 4), as the client
+    /// counts it: a skill whose count is fixed, or a single mortar, keeps it.</summary>
+    public Func<int, Poe2MonsterVolley?>? WithMore { get; init; }
+
+    /// <summary>
+    /// How many projectiles the volley of one contact fires (1.0: vtable +0x9f8, 0x141cf7d20, a mortar's 0x141f76050):
+    /// the whole count at each of a clip's <paramref name="contacts"/>, or with <see cref="Distributes"/> its share,
+    /// count / contacts, and one more while the action has <paramref name="fired"/> fewer than the remainder.
+    /// </summary>
+    public int CountAt(int contacts, int fired) =>
+        !Distributes || contacts <= 1 ? Count : Math.Max(0, Count / contacts + (fired < Count % contacts ? 1 : 0));
 
     /// <summary>
     /// The volley of a skill (<paramref name="stats"/>, <paramref name="flags"/>, <paramref name="types"/>: its stat set
@@ -73,7 +97,12 @@ public sealed record Poe2MonsterVolley(int Count, Poe2ProjectileCount.ActionKind
             useTarget == true, F("reverse_projectile_spread"));
         float cellsPerSecond = (float)speed * Poe2Projectiles.CellsPerUnit;
         return new Poe2MonsterVolley(count, kind, release, fan, useTarget == true, Math.Max(0, collisionRadius), cellsPerSecond,
-            RangeCellsOf(stat, kind, cellsPerSecond), release.ContactPosition || release.ContactDirection || F("use_scaled_contact_offset"));
+            RangeCellsOf(stat, kind, cellsPerSecond), release.ContactPosition || release.ContactDirection || F("use_scaled_contact_offset"))
+        {
+            CanShotgun = F(Protocol.Instance.VolleyHitsPoe2.ShotgunFlag),
+            Distributes = record && F("distribute_projectiles_over_contact_points") && !mortarSingle && stat("number_of_projectiles_override") == 0,
+            WithMore = more => Of(Poe2SkillRecordStats.Plus(stats, "number_of_additional_projectiles", more), flags, types, speed, collisionRadius, useTarget, mortarSingle),
+        };
     }
 
     /// <summary>The range of a projectile that does not fly to its target location (0x141b1ba30, cells).</summary>
@@ -94,13 +123,19 @@ public sealed record Poe2MonsterVolley(int Count, Poe2ProjectileCount.ActionKind
 
     /// <summary>The flights of a volley released from the monster's cell <paramref name="own"/> at <paramref name="aim"/>
     /// (the action's target cell), in the client's firing order; empty when the aim is the monster's own cell (the
-    /// client's random direction, not ported).</summary>
-    public IReadOnlyList<Flight> Fly((int X, int Y) own, (int X, int Y) aim)
+    /// client's random direction, not ported). For a clip with several <paramref name="contacts"/>, the volley of the one
+    /// before which the action <paramref name="fired"/> that many: its clones go on from them (the counter is the
+    /// action's). <paramref name="contact"/>: where the clip's contact event is (model space, the monster's scale in it),
+    /// which a skill with projectile_uses_contact_position starts its projectiles at; <paramref name="passable"/>: the
+    /// cells the start is walked out through (<see cref="Poe2Projectiles.SpawnWalk"/>).</summary>
+    public IReadOnlyList<Flight> Fly((int X, int Y) own, (int X, int Y) aim, int contacts = 1, int fired = 0,
+        (float X, float Y)? contact = null, Func<int, int, bool>? passable = null)
     {
-        if (Count <= 0 || Poe2Projectiles.Facing(own, aim) is not float facing
-            || Poe2Projectiles.Fire(own, aim, null, facing, Release) is not { } release)
+        int count = CountAt(contacts, fired);
+        if (count <= 0 || Poe2Projectiles.Facing(own, aim) is not float facing
+            || Poe2Projectiles.Fire(own, aim, contact, facing, Release, passable: passable) is not { } release)
             return [];
-        var points = Poe2Projectiles.Fan(release, Count, Fan);
+        var points = Poe2Projectiles.Fan(release, count, Fan);
         var start = release.SpawnCell;
         var flights = new List<Flight>(points.Length);
         for (int k = 0; k < points.Length; k++)
@@ -118,7 +153,7 @@ public sealed record Poe2MonsterVolley(int Count, Poe2ProjectileCount.ActionKind
             double seconds = CellsPerSecond > 0 ? Math.Sqrt(dx * dx + dy * dy) / CellsPerSecond : 0;
             var times = new double[cells.Count];
             for (int c = 0; c < cells.Count; c++) times[c] = seconds * (c + 1) / cells.Count;
-            flights.Add(new Flight((byte)(2 + k), start, end, cells, times, seconds));
+            flights.Add(new Flight((byte)(2 + fired + k), start, end, cells, times, seconds));
         }
         return flights;
     }

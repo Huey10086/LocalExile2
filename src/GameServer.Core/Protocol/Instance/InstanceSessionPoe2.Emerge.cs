@@ -43,12 +43,14 @@ public sealed partial class InstanceSessionPoe2
     {
         _emerge = new EmergePhase[_monsters.Count];
         _aggroStepped = new bool[_monsters.Count];
-        for (int i = 0; i < _monsters.Count; i++)
-        {
-            if (_monsters[i].Emerge is not { Emerges: true } e || _bosses.ContainsKey(i) || _dormant[i] || _monsterLife[i] <= 0) continue;
-            _emerge[i] = EmergePhase.Waiting;
-            if (e.Hidden) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
-        }
+        for (int i = 0; i < _monsters.Count; i++) AwaitEmerge(i);
+    }
+
+    private void AwaitEmerge(int i)
+    {
+        if (_monsters[i].Emerge is not { Emerges: true } e || _bosses.ContainsKey(i) || _dormant[i] || _monsterLife[i] <= 0) return;
+        _emerge[i] = EmergePhase.Waiting;
+        if (e.Hidden) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
     }
 
     // Each tick, before the monsters decide: the waiting monsters the player has come near (or a lurking one that was hit)
@@ -88,6 +90,7 @@ public sealed partial class InstanceSessionPoe2
         if (e.Hidden)
         {
             _monsterLife[i] = (int)_monsters[i].Object.Life;
+            _shieldLost.Remove(i);
             _usedCorpses.Remove(i);
         }
         var s = _monsterStates[i];
@@ -100,8 +103,9 @@ public sealed partial class InstanceSessionPoe2
     {
         var at = MonsterCell(i, now);
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags);
-        var update = e.Via == Poe2MonsterEmerge.ViaState ? StateUpdate(i, e.State) : TransitionUpdate(i);
-        if (update is not null) yield return update;
+        if (e.Via == Poe2MonsterEmerge.ViaState && StateUpdate(i, e.State) is { } state) yield return state;
+        // A pose's change is the action's own; its Transitionable plays the aggro sound.
+        if ((e.Via == Poe2MonsterEmerge.ViaTransitionable || e.Via == Poe2MonsterEmerge.ViaPose && e.OnTransition) && TransitionUpdate(i) is { } step) yield return step;
     }
 
     // How long a boss or its add is busy rising: the ACT's clip of the action, else the entry's own estimate.
@@ -117,6 +121,7 @@ public sealed partial class InstanceSessionPoe2
         if (byState ? b.Object.State(e.State ?? "") != 0 : b.Risen) yield break;
         b.Risen = true;
         BossBusy(i, now + RiseLength(i, e));
+        if (PhaseFlow) MakeUntargetable(i, RiseLength(i, e), now);   // (as in an entrance: ArrivesUnhurt)
         if (!byState)
         {
             foreach (var m in RiseMessages(i, e, now)) yield return m;

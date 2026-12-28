@@ -22,13 +22,51 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="Repeat">A held use's next action (<see cref="SkillBehaviourPoe2.Held"/>), not a new press.</param>
 /// <param name="DamageMore">Supports' damage multiplier beyond <paramref name="Combat"/> (a support behaviour's
 /// <see cref="SupportBehaviourPoe2.Cast"/> sets it), <paramref name="AreaMore"/> a radius multiplier and
-/// <paramref name="ExtraProjectiles"/> added projectiles.</param>
+/// <paramref name="ExtraProjectiles"/> added projectiles, <paramref name="DurationMore"/> the supports' skill effect
+/// duration factor (<see cref="SkillModifiers.DurationMultiplier"/>, with Game_POE2_SUPPORT_DURATION).</param>
 public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Skill, Poe2Gems.Gem? Gem, int Level,
     Poe2Gems.Effect? Effect, Poe2Gems.Combat? Combat, IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> Supports,
     AttackPoe2? Weapon, ushort Flags, uint? Target, int? Monster, (int X, int Y) From, (int X, int Y) Aim,
     double Now, double Start, double Seconds, bool Repeat = false,
-    double DamageMore = 1, double AreaMore = 1, int ExtraProjectiles = 0)
+    double DamageMore = 1, double AreaMore = 1, int ExtraProjectiles = 0, double DurationMore = 1)
 {
+    /// <summary>The sequence of its action (the player's next 0x1c8), from which the client rolls.</summary>
+    public ushort Sequence { get; init; } = InstanceSkillsPoe2.ServerActionSequence;
+
+    /// <summary>The life and mana flask charges its use consumed (Concoct, Ambrosia).</summary>
+    public (int Life, int Mana) FlaskCharges { get; init; }
+
+    /// <summary>The percent of its damage gained as physical against pinned enemies (Tribute of Beidat).</summary>
+    public int PinnedGain { get; init; }
+
+    /// <summary>Whether another skill set it off (skill_is_triggered).</summary>
+    public bool Triggered { get; init; }
+
+    /// <summary>What Mana Tempest gives it: percent of all its damage gained as Lightning, and the targets its projectiles split to
+    /// (InstanceSessionPoe2.ManaTempest.cs).</summary>
+    public int TempestGain { get; init; }
+    public int TempestSplits { get; init; }
+
+    /// <summary>A totem of the player's uses it (skill_used_by_totem).</summary>
+    public bool ByTotem { get; init; }
+
+    /// <summary>The companion that casts it (InstanceSessionPoe2.DemonMagus.cs); null: the player, or a totem of his.</summary>
+    public uint? Caster { get; init; }
+
+    /// <summary>Align Fate's more damage of the aligned spell, percent (InstanceSessionPoe2.AlignFate.cs).</summary>
+    public int FateMore { get; init; }
+
+    /// <summary>An Invocation triggered it.</summary>
+    public bool Invoked { get; init; }
+
+    /// <summary>The main stat set's hit damage per type as the client's calculators compute it
+    /// (<see cref="InstanceSessionPoe2.OffenceDamage"/>, Game_POE2_OFFENCE_CALC); null: the earlier rules.</summary>
+    public IReadOnlyDictionary<string, (int Min, int Max)>? TypedDamage { get; init; }
+
+    /// <summary><see cref="DamageMore"/> without the supports' own damage, which a spell's hit applies by damage type and
+    /// with its conditions (SpellHit); null: nothing of the supports' is in it.</summary>
+    public double? MoreBeforeSupports { get; init; }
+
     /// <summary>The aimed cell (absolute).</summary>
     public (int X, int Y) AimCell => (From.X + Aim.X, From.Y + Aim.Y);
 
@@ -50,17 +88,16 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
 
     /// <summary>A stat of the i-th stat set: the set's constant value plus the level's (a stat can have both: Frost
     /// Bomb's radius is a constant with a per-level addition; the level's value alone gave it 0 at level 1), else
-    /// <paramref name="fallback"/> when the set has neither.</summary>
+    /// <paramref name="fallback"/> when the set has neither (<see cref="Poe2Gems.Effect.Find"/>, which also says what a further
+    /// set has of the main one).</summary>
     public int Stat(string name, int set = 0, int fallback = 0)
     {
-        int v = 0, c = 0;
-        bool hasLevel = LevelSet(set) is { } level && level.Stats.TryGetValue(name, out v);
-        bool hasConstant = Effect?.Sets is { } sets && set < sets.Count && sets[set].Stats.TryGetValue(name, out c);
-        return hasLevel || hasConstant ? v + c : fallback;
+        if (Effect is { } effect) return effect.Find(Combat, set, name) ?? fallback;
+        return LevelSet(set)?.Stats.TryGetValue(name, out int v) == true ? v : fallback;
     }
 
     /// <summary>Whether the i-th stat set has the implicit flag (base_is_projectile, always_pierce, is_area_damage ...).</summary>
-    public bool Flag(string name, int set = 0) => Effect?.Sets is { } sets && set < sets.Count && sets[set].Flags.Contains(name);
+    public bool Flag(string name, int set = 0) => Effect?.Flag(set, name) == true;
 
     /// <summary>The i-th set's resolved base damage summed over its elements, times <see cref="DamageMore"/>; (0, 0)
     /// without any (an attack: see <see cref="AttackDamage"/>).</summary>
@@ -90,22 +127,29 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
     }
 
     /// <summary>The hit's damage range: the spell damage when the set has any, else the attack damage.</summary>
-    public (int Min, int Max) HitDamage(int set = 0) => SpellDamage(set) is { Max: > 0 } spell ? spell : AttackDamage(set);
+    public (int Min, int Max) HitDamage(int set = 0) =>
+        set == 0 && TypedDamage is { Count: > 0 } typed ? Scaled(typed.Values.Sum(d => d.Min), typed.Values.Sum(d => d.Max))
+        : SpellDamage(set) is { Max: > 0 } spell ? spell : AttackDamage(set);
+
+    // The client's per-type range summed, × the supports' DamageMore (rounded half away from zero).
+    private (int Min, int Max) Scaled(int min, int max) =>
+        ((int)Math.Round(min * DamageMore, MidpointRounding.AwayFromZero), (int)Math.Round(Math.Max(min, max) * DamageMore, MidpointRounding.AwayFromZero));
 
     /// <summary>A radius stat of the i-th set in cells (<see cref="InstanceSessionPoe2.AreaCells"/>), times
-    /// <see cref="AreaMore"/> and the supports' area (<see cref="Poe2Gems.Support.AreaIncrease"/> as √(1 + %)).</summary>
+    /// <see cref="AreaMore"/> and the supports' area (<see cref="Poe2Gems.Support.AreaIncrease"/> as √(1 + %)), cut to a whole unit.</summary>
     public double RadiusCells(int set = 0, string stat = "active_skill_base_area_of_effect_radius", int fallbackUnits = 0)
     {
         int area = Supports.Select(s => s.Gem.At(s.Level)?.Combat?.Support?.AreaIncrease ?? 0).Sum();
-        return InstanceSessionPoe2.AreaCells(Stat(stat, set, fallbackUnits)) * Math.Sqrt(Math.Max(0, 100 + area) / 100.0) * AreaMore;
+        return InstanceSessionPoe2.AreaCells(Stat(stat, set, fallbackUnits), Math.Sqrt(Math.Max(0, 100 + area) / 100.0) * AreaMore);
     }
 
     /// <summary>base_number_of_projectiles of the i-th set (1 without), plus <see cref="ExtraProjectiles"/>.</summary>
     public int Projectiles(int set = 0) => Math.Max(1, Stat("base_number_of_projectiles", set, 1) + ExtraProjectiles);
 
-    /// <summary>base_skill_effect_duration of the i-th set in seconds, <paramref name="fallback"/> without.</summary>
+    /// <summary>base_skill_effect_duration of the i-th set in seconds times <see cref="DurationMore"/> (the supports'
+    /// skill effect duration), <paramref name="fallback"/> without.</summary>
     public double DurationSeconds(int set = 0, double fallback = 0) =>
-        Stat("base_skill_effect_duration", set) is > 0 and var ms ? ms / 1000.0 : fallback;
+        Stat("base_skill_effect_duration", set) is > 0 and var ms ? ms / 1000.0 * DurationMore : fallback;
 
     /// <summary>The supports' GrantedEffects Ids (what <see cref="SupportBehaviourPoe2"/>s are registered under).</summary>
     public IEnumerable<string> SupportIds => Supports.Select(s => s.Gem.Effect.Id);
@@ -130,6 +174,12 @@ public sealed record SkillBehaviourPoe2(Func<InstanceSessionPoe2, SkillCastPoe2,
     /// <summary>The engine echoes the use with 0x1c8 (the client plays the action from it). False for a behaviour that
     /// sends its own or none (an instant skill).</summary>
     public bool Echo { get; init; } = true;
+
+    /// <summary>It takes no time and leaves the action in progress alone (base_skill_is_instant).</summary>
+    public bool Instant { get; init; }
+
+    /// <summary>A held button goes on with one channel: its cooldown does not stop it, and runs from its last cycle or its release.</summary>
+    public bool OneChannel { get; init; }
 
     /// <summary>The action's time in seconds instead of <see cref="InstanceSessionPoe2.ActionSeconds"/>.</summary>
     public Func<SkillCastPoe2, double>? Seconds { get; init; }

@@ -11,7 +11,7 @@ namespace GameServer.Gateway.Tests;
 /// the real one's shape and cells (build 27491293): the deck, the council ramp, which ends at its doors, and the side ramp,
 /// 9 cells wide, down to the ground where the Hooded One reveals himself. <see cref="RealWorldPoe2TestsCaravan"/> walks the
 /// real floor.</summary>
-[Collection(nameof(LaterActsPoe2Tests))]
+[Collection(SharedState.Name)]
 public class LaterActsPoe2TestsCaravan : IDisposable
 {
     internal const string Slain = "A2PerennialKingSlain", InActThree = "Visited-G3_1", Stopping = "CaravanStopping";
@@ -48,10 +48,9 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         File.Delete(_file);
         Poe2Areas.ServeLaterActs([]);
         (Poe2Travel.Current, Poe2Travel.Enabled) = (null, false);
-        Poe2Travel.Parked.TryRemove(Name, out _);
     }
 
-    const string Name = "RampTester";
+    string? _stop;   // the stop saved with the character
     static ushort Hash(string id) => Poe2Areas.ById(id)!.Hash;
     static string Id(ushort hash) => Poe2Areas.ByHash(hash)?.Id ?? $"0x{hash:x4}";
 
@@ -93,7 +92,8 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         if (from is not null) Poe2Areas.CameFrom[ticket] = new(Hash(from));
         var layout = Layout();
         var (none, objects) = Program.Poe2Layout("test", Town.Hash, 1, layout);
-        var exits = Program.Poe2CaravanExits("test", ticket, Name, Town.Hash, objects, none);
+        _stop = Program.Poe2CaravanStop(ticket, _stop, Town.Hash)!.Area;
+        var exits = Program.Poe2CaravanExits("test", ticket, _stop, Town.Hash, objects, none);
         Cell spawn = Program.Poe2Spawn("test", ticket, Town.Hash, exits, objects, layout.Walkable);
         var session = new InstanceSessionPoe2(new(spawn.X, spawn.Y, 100), walkable: layout.Walkable, exits: exits, questFlags: flags, area: Town,
             serverObjects: Poe2ServerObjects.InArea(objects, sent ?? Poe2QuestObjects.Merge(new Dictionary<string, Poe2ServerObjects.ObjectType>(), _types), []),
@@ -119,9 +119,11 @@ public class LaterActsPoe2TestsCaravan : IDisposable
     }
 
     /// <summary>Walks a route cell by cell until the session stands still or leaves; where it got to.</summary>
-    internal static Cell Walk(InstanceSessionPoe2 session, List<Cell> route)
+    internal static Cell Walk(InstanceSessionPoe2 session, List<Cell> route) => Walk(session, route, out _);
+
+    internal static Cell Walk(InstanceSessionPoe2 session, List<Cell> route, out double now)
     {
-        double now = 1;
+        now = 1;
         session.Tick(now);
         Assert.Equal(route[0], session.Walk.Cell(now));
         for (int i = 1; i < route.Count && session.LeavingTo is null; i++)
@@ -135,6 +137,13 @@ public class LaterActsPoe2TestsCaravan : IDisposable
             if (session.Walk.Cell(now) != route[i]) break;
         }
         return session.Walk.Cell(now);
+    }
+
+    /// <summary>Clicks the first exit: that alone takes the player through it.</summary>
+    internal static void ClickExit(InstanceSessionPoe2 session, AreaTransitionObjectPoe2 exit, double now)
+    {
+        session.Handle(Convert.FromHexString($"01A5002000C2660400FF08{session.ExitId(0):X8}{exit.GridX:X8}{exit.GridY:X8}"), now);
+        session.Tick(now + 0.1);
     }
 
     /// <summary>The character's flags along the act, and whether the way down the side ramp is open then.</summary>
@@ -153,10 +162,12 @@ public class LaterActsPoe2TestsCaravan : IDisposable
     [MemberData(nameof(Times))]
     public void The_council_ramp_always_leads_to_the_parked_stop(string[] flags, bool _)
     {
-        Poe2Travel.Parked[Name] = 1;
+        _stop = Stops[1].Area;
         var caravan = Enter(null, flags);
 
-        var at = Walk(caravan.Session, Route(caravan.Floor, caravan.Spawn, Council));
+        var at = Walk(caravan.Session, Route(caravan.Floor, caravan.Spawn, Council), out double now);
+        Assert.Null(caravan.Session.LeavingTo);
+        ClickExit(caravan.Session, caravan.Exit, now);
 
         Assert.Equal("G2_2", Id(caravan.Session.LeavingTo!.Value));
         Assert.Equal((Council.X, Council.Y, 1), (caravan.Exit.GridX, caravan.Exit.GridY, caravan.Exit.Index));
@@ -167,7 +178,7 @@ public class LaterActsPoe2TestsCaravan : IDisposable
     [MemberData(nameof(Times))]
     public void The_side_ramp_is_lowered_and_walked_down_only_for_the_hooded_ones_reveal(string[] flags, bool open)
     {
-        Poe2Travel.Parked[Name] = 1;
+        _stop = Stops[1].Area;
         var caravan = Enter(null, flags);
         var down = Route(caravan.Floor, caravan.Spawn, Reveal);
 
@@ -225,14 +236,14 @@ public class LaterActsPoe2TestsCaravan : IDisposable
             foreach (string from in Stops[stop].Also.Prepend(Stops[stop].Area))
             {
                 var back = Enter(from, flags);
-                Assert.Equal((stop, from), (Poe2Travel.Parked[Name], Id(back.Exit.DestinationHash16)));
+                Assert.Equal((Stops[stop].Area, from), (_stop, Id(back.Exit.DestinationHash16)));
                 Assert.Equal(Council, (back.Exit.GridX, back.Exit.GridY));
             }
             // From Act 3, by no stop, and after a login: still there.
             foreach (string? from in new[] { "G3_1", null })
             {
                 var again = Enter(from, flags);
-                Assert.Equal((stop, Stops[stop].Area), (Poe2Travel.Parked[Name], Id(again.Exit.DestinationHash16)));
+                Assert.Equal((Stops[stop].Area, Stops[stop].Area), (_stop, Id(again.Exit.DestinationHash16)));
             }
         }
     }

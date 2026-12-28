@@ -173,7 +173,7 @@ public class ShopServicesPoe2Tests
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
 
             var before = directory.Handle(new() { Op = "resolve", Ticket = info.U32_38 });
-            var set = directory.Handle(new() { Op = "set_character_slots", Ticket = info.U32_38, CharacterSlots = 10, ShopPoints = 20 });
+            var set = directory.Handle(new() { Op = "set_character_slots", Ticket = info.U32_38, CharacterSlots = 10, ShopPoints = 20, Session = before.Session });
             var resolved = directory.Handle(new() { Op = "resolve", Ticket = info.U32_38 });
 
             Assert.Equal((0, 24), (before.CharacterSlots, before.CharacterSlotBase));
@@ -213,6 +213,7 @@ public class ShopServicesPoe2Tests
     [InlineData("Wanderer", "Ab", LoginServerSession.ResultCharacterNameTooShort)]
     [InlineData("Wanderer", "ThisNameIsFarTooLongToUse", LoginServerSession.ResultCharacterNameTooLong)]
     [InlineData("Wanderer", "Bad Name", LoginServerSession.ResultCharacterNameInvalid)]
+    [InlineData("Wanderer", "Renamed2", LoginServerSession.ResultCharacterNameInvalid)]
     [InlineData("Nobody", "Renamed", LoginServerSession.ResultCharacterDoesNotExist)]
     [InlineData("Alien", "Renamed", LoginServerSession.ResultCharacterDoesNotExist)]
     public void The_rename_renames_the_accounts_character_or_answers_why_not(string oldName, string newName, ushort code)

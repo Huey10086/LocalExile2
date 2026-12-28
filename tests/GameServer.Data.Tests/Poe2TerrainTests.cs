@@ -33,6 +33,12 @@ public class Poe2TerrainTests
             _var.AddRange(Encoding.Unicode.GetBytes(s + "\0"));
         }
 
+        public void Ref(int row, int at, int value)
+        {
+            U64(row, at, value < 0 ? 0xfefefefefefefefe : (ulong)value);
+            U64(row, at + 8, value < 0 ? 0xfefefefefefefefe : 0);
+        }
+
         public void I32List(int row, int at, params int[] values)
         {
             U64(row, at, (ulong)values.Length);
@@ -96,6 +102,60 @@ public class Poe2TerrainTests
         Assert.Equal([4, 5, 6, 7], forest.Topologies[1].Orientations);
         Assert.All(forest.Topologies, t => Assert.Equal(57, t.Variant));
         Assert.Equal(["Metadata/forest_E_S.tgr"], forest.SubArea!("G1_4")!.Skip(1).Select(t => t.Graph));
+    }
+
+    /// <summary>The islands of Act 4 have the terrain plugin ShipPlugin, whose hook (1.0 0x14228f100) adds the world area
+    /// G4_ship beside the level, before the graph's own sub-areas (0x14244e670), with the draws of any sub-area. Without it
+    /// every later draw of the nine areas is shifted (the client's G4_1_1 28 and G4_11_1b 15).</summary>
+    [Fact]
+    public void The_ship_plugin_adds_the_ship_before_the_graphs_sub_areas()
+    {
+        var areas = new DatBuilder(0x2e0, 3);
+        string[] ids = ["G4_1_1", "G4_ship", "Cave"];
+        for (int i = 0; i < 3; i++)
+        {
+            areas.String(i, 0, ids[i]);
+            areas.RefList(i, 0x60, i);
+            areas.I32(i, 0x1b4, 2);
+            areas.Ref(i, 0x1cc, i == 0 ? 1 : -1);
+            areas.Ref(i, 0x20e, -1);
+        }
+        var tops = new DatBuilder(0x44, 3);
+        for (int i = 0; i < 3; i++)
+        {
+            tops.String(i, 8, $"Metadata/{ids[i]}.dgr");
+            tops.I32List(i, 0x2c, i);
+            tops.I32(i, 0x40, 1);
+        }
+        var plugins = new DatBuilder(14, 2);
+        plugins.String(0, 0, "UltimatumPlugin");
+        plugins.String(1, 0, "ShipPlugin");
+        const string graph = "version 25\nSize: 1 1\nMasterFile: \"m.tsi\"\nNodes: 1\nEdges: 0\n\"\"\n\"\"\n\"\"\nDefault%: 0 0 0\n0\n" +
+            "12 12 0 \"boat\" (best) 1 \"subarea=Cave\" 100 0 0 0 0 0 0 0 0 N 0\n";
+        var files = new Dictionary<string, byte[]>
+        {
+            ["Data/Balance/WorldAreas.datc64"] = areas.Build(),
+            ["Data/Balance/Topologies.datc64"] = tops.Build(),
+            ["Data/Balance/TerrainPlugins.datc64"] = plugins.Build(),
+            ["Metadata/G4_1_1.dgr"] = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(graph)],
+        };
+        byte[]? Read(string p) => files.GetValueOrDefault(p);
+        (string?, string[], long) Added(string id)
+        {
+            var area = Poe2Level.LoadArea(Read, id, 1);
+            var rng = new LevelRandom(1);
+            var added = LevelGenerator.SubAreas(new TerrainCache(Read), area, "Metadata/G4_1_1.dgr", 1, ExtraRoomPool.Create(Read, []), rng, []);
+            return (area.Plugin, [.. added.Select(a => $"{a.Graph} {a.Orientation}")], rng.Draws);
+        }
+
+        var (plugin, graphs, draws) = Added("G4_1_1");
+        Assert.Equal("ShipPlugin", plugin);
+        Assert.Equal(["Metadata/G4_ship.dgr 1", "Metadata/Cave.dgr 2"], graphs);
+        Assert.Equal(2, draws); // Next(840) each; Next(1) takes no value from the generator
+        (plugin, graphs, draws) = Added("Cave");
+        Assert.Null(plugin);
+        Assert.Equal(["Metadata/Cave.dgr 2"], graphs);
+        Assert.Equal(1, draws);
     }
 
     /// <summary>Synthetic PoE2 version 25 graph with Clearfell-style edge points.</summary>

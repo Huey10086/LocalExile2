@@ -39,6 +39,15 @@ def fetch(paths):
     extractor.dump(BUNDLES, CACHE, todo)
 
 
+def ot_roots(rows):
+    """{MonsterVarieties Id: the .ot types the 1.0 client builds the variety from, in load order}: its own "<Id>.ot" when
+    there is one, else its base type and then the types its InheritsFrom column adds (type loader 0x142b0e6c0, register
+    0x1421a5290; build 27491293). A later one overrides an earlier one."""
+    fetch([r["Id"] + ".ot" for r in rows])
+    return {r["Id"]: [r["Id"]] if os.path.exists(cached(r["Id"] + ".ot"))
+            else [t for t in [r["BaseMonsterTypeIndex"], *(r["InheritsFrom"] or [])] if t and t != "nothing"] for r in rows}
+
+
 # Columns whose type the shared schema has wrong for PoE2, by table: {column name: type}.
 # Mods: each StatNValue is a min/max pair, not an i32 (rows are 693 bytes, the schema's 661 + 8 × 4). The client's stat
 # key offsets confirm it: the mod reader's stat lookup 0x1426b6fb0 takes Stat1..Stat4 at +0x1e/+0x2e/+0x3e/+0x4e and
@@ -46,6 +55,8 @@ def fetch(paths):
 OVERRIDES = {
     "Mods": {f"Stat{i}Value": "interval" for i in range(1, 9)},
     "AlternatePassiveSkills": {f"Stat{i}": "interval" for i in range(1, 7)},
+    "AlternatePassiveAdditions": {f"Stat{i}": "interval" for i in range(1, 4)},
+    "AlternateTreeVersions": {k: "interval" for k in ("SmallAttributePassiveSkillAdditions", "NotableAdditions", "SmallNormalPassiveSkillAdditions")},
 }
 
 
@@ -141,6 +152,14 @@ def _read_table(name, folder):
         row["_size"] = row_size
         rows.append(row)
     return rows
+
+
+def refuse_arguments(doc, taken=0):
+    """Ends a generator that is started with an option or with more arguments than it takes, before it writes into data/:
+    --help prints its description and changes nothing."""
+    given = sys.argv[1:]
+    if len(given) > taken or any(a.startswith("-") for a in given):
+        sys.exit(doc)
 
 
 def main():

@@ -18,7 +18,7 @@ public static class InstanceForesightPoe2
     public const int TwoItemRequestLength = 29;
 
     /// <summary>1.0 wire 0x2f1: a currency without an item id. The number, u32 BE its type's HASH32, u32 BE inventory, u16
-    /// BE, u16 BE, u32 BE the target's inventory, u32 BE its item id, u8. The use itself is not handled here.</summary>
+    /// BE, u16 BE, u32 BE the target's inventory, u32 BE its item id, u8.</summary>
     public const ushort TypeRequestId = 0x2d0;
     public const int TypeRequestLength = 26;
 
@@ -29,8 +29,12 @@ public static class InstanceForesightPoe2
     /// Any code but 0 shows the failed picture; the client does not show the code's text.</summary>
     public const uint Failed = 0x579;
 
-    /// <summary>One request: its number, and the use it asks about (null for the two forms not handled).</summary>
-    public sealed record Request(ushort Number, InstanceItemsPoe2.UseOn? Use);
+    /// <summary>One request: its number, and the use it asks about (null for the two other forms; the one by type has it in
+    /// <see cref="ByType"/>, and which currency the client uses with a second item is not known).</summary>
+    public sealed record Request(ushort Number, InstanceItemsPoe2.UseOn? Use)
+    {
+        public InstanceItemsPoe2.UseTypeOn? ByType { get; init; }
+    }
 
     public static Request? Read(ReadOnlySpan<byte> m)
     {
@@ -39,7 +43,11 @@ public static class InstanceForesightPoe2
         return (m[1], m.Length) switch
         {
             (RequestId & 0xff, RequestLength) => new(number, new(U32(m[5..]), U32(m[9..]), U32(m[13..]), U32(m[17..]))),
-            (TwoItemRequestId & 0xff, TwoItemRequestLength) or (TypeRequestId & 0xff, TypeRequestLength) => new(number, null),
+            (TwoItemRequestId & 0xff, TwoItemRequestLength) => new(number, null),
+            (TypeRequestId & 0xff, TypeRequestLength) => new(number, null)
+            {
+                ByType = new(U32(m[5..]), U32(m[17..]), U32(m[21..]), U32(m[9..]), BinaryPrimitives.ReadUInt16BigEndian(m[13..]), BinaryPrimitives.ReadUInt16BigEndian(m[15..])),
+            },
             _ => null,
         };
     }

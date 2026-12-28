@@ -28,6 +28,13 @@ public static class InstanceProgressionPoe2
         return w.U8(component).Bytes(update).ToArray();
     }
 
+    /// <summary>The Player update's flag for the class byte (1.0: reader 0x1420e71f0, 0x1420e75ec → PlayerClass +0x158).</summary>
+    public const ushort HasClass = 0x0020;
+
+    /// <summary>The player's class byte (<see cref="InstancePassivesPoe2.ClassByte"/>) after an ascendancy was chosen or changed: a Player update
+    /// of u16 flags and the byte. The creation holds the same byte. Read from the client's code, not seen live.</summary>
+    public static byte[] PlayerClass(uint playerId, byte classByte) => ComponentUpdate(playerId, PlayerComponent, [(byte)HasClass, HasClass >> 8, classByte]);
+
     /// <summary>
     /// The player's experience: a Player update of u16 flags (little-endian, read raw) with <see cref="HasExperience"/>,
     /// then the total experience as a raw u32. The client derives the level from it, as at the player's creation.

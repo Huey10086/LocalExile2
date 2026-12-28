@@ -11,6 +11,12 @@ the server. poe2db.tw lists them per item class (https://poe2db.tw/us/<Class>#Mo
 A weight of 1 there is poe2db's "not known" (its corrupted tables say "Modifier weight information cannot be obtained
 from game files").
 
+Since late 2026 poe2db's hover links are opaque tokens (`?s=...`), so a fresh fetch finds no Mods Id and this script
+cannot refresh the file; scripts/re/poe2/web/compare_items.py checks it against today's pages instead (2026-12-05: the
+same weights on all 2475 known (mod, tag) pairs). The file is of 2026-12-26: the 63 pages of patch 1.0.0c, their rows matched
+to the Mods rows by name, level, domain, families and stat ranges outside this repository. It has 62 weights more than the
+one before, nearly all of the Daggers page, and the shields' three classes.
+
 The output is community data, not game data, so it is committed (the game files are not): mods.py merges it into
 data/poe2/mods.json. Each page: {"page", "class" (ItemClasses Id), "domain", "mods": {section: [[Id, level, weight]]}}.
 """
@@ -36,9 +42,9 @@ PAGES = {
     **{f"{slot}_{attr}": ["armour", tag, f"{attr}_armour"] for slot, tag in ARMOUR.items()
        for attr in ("str", "dex", "int", "str_dex", "str_int", "dex_int")},
     "Body_Armours_str_dex_int": ["armour", "body_armour", "str_dex_int_armour"],
-    "Shields_str": ["armour", "shield", "str_armour", "str_shield"],
-    "Shields_str_dex": ["armour", "shield", "str_dex_armour", "str_dex_shield"],
-    "Shields_str_int": ["armour", "shield", "str_int_armour", "str_int_shield"],
+    "Tower_Shields": ["armour", "shield", "str_armour", "str_shield"],
+    "Targes": ["armour", "shield", "str_dex_armour", "str_dex_shield"],
+    "Crest_Shields": ["armour", "shield", "str_int_armour", "str_int_shield"],
     "Bucklers": ["armour", "buckler", "shield", "dex_armour", "dex_shield"], "Foci": ["armour", "focus", "int_armour"],
     "Quivers": ["quiver"], "Wands": ["wand", "onehand"], "Sceptres": ["sceptre", "onehand"], "Staves": ["staff", "twohand"],
     "Quarterstaves": ["weapon", "twohand", "warstaff", "two_hand_weapon"],

@@ -28,19 +28,28 @@ public class Act1QuestObjectsPoe2Tests
         [Poe2QuestObjects.Runes[0]] = Type(Poe2QuestObjects.Runes[0], 0x5001),
         [Poe2QuestObjects.Runes[1]] = Type(Poe2QuestObjects.Runes[1], 0x5002),
         [Poe2QuestObjects.Runes[2]] = Type(Poe2QuestObjects.Runes[2], 0x5003),
+        [Poe2QuestObjects.BenchTools] = Type(Poe2QuestObjects.BenchTools, 0x7000),
     };
 
     static readonly string[] Flags =
     [
         "CanopyQuestRewardSeen", "OminousAltarsQuestRewardTaken", "UnaLuteSeenLute", "UnaLuteQuestHaveLute",
         "TreeOfSoulsRunesTakenFromRenly", "TreeOfSoulsMentorReleased", "TreeOfSoulsRuneSpiked", .. Poe2QuestObjects.SpikedFlags,
-        .. Poe2QuestObjects.ObeliskFlags, "GraveyardKey1Held", "GraveyardKey2Held", "GraveyardKeysUsed", "BitterGuyGraveyardGateOpened",
-        "UnaHoodedOneInjuredGoToGrimTangle", "UnaGrimTangleSummonAllySummoned", "ExecutionerSlain", "ExecutionerFemaleNPCReturnToClearfell",
-        Poe2QuestObjects.UnaTreeSummoned, "UnaTreeIntroSeen", "UnaTreeQuestGiveSeen",
+        .. Poe2QuestObjects.ObeliskFlags, Poe2QuestObjects.RustKingSlain, "GraveyardKey1Held", "GraveyardKey2Held", "GraveyardKeysUsed", "BitterGuyGraveyardGateOpened",
+        "UnaHoodedOneInjuredGoToGrimTangle", "UnaWalkUnblock", "UnaGrimTangleSummonAllySummoned", "UnaLuteQuestDeliveredLute",
+        "TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesPickedUp3", "TreeOfSoulsRedValeRunesForged", "ExecutionerSlain", "ExecutionerFemaleNPCReturnToClearfell",
+        Poe2QuestObjects.UnaTreeSummoned, "UnaTreeIntroSeen", "UnaTreeQuestGiveSeen", "CraftingBenchToolsHeld",
     ];
 
     static readonly Poe2Quests Quests = new(Flags, [new("G1_town", 0x3f70, 1, true)],
-        questItems: new Dictionary<string, Poe2Quests.QuestItem> { [Lute] = new("UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute") },
+        questItems: new Dictionary<string, Poe2Quests.QuestItem>
+        {
+            [Lute] = new("UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute"),
+            [Poe2QuestObjects.Runes[0]] = new("TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesForged"),
+            [Poe2QuestObjects.Runes[1]] = new("TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesForged"),
+            [Poe2QuestObjects.Runes[2]] = new("TreeOfSoulsRedValeRunesPickedUp3", "TreeOfSoulsRedValeRunesForged"),
+            [Poe2QuestObjects.BenchTools] = new("CraftingBenchToolsHeld", null),
+        },
         offers: [new("TheOutcast", "OminousAltarsQuestRewardTaken", [(Ruby, 11, 1), (Sapphire, 11, 1)], Row: 5)]);
 
     static readonly string[] NpcComponents =
@@ -83,11 +92,14 @@ public class Act1QuestObjectsPoe2Tests
 
     // Ids: the first server object is 0x1001, the chests after them.
     static InstanceSessionPoe2 Session(IEnumerable<string> flags, Poe2ServerObjects.ObjectType[] types, IReadOnlyList<ChestObjectPoe2>? chests = null,
-        bool window = false, bool screens = false, IReadOnlyList<Poe2QuestObjects.Trigger>? triggers = null) =>
+        bool window = false, bool screens = false, IReadOnlyList<Poe2QuestObjects.Trigger>? triggers = null,
+        IEnumerable<int>? opened = null, Action<IReadOnlyList<int>>? onChests = null, string area = "G1_town", IEnumerable<GameServer.Core.Accounts.SavedItem>? items = null,
+        IEnumerable<GameServer.Core.Accounts.SavedItem>? stash = null, Action<IReadOnlyCollection<string>>? onFlags = null) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
             levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types,
             serverObjects: [.. types.Select((t, i) => Poe2ServerObjects.Of(t, 210 + CellOf(types, i), 200))],
-            questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"), chests: chests)
+            questFlags: flags, quests: Quests, area: Poe2Areas.ById(area), chests: chests, openedChests: opened, onChests: onChests, items: items, stash: stash,
+            onQuestFlags: onFlags)
         { RewardWindow = window, OpenScreens = screens, QuestTriggers = triggers ?? [] };
 
     // Each type at its own cell, a summoned ally at its summon point's (Poe2QuestObjects.SummonedAllies).
@@ -151,8 +163,8 @@ public class Act1QuestObjectsPoe2Tests
     [Fact]
     public void Screen_table_gives_the_respec_tree_and_the_currency_exchange()
     {
-        Assert.Equal(((byte)0x41, 1u), Poe2Screens.Parse("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );"));
-        Assert.Equal(((byte)0x44, 0u), Poe2Screens.Parse("triggerer.SendOpenScreen( CurrencyExchangeWindow ); triggerer.FinishNPCChat();"));
+        Assert.Equal(((byte)0x41, 1u, 0u, 0u), Poe2Screens.Parse("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );"));
+        Assert.Equal(((byte)0x44, 0u, 0u, 0u), Poe2Screens.Parse("triggerer.SendOpenScreen( CurrencyExchangeWindow ); triggerer.FinishNPCChat();"));
         Assert.Equal((byte)0, Poe2Screens.Kinds["WaypointScreen"]);
         Assert.Equal((byte)1, Poe2Screens.Kinds["StashScreen"]);
         Assert.Equal((byte)2, Poe2Screens.Kinds["GuildStashScreen"]);
@@ -177,7 +189,7 @@ public class Act1QuestObjectsPoe2Tests
     public void Quest_object_types_serialise_with_their_ot_components()
     {
         foreach (var t in new[] { ObeliskType, StakeType(0), LeitisType, SummonType })
-            Assert.True(ServerObjectPoe2.CanSerialize(t.Id, t.Components), t.Id);
+            Assert.True(ServerObjectPoe2.CanSerialize(t.Components), t.Id);
         Assert.True(ChestObjectPoe2.CanSerialize(LuteboxType.Components));
         Assert.NotEmpty(Poe2ServerObjects.Of(ObeliskType, 1, 1).Blob());
     }
@@ -203,12 +215,212 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Equal(2, session.GroundItems.Count);
     }
 
-    [Fact]
-    public void Obelisks_already_activated_are_created_open()
+    static readonly Poe2Bosses RustKingTable = Poe2Bosses.Parse($$"""
+        {"bosses": [{"id":"{{Poe2QuestObjects.RustKing}}","row":278,"name":"The Rust King","areas":[{"area":"G1_5","level":5}],
+          "bar":true,"lifeMultiplier":100,"damageMultiplier":100,
+          "skills":[{"effect":200,"id":"RustKingMeleeClawSwipe","active":"melee","castMs":1000,"levels":[[1,900,950]]}]}]}
+        """);
+
+    // Three obelisks 4 cells apart (Click aims at the first one's cell), a Rust King kept back 20 cells beside each (monsters 0 to 2).
+    static InstanceSessionPoe2 RedVale(params string[] flags)
     {
-        var session = Session(["TreeOfSoulsRedValeObeliskSeen"], [ObeliskType, ObeliskType]);
+        var level = new Poe2Monsters.LevelStats(5, 158, 29.93, 100, 0, 0, 0);
+        var v = new Poe2Monsters.Variety(Poe2QuestObjects.RustKing, 278, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
+            SharedStates: ["boss_life_bar", "pre_emerge_hidden", "dead"], AttackSpeed: 1650, MaximumAttackDistance: 6, MovementSpeed: 30,
+            ObjectSize: 3, MaxAgroRange: 60, AttackEffect: 7, AttackLevels: [[1, 700, 800]]);
+        var attack = Poe2Monsters.AttackOf(v, level);
+        Poe2Monster King(int y) => new(v.Id, 278, 5, new MonsterObjectPoe2(230, y, 1000, v.Components, SharedStates: v.SharedStates,
+            Skills: Poe2Bosses.SkillsFor(RustKingTable.Find(v.Id)!, 5, attack)), v, level, attack) { Dormant = true };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Mana: 30, ClassRow: 6), walkSpeed: 100,
+            itemTypes: Types, serverObjects: [.. new[] { 200, 204, 208 }.Select(y => Poe2ServerObjects.Of(ObeliskType, 210, y))],
+            questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_5"), monsters: [King(200), King(204), King(208)], random: new Random(3))
+        { BossTable = RustKingTable };
+        session.Handle(AreaGenerated, 0);
+        return session;
+    }
+
+    [Theory]
+    [InlineData(0, 1, 2)]
+    [InlineData(2, 0, 1)]
+    [InlineData(1, 2, 0)]
+    public void The_last_obelisk_calls_the_rust_king_beside_it_who_guards_the_final_rune(int first, int second, int last)
+    {
+        var session = RedVale();
+        foreach (var (obelisk, at) in new[] { (first, 10.0), (second, 20.0) }) Use(session, session.ServerObjectId(obelisk), at);
+        Assert.Equal(2, session.GroundItems.Count);
+        Assert.All([0, 1, 2], k => Assert.True(session.IsDormant(k)));
+
+        Use(session, session.ServerObjectId(last), 30);
+        Assert.Equal([last], Enumerable.Range(0, 3).Where(k => !session.IsDormant(k)));
+        Assert.Equal(2, session.GroundItems.Count);       // the rune waits
+        Assert.Equal(1, session.ServerObjects[last].State("activate"));
+        Use(session, session.ServerObjectId(last), 34);          // another click: nothing
+        Assert.Equal(2, session.GroundItems.Count);
+        Assert.Contains(Poe2QuestObjects.ObeliskFlags[2], session.QuestFlags);
+
+        for (double t = 38; t < 60 && session.MonsterLife(last) > 0; t += .05)
+        {
+            session.Tick(t);
+            _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("DamageMonsterQuietly",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(session, [last, 5000, t])!).ToList();
+        }
+        Assert.Equal(0, session.MonsterLife(last));
+        Assert.Contains(Poe2QuestObjects.RustKingSlain, session.QuestFlags);
+        Assert.Equal(2, session.ServerObjects[last].TransitionState);
+        Assert.Equal(3, session.GroundItems.Count);
+        Assert.Equal(Poe2QuestObjects.Runes.Select(r => Types[r].Hash).Order(), session.GroundItems.Values.Select(g => g.Item.TypeHash).Order());
+    }
+
+    // The rune was left on the ground after his death: its obelisk gives it again without another fight.
+    [Fact]
+    public void A_slain_rust_king_does_not_come_back_for_the_rune_left_behind()
+    {
+        var session = RedVale("TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", Poe2QuestObjects.RustKingSlain);
+        Use(session, session.ServerObjectId(2), 10);
+        Assert.Single(session.GroundItems);
+        Assert.All([0, 1, 2], k => Assert.True(session.IsDormant(k)));
+    }
+
+    [Fact]
+    public void The_runes_are_seen_when_they_fall_and_una_knows_how_many_were_picked_up()
+    {
+        const string Seen = "TreeOfSoulsRedValeRunesSeen", Some = "TreeOfSoulsRedValeRunesPickedUp", All = "TreeOfSoulsRedValeAllRunesPickedUp";
+        var session = Session([], [ObeliskType, ObeliskType, ObeliskType]);
+        session.Handle(AreaGenerated, 0);
+        Assert.DoesNotContain(Seen, session.QuestFlags);
+        for (uint i = 0; i < 3; i++)
+        {
+            Use(session, 0x1001 + i, 20 * i);
+            Assert.Contains(Seen, session.QuestFlags);
+            Assert.Equal(i > 0, session.QuestFlags.Contains(Some));
+            Use(session, Assert.Single(session.GroundItems).Key, 20 * i + 10);
+            Assert.Empty(session.GroundItems);
+            Assert.Contains(Some, session.QuestFlags);
+            Assert.Equal(i == 2, session.QuestFlags.Contains(All));
+        }
+        // A save from before these flags.
+        var saved = Session(["TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesPickedUp3"], []);
+        Assert.Superset(new HashSet<string> { Seen, Some, All }, saved.QuestFlags.ToHashSet());
+    }
+
+    // The stash is the account's: another character of it left the artifact there.
+    [Theory]
+    [InlineData("00", false)]    // Ctrl + left click
+    [InlineData("80", false)]    // Ctrl + right click: as much as fits
+    [InlineData(null, false)]    // by the cursor
+    [InlineData("00", true)]     // left over: this character's are forged
+    [InlineData("80", true)]
+    [InlineData(null, true)]
+    public void An_artifact_out_of_the_stash_counts_as_picked_up(string? withdraw, bool forged)
+    {
+        const string Forged = "TreeOfSoulsRedValeRunesForged", Held = "TreeOfSoulsRedValeRunesPickedUp1", Some = "TreeOfSoulsRedValeRunesPickedUp";
+        uint main = InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow), tab = InstanceStashPoe2.TabInventoryId(0);
+        var session = Session(forged ? [Forged] : [], [ObeliskType], stash: [new(tab, 0, 0, Types[Poe2QuestObjects.Runes[0]].Hash, 1)]);
+        session.Handle(AreaGenerated, 0);
+        uint artifact = Assert.Single(session.StashTab(0)).Id;
+        Assert.DoesNotContain(Held, session.QuestFlags);
+        if (withdraw is null)
+        {
+            session.Handle(Convert.FromHexString($"003900{tab:X8}{artifact:X8}00000000FF0000"), 1);
+            Assert.DoesNotContain(Held, session.QuestFlags);
+            session.Handle(Convert.FromHexString($"003800{main:X8}000000000000000000FF0000"), 2);
+        }
+        else session.Handle(Convert.FromHexString($"0106000000{artifact:X8}{withdraw}A7CD"), 1);
+        Assert.Single(session.MainInventory);
+        Assert.Equal((!forged, !forged), (session.QuestFlags.Contains(Held), session.QuestFlags.Contains(Some)));
+    }
+
+    // Lifted out of the stash and still on the cursor when the player left, or in the backpack since before it was counted.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_artifact_that_was_never_counted_counts_from_the_next_entry(bool onCursor)
+    {
+        const string Forged = "TreeOfSoulsRedValeRunesForged", Held = "TreeOfSoulsRedValeRunesPickedUp1", Some = "TreeOfSoulsRedValeRunesPickedUp";
+        uint at = onCursor ? InstanceItemsPoe2.CursorInventoryId : InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
+        GameServer.Core.Accounts.SavedItem[] items = [new(at, 0, 0, Types[Poe2QuestObjects.Runes[0]].Hash, 1)];
+        IReadOnlyCollection<string>? saved = null;
+
+        var session = Session([], [ObeliskType], items: items, onFlags: flags => saved = flags);
+        Assert.Single(session.MainInventory);
+        Assert.Superset(new HashSet<string> { Held, Some }, session.QuestFlags.ToHashSet());
+        Assert.Superset(new HashSet<string> { Held, Some }, saved!.ToHashSet());
+        Assert.Equal(2, session.ServerObjects[0].TransitionState);          // its obelisk is open
+
+        Assert.DoesNotContain(Held, Session([Forged], [], items: items).QuestFlags);
+        uint tab = InstanceStashPoe2.TabInventoryId(0);
+        Assert.DoesNotContain(Held, Session([], [], stash: [items[0] with { InventoryId = tab }]).QuestFlags);   // still in the stash
+    }
+
+    // The smithing tools have no used flag: their hand-in is CraftingBenchToolsUsed. Held again, Renly's option stayed open for good.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tools_that_Renly_has_had_already_are_not_held_again(bool fromStash)
+    {
+        const string Held = "CraftingBenchToolsHeld";
+        GameServer.Core.Accounts.SavedItem[] tools = [new(fromStash ? InstanceStashPoe2.TabInventoryId(0)
+            : InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow), 0, 0, Types[Poe2QuestObjects.BenchTools].Hash, 1)];
+        InstanceSessionPoe2 With(params string[] flags)
+        {
+            var session = Session(flags, [], items: fromStash ? null : tools, stash: fromStash ? tools : null, area: "G1_2");
+            session.Handle(AreaGenerated, 0);
+            if (fromStash) session.Handle(Convert.FromHexString($"0106000000{Assert.Single(session.StashTab(0)).Id:X8}00A7CD"), 1);
+            Assert.Single(session.MainInventory);
+            return session;
+        }
+
+        Assert.Contains(Held, With().QuestFlags);
+        Assert.DoesNotContain(Held, With(Poe2Benches.ToolsUsed).QuestFlags);
+
+        // Laid down outside a town and picked up again.
+        InstanceSessionPoe2 PickedUpAgain(params string[] flags)
+        {
+            var session = With(flags);
+            uint main = InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
+            session.Handle(Convert.FromHexString($"003900{main:X8}{Assert.Single(session.MainInventory).Id:X8}00000000FF0000"), 2);
+            session.Handle(Convert.FromHexString("002B00"), 2);
+            Assert.Empty(session.MainInventory);
+            Assert.DoesNotContain(Held, session.QuestFlags);
+            Use(session, Assert.Single(session.GroundItems).Key, 3);
+            Assert.Single(session.MainInventory);
+            return session;
+        }
+        Assert.Contains(Held, PickedUpAgain().QuestFlags);
+        Assert.DoesNotContain(Held, PickedUpAgain(Poe2Benches.ToolsUsed).QuestFlags);
+    }
+
+    [Fact]
+    public void Obelisks_whose_artifact_was_picked_up_are_created_open()
+    {
+        var session = Session(["TreeOfSoulsRedValeObeliskSeen", "TreeOfSoulsRedValeRunesPickedUp1"], [ObeliskType, ObeliskType]);
         Assert.Equal(2, session.ServerObjects[0].TransitionState);
         Assert.Equal(1, session.ServerObjects[1].TransitionState);
+    }
+
+    [Fact]
+    public void An_artifact_left_behind_comes_out_of_an_obelisk_again_and_only_once()
+    {
+        var first = Session([], [ObeliskType, ObeliskType, ObeliskType]);
+        first.Handle(AreaGenerated, 0);
+        for (uint i = 0; i < 3; i++) Use(first, 0x1001 + i, 5 * i);
+        Assert.Equal(3, first.GroundItems.Count);
+        Assert.Superset(Poe2QuestObjects.ObeliskFlags.ToHashSet(), first.QuestFlags.ToHashSet());
+
+        // The second was picked up, the area left: the other two are to be had again.
+        var again = Session([.. first.QuestFlags, "TreeOfSoulsRedValeRunesPickedUp2"], [ObeliskType, ObeliskType, ObeliskType]);
+        Assert.Equal([2, 1, 1], again.ServerObjects.Select(o => (int)o.TransitionState));
+        again.Handle(AreaGenerated, 0);
+        Use(again, 0x1002);
+        Use(again, 0x1002, 5);                       // the same one: nothing more
+        Assert.Equal(Types[Poe2QuestObjects.Runes[0]].Hash, Assert.Single(again.GroundItems.Values).Item.TypeHash);
+        Use(again, 0x1003, 10);
+        Assert.Equal([Types[Poe2QuestObjects.Runes[0]].Hash, Types[Poe2QuestObjects.Runes[2]].Hash],
+            again.GroundItems.Values.Select(g => g.Item.TypeHash).Order());
+
+        // Handed to Renly: no more of them.
+        Assert.All(Session(["TreeOfSoulsRedValeRunesForged"], [ObeliskType, ObeliskType, ObeliskType]).ServerObjects,
+            o => Assert.Equal(2, o.TransitionState));
     }
 
     [Fact]
@@ -234,7 +446,7 @@ public class Act1QuestObjectsPoe2Tests
     [Fact]
     public void The_grim_tangle_summon_point_brings_una()
     {
-        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle"], [SummonType, UnaGrimTangleType]);
+        var session = Session([Poe2QuestObjects.GrimTangleSummonFlag], [SummonType, UnaGrimTangleType]);
         Assert.Equal(0, session.ServerObjects[1].State("spawned"));
         var entered = session.Handle(AreaGenerated, 0);
         // Not there before the click (before, she stood at the point from the area's start in spawned 0).
@@ -261,7 +473,7 @@ public class Act1QuestObjectsPoe2Tests
         [[.. State("sing", 1), System.Text.Json.JsonSerializer.SerializeToElement("UnaGrimTangleOpenRoots")]],
         Talk:
         [
-            new(0, "Quests", Requires: ["UnaHoodedOneInjuredGoToGrimTangle"], Excludes: ["UnaGrimTangleOpenRoots"],
+            new(0, "Quests", Requires: [Poe2QuestObjects.GrimTangleSummonFlag], Excludes: ["UnaGrimTangleOpenRoots"],
                 Start: ["UnaGrimTangleOpenRoots"], Finish: "UnaGrimTangleOpenRoots",
                 Script: "Delay( 2.0, {ForEachOfType( \"Metadata/QuestObjects/Four_Act1/GrimTangleRoots\", (){ DirtyStateMachine(); } );});\r\nDirtyStateMachine();\r\ntriggerer.FinishNPCChat();\r\ntriggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);});",
                 Voiced: true),
@@ -271,7 +483,7 @@ public class Act1QuestObjectsPoe2Tests
     [Fact]
     public void The_grim_tangle_una_sings_in_place_when_her_option_says_dirty_state_machine()
     {
-        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle", "UnaGrimTangleSummonAllySummoned"], [SummonType, UnaGrimTangleType]);
+        var session = Session([Poe2QuestObjects.GrimTangleSummonFlag, "UnaGrimTangleSummonAllySummoned"], [SummonType, UnaGrimTangleType]);
         Assert.Equal(1, session.ServerObjects[1].State("spawned"));             // summoned on an earlier entry
         Assert.Contains("UnaGrimTangleOpenRoots", session.ServerObjects[1].DirtyFlags);
         session.Handle(AreaGenerated, 0);
@@ -282,6 +494,50 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Equal(1, session.ServerObjects[1].State("sing"));
         Assert.Contains(StatesSent(session, 1), sung);                          // on_state_sing_1: sing_01, the song
         Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1002), sung);
+    }
+
+    [Fact]
+    public void The_roots_open_eight_seconds_after_una_began_to_sing()
+    {
+        var session = Session([Poe2QuestObjects.GrimTangleSummonFlag, "UnaGrimTangleSummonAllySummoned"], [SummonType, UnaGrimTangleType]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1002);
+        session.Handle(Option(0), 4);
+        session.Handle(Convert.FromHexString("00A400"), 10);
+        session.Tick(17.9);
+        Assert.Contains("UnaGrimTangleOpenRoots", session.QuestFlags);
+        Assert.DoesNotContain("GrimTangleRootsUnblocked", session.QuestFlags);
+        session.Tick(18);
+        Assert.Contains("GrimTangleRootsUnblocked", session.QuestFlags);
+    }
+
+    [Fact]
+    public void The_song_s_delay_waits_while_the_client_is_paused()
+    {
+        var session = Session([Poe2QuestObjects.GrimTangleSummonFlag, "UnaGrimTangleSummonAllySummoned"], [SummonType, UnaGrimTangleType]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1002);
+        session.Handle(Option(0), 4);
+        session.Handle(Convert.FromHexString("00A400"), 10);
+        session.Handle(Convert.FromHexString("01FF0001"), 12);
+        session.Tick(30);
+        session.Handle(Convert.FromHexString("01FF0000"), 40);      // 28 s paused
+        session.Tick(45.9);
+        Assert.DoesNotContain("GrimTangleRootsUnblocked", session.QuestFlags);
+        session.Tick(46);
+        Assert.Contains("GrimTangleRootsUnblocked", session.QuestFlags);
+    }
+
+    [Fact]
+    public void A_player_who_left_during_the_song_finds_the_roots_open()
+    {
+        // Her option does not come again (Excludes UnaGrimTangleOpenRoots), so the flag must.
+        IReadOnlyCollection<string>? saved = null;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100), quests: Quests, area: Poe2Areas.ById("G1_town"),
+            serverObjects: [Poe2ServerObjects.Of(UnaGrimTangleType, 210, 200)], questFlags: ["UnaGrimTangleOpenRoots"], onQuestFlags: f => saved = f);
+        Assert.Contains("GrimTangleRootsUnblocked", session.QuestFlags);
+        Assert.Contains("GrimTangleRootsUnblocked", saved!);
+        Assert.DoesNotContain("GrimTangleRootsUnblocked", Session([], [SummonType, UnaGrimTangleType]).QuestFlags);
     }
 
     [Fact]
@@ -302,11 +558,11 @@ public class Act1QuestObjectsPoe2Tests
         static System.Text.Json.JsonElement[] Rule(string state, int value, string flag) =>
             [.. State(state, value), System.Text.Json.JsonSerializer.SerializeToElement(flag)];
         var una = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", NpcComponents, null,
-            [State("visible", 0), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")],
+            [State("visible", 1), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")],
             Talk: [new(2, "Quests", Requires: ["RingOfTheCountUsed"], Excludes: ["UnaRingAnimationPlayed"], Start: ["UnaRingAnimationPlayed"],
                 Finish: "UnaRingAnimationPlayed", Script: "DirtyStateMachine();\r\ntriggerer.FinishNPCChat();")], NpcRow: 289);
         var hooded = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/HoodedMentorInjured", NpcComponents, null,
-            [State("visible", 0), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")], NpcRow: 281);
+            [State("visible", 1), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")], NpcRow: 281);
         var session = Session(["RingOfTheCountUsed"], [una, hooded]);
         session.Handle(AreaGenerated, 0);
         Use(session, 0x1001);
@@ -344,10 +600,10 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Equal((Poe2QuestObjects.UnaGrimTangle, 418, 292, 0.5f),
             Poe2QuestObjects.SummonedAllies(objects).Select(o => (o.Type, o.X, o.Y, o.Rotation)).Single());
         // Her serialisation_start_flag keeps her from a character without it.
-        var una = Poe2ServerObjects.Of(UnaGrimTangleType with { BaseEvents = new("UnaHoodedOneInjuredGoToGrimTangle") }, 418, 292);
+        var una = Poe2ServerObjects.Of(UnaGrimTangleType with { BaseEvents = new(Poe2QuestObjects.GrimTangleSummonFlag) }, 418, 292);
         Assert.True(una.AwaitsSummon);
         Assert.False((una with { AwaitsSummon = false }).Present(new HashSet<string>()));
-        Assert.True((una with { AwaitsSummon = false }).Present(new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" }));
+        Assert.True((una with { AwaitsSummon = false }).Present(new HashSet<string> { Poe2QuestObjects.GrimTangleSummonFlag }));
     }
 
     // quest-objects.json's Tree of Souls rows (quest_objects.py, build 26744644): the 1_4 summon point and the Una it
@@ -456,6 +712,30 @@ public class Act1QuestObjectsPoe2Tests
     }
 
     [Fact]
+    public void The_tree_unas_place_is_free_once_she_has_walked_away()
+    {
+        const string Free = "UnaWalkUnblock";
+        var una = UnaTreeType with { Blocking = new(4, Unblock: Free) };   // quest-objects.json's "blocking"
+        InstanceSessionPoe2 At(params string[] flags) => new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            serverObjects: [Poe2ServerObjects.Of(StakeType(0), 210, 200), Poe2ServerObjects.Of(StakeType(1), 211, 200), Poe2ServerObjects.Of(StakeType(2), 212, 200),
+                Poe2ServerObjects.Of(TreeSummonType, 240, 200), Poe2ServerObjects.Of(una, 240, 200)],
+            questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_4"));
+
+        var session = At(Poe2QuestObjects.UnaTreeSummoned, "TreeOfSoulsRunesTakenFromRenly");
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        Use(session, 0x1002, 5);
+        Assert.True(session.QuestBlocked(240, 200));
+        Assert.DoesNotContain(Free, session.QuestFlags);
+        Use(session, 0x1003, 10);
+        Assert.Contains(Free, session.QuestFlags);
+        Assert.False(session.QuestBlocked(240, 200));
+
+        // A save from before: free from the entry on.
+        Assert.False(At(Poe2QuestObjects.UnaTreeSummoned, "TreeOfSoulsMentorReleased").QuestBlocked(240, 200));
+    }
+
+    [Fact]
     public void Leitis_is_released_after_the_executioner_and_leaves_with_her_return_flag()
     {
         var o = Poe2ServerObjects.Of(LeitisType, 0, 0);
@@ -478,6 +758,99 @@ public class Act1QuestObjectsPoe2Tests
 
         Assert.Contains("UnaLuteSeenLute", session.QuestFlags);
         Assert.Equal(Types[Lute].Hash, Assert.Single(session.GroundItems.Values).Item.TypeHash);
+    }
+
+    [Fact]
+    public void A_lute_left_on_the_ground_is_in_the_box_again_and_a_held_one_is_not()
+    {
+        ChestObjectPoe2 Box(params string[] flags) => Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, flags.ToHashSet(), new Random(1));
+        IReadOnlyList<int> opened = [];
+        var first = Session([], [], [Box()], onChests: l => opened = l);
+        first.Handle(AreaGenerated, 0);
+        Use(first, first.ChestId(0));
+        Assert.Equal([0], opened);
+        Use(first, first.ChestId(0), 5);
+        Assert.Single(first.GroundItems);
+        Assert.Empty(first.TakeGroundItems());       // the box gives it again
+
+        // The same instance again without the lute: closed, and one lute.
+        var again = Session(first.QuestFlags, [], [Box([.. first.QuestFlags])], opened: opened);
+        Assert.False(again.Chests[0].Opened);
+        again.Handle(AreaGenerated, 0);
+        Use(again, again.ChestId(0));
+        Use(again, again.ChestId(0), 5);
+        Assert.Single(again.GroundItems);
+
+        foreach (string had in new[] { "UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute" })
+        {
+            var with = Session(["UnaLuteSeenLute", had], [], [Box("UnaLuteSeenLute", had)], opened: opened);
+            Assert.True(with.Chests[0].Opened);
+            with.Handle(AreaGenerated, 0);
+            Use(with, with.ChestId(0));
+            Assert.Empty(with.GroundItems);
+        }
+    }
+
+    // An artifact kept on the ground would leave an obelisk too many, and the last one would not call the Rust King.
+    [Fact]
+    public void What_its_source_gives_again_is_not_kept_on_the_ground_and_other_quest_items_are()
+    {
+        var obelisks = Session([], [ObeliskType, ObeliskType]);
+        obelisks.Handle(AreaGenerated, 0);
+        Use(obelisks, 0x1001);
+        Assert.Single(obelisks.GroundItems);
+        Assert.Empty(obelisks.TakeGroundItems());
+
+        var camp = Session([], []);                  // no box and no obelisk here: a dropped one is not given again
+        camp.Handle(AreaGenerated, 0);
+        foreach (string id in new[] { Lute, Poe2QuestObjects.Runes[0] }) camp.LayDown(Poe2Items.Create(Types[id], 1), 230, 230);
+        Assert.Equal([Types[Lute].Hash, Types[Poe2QuestObjects.Runes[0]].Hash], camp.TakeGroundItems().Select(g => g.Item.TypeHash));
+    }
+
+    [Fact]
+    public void A_quest_chest_closed_again_gives_its_item_without_its_other_loot()
+    {
+        var box = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string>(), new Random(1)) with { NoLoot = false };
+        var other = box with { GridX = 215, QuestDrop = null, QuestFlags = [], NoLoot = true };
+        IReadOnlyList<int> opened = [];
+        var session = Session(["UnaLuteSeenLute"], [], [box, other], opened: [0], onChests: l => opened = l);
+        Assert.True(session.Chests[0].NoLoot);
+        session.Handle(AreaGenerated, 0);
+        Use(session, session.ChestId(1));            // the caller's list keeps the first one
+        Assert.Equal([0, 1], opened);
+        Use(session, session.ChestId(0), 5);
+        Assert.Equal(Types[Lute].Hash, Assert.Single(session.GroundItems.Values).Item.TypeHash);
+    }
+
+    [Fact]
+    public void A_dropped_quest_item_is_no_longer_held_until_it_is_picked_up()
+    {
+        var box = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string> { "UnaLuteQuestHaveLute" }, new Random(1));
+        var session = Session(["UnaLuteSeenLute", "UnaLuteQuestHaveLute"], [], [box], area: "G1_2", items: [new(1, 0, 0, Types[Lute].Hash, 1)]);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString("002A00" + "00000001" + session.MainInventory.Single().Id.ToString("X8") + "000000"), 0);
+        var sent = session.Handle(Convert.FromHexString("002B00"), 1);
+        Assert.DoesNotContain("UnaLuteQuestHaveLute", session.QuestFlags);
+        Assert.Contains(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, Quests.FlagRows(session.QuestFlags)), sent);
+        Use(session, session.ChestId(0), 2);         // still on the ground: no second one
+        uint lying = Assert.Single(session.GroundItems).Key;
+
+        Use(session, lying, 10);
+        Assert.Empty(session.GroundItems);
+        Assert.Contains("UnaLuteQuestHaveLute", session.QuestFlags);
+    }
+
+    [Fact]
+    public void A_quest_object_that_cannot_be_created_is_named_with_the_reason()
+    {
+        var withPreload = SummonType with { Components = [.. SummonType.Components, "Preload"] };
+        var types = new Dictionary<string, Poe2ServerObjects.ObjectType>(StringComparer.OrdinalIgnoreCase) { [withPreload.Id] = withPreload };
+        string[] placed = [withPreload.Id, withPreload.Id, Poe2QuestObjects.Leitis, "Metadata/NPC/Four_Act1/Finn"];
+        var missing = Poe2QuestObjects.NotCreated(placed, types).ToList();
+        Assert.Equal([withPreload.Id, Poe2QuestObjects.Leitis], missing.Select(m => m.Type));
+        Assert.Contains("baseEvents", missing[0].Reason);
+        types[withPreload.Id] = withPreload with { BaseEvents = new(null) };
+        Assert.Equal([Poe2QuestObjects.Leitis], Poe2QuestObjects.NotCreated(placed, types).Select(m => m.Type));
     }
 
     [Fact]
@@ -579,7 +952,7 @@ public class Act1QuestObjectsPoe2Tests
     /// gave to save, written as JSON and read back.</summary>
     sealed class Walker
     {
-        string _flags = "[]", _items = "[]";
+        string _flags = "[\"Met-Renly\"]", _items = "[]";
         double _now;
 
         public InstanceSessionPoe2 Session { get; private set; } = null!;
@@ -629,6 +1002,45 @@ public class Act1QuestObjectsPoe2Tests
     // The item ids the inventory changes (S→C 0xde) take away.
     static uint[] Removed(IEnumerable<byte[]> sent) => [.. sent.Where(m => m[0] == 0 && m[1] == 0xde).SelectMany(m =>
         Enumerable.Range(0, (int)BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(12))).Select(i => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(16 + 4 * i))))];
+
+    // Una's options at the tree go by the count: "Gather more Runes" until all three are held, then "Forge the Runes".
+    [Fact]
+    public void A_dropped_artifact_is_taken_off_unas_count_until_it_is_picked_up_again()
+    {
+        const string Some = "TreeOfSoulsRedValeRunesPickedUp", All = "TreeOfSoulsRedValeAllRunesPickedUp";
+        var walker = new Walker();
+        walker.EnterRedVale();
+        for (int i = 0; i < 3; i++) { walker.ClickObject(i); walker.TakeDrop(); }
+        Assert.True(walker.Has(All));
+
+        void Drop(string rune)
+        {
+            uint item = walker.Session.MainInventory.Single(e => e.Item.TypeHash == CarriedTypes[rune].Hash).Id;
+            walker.Session.Handle(Convert.FromHexString($"002A00{InstanceInventoriesPoe2.InventoryId(0):X8}{item:X8}000000"), 200);
+            walker.Session.Handle(Convert.FromHexString("002B00"), 201);
+        }
+        Drop(Poe2QuestObjects.Runes[1]);
+        Assert.Equal((true, false), (walker.Has(Some), walker.Has(All)));
+        walker.ClickOn(Assert.Single(walker.Session.GroundItems).Key);
+        Assert.True(walker.Has(All));
+
+        // Renly forges them: his hand-in takes the held flags, not the count.
+        walker.EnterCamp();
+        walker.Ask(19);
+        Assert.Equal((true, false), (walker.Has(All), ArtifactHeld.Any(walker.Has)));
+        walker.EnterCamp();
+        Assert.True(walker.Has(All));
+
+        // All three left behind, and a save from before the count was taken back.
+        walker = new Walker();
+        walker.EnterRedVale();
+        for (int i = 0; i < 3; i++) { walker.ClickObject(i); walker.TakeDrop(); }
+        foreach (string rune in Poe2QuestObjects.Runes) Drop(rune);
+        Assert.Equal((false, false), (walker.Has(Some), walker.Has(All)));
+        var saved = Session([Some, All, ArtifactHeld[0]], []);
+        Assert.Contains(Some, saved.QuestFlags);
+        Assert.DoesNotContain(All, saved.QuestFlags);
+    }
 
     [Theory]
     [InlineData(0, 1, 2)]

@@ -228,6 +228,101 @@ public class Poe2EndgameDataTests
     }
 
     [Fact]
+    public void Without_locations_or_biomes_the_atlas_is_only_the_hub()
+    {
+        foreach (var rules in new[] { Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), null, Biomes(), null, null)!.Rules,
+                     Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), Locations(), null, null, null)!.Rules })
+            Assert.Equal("G_Endgame_Town", Assert.Single(Poe2Atlas.Generate(rules, 3).Nodes).Area);
+    }
+
+    [Fact]
+    public void Absurd_weights_still_make_an_atlas()
+    {
+        var locations = new Dat(0x48);
+        foreach (int map in new[] { 1, 2 })
+        {
+            var row = locations.Row();
+            Dat.Ref(row, 0, map);
+            locations.Refs(row, 0x14, 1, 2);
+            locations.I32s(row, 0x38, int.MaxValue, int.MaxValue);
+        }
+        var rules = Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), locations.ToArray(), Biomes(), null, null)!.Rules;
+        Assert.Contains(Poe2Atlas.Generate(rules, 3).Nodes, n => n.Area == "MapSavanna");
+    }
+
+    // The start code goes on without the endgame on an InvalidDataException; anything else would end the Gateway.
+    [Fact]
+    public void A_table_that_does_not_fit_its_bytes_is_invalid_data()
+    {
+        var good = Locations();
+        void Invalid(byte[] locations) =>
+            Assert.Throws<InvalidDataException>(() => Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), locations, Biomes(), MapTiers(), Varieties()));
+        byte[] List(ulong count, ulong offset)
+        {
+            var data = (byte[])good.Clone();
+            BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(4 + 0x48 + 0x14), count);     // row 1's Biomes
+            BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(4 + 0x48 + 0x14 + 8), offset);
+            return data;
+        }
+        Invalid([]);
+        Invalid([1, 0]);
+        Invalid(good[..100]);                           // cut before the marker
+        Invalid(good[..^4]);                            // the last list cut
+        Invalid([0xff, 0xff, 0xff, 0xff, .. good[4..]]);
+        Invalid([0, 0, 0, 0x7f, .. good[4..]]);         // more rows than bytes
+        Invalid([32, 0, 0, 0, .. good[4..]]);           // rows too short for the columns
+        Invalid(List(ulong.MaxValue, 8));
+        Invalid(List(0x7fffffff, 8));                   // no gigabytes asked for
+        Invalid(List(1, 0x10000));
+        Invalid(List(1, ulong.MaxValue));
+
+        // The last strings of the biomes and of the varieties without their end, cut inside and gone.
+        void InvalidStrings(byte[] biomes, byte[] varieties, byte[] tiers) =>
+            Assert.Throws<InvalidDataException>(() => Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), good, biomes, tiers, varieties));
+        foreach (int cut in new[] { 4, 10, 120 })
+        {
+            InvalidStrings(Biomes()[..^(cut + 26)], Varieties(), MapTiers());   // behind the last id is that row's name, 26 bytes
+            InvalidStrings(Biomes(), Varieties()[..^cut], MapTiers());
+        }
+        foreach (int length in new[] { 0, 3, 8, 11 }) InvalidStrings(Biomes(), Varieties(), MapTiers()[..length]);
+        Assert.Equal(2, Poe2EndgameData.Build(WorldAreas(), EndgameMaps(), List(0, ulong.MaxValue), Biomes(), MapTiers(), Varieties())!.Rules.Maps.Count);
+    }
+
+    [Fact]
+    public void A_special_areas_objective_is_read_and_an_unused_npc_is_no_boss()
+    {
+        // 1.0's rows: EndgameMaps 0xf9 with ObjectiveDescription +0x94, MonsterVarieties 0x416 with Name +0x110.
+        var maps = new Dat(0xf9);
+        foreach (int area in new[] { 0, 1, 2 })
+        {
+            var r = maps.Row();
+            Dat.Ref(r, 0, area);
+            Dat.Ref(r, 0x94, area == 2 ? 1 : null);
+        }
+        var strings = new Dat(0x20);
+        strings.String(strings.Row(), 0, "Other");
+        strings.String(strings.Row(), 0, Poe2Atlas.HideoutObjective);
+        byte[] Named(string name)
+        {
+            var dat = new Dat(0x416);
+            foreach (string id in new[] { "Metadata/Monsters/Zombies/Zombie", "Metadata/NPC/DogTrader" })
+            {
+                var r = dat.Row();
+                dat.String(r, 0, id);
+                dat.String(r, 0x110, name);
+            }
+            return dat.ToArray();
+        }
+
+        var rules = Poe2EndgameData.Build(WorldAreas(), maps.ToArray(), Locations(), Biomes(), MapTiers(), Named("[DNT-UNUSED] Dog Trader"), strings.ToArray())!.Rules;
+
+        Assert.Equal(Poe2Atlas.HideoutObjective, rules.ObjectiveOf("MapSavanna"));
+        Assert.Null(rules.ObjectiveOf("MapBloomingField"));
+        Assert.Empty(rules.BossesOf("MapBloomingField"));
+        Assert.Single(Poe2EndgameData.Build(WorldAreas(), maps.ToArray(), Locations(), Biomes(), MapTiers(), Named("The Crowbell"))!.Rules.BossesOf("MapBloomingField"));
+    }
+
+    [Fact]
     public void Without_the_maps_table_there_is_no_endgame()
     {
         Assert.Null(Poe2EndgameData.Load(name => name.Contains("WorldAreas") ? WorldAreas() : null));

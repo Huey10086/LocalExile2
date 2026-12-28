@@ -7,16 +7,14 @@ public sealed partial class InstanceSessionPoe2
     private const int ReflectionLevel = Poe2Uniques.ReflectionLevel;
 
     private bool HasReflection => MainHandInventory.Items.FirstOrDefault()?.Item is { Identified: true } item &&
-        Poe2Uniques.IsReflectionWeapon(item);
-
-    private Item WithInherentSkill(Item item) => Poe2Uniques.WithReflection(item, _itemTypes, _gemTable);
+        Poe2Uniques.IsReflectionWeapon(item) && !UnmetRows().Contains(Poe2Equipment.MainRow(_weaponSet));   // else it gives nothing, as any item
 
     private Poe2Gems.Gem? ReflectionGem => HasReflection &&
         _gemTable.FindHash(Poe2Uniques.ReflectionGemHash) is { Effect.Id: "ReflectionPlayer" } gem ? gem : null;
 
     private GrantedSkillPoe2? ReflectionGrant(InstanceGemsPoe2.Hand hand) =>
         ReflectionGem is { } gem && gem.At(ReflectionLevel)?.GemLevel == ReflectionLevel &&
-        InstanceGemsPoe2.Skill(gem, ReflectionLevel, 0, hand, SupportsOf(byte.MaxValue)) is { } skill
+        InstanceGemsPoe2.Skill(gem, ReflectionLevel, 0, hand, SupportsOf(byte.MaxValue), playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats()) is { } skill
             ? skill with { Id = Poe2StartingSkills.WeaponGrantedSkillId } : null;
 
     // A remote actor with the owner's class and visible gear. It is never registered as a local
@@ -25,18 +23,24 @@ public sealed partial class InstanceSessionPoe2
     {
         public readonly uint Id = id, Source = source;
         public readonly MonsterWalk Walk = walk;
-        public double DecideAt = now + MinionRiseSeconds;
+        public double DecideAt = now + MinionRiseSeconds, LegAsked = double.NaN;
         public int NextSkill;
-        public bool Spinning, HasMirrorClips;
-        // The Cyclone it channels: the skill, when the channel may end, and the mana under a point it still owes.
-        public uint SpinSkill;
-        public double SpinUntil, SpinOwed;
+        public bool HasMirrorClips;
+        public readonly double[] Owed = new double[5];   // of its channel's running cost (PayStroke)
+        // The channel in progress (Cyclone) and the time before which it does not end; null for none.
+        public (uint Skill, double Least)? Spin;
+        public bool Spinning => Spin is not null;
+        // The last strike of a sequence: its skill, which part it was and when it ended.
+        public (uint Skill, int Part, double End)? Strike;
+        // Its own cooldowns (ours: the data does not say whether it shares the owner's).
+        public readonly SkillCooldownsPoe2 Cooldowns = new();
         public IReadOnlyList<GrantedSkillPoe2> Skills = [];
     }
 
     // 1.0 Character.act, TwoHandSword. Both clips on companions/reflection.atl
     // drive the original glass_clone_pass effect with a 750 ms release curve.
-    private const ushort MirroredBladeEmerge = 468, MirroredBladeMinionSurplusDeath = 470;
+    private static ushort MirroredBladeEmerge => Poe2Build.Animation(468);
+    private static ushort MirroredBladeMinionSurplusDeath => Poe2Build.Animation(470);
     private const double ReflectionTransition = .75;
 
     private Reflection? _reflection;
@@ -82,7 +86,7 @@ public sealed partial class InstanceSessionPoe2
             QuestFlags = null, LeagueQuestFlags = null, Life = Math.Max(1u, _player.Life),
         };
         yield return InstanceProtocolPoe2.CreateObject(copy.Id, InstanceEntities.ObjectTypeHash(_objectType), actor.Blob());
-        yield return InstanceSkillsPoe2.WeaponRecords(copy.Id, HandTypes(_weaponSet), HandTypes(0), HandTypes(1));
+        yield return WeaponRecordsOf(copy.Id);
         copy.HasMirrorClips = InstanceSkillsPoe2.UsesSwordStance(HandTypes(_weaponSet));
         if (!copy.HasMirrorClips) yield break;
         // The actor needs its own hand records before the client can resolve the
@@ -94,12 +98,15 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Only socketed sword attacks. Use each skill's supported damage, speed, cost and hits.
-    // Multi-stage and channelled skills do not yet reproduce every stage.
+    // What a skill does beside its hits (drills, blood slashes, sand disks) is not reproduced, and no channelled skill but Cyclone:
+    // the copy would hold it and nothing would end it.
     private IReadOnlyList<GrantedSkillPoe2> ReflectionSkills(double now) =>
-        [.. (_player.Skills ?? []).Where(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId &&
+        [.. (_player.Skills ?? []).Where(s => InstanceGemsPoe2.IsGemSkill(s.Id) &&
             GemOf(s.Id)?.Gem is { Weapons: { Count: > 0 } weapons } gem &&
             weapons.All(w => w is 3 or 8) && weapons.Contains(AttackPoe2.WieldableOf(s)) &&
-            gem.Effect.Is("Attack") && gem.Effect.Is("Melee") && AttackPoe2.Of(s) is not null && !GemUnusable(s.Id, now))];
+            gem.Effect.Is("Attack") && gem.Effect.Is("Melee") && (!gem.Effect.Is("Channel") || gem.Effect.Id == "CyclonePlayer") && AttackPoe2.Of(s) is not null && !GemUnusable(s.Id, now))];
+
+    private uint _copyRunsOn;
 
     private IEnumerable<byte[]> ReflectionTick(double now)
     {
@@ -110,68 +117,97 @@ public sealed partial class InstanceSessionPoe2
             yield break;
         }
         var walk = copy.Walk;
-        if (walk.Tick(now) is { } arrived) yield return SendWalk(copy.Id, walk, arrived, now);
+        if (copy.DecideAt <= now + 1.5 * MinionDecisionSeconds && WalksOnAtLegEnd(walk, ref copy.LegAsked, now)) copy.DecideAt = now;
+        else if (walk.Tick(now) is { } arrived) yield return SendWalk(copy.Id, walk, arrived, now);
         if (now < copy.DecideAt) yield break;
-        // A stroke of a channel follows the last one, not the frame that finds it over, as a held repeat of the owner's does.
-        double stroke = now - copy.DecideAt <= HeldCatchUp ? copy.DecideAt : now;
+        double due = copy.DecideAt;
         copy.DecideAt = now + MinionDecisionSeconds;
         var at = walk.Cell(now);
         var player = Walk.Cell(now);
         var skills = ReflectionSkills(now);
         if (!skills.SequenceEqual(copy.Skills))
         {
-            // The records it channels with are replaced: the channel ends first.
-            if (copy.Spinning) yield return FinishSpin(copy);
+            if (FinishReflectionSpin(copy) is { } changed) yield return changed;   // before its skill's record is another one
             var removed = copy.Skills.Select(s => s.Id).Except(skills.Select(s => s.Id)).ToList();
             copy.Skills = skills;
-            yield return InstanceGemsPoe2.ActorSkills(copy.Id, skills, removed);
+            yield return InstanceGemsPoe2.ActorSkills(copy.Id, skills, removed, player: false);
         }
+        int turn = ReflectionTurn(copy, skills, now);
         int best = -1;
         double nearest = MinionAggro;
-        if (skills.Count != 0)
+        if (turn >= 0)
             for (int i = 0; i < _monsters.Count; i++)
             {
-                if (!MonsterAliveInWorld(i) || BossUntargetable(i, now)) continue;
+                if (!MonsterTargetable(i, now)) continue;
                 var cell = MonsterCell(i, now);
                 double distance = Distance(at, cell);
                 if (distance <= nearest && Distance(player, cell) <= MinionChase) (best, nearest) = (i, distance);
             }
-        if (copy.Spinning)
-        {
-            if (NextStroke(copy, best, nearest, at, stroke, now) is { } paid)
-            {
-                foreach (var msg in paid) yield return msg;
-                yield break;
-            }
-            // Finish even if the last target died, mana ran out or the copy is about to walk.
-            yield return FinishSpin(copy);
-        }
-        var goal = best < 0 ? player : MonsterCell(best, now);
+        var goal = best < 0 ? PlayerAhead(player, now) : MonsterCell(best, now);
         double stop = MinionFollow;
         if (best >= 0)
         {
-            var skill = skills[copy.NextSkill % skills.Count];
+            var skill = skills[turn];
             var weapon = AttackPoe2.Of(skill)!;
             stop = Math.Max(2, weapon.Range - 3);
             if (_walkable is not null && !GridPath.Clear(_walkable, at, goal)) stop = 1;
             else if (nearest <= weapon.Range)
             {
                 if (walk.Walking && walk.Stop(now) is { } hold) yield return SendWalk(copy.Id, walk, hold, now);
-                copy.NextSkill = (copy.NextSkill + 1) % skills.Count;
+                bool goesOn = copy.Spin is { } spinning && spinning.Skill == skill.Id;
+                if (!goesOn && FinishReflectionSpin(copy) is { } other) yield return other;
+                copy.NextSkill = (turn + 1) % skills.Count;
+                _copyRunsOn = goesOn ? skill.Id : 0;      // what a channel needs to begin is not asked at its later strokes
+                bool paid = SpendMana(skill.Id, out var spent);
+                _copyRunsOn = 0;
+                if (!paid)
+                {
+                    if (FinishReflectionSpin(copy) is { } unpaid) yield return unpaid;
+                    yield break;
+                }
+                // A stroke that goes on begins where the last one ended, not at the frame that finds it (HeldStartTime).
+                double start = goesOn && now - due <= HeldCatchUp ? Math.Min(now, due) : now;
                 var cast = CastOf(skill, GemOf(skill.Id)!.Value.Gem.Effect.Id, 0x400, MonsterId(best),
                     (goal.X - at.X, goal.Y - at.Y), now, false, null, at);
-                bool spins = cast.Effect?.Id == "CyclonePlayer";
-                copy.SpinOwed = 0;
-                if (!(spins ? SpendStroke(cast, ref copy.SpinOwed, out var spent) : SpendMana(skill.Id, out spent))) yield break;
-                (copy.Spinning, copy.SpinSkill, copy.SpinUntil) = (spins, skill.Id, now + MinimumChannelSeconds(cast));
-                copy.DecideAt = now + Math.Max(0.1, cast.Seconds);
-                yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, skill.Id, 0x400, MonsterId(best));
-                foreach (var msg in spent) yield return msg;
-                ScheduleReflectionHits(copy, best, cast, now);
+                var stroke = new List<byte[]>();
+                if (!goesOn) Array.Clear(copy.Owed);      // a new channel owes no fraction of the one before
+                if (!PayStroke(skill.Id, cast.Seconds, copy.Owed, now, stroke))
+                {
+                    if (FinishReflectionSpin(copy) is { } dry) yield return dry;
+                    yield break;
+                }
+                copy.Cooldowns.TrySpend(skill.Id, CooldownOf(cast), start);
+                SpendGlory(skill.Id, now);
+                _gloryPaid = null;      // the owner's action does not give it back
+                var use = ReflectionUse(copy, cast);
+                var part = ReflectionPart(copy, use, start);
+                if (part is { } step) cast = cast with { Seconds = PlayerAttackClock(skill.Id, weapon, AtComboSpeed(use, step.Part, step.Set)).Seconds };
+                copy.Strike = part is { } struck ? (skill.Id, struck.Part, start + cast.Seconds) : null;
+                copy.DecideAt = start + Math.Max(0.1, cast.Seconds);
+                if (!goesOn)
+                {
+                    // Inferred: channel_start_lock_cancelling_of_attack_time_% is the least a channel lasts, in shares of a stroke.
+                    if (use.Gem.Effect.Is("Channel")) copy.Spin = (skill.Id, start + cast.Seconds * use.Value(0, "channel_start_lock_cancelling_of_attack_time_%") / 100.0);
+                    yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, skill.Id, 0x400, MonsterId(best));
+                }
+                foreach (var msg in spent.Concat(stroke)) yield return msg;
+                var contacts = ReflectionContacts(cast, use, part, start);
+                for (int k = 0; k < contacts.Length; k++)
+                {
+                    int hit = k;
+                    Schedule(contacts[k], t => ReflectionHit(copy, best, cast, use, part?.Set, hit, t));
+                }
                 yield break;
             }
         }
-        else if (Distance(at, player) <= (walk.Walking ? MinionFollow + 1 : MinionLeash))
+        // No stroke follows: the channel ends, but not before its least time (even if the last target died).
+        if (copy.Spin is { } held && now < held.Least)
+        {
+            copy.DecideAt = Math.Min(held.Least, now + MinionDecisionSeconds);
+            yield break;
+        }
+        if (FinishReflectionSpin(copy) is { } finish) yield return finish;
+        if (best < 0 && (walk.Walking ? Distance(at, goal) <= MinionFollow + 1 : Distance(at, player) <= MinionLeash))
         {
             if (walk.Walking && walk.Stop(now) is { } stopOrder) yield return SendWalk(copy.Id, walk, stopOrder, now);
             yield break;
@@ -180,66 +216,88 @@ public sealed partial class InstanceSessionPoe2
         if (walk.Go(next, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(copy.Id, walk, order, now);
     }
 
-    // minimum_channel_time_ms (the client's 0x1427f8fc0 on build 27491293): this share of the weapon's attack time over the
-    // attack speed, the gem's own included, so of one stroke (Cyclone 230: 2.3 strokes).
-    private static double MinimumChannelSeconds(SkillCastPoe2 cast) =>
-        cast.Stat("channel_start_lock_cancelling_of_attack_time_%") / 100.0 * cast.Seconds;
-
-    private static byte[] FinishSpin(Reflection copy)
+    private static byte[]? FinishReflectionSpin(Reflection copy)
     {
-        copy.Spinning = false;
+        if (copy.Spin is null) return null;
+        copy.Spin = null;
         return InstanceSkillsPoe2.FinishChannel(copy.Id);
     }
 
-    // The copy's channel goes on, without a new start, for another stroke: its mana, and the hit on the monster it reaches.
-    // Null when the channel ends. It lasts at least the client's minimum, target or not. How long the game's own Reflection
-    // channels is not known; ours goes on while a target is in reach, and once the minimum is over gives way to its other
-    // attacks. A whole stroke always plays: it is paid for.
-    private IReadOnlyList<byte[]>? NextStroke(Reflection copy, int best, double nearest, (int X, int Y) at, double start, double now)
+    // Which of its skills the copy uses next: in turn, past those that the owner could not use either for want of charges or Glory
+    // ("paying their costs with your resources") and those on the copy's own cooldown; -1 for none. A channel keeps its turn for its least time (ours).
+    private int ReflectionTurn(Reflection copy, IReadOnlyList<GrantedSkillPoe2> skills, double now)
     {
-        var skill = copy.Skills.First(s => s.Id == copy.SpinSkill);
-        var goal = best < 0 ? at : MonsterCell(best, now);
-        bool reached = best >= 0 && nearest <= AttackPoe2.Of(skill)!.Range && (_walkable is null || GridPath.Clear(_walkable, at, goal));
-        if (start >= copy.SpinUntil && !(reached && copy.Skills.Count == 1)) return null;
-        var cast = CastOf(skill, "CyclonePlayer", 0x400, reached ? MonsterId(best) : null, (goal.X - at.X, goal.Y - at.Y), now, true, null, at);
-        if (!SpendStroke(cast, ref copy.SpinOwed, out var spent)) return null;
-        copy.DecideAt = start + Math.Max(0.1, cast.Seconds);
-        if (reached) ScheduleReflectionHits(copy, best, cast, start);
-        return spent;
+        bool Ready(GrantedSkillPoe2 skill) => !GloryRefused(skill.Id) && !ChargesRefused(skill.Id, now)
+            && copy.Cooldowns.Ready(skill.Id, CooldownOf(CastOf(skill, GemOf(skill.Id)!.Value.Gem.Effect.Id, 0x400, null, (0, 0), now, false, null, copy.Walk.Cell(now))), now);
+        if (copy.Spin is { } spin && now < spin.Least)
+            for (int k = 0; k < skills.Count; k++)
+                if (skills[k].Id == spin.Skill && Ready(skills[k])) return k;
+        for (int k = 0; k < skills.Count; k++)
+            if ((copy.NextSkill + k) % skills.Count is var at && Ready(skills[at])) return at;
+        return -1;
     }
 
-    private void ScheduleReflectionHits(Reflection copy, int monster, SkillCastPoe2 cast, double start)
+    // The copied attack: the weapon's damage with the supports, the skill's own conversion and the shares of its sets. Its parts and
+    // times go by this; what it deals is the owner's own stroke's (StrokeUse; ours: no client code or recording settles it).
+    private AttackUse ReflectionUse(Reflection copy, SkillCastPoe2 cast) => new(cast.SkillId, cast.Gem!, cast.Combat, cast.Weapon!, GemModifiers(cast.SkillId), false)
     {
-        var contacts = ReflectionContacts(cast, start);
-        for (int k = 0; k < contacts.Length; k++)
-        {
-            int hit = k;
-            Schedule(contacts[k], t => ReflectionHit(copy, monster, cast, hit, t));
-        }
+        Actor = copy.Id, Seconds = cast.Seconds, Hand = cast.Skill.HandStats is { } hand ? InstanceGemsPoe2.DamageRange(hand) : default,
+    };
+
+    // The part of a sequence (Perforate, Haemorrhage) this strike is, as the owner's (NextComboStrike), by the copy's own last strike.
+    private (int Part, int Set)? ReflectionPart(Reflection copy, AttackUse use, double start)
+    {
+        if (!HitDebuffs || use.Own(0, "statset_index_for_final_animation_combo_index") is not { } final) return null;
+        int parts = PlayerClips.Parts(ClassRow.ObjectType, use.Gem.Effect.Id, MainHand?.Stance, OffHand?.Stance);
+        if (parts < 2) return null;
+        int part = copy.Strike is { } last && last.Skill == use.SkillId && start <= last.End + ComboSlack ? (last.Part + 1) % parts : 0;
+        int set = part == parts - 1 ? final : part == 0 || part >= ComboSetStats.Length ? 0 : use.Own(0, $"statset_index_for_{ComboSetStats[part]}_animation_combo_index") ?? 0;
+        return (part, set < use.Count ? set : 0);
     }
 
     // When each hit of the copied attack lands: as the owner's own strike or slam (BeginSkillAttack), at the
     // contacts of the clip the client plays, else at even shares of the swing. A channelled charge (the Cyclones)
     // has none of its own: its stroke lands at its middle, as the owner's Cyclone does (Spin).
-    private double[] ReflectionContacts(SkillCastPoe2 cast, double start)
+    private double[] ReflectionContacts(SkillCastPoe2 cast, AttackUse use, (int Part, int Set)? part, double start)
     {
         string? effect = cast.Effect?.Id;
-        var contacts = cast.Gem is { } gem && AttacksPoe2.ShapeOf(gem, cast.Combat) == AttackShapePoe2.Charge ? null
-            : PlayerContacts(effect, cast.SkillId, cast.Seconds, PlayerAttackClock(cast.SkillId, cast.Weapon!, cast.Combat).ByHand);
-        int hits = Math.Max(1, cast.Combat?.Hits.Count ?? 0);
+        var combat = part is { } of ? AtComboSpeed(use, of.Part, of.Set) : cast.Combat;
+        var contacts = ReflectionShape(cast) == AttackShapePoe2.Charge ? null
+            : PlayerContacts(effect, cast.SkillId, cast.Seconds, PlayerAttackClock(cast.SkillId, cast.Weapon!, combat).ByHand, part?.Part);
+        int hits = part is { } strike ? ComboHits(use, strike.Set) : Math.Max(1, cast.Combat?.Hits.Count ?? 0);
         return [.. Enumerable.Range(0, hits).Select(k => HitTime(contacts, k, hits, start, cast.Seconds, effect))];
     }
 
-    // One contact. The copy, its target, the range and the line between them are checked at each.
-    private IEnumerable<byte[]> ReflectionHit(Reflection copy, int monster, SkillCastPoe2 cast, int hit, double now)
+    private static AttackShapePoe2? ReflectionShape(SkillCastPoe2 cast) => cast.Gem is { } gem ? AttacksPoe2.ShapeOf(gem, cast.Combat) : null;
+
+    // One contact, an attack hit of the owner's at the copy's place. The copy, its target, the range and the line between them are checked at each. A hit with an area lands on all within
+    // it: Cyclone's round the copy, whether its target still stands or not, another's round the target (ours for a slam and a dash, which
+    // the owner places by his own reach and way).
+    private IEnumerable<byte[]> ReflectionHit(Reflection copy, int monster, SkillCastPoe2 cast, AttackUse use, int? comboSet, int hit, double now)
     {
-        if (_reflection != copy || !CanReflect(copy.Source) || !MonsterAliveInWorld(monster) || BossUntargetable(monster, now)) yield break;
+        if (_reflection != copy || !CanReflect(copy.Source) || !MonsterTargetable(monster, now)) yield break;
         var at = copy.Walk.Cell(now);
-        var cell = MonsterCell(monster, now);
-        if (Distance(at, cell) > cast.Weapon!.Range + MinionHitLeeway
-            || _walkable is not null && !GridPath.Clear(_walkable, at, cell)) yield break;
-        yield return TrackHit(InstanceSkillsPoe2.ActionHit(copy.Id, MonsterId(monster), InstanceSkillsPoe2.MeleeHitFlags,
-            InstanceSkillsPoe2.HitAngle(cell.X - at.X, cell.Y - at.Y)), monster, now);
-        foreach (var msg in DamageMonster(monster, Math.Max(1, Roll(cast.AttackHit(hit))), now)) yield return msg;
+        bool Open((int X, int Y) from, (int X, int Y) to) => _walkable is null || GridPath.Clear(_walkable, from, to);
+        var shape = cast.Combat?.Hits.ElementAtOrDefault(hit) ?? new Poe2Gems.Hit(0, 0);
+        List<int> struck;
+        if (ReflectionShape(cast) == AttackShapePoe2.Charge)
+        {
+            double radius = AreaCells(cast.Combat?.Stats?.GetValueOrDefault("active_skill_base_area_of_effect_radius") is > 0 and var r ? r : 25) * cast.AreaMore;
+            struck = [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterTargetable(i, now) && InArea(i, at, radius, now) && Open(at, MonsterCell(i, now)))];
+        }
+        else
+        {
+            var cell = MonsterCell(monster, now);
+            if (_monsterLife[monster] <= 0 || Distance(at, cell) > cast.Weapon!.Range + MinionHitLeeway || !Open(at, cell)) yield break;
+            struck = [monster];
+            if (comboSet is null && shape.Radius > 0)
+                struck.AddRange(Enumerable.Range(0, _monsters.Count).Where(i => i != monster && MonsterTargetable(i, now)
+                    && InArea(i, cell, AreaCells(shape.Radius) + AreaSlack, now) && Open(cell, MonsterCell(i, now))));
+        }
+        use = StrokeUse(cast, now, copy.Id) ?? use;
+        int set = comboSet ?? use.SetOfHit(hit);
+        var (low, high) = comboSet is null ? use.Damage(set, shape.Multiplier) : use.Damage(set);
+        foreach (int i in struck)
+            foreach (var msg in HitMonster(i, low, high, shape.Stun, at, melee: true, now, use, set)) yield return msg;
     }
 }

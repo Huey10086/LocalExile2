@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>One rune on the same three hosts, with crafting data that allows it on uniques, data that refuses it, and no
 /// crafting data. The item types carry the rune's effects but not whether a unique may take it.</summary>
-[Collection(nameof(Poe2Uniques))]
+[Collection(SharedState.Name)]
 public sealed class JewelSocketsPoe2TestsAugments : IDisposable
 {
     const uint Main = 1, Hand = 3, UniqueWord = 4242;

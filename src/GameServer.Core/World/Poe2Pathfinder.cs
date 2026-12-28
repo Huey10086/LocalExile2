@@ -95,15 +95,20 @@ public static class Poe2Pathfinder
     /// <param name="monster">The mover has a Monster component: a goal 10 cells or more away that is not reached is
     /// searched again with the older search.</param>
     /// <param name="minEllipse">The ellipse's least size: 20, or 50 for an object that follows a Player (0x141edc720).</param>
+    /// <param name="within">Where a walking mover is, in cells with a cell's middle at the whole number; null for one that stands. The
+    /// line from its own cell to a corner is then asked from there (1.0: 0x1421bfcbe, 0x141ecf830).</param>
+    /// <param name="player">The mover has a Player component: the corners are thinned a second time (1.0: settings +0x470, set by
+    /// 0x1421c2110 for a Player only; 0x1421bfe5f).</param>
     public static Result Find(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize,
-        IReadOnlyList<Body>? bodies = null, bool monster = true, int minEllipse = 20, FallbackSearch? fallback = null)
+        IReadOnlyList<Body>? bodies = null, bool monster = true, int minEllipse = 20, FallbackSearch? fallback = null,
+        (double X, double Y)? within = null, bool player = false)
     {
         if (goal.X < 0 || goal.X >= area.TilesWide * Tile || goal.Y < 0 || goal.Y >= area.TilesHigh * Tile)
             return new([], false, false, false);
         var search = new Search(area, start, goal, size, bodySize, bodies ?? [], minEllipse);
         if (search.StartBlocked())
             return (fallback ?? OlderSearch)(area, start, goal, size, bodySize, bodies ?? [], false) with { Fallback = true };
-        var result = search.Run(out bool reached, out bool tryOlder);
+        var result = search.Run(within, player, out bool reached, out bool tryOlder);
         if (!reached && tryOlder && monster)
             return (fallback ?? OlderSearch)(area, start, goal, size, bodySize, bodies ?? [], true) with { Fallback = true };
         return result;
@@ -482,7 +487,7 @@ public static class Poe2Pathfinder
             }
         }
 
-        public Result Run(out bool reached, out bool tryOlder)
+        public Result Run((double X, double Y)? within, bool player, out bool reached, out bool tryOlder)
         {
             reached = false;
             tryOlder = false;
@@ -566,7 +571,7 @@ public static class Poe2Pathfinder
             while (p != _start)
             {
                 var q = Step(p);
-                if (!LineClear(q, anchor))
+                if (!(q == _start && within is { } place ? OwnLineClear(place, anchor) : LineClear(q, anchor)))
                 {
                     if (corners.Count == MaxWaypoints) return new([], reached, false, false);
                     anchor = p;
@@ -576,6 +581,15 @@ public static class Poe2Pathfinder
             }
             if (corners.Count == MaxWaypoints) return new([], reached, false, false);
             corners.Add(_start);
+            if (player)
+                // From the end on, each corner's line to one of the next five, the furthest first, drops those between.
+                for (int i = 0; i < corners.Count; i++)
+                    for (int last = corners.Count - 1, j = Math.Min(i + 5, last); j > i; j--)
+                    {
+                        if (!(j == last && within is { } place ? OwnLineClear(place, corners[i]) : LineClear(corners[j], corners[i]))) continue;
+                        corners.RemoveRange(i + 1, j - i - 1);
+                        break;
+                    }
             corners.Reverse();
             bool found = reached || !TerrainLineBlocked(_start, _goal);
             return new(corners, reached, found, false);
@@ -591,13 +605,39 @@ public static class Poe2Pathfinder
         bool LineClear((int X, int Y) a, (int X, int Y) b)
         {
             foreach (var (x, y) in ClientPathfinder.Line(a, b))
-            {
-                if (_size != -1 && _size >= WalkAt(x, y)) return false;
-                if (!InWindow(x, y)) return false;
-                ref var n = ref _nodes[Index(x, y)];
-                if (n.Gen == _gen && (n.Flags & Closed) != 0 && (n.Flags & Blocked) != 0) return false;
-            }
+                if (!OnLine(x, y)) return false;
             return true;
+        }
+
+        bool OnLine(int x, int y)
+        {
+            if (_size != -1 && _size >= WalkAt(x, y)) return false;
+            if (!InWindow(x, y)) return false;
+            ref var n = ref _nodes[Index(x, y)];
+            return n.Gen != _gen || (n.Flags & Closed) == 0 || (n.Flags & Blocked) == 0;
+        }
+
+        // 1.0's 0x1421b9e20 and 0x1421d6770: the line to a corner from where a walking mover is inside its cell. It starts at the cell
+        // of that line nearest the mover's own (the cells between the two are asked too) and takes the cell under it at each step.
+        bool OwnLineClear((double X, double Y) place, (int X, int Y) to)
+        {
+            float sx = (float)place.X, sy = (float)place.Y, wx = to.X - sx, wy = to.Y - sy, square = wx * wx + wy * wy;
+            if (!(square > 0)) return LineClear(_start, to);
+            float along = (wx * (_start.X - sx) + wy * (_start.Y - sy)) / square;
+            int x = (int)MathF.Floor(sx + wx * along + 0.5f), y = (int)MathF.Floor(sy + wy * along + 0.5f);
+            for (var c = _start; c != (x, y); c = (c.X + Math.Sign(x - c.X), c.Y + Math.Sign(y - c.Y)))
+                if (!OnLine(c.X, c.Y)) return false;
+            bool steep = Math.Abs(to.Y - y) > Math.Abs(to.X - x);
+            var (a, b, endA, endB, sa, sb) = steep ? (y, x, to.Y, to.X, sy, sx) : (x, y, to.X, to.Y, sx, sy);
+            int step = a < endA ? 1 : -1;
+            float whole = MathF.Abs(endA - sa), slope = (endB - sb) * (1f / whole);
+            float at = sb - slope * (Math.Abs(endA - a) - whole) + (slope > 0 ? 0.49f : 0.5f);
+            for (; ; a += step)
+            {
+                if (!(steep ? OnLine(b, a) : OnLine(a, b))) return false;
+                if (a == endA) return true;
+                b = (int)MathF.Floor(at += slope);
+            }
         }
 
         // 0x141d1d070: the straight line from start to goal crosses ground too narrow for the mover.
@@ -624,6 +664,8 @@ public static class Poe2Pathfinder
         // 0x1445deeb8).
         readonly List<(int X, int Y)> _coarse = [];
         readonly List<float> _coarseLength = [];
+        // The bodies by their tile, as the terrain lists them: a miss asks for the bodies round thousands of cells.
+        readonly ILookup<(int X, int Y), Body>? _byTile = bodies.Count == 0 ? null : bodies.ToLookup(b => (b.X / Tile, b.Y / Tile));
         int _gen;
 
         int WalkAt(int x, int y) => (uint)x < (uint)area.Width && (uint)y < (uint)area.Height ? area.Walk(x, y) : 0;
@@ -647,16 +689,17 @@ public static class Poe2Pathfinder
         // cells, d² < (mover + body size)²).
         bool InBody(int x, int y)
         {
+            if (_byTile is null) return false;
             int r = bodySize - 1 + area.LargestBody;
             int tx0 = Math.Min(Math.Max((x - r) / Tile, 0), area.TilesWide), ty0 = Math.Min(Math.Max((y - r) / Tile, 0), area.TilesHigh);
             int tx1 = Math.Min(Math.Max((x + r) / Tile + 1, 0), area.TilesWide), ty1 = Math.Min(Math.Max((y + r) / Tile + 1, 0), area.TilesHigh);
-            foreach (var b in bodies)
-            {
-                int bx = b.X / Tile, by = b.Y / Tile;
-                if (bx < tx0 || bx >= tx1 || by < ty0 || by >= ty1) continue;
-                int dx = b.X - x, dy = b.Y - y, reach = Math.Max(bodySize + 1 + b.Size, 1) - 1;
-                if ((uint)(dx * dx + dy * dy) < (uint)(reach * reach)) return true;
-            }
+            for (int ty = ty0; ty < ty1; ty++)
+                for (int tx = tx0; tx < tx1; tx++)
+                    foreach (var b in _byTile[(tx, ty)])
+                    {
+                        int dx = b.X - x, dy = b.Y - y, reach = Math.Max(bodySize + 1 + b.Size, 1) - 1;
+                        if ((uint)(dx * dx + dy * dy) < (uint)(reach * reach)) return true;
+                    }
             return false;
         }
 

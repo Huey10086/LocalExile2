@@ -29,6 +29,7 @@ public sealed partial class InstanceSessionPoe2
         public int Side;
         public required MonsterWalk Walk;
         public (int X, int Y)? Goal;
+        public double LegAsked = double.NaN;
         public required Poe2CosmeticLooks.PetType Type;
     }
 
@@ -89,7 +90,7 @@ public sealed partial class InstanceSessionPoe2
             _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => !keys.Contains(s.Key) && !oldKeys.Contains(s.Key)), .. stats] };
             _cosmeticStats = stats;
             CosmeticLog?.Invoke($"stats: {string.Join(", ", stats.Select(s => $"{s.Key}={s.Value}"))}");
-            foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow([.. _player.Stats ?? [], .. gone]))) yield return m;
+            foreach (var m in SheetUpdate([.. _player.Stats ?? [], .. gone])) yield return m;
         }
         if (pickedSlot is null or Poe2CosmeticLooks.PetSlot1 or Poe2CosmeticLooks.PetSlot2)
             foreach (var m in RespawnPets(table, worn)) yield return m;
@@ -105,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld) player = Walk.Cell(_petClock);
         foreach (var (slot, type) in table.Pets(worn))
         {
-            if (!PetObjectPoe2.CanSerialize(type.Components, type.SharedTimers))
+            if (!PetObjectPoe2.CanSerialize(type.Components))
             {
                 CosmeticLog?.Invoke($"pet {type.Type}: components {string.Join(", ", type.Components)} not written, not spawned");
                 continue;
@@ -119,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
             };
             _pets.Add(pet);
             var obj = new PetObjectPoe2(cell.X, cell.Y, PlayerId, type.Components,
-                SharedStates: [.. type.SharedStates.Select(s => s.Default)]);
+                SharedStates: [.. type.SharedStates.Select(s => s.Default)], SharedTimers: type.SharedTimers);
             CosmeticLog?.Invoke($"pet 0x{pet.Id:x} {type.Type} (Pet row {type.Row}, slot {slot}) at ({cell.X}, {cell.Y})");
             yield return InstanceProtocolPoe2.CreateObject(pet.Id, InstanceEntities.ObjectTypeHash(type.Type), obj.Blob());
         }
@@ -145,7 +146,7 @@ public sealed partial class InstanceSessionPoe2
     /// server teleports a left-behind pet to its owner: five pet .ot files handle Positioned.on_position_set "when
     /// forced-teleported to owner" / "when teleported to owner" (TriceratopsPet, LightningTriceratopsPet,
     /// JusticeGriffonFoalPet, GiantRat, OtterPet/Otters). Its distance is not in the client; this one is the client's own
-    /// snap distance for a 0x64 (dist² ≥ 0x844, 0x1421593c8), chosen by the user (2026-12-01).</summary>
+    /// snap distance for a 0x64 (dist² ≥ 0x844, 0x1421593c8), chosen by a tester (2026-12-01).</summary>
     public const double PetTeleport = 46;
 
     // A pet left behind put beside its owner: its walk stopped first (a 0x64 stop leaves the position alone; without it the
@@ -153,12 +154,17 @@ public sealed partial class InstanceSessionPoe2
     // .ot's on_position_set answers. It follows again from there.
     private IEnumerable<byte[]> TeleportPetToOwner(SpawnedPet pet, (int X, int Y) spot, double now)
     {
-        if (pet.Walk.Stop(now) is { } stop) yield return SendWalk(pet.Id, pet.Walk, stop, now);
-        pet.Walk.Place(spot, now);
-        pet.Walk.Synced(now);
         pet.Goal = null;
         CosmeticLog?.Invoke($"pet 0x{pet.Id:x}: {PetTeleport} cells or more behind, put beside the player at ({spot.X}, {spot.Y})");
-        yield return InstanceMovementPoe2.Teleport(pet.Id, spot.X, spot.Y);
+        return PutWalkerAt(pet.Id, pet.Walk, spot, now);
+    }
+
+    private IEnumerable<byte[]> PutWalkerAt(uint id, MonsterWalk walk, (int X, int Y) cell, double now)
+    {
+        if (walk.Stop(now) is { } stop) yield return SendWalk(id, walk, stop, now);
+        walk.Place(cell, now);
+        walk.Synced(now);
+        yield return InstanceMovementPoe2.Teleport(id, cell.X, cell.Y);
     }
 
     // Each tick: a pet PetTeleport or more from the player is put beside it; one farther than PetLeash walks (0x64, as a
@@ -168,9 +174,13 @@ public sealed partial class InstanceSessionPoe2
         _petClock = now;
         if (_pets.Count == 0) yield break;
         var player = Walk.Cell(now);
+        var ahead = PlayerAhead(player, now);
         foreach (var pet in _pets)
         {
-            if (pet.Walk.Tick(now) is { } arrived) { pet.Goal = null; yield return SendWalk(pet.Id, pet.Walk, arrived, now); }
+            // From leg to leg without a stop while she moves (InstanceSessionPoe2.ChaseLegs.cs).
+            bool on = WalksOnAtLegEnd(pet.Walk, ref pet.LegAsked, now)
+                && Distance(pet.Walk.Cell(now), PetSpot(ahead, pet.Side)) >= pet.Walk.Speed * ShortestLegSeconds;
+            if (!on && pet.Walk.Tick(now) is { } arrived) { pet.Goal = null; yield return SendWalk(pet.Id, pet.Walk, arrived, now); }
             var at = pet.Walk.Cell(now);
             if (Distance(at, player) >= PetTeleport)
             {
@@ -178,8 +188,8 @@ public sealed partial class InstanceSessionPoe2
                 continue;
             }
             if (pet.Goal is null && Distance(at, player) <= PetLeash) continue;
-            var goal = PetSpot(player, pet.Side);
-            if (pet.Goal is { } g && Distance(g, goal) < 3 && pet.Walk.Walking) continue;
+            var goal = PetSpot(ahead, pet.Side);
+            if (!on && pet.Goal is { } g && Distance(g, goal) < 3 && pet.Walk.Walking) continue;
             pet.Goal = goal;
             var next = _walkable is { } walkable ? GridPath.Next(walkable, at, goal, 1, body: 1) : goal;
             pet.Walk.Speed = PetSpeed();

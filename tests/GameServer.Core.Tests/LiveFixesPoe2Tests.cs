@@ -35,24 +35,31 @@ public class LiveFixesPoe2Tests
     public void Waypoint_variants_are_waypoints(string type, bool waypoint) =>
         Assert.Equal(waypoint, new ServerObjectPoe2(type, 0, 0, ["Positioned"]).IsWaypoint);
 
+    /// <summary>What older builds saved of the lit checkpoints lights nothing, and a save of something else leaves it in the
+    /// file as it was.</summary>
     [Fact]
-    public void Lit_checkpoints_are_kept_per_area_with_the_character()
+    public void Checkpoints_an_older_build_saved_stay_in_the_save()
     {
-        var accounts = new AccountService(new JsonAccountStore(null));
-        var account = accounts.Register("checkpointer", "hunter2").Value!;
-        accounts.CreateCharacter(account.Id, "Lighter", CharacterClass.Witch);
+        string folder = Directory.CreateTempSubdirectory("poe2checkpoints").FullName;
+        try
+        {
+            string file = Path.Combine(folder, "accounts.json");
+            var store = new JsonAccountStore(file);
+            var accounts = new AccountService(store);
+            accounts.CreateCharacter(accounts.Register("checkpointer", "hunter2").Value!.Id, "Lighter", CharacterClass.Witch);
+            store.UpdateCharacter(store.FindCharacter("Lighter")! with
+            {
+                Poe2Checkpoints = [new(16240, [-1]), new(39029, [0, 3], 2), new(53098, [1, 0], 2, 3157105881)],
+            });
+            string Saved() => System.Text.Json.JsonSerializer.Serialize(
+                new AccountService(new JsonAccountStore(file)).FindCharacter("Lighter")!.Poe2Checkpoints);
+            string before = Saved();
 
-        accounts.SetCheckpoints("Lighter", 0x9875, [0, 2]);
-        accounts.SetCheckpoints("Lighter", 0xcf6a, [1]);
-        var c = accounts.SetCheckpoints("Lighter", 0x9875, [0, 2, 3]).Value!;
+            new AccountService(new JsonAccountStore(file)).SetLastArea("Lighter", new SavedAreaPoe2(39029, 2));
 
-        Assert.Equal([new SavedCheckpointsPoe2(0xcf6a, [1]), new SavedCheckpointsPoe2(0x9875, [0, 2, 3])],
-            c.Poe2Checkpoints!.Select(e => e with { Lit = [.. e.Lit] }), new CheckpointsComparer());
-    }
-
-    sealed class CheckpointsComparer : IEqualityComparer<SavedCheckpointsPoe2>
-    {
-        public bool Equals(SavedCheckpointsPoe2? a, SavedCheckpointsPoe2? b) => a!.Area == b!.Area && a.Lit.SequenceEqual(b.Lit);
-        public int GetHashCode(SavedCheckpointsPoe2 o) => o.Area;
+            Assert.Equal(before, Saved());
+            Assert.Contains("3157105881", before);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 }

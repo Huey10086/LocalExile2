@@ -17,6 +17,10 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
     /// innocence_overlap_cc_v01_01.tmd, whose projectile triangle lands on the other side without it).</summary>
     public bool Mirror { get; init; }
 
+    /// <summary>The text form's scale field, which the doodad's collision takes too (seen on the client's own map of MapCrossing: its statues close
+    /// more or fewer cells than their hulls at scale 1). Version 6 of the binary form has one too, version 5 none.</summary>
+    public float Scale { get; init; } = 1;
+
     /// <summary>The virtual model the client registers for the record: "&lt;.tdt folder&gt;/&lt;record name&gt;.ao"
     /// (not in the bundle index; Agents/docs/protocol/08-area-transitions.md §5). A text .tmd record without a name gives
     /// the model's whole path as its first string instead (Act 3's slum_sewer_entrance_battlefront.tmd: the recorder
@@ -28,28 +32,33 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
         return (slash < 0 ? "" : tdtPath[..(slash + 1)]) + Name + ".ao";
     }
 
-    /// <summary>The model of a waypoint or a transition the record places: the record's own .ao when it names one, else
-    /// <see cref="VirtualModel"/>. A record can have a name, a mesh and its own .ao: Ogham Manor's waypoint
-    /// (Manor_Entrance_01.tmd), Manor_Waypoint_01.ao. The client registers neither the virtual .ao nor "&lt;mesh&gt;;&lt;.ao&gt;"
-    /// for it, and a name it does not know stops it on the loading screen (build 27491293, tried live).</summary>
-    public string OwnModel(string tdtPath) => Animation is { Length: > 0 } own ? own : VirtualModel(tdtPath);
-
-    /// <summary>The name of the model the PoE2 client builds for the record when it loads the tile's .tmd: for a record
-    /// with a mesh, <c>"&lt;mesh&gt;;&lt;.ao&gt;"</c> (<see cref="VirtualModel"/> as the .ao), else the .ao itself.
-    /// <para>The .tmd record callback <c>0x141d0ec60</c> keeps every record's model handle in its 0x58-byte entry
-    /// (+0x38), whatever the record's type: with a mesh (+0x50) through <c>0x141d3b4b0</c>, which names the model
-    /// mesh + ";" + .ao and builds it as a virtual .ao (<c>Metadata/FmtParent</c>, <c>fmt_table</c> = the mesh,
-    /// registered under the name less ".ao" only while <c>0x141d3a920</c> constructs it); without one through the plain
-    /// loader <c>0x140bcfc00</c>. Both look the name up in the same resource cache (hash <c>0x1421a55c0</c>, seed
-    /// <c>0xde59dbf86f8bd67c</c>). The Animated creation reader (<c>0x141db3d80</c>, flags bit 0 without bit 1) loads its
-    /// string with <c>0x140bcfc00</c>, so a server object finds a mesh record's model only under that name, while its
-    /// tile is loaded; the record's .ao alone is no file and stops the client ("… is non-virtual and does not have a
-    /// physical file", <c>0x142638250</c>). The walk-map captures hold these names for the client's own doodads
-    /// (G1_2 seed 1: <c>Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao</c>,
-    /// the Clearfell copy of the camp's notice, typed Doodad there). The .ao part of a record that names none (a name
-    /// only: the binary form, the Grim Tangle's <c>boss_01_REPLACE_storyglyph</c>) is taken to be the virtual
-    /// <c>&lt;.tdt folder&gt;/&lt;name&gt;.ao</c>, which the client's record +0x30 was not traced to hold.</para></summary>
-    public string ClientModel(string tdtPath) => Mesh.Length > 0 ? Mesh + ";" + VirtualModel(tdtPath) : VirtualModel(tdtPath);
+    /// <summary>The name of the model the PoE2 client holds for the record while the tile is loaded: the only string a server
+    /// object placed by the record may carry in Animated. Read from build 27491293:
+    /// <list type="number">
+    /// <item>The .ao is the record's own (<c>ao_type</c>, <see cref="Animation"/>), without one
+    /// "&lt;.tdt folder&gt;/&lt;asset_name&gt;.ao" (<c>0x142d9c4a0</c>).</item>
+    /// <item>If that .ao is a file (<c>0x14120ccf0</c>), it is the model and the mesh is dropped (the callback
+    /// <c>0x14217d2f0</c> loads it with the plain loader <c>0x1405d2a80</c>): the Tomb of the Consort's wall chests are
+    /// <c>Metadata/Chests/GraveyardDungeonChests/TombWallChest_01.ao</c> although their records name a mesh too.</item>
+    /// <item>Else the client builds a virtual .ao from the mesh and caches it as "&lt;mesh.fmt&gt;;&lt;.ao&gt;"
+    /// (<c>0x1420719d0</c>, parent <c>Metadata/FmtParent</c>), and from an "sm;ast[;third]" mesh as "ast;sm;.ao"
+    /// (<c>0x142072690</c>) or "ast;sm;third,.ao" (<c>0x1420721f0</c>).</item>
+    /// </list>
+    /// <para>The Animated creation reader looks its string up in the same cache and otherwise loads it as a file, so any
+    /// other name ends the client ("… is non-virtual and does not have a physical file"; live 2026-12-24 with the wall
+    /// chest's mesh in front of its real .ao). The camp's notice is a virtual one:
+    /// <c>Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao</c>.</para>
+    /// <para>Ogham Manor's waypoint (Manor_Entrance_01.tmd) has a name, a mesh and its own .ao, Manor_Waypoint_01.ao, a file: a
+    /// server object with the virtual .ao or "&lt;mesh&gt;;&lt;.ao&gt;" stops the client on the loading screen (tried live).</para></summary>
+    /// <param name="exists">Whether the game files hold a path.</param>
+    public string ClientModel(string tdtPath, Func<string, bool> exists)
+    {
+        string ao = Animation is { Length: > 0 } own ? own : VirtualModel(tdtPath);
+        if (Mesh.Length == 0 || exists(ao)) return ao;
+        if (Mesh.EndsWith(".fmt", StringComparison.OrdinalIgnoreCase)) return Mesh + ";" + ao;
+        var parts = Mesh.Split(';');
+        return $"{parts.ElementAtOrDefault(1)};{parts[0]};" + (parts.Length > 2 && parts[2].Length > 0 ? parts[2] + "," : "") + ao;
+    }
 }
 
 /// <summary><c>.tmd</c> (tile metadata, version 5): u8 version, u32 count, count × 36-byte records (f32 x, f32 y, f32 z,
@@ -65,9 +74,10 @@ public static partial class TileObjectFile
         if (data.Length < 5) throw new InvalidDataException(".tmd too short");
         byte version = data[0];
         if (version is not (5 or 6)) throw new InvalidDataException($".tmd version {version} (only 5 and 6 are known)");
-        // Version 6 (PoE2, the Grimtangle's thickwall CvWW_01.tmd): f32 x, y, z, the rotation as a quaternion (qx, qy,
-        // qz, qw; the angle is 2·atan2(qz, qw), as the text form's angle and quaternion agree), the same four string
-        // offsets and a byte, taken to be the flip; 45 bytes. No flags field.
+        // Version 6 (PoE2, the Grimtangle's thickwall CvWW_01.tmd): f32 x, y, z, the turns about the three axes in radians, a
+        // scale, the same four string offsets and a byte, taken to be the flip; 45 bytes. No flags field. Not a quaternion: in
+        // all 616 records of 1.0's 91 files the seventh number is 1 while the sixth is π/2, 3π/2 or 2π, and the client's map of
+        // MapDocks has HarbourEdge_StSM_02's bollard at the sixth. That the seventh is the scale is inferred (it is 1 everywhere).
         int size = version == 6 ? RecordSize6 : RecordSize;
         int count = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data[1..]));
         int tableAt = 5 + count * size;
@@ -91,8 +101,8 @@ public static partial class TileObjectFile
             float F(int o) => BinaryPrimitives.ReadSingleLittleEndian(r.AsSpan(o));
             uint U(int o) => BinaryPrimitives.ReadUInt32LittleEndian(r.AsSpan(o));
             objects[i] = version == 6
-                ? new TileObject(F(0), F(4), F(8), 0, 2 * MathF.Atan2(F(20), F(24)), Str(U(28)) ?? "", Str(U(32)) ?? "", Str(U(36)) ?? "", Str(U(40)))
-                    { Mirror = r[44] != 0 }
+                ? new TileObject(F(0), F(4), F(8), 0, F(20), Str(U(28)) ?? "", Str(U(32)) ?? "", Str(U(36)) ?? "", Str(U(40)))
+                    { Mirror = r[44] != 0, Scale = F(24) }
                 : new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(20)) ?? "", Str(U(24)) ?? "", Str(U(28)) ?? "", Str(U(32)));
         }
         return objects;
@@ -125,7 +135,7 @@ public static partial class TileObjectFile
                 : ((t[0].Float + 0.5f) * TilePlacement.WorldPerCell, (t[1].Float + 0.5f) * TilePlacement.WorldPerCell);
             int z = hasPos ? 5 : 3;
             objects.Add(new TileObject(x, y, t[z].Float, 0, t[z + 1].Float, t[q + 1].Text, t[q + 2].Text, t[q + 3].Text,
-                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float)) { Mirror = !legacy && t[z + 6].Float != 0 });
+                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float)) { Mirror = !legacy && t[z + 6].Float != 0, Scale = legacy ? 1 : t[z + 7].Float });
         }
         return objects;
     }

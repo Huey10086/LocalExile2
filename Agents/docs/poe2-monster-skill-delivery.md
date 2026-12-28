@@ -1,10 +1,11 @@
 # PoE2 monster skills: how each one's effect is delivered
 
-Every skill a regular monster can use with `Game_POE2_MONSTER_SKILLS=1` (the 1107 GrantedEffects entries of
-`data/poe2/monster-skills.json`, 202 varieties), by how its effect reaches the screen and what the server sends for it.
-Steam build 26744644, 2026-12-04. The table is generated: `python scripts/re/poe2/monster_skill_delivery.py` (with
-`POE2_BUNDLES`; it mirrors `Poe2MonsterSkills.MoveOf`). The client findings behind it are in PORTING-POE2.md, "Hit timing
-from animation data": *Released effects* and *Monster projectiles and other delivered effects*.
+Every skill a regular monster can use with `Game_POE2_MONSTER_SKILLS=1` (the 1129 GrantedEffects entries of
+`data/poe2/monster-skills.json`, 205 varieties), by how its effect reaches the screen and what the server sends for it.
+Steam build 26744644, 2026-12-09. The table is generated: `python scripts/re/poe2/monster_skill_delivery.py` (with
+`POE2_BUNDLES`; it mirrors `Poe2MonsterSkills.MoveOf`, and reads `data/poe2/monster-weapons.json` for the varieties that
+hold a bow, whose default attack is a shot). The client findings behind it are in PORTING-POE2.md, "Hit timing
+from animation data": *Released effects* and *Monster projectiles and other delivered effects*, and "Monster weapons".
 
 ## Choosing an attack in range
 
@@ -31,6 +32,25 @@ geometry-based charge impacts keep their existing placement.
 
 The player's own minions (`*PlayerSummoned`) appear in the file but fight through `InstanceSessionPoe2.MinionSkills.cs`,
 not a kit.
+
+## Who keeps its distance
+
+A monster tagged "ranged" or "caster" with a shot stands off at its range (ours: the monsters' AI files are not in the client). One that
+is tagged "melee" too, has a melee attack, and whose every shot has a cooldown walks up and swings in between
+(`Poe2MonsterSkills.MeleeClosesIn`, on; `Game_POE2_MELEE_CLOSES_IN=0` turns it off), and shoots from wherever its swing reaches.
+Inferred from the one description found,
+web:poe2spectrewiki.com/vaal-axeman-details of the Vaal Axeman: "Axe throw is very low damage, they prefer melee." It changes the
+Bloodrite Guard with the flail (G3_12, MapSunTemple), the Forgotten Crawler (G5_7), the
+Unearthed Soldier (Expedition sub-areas), the Vaal Axemen (G3_16), the Viper Legionnaire (G3_14, MapOverlook, MapVaalCity; he dashes in
+anyway) and the Regurgitating Vulture (G2_8). An immobile monster (the Flesh Larva) is left as it was.
+
+A "caster" that is no "melee" monster, has no bow and no other blow or thrown weapon, and has a projectile spell free of cooldown casts it
+from afar and swings only within 7 cells (`Poe2MonsterSkills.CasterBolts`, on; `Game_POE2_CASTER_BOLTS=0` turns it off). Before, its swing
+reached as far as its MaximumAttackDistance: the Risen Rattlers (G1_8, G1_9) struck from 55 cells without anything to see and never cast. Inferred:
+that it prefers the spell. Ours: the 7 cells, the MaximumAttackDistance of the Risen Rattler without a weapon (`GraveSkeletonUnarmed`, the same
+clip) and the commonest one of the monsters that only strike. 30 of 2046 varieties change (`CasterBoltsPoe2Tests` lists them). The bolt is sent
+as every other monster's (`monster_projectile_spell`); the client has not been filmed with these kinds casting. Not changed, though their data has a far swing and a bolt
+too: those tagged "ranged" alone (the Spiked Ray, 26 cells), "melee" too (the Risen Tale-woman, 32) or not at all (the Flesh Scrapers, 25).
 
 ## Every skill
 
@@ -252,7 +272,7 @@ not a kit.
 | Bramble Hulk (`BrambleHulk1`) | `BrambleHulkSlam` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 994 (sector, 30 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Bramble Hulk (`BrambleHulk1`) | `BrambleHulkAllyEnrage` | move | `execute_geal` (ExecuteGEAL) | cast area | action (no damage) | the action plays; nothing else to deliver |
 | Bramble Hulk (`BrambleHulk1`) | `BrambleHulkSlamLeap` | move | `dash_attack_to_target` (DashAttackToTarget) | body move | dash | moves the monster (estimate / 0x1dd) |
-| Bramble Hulk (`BrambleHulk1`) | `BrambleHulkSlamTriggered` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 994 (sector, 30 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Bramble Hulk (`BrambleHulk1`) | `BrambleHulkSlamTriggered` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 994 (sector, 30 cells), named in the record; the leap's landing (inferred), so not picked: the leap sets it off |
 | The Brambleghast (`CarnivorousPlantEaterOldForestCampaignSTANDALONE`) | `MeleeAtAnimationSpeedBoss` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | The Brambleghast (`CarnivorousPlantEaterOldForestCampaignSTANDALONE`) | `GTAzmeriCarnivorousPlantVineCascade` | move | `geometry_trigger` (GeometryTrigger) | cast area | area (slam at reach) | server circle at the contact; the class's own drawing not traced |
 | The Brambleghast (`CarnivorousPlantEaterOldForestCampaignSTANDALONE`) | `CarnivorousPlantOrbProjectile` | move | `oshabi_orb_projectile` (OshabiOrbProjectile) | action | area (spell) | server circle at the contact; what the action fires is not traced |
@@ -293,7 +313,7 @@ not a kit.
 | Cultist Brute (`PictBigMale`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Cultist Brute (`PictBigMale`) | `MeleeAtAnimationSpeedAzmeriBigPictSweep` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Cultist Brute (`PictBigMale`) | `GAAzmeriPict2HFabricationSlam` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 980 (circle, 13 cells), named in the record; server hit in it (Poe2GeometryAttack) |
-| Cultist Archer (`PictFemaleBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Cultist Archer (`PictFemaleBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Cultist Archer (`PictFemaleBow`) | `AzmeriPictBowRainOfSpores` | move | `rain_of_spores` (RainOfSpores) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Cultist Archer (`PictFemaleBow`) | `MPWAzmeriPictBowSnipe` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Cultist Archer (`PictFemaleBow`) | `SOAzmeriPictBowSpore` | part | `spawn_object` (SpawnObject) | spawned object | part of a move | gap: the object is not spawned |
@@ -541,6 +561,26 @@ not a kit.
 | Ignagduk, the Bog Witch (`IgnagdukBogWitchCampaignSTANDALONE`) | `GPSIgnagdukBoneSpearBig` | part | `geometry_projectiles_spell` (GeometryProjectiles) | projectile | part of a move | client-drawn; server hits as part of a move |
 | Ignagduk, the Bog Witch (`IgnagdukBogWitchCampaignSTANDALONE`) | `GSIgnagdukStaffSlam` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1980 (circle, 20 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Ignagduk, the Bog Witch (`IgnagdukBogWitchCampaignSTANDALONE`) | `SOIgnagdukEffigyStandAlone` | part | `spawn_object` (SpawnObject) | spawned object | part of a move | gap: the object is not spawned |
+| Invisible (`MDGoldCrushLavaEdge`) | `MDForgeBossWaves1` | move | `move_daemon` (MoveDaemon) | cast area | not used (no damage, no cooldown) | not used by the server |
+| Invisible (`MDGoldCrushLavaEdge`) | `MDForgeBossWaves2` | move | `move_daemon` (MoveDaemon) | cast area | not used (no damage, no cooldown) | not used by the server |
+| Invisible (`MDGoldCrushLavaEdge`) | `MDForgeBossWaves3` | move | `move_daemon` (MoveDaemon) | cast area | not used (no damage, no cooldown) | not used by the server |
+| Invisible (`MDGoldCrushLavaEdge`) | `MDForgeBossWaves4` | move | `move_daemon` (MoveDaemon) | cast area | not used (no damage, no cooldown) | not used by the server |
+| Invisible (`MDGoldCrushLavaSunder`) | `GSForgeMasterSunderDamage` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1742 (rectangle, 8 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDPerennialKingObsidianStorm_`) | `GSPerennialKingObsidianStormContactDamage` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1717 (circle, 12 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDRitualWendigoBossFistSlamMothball`) | `GSRitualWendigoBossMothBallBurst` | move | `geometry_spell` (GeometrySpell) | cast area | area (spell) | the client's shape: GeometryAttack row 2574 (circle, 15 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDRitualWendigoCorridorMothball`) | `GSRitualWendigoBossCorridorBallBurst` | move | `geometry_spell` (GeometrySpell) | cast area | area (spell) | the client's shape: GeometryAttack row 2582 (circle, 15 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDSharkBossFin`) | `EAASharkBossBurrowedFinSinkTelegraph` | move | `empty_action_attack` (EmptyActionAttack) | action | area (slam at reach) | server circle at the contact; what the action fires is not traced |
+| Invisible (`MDSharkBossFin`) | `EAASharkBossBurrowedFinRaise` | move | `empty_action_attack` (EmptyActionAttack) | action | area (slam at reach) | server circle at the contact; what the action fires is not traced |
+| Invisible (`MDTangmazuSpammableSpell`) | `GSTangmazuBasicSpammableDamage` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 2533 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDTangmazuSpammableSpell`) | `GSTangmazuBasicSpammableImpact` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 2534 (circle, 9 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDTitanBossLaserTarget`) | `GSTitanBossLaserImpact` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1664 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueBallLightning`) | `GSVaalStatueBossLaserImpacts` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueBallLightning`) | `TBVaalStatueBossBallLasers` | part | `trigger_beam` (TriggerBeam) | cast area | part of a move | server circle at the contact; the class's own drawing not traced |
+| Invisible (`MDVaalBossStatueBallLightning`) | `GSVaalStatueBossLaserImpactsFrequent` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueLaserCrissCrossTarget`) | `GSVaalStatueBossLaserImpacts` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueLaserCrissCrossTarget`) | `GSVaalStatueBossLaserImpactsFrequent` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueLaserTarget`) | `GSVaalStatueBossLaserImpacts` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Invisible (`MDVaalBossStatueLaserTarget`) | `GSVaalStatueBossLaserImpactsFrequent` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1401 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Death Knight (`DeathKnight1`) | `DeathKnightSlamEAA` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 1528 (circle, 21 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Death Knight (`DeathKnight1`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Death Knight (`DeathKnightNecropolis`) | `DeathKnightSlamEAA` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 1528 (circle, 21 cells), named in the record; server hit in it (Poe2GeometryAttack) |
@@ -581,14 +621,14 @@ not a kit.
 | Decrepit Mercenary (`InfectedMercenaryAxeShieldExecutionerMinion`) | `EASInfectedMercArenaTaunt` | move | `empty_action_spell` (EmptyActionSpell) | action | action (no damage) | the action plays; nothing else to deliver |
 | Decrepit Mercenary (`InfectedMercenaryAxeShieldExecutionerMinion`) | `ExecutionerMinionLeapSlam` | move | `leap_slam` (LeapSlam) | body move | dash | moves the monster (estimate / 0x1dd) |
 | Decrepit Mercenary (`InfectedMercenaryAxe__`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
-| Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `MPWInfectedMercenarySnipe` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `MPWInfectedMercenaryMinigun` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `BurstShotArmourPiercingBoltMonster` | move | `fragmentation_rounds` (CrossbowBurstShot) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `BurstShotIncendiaryBoltMonster` | move | `incendiary_shot` (CrossbowBurstShot) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `RapidShotIncendiaryBoltMonster` | move | `rapid_shot` (CrossbowRapidShot) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Decrepit Mercenary (`InfectedMercenaryCrossbow`) | `GAInfectedMercIncendiaryBoltImpact` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1657 (circle, 11 cells), named in the record; server hit in it (Poe2GeometryAttack) |
-| Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `DTTExecutionerMinionsJumpToArena` | move | `dash_to_target` (DashToTarget) | body move | dash | moves the monster (estimate / 0x1dd) |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `MPWInfectedMercIncendiaryBolt` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `GAInfectedMercIncendiaryBoltImpact` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1657 (circle, 11 cells), named in the record; server hit in it (Poe2GeometryAttack) |
@@ -597,7 +637,7 @@ not a kit.
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `GTInfectedMercIncendiaryBolt` | move | `geometry_trigger` (GeometryTrigger) | cast area | not used (no damage, no cooldown) | not used by the server |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `GCEInfectedMercIncendiaryBolt` | part | `monster_cast_ground_effect_location` (CastGroundEffect) | ground effect | part of a move | server ground object (Game_POE2_GROUND_EFFECTS=1) |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowExecutionerMinion`) | `GTInfectedMercIncendiaryBoltPostFight` | move | `geometry_trigger` (GeometryTrigger) | cast area | not used (no damage, no cooldown) | not used by the server |
-| Decrepit Mercenary (`InfectedMercenaryCrossbowIncin`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Decrepit Mercenary (`InfectedMercenaryCrossbowIncin`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowIncin`) | `BurstShotIncendiaryBoltMonster` | move | `incendiary_shot` (CrossbowBurstShot) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowIncin`) | `RapidShotIncendiaryBoltMonster` | move | `rapid_shot` (CrossbowRapidShot) | cast area | area (ranged) | server circle at the contact; the class's own drawing not traced |
 | Decrepit Mercenary (`InfectedMercenaryCrossbowIncin`) | `MPWInfectedMercenarySnipeIncin` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
@@ -686,6 +726,7 @@ not a kit.
 | Ghost Cannon (`CaptainRothBossCannon`) | `GACaptainRothGhostCannonImpact` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1267 (circle, 12 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Ghost Cannon (`CaptainRothBossCannon`) | `GACaptainRothGhostCannonImpactWall` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1448 (circle, 12 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Ghost Cannon (`CaptainRothBossCannon`) | `GACaptainRothGhostCannonImpactFloor` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1449 (circle, 12 cells), named in the record; server hit in it (Poe2GeometryAttack) |
+| Volatile Core (`CaptainRothBossWave`) | `GSCaptainRothWaveDamage` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1975 (rectangle, 24 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Skullslinger (`PitifulFabrication01`) | `MPWAzmeriPitifulFabricationSkullThrow` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Ribrattle (`PitifulFabrication02`) | `AzmeriFabricationDespair` | move | `despair` (ChaosWeakness) | curse | curse (action only) | action only; the curse is not applied |
 | Ribrattle (`PitifulFabrication02`) | `AzmeriFabricationTemporalChains` | move | `temporal_chains` (TemporalChains) | curse | curse (action only) | action only; the curse is not applied |
@@ -842,17 +883,17 @@ not a kit.
 | Dread Servant (`SkeletonGolemancer`) | `GSSkelemancerGhostflameImpact` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 1632 (circle, 6 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Dread Servant (`SkeletonGolemancer`) | `SkelemancerSkelenado` | part | `monster_spark` (Spark) | projectile | part of a move | client-drawn; server hits as part of a move |
 | Skeletal Cobra (`SandSkeletonSnake`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
-| Ancient Ezomyte (`RustedSoldierBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Ancient Ezomyte (`RustedSoldierBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Ancient Ezomyte (`RustedSoldierBow`) | `MPWMonsterLightningArrow` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Ancient Ezomyte (`RustedSoldierBow`) | `GSMonsterLightningArrow` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1969 (circle, 9 cells), named in the record; server hit in it (Poe2GeometryAttack) |
-| Ancient Ezomyte (`RustedSoldierCrossbow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Ancient Ezomyte (`RustedSoldierCrossbow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Ancient Ezomyte (`RustedSoldierCrossbow`) | `MPWMonsterLightningArrow` | move | `monster_projectile_weapon` (MonsterProjectileWeapon) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Ancient Ezomyte (`RustedSoldierCrossbow`) | `GSMonsterLightningArrow` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1969 (circle, 9 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Ancient Ezomyte (`RustedSoldierOneHandSword`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Ancient Ezomyte (`RustedSoldierOneHandSwordBoss`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Ancient Ezomyte (`RustedSoldierOneHandSwordShield`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Ancient Ezomyte (`RustedSoldierOneHandSwordShieldBoss_`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
-| Risen Rattler (`GraveSkeletonBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
+| Risen Rattler (`GraveSkeletonBow`) | `MeleeAtAnimationSpeedBow` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Risen Rattler (`GraveSkeletonCasterFire`) | `MPSBasicSkeletonProjectileFire` | move | `monster_projectile_spell` (MonsterProjectileSpell) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
 | Risen Rattler (`GraveSkeletonCasterFire`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Risen Rattler (`GraveSkeletonCasterLightning`) | `MPSBasicSkeletonProjectileLightning` | move | `monster_projectile_spell` (MonsterProjectileSpell) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
@@ -865,7 +906,7 @@ not a kit.
 | Fungal Rattler (`FungalZombieOneHandSword`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Fungal Rattler (`FungalZombieOneHandSwordShield`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Risen Maraketh (`MarakethSkeletonUnarmedSnakeBossMinion`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
-| Skeletal Sniper (`SkeletonArcherPlayerSummoned`) | `MinionMeleeBow` | move | `melee` (Melee) | melee | melee | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
+| Skeletal Sniper (`SkeletonArcherPlayerSummoned`) | `MinionMeleeBow` | move | `melee` (Melee) | projectile (a bow: the projectile class of Melee) | projectile | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
 | Skeletal Sniper (`SkeletonArcherPlayerSummoned`) | `GasShotSkeletonSniperMinion` | move | `sniper_gas_shot` (SniperGasShot) | cast area | area (slam at reach) | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
 | Skeletal Arsonist (`SkeletonArsonistPlayerSummoned`) | `FireBombSkeletonMinion` | move | `fire_grenade` (Grenade) | mortar | not used (no damage, no cooldown) | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
 | Skeletal Arsonist (`SkeletonArsonistPlayerSummoned`) | `DestructiveLinkSkeletonBombadierMinion` | move | `bombadier_destructive_link` (BombadierDestructiveLink) | cast area | area (slam at reach) | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
@@ -1030,6 +1071,7 @@ not a kit.
 | Zicoatl, Warden of the Core (`VaalStatueBossCampaignSTANDALONE`) | `GTTriangleSlamEdgeBlasts` | move | `geometry_trigger` (GeometryTrigger) | cast area | not used (no damage, no cooldown) | not used by the server |
 | Zicoatl, Warden of the Core (`VaalStatueBossCampaignSTANDALONE`) | `EASVaalStatueBossSnakeBarrageBwd` | move | `empty_action_spell` (EmptyActionSpell) | action | not used (no damage, no cooldown) | not used by the server |
 | Zicoatl, Warden of the Core (`VaalStatueBossCampaignSTANDALONE`) | `EASVaalStatueBossDoubleJab` | move | `empty_action_spell` (EmptyActionSpell) | action | not used (no damage, no cooldown) | not used by the server |
+| Invisible (`BloodPool`) | `GSBloodPoolSpike` | part | `geometry_spell` (GeometrySpell) | cast area | part of a move | the client's shape: GeometryAttack row 2271 (circle, 5 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Viper Legionnaire (`ViperLegionnaireShieldNapuatzi`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Viper Legionnaire (`ViperLegionnaireShieldNapuatzi`) | `EASViperLegionnaireShieldTurnLeft` | move | `empty_action_spell` (EmptyActionSpell) | action | not used (no damage, no cooldown) | not used by the server |
 | Viper Legionnaire (`ViperLegionnaireShieldNapuatzi`) | `EASViperLegionnaireShieldTurnRight` | move | `empty_action_spell` (EmptyActionSpell) | action | not used (no damage, no cooldown) | not used by the server |
@@ -1106,8 +1148,8 @@ not a kit.
 | Frost Wraith (`WraithSpookyCold`) | `GraveyardGhostDashToTarget` | move | `dash_to_target` (DashToTarget) | body move | dash | moves the monster (estimate / 0x1dd) |
 | Frost Wraith (`WraithSpookyCold`) | `GraveyardGhostDashToTargetFar` | move | `dash_to_target` (DashToTarget) | body move | dash | moves the monster (estimate / 0x1dd) |
 | Lightning Wraith (`WraithSpookyLightning`) | `SpookyGhostLightningBounce` | move | `monster_projectile_spell` (MonsterProjectileSpell) | projectile | projectile | client-drawn; server shot timed at the contact, hit names the action's clone |
-| Undertaker (`CoffinWretch1`) | `CoffinWretchBabySoulrend1` | move | `monster_soulrend` (MonsterSoulrend) | projectile | not used (no damage, no cooldown) | not used by the server |
-| Undertaker (`CoffinWretch1`) | `CoffinWretchBabySoulrend2` | move | `monster_soulrend` (MonsterSoulrend) | projectile | not used (no damage, no cooldown) | not used by the server |
+| Undertaker (`CoffinWretch1`) | `CoffinWretchBabySoulrend1` | move | `monster_soulrend` (MonsterSoulrend) | projectile | projectile | client-drawn; server shot timed at the contact, leaves its damage over time (no hit damage in its stat set) |
+| Undertaker (`CoffinWretch1`) | `CoffinWretchBabySoulrend2` | move | `monster_soulrend` (MonsterSoulrend) | projectile | projectile | client-drawn; server shot timed at the contact, leaves its damage over time (no hit damage in its stat set) |
 | Burdened Wretch (`StatueWretch`) | `BurdenedWretchSlam` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 988 (rectangle, 68 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Burdened Wretch (`StatueWretch`) | `BurdenedWretchSlamCloseRange` | part | `geometry_attack` (GeometryAttack) | cast area | part of a move | the client's shape: GeometryAttack row 1148 (rectangle, 24 cells), named in the record; server hit in it (Poe2GeometryAttack) |
 | Bearer of Penitence (`StatueWretchElite`) | `BurdenedWretchSlamUnique` | move | `geometry_attack` (GeometryAttack) | cast area | area (slam at reach) | the client's shape: GeometryAttack row 988 (rectangle, 68 cells), named in the record; server hit in it (Poe2GeometryAttack) |
@@ -1143,3 +1185,20 @@ not a kit.
 | Drowned (`LumberingDrownedUnarmedHighAggroRangeMiller`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Drowned (`LumberingDrownedUnarmedPhysics`) | `MeleeAtAnimationSpeed` | move | `melee` (Melee) | melee | melee | hit at the clip's contact |
 | Raised Zombie (`PlayerSummonedZombie_`) | `MinionMeleeStep` | move | `melee` (Melee) | melee | melee | the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit |
+
+## Actions that end the client without a contact
+
+Read from the 1.0 client (build 27491293): the event lookup 0x14207dc40 returns null when the clip has no event of the asked name. These
+action classes take the first `contact` (0x9b8d) and use its time or its place without a test, so without a clip, or with a clip that has no
+contact, the client ends. `Poe2ActionStart.ReadsOneContact` names them; the server drops such a skill from the moves of a boss or monster,
+which goes on with its other moves (`ActionsHaveAnimationsPoe2Tests`).
+
+| Read | Action classes (ActiveSkills Id) | Ours |
+|---|---|---|
+| at the start, of the clip that ends the channel (AnimationEnd of the skill's own Animation) | ChannelledSlam (`supercharged_slam`, 0x1417b01a0) | Supercharged Slam: every end clip has its contact. The Executioner's ExecutionerChannelledSlam has no Animation, so no clip: **crashed the client on 2026-12-27 (0x1420fe9af)**, never started now. SuperchargedSlamRogueExileWarrior1: its Animation is the player's; its clips are not in our table |
+| at the start, of the clip that plays | FlameDash (`flame_dash`, 0x141729310), IceStrike (`frost_blades`, 0x14179c410), BindSpectre (`bind_spectre`, 0x1415e5790), MtxCoinFlip (`mtx_coin_flip`, 0x141fb5bd0), DoubleCry (0x1416f7d00, no skill has it) | Bind Spectre: every clip has it; no monster has one |
+| later in the action | Comet, VerisiumComet (`comet`, `his_foul_emergence`, `skyfall`), ShatteringPalm, WindPalm, FreezingSalvo, MagneticSalvo, FrostDarts, RollingMagma, ComboKnifeThrow, DarkEffigyProjectile, FreezingPulse, BoneSpear (`bonestorm`), MortarInCone, MortarWithGroundEffects, FireMortar, OshabiOrbProjectile | MastodonNecroMeteor (contact 570 ms), CarnivorousPlantOrbProjectile and its fire form (2804 ms): kept. MarakethUndeadPriestRollingMagma: judged by the clip its key falls back to |
+| later, of an action that something else triggers | AncestralCryProjectile, TriggeredMoltenShower, TriggeredVolcanicEruption, LeapingAxeCatch | not covered by the rule: which clip they read was not traced |
+
+Not every caller could be traced to a class: 209 of the 1135 action types have no constructor the scan found, and it looks only for `contact`.
+Projectile skills with `distribute_projectiles_over_contact_points` are a case of their own (`Poe2ActionStart.ReadsContacts`).

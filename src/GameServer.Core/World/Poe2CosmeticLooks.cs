@@ -72,6 +72,9 @@ public sealed class Poe2CosmeticLooks
 
     public Look? Of(uint hash) => _looks.GetValueOrDefault(hash);
 
+    /// <summary>The object types of the pets.</summary>
+    public IEnumerable<PetType> PetTypes => _looks.Values.Select(l => l.Pet).OfType<PetType>();
+
     static readonly Lazy<Poe2CosmeticLooks> Loaded = new(() => Load());
 
     /// <summary>The table in <see cref="DefaultPath"/>, loaded on first use.</summary>
@@ -117,13 +120,13 @@ public sealed class Poe2CosmeticLooks
 
     /// <summary>The character screen's records (0x15 / 0x11 Data, <see cref="Protocol.Login.CharacterPreviewPoe2"/>, the
     /// same record as the model's) dressed in a saved character's worn cosmetics when <see cref="Enabled"/>; else as
-    /// they are. The account's ownership is not checked again: a pick is only saved for an owned cosmetic.</summary>
+    /// they are. Last, quivers and arrows go to the slots the client gives them (<see cref="Poe2QuiverLooks"/>). The account's ownership is not checked again: a pick is only saved for an owned cosmetic.</summary>
     public static IReadOnlyList<VisibleItem> DressPreview(IReadOnlyList<VisibleItem> preview, IEnumerable<Accounts.SavedCosmeticPoe2>? worn,
-        Poe2CosmeticLooks? table = null)
+        Poe2CosmeticLooks? table = null, Poe2QuiverLooks? quivers = null)
     {
-        if (table is null && !Enabled) return preview;
-        var pairs = (worn ?? []).Select(w => (w.Slot, w.Hash)).ToList();
-        return pairs.Count == 0 || preview.Count == 0 ? preview : (table ?? Current).Dress(preview, pairs);
+        var pairs = table is null && !Enabled ? [] : (worn ?? []).Select(w => (w.Slot, w.Hash)).ToList();
+        return (quivers ?? Poe2QuiverLooks.Current).Place(
+            pairs.Count == 0 || preview.Count == 0 ? preview : (table ?? Current).Dress(preview, pairs));
     }
 
     /// <summary>The cosmetic-only visual slots the worn cosmetics fill (what <see cref="Dress"/> adds a record for).</summary>

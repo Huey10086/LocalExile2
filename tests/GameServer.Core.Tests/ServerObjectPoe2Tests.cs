@@ -1,5 +1,5 @@
-using GameServer.Core.Protocol;
 using System.Text;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -43,14 +43,31 @@ public class ServerObjectPoe2Tests
         Assert.Equal(Poe2Build.Is101 ? "020100" : "020000", Convert.ToHexString(b[^3..]));
     }
 
+    // The interlude's DjinnOrder: Stats, Life and Actor without a Monster. At life 0 the client's Actor reader wants a
+    // death's data, so the type is left out until the file gives its base_maximum_life.
+    [Fact]
+    public void An_npc_with_a_life_is_written_with_its_files_maximum_life()
+    {
+        Poe2ServerObjects.ObjectType type = new("Metadata/NPC/Four_Interlude/Part2/DjinnOrder",
+            ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Buffs", "Life", "Pathfinding", "Actor"]);
+        Assert.Contains("Life", Poe2ServerObjects.LeftOut(type));
+
+        type = type with { MaximumLife = 100 };
+        Assert.Null(Poe2ServerObjects.LeftOut(type));
+        byte[] b = Poe2ServerObjects.Of(type, 1, 2).Blob();
+        // From the end: the tasks' byte, the Actor's 40 without skills, and the Life, whose first u32 is the current life.
+        int life = b.Length - 1 - 40 - (107 + Poe2Build.LifeExtra);
+        Assert.Equal(100u, BitConverter.ToUInt32(b, life));
+    }
+
     [Fact]
     public void Types_with_a_component_the_server_cannot_write_are_not_serialized()
     {
         Assert.True(ServerObjectPoe2.CanSerialize(NpcComponents));
-        Assert.False(ServerObjectPoe2.CanSerialize([.. NpcComponents, "ControlZone"]));   // an NPC with a zone (RenlyIntro is let through by its path)
+        Assert.False(ServerObjectPoe2.CanSerialize([.. NpcComponents, "Sector"]));
         Assert.False(ServerObjectPoe2.CanSerialize(["Animated", "Positioned"]));          // Positioned comes first
         Assert.False(ServerObjectPoe2.CanSerialize([]));
-        Assert.Throws<ArgumentException>(() => new ServerObjectPoe2("x", 0, 0, ["Positioned", "ControlZone"]).Blob());
+        Assert.Throws<ArgumentException>(() => new ServerObjectPoe2("x", 0, 0, ["Positioned", "Sector"]).Blob());
     }
 
     [Fact]
@@ -92,10 +109,33 @@ public class ServerObjectPoe2Tests
         // A flag inside a Delay is not set as the script runs (QuestWalkthroughPoe2TestsSong has when).
         Assert.Empty(roots.ScriptFlags);
         Assert.Equal(["UnaGrimTangleOpenRoots"], roots.StartFlags);
+        Assert.Equal([("GrimTangleRootsUnblocked", 8.0)], roots.DelayedFlags);
         Assert.Equal(["A", "B"], new NpcTalk(2, "Quests", Script: "SetQuestFlag(A); Delay( 1, { SetQuestFlag(C); } ); triggerer.SetQuestFlag( B );").ScriptFlags);
         Assert.True(roots.FinishesChat);
         Assert.False(new NpcTalk(16, "Quests", Script: "DirtyTransition();").FinishesChat);
         Assert.Empty(new NpcTalk(1, "Gossip").ScriptFlags);
+        Assert.Equal(["CanopyQuestReceived"], new NpcTalk(1, "Quests", Script: "triggerer.SetQuestFlag( CanopyQuestReceived );").ScriptFlags);
+    }
+
+    [Fact]
+    public void A_talks_session_and_party_flags_are_set_too()
+    {
+        var talk = new NpcTalk(0, "", Script: "SetSessionQuestFlag( SeenNow ); triggerer.Delay( 44, { SetSessionQuestFlag( TransferencePartiallyComplete1 ); } ); SetPartyQuestFlag( Party ); SetQuestFlagForAll( All );");
+        Assert.Equal(["SeenNow", "Party", "All"], talk.ScriptFlags);
+        Assert.Equal([("TransferencePartiallyComplete1", 44.0)], talk.DelayedFlags);
+    }
+
+    [Theory]
+    // NPCTalk 163 of 1.0, in ForEachPlayer and IfQuestFlagSet.
+    [InlineData("ForEachPlayer( ( player ) { IfQuestFlagSet( player, M, (){ player.SetQuestFlag( A ); } ); } ); Delay( 2.0, {ForEachOfType( \"R\", (){ DirtyStateMachine(); } );}); Delay( 8.0, { ForEachPlayer( ( player ) { IfQuestFlagSet( player, M, (){ player.SetQuestFlag( B ); } ); } ); } );", "A", "B=8")]
+    [InlineData("triggerer.FinishNPCChat();  SetStateTo(depart, 1); Delay( 3.4, { triggerer.SetQuestFlag( AoifeHide ); } );", "", "AoifeHide=3.4")]
+    [InlineData("Delay( 4, { SetQuestFlag( A ); Delay(5, { SetQuestFlag( B ); } ); } ); SetQuestFlag( C );", "C", "A=4,B=9")]
+    [InlineData("Delay( 1, { SetQuestFlag( NEVER_SET ); } );", "", "")]
+    public void A_flag_set_inside_a_delay_comes_after_it(string script, string atOnce, string later)
+    {
+        var talk = new NpcTalk(0, "Quests", Script: script);
+        Assert.Equal(atOnce, string.Join(",", talk.StartFlags));
+        Assert.Equal(later, string.Join(",", talk.DelayedFlags.Select(f => FormattableString.Invariant($"{f.Flag}={f.Seconds}"))));
     }
 
     [Fact]
@@ -109,7 +149,7 @@ public class ServerObjectPoe2Tests
               "talk":[{"index":0,"category":"Gossip","requires":[],"excludes":[],"start":["UnaIntroduced"],"finish":"UnaIntroduced","script":""},
                       {"index":21,"category":"BuyItems","requires":[],"excludes":[],"start":[],"finish":null,"script":""},
                       {"index":2,"category":"Gossip","requires":["Met-Renly"],"excludes":["IronCountKilled"],"start":[],"finish":"UnaRenlyGossipSeen","script":"triggerer.FinishNPCChat();"}]},
-             {"id":"Metadata/NPC/Four_Act1/OtherZoneNpc","components":["Positioned","Animated","NPC","StateMachine","ControlZone"],"model":null,"sharedStates":[],"questFlagStates":[],"talk":[]}
+             {"id":"Metadata/NPC/Four_Act1/OtherZoneNpc","components":["Positioned","Animated","NPC","StateMachine","Sector"],"model":null,"sharedStates":[],"questFlagStates":[],"talk":[]}
             ]
             """);
         try
@@ -140,7 +180,7 @@ public class ServerObjectPoe2Tests
             Assert.Equal([1], o.SharedStates);
             Assert.Equal(una.Talks.Keys.Order(), o.Talks.Keys.Order());
             Assert.Equal([0], o.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).SharedStates);
-            Assert.Contains(notes, n => n.Contains("OtherZoneNpc") && n.Contains("ControlZone"));
+            Assert.Contains(notes, n => n.Contains("OtherZoneNpc") && n.Contains("Sector"));
         }
         finally { File.Delete(path); }
     }

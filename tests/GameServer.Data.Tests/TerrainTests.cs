@@ -41,6 +41,17 @@ public class TerrainTests
             "Metadata/MiscellaneousObjects/Doodad", "Metadata/Test/Fire.ao"));
 
     [Fact]
+    public void A_doubled_slash_stays_in_the_name()
+    {
+        // The client's tile hash is over the name as the list writes it (its log for G4_2_2 seed 2: 2707790435). Only the
+        // file lookup joins the slashes (GameIndex.Normal, Poe2BundleTests).
+        const string set = "Metadata/Terrain/Gallows/Act4/4_2_2/tiles.tst";
+        Assert.Equal("Metadata/Terrain/Shipwrecks//Bypass.tdt", TerrainText.Resolve(set, "Metadata/Terrain/Shipwrecks//Bypass.tdt"));
+        Assert.Equal("Metadata/Terrain/Shipwrecks/Bypass.tdt", TerrainText.Resolve(set, @"Metadata\Terrain\Shipwrecks\Bypass.tdt"));
+        Assert.Equal("Metadata/Terrain/Gallows/Act4/4_2_2/Rooms//a.arm", TerrainText.Resolve(set, "Rooms//a.arm"));
+    }
+
+    [Fact]
     public void Tmd_records_and_string_table()
     {
         var objects = TileObjectFile.Parse(TownTmd);
@@ -102,19 +113,29 @@ public class TerrainTests
     public void A_PoE2_records_client_model_pairs_its_mesh_with_its_ao()
     {
         // Metadata/Terrain/Woods/Lumbermill/Encampment_01.tmd: the camp's "Proclamation" (ClearfellPosting1), a mesh
-        // record. The client holds its model as "<mesh>;<.ao>" (0x141d0ec60 → 0x141d3b4b0), the name the G1_2 capture
+        // record. The client holds its model as "<mesh>;<.ao>" (0x14217d2f0 → 0x1420719d0), the name the G1_2 capture
         // records for the Clearfell copy of the same record; the .ao alone is no file.
         const string text = "version 8\r\n277 203 0 -151.711 -1.30899 0 0 -0.608758 0.793356 0 1 " +
             "\"Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao\" \"\" " +
             "\"Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt\" \"Metadata/NPC/Four_Act1/ClearfellPosting1\" 0\r\n" +
             // Metadata/Terrain/Woods/GrimTangle/thickwall/CcSS_glyph_01.tmd: GrimTangleGlyph1, no mesh: its own .ao.
             "47 18 1 516.011 197.823 0 -2.26203 0 0 0.904845 -0.425741 1 1 \"Metadata/Terrain/Doodads/Woods/Graveyard/GraveEdge04.ao\" " +
-            "\"\" \"\" \"Metadata/NPC/Four_Act1/GrimTangleGlyph1\"\r\n";
+            "\"\" \"\" \"Metadata/NPC/Four_Act1/GrimTangleGlyph1\"\r\n" +
+            // The Tomb of the Consort's wall chest, .../Tombs/Features/WallChest_02.tmd: a mesh, and an .ao that is a file.
+            "16 10 1 179.132 110.87 -83.009 0 -0 0 0 1 0 1 \"Metadata/Chests/GraveyardDungeonChests/TombWallChest_01.ao\" \"WallChest_02_WallChest2\" " +
+            "\"Art/Models/Terrain/Woods/Tiles/GraveyardDungeons/Tombs/Features/WallChest_02_WallChest2.fmt\" " +
+            "\"Metadata/Chests/GraveyardDungeonDungeonChests/TombWallChest_01\"\r\n";
+        bool Exists(string path) => path is "Metadata/Terrain/Doodads/Woods/Graveyard/GraveEdge04.ao" or "Metadata/Chests/GraveyardDungeonChests/TombWallChest_01.ao";
         var objects = TileObjectFile.Parse([0xff, 0xfe, .. Encoding.Unicode.GetBytes(text)]);
         Assert.Equal("Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao",
-            objects[0].ClientModel("Metadata/Terrain/Woods/Lumbermill/Encampment_01.tdt"));
+            objects[0].ClientModel("Metadata/Terrain/Woods/Lumbermill/Encampment_01.tdt", Exists));
         Assert.Equal("Metadata/Terrain/Doodads/Woods/Graveyard/GraveEdge04.ao",
-            objects[1].ClientModel("Metadata/Terrain/Woods/GrimTangle/thickwall/CcSS_glyph_01.tdt"));
+            objects[1].ClientModel("Metadata/Terrain/Woods/GrimTangle/thickwall/CcSS_glyph_01.tdt", Exists));
+        const string tomb = "Metadata/Terrain/Woods/GraveyardDungeons/Feature/Tomb_WallChest_02.tdt";
+        Assert.Equal("Metadata/Chests/GraveyardDungeonChests/TombWallChest_01.ao", objects[2].ClientModel(tomb, Exists));
+        // A split mesh's virtual model (0x142072690, 0x1420721f0).
+        Assert.Equal("a.ast;a.sm;b.ao", (objects[2] with { Animation = "b.ao", Mesh = "a.sm;a.ast" }).ClientModel(tomb, Exists));
+        Assert.Equal("a.ast;a.sm;a.amd,b.ao", (objects[2] with { Animation = "b.ao", Mesh = "a.sm;a.ast;a.amd" }).ClientModel(tomb, Exists));
     }
 
     [Fact]

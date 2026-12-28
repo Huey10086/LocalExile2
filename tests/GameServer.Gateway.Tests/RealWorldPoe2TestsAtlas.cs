@@ -11,10 +11,10 @@ namespace GameServer.Gateway.Tests;
 public sealed partial class RealWorldPoe2TestsHubUnlock
 {
     // Continue from the actual Doryani conversation. The local Atlas uses chat, not the client panel.
-    void FirstWaystone(string stage, string[] flags)
+    void FirstWaystone(string[] flags)
     {
         const string name = "Waystone";
-        string Data(string file) => Path.Combine(stage, file);
+        string Data(string file) => LocalStage.Of(file);
         var types = Poe2Items.Load(Data(Poe2Items.DefaultPath));
         var stone = Assert.Single(types.Values, t => t.WaystoneTier == 1);
         var hub = Poe2Endgame.Hub!;
@@ -37,7 +37,7 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
         var allocations = pathToDex.Select(n => Poe2Passives.Encode(n, n == pathToDex[0] ? (ushort)0 : dex)).ToArray();
         var sheet = Poe2CharacterStats.For(ranger, 65, passives.Modifiers(allocations.Select(Poe2Passives.Decode)));
         Assert.True(sheet.Dexterity >= bow.Requirements!.Dexterity);
-        var thresholds = Poe2Experience.LoadExperience(Data("data"));
+        var thresholds = Poe2Experience.LoadExperience(Path.GetFullPath("../..", Path.GetDirectoryName(Data(Poe2Items.DefaultPath))!) + "/data");
         var folder = Directory.CreateTempSubdirectory("le2-waystone-");
         string path = Path.Combine(folder.FullName, "character.db");
         static byte[] Chat(string command) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(command).U8(0).ToArray();
@@ -124,8 +124,7 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
                 var active = town.EnteringMap;
                 Assert.NotNull(active);
                 Assert.Equal(active.Hash, town.LeavingTo);
-                Assert.Equal(6, active.PortalsLeft);
-                Assert.Equal(5, Poe2Endgame.OpenOf(name)!.PortalsLeft);
+                Assert.Same(active.Run, Poe2Endgame.OpenOf(name)!.Run);
                 Assert.DoesNotContain(town.MainInventory, e => e.Item.TypeHash == stone.Hash);
                 Assert.DoesNotContain(service.FindCharacter(name)!.Items!, e => e.TypeHash == stone.Hash);
                 var run = Program.Poe2EndgameRun("test", name, null, active.Hash, active.Seed, 1);
@@ -140,20 +139,18 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
                 Assert.Equal(expected, state.Revealed.Select(n => n.Id).Except(initial).Order());
                 session.Handle(Chat("/atlas hub"), now + 1);
                 Assert.Equal(hub.Hash, session.LeavingTo);
-                Assert.Equal(5, Poe2Endgame.OpenOf(name)!.PortalsLeft);
+                Assert.Same(active.Run, Poe2Endgame.OpenOf(name)!.Run);
             }
 
-            // A reconnect keeps an open run in this Gateway. Its portals are volatile across a restart.
+            // A reconnect keeps an open run in this Gateway. Its instance is volatile across a restart.
             using var reopened = new SaveDatabase(path);
             var accounts = new AccountService(new SqliteAccountStore(reopened));
             var back = Join(accounts);
             Assert.DoesNotContain(back.MainInventory, e => e.Item.TypeHash == stone.Hash);
             Assert.True(Poe2Endgame.OpenOf(name)!.Completed);
             Assert.True(Poe2Endgame.StateOf(name)!.IsCompleted(node.Id));
-            Assert.Equal(5, Poe2Endgame.OpenOf(name)!.PortalsLeft);
             back.Handle(Chat("/atlas enter"), 1);
             Assert.Equal(1UL, back.EnteringMap!.Instance);
-            Assert.Equal(4, Poe2Endgame.OpenOf(name)!.PortalsLeft);
             Assert.Equal(back.EnteringMap.Hash, back.LeavingTo);
 
             Poe2Endgame.Reset();
@@ -195,18 +192,22 @@ public sealed partial class RealWorldPoe2Tests
                 BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == session.MonsterId(0))) continue;
             var pos = session.MonsterCell(0, now);
             var start = session.Walk.Cell(now);
-            // Retreat during the windup, shoot after clearing melee range and step back before the next swing.
+            // Retreat during the windup, shoot after clearing melee range (he moves up during the swing) and step back before the next one.
             swings++;
             var retreat = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }
-                .Select(d => Enumerable.Range(0, 16).Select(i => (X: start.X + i * d.Item1, Y: start.Y + i * d.Item2)).ToList())
+                .Select(d => Enumerable.Range(0, 31).Select(i => (X: start.X + i * d.Item1, Y: start.Y + i * d.Item2)).ToList())
                 .Where(line => line.All(p => map.Layout.Walkable!(p.X, p.Y)))
                 .MaxBy(line => Distance(line[^1], pos));
             Assert.NotNull(retreat);
+            double swung = now;
             Walk(session, retreat, ref now);
-            session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponAttackId:X8}0400FF08{session.MonsterId(0):X8}{pos.X:X8}{pos.Y:X8}"), now);
-            session.Handle(Convert.FromHexString("01AC00"), now);
-            // 627 ms covers the 833 ms bow's release point and leaves time to walk back.
-            for (int tick = 0; tick < 19; tick++) session.Tick(now += .033);
+            // Two arrows of the 833 ms bow. Back only after the swing's contact, 2.29 s into his clip.
+            for (int shot = 0; shot < 2; shot++)
+            {
+                session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponAttackId:X8}0400FF08{session.MonsterId(0):X8}{pos.X:X8}{pos.Y:X8}"), now);
+                session.Handle(Convert.FromHexString("01AC00"), now);
+                for (double until = shot == 0 ? now + .85 : swung + 2.4; now < until;) session.Tick(now += .033);
+            }
             retreat.Reverse();
             Walk(session, retreat, ref now);
         }

@@ -29,7 +29,7 @@ public class Client101Poe2Tests
 
         var tags = Poe2Gems.WithSupports(table, supports).Tags(gem);
 
-        Assert.Equal([0, Poe2Build.Is101 ? 14 : 13], tags);
+        Assert.Equal([0, Poe2Build.Is100 ? 14 : 13], tags);     // 14 on all 304 attack gems of 1.0.0's and of 1.0.1's data
         Assert.Equal(Poe2SkillKinds.Element.Fire, Poe2SkillKinds.ElementsOfTags(tags));
     }
 
@@ -43,14 +43,14 @@ public class Client101Poe2Tests
         Assert.Equal(0, checkpoint[^2]);
     }
 
-    /// <summary>Client 1.0.1's Armour and Map read nothing. A byte too many in an item on the ground moves the object's
+    /// <summary>The 1.0 clients' Armour and Map read nothing (0.5.5's did). A byte too many in an item on the ground moves the object's
     /// last two: the interaction byte is taken for the task count, and the client stops with "Buffer Underflow".</summary>
     [Theory]
     [InlineData("Armour", 1)]
     [InlineData("Map", 3)]
-    public void Armour_and_map_items_have_no_data_of_their_own_on_1_0_1(string component, int before)
+    public void Armour_and_map_items_have_no_data_of_their_own_since_1_0(string component, int before)
     {
         const int header = 6;   // u32 type, u16 flags
-        Assert.Equal(header + (Poe2Build.Is101 ? 0 : before), new Item(1, [component], 0).Payload().Length);
+        Assert.Equal(header + (Poe2Build.Is100 ? 0 : before), new Item(1, [component], 0).Payload().Length);
     }
 }

@@ -7,7 +7,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// 0x14252e190) advances the objects by 0 while the pause state (S→C 0x1fe, world +0x8c0) is set, so its walks, animations and
 /// buff times wait too, and nothing has to be sent again afterwards. The callers' clock (the Gateway's, seconds since the
 /// session began) becomes the game's once, where they come in: <see cref="Handle"/>, <see cref="Tick"/>,
-/// <see cref="DueTick"/> and <see cref="PlayerDueAt"/>, which also turns its answer back. Every other time in the session, and
+/// <see cref="DueTick"/>, <see cref="ReleasesBy"/> and <see cref="PlayerDueAt"/>, which also turns its
+/// answer back. (What waits behind an action's start, <c>AfterStarts</c>, goes by the callers' clock.) Every other time in the session, and
 /// every other method that takes one, is the game's: a timer needs nothing of its own for a pause.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -26,7 +27,7 @@ public sealed partial class InstanceSessionPoe2
     private void SetPaused(bool paused, double now)
     {
         if (paused == (_pausedAt is not null)) return;
-        if (paused) (observationTime, _pausedAt) = (GameTime(now), now);
+        if (paused) (observationTime, _pausedAt) = (Math.Max(observationTime, GameTime(now)), now);
         else (_pausedSeconds, _pausedAt) = (now - observationTime, null);
     }
 }

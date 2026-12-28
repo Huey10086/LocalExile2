@@ -57,7 +57,7 @@ public sealed partial class InstanceSessionPoe2
             return ReAimHeld(absolute.SkillId, (absolute.X - from.X, absolute.Y - from.Y), now);
         }
         if (ReadReleaseSkill(message) is uint letGo) ReleaseQueuedUse(letGo);
-        if (ReadReleaseSkill(message) is uint key && (_held?.SkillId == key || _heldCast?.SkillId == key))
+        if (ReadReleaseSkill(message) is uint key && (_held?.SkillId == key || _heldCast?.SkillId == key || InStance(now) && _stance!.From == key))
         {
             _held = null;
             return ReleaseRegistered(now);
@@ -103,7 +103,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Whether the player is on the way to the object clicked (exits are walked to as a Move without its button).
-    private bool WalksToObject => _pickup is not null || _talk is not null || _chestAction is not null || _portalWalk is not null
+    private bool WalksToObject => _pickup is not null || _talk is not null || _chestAction is not null || _portalWalk is not null || _exitWalk is not null
         || _clickPath is not null && !_clickHeld;
 
     // A use re-sent while the button is held, of the skill held: the hold's next action goes at what it names (a live
@@ -111,6 +111,8 @@ public sealed partial class InstanceSessionPoe2
     // skill, or an object that is not a live monster (an item, an NPC, a chest).
     private IReadOnlyList<byte[]>? HeldContinuation(UseSkillPoe2 use, double now)
     {
+        // The key that holds the stance, sent again as the cursor moves: the stance goes on.
+        if (InStance(now) && _stance!.From == use.SkillId && InstanceHeldPoe2.IsContinuation(use)) return [];
         if (!QueueHeldContinuations || !InstanceHeldPoe2.IsContinuation(use) || _held is not { } held || held.SkillId != use.SkillId) return null;
         int? monster = use.TargetId is uint t ? MonsterIndex(t) : null;
         if (use.TargetId is not null && monster is null) return null;
@@ -119,7 +121,38 @@ public sealed partial class InstanceSessionPoe2
         _held = held with { Target = monster is not null ? use.TargetId : null, Aim = aim };
         if (_heldCast is { } cast && cast.SkillId == use.SkillId)
             _heldCast = cast with { Aim = aim, From = from, Now = now, Target = _held.Target, Monster = monster };
-        return [];
+        return SteerRampage(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), now) ?? SteerCharge(use.SkillId, (from.X + aim.Item1, from.Y + aim.Item2), monster, now) ?? [];
+    }
+
+    // The next cast of a held curse or mark, null for another skill: the client sends one use for the whole hold and no further press (live
+    // 2026-12-26, Despair), as with the attacks and spells. A curse whose target died goes on where it fell; a mark without a target,
+    // or either without its mana, ends the hold.
+    private IReadOnlyList<byte[]>? HeldCurse(HeldUse held, double now)
+    {
+        var kind = SkillKind(held.SkillId)?.Info.Kind;
+        if (kind is not (Poe2SkillKinds.Kind.Curse or Poe2SkillKinds.Kind.Mark)) return null;
+        if (!_skillCooldowns.Ready(held.SkillId, RepeatsCooldown(held.SkillId), now)) return [];     // the hold waits for it
+        uint? target = held.Target is uint t && MonsterIndex(t) is not null ? t : null;
+        var aim = held.Aim;
+        if (held.Target is uint gone && target is null && MonsterSlot(gone) is int i)
+        {
+            var (fell, player) = (MonsterCell(i, now), Walk.Cell(now));
+            aim = (fell.X - player.X, fell.Y - player.Y);
+        }
+        _held = null;                                                        // the use holds it again when it goes through
+        if (target is null && kind == Poe2SkillKinds.Kind.Mark) return [];
+        return UseSkillKind(new UseSkillPoe2(held.SkillId, held.Flags, 0, 0, target, aim.X, aim.Y), now) ?? [];
+    }
+
+    // Whether only a press uses this skill, not the key held on (one press = one use): what the data marks so
+    // (InstantNoRepeatWhenHeld), and what a use of it switches or orders: a persistent buff, a banner, an Invocation,
+    // Raging Spirits, persistent minions. No data says the latter; repeated every 67 ms, a switch would go off again
+    // before the key is up (live 2026-12-26, 27 of 43 Spirit gems). The other skills go on while the key is held.
+    private bool PressOnly(uint skillId)
+    {
+        if (HandSkillOf(skillId) is { } second) return second.Effect.Effect.Is(InstanceHeldPoe2.NoRepeatWhenHeld);
+        return GemOf(skillId)?.Gem.Effect.Is(InstanceHeldPoe2.NoRepeatWhenHeld) == true
+            || SkillKind(skillId)?.Info.Kind is Poe2SkillKinds.Kind.Persistent or Poe2SkillKinds.Kind.RagingSpirits or Poe2SkillKinds.Kind.PersistentMinion;
     }
 
     // A re-aim onto an object (0x1aa, 0x1a7): a live monster becomes the hold's target; anything else is a re-aim at its
@@ -141,7 +174,7 @@ public sealed partial class InstanceSessionPoe2
             }
             return retarget;
         }
-        return [.. retarget, .. SteerApproach(skillId, aim, now)];
+        return [.. retarget, .. SteerCharge(skillId, cell, monster, now) ?? SteerApproach(skillId, aim, now)];
     }
 
     /// <summary>Whether a re-aim onto another monster during the held skill's action answers with S→C 0x1cb (env
@@ -159,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
     /// (<c>[[+0x1d0]+0x3f0]+0xa8</c>, SetTarget 0x1401a3510 → its vtable +0x168 0x1401a55f0 → Targetable 0x1417e96e0 /
     /// 0x1417e9b00), which no server message sets. No log has ever carried a 0x1cb (the 2026-11-30 "worse" session had
     /// no 0x1aa at all: its stopped hold was the heavy stun, fixed since); see PORTING-POE2.md, "Held retarget".</summary>
-    public static bool RetargetHeldActions { get; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_RETARGET") == "1";
+    public static bool RetargetHeldActions { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_RETARGET") == "1";
 
     /// <summary>This session's <see cref="RetargetHeldActions"/> (tests turn it on for one session).</summary>
     public bool RetargetHeld { get; set; } = RetargetHeldActions;
@@ -173,25 +206,32 @@ public sealed partial class InstanceSessionPoe2
         if (!RetargetHeld || now >= _attackFreeAt) return [];
         uint? before = _held is { } held && held.SkillId == skillId ? held.Target
             : _heldCast is { } cast && cast.SkillId == skillId ? cast.Target : objectId;
-        return before == objectId ? [] : [InstanceHeldPoe2.ActionTarget(PlayerId, cell.X, cell.Y)];
+        return before == objectId ? [] : [InstanceHeldPoe2.ActionTarget(PlayerId, cell.X, cell.Y, _clientSequence)];
     }
 
     // A re-aim (0x1a8, 0x1a9, 0x1a6) of the skill held: its behaviour's ReAim, else the hold's aim at the ground and the
-    // approach of a melee attack steered (a re-aim gets no answer).
+    // approach of a melee attack steered (a re-aim gets no answer), or a running charge (InstanceSessionPoe2.WarriorShields.cs), which gets one.
     private IReadOnlyList<byte[]> ReAimHeld(uint skillId, (int X, int Y) aim, double now)
     {
         if (ReAimRegistered(skillId, aim, now) is { } reAimed) return reAimed;
         if (_held is { Target: null } held && held.SkillId == skillId) _held = held with { Aim = aim };
-        return SteerApproach(skillId, aim, now);
+        var from = Walk.Cell(now);
+        return SteerCharge(skillId, (from.X + aim.X, from.Y + aim.Y), null, now) ?? SteerApproach(skillId, aim, now);
     }
 
     private IReadOnlyList<byte[]> SteerApproach(uint skillId, (int X, int Y) aim, double now)
     {
+        // An attack that walks into range keeps the place it began with (recorded in the client, 2026-12-27: of a slam's range test while the key was
+        // held, and of eight strikes, which stopped at their range from the first aim though the client re-aimed all the way, for the cursor goes
+        // ahead with the camera); the new aim is the held skill's next use's.
+        if (PlayerClientReach) return [];
         if (_approach is not null && _player.Skills?.FirstOrDefault(s => s.Id == skillId) is { } skill
             && AttackPoe2.Of(skill) is { Projectile: false } attack)
         {
-            var at = ApproachCell(now);
-            Approach(at, (at.X + aim.X, at.Y + aim.Y), attack, now);
+            ApproachTick(now);
+            var at = Walk.Cell(now);
+            var way = GroundApproach(at, (at.X + aim.X, at.Y + aim.Y), skillId, attack, GemCombat(skillId), now);
+            _approach = way.Walks ? way : null;
         }
         return [];
     }
@@ -204,7 +244,16 @@ public sealed partial class InstanceSessionPoe2
     public static uint CannotPerformSkillsWhileMovingKey => Poe2Build.Is100 ? Poe2Build.Stat(0x4a1eu) : 0x4b3du;
 
     // The direction the player's action in progress faces (its 0x1c8 aim minus its from-cell), while it plays.
-    private (int X, int Y) _actionFacing;
+    private (int X, int Y) _actionFacing { get => _facedLast; set => (_facedLast, _walkedSince) = (value, null); }
+    private (int X, int Y) _facedLast;
+    // The direction walked after that action: she still faces it when she stands (InstanceSessionPoe2.StunFalls.cs).
+    private (int X, int Y)? _walkedSince;
+
+    // The direction held when the player's action in progress began (0, 0: he stood), which the client keeps beside it (Actor +0x41c, written
+    // at 0x142220683), and until when a direction that has just ended an action ends no other (+0x430, 0.2 s, 0x142210dd0).
+    private (double X, double Y) _heldAtStart;
+    private double _moveCancelsFrom = double.NegativeInfinity;
+    private const double MoveCancelPause = 0.2;
 
     // 1.0 can also signal walking through the effect type, even when the granted record has no
     // positive movement stat. A skill or player restriction takes priority over either permission.
@@ -239,9 +288,12 @@ public sealed partial class InstanceSessionPoe2
             ushort flags = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(at));
             at += 2 + ((flags & 0x80) != 0 ? 4 : 0);
             bool ok = true;
+            if (!ReferenceEquals(m, _exitWalk?.Started)) _exitWalk = null;
+            if (!ReferenceEquals(m, _portalWalk?.Started)) _portalWalk = null;
             for (int i = 0; i < 4 && ok; i++) ok = InstanceMovementPoe2.TryReadCompactInt(m, ref at, out v[i]);
             if (!ok || at + 4 > m.Length) continue;
-            uint skillId = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at));
+            uint skillId = AmmoOfShot(PlainSkill(BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at))));
+            if (_fuelBurn is { } burn && burn.SkillId != skillId) CutFuelChannel(now);   // InstanceSessionPoe2.Fuel.cs
             NoteHeavyStunWindow(skillId, now);   // the action's heavy stun window (InstanceSessionPoe2.Stun.cs)
             // The client's current action now (PlayerProjectileHit; the engine's echoes note it as they go out).
             NoteClientAction(skillId, Math.Max(now, _attackFreeAt));
@@ -252,23 +304,42 @@ public sealed partial class InstanceSessionPoe2
             Walk.SetCell(v[0], v[1], now);
             if (ClientWalksDuring(skillId) || _attackFreeAt <= now) continue;
             _actionFacing = (v[2] - v[0], v[3] - v[1]);
+            _heldAtStart = Walk.Walking && _clickPath is null ? Walk.Direction : default;
             Walk.PauseUntil(_attackFreeAt);
         }
     }
 
     // A direction move while the player's action plays: whether the client keeps the action (0x141e5e000 on the 0x64
-    // echo). An action it cannot perform while moving (action vtable +0x50 false) stays unless the skill has
-    // active_skill_enable_movement_cancelling (0x4e2e, never in our records) or the move points away from the facing
-    // (dot product below 0, 0x141e5e33c-0x141e5e356); then it is cancelled when its own gates allow (0x141e5e379-
-    // 0x141e5e40d) and the player walks. A stop (0, 0) cancels nothing. A melee attack still walking into reach is left
+    // echo; 0x1422210a0 in build 27491293). An action it cannot perform while moving (action vtable +0x50 false) stays unless the skill has
+    // active_skill_enable_movement_cancelling (0x4e2e, never in our records) or the move points against the direction held when the
+    // action began, or, where he stood then, against the facing (dot product below 0, 0x14222137f-0x1422213f0); then it is cancelled when
+    // its own gates allow (0x1422213f6-0x142221470) and the player walks, its clip's glide with it. A stop (0, 0) cancels nothing. A melee attack still walking into reach is left
     // to the older rule (the move ends it where the approach had got).
-    // Within the action's lock_cancelling window even a move against the facing keeps it (0x141e5e3e6, its vtable
-    // +0x290; InstanceSessionPoe2.ActionQueue.cs).
-    private bool MoveKeepsAction(int dx, int dy, double now) =>
+    // Within the action's lock_cancelling window even a move against it keeps it (0x141e5e3e6, its vtable
+    // +0x290; InstanceSessionPoe2.ActionQueue.cs), until the window ends (HeldAgainstTick).
+    private bool MoveKeepsAction(double dx, double dy, double now) =>
         // A mobile attack has no walk pause. A turn or stop must still preserve its pending hit and repeat clock.
-        (_playerAction is { } active && active.Start <= now && now < active.End && ClientWalksDuring(active.SkillId))
-        || now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Stop != a.From && now < a.Arrive)
-        && ((long)dx * _actionFacing.X + (long)dy * _actionFacing.Y >= 0 || PlayerActionLocked(now));
+        (_playerAction is { } active && active.Start <= now && (now < active.End || _paceOpen) && ClientWalksDuring(active.SkillId))
+        || now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Way.Walks && now < a.Way.Arrive)
+        && (WithTheAction(dx, dy) >= 0 || PlayerActionLocked(now) || now < _moveCancelsFrom);
+
+    // How far a direction goes with the player's action in progress: the cosine against what the client compares it with.
+    private double WithTheAction(double dx, double dy)
+    {
+        var (x, y) = _heldAtStart == default ? (_actionFacing.X, _actionFacing.Y) : _heldAtStart;
+        double lengths = Math.Sqrt((dx * dx + dy * dy) * (x * x + y * y)), cosine = lengths > 0 ? (dx * x + dy * y) / lengths : 0;
+        return Math.Abs(cosine) < 1e-6 ? 0 : cosine;
+    }
+
+    // The client asks again in every frame while the direction is held (its Actor's tick), so one pressed against an action that could not
+    // be cancelled then ends it as soon as it can be: a slam's recovery is cut short by the key.
+    private void HeldAgainstTick(double now)
+    {
+        if (!QueuePlayerActions || now >= Walk.PausedUntil || !Walk.Walking || _clickPath is not null || _playerLife <= 0
+            || _roll is not null || PlayerStunBlocks(now) || !PlayerActionInProgress(now) || WalksUp(now)) return;
+        var (dx, dy) = Walk.Direction;
+        if (!MoveKeepsAction(dx, dy, now)) PrepareMove((int)Math.Round(dx * 180), (int)Math.Round(dy * 180), now);
+    }
 
     // A use while a heavy stun or a freeze holds the player. The client still sends its input (live 2026-11-30
     // gateway.log 18:32:16.453: a fresh press of Chaos Bolt on 0x1086 during the stun of 15.252-17.264, held until the
@@ -283,6 +354,7 @@ public sealed partial class InstanceSessionPoe2
         if (HeldContinuation(use, now) is { } continued) return continued;
         if ((use.Flags & InstanceHeldPoe2.PressFlag) == 0 || InstanceHeldPoe2.IsContinuation(use)) return [];
         if (_player.Skills?.FirstOrDefault(s => s.Id == use.SkillId) is not { } skill) return [];
+        // (Curses and marks pass too: every gem's record carries the hand's stats, InstanceGemsPoe2.Skill.)
         if (AttackPoe2.Of(skill) is null && BehaviourOf(use.SkillId) is null) return [];
         int? monster = use.TargetId is uint t ? MonsterIndex(t) : null;
         if (use.TargetId is not null && monster is null) return [];

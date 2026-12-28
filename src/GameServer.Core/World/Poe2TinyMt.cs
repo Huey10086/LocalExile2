@@ -64,6 +64,17 @@ public sealed class Poe2TinyMt
         for (int k = 0; k < 8; k++) Step();
     }
 
+    private Poe2TinyMt(uint seed, bool _)
+    {
+        uint[] st = [seed, Mat1, Mat2, TMat];
+        for (int i = 1; i < 8; i++) st[i & 3] ^= (uint)i + 1812433253u * (st[(i - 1) & 3] ^ (st[(i - 1) & 3] >> 30));
+        st.CopyTo(_s, 0);
+        for (int k = 0; k < 8; k++) Step();
+    }
+
+    /// <summary>Seeds from one word (tinymt32_init, 0x14259a3a0).</summary>
+    public static Poe2TinyMt Seeded(uint seed) => new(seed, false);
+
     /// <summary>The state after init_by_array's first step for a key of <paramref name="keyLength"/> words (the client
     /// stores 0x40336052, 0xcfa3723c, 0x3cac5f71, 0x3793fdff for its 4-word keys, 0x1415deb17-0x1415deb35).</summary>
     public static uint[] SeedPrefix(int keyLength)

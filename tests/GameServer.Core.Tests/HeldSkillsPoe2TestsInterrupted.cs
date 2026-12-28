@@ -9,7 +9,8 @@ namespace GameServer.Core.Tests;
 /// paid for until both are over, then the hold goes on once if the button is still held.</summary>
 public class HeldSkillsPoe2TestsInterrupted
 {
-    const uint Punch = 0x102, Strike = InstanceGemsPoe2.FirstGemSkillId, Freezer = 0x1001;
+    const uint Punch = 0x102, Freezer = 0x1001;
+    static readonly uint Strike = InstanceGemsPoe2.FirstGemSkillId;
     const int Life = 1000, MonsterLife = 100_000, Cost = 20;
     const string Zombie = "Metadata/Monsters/Test/Zombie";
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
@@ -36,8 +37,9 @@ public class HeldSkillsPoe2TestsInterrupted
         public double Now;
         public readonly List<double> Starts = [], Debits = [], Contacts = [];
 
-        // The freezer at (204, 200) hits once at 10 s and the stunner at (200, 204) soon after 11 s; their next swings are far
-        // off. The player freezes for 2 s and is then heavy-stunned for 3 s.
+        // The freezer, at (204, 200) for the bow and else at (202, 200) in reach of a punch at the ground, hits once at 10 s
+        // and the stunner at (200, 204) soon after 11 s; their next swings are far off. The player freezes for 2 s and is
+        // then heavy-stunned for 3 s.
         public Fight(bool bow = false, bool stunned = true)
         {
             Poe2Monster Monster(int x, int y, int seconds, int damage, bool freezes) => new(Zombie + freezes, 1736, 2,
@@ -46,20 +48,21 @@ public class HeldSkillsPoe2TestsInterrupted
                     MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40), null, new(damage, damage, seconds * 1000, 7, 21391, 26777));
             Poe2HitTypes.VarietyHits Hits(Poe2DamageType type, params (string Id, int Value)[] stats) =>
                 new(new("Test", new Dictionary<Poe2DamageType, int> { [type] = 100 }, stats.ToDictionary(s => s.Id, s => s.Value)), null);
+            int at = bow ? 204 : 202;
             var table = Table(bow);
             int[] gems = [Poe2Gems.Encode(700, 1, 0)];
             var weapon = bow ? Bow : Club;
             var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, weapon), Poe2StartingSkills.WeaponSetOneSource);
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: Life, Mana: 1000, ClassRow: 6,
                     Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]),
-                monsters: stunned ? [Monster(204, 200, 20, 20, true), Monster(200, 204, 22, 400, false)] : [Monster(204, 200, 20, 20, true)],
+                monsters: stunned ? [Monster(at, 200, 20, 20, true), Monster(200, 204, 22, 400, false)] : [Monster(at, 200, 20, 20, true)],
                 random: new Random(1), gems: gems, gemTable: table)
             {
                 PlayerAilments = true, StunMessages = true, PlayerHeavyStunnableOverride = true, Buffs = new([]),
                 HitTypes = new([.. Enumerable.Range(1, 100).Select(_ => (1_000_000, 1_000_000))], new Dictionary<string, Poe2HitTypes.VarietyHits>
                 {
                     [Zombie + true] = Hits(Poe2DamageType.Cold, ("active_skill_hit_damage_freeze_multiplier_+%_final", 10_000)),
-                    [Zombie + false] = Hits(Poe2DamageType.Physical),
+                    [Zombie + false] = Hits(Poe2DamageType.Physical, ("hit_damage_stun_multiplier_+%", 1000)),   // a freeze raises the threshold
                 }),
             };
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
@@ -93,8 +96,8 @@ public class HeldSkillsPoe2TestsInterrupted
         public void Clear() { Starts.Clear(); Debits.Clear(); Contacts.Clear(); }
     }
 
-    static byte[] Press(uint skill, bool onMonster) => Convert.FromHexString("01A500" + skill.ToString("X8")
-        + (onMonster ? "0400FF08" + Freezer.ToString("X8") + "000000CC" + "000000C8" : "0400FF00" + "00000004" + "00000000"));
+    static byte[] Press(uint skill, bool onMonster, bool bow) => Convert.FromHexString("01A500" + skill.ToString("X8")
+        + (onMonster ? "0400FF08" + Freezer.ToString("X8") + (bow ? "000000CC" : "000000CA") + "000000C8" : "0400FF00" + "00000004" + "00000000"));
 
     // The start of the swing that the freeze cuts, so far before it that the contact would come during the freeze.
     const double Pressed = 9.9, Frozen = 10;
@@ -117,7 +120,7 @@ public class HeldSkillsPoe2TestsInterrupted
         var fight = new Fight(bow: attack == "arrow");
         var session = fight.Session;
         fight.Until(Pressed);
-        fight.Send(Press(skill, onMonster));
+        fight.Send(Press(skill, onMonster, attack == "arrow"));
         Assert.Equal([Pressed], fight.Starts);
         int paid = skill == Strike ? 1 : 0;
         Assert.Equal(paid, fight.Debits.Count);
@@ -161,15 +164,15 @@ public class HeldSkillsPoe2TestsInterrupted
         {
             var fight = new Fight(bow: true, stunned: false);
             fight.Until(pressed);
-            fight.Send(Press(Strike, onMonster: false));
+            fight.Send(Press(Strike, onMonster: false, bow: true));
             fight.Send(Release);
             byte[] Hit(double now) => fight.Session.PlayerProjectileHit(Strike, Freezer, 0, 0, now);
-            byte[] detached = InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, Freezer, 0, 0);
-            Assert.NotEqual(detached, Hit(fight.Now));
+            byte[] Detached() => fight.Session.PlayerProjectileHit(Punch, Freezer, 0, 0, fight.Now);   // of a skill that is not the action
+            Assert.NotEqual(Detached(), Hit(fight.Now));
             if (pressed > 6)
             {
                 fight.Until(Frozen + 0.02);
-                Assert.Equal(detached, Hit(fight.Now));
+                Assert.Equal(Detached(), Hit(fight.Now));
             }
             fight.Until(Frozen + 3);
             return fight.Contacts.Count == 0 ? 0 : Assert.Single(fight.Contacts);

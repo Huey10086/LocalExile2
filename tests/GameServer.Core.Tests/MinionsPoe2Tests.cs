@@ -116,8 +116,10 @@ public class MinionsPoe2Tests
 
     // Unearth as a socketed gem: its level's minion level, limit and duration (gems.json minionLevel 4, minionLimit 2,
     // durationMs 3000 here); the minion's type at that level is registered on entering.
-    [Fact]
-    public void The_gems_level_gives_the_minions_level_life_limit_and_time()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]      // the Corvus Mantle's "+1 to Limit of Minions summoned"
+    public void The_gems_level_gives_the_minions_level_life_limit_and_time(int more)
     {
         var gem = new Poe2Gems.Gem("Metadata/Items/Gem/SkillGemUnearth", 3951, "Unearth", 2721096530, 389, 390, 3, Poe2Gems.SkillKind, 1, 0, 0, 100,
             new Poe2Gems.Effect(332, "UnearthPlayer", 928848927, "unearth", "Unearth", Minion: true),
@@ -129,6 +131,7 @@ public class MinionsPoe2Tests
             monsters: [Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0), Monster("Metadata/Monsters/Zombies/Corpse", 1736, 212, 0),
                 Monster("Metadata/Monsters/Zombies/Corpse", 1736, 214, 0)],
             gems: gems, gemTable: table, minionAt: level => Crawler(level, level * 10u), random: new Random(1));
+        if (more != 0) session.BonusPlayerStats["temporary_minion_limit_+"] = more;
         var entered = session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Assert.Contains(InstanceProtocolPoe2.MonsterTypes([(1736, 2), (1706, 4)]), entered);
 
@@ -136,13 +139,80 @@ public class MinionsPoe2Tests
         session.Handle(InstanceCombatPoe2Tests.Release, 0);     // a click: held, it is cast again
         session.Tick(0.6);
 
-        Assert.Equal(2, session.MinionIds.Count);                                          // three corpses, a limit of 2
+        Assert.Equal(2 + more, session.MinionIds.Count);                                   // three corpses, a limit of 2
         Assert.All(session.MinionIds, id => Assert.Equal(4, session.MinionLevel(id)));
         Assert.All(session.MinionIds, id => Assert.Equal(40, session.MinionLife(id)));
         session.Tick(3.0);
-        Assert.Equal(2, session.MinionIds.Count);
+        Assert.Equal(2 + more, session.MinionIds.Count);
         session.Tick(3.7);
         Assert.Empty(session.MinionIds);                                                   // 3 s after the raise
+    }
+
+    static readonly string[] Plain = ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "StateMachine", "ControlZone", "InteractionAction"];
+
+    // Two floors without a way between them, stairs at (240, 200) and (800, 800), a lit checkpoint on the upper one, and the
+    // player with one minion on the lower.
+    static InstanceSessionPoe2 OnTwoFloors(out uint minion)
+    {
+        var session = new InstanceSessionPoe2(
+            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: [new(Unearth, 1, 1, Minion: true)]), walkSpeed: 10,
+            walkable: (x, y) => x < 400 && y < 400 || x > 600 && y > 600, monsters: [Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0)],
+            exits: [new(240, 200, 0x9875, InAreaTarget: (800, 800)), new(800, 800, 0x9875, InAreaTarget: (240, 200))],
+            serverObjects: [new(ServerObjectPoe2.CheckpointPath, 900, 900, Plain)], checkpoints: [0],
+            area: Poe2Areas.ById("G1_2"), minion: Crawler(2, 40), random: new Random(1));
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Handle(CastEast, 0);
+        session.Tick(0.6);
+        minion = session.MinionIds.Single();
+        return session;
+    }
+
+    // Who was put where (S→C 0x1dd) from `from` to `to` (seconds).
+    static List<(uint Id, (int X, int Y) Cell)> Put(InstanceSessionPoe2 session, double from, double to)
+    {
+        var sent = new List<byte[]>();
+        for (double t = from; t <= to; t += 1 / 30.0) sent.AddRange(session.Tick(t));
+        return [.. sent.Where(m => Id(m) == InstanceMovementPoe2.TeleportId).Select(m => (Actor(m),
+            (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(m.AsSpan(13)), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(m.AsSpan(17)))))];
+    }
+
+    static void Beside((int X, int Y) cell, (int X, int Y) player) =>
+        Assert.InRange(Math.Max(Math.Abs(cell.X - player.X), Math.Abs(cell.Y - player.Y)), 1, 30);
+
+    [Fact]
+    public void A_minion_follows_the_player_over_stairs_and_back()
+    {
+        var session = OnTwoFloors(out uint minion);
+        double at = 0.7;
+        foreach (var (exit, from, to) in new (int, (int X, int Y), (int X, int Y))[] { (0, (240, 200), (800, 800)), (1, (800, 800), (240, 200)) })
+        {
+            session.Handle(Convert.FromHexString("01A500" + "2000C266" + "0400" + "FF08" + session.ExitId(exit).ToString("X8")
+                + from.X.ToString("X8") + from.Y.ToString("X8")), at);
+            var put = Put(session, at + 0.03, at + 4);
+            Assert.Equal([session.PlayerId, minion], put.Select(p => p.Id));
+            Assert.Equal(to, put[0].Cell);
+            Beside(put[1].Cell, put[0].Cell);
+            at += 4.1;
+        }
+        Assert.Equal([minion], session.MinionIds);
+    }
+
+    [Fact]
+    public void A_minion_follows_the_player_to_a_checkpoint_and_to_his_respawn_from_the_menu()
+    {
+        var session = OnTwoFloors(out uint minion);
+        Assert.NotEmpty(session.TravelToCheckpoint(0, 1));
+        var put = Assert.Single(Put(session, 1.03, 2));
+        Assert.Equal(minion, put.Id);
+        Beside(put.Cell, session.Walk.Cell(2));
+
+        // The menu pauses the game.
+        session.Handle(Convert.FromHexString("01FF0001"), 2);
+        Assert.Contains(session.Handle(Convert.FromHexString("006C0000"), 2.1), m => Id(m) == InstanceMovementPoe2.TeleportId);
+        session.Handle(Convert.FromHexString("01FF0000"), 2.2);
+        put = Assert.Single(Put(session, 2.23, 3));
+        Assert.Equal(minion, put.Id);
+        Beside(put.Cell, session.Walk.Cell(session.GameTime(3)));
     }
 
     // An idle minion acts the moment a monster turns on the player, not at its own next decision.

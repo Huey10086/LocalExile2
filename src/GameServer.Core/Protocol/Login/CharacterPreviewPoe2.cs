@@ -44,6 +44,6 @@ public static class CharacterPreviewPoe2
         w.U8(item.Type)
             .U16(item.SkinVisual != 0 ? item.SkinVisual : item.VisualIdentity).U32(item.SkinHash).U8(0)
             .U16(item.EffectVisual).U32(item.EffectHash).U8(0)
-            .U8(item.Stance).U16(item.VisualIdentity).U8(0).U8(0).U8(0);
+            .U8(item.Stance).U16(item.ArtOnly ? (ushort)0 : item.VisualIdentity).U8(item.Sheath).U8(0).U8(0);
     }
 }

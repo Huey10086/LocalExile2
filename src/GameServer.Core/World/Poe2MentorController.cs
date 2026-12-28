@@ -9,7 +9,7 @@ namespace GameServer.Core.World;
 /// Hooded One's own <c>create_transitioned</c> asks it: <c>controller.IfState( questcomplete, 0, lie down,
 /// SetStateTo( questcomplete, 1 ) )</c>, and his questcomplete 1 hides him (<c>on_exit_state_questcomplete_0</c>).
 /// <para>No room line places the controller and no client file sets <c>controller</c> or <c>mentor</c>: the server spawns
-/// it and links the two as object variables, S→C 0x304 with an object value (<see
+/// it and links the two as object variables, S→C 0x2fe with an object value (<see
 /// cref="Protocol.Instance.InstanceGealPoe2.SetValues"/>; the client's unprefixed lookup <c>0x142202c80</c> finds an
 /// object's own variables). Unlinked, his create_transitioned fails in the interpreter (<c>0x142704ca0</c>, "Attempted
 /// to call a function on an empty value", caught and logged by <c>0x142e552d0</c>).</para>

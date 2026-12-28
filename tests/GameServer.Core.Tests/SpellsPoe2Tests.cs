@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using System.Text.RegularExpressions;
 using GameServer.Core.World;
@@ -12,9 +13,9 @@ public class SpellsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WitchSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
-    const uint SpellId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint SpellId = InstanceGemsPoe2.FirstGemSkillId;
 
-    static Dictionary<string, int> S(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
+    internal static Dictionary<string, int> S(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
 
     internal sealed record Part(string Id, string[] Flags, Dictionary<string, int> Stats, Dictionary<string, int> Damage, Dictionary<string, int>? Added = null);
 
@@ -140,6 +141,39 @@ public class SpellsPoe2Tests
             Assert.Equal(100, s.MonsterLife(1));                             // off every spark's line
         }
 
+        // A spell part's damage goes through the client's calculators (spell_minimum/maximum_lightning_damage of
+        // Poe2OffenceLayouts) with the player's stats: Spark's 1-10 with 900 % increased is 10-100. The increases that do
+        // not apply to a lightning spell leave it alone. Before, a spell hit for its gem's base damage whatever the
+        // passives gave (live 2026-12-09: 100 passive points in damage changed nothing).
+        [Theory]
+        [InlineData("spell_damage_+%", 900, 10, 100)]
+        [InlineData("lightning_damage_+%", 900, 10, 100)]
+        [InlineData("damage_+%", 900, 10, 100)]
+        [InlineData("attack_damage_+%", 900, 1, 10)]
+        [InlineData("fire_damage_+%", 900, 1, 10)]
+        public void A_spell_hit_carries_the_players_increased_damage(string stat, int value, int least, int most)
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            s.BonusPlayerStats[stat] = value;
+
+            Cast(s, CastAt(30, 0), 0);
+            var hits = Run(s, 0.033, 0.9).Count(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.True(hits > 0);
+            Assert.InRange(1000 - s.MonsterLife(0), hits * least, hits * most);
+        }
+
+        [Fact]
+        public void Sanguimancy_takes_the_mana_cost_from_the_life_too()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            s.BonusPlayerStats[Poe2PassiveStats.Sanguimancy] = 1;
+            int life = s.PlayerLife, mana = s.PlayerMana;
+            Cast(s, CastAt(30, 0), 0);
+            Assert.True(s.PlayerMana < mana);
+            Assert.Equal(mana - s.PlayerMana, life - s.PlayerLife);
+        }
+
         // The kind byte of a 0x1cd (after the header and the u16 flags) and what follows it.
         const int KindAt = 2 + 4 + 4 + 1 + 2 + 2;
 
@@ -152,13 +186,13 @@ public class SpellsPoe2Tests
             // The hit lands about 0.79 s in, after the 700 ms action: the client's current action is gone.
             var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
 
-            // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the server's action sequence 0xffff and the
+            // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the cast's own sequence and the
             // first clone, 2; then the target.
             Assert.Equal(0x31, hit[KindAt]);
-            Assert.Equal(0xffff, hit[KindAt + 1] << 8 | hit[KindAt + 2]);
+            Assert.Equal(0x8001, hit[KindAt + 1] << 8 | hit[KindAt + 2]);
             Assert.Equal(InstanceSkillsPoe2.FirstDetachedClone, hit[KindAt + 3]);
             Assert.Equal(2, InstanceSkillsPoe2.FirstDetachedClone);
-            Assert.Equal(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5]), hit);
+            Assert.Equal(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5], sequence: 0x8001), hit);
         }
 
         [Fact]
@@ -174,7 +208,7 @@ public class SpellsPoe2Tests
             // Apply now and a sequence (0x11), no detach index: matched to the current action by its sequence.
             Assert.Equal(0x11, hit[KindAt]);
             Assert.Equal(InstanceSkillsPoe2.ActionHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5],
-                InstanceSkillsPoe2.ServerActionSequence), hit);
+                0x8001), hit);
         }
 
         [Fact]
@@ -267,10 +301,11 @@ public class SpellsPoe2Tests
         }
 
         [Fact]
-        public void A_spark_cast_on_a_monster_leaves_towards_where_the_monster_is_at_the_release()
+        public void A_spark_cast_on_a_monster_leaves_towards_where_the_monster_was_when_the_cast_began()
         {
             // The monster walks from the aim (30 cells along x) to 40 cells along y during the cast (released at about
-            // 0.47 s): the client's action aims at its target object's position (0x14197d4a0), so the sparks go there.
+            // 0.47 s). The client's fire aims at the action's +0x150, which follows the target object only when the
+            // action starts (0x141e5cdc4), so the sparks go along x and miss it (AimAtStart).
             var s = InWorld(Spark, 1000, (230, 200));
             var walk = s.MonsterWalkOf(0);
             walk.Speed = 200;
@@ -279,7 +314,17 @@ public class SpellsPoe2Tests
             Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
             Run(s, 0.033, 2);
 
-            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.Equal(1000, s.MonsterLife(0));
+
+            // Game_POE2_AIM_AT_START=0: the release turns to where the monster is then (commit dd61069).
+            var live = InWorld(Spark, 1000, (230, 200));
+            live.AimsAtStart = false;
+            walk = live.MonsterWalkOf(0);
+            walk.Speed = 200;
+            walk.Go((200, 240), 0);
+            Cast(live, CastOn(live.MonsterId(0), 230, 200), 0);
+            Run(live, 0.033, 2);
+            Assert.True(live.MonsterLife(0) < 1000);
         }
 
         [Fact]
@@ -380,13 +425,13 @@ public class SpellsPoe2Tests
         [Fact]
         public void An_area_at_the_aim_hits_at_the_release()
         {
-            var s = InWorld(LightningBolt, 100, (230, 200), (240, 200));
+            var s = InWorld(LightningBolt, 100, (230, 200), (230 + 9 + Poe2ClientReach.Body.Monster(3).TargetingSize, 200));
 
             Cast(s, CastAt(30, 0), 0);
             Run(s, 0.033, 0.6);
 
             Assert.InRange(s.MonsterLife(0), 87, 97);
-            Assert.Equal(100, s.MonsterLife(1));                             // 10 cells off: outside 8 × 0.92 + slack
+            Assert.Equal(100, s.MonsterLife(1));                             // its body included outside 8 × 0.92 + slack
         }
 
         // Ice Nova: 6-8 cold round the player, radius 32, +100 % freeze multiplier and chill effect.
@@ -455,34 +500,179 @@ public class SpellsPoe2Tests
             Assert.Equal(1000, s.MonsterLife(4));
         }
 
-        // Orb of Storms: 1-8 lightning, a bolt every 1 s (here) at the nearest monster in radius 56, 3 chains, 12 s.
-        static readonly Poe2Gems.Gem OrbOfStorms = SpellGem("OrbOfStormsPlayer", ["Spell", "Lightning", "Area", "Chains", "Orb", "Duration"], 800,
-            [new("OrbOfStormsPlayer", [], S(("active_skill_base_area_of_effect_radius", 56), ("base_skill_effect_duration", 4000),
-                ("orb_of_storms_base_bolt_frequency_ms", 1000), ("orb_of_storms_maximum_number_of_hits", 6), ("arc_chain_distance", 35)),
-                S(("spell_minimum_base_lightning_damage", 1), ("spell_maximum_base_lightning_damage", 8)), S(("number_of_chains", 3)))]);
+    }
+
+    /// <summary>The sustained orbs as the client's own action classes run them, Steam build 26744644 (<see
+    /// cref="Poe2SkillRecordStats.Orb"/>): StormCloud (Orb of Storms, class vtable 0x143258ee0) and SolarOrb (0x14325b070).
+    /// The client draws, strikes and ends the orb by itself from the stats of the skill's record, so the record carries
+    /// them and the server's orb follows the same rules.</summary>
+    public class Orbs
+    {
+        static Poe2Gems.Gem Of(Poe2Gems.Gem gem, string activeSkill) => gem with { Effect = gem.Effect with { ActiveSkill = activeSkill } };
+
+        // Orb of Storms as gems.json has it (GrantedEffects "OrbOfStormsPlayer", row 81; ActiveSkills "orb_of_storms"):
+        // 1-8 lightning at level 1, radius 56, secondary radius 36, one orb, 12 s, 6 hits, a bolt every 4 s, 3 chains.
+        static readonly Poe2Gems.Gem OrbOfStorms = Of(SpellGem("OrbOfStormsPlayer",
+            ["Spell", "Lightning", "Area", "Chains", "Orb", "Limit", "Duration", "Sustained"], 800,
+            [new("OrbOfStormsPlayer", [], S(("arc_chain_distance", 35), ("active_skill_base_area_of_effect_radius", 56),
+                ("active_skill_base_secondary_area_of_effect_radius", 36), ("orb_of_storms_base_maximum_number_of_orbs", 1),
+                ("orb_of_storms_minimum_placement_range_%", 25), ("orb_of_storms_maximum_placement_range_%", 75),
+                ("base_skill_effect_duration", 12000), ("orb_of_storms_maximum_number_of_hits", 6),
+                ("orb_of_storms_base_bolt_frequency_ms", 4000)),
+                S(("spell_minimum_base_lightning_damage", 1), ("spell_maximum_base_lightning_damage", 8)), S(("number_of_chains", 3)))]),
+            Poe2SkillRecordStats.StormCloudKind);
+
+        // Solar Orb's first stat set as gems.json has it (GrantedEffects "SolarOrbPlayer", ActiveSkills "solar_orb").
+        static readonly Poe2Gems.Gem SolarOrb = Of(SpellGem("SolarOrbPlayer", ["Spell", "Fire", "Area", "Orb", "Duration", "Limit", "Sustained"], 800,
+            [new("SolarOrbPlayer", ["is_area_damage"], S(("base_skill_effect_duration", 10000), ("active_skill_base_area_of_effect_radius", 25),
+                ("solar_orb_base_pulse_frequency_ms", 1400), ("solar_orb_base_maximum_number_of_orbs", 1)),
+                S(("spell_minimum_base_fire_damage", 4), ("spell_maximum_base_fire_damage", 5)))]),
+            Poe2SkillRecordStats.SolarOrbKind);
+
+        static int Hits(IEnumerable<byte[]> sent) => sent.Count(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+        // What the StormCloud action reads from the record, by client stat key (Stats row + 1): the constructor
+        // 0x141a03c60 skill_effect_duration (0x160) and orb_of_storms_maximum_number_of_hits (0x39c8); the tick 0x141a04ad0
+        // orb_of_storms_bolt_frequency_ms (0x1d1b) and the secondary radius (0x43e8, base 0x43e7); the bolt 0x141a04cf0 the
+        // radius (0x43e5, base 0x43e4); the limit 0x141a057f0 orb_of_storms_maximum_number_of_orbs (0x4821); the range
+        // 0x141a040a0 and the release 0x141a04120 the placement percents (0x4856, 0x4895); the chain 0x141a05540
+        // arc_chain_distance (0x2061) and the start 0x141a04830 the beam chain count (0x4fd7). Before, the record had none
+        // of them, so the orb had no duration and no hit count: it never ended by them (live 2026-12-09).
+        [Fact]
+        public void The_record_of_Orb_of_Storms_carries_what_its_client_action_reads()
+        {
+            var record = InstanceGemsPoe2.Skill(OrbOfStorms, 1, 0)!;
+
+            // 1.0's from the same class of build 27491293 (0x141cd4db0 to 0x141cd6b51).
+            Assert.Equal(Poe2Build.Is100 ?
+            [
+                (0x160u, 12000), (Protocol.Poe2Build.Stat(0x1cbc), 4000), (Protocol.Poe2Build.Stat(0x1ff7), 35), (Protocol.Poe2Build.Stat(0x38d4), 6), (Protocol.Poe2Build.Stat(0x42b5), 56), (Protocol.Poe2Build.Stat(0x42b6), 56), (Protocol.Poe2Build.Stat(0x42b8), 36),
+                (Protocol.Poe2Build.Stat(0x42b9), 36), (Protocol.Poe2Build.Stat(0x46f6), 1), (Protocol.Poe2Build.Stat(0x472c), 75), (Protocol.Poe2Build.Stat(0x476d), 25), (Protocol.Poe2Build.Stat(0x4ebd), 3),
+            ] :
+            [
+                (0x160u, 12000), (0x1d1bu, 4000), (0x2061u, 35), (0x39c8u, 6), (0x43e4u, 56), (0x43e5u, 56), (0x43e7u, 36),
+                (0x43e8u, 36), (0x4821u, 1), (0x4856u, 75), (0x4895u, 25), (0x4fd7u, 3),
+            ], record.SkillStats);
+            Assert.All(record.SkillStats!, s => Assert.Contains(s, record.RecordStats!));
+        }
+
+        // The SolarOrb constructor (in its factory 0x141404d20) reads skill_effect_duration (0x160) and
+        // solar_orb_pulse_frequency_ms (0x4757); its limit 0x141af9980 solar_orb_maximum_number_of_orbs (0x481f). 1.0: its radius too (Poe2SkillRecordStats.ActionStats),
+        // and is_area_damage, which a method it shares with other skills reads (Poe2ActionStatReads100).
+        [Fact]
+        public void The_record_of_Solar_Orb_carries_its_duration_pulse_and_limit()
+        {
+            Assert.Equal(Poe2Build.Is100 ? [(0x160u, 10000), (Protocol.Poe2Build.Stat(0x462du), 1400), (Protocol.Poe2Build.Stat(0x46f4u), 1), (Protocol.Poe2Build.Stat(0x42b6u), 25), (Protocol.Poe2Build.Stat(0x42b5u), 25), (0x25fu, 1)] : [(0x160u, 10000), (0x4757u, 1400), (0x481fu, 1)], InstanceGemsPoe2.Skill(SolarOrb, 1, 0)!.SkillStats);
+        }
+
+        // The client's calculators of the virtual stats: cast_speed_+%_for_scaling_and_display 0x1422c8160,
+        // orb_of_storms_bolt_frequency_ms 0x142365dd0 (the live character's 39 % cast speed makes 4000 ms 2877),
+        // orb_of_storms_maximum_number_of_orbs 0x14239c370, active_skill_area_of_effect_radius 0x1422e7e20.
+        [Fact]
+        public void The_virtual_stats_are_made_as_the_clients_calculators_make_them()
+        {
+            Assert.Equal(39, Poe2SkillRecordStats.CastSpeedForScaling(39, 0));
+            Assert.Equal(67, Poe2SkillRecordStats.CastSpeedForScaling(39, 20));       // 139 × 1.2 − 100 = 66.8
+            Assert.Equal(-99, Poe2SkillRecordStats.CastSpeedForScaling(-150, 0));     // never below −99
+            Assert.Equal(4000, Poe2SkillRecordStats.OrbOfStormsBoltFrequencyMs(4000, 0));
+            Assert.Equal(2877, Poe2SkillRecordStats.OrbOfStormsBoltFrequencyMs(4000, 39));   // 4000 / 1.39, truncated
+            Assert.Equal(1, Poe2SkillRecordStats.MaximumOrbs(1, 0));
+            Assert.Equal(3, Poe2SkillRecordStats.MaximumOrbs(1, 2));
+            Assert.Equal(0, Poe2SkillRecordStats.MaximumOrbs(0, 2));                  // no base: no limit stat
+            Assert.Equal(0, Poe2SkillRecordStats.MaximumOrbs(1, -5));
+            Assert.Equal(56, Poe2SkillRecordStats.AreaRadius(56, 0));
+            Assert.Equal(68, Poe2SkillRecordStats.AreaRadius(56, 22));                // 68.32, truncated
+            Assert.Equal(0, Poe2SkillRecordStats.AreaRadius(56, -100));
+            Assert.Equal(0, Poe2SkillRecordStats.AreaRadius(0, 50));
+        }
+
+        // The ticks 0x141a04ad0 (the bolt timer starts at 0 and gains a period each time it fires; every bolt takes a hit,
+        // 0x141a04cf0) and 0x1414aed70 (the next pulse starts one period in); the leash is 4 × the secondary radius.
+        [Fact]
+        public void An_orb_fires_at_the_times_its_clients_tick_does()
+        {
+            var storm = InstanceGemsPoe2.OrbOf(Poe2SkillRecordStats.StormCloudKind, OrbOfStorms.Effect.Sets![0].Stats, null, new SkillModifiers())!;
+            Assert.Equal([0, 4000, 8000, 12000], storm.FiringTimesMs());
+            Assert.Equal([0, 2877, 5754, 8631, 11508], (storm with { PeriodMs = 2877 }).FiringTimesMs());
+            Assert.Equal([0, 4000], (storm with { Hits = 2 }).FiringTimesMs());
+            Assert.Equal(144, storm.Leash);
+
+            var solar = InstanceGemsPoe2.OrbOf(Poe2SkillRecordStats.SolarOrbKind, SolarOrb.Effect.Sets![0].Stats, null, new SkillModifiers())!;
+            Assert.Equal([1400, 2800, 4200, 5600, 7000, 8400, 9800], solar.FiringTimesMs());
+        }
+
+        // The release 0x141a04120: a target nearer than 36 × 25 % = 9 cells goes out to 9, each component floor(x + ½)
+        // (0x14016cc10); one at 9 or more stays (the test is minimum² > distance²).
+        [Fact]
+        public void An_orb_aimed_too_near_is_placed_at_the_minimum_distance()
+        {
+            Assert.Equal((209, 200), Poe2SkillRecordStats.StormCloudPlacement((200, 200), (204, 200), 36, 25));
+            Assert.Equal((205, 207), Poe2SkillRecordStats.StormCloudPlacement((200, 200), (203, 204), 36, 25));   // 5.4, 7.2
+            Assert.Equal((195, 193), Poe2SkillRecordStats.StormCloudPlacement((200, 200), (197, 196), 36, 25));   // −5.4, −7.2
+            Assert.Equal((209, 200), Poe2SkillRecordStats.StormCloudPlacement((200, 200), (209, 200), 36, 25));
+            Assert.Equal((225, 200), Poe2SkillRecordStats.StormCloudPlacement((200, 200), (225, 200), 36, 25));
+
+            var s = InWorld(OrbOfStorms, 1000);
+            Cast(s, CastAt(4, 0), 0);
+            Run(s, 0.033, 1);
+            Assert.Equal([(209, 200)], s.SpellOrbs);
+        }
 
         [Theory]
-        [InlineData(30, 10)]
-        [InlineData(-30, 4)]
-        [InlineData(60, 12)] // at most six bolts, two targets each
+        // A bolt at once and one every 4 s of the 12 s (0x141a04ad0), two targets each: 15.6 s, 8.4 s, and 26.4 s for a seventh.
+        [InlineData(30, 8)]
+        [InlineData(-30, 6)]
+        [InlineData(120, 12)] // at most six bolts, two targets each
         public void Duration_supports_change_orb_pulses_without_raising_the_hit_limit(int percent, int expected)
         {
             var s = InWorldWithDuration(OrbOfStorms, 1000, percent, (230, 200), (240, 210));
             Cast(s, CastAt(30, 0), 0);
-            Assert.Equal(expected, Run(s, 0.033, 9).Count(m => Convert.ToHexString(m, 0, 2) == "01CD"));
+            Assert.Equal(expected, Run(s, 0.033, 30).Count(m => Convert.ToHexString(m, 0, 2) == "01CD"));
         }
 
         [Fact]
-        public void An_orb_strikes_with_chaining_bolts_until_it_expires()
+        public void An_orb_strikes_at_once_then_every_period_and_ends_at_its_duration()
         {
-            var s = InWorld(OrbOfStorms, 1000, (230, 200), (240, 210));
+            var s = InWorld(OrbOfStorms, 1000, (225, 200), (235, 210));
 
-            Cast(s, CastAt(30, 0), 0);
-            var sent = Run(s, 0.033, 6);
+            Cast(s, CastAt(25, 0), 0);
+            Assert.Equal(2, Hits(Run(s, 0.033, 1)));                         // the first bolt at the release, on both monsters
+            Assert.Equal([(225, 200)], s.SpellOrbs);
+            Assert.Equal(0, Hits(Run(s, 1.033, 4.3)));                       // none until a period after the release
+            Assert.Equal(2, Hits(Run(s, 4.333, 5)));
+            Assert.Equal(4, Hits(Run(s, 5.033, 13)));                        // the third, and the fourth at the duration
+            Assert.Empty(s.SpellOrbs);
+            Assert.Equal(0, Hits(Run(s, 13.033, 20)));                       // the orb is gone
+        }
 
-            int hits = sent.Count(m => Convert.ToHexString(m, 0, 2) == "01CD");
-            Assert.Equal(8, hits);                                           // 4 bolts, each on both monsters
-            Assert.DoesNotContain("01CD", Ids(Run(s, 6.033, 8)));            // the orb is gone
+        // The limit 0x141a057f0: one orb (orb_of_storms_maximum_number_of_orbs), so a new orb ends the one before it.
+        [Fact]
+        public void A_new_orb_ends_the_one_before_it()
+        {
+            // The monster is in the first orb's radius (45 cells from (225, 200)) and out of the second's (75 from (200, 173)).
+            var s = InWorld(OrbOfStorms, 1000, (270, 200));
+
+            Cast(s, CastAt(25, 0), 0);
+            Assert.Equal(1, Hits(Run(s, 0.033, 2)));
+            Cast(s, CastAt(0, -27), 2);
+            Run(s, 2.033, 3.5);
+
+            Assert.Equal([(200, 173)], s.SpellOrbs);
+            Assert.Equal(0, Hits(Run(s, 3.533, 14)));                        // the first orb's later bolts never come
+        }
+
+        // The tick 0x1414aed70: the first pulse comes one period (1.4 s) after the release, not at once.
+        [Fact]
+        public void A_solar_orb_pulses_a_period_after_it_appears()
+        {
+            var s = InWorld(SolarOrb, 1000, (225, 200));
+
+            Cast(s, CastAt(25, 0), 0);
+            Assert.Equal(0, Hits(Run(s, 0.033, 1.7)));
+            Assert.Equal(1, Hits(Run(s, 1.733, 2.2)));
+            Assert.Single(s.SpellOrbs);
+            Run(s, 2.233, 11);
+            Assert.Empty(s.SpellOrbs);
         }
     }
 
@@ -498,12 +688,27 @@ public class SpellsPoe2Tests
         static Poe2Gems.Gem Gem(string id) => id switch
         {
             "LivingBombPlayer" => Small(id, ["Spell", "Damage", "Area", "Fire", "Duration"], 600, 1000),
-            "LightningWarpPlayer" => Small(id, ["Spell", "Area", "Travel"], 500),
+            "LightningWarpPlayer" => Small(id, ["Spell", "Area", "Travel"], 500, 1000),
             "ArcPlayer" => Small(id, ["Spell", "Chains"], 1100),
             "ExsanguinatePlayer" => Small(id, ["Spell", "Chains"], 1000),
             _ => SpellGem(id, ["Spell", "Area", "Duration", "DamageOverTime", "Chaos"], 1000, [new(id, [],
                 S(("base_skill_effect_duration", 5000), ("active_skill_base_area_of_effect_radius", 17)), S(("base_chaos_damage_to_deal_per_minute", 6000)))]),
         };
+
+        // Whom the casts reach: by life lost, a Living Bomb's seed or a Lightning Warp's mark (its enemy is not to be culled yet).
+        static HashSet<int> Reached(InstanceSessionPoe2 s, int monsters, double until)
+        {
+            var reached = new HashSet<int>();
+            for (double t = 0.033; t <= until; t += 0.033)
+            {
+                s.Tick(t);
+                foreach (string field in new[] { "_spellBombs", "_warpMarks" })
+                    foreach (object held in (System.Collections.IEnumerable)SkillsEastWorldPoe2.Field(s, field)!)
+                        reached.Add((int)held.GetType().GetProperty("Monster")!.GetValue(held)!);
+                reached.UnionWith(Enumerable.Range(0, monsters).Where(i => s.MonsterLife(i) < 1000));
+            }
+            return reached;
+        }
 
         static InstanceSessionPoe2 Running(string id, params (int From, int To)[] monsters)
         {
@@ -529,10 +734,7 @@ public class SpellsPoe2Tests
             var s = Running(id, (227, 150), (245, 225));
 
             Cast(s, CastAt(25, 0), 0);
-            Run(s, 0.033, 2.5);
-
-            Assert.True(s.MonsterLife(0) < 1000);
-            Assert.Equal(1000, s.MonsterLife(1));
+            Assert.Equal([0], Reached(s, 2, 2.5));
         }
 
         [Theory]
@@ -546,9 +748,7 @@ public class SpellsPoe2Tests
             var s = Running(id, (290, 225));
 
             Cast(s, CastAt(25, 0), 0);
-            Run(s, 0.033, 2.5);
-
-            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.Equal([0], Reached(s, 1, 2.5));
         }
 
         [Theory]
@@ -562,10 +762,7 @@ public class SpellsPoe2Tests
             var s = Running(id, (227, 150), (245, 225));
 
             s.Handle(CastAt(25, 0), 0);
-            Run(s, 0.033, 4);
-
-            Assert.True(s.MonsterLife(0) < 1000);
-            Assert.True(s.MonsterLife(1) < 1000);
+            Assert.Equal([0, 1], Reached(s, 2, 4).Order());
         }
 
         [Theory]
@@ -624,6 +821,58 @@ public class SpellsPoe2Tests
             Assert.Equal(0, s.SpellGroundEffects);
         }
 
+        // The client draws a wall from the server's objects only: 50 / 12 + 3 = 7 of them, up with the wall and gone 1.35 s after it.
+        [Fact]
+        public void A_wall_is_made_of_seven_burning_pieces_that_end_with_it()
+        {
+            if (!Protocol.Poe2Build.Is100) return;
+            var s = InWorld(FlameWall, 1000, (250, 200));
+            uint type = InstanceEntities.ObjectTypeHash(FlameWallPiecePoe2.TypePath);
+            bool Made(byte[] m) => m.Length > 17 && (m[0] << 8 | m[1]) == InstanceProtocolPoe2.CreateObjectId && (uint)(m[13] << 24 | m[14] << 16 | m[15] << 8 | m[16]) == type;
+            uint Id(byte[] m) => (uint)(m[2] << 24 | m[3] << 16 | m[4] << 8 | m[5]);
+
+            Cast(s, CastAt(30, 0), 0);
+            var pieces = Run(s, 0.033, 3).Where(Made).Select(Id).ToList();
+            Assert.Equal(7, pieces.Distinct().Count());
+            Assert.Equal(7, pieces.Count);
+
+            var end = Run(s, 3.033, 5.6);
+            Assert.All(pieces, id => Assert.Contains(InstanceCombatPoe2.LifeUpdate(id, 0), end));
+            var gone = Run(s, 5.633, 8);
+            Assert.All(pieces, id => Assert.Contains(InstanceProtocolPoe2.RemoveObject(id), gone));
+        }
+
+        // The client's 0x141e1d040 without its roll: the middle one first, 50 / 8 = 6 whole cells apart, the ends bent back.
+        [Fact]
+        public void A_walls_pieces_stand_where_the_clients_action_puts_them()
+        {
+            var cells = FlameWallPiecePoe2.Layout((200, 200), (230, 200), 50, () => 0.5);
+
+            Assert.Equal(7, cells.Count);
+            Assert.Equal((230, 199), cells[0]);
+            Assert.Equal([181, 187, 193, 199, 205, 211, 217], cells.Select(c => c.Y).Order());
+            Assert.Equal(223, cells[^1].X);     // 0.15 x 50 = 8, x 2 x 3 / 7 = 6.9 back
+        }
+
+        // The creation data: who cast it, by which action, and its lightning loop when a Lightning Infusion was consumed.
+        [Fact]
+        public void A_piece_names_its_caster_and_its_cast()
+        {
+            byte[] States(bool infused) => new FlameWallPiecePoe2(1, 2, 0x10, 5, infused).Blob()[^11..];
+            Assert.Equal([4, 0, 0x10, 2, 5, 2, 2, 2, 0, 2, 0], States(false));
+            Assert.Equal([4, 0, 0x10, 2, 5, 2, 2, 2, 1, 2, 0], States(true));
+        }
+
+        // Every type of the table can be written; the rod's bytes are what they were before the table.
+        [Fact]
+        public void Every_skill_object_of_the_table_can_be_created()
+        {
+            foreach (string type in World.Poe2SkillObjects100.ByPath.Keys) Assert.NotEmpty(new SkillObjectPoe2(type, 1, 2).Blob());
+            Assert.Equal(SkillObjectPoe2.Components, World.Poe2SkillObjects100.ByPath[SkillObjectPoe2.LightningRod].Components);
+            Assert.Equal(SkillObjectPoe2.Components, World.Poe2SkillObjects100.ByPath[SkillObjectPoe2.Tornado].Components);
+            Assert.Throws<ArgumentException>(() => new SkillObjectPoe2(FlameWallPiecePoe2.TypePath, 1, 2) { States = new Dictionary<string, int> { ["infusd"] = 1 } }.Blob());
+        }
+
         // Thunderstorm: 1-5 lightning bolts of radius 8 in a storm of radius 23, every 350 ms for 2 s (here).
         static readonly Poe2Gems.Gem Thunderstorm = SpellGem("ThunderstormPlayer", ["Spell", "Area", "Duration", "Lightning", "Storm"], 900,
             [new("ThunderstormPlayer", ["is_area_damage"], S(("active_skill_base_area_of_effect_radius", 23), ("active_skill_base_secondary_area_of_effect_radius", 8),
@@ -669,35 +918,52 @@ public class SpellsPoe2Tests
 
     public class Debuffs
     {
-        // Living Bomb: 10-15 fire in radius 25 round its monster when its duration (2 s here) ends.
+        // Living Bomb: 10-15 fire in radius 25 round its monster when it has taken enough damage or died: "Dealing enough
+        // damage to the enemy, or killing it outright, causes the seed to explode". Its duration (2 s here) ends it.
         static readonly Poe2Gems.Gem LivingBomb = SpellGem("LivingBombPlayer", ["Spell", "Damage", "Area", "Fire", "Duration"], 600,
-            [new("LivingBombPlayer", ["is_area_damage"], S(("base_skill_effect_duration", 2000), ("active_skill_base_area_of_effect_radius", 25)),
+            [new("LivingBombPlayer", ["is_area_damage"], S(("base_skill_effect_duration", 2000), ("active_skill_base_area_of_effect_radius", 25),
+                    ("living_bomb_damage_threshold_%_of_ailment_threshold", 20)),
                 S(("spell_minimum_base_fire_damage", 10), ("spell_maximum_base_fire_damage", 15)))]);
 
         [Fact]
-        public void A_bomb_explodes_round_its_monster_when_its_time_is_up()
+        public void A_bomb_explodes_round_its_monster_when_it_has_taken_enough_damage()
         {
             var s = InWorld(LivingBomb, 1000, (230, 200), (245, 200), (300, 200));
 
             Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
-            Run(s, 0.033, 2.2);
-            Assert.Equal(1000, s.MonsterLife(0));                            // planted at 0.4 s, explodes at 2.4 s
-            Run(s, 2.233, 2.7);
+            Run(s, 0.033, 1);
+            int enough = (int)Math.Ceiling(s.MonsterAilmentThreshold(0) * 0.2);
+            _ = s.DamageMonsterQuietly(0, enough - 1, 1).Count();
+            Run(s, 1.033, 1.3);
+            Assert.Equal(1000, s.MonsterLife(1));                            // one short of the threshold
+            _ = s.DamageMonsterQuietly(0, 1, 1.3).Count();
+            Run(s, 1.333, 1.8);
 
-            Assert.InRange(s.MonsterLife(0), 985, 990);
             Assert.InRange(s.MonsterLife(1), 985, 990);
             Assert.Equal(1000, s.MonsterLife(2));
         }
 
-        // Profane Ritual: 1200 chaos a minute in radius 22 for 2 s, no hit.
-        static readonly Poe2Gems.Gem Ritual = SpellGem("ProfaneRitualPlayer", ["Spell", "Chaos", "Duration", "Area", "DamageOverTime"], 1000,
-            [new("ProfaneRitualPlayer", [], S(("base_skill_effect_duration", 2000), ("active_skill_base_area_of_effect_radius", 22)),
+        [Fact]
+        public void A_bomb_whose_time_is_up_does_nothing()
+        {
+            var s = InWorld(LivingBomb, 1000, (230, 200), (245, 200));
+
+            Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
+            Run(s, 0.033, 3);
+
+            Assert.Equal((1000, 1000), (s.MonsterLife(0), s.MonsterLife(1)));
+        }
+
+        // As Tornado: 1200 chaos a minute in radius 22 for 2 s, no hit.
+        static readonly Poe2Gems.Gem Ritual = SpellGem("TornadoPlayer", ["Spell", "Chaos", "Duration", "Area", "DamageOverTime"], 1000,
+            [new("TornadoPlayer", [], S(("base_skill_effect_duration", 2000), ("active_skill_base_area_of_effect_radius", 22)),
                 S(("base_chaos_damage_to_deal_per_minute", 1200)))]);
 
         [Fact]
         public void An_area_of_damage_over_time_burns_the_monsters_in_it_for_its_duration()
         {
-            var s = InWorld(Ritual, 1000, (230, 200), (260, 200));
+            var s = InWorld(Ritual, 1000, (230, 200), (260, 200), (228, 202));
+            _ = s.DamageMonsterQuietly(2, 1000, 0).Count();                  // the corpse it marks
 
             Cast(s, CastAt(30, 0), 0);
             Run(s, 0.033, 4);
@@ -851,6 +1117,8 @@ public class SpellsPoe2Tests
         [InlineData(new[] { "Spell", "Area", "Storm" }, false, SpellKind.Storm)]
         [InlineData(new[] { "Spell", "Channel", "Area" }, false, SpellKind.Channel)]
         [InlineData(new[] { "Spell", "Area" }, false, SpellKind.Area)]
+        [InlineData(new[] { "Spell", "Damage" }, false, SpellKind.Chain)]
+        [InlineData(new[] { "Spell", "Hit" }, false, SpellKind.Chain)]      // the type's name on 1.0
         [InlineData(new[] { "Spell", "Area", "AppliesCurse" }, false, SpellKind.None)]
         [InlineData(new[] { "Spell", "Minion", "Area" }, false, SpellKind.None)]
         public void Spells_are_classified_by_their_types(string[] types, bool projectile, SpellKind kind)

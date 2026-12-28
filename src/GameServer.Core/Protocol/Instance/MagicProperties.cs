@@ -3,28 +3,30 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// PoE2 items and monsters share the same magic properties. After the flags and the fractured count,
 /// write the implicit, enchant and scourge lists, followed by the name and explicit list for identified
-/// objects. Each mod has a u16 hash, a reserved u8 and one signed compact value per stat.
+/// objects. Each mod has a u16 hash, its flags (<see cref="ItemMod.Flags"/>) and one signed compact value per stat.
 /// Bit 11 represents a separate u32 field, so hidden mods never produce a list or set that flag.
 /// </summary>
 public static class MagicProperties
 {
-    public const ushort Identified = 0x08, CustomName = 0x80, NameWords = 0x100;
+    public const ushort Identified = 0x08, CustomName = 0x80, NameWords = 0x100, TypedQuality = 0x200;
 
     static readonly ModSection[] Order = [ModSection.Implicit, ModSection.Enchant, ModSection.Scourge];
 
     /// <summary>Writes the base magic properties. Unidentified objects send no explicit list and no name;
     /// <paramref name="customName"/> wins over <paramref name="nameWords"/> (the reader takes bit 7 first).</summary>
     public static void Write(BlobWriter w, byte rarity, bool identified, IReadOnlyList<ItemMod> mods,
-        IReadOnlyList<uint>? nameWords = null, string? customName = null, byte u7a = 0)
+        IReadOnlyList<uint>? nameWords = null, string? customName = null, byte u7a = 0, (byte Row, byte Amount)? quality = null)
     {
         var sections = mods.Where(m => m.Section != ModSection.Hidden && (identified || m.Section != ModSection.Explicit))
             .GroupBy(m => m.Section)
             .ToDictionary(g => g.Key, g => g.ToList());
         bool custom = identified && customName is not null;
         bool words = identified && !custom && nameWords is { Count: > 0 };
-        ushort flags = (ushort)(rarity & 7 | (identified ? Identified : 0) | (custom ? CustomName : 0) | (words ? NameWords : 0));
+        ushort flags = (ushort)(rarity & 7 | (identified ? Identified : 0) | (custom ? CustomName : 0) | (words ? NameWords : 0) | (quality is null ? 0 : TypedQuality));
         foreach (var s in sections.Keys) flags |= (ushort)(1 << (byte)s);
         w.U16(flags).U8(u7a);
+        // A catalyst's quality: its AlternateQualityTypes row and its amount (1.0 reader 0x1429289a0, bit 9).
+        if (quality is var (row, amount)) w.U8(row).U8(amount);
         foreach (var s in Order) List(w, sections, s);
         // The name comes between the lists read for every object and the identified-only explicit list.
         if (custom) w.WStr32(customName!);
@@ -61,7 +63,7 @@ public static class MagicProperties
         w.U8((byte)Math.Min(mods.Count, 255));
         foreach (var m in mods.Take(255))
         {
-            w.U16(m.Hash).U8(0);
+            w.U16(m.Hash).U8(m.Flags);
             foreach (int v in m.Values) w.CompactI(v);
         }
     }

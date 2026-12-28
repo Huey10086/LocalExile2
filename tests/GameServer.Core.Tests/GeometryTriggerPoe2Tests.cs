@@ -12,8 +12,8 @@ namespace GameServer.Core.Tests;
 /// the trigger points the client's generators give, the waves' times, the objects the server creates and their hits,
 /// and the triggered-action message 0x1f9.
 /// </summary>
-[Collection(nameof(Act1BossScripts))]
-public class GeometryTriggerPoe2Tests
+[Collection(SharedState.Name)]
+public class GeometryTriggerPoe2Tests : SharedState
 {
     // GTCarrionCroneIceSpikeField (row 508) and …EnemyTargeted (row 519), as spawned_objects.py prints them.
     static GeometryTriggerData Field => new(508, 5936, "SOCarrionCroneIceSpike", Waves: 10, DurationMs: 1000, Shape: 4, Origin: 2,
@@ -110,6 +110,9 @@ public class GeometryTriggerPoe2Tests
         var aimed = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 1, 0, 0, targetObjectId: 0x1000);
         Assert.Equal("0020", Convert.ToHexString(aimed, 19, 2));
         Assert.Equal("00001000", Convert.ToHexString(aimed, Poe2Build.Is100 ? 25 : 21, 4));
+        // Where it starts: flag 0x2000, two compact ints before the list (0x14246bd11).
+        var from = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 1, 150, -3, data: Poe2Build.Is100 ? [7] : null, start: (-3, 150));
+        Assert.Equal(Poe2Build.Is100 ? "2200" + "00000000" + "7D8096" + "800001" + "07000000" + "80967D" : "2000" + "7D8096" + "80967D", Convert.ToHexString(from, 19, from.Length - 19));
     }
 
     // ---- Beira's targeted spikes on the boss framework ----------------------------------------------------------------

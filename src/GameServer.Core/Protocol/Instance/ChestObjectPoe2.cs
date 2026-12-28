@@ -31,7 +31,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
 {
     static readonly HashSet<string> Supported =
         ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction",
-         "StateMachine", "MinimapIcon", "Transitionable"];
+         "StateMachine", "MinimapIcon", "Transitionable", "TriggerableBlockage", "Functions"];
 
     /// <summary>Whether <see cref="Blob"/> can write a type with these components: Positioned first, a Chest, nothing
     /// unknown.</summary>
@@ -41,11 +41,29 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The Chest component's bit 0: the chest has been opened (or the breakable broken).</summary>
     public bool Opened { get; init; }
 
+    /// <summary>Its TriggerableBlockage closes the ground under it (Strongbox.ot: start_blocked), for the client only from the creation or
+    /// <see cref="BlockageMessage"/>: the type's own key does not switch it on. The server's walk map has to close the same cells.</summary>
+    public bool Blocking { get; init; }
+
+    /// <summary>S→C 0x1f1 (wire 0x206; build 27491293: reader <c>0x1424706e0</c>, handler <c>0x14251f7d8</c>): the TriggerableBlockage of an
+    /// object the client has goes on or off. After the object header a u8; when it is on, a u8 count and as many u8: the sections of
+    /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). Not seen live.</summary>
+    public const ushort BlockageId = 0x1f1;
+
+    public static byte[] BlockageMessage(uint objectId, bool on)
+    {
+        var w = new LoginWriter().U16(BlockageId).U32(objectId).U32(0).U8(0).U16(0);
+        return (on ? w.U8(1).U8(0) : w.U8(0)).ToArray();
+    }
+
     /// <summary>Opened by a hit (Chests column _8: urns, boulders, baskets, figurines) rather than by a click.</summary>
     public bool Breakable { get; init; }
 
     /// <summary>How many times its drop is rolled (Chests column _6: 10 for a chest, 2 for a boulder, 1 for an urn).</summary>
     public int Drops { get; init; } = 1;
+
+    /// <summary>The item rarity its own mods give its drops, in percent (chest_item_rarity_+%).</summary>
+    public int ItemRarity { get; init; }
 
     /// <summary>Its rarity: 0 normal, 1 magic, 2 rare (the .ot's Chest rarity, or rolled for a *MagicAndRare row).</summary>
     public byte Rarity { get; init; }
@@ -57,6 +75,14 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>Positioned's object_size (Chest.ot 1): the reach of a click is measured from its edge.</summary>
     public int ObjectSize { get; init; } = 1;
 
+    /// <summary>The body that stops the player's walk (chests.py's "blocks"): 1 for nearly every chest. 0: it has none, its model's Hull
+    /// closes the ground instead (a static type is no body, 1.0 0x1421804c0), or the data is older than the key.</summary>
+    public int BodySize { get; init; }
+
+    /// <summary>Opening it destroys it (Chests row byte 8), and the body with it. Otherwise the body stays: nothing read of the client's opening
+    /// takes it off.</summary>
+    public bool OpeningDestroys { get; init; } = true;
+
     /// <summary>A quest chest's item (wave 102, Poe2QuestObjects: Una's Lute Box gives the Lute, its Chests row's
     /// BaseItemTypesKey), dropped once on opening unless the character has had it; null for none.</summary>
     public string? QuestDrop { get; init; }
@@ -64,8 +90,31 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The quest flags opening it sets (the Lute Box: UnaLuteSeenLute).</summary>
     public IReadOnlyList<string> QuestFlags { get; init; } = [];
 
+    /// <summary>The server-side flag that is set once <see cref="QuestDrop"/> is picked up, for an item that has no
+    /// QuestItems row to remember it (<see cref="GameServer.Core.World.Poe2TutorialChests"/>).</summary>
+    public string? TakenFlag { get; init; }
+
     /// <summary>No rolled loot (QuestChest.ot's drop_slots = 0): only <see cref="QuestDrop"/>.</summary>
     public bool NoLoot { get; init; }
+
+    /// <summary>Buried under one of Plunder's Point's markers (<see cref="World.Poe2Expedition.Target"/>): its index. Not in the world
+    /// until a blast lifts it.</summary>
+    public int? Buried { get; init; }
+
+    /// <summary>The strongbox it is (<see cref="GameServer.Core.World.Poe2Strongboxes"/>); null for any other chest.</summary>
+    public GameServer.Core.World.Poe2Strongboxes.Placed? Strongbox { get; init; }
+
+    /// <summary>The modifiers its ObjectMagicProperties carry (a strongbox's), in a monster's layout.</summary>
+    public IReadOnlyList<ItemMod> Mods { get; init; } = [];
+
+    /// <summary>A strongbox clicked open whose guards still hold its items: its <c>started</c> state.</summary>
+    public bool Started { get; init; }
+
+    /// <summary>The strongbox with <c>started</c> at 1 (Strongbox.ot: the lid opens a quarter, no further click).</summary>
+    public ChestObjectPoe2 Start() => this with { Started = true, States = [.. States.Select(s => s.Name == "started" ? (s.Name, 1) : s)] };
+
+    /// <summary>The strongbox closed again, for its additional opening.</summary>
+    public ChestObjectPoe2 Close() => this with { Opened = false, Started = false, States = [.. States.Select(s => s.Name is "started" or "opened" ? (s.Name, 0) : s)] };
 
     /// <summary>The StateMachine's shared states and their values, in .ot order.</summary>
     public IReadOnlyList<(string Name, int Value)> States { get; init; } = [];
@@ -85,7 +134,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     public ChestObjectPoe2 Open() => this with
     {
         Opened = true,
-        States = [.. States.Select(s => s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
+        States = [.. States.Select(s => Strongbox is not null && s.Name is "started" or "opened" ? (s.Name, 1) : s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
     };
 
     /// <summary>The StateMachine's .ot defaults, by state name (the type's sharedStates).</summary>
@@ -154,13 +203,14 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
                 case "ObjectMagicProperties":
                     // The base magic properties (u16 flags: bits 0-2 rarity, bit 3 identified; u8), then the component's
                     // own u8 flags, as a monster's: always identified (MagicProperties.WriteObjectPoe2).
-                    MagicProperties.WriteObjectPoe2(w, SendRarity ? Rarity : (byte)0);
+                    MagicProperties.WriteObjectPoe2(w, SendRarity ? Rarity : (byte)0, Mods);
                     break;
                 case "InteractionAction": w.U8(Poe2Build.CanInteract); break;
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Transitionable": w.U8(TransitionState); break;
+                case "TriggerableBlockage": if (Blocking) w.U8(1).U8(0); else w.U8(0); break;   // reader 0x142236b30
                 case "StateMachine": WriteStateMachine(w); break;
-                // BaseEvents: no data.
+                // BaseEvents, Functions: no data.
             }
         }
         w.U8(0);            // tasks

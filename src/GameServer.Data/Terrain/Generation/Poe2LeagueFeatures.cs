@@ -53,6 +53,10 @@ public static class Poe2LeagueFeatures
         bool flagB = GeneratorFlagB(area, read);
         bool type27 = area.AreaType == 0x27;
         var leagues = Dat("CoreLeagues");
+        // 1.0 0x142451719: with the area stat map_conquerors_league (0x7085) CoreLeagues row 0xd rolls first, at WorldAreaLeagueChances
+        // +0x74 (100 on maps: no draw, 0x14225d11c), and its feature is ConquerorsTerrainFeatures' for the area stat
+        // area_culture_hash (0x5ffd, 0x142451f30), else ConquerorsSuppliesNoMonsters.
+        if (area.Conquerors is { } supplies && !flagB && Count(area, leagues, 0xd, 0x74, 0, rng) is > 0 and var found) features.Add(new(supplies, found));
         foreach (var (row, chanceAt, repeatAt, name) in Rolled)
         {
             if (flagB && row != 9 || type27 && row is 2 or 0xb) continue;

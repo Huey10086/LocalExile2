@@ -43,6 +43,44 @@ public class SqliteAccountStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_character_saved_before_the_skill_switches_loads_without_them()
+    {
+        const string old = """{"Id":"6f1c2f0e-0000-0000-0000-000000000001","AccountId":"6f1c2f0e-0000-0000-0000-000000000002","Name":"Seppy","Class":3,"Level":12,"League":"Standard","AreaId":"G1_1","CreatedUtc":"2026-12-01T00:00:00+00:00","LastPlayedUtc":"2026-12-01T00:00:00+00:00","SkillSlots":[5]}""";
+
+        var c = System.Text.Json.JsonSerializer.Deserialize<Character>(old)!;
+
+        Assert.Equal(("Seppy", 12), (c.Name, c.Level));
+        Assert.Equal([5], c.SkillSlots);
+        Assert.Null(c.Poe2SkillSwitches);
+        Assert.Null(c.Poe2CaravanStop);
+        Assert.Equal([0x105], System.Text.Json.JsonSerializer.Deserialize<Character>(
+            System.Text.Json.JsonSerializer.Serialize(c with { Poe2SkillSwitches = [0x105] }))!.Poe2SkillSwitches);
+    }
+
+    [Fact]
+    public void An_account_saved_before_the_merchants_earnings_loads_without_them_and_keeps_them_from_then_on()
+    {
+        const string old = """{"Id":"6f1c2f0e-0000-0000-0000-000000000002","Name":"Sepehr","PasswordHash":"hash","PasswordSalt":"salt","CreatedUtc":"2026-12-01T00:00:00+00:00","Poe2Stash":[{"InventoryId":2048,"X":1,"Y":2,"TypeHash":3,"Stack":4}]}""";
+        var a = System.Text.Json.JsonSerializer.Deserialize<Account>(old)!;
+        Assert.Null(a.Poe2Merchant);
+        using (var db = new SaveDatabase(DbPath))
+        {
+            var store = new SqliteAccountStore(db);
+            store.AddAccount(a);
+            store.AddCharacter(NewCharacter(a, "Seppy"));
+            var sold = new SavedItem(0x804, 0, 0, 9, 1, Note: "~b/o 5 divine");
+            Assert.True(new AccountService(store).SetItems("Seppy", [], merchant: new([new(7, 5)], [new(1, 7, 5, sold)])).Ok);
+            Assert.True(new AccountService(store).SetItems("Seppy", [new(1, 0, 0, 8, 1)]).Ok);   // says nothing about them
+        }
+
+        using var again = new SaveDatabase(DbPath);
+        var kept = new SqliteAccountStore(again).GetAccount(a.Id)!;
+        Assert.Equal(new SavedItem(2048, 1, 2, 3, 4), Assert.Single(kept.Poe2Stash!));
+        Assert.Equal([new SavedEarning(7, 5)], kept.Poe2Merchant!.Earnings);
+        Assert.Equal("~b/o 5 divine", Assert.Single(kept.Poe2Merchant.Sales!).Item.Note);
+    }
+
+    [Fact]
     public void Updates_change_the_record_and_never_add_one()
     {
         using var db = new SaveDatabase(DbPath);
@@ -60,6 +98,30 @@ public class SqliteAccountStoreTests : IDisposable
         Assert.Equal("new", store.GetAccount(a.Id)!.PasswordHash);
         Assert.Null(store.FindCharacter("Ghost"));
         Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => store.AddCharacter(NewCharacter(a, "seppy")));   // names are unique
+    }
+
+    [Fact]
+    public void The_last_area_is_kept_and_a_record_without_one_loads()
+    {
+        var a = NewAccount("Sepehr");
+        var c = NewCharacter(a, "Seppy") with { Level = 12, LastTown = "G1_town" };
+        using (var db = new SaveDatabase(DbPath))
+        {
+            var store = new SqliteAccountStore(db);
+            store.AddAccount(a);
+            store.AddCharacter(c);
+            Assert.Null(store.FindCharacter("Seppy")!.Poe2LastArea);
+            Assert.True(new AccountService(store).SetLastArea("Seppy", new(0x9875, 3117172586)).Ok);
+            Assert.False(new AccountService(store).SetLastArea("Nobody", new(0x9875, 1)).Ok);
+        }
+
+        using var again = new SaveDatabase(DbPath);
+        Assert.Equal(c with { Poe2LastArea = new(0x9875, 3117172586) }, new SqliteAccountStore(again).FindCharacter("Seppy"));
+
+        // A record written before the field was there.
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(c))!.AsObject();
+        Assert.True(json.Remove("Poe2LastArea"));
+        Assert.Equal(c, System.Text.Json.JsonSerializer.Deserialize<Character>(json.ToJsonString()));
     }
 
     [Fact]

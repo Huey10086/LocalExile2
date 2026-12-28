@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 public class CombatRoutePoe2Tests
 {
     // Force the normal monster's 10% drop roll to succeed. Only the scroll is on the drop table.
-    sealed class DropRandom : Random
+    sealed class DropRandom() : SteadyRandom
     {
         public override double NextDouble() => 0.05;
     }

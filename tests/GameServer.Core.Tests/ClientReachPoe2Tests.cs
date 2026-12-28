@@ -21,6 +21,18 @@ public class ClientReachPoe2Tests
     }
 
     [Fact]
+    public void A_monsters_body_is_the_larger_of_its_two_sizes_and_its_own_targeting_size_wins()
+    {
+        // QuillCrab: ObjectSize 2, secondary size 3 (MonsterVarieties +0x363).
+        var crab = new Poe2Monsters.Variety("Metadata/Monsters/QuillCrab/QuillCrab", 0, [], ObjectSize: 2, SecondarySize: 3).Body;
+        Assert.Equal(new Poe2ClientReach.Body(2, 3, 3), crab);
+        Assert.Equal(3, crab.Size);
+        Assert.Equal(5, new Poe2Monsters.Variety("", 0, [], ObjectSize: 2, SecondarySize: 3, TargetingSize: 5).Body.TargetingSize);
+        // The player's blow at it: 10 less 1, plus its targeting size.
+        Assert.Equal(12, Poe2ClientReach.Reach(10, Poe2ClientReach.Player, crab));
+    }
+
+    [Fact]
     public void A_rotting_guard_swings_at_the_player_from_its_attack_distance_less_one_plus_the_player_targeting_size()
     {
         // MaximumAttackDistance 7; the player's body (4) is larger than its targeting size (3), so the Melee range is at

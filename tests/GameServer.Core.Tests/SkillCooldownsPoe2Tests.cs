@@ -144,7 +144,7 @@ public class SkillCooldownsPoe2Tests
 
     // ---- In the session ----------------------------------------------------------------------------------------------
 
-    const uint GemId = InstanceGemsPoe2.FirstGemSkillId;
+    static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
 
     static Poe2Gems.Gem Gem(int cooldownMs = 0, int uses = 0, IReadOnlyDictionary<string, int>? stats = null) =>
         new("Metadata/Items/Gems/SkillGemTestCooldown", 600, "Test", 0x11112222, 36, 36, 3, Poe2Gems.SkillKind, 1, 0, 0, 100,
@@ -200,17 +200,17 @@ public class SkillCooldownsPoe2Tests
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0));
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0.7));
         Assert.Equal(0, s.SkillUsesLeft(GemId, 1.5));
-        Assert.NotEmpty(s.Handle(UseAt(GemId + 1, 10, 0), 1.5));
+        Assert.NotEmpty(s.Handle(UseAt(InstanceGemsPoe2.GemSkillId(1), 10, 0), 1.5));
         Assert.Equal(70, s.PlayerMana);
         s.Tick(1.8);
         Assert.Equal(0, s.SkillUsesLeft(GemId, 1.8));
         s.Tick(2.2);
         Assert.Equal(2, s.SkillUsesLeft(GemId, 2.2));
-        Assert.Equal(0, s.SkillUsesLeft(GemId + 1, 2.2));
+        Assert.Equal(0, s.SkillUsesLeft(InstanceGemsPoe2.GemSkillId(1), 2.2));
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 2.3));
-        Assert.Empty(s.Handle(UseAt(GemId + 1, 10, 0), 3.1));
+        Assert.Empty(s.Handle(UseAt(InstanceGemsPoe2.GemSkillId(1), 10, 0), 3.1));
         Assert.Equal(1, s.SkillUsesLeft(GemId, 3.1));
-        Assert.Equal(1, s.SkillUsesLeft(GemId + 1, 42));
+        Assert.Equal(1, s.SkillUsesLeft(InstanceGemsPoe2.GemSkillId(1), 42));
     }
 
     [Fact]
@@ -218,11 +218,11 @@ public class SkillCooldownsPoe2Tests
     {
         var s = WithTimeSnap(24);
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0));
-        Assert.Empty(s.Handle(UseAt(GemId + 1, 10, 0), 1));
+        Assert.Empty(s.Handle(UseAt(InstanceGemsPoe2.GemSkillId(1), 10, 0), 1));
         Assert.Equal(19, s.PlayerMana);
         s.Tick(2);
         Assert.Equal(1, s.SkillUsesLeft(GemId, 2));
-        Assert.Equal(1, s.SkillUsesLeft(GemId + 1, 2));
+        Assert.Equal(1, s.SkillUsesLeft(InstanceGemsPoe2.GemSkillId(1), 2));
     }
 
     [Fact]

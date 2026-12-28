@@ -24,8 +24,12 @@ public sealed partial class InstanceSessionPoe2
         .. (main ?? _mainInventory.Items).Select(e => Saved(_mainInventory.InventoryId, e)),
         .. _cursor.Items.Select(e => Saved(_cursor.InventoryId, e)),
         .. _flasks.Items.Select(e => Saved(_flasks.InventoryId, e)),
+        .. _treeJewels.Items.Select(e => Saved(_treeJewels.InventoryId, e)),
+        .. _coins.Items.Select(e => Saved(_coins.InventoryId, e)),
         .. SaveEquipment(),
+        .. SaveSquires(),
         .. SaveOffered(),
+        .. BenchInventories.SelectMany(b => b.Items.Select(e => Saved(b.InventoryId, e))),
         .. _itemOverflow,
     ];
 
@@ -36,28 +40,42 @@ public sealed partial class InstanceSessionPoe2
         Action<byte>? onWeaponSet = null)
     {
         _onItems = onItems;
-        bool savedEquipment = false;
-        var savedTypes = new HashSet<uint>();
+        var oversized = new List<SavedItem>();
         foreach (var saved in items ?? [])
         {
-            savedTypes.Add(saved.TypeHash);
-            savedEquipment |= EquipmentRowOf(saved.InventoryId) is not null;
             if (RestorableType(saved.TypeHash) is not { } type || saved.Stack > Math.Max(1, type.MaxStack)
                 || IsUnresolvedUnique(saved))
             {
-                _itemOverflow.Add(saved);
+                bool splits = RestorableType(saved.TypeHash) is { MaxStack: > 1 } && !IsUnresolvedUnique(saved)
+                    && (saved.InventoryId == _mainInventory.InventoryId || saved.InventoryId == _cursor.InventoryId);
+                (splits ? oversized : _itemOverflow).Add(saved);
                 continue;
             }
             var item = Restored(type, saved);
-            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
+            // Refill on entry, to what the flask holds with its mods, while keeping its saved mods and quality.
+            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask
+                && _flasks.Restore(item with { Charges = FlaskMaxCharges(item, type, flask) }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
             {
-                // Refill on entry while keeping the equipped flask's saved mods and quality.
-                if (_flasks.Restore(item with { Charges = flask.MaxCharges }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
-                    _flaskChanges.Add(refilled);
-                else _itemOverflow.Add(saved);
+                _flaskChanges.Add(refilled);
+                continue;
+            }
+            if (saved.InventoryId == _treeJewels.InventoryId && Poe2Items.IsJewel(type) && _treeJewels.Restore(item, 1, 1, saved.X, 0) is { } socketed)
+            {
+                _itemChanges.Add(socketed);
+                continue;
+            }
+            if (saved.InventoryId == _coins.InventoryId && IsCoin(type) && _coins.Restore(item, 1, 1, saved.X, 0) is { } coin)
+            {
+                _itemChanges.Add(coin);
                 continue;
             }
             if (EquipmentRowOf(saved.InventoryId) is not null && RestoreWorn(item, type, saved.InventoryId)) continue;
+            if (BenchInventoryOf(saved.InventoryId) is { } bench && bench.Restore(item, type.Width, type.Height, saved.X, saved.Y) is { } atBench)
+            {
+                _itemChanges.Add(atBench);
+                continue;
+            }
+            if (RestoreSquires(item, type, saved.InventoryId)) continue;
             byte[]? change = saved.InventoryId == _mainInventory.InventoryId
                 ? _mainInventory.Restore(item, type.Width, type.Height, saved.X, saved.Y) ?? _mainInventory.Add(item, type.Width, type.Height, type.MaxStack)
                 : _mainInventory.Add(item, type.Width, type.Height, type.MaxStack);
@@ -66,30 +84,56 @@ public sealed partial class InstanceSessionPoe2
             if (change is not null) _itemChanges.Add(change);
             else _itemOverflow.Add(saved);
         }
-        InitEquipment(savedEquipment, savedTypes, weaponSet, onWeaponSet);
+        foreach (var saved in oversized) RestoreOversized(saved);
+        InitEquipment(items, weaponSet, onWeaponSet);
         WeaponModsChanged();
+    }
+
+    // A stack above the item's own size, which a swap on a Currency tab's slot once left in the inventory: it comes back
+    // in stacks of that size, after every other item has its cell; what finds no room is kept for the next entry.
+    private void RestoreOversized(SavedItem saved)
+    {
+        var type = _itemTypesByHash[saved.TypeHash];
+        int left = saved.Stack;
+        while (left > 0)
+        {
+            var part = Restored(type, saved with { Stack = Math.Min(left, type.MaxStack) });
+            if (_mainInventory.Add(part, type.Width, type.Height, type.MaxStack) is not { } change) break;
+            _itemChanges.Add(change);
+            left -= part.StackSize;
+        }
+        if (left > 0) _itemOverflow.Add(saved with { Stack = left });
     }
 
     private IEnumerable<byte[]> ItemMessages() => _itemChanges;
 
     // A move into or out of the stash saves the inventory and the stash together (wave 47).
-    private void ItemsChanged()
+    internal void ItemsChanged()
     {
+        if (_saveTogether is { } noted)
+        {
+            _saveTogether = noted with { Items = true };
+            return;
+        }
         if (!SaveWithGuildStash() && !SaveWithStash()) _onItems?.Invoke(SaveItems());
+        if (_owedWeaponGiven) WeaponNoLongerOwed();
         if (measure is not null) MeasureLoadout();
     }
 
     /// <summary>The inventories a click may name: the main inventory, the cursor, the equipment and the open sell window's
-    /// "Your Offer", the flask bar (wave 92, its cells checked by FlaskBarAccepts; the skill slots are not moved yet).</summary>
+    /// "Your Offer", the benches, the flask bar (wave 92, its cells checked by FlaskBarAccepts). The skill slots are not among them: their gems are
+    /// moved by TakeGem and PlaceGem.</summary>
     private Poe2Inventory? InventoryOf(uint id) =>
         id == _mainInventory.InventoryId ? _mainInventory : id == _cursor.InventoryId ? _cursor
-        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id);
+        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? SquireGearOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id) ?? BenchInventoryOf(id)
+        ?? (id == _treeJewels.InventoryId ? _treeJewels : id == _coins.InventoryId ? _coins : null);
 
     // C→S 0x39: the item leaves its inventory for the cursor (0xde to each). Nothing goes out for an unknown inventory
     // or item, or with a hand already full: the client then keeps what it has. The cursor's room is checked before the
     // item leaves its inventory, so a pick up can never destroy an item the cursor cannot carry (wave 37 follow-up).
     private IReadOnlyList<byte[]> PickUpItem(InstanceItemsPoe2.PickUp pick)
     {
+        if (pick.InventoryId == _skillSlots.InventoryId) return TakeGem(pick.ItemId);
         if (InventoryOf(pick.InventoryId) is not { } from || from == _cursor || _cursor.Items.Count > 0) return [];
         if (from.Find(pick.ItemId) is not { } entry || _cursor.FreeCell(entry.Width, entry.Height) is null) return [];
         // Part of a stack (C→S 0x99's count, which the client caps at the item's own stack: 0x140456dd0): the cursor takes
@@ -107,12 +151,19 @@ public sealed partial class InstanceSessionPoe2
             ItemsChanged();
             return [smaller, taken];
         }
+        if (from == _treeJewels)
+        {
+            if (HoldsNodes(entry)) return [];
+            NoteSheetKeys();
+        }
+        if (from == _coins) NoteSheetKeys();
         if (from.Remove(pick.ItemId) is not { } removed) return [];
-        if (_cursor.Add(Unlisted(from, entry.Item), entry.Width, entry.Height, 1) is not { } held)
+        if (_cursor.Add(Unlisted(from, OffFlaskBar(from, entry)), entry.Width, entry.Height, 1) is not { } held)
             return from.Restore(entry.Item, entry.Width, entry.Height, entry.X, entry.Y) is { } back
                 ? [removed, back] : [removed];   // unreachable after the FreeCell check; keeps the item anyway
-        ItemsChanged();
+        BenchChanged(from);
         // Taken off: the hands, skills, look and stats follow (wave 40).
+        if (from == _treeJewels || from == _coins) return [removed, held, .. TreeJewelsChanged()];
         return EquipmentRowOf(from.InventoryId) is not null ? [removed, held, .. EquipmentChanged()] : [removed, held];
     }
 
@@ -125,7 +176,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Find(move.ItemId) is not { } entry) return [];
         if (from == _mainInventory && EquipmentRowOf(into.InventoryId) is byte row)
         {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(type, row)
+            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(entry.Item, type, row)
                 || entry.Width > into.Width || entry.Height > into.Height) return [];
             var worn = into.Items.FirstOrDefault();
             if (worn is not null && !from.CanHold(entry, (worn.Width, worn.Height))) return [];
@@ -169,16 +220,34 @@ public sealed partial class InstanceSessionPoe2
     // of the held stack (wave 37 follow-up).
     private IReadOnlyList<byte[]> PlaceItem(InstanceItemsPoe2.Place place)
     {
+        if (place.InventoryId == _skillSlots.InventoryId) return PlaceGem(place);
         if (_cursor.Items.FirstOrDefault() is not { } held || InventoryOf(place.InventoryId) is not { } into || into == _cursor) return [];
         // An equipment row holds one item, at its first cell whatever cell the click names, and only what may be worn
         // there (wave 40).
         byte? wornRow = EquipmentRowOf(into.InventoryId);
         bool worn = wornRow is not null;
-        if (wornRow is byte row && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(wear, row)))
+        if (wornRow is byte row && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(held.Item, wear, row)))
             return [];
-        if (worn) place = place with { X = 0, Y = 0, One = false };
+        byte? squires = SquireRowOf(into.InventoryId);
+        if (squires is byte his && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } takes || !SquireCanWear(held.Item, takes, his))) return [];
+        if (worn || squires is not null) place = place with { X = 0, Y = 0, One = false };
+        if (into == _treeJewels)
+        {
+            if (place.Y != 0 || !TreeSocketTakes(held.Item, place.X) || _treeJewels.Items.FirstOrDefault(e => e.X == place.X) is { } there && HoldsNodes(there)) return [];
+            NoteSheetKeys();
+        }
+        if (into == _coins)
+        {
+            if (place.Y != 0 || !CoinSlotTakes(held.Item, place.X)) return [];
+            NoteSheetKeys();
+        }
         // The flask bar (wave 92): a life flask at x 0, a mana flask at x 1, charms in the open charm cells.
         if (into == _flasks && !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y)) return [];
+        if (BenchInventoryOf(into.InventoryId) is not null)
+        {
+            if (BenchCell(into, held.Item, held.Width, (int)Math.Min(place.X, int.MaxValue)) is not { } slot) return RefusedAtBench("not an item for it");
+            place = place with { X = (uint)slot.X, Y = (uint)slot.Y };
+        }
         if (StashPlacement(into, held, place.X, place.Y) is not { } cell) return [];   // a Currency tab's slots (wave 57)
         place = place with { X = cell.X, Y = cell.Y };
         if (place.X > byte.MaxValue || place.Y > byte.MaxValue
@@ -192,6 +261,9 @@ public sealed partial class InstanceSessionPoe2
         // a stack of its own type with room is merged into; anything else is swapped out
         bool merges = over.Count == 1 && over[0].Item.TypeHash == held.Item.TypeHash
             && maxStack > 1 && over[0].Item.StackSize < maxStack;
+        // The cursor holds at most one stack of the item's own size (CurrencyItems.StackSize; the client's own pick up asks
+        // for no more, 0x1404ec2a4): a bigger one in a slotted tab's slot is not swapped out.
+        if (over.Count == 1 && !merges && over[0].Item.StackSize > ItemStack(over[0])) return [];
         var back = new List<(byte Width, byte Height)>();
         if (held.Item.StackSize > 1 || place.One) back.Add((held.Width, held.Height));        // the stack, whole or in part
         if (over.Count == 1 && !merges) back.Add((over[0].Width, over[0].Height));            // the item a swap pushes out
@@ -201,13 +273,15 @@ public sealed partial class InstanceSessionPoe2
             return _cursor.Add(held.Item, held.Width, held.Height, 1) is { } undone ? [gone, undone] : [gone];
 
         var messages = new List<byte[]> { done.Change, gone };
-        if (done.Displaced is { } displaced && _cursor.Add(Unlisted(into, displaced.Item), displaced.Width, displaced.Height, 1) is { } swapped)
+        if (done.Displaced is { } displaced && _cursor.Add(Unlisted(into, OffFlaskBar(into, displaced)), displaced.Width, displaced.Height, 1) is { } swapped)
             messages.Add(swapped);
         int left = (place.One && held.Item.StackSize > 1 ? held.Item.StackSize - 1 : 0) + (done.Rest?.StackSize ?? 0);
         if (left > 0 && _cursor.Add(held.Item with { StackSize = (ushort)left }, held.Width, held.Height, 1) is { } rest)
             messages.Add(rest);
-        ItemsChanged();
+        if (into == _well) _revealed = [];   // as BenchChanged; the save is ItemsChangedInto's, one with the quest item's flag
+        messages.AddRange(ItemsChangedInto(into, held.Item));
         if (worn) messages.AddRange(EquipmentChanged());
+        if (into == _treeJewels || into == _coins) messages.AddRange(TreeJewelsChanged());
         return messages;
     }
 }

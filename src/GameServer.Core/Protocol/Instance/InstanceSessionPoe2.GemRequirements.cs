@@ -15,15 +15,17 @@ public sealed partial class InstanceSessionPoe2
     // does not give.
     private bool GemUnusable(uint skillId, double now)
     {
-        uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
-        if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
-            return false;
+        uint slot = InstanceGemsPoe2.SlotOf(skillId);
+        if (slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return false;
         if (SupportsOf((byte)slot).Any(s => s.Gem.RequiredLevel(s.Level) > _level)) return true;
         var stats = CombatStatsLocked(now);
         // The saved level, not EquippedLevel: the client takes it from the gem's item.
         if (Poe2GemRequirements.Of(g.Gem, g.Level, S(stats, "global_item_attribute_requirements_+%")) is not { } needs) return false;
         var (strength, dexterity, intelligence) = CurrentSheet().ForGems;
         if (S(stats, "can_fulfill_dexterity_requirements_with_intelligence") != 0) dexterity = Math.Max(dexterity, intelligence);
-        return needs.Level > _level || needs.Strength > strength || needs.Dexterity > dexterity || needs.Intelligence > intelligence;
+        if (needs.Level <= _level && needs.Strength <= strength && needs.Dexterity <= dexterity && needs.Intelligence <= intelligence) return false;
+        // What frees a skill of its requirements (MeetsGemRequirements, InstanceSessionPoe2.GemSlots.cs) holds here too. Asked only for one
+        // that falls short: it sums up the player's stats, and a persistent skill asks twice a second.
+        return !MeetsGemRequirements(g.Gem, g.Level);
     }
 }

@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -13,6 +14,8 @@ public class ShopPoe2Tests
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
     internal static byte[] Buy(uint item, byte x, byte y, uint inventory = 1) =>
         Convert.FromHexString("00A9" + "00" + item.ToString("X8") + inventory.ToString("X8") + x.ToString("X2") + y.ToString("X2") + "00" + "00" + "00");
+    static byte[] Buy(uint item, byte x, byte y, byte tab, byte count) =>
+        Convert.FromHexString("00A9" + "00" + item.ToString("X8") + "00000001" + x.ToString("X2") + y.ToString("X2") + tab.ToString("X2") + "00" + count.ToString("X2"));
     static byte[] CtrlBuy(uint item) => Convert.FromHexString("00AD" + "00" + item.ToString("X8") + "00");
 
     static readonly Poe2Items.ItemType Gold = new(Poe2Items.GoldCoin, 1943, "Gold", 0xaabbccdd, 1, 1, 1, 1, ["Base", "Stack"], MaxStack: 100000);
@@ -28,8 +31,17 @@ public class ShopPoe2Tests
     // A gamble base (Base alone, HiddenItem) that becomes the helmet.
     static readonly Poe2Items.ItemType HelmetGamble = new("Metadata/Items/Armours/Helmets/FourHelmetStrGamble", 32, "Random Helmet",
         0x66666666, 2, 2, 1, 6, ["Base"], ClassName: "HiddenItem", Gold: 90, Unsellable: true);
+    static readonly Poe2Items.ItemType GamblingOmen = new("Metadata/Items/Currency/" + InstanceSessionPoe2.OmenGambling, 33, "Omen of Gambling",
+        0x66666667, 1, 1, 1, 8, ["Base", "Stack", "Toggleable", "Usable"], 10, ClassName: "Omen");
+    // Cut gems, as the data has them: no price of their own.
+    static Poe2Items.ItemType GemType(string id, int row) => new("Metadata/Items/Gems/" + id, row, id, (uint)(0x77770000 + row), 1, 1, 1, 7, ["Base", "SkillGem", "Quality"]);
+    static readonly Poe2Items.ItemType SkillGem = GemType("SkillGemTest", 40), SupportGem = GemType("SupportGemTest", 41), LineageGem = GemType("SupportGemLineage", 42);
+    static Poe2Gems.Gem GemOf(Poe2Items.ItemType type, string kind, int gemType) => new(type.Id, type.Row, type.Name, type.Hash, type.Row, type.Row, 1, kind, 1, 0, 0, 0,
+        new Poe2Gems.Effect(type.Row, type.Name, 1, null, null), [], GemType: gemType);
+    static readonly Poe2Gems Gems = new([GemOf(SkillGem, Poe2Gems.SkillKind, 0), GemOf(SupportGem, Poe2Gems.SupportKind, 1),
+        GemOf(LineageGem, Poe2Gems.SupportKind, 1) with { SupportData = new(42, "Lineage", "Lineage", 0, 0, [], [], [], false, false, [], Lineage: true) }], []);
     static readonly Dictionary<string, Poe2Items.ItemType> Types =
-        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble }.ToDictionary(t => t.Id);
+        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble, SkillGem, SupportGem, LineageGem, GamblingOmen }.ToDictionary(t => t.Id);
 
     static readonly string[] NpcComponents =
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"];
@@ -42,11 +54,11 @@ public class ShopPoe2Tests
 
     // In the camp before Una with her buy window open, with 100 gold.
     internal static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
-        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false)
+        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false, IEnumerable<SavedItem>? items = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, Experience: experience), walkSpeed: 10,
             itemTypes: Types, serverObjects: [Npc(type)], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: gold,
-            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true, Barks = barks };
+            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed), items: items, gemTable: Gems) { SaleWithShop = true, Barks = barks };
         if (stocks is not null) session.VendorStocks = stocks;
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
@@ -331,7 +343,32 @@ public class ShopPoe2Tests
         var window = opened.Single(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.ShopWindowId);
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 14, [0x400, InstanceNpcsPoe2.BuybackTabId],
             [new(0, "", ClientString: Poe2Shops.GambleTabArmour)]), window);
-        Assert.EndsWith("0001" + "00" + "00002323" + "0000" + "01", Convert.ToHexString(window));   // 8995 = 0x2323
+        Assert.EndsWith("0001" + "00" + (Poe2Build.Is100 ? "0000232A" : "00002323") + "0000" + "01", Convert.ToHexString(window));   // row 9002, 8995 before 1.0
+    }
+
+    // "a 50% chance of costing no Gold and not consuming this Omen": free and kept, or paid and spent.
+    [Fact]
+    public void An_omen_of_gambling_makes_half_the_gambles_free()
+    {
+        int free = 0;
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var session = AtVendor("Metadata/NPC/Four_Act1/Finn", out _, gold: 100000, seed: seed, items: [new SavedItem(1, 11, 4, GamblingOmen.Hash, 1)]);
+            WornStats.SwitchOn(session, 1, GamblingOmen.Hash);
+            Assert.NotEmpty(session.Handle(CtrlBuy(0x10000), 2));
+            Assert.Contains(session.MainInventory, e => e.Item.TypeHash == Helmet.Hash);
+            Assert.Equal(session.Gold == 100000, session.ActiveOmens.Count == 1);
+            Assert.Equal(session.Gold == 100000 ? 1 : 0, session.MainInventory.Count(e => e.Item.TypeHash == GamblingOmen.Hash));
+            if (session.Gold == 100000) free++;
+        }
+        Assert.InRange(free, 72, 128);                                                 // four standard deviations
+
+        // Not a gamble: it is not spent.
+        var una = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 10000, items: [new SavedItem(1, 11, 4, GamblingOmen.Hash, 1)]);
+        WornStats.SwitchOn(una, 1, GamblingOmen.Hash);
+        una.Handle(CtrlBuy(0x10001), 2);
+        Assert.True(una.Gold < 10000);
+        Assert.Single(una.ActiveOmens);
     }
 
     [Fact]
@@ -365,18 +402,17 @@ public class ShopPoe2Tests
         var flask = Assert.Single(session.MainInventory);
         Assert.Equal((4, 2, LifeFlask.Hash), (flask.X, flask.Y, flask.Item.TypeHash));
         Assert.Empty(flask.Item.Price);
-        Assert.Equal(LifeFlask.Flask!.MaxCharges, flask.Item.Charges);
+        Assert.Equal(0, flask.Item.Charges);   // "Flasks can only hold charges while in a Flask slot" (KeywordPopups row 132)
         Assert.Contains(saved!, s => s.TypeHash == LifeFlask.Hash);
     }
 
     [Fact]
-    public void The_1_0_pick_message_buys_when_no_reward_window_is_open()
+    public void The_1_0_buy_message_buys_when_no_reward_window_is_open()
     {
-        // 1.0 sends the buy as wire 0xb6, the reward pick's id (live 2026-12-20); the session gets it as RewardPickId.
+        // 1.0 sends the buy as wire 0xb6, as it does the reward pick (live 2026-12-20).
         var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
-        byte[] pick = Buy(0x10000, 4, 2);
-        pick[0] = InstanceNpcsPoe2.RewardPickId >> 8;
-        pick[1] = InstanceNpcsPoe2.RewardPickId & 0xff;
+        byte[] wire = [0x00, 0xb6, .. Buy(0x10000, 4, 2)[2..]];
+        byte[] pick = Assert.Single(InstanceSessionPoe2.Split(wire, out _, Poe2WireIds.Client100));
         var lines = new List<string>();
         session.VendorLog = lines.Add;
 
@@ -386,6 +422,139 @@ public class ShopPoe2Tests
         Assert.Equal(70u, session.Gold);
         Assert.Equal(LifeFlask.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
         Assert.Contains("for 30 gold", Assert.Single(lines));
+    }
+
+    // Wire 0xb8 as the 1.0 client's builder 0x1424f9290 fills it: item, inventory, tab, flags, compact count, sequence.
+    static byte[] Quantity(uint item, byte count, byte flags = 0, byte tab = 0, uint inventory = 1) =>
+        Convert.FromHexString("00AB" + "00" + item.ToString("X8") + inventory.ToString("X8") + tab.ToString("X2") + flags.ToString("X2") + count.ToString("X2") + "0001");
+
+    [Fact]
+    public void A_1_0_quantity_is_bought_whole_or_not_at_all()
+    {
+        if (!Poe2Build.Is100) return;
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
+        var lines = new List<string>();
+        session.VendorLog = lines.Add;
+        uint gold = session.Gold;
+
+        // One flask as a quantity of one; two do not stack; a message that is not exactly 0xab is logged and buys nothing.
+        Assert.Empty(session.Handle(Quantity(0x10000, 2), 2));
+        byte[] odd = Quantity(0x10000, 1, flags: 0x80);
+        Assert.Empty(session.Handle(odd, 2));
+        Assert.Contains(Convert.ToHexString(odd), lines[^1]);
+        Assert.Empty(session.MainInventory);
+        Assert.Equal(gold, session.Gold);
+
+        Assert.NotEmpty(session.Handle(Quantity(0x10000, 1), 2));
+        Assert.Equal(LifeFlask.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Equal(gold - 30, session.Gold);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void A_1_0_ctrl_click_buys_the_line_once_whatever_its_tab(byte tab)
+    {
+        if (!Poe2Build.Is100) return;
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
+
+        // Without Shift the count is 0. The byte before the flags is the tab: read as the count, the first tab sold nothing.
+        Assert.NotEmpty(session.Handle(Quantity(0x10000, 0, tab: tab), 2));
+        Assert.Equal((1, 70u), (session.MainInventory.Count, session.Gold));
+        // Not another inventory of the player's, and not more than the gold reaches.
+        Assert.Empty(session.Handle(Quantity(0x10000, 0, tab: tab, inventory: 2), 2));
+        session.Handle(Quantity(0x10000, 0, tab: tab), 2);
+        session.Handle(Quantity(0x10000, 0, tab: tab), 2);
+        Assert.Equal(["02DB"], Ids(session.Handle(Quantity(0x10000, 0, tab: tab), 2)));
+        Assert.Equal((3, 10u), (session.MainInventory.Count, session.Gold));
+    }
+
+    [Fact]
+    public void A_stackable_goes_to_the_cell_chosen_and_onto_the_stack_there()
+    {
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
+
+        session.Handle(Buy(0x10001, 0, 0), 2);
+        session.Handle(Buy(0x10001, 5, 3), 2);
+        session.Handle(Buy(0x10001, 5, 3), 2);
+
+        Assert.Equal([(0, 0, 1), (5, 3, 2)], session.MainInventory.Select(e => ((int)e.X, (int)e.Y, (int)e.Item.StackSize)).Order());
+        // Bought so, it is a stack like any other: the next Ctrl + click fills it up.
+        session.Handle(CtrlBuy(0x10001), 3);
+        Assert.Equal((2, 4), (session.MainInventory.Count, session.MainInventory.Sum(e => e.Item.StackSize)));
+    }
+
+    [Fact]
+    public void A_buy_into_a_cell_brings_the_number_picked_up()
+    {
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 1000);
+
+        // Shift + click, then a click on the cell (the 1.0 sender 0x1405119d0 writes the count last), whatever the tab.
+        session.Handle(Buy(0x10001, 5, 3, tab: 2, count: 5), 2);
+        var scrolls = Assert.Single(session.MainInventory);
+        Assert.Equal((5, 3, 5, 875u), (scrolls.X, scrolls.Y, scrolls.Item.StackSize, session.Gold));
+
+        // One of a thing that does not stack keeps its cell; two are refused, as is more than a stack.
+        session.Handle(Buy(0x10000, 7, 1, tab: 0, count: 1), 3);
+        Assert.Contains(session.MainInventory, e => (e.X, e.Y, e.Item.TypeHash) == (7, 1, LifeFlask.Hash));
+        Assert.Empty(session.Handle(Buy(0x10000, 9, 1, tab: 0, count: 2), 4));
+        Assert.Empty(session.Handle(Buy(0x10001, 9, 1, tab: 0, count: 41), 5));
+        Assert.Equal((2, 845u), (session.MainInventory.Count, session.Gold));
+    }
+
+    // The client asks for a Buyback stack whole: with Shift its count is all the line holds (1.0 0x14051b61b), and gold below
+    // the whole price ends the purchase before anything is sent (0x14051d9ec). A part is no request of its own.
+    [Fact]
+    public void A_buyback_stack_is_bought_whole_or_not_at_all()
+    {
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 0, items: [new(1, 0, 0, Wisdom.Hash, 40)]);
+        session.Handle(CtrlBuy(Assert.Single(session.MainInventory).Id), 2);
+        Assert.Equal(80u, session.Gold);   // 40 at 2 each
+
+        Assert.Empty(session.Handle(Buy(0x10002, 5, 3, tab: 1, count: 15), 3));
+        Assert.Empty(session.Handle(Buy(0x10002, 5, 3, tab: 1, count: 41), 3));
+        var kept = Assert.Single(session.Buyback);
+        Assert.Equal((40, 80, 0, 80u), (kept.Item.StackSize, kept.Gold, session.MainInventory.Count, session.Gold));
+
+        session.Handle(Buy(0x10002, 5, 3, tab: 1, count: 40), 4);
+        var back = Assert.Single(session.MainInventory);
+        Assert.Equal((5, 3, 40, 0u, 0), (back.X, back.Y, back.Item.StackSize, session.Gold, session.Buyback.Count));
+    }
+
+    [Theory]
+    [InlineData(80, 40, 15, 30)]
+    [InlineData(10, 4, 1, 3)]     // 2.5, rounded up
+    [InlineData(10, 4, 4, 10)]
+    [InlineData(0, 4, 1, 1)]
+    public void A_part_of_a_line_costs_its_share_rounded_up(int gold, int stack, int pieces, int price) =>
+        Assert.Equal(price, Poe2Shops.PriceOf(new(Wisdom.Id, stack, gold), pieces));
+
+    // The client's value of a cut gem (1.0 0x142b935f0) x 0.11, cut: SkillGemGoldPricePerLevel 11, 161 (level 2, from 768
+    // experience) ... 13750 (level 20) + SkillGemGoldPricePerQuality 9828 (20 %); GameConstants SupportGemGoldPrice 228 and
+    // LineageSupportGemGoldPrice 9091. One price for the quick sale, the sell window's offer and the buyback.
+    [Theory]
+    [InlineData("SkillGemTest", 0, 0, 1)]
+    [InlineData("SkillGemTest", 767, 0, 1)]
+    [InlineData("SkillGemTest", 768, 0, 17)]
+    [InlineData("SkillGemTest", int.MaxValue, 0, 1512)]
+    [InlineData("SkillGemTest", 768, 20, 1098)]
+    [InlineData("SupportGemTest", 1, 0, 25)]
+    [InlineData("SupportGemLineage", 1, 0, 1000)]
+    public void A_gem_sells_at_the_price_the_client_shows(string id, int experience, byte quality, uint price)
+    {
+        var type = Types["Metadata/Items/Gems/" + id];
+        SavedItem[] held = [new(1, 0, 0, type.Hash, 1, GemExperience: experience, Craft: quality > 0 ? new(Quality: quality) : null)];
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 0, items: held);
+        uint gem = Assert.Single(session.MainInventory).Id;
+
+        session.Handle(Convert.FromHexString("00D3" + "00" + "00000001" + gem.ToString("X8") + "0000" + "FFFF" + "3412"), 2);
+        Assert.Equal((1, (int)price), (session.SaleOffer.Count, session.SaleGold));
+
+        var quick = AtVendor("Metadata/NPC/Four_Act1/Una", out _, gold: 0, items: held);
+        quick.Handle(CtrlBuy(Assert.Single(quick.MainInventory).Id), 2);
+        Assert.Equal((price, (int)price), (quick.Gold, Assert.Single(quick.Buyback).Gold));
+        quick.Handle(Buy(0x10002, 0, 0), 3);
+        Assert.Equal((0u, experience), (quick.Gold, Assert.Single(quick.MainInventory).Item.GemExperience));
     }
 
     static byte[] Chat(string text) =>
@@ -438,6 +607,32 @@ public class ShopPoe2Tests
         Assert.Equal(InstancePassivesPoe2.Gold(gold + (uint)price), sent[1]);
         Assert.Empty(session.MainInventory);
         Assert.Empty(saved[^1]);
+    }
+
+    // Ctrl + click, the held item and the sell window's Accept, each with one gold too little room and with exactly enough.
+    [Theory]
+    [InlineData("quick")]
+    [InlineData("held")]
+    [InlineData("window")]
+    public void A_sale_requires_room_for_the_whole_price(string route)
+    {
+        uint price = (uint)Poe2Shops.SellPrice(Poe2Items.Create(Mace), Mace, Poe2ModTable.Empty);
+        Assert.InRange(price, 1u, 100u);
+        foreach (uint room in new[] { price - 1, price })
+        {
+            var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, gold: uint.MaxValue - room, items: [new SavedItem(1, 0, 0, Mace.Hash, 1)]);
+            uint club = Assert.Single(session.MainInventory).Id;
+            if (route == "window")
+            {
+                session.Handle(Convert.FromHexString($"00D30000000001{club:X8}0000FFFF3412"), 2);
+                Assert.Equal((int)price, session.SaleGold);
+            }
+            if (route == "held") session.Handle(Convert.FromHexString($"002A0000000001{club:X8}000000"), 2);
+            session.Handle(route switch { "held" => Convert.FromHexString("00AE00"), "window" => Convert.FromHexString("00D70000000001"), _ => CtrlBuy(club) }, 3);
+
+            Assert.Equal(room == price ? uint.MaxValue : uint.MaxValue - room, session.Gold);
+            Assert.Equal(room == price ? 0 : 1, session.SavedItems.Count(s => s.TypeHash == Mace.Hash));
+        }
     }
 
     [Fact]

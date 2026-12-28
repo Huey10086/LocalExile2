@@ -100,10 +100,10 @@ public sealed partial class InstanceSessionPoe2
         {
             if (!MonsterAlive(i) || DotHeldOff(i, at) || DotDue(i, at) < _monsterLife[i] - 1e-6) continue;
             _dotRests?.Remove(i);
-            foreach (var d in _spellDots.Where(d => d.Monster == i)) (d.Due, d.Since) = (0, Math.Max(d.Since, Math.Min(at, d.Until)));
+            foreach (var d in _spellDots.Where(d => d.Monster == i)) DotPaid(d, at);
             using var dealt = measure?.Enter(measure.Emit("dot_application", at, null, MonsterId(i), new { amount = _monsterLife[i] }));
             _dotDamage = true;
-            try { sent.AddRange(DamageMonster(i, _monsterLife[i], at, mitigated: true)); }
+            try { sent.AddRange(DamageMonster(i, _monsterLife[i], at, mitigated: true, hit: false)); }
             finally { _dotDamage = false; }
         }
         if (sent.Count > 0) WakeLifeDrain(at);
@@ -115,7 +115,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!MonsterAlive(i) || DotHeldOff(i, now)) return 0;
         double at = Math.Max(observationTime, now);
-        double perSecond = _spellDots.Where(d => d.Monster == i && !DrainOver(d, IsGroundDot(d) ? now : at)).Sum(d => DotRate(d, now));
+        double perSecond = _spellDots.Where(d => d.Monster == i && !DrainOver(d, IsGroundDot(d) ? now : at)).Sum(d => DotRateNow(d, now));
         return (int)Math.Min(1e9, Math.Round(perSecond * DotFactor(i, now) * 60));
     }
 
@@ -127,10 +127,8 @@ public sealed partial class InstanceSessionPoe2
 
     private static bool DrainOver(SpellDot d, double at) => d.Until <= (IsGroundDot(d) ? at : at + DrainFrame + 1e-9);
 
-    // A debuff's damage per second after the monster's defences (as SpellDotTick deals it), and what DamageMonster makes of it.
-    private double DotRate(SpellDot d, double now) => d.PerSecond * (d.Mitigated ? 1 : DotTaken(d.Monster, d.Type, now));
-
-    private double DotFactor(int i, double now) => MonsterShockFactor(i, now)
+    // What DamageMonster makes of a hit's damage and leaves out for damage over time (_dotDamage), which has it in its rate.
+    private double DotFactor(int i, double now) => MonsterDamageTaken(i, now)
         * (MonsterEffectiveness(i) is int toughness and not 0 ? World.Poe2MonsterEffectiveness.DamageTaken(toughness) : 1);
 
     // Takes no damage for now: BossAdjustDamage's cases.
@@ -169,9 +167,9 @@ public sealed partial class InstanceSessionPoe2
     // What the monster's damage over time has done by `at` and not dealt yet, in points of its life.
     private double DotDue(int i, double at)
     {
-        double due = _dotRests?.GetValueOrDefault(i) ?? 0, factor = DotFactor(i, at);
+        double due = _dotRests?.GetValueOrDefault(i) ?? 0;
         foreach (var d in _spellDots)
-            if (d.Monster == i) due += d.Due + DotRate(d, at) * factor * Math.Max(0, (DrainOver(d, at) ? d.Until : Math.Min(at, d.Until)) - d.Since);
+            if (d.Monster == i) due += DotUnpaid(d, DrainOver(d, at) ? Math.Max(at, d.Until) : at);
         return due;
     }
 

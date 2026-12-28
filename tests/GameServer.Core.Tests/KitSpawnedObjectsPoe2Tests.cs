@@ -133,6 +133,30 @@ public class KitSpawnedObjectsPoe2Tests
         Assert.Contains(sent, s => s.At >= mushrooms[0].At + 1 - 0.06 && s.Message[0] == 0x02 && s.Message[1] == 0xfa);
     }
 
+    // A trigger whose first object is due after the clip's first contact: the caster lives at that contact, so they all come; dead by then, none.
+    [Theory]
+    [InlineData(false, 6)]
+    [InlineData(true, 0)]
+    public void A_late_trigger_still_raises_its_mushrooms(bool dies, int raised)
+    {
+        var late = Monster(FungalmancerId, 215);
+        late = late with { Kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Parse(Json.Replace("\"delayMs\":0", "\"delayMs\":200")).Find(FungalmancerId), late) };
+        var session = InWorld(true, late);
+        var sent = new List<(double At, byte[] Message)>();
+        double cast = double.NaN;
+        for (double t = 0; t < 12 && !(t > cast + 3); t += 0.05)
+        {
+            foreach (var m in session.Tick(t))
+            {
+                sent.Add((t, m));
+                if (double.IsNaN(cast) && m[0] == 0x01 && m[1] == 0xc8 && late.Kit!.Moves.First(x => x.Effect == "FungalCascade").SkillId == BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7))) cast = t;
+            }
+            if (dies && !double.IsNaN(cast)) _ = session.DamageMonsterQuietly(0, 1_000_000, t).Count();
+        }
+        Assert.False(double.IsNaN(cast));
+        Assert.Equal(raised, sent.Count(s => Creates(s.Message, Mushroom1)));
+    }
+
     [Fact]
     public void The_spriggans_beam_places_a_pod_on_its_target_and_the_pod_spell_hits()
     {
