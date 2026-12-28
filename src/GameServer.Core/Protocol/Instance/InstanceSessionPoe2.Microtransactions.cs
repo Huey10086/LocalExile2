@@ -45,6 +45,100 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Gets one line per shop event (a purchase and what came of it, a <c>/points</c>), for the Gateway's log.</summary>
     public Action<string>? ShopLog { get; set; }
 
+    private static readonly bool ChineseShopNotices =
+        Environment.GetEnvironmentVariable("Game_POE2_PANEL_LANGUAGE")?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static byte[] PanelNotice(string english, string chinese) =>
+        InstanceShopPoe2.ChatLine(ChineseShopNotices ? chinese : english);
+
+    private static byte[] ShopSaveError() =>
+        PanelNotice("Could not save the purchase. No points spent.", "商城保存失败，未扣点。");
+
+    /// <summary>Add an offline-specific explanation before the native shop result.</summary>
+    public bool ExplainOfflineShopFailures { get; set; }
+
+    // Personal and guild offers share these IDs after the guild prefix is removed.
+    // Only the actual hideout offers are excluded, never decorations or previously saved ownership.
+    private static bool UnavailableHideout(string id) => id is
+        "MembraneHideout" or "RedQueensChambersHideout" or "BlackCathedralHideout" or "ChaosHideout" or
+        "TranscendentHideout" or "HourglassHideout" or "MonolithHideout" or "CanopyHideout" or "TwistedHideout" or
+        "VastiriPlainsHideout" or "MausoleumHideout" or "CivicSquareHideout" or "AlpinePlateauHideout";
+
+    private static byte[]? UnavailableProduct(string itemId)
+    {
+        bool guildItem = itemId.StartsWith("Guild", StringComparison.Ordinal);
+        string id = guildItem ? itemId[5..] : itemId;
+        return id switch
+        {
+            _ when UnavailableHideout(id) => PanelNotice(
+                "Offline hideout selection and travel are unavailable. No points spent.",
+                "离线版暂不支持选择和进入藏身处，未扣点。"),
+            "SkinTransfer" or "SkinTransferPack10" or "SkinTransferPack50" => PanelNotice(
+                "Skin transfer, use and restoration are unavailable offline. No points spent.",
+                "离线版暂不支持装备塑形和还原，未扣点。"),
+            "HideoutMusicPlayer" => PanelNotice(
+                "No compatible music player record is available. No points spent.",
+                "本地数据缺少可用的藏身处音乐盒记录，未扣点。"),
+            "MemberSlotBundle" when guildItem => PanelNotice(
+                "This offline guild has one local member. Additional member slots are unavailable. No points spent.",
+                "离线公会只有本地成员，暂不支持新增成员名额，未扣点。"),
+            _ => null
+        };
+    }
+
+    private IReadOnlyList<byte[]> ShopPurchase(InstanceShopPoe2.Purchase purchase)
+    {
+        // The guild catalogue uses Guild-prefixed IDs. A stale guild selection must never
+        // resolve through Find's personal fallback and spend the wrong account's points.
+        bool guildItem = purchase.ItemId.StartsWith("Guild", StringComparison.Ordinal);
+        bool mismatch = guildItem != purchase.Guild;
+        // A cosmetic record cannot stand in for travel, consumable quantities or guild membership.
+        if (!mismatch && (!purchase.Guild || HasGuild))
+        {
+            var unavailable = UnavailableProduct(purchase.ItemId);
+            // Check every part before either wallet or any ownership record is changed.
+            if (unavailable is null && _shopBundles.Find(purchase.ItemId) is { } bundle)
+                unavailable = bundle.Parts.Select(p => UnavailableProduct(p.Id)).FirstOrDefault(m => m is not null);
+            if (unavailable is not null)
+            {
+                var refusal = InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist);
+                return ExplainOfflineShopFailures ? [unavailable, refusal] : [refusal];
+            }
+        }
+        IReadOnlyList<byte[]> result = purchase.Guild && !HasGuild
+            ? [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.NotEnoughPoints)]
+            : mismatch ? [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)]
+            : Buy(purchase);
+        if (!ExplainOfflineShopFailures || result.Count != 1) return result;
+        byte[]? notice = null;
+        if (purchase.Guild && !HasGuild)
+            notice = PanelNotice("Join a guild before buying guild items. No points spent.", "购买公会商品需要先加入公会，未扣点。");
+        else if (mismatch)
+            notice = PanelNotice("Reopen the correct personal or guild shop. No points spent.", "商品与个人或公会商店不匹配，请重新打开商店。未扣点。");
+        else if (result[0].AsSpan().SequenceEqual(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.NotEnoughPoints)))
+        {
+            string command = purchase.Guild ? "/myguild points" : "/points";
+            string price = Number(purchase.Price), balance = Number(purchase.Guild ? GuildPoints : _shopPoints);
+            notice = PanelNotice($"Costs {price}, {(purchase.Guild ? "guild" : "personal")} balance {balance}. Add offline points with {command} <amount>.",
+                $"需要 {price} 点，{(purchase.Guild ? "公会" : "个人")}余额 {balance} 点。可用 {command} 数量 增加离线点数。未扣点。");
+            return [notice, InstanceShopPoe2.Balance(_shopPoints, GuildPoints), .. result];
+        }
+        else if (result[0].AsSpan().SequenceEqual(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.AlreadyOwned)))
+        {
+            notice = PanelNotice("Already owned. No points spent.", "该商品已拥有，未扣点。");
+            if (!SendOwnedLists) return [notice, .. result];
+            return purchase.Guild
+                ? [notice, InstanceShopPoe2.Owned(GuildOwnedRecords(), InstanceMicrotransactions.StoreSecond), .. result]
+                : [notice, .. OwnedListMessages(), .. result];
+        }
+        else if (result[0].AsSpan().SequenceEqual(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)))
+            notice = !purchase.Guild && InstanceStashTabsPoe2.Find(_stashLayouts, purchase.ItemId) is { } tab
+                && _stashTabs.Count + tab.Count > InstanceStashTabsPoe2.MaxTabs
+                ? PanelNotice("Stash tab limit reached. No points spent.", "仓库页已达上限，未扣点。")
+                : PanelNotice("The offline shop cannot deliver this item. No points spent.", "离线商店暂时无法发放该商品，未扣点。");
+        return notice is null ? result : [notice, .. result];
+    }
+
     // The shop's messages, or null for any other: called from HandleLocked.
     private IReadOnlyList<byte[]>? HandleShop(ReadOnlySpan<byte> message)
     {
@@ -59,8 +153,9 @@ public sealed partial class InstanceSessionPoe2
                 $"Shop points: {Number(_shopPoints)}. To add points, type /points <amount> in chat (up to {Number(InstanceShopPoe2.MaxPoints)} in all).")];
         }
         if (InstanceShopPoe2.ReadListsRequest(message) is { } lists)
-            return SendOwnedLists ? [.. InstanceShopPoe2.AnswerLists(lists, OwnedRecords())] : [];
-        if (InstanceShopPoe2.ReadPurchase(message) is { } purchase) return Buy(purchase);
+            return SendOwnedLists ? [.. InstanceShopPoe2.AnswerLists(lists, OwnedRecords(),
+                lists.HasFlag(InstanceMicrotransactions.Lists.GuildStore) ? GuildOwnedRecords() : null)] : [];
+        if (InstanceShopPoe2.ReadPurchase(message) is { } purchase) return ShopPurchase(purchase);
         if (InstanceShopPoe2.ReadPickCosmetic(message) is { } pick) return PickCosmetic(pick.Slot, pick.RecordId, pick.Option);
         if (InstanceShopPoe2.ReadChat(message) is { } text && InstanceShopPoe2.ParsePointsCommand(text) is { } command)
             return PointsCommand(command.Action, command.Amount, command.Error);
@@ -155,8 +250,27 @@ public sealed partial class InstanceSessionPoe2
         return SendOwnedLists ? [WornMessage(), .. changed ? CosmeticDrawMessages(slot) : []] : [];
     }
 
+    private IReadOnlyList<InstanceMicrotransactions.Record> GuildOwnedRecords() =>
+        [.. GuildMicrotransactions.Distinct().Select(h => _mtxTable.ByHash(h)).OfType<Poe2Microtransactions.Mtx>()
+            .OrderBy(m => m.Row).Select(Poe2Microtransactions.Record)];
+
     private IReadOnlyList<InstanceMicrotransactions.Record> OwnedRecords() =>
         [.. _ownedMtx.Select(h => _mtxTable.ByHash(h)).OfType<Poe2Microtransactions.Mtx>().OrderBy(m => m.Row).Select(Poe2Microtransactions.Record), .. MysteryBoxRecords()];
+
+    // These personal offers in the 1.0.1 catalogue share their hash with a Guild-named row.
+    // Require both identifiers. Never infer aliases for unrelated guild offers.
+    private Poe2Microtransactions.Mtx? PersonalOffer(string id)
+    {
+        if (_mtxTable.Find(id) is { } direct) return direct;
+        uint hash = id switch
+        {
+            "TransmutedPeddlersRain" => 3485038435u,
+            "ExaltedPeddlersRain" => 1175625017u,
+            "ChaoticPeddlersRain" => 4252646805u,
+            _ => 0u
+        };
+        return hash != 0 && _mtxTable.ByHash(hash) is { } alias && alias.Id == "Guild" + id ? alias : null;
+    }
 
     // One item of a purchase: refused (0x141 with a BackendErrors code, nothing changes) for a guild item (no guild, no
     // guild points), an item the server cannot grant (a bundle, a mystery box, a stash tab: not an MtxTypes row), one
@@ -172,8 +286,9 @@ public sealed partial class InstanceSessionPoe2
         if (BuyMysteryBox(purchase) is { } boxes) return boxes;   // InstanceSessionPoe2.MysteryBoxes.cs (wave 58)
         if (BuyAccountService(purchase) is { } service) return service;   // InstanceSessionPoe2.ShopServices.cs (wave 59)
         if (BuyBundle(purchase) is { } bundle) return bundle;   // InstanceSessionPoe2.Bundles.cs
+        var offer = PersonalOffer(purchase.ItemId);
         ushort refused = purchase.Guild ? InstanceShopPoe2.NotEnoughPoints
-            : _mtxTable.Find(purchase.ItemId) is not { } mtx ? InstanceShopPoe2.DoesNotExist
+            : offer is not { } mtx ? InstanceShopPoe2.DoesNotExist
             : _ownedMtx.Contains(mtx.Hash) ? InstanceShopPoe2.AlreadyOwned
             : purchase.Price > _shopPoints ? InstanceShopPoe2.NotEnoughPoints
             : InstanceShopPoe2.Success;
@@ -183,7 +298,7 @@ public sealed partial class InstanceSessionPoe2
                 $"code {refused}, balance {_shopPoints}");
             return [InstanceShopPoe2.PurchaseResult(refused)];
         }
-        var bought = _mtxTable.Find(purchase.ItemId)!;
+        var bought = offer!;
         _shopPoints -= purchase.Price;
         _ownedMtx.Add(bought.Hash);
         ShopChanged();

@@ -23,6 +23,8 @@ public abstract record SavedPart
 /// (PORTING-POE2.md, wave 56).</param>
 /// <param name="Poe2StashTabs">PoE2: the stash tabs bought in the shop, in order, after the four free tabs (tab 4 is the
 /// first; "set_stash_tabs", which saves the points with them; PORTING-POE2.md, wave 57).</param>
+/// <param name="Poe2FreeTabUpgrades">Premium settings for original free tabs. Kept outside the appended tab list so
+/// old account saves and older readers retain all inventory and folder indices.</param>
 /// <param name="Poe2MysteryBoxes">PoE2: the account's unopened mystery boxes, one MtxTypes HASH32 per box (duplicates
 /// are boxes of the same kind), saved by "set_mystery_boxes" (PORTING-POE2.md, wave 58).</param>
 /// <param name="Poe2CharacterSlots">PoE2: the character slots the account bought in the shop (Extra Character Slot),
@@ -39,7 +41,7 @@ public sealed record Account(Guid Id, string Name, string PasswordHash, string P
     uint Poe2ShopPoints = 0, IReadOnlyList<uint>? Poe2Microtransactions = null,
     IReadOnlyList<SavedStashTab>? Poe2StashTabs = null, IReadOnlyList<uint>? Poe2MysteryBoxes = null,
     int Poe2CharacterSlots = 0, SavedGuild? Poe2Guild = null, IReadOnlyList<SavedItem>? Poe2GuildStash = null,
-    SavedMerchant? Poe2Merchant = null) : SavedPart;
+    SavedMerchant? Poe2Merchant = null, IReadOnlyList<SavedStashTab>? Poe2FreeTabUpgrades = null) : SavedPart;
 
 /// <summary>The Merchant's tabs' Earnings (currency not yet taken out) and the last sales, oldest first
 /// (<see cref="World.Poe2MerchantLedger"/>).</summary>
@@ -55,7 +57,7 @@ public sealed record SavedSale(ulong Number, uint Currency, uint Amount, SavedIt
 /// items in the shop), how many guild stash tabs it has, when it was made (Unix seconds) and the guild cosmetics it
 /// owns (MtxTypes HASH32s).</summary>
 public sealed record SavedGuild(string Name, string Tag, string Status = "", uint Points = 0, int Tabs = 1, long CreatedUnix = 0,
-    IReadOnlyList<uint>? Microtransactions = null) : SavedPart;
+    IReadOnlyList<uint>? Microtransactions = null, IReadOnlyList<byte>? TabTypes = null) : SavedPart;
 
 /// <summary>A PoE2 stash folder as the account keeps it (wave 53): its name and the normal tabs in it (tab indices). The
 /// folder's own index in the client's tab list is the normal tabs' count plus its place in the account's list.</summary>
@@ -64,8 +66,10 @@ public sealed record SavedStashFolder(string Name, IReadOnlyList<int> Tabs) : Sa
 /// <summary>A PoE2 stash tab bought in the shop (wave 57): its StashType row, its name and its colour (the u32 the tab
 /// settings send, C→S 0xee; 0 the default). Its index is 4 + its place in the account's list; its items are in
 /// <see cref="Account.Poe2Stash"/> under inventory id 0x800 + that index. A Map tab's pages that were renamed or
-/// recoloured are in <paramref name="Pages"/> (null: none, as in a save without them).</summary>
-public sealed record SavedStashTab(byte Type, string Name, uint Colour = 0, IReadOnlyList<SavedStashPage>? Pages = null) : SavedPart;
+/// recoloured are in <paramref name="Pages"/> (null: none, as in a save without them). A non-null <paramref name="FreeTab"/>
+/// marks an upgrade of that existing storage index instead, without appending an inventory.</summary>
+public sealed record SavedStashTab(byte Type, string Name, uint Colour = 0, IReadOnlyList<SavedStashPage>? Pages = null,
+    int? FreeTab = null) : SavedPart;
 
 /// <summary>What the player set on one page of a Map tab: its sub-stash key (Poe2StashLayouts.MapKey), its name and its
 /// colour (null: the page's own).</summary>

@@ -290,7 +290,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     SkillSlots = [.. character?.SkillSlots ?? []], WeaponSet = character?.WeaponSet ?? 0,
                     Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
                     StashFolders = [.. (character is { } folderHolder ? accounts!.GetAccount(folderHolder.AccountId)?.Poe2StashFolders : null) ?? []],
-                    StashTabs = [.. shopOwner?.Poe2StashTabs ?? []],
+                    StashTabs = [.. shopOwner?.Poe2StashTabs ?? [], .. shopOwner?.Poe2FreeTabUpgrades ?? []],
                     ShopPoints = shopOwner?.Poe2ShopPoints ?? 0,
                     Microtransactions = [.. shopOwner?.Poe2Microtransactions ?? []],
                     Cosmetics = [.. character?.Poe2Cosmetics ?? []],

@@ -534,6 +534,7 @@ partial class Program
                 session.UniqueRoller = (type, random) => Poe2Uniques.Current.ChanceUnique(type, Poe2ItemTypes.Value, random);
                 session.ClassUniqueRoller = (type, level, random) => Poe2Uniques.Current.ClassUnique(type, Poe2ItemTypes.Value, random, level);
                 session.ClassUniqueBases = type => Poe2Uniques.Current.ClassBases(type, Poe2ItemTypes.Value);
+                session.ExplainOfflineShopFailures = true;
                 session.SetUpShop(ticket.ShopPoints, ticket.Microtransactions, Poe2MtxTable.Value,
                     (points, owned) => SavePoe2Shop(remote, inventorySaves, points, owned));
                 // What the character wears (0x22c → 0x226), saved with the character ("set_cosmetics"). Game_POE2_MTX_LISTS=0

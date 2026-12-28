@@ -529,6 +529,12 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> OpenScreen(NpcTalk talk, int npc)
     {
         if (Poe2Screens.Parse(talk.Script, ServerObjectId(npc)) is not { } screen) yield break;
+        if (OpenScreens && ExplainOfflineShopFailures && screen.Kind == Poe2Screens.Kinds["HideoutSelectionWindow"])
+        {
+            yield return PanelNotice("Offline hideout selection and travel are unavailable. Saved ownership is unchanged.",
+                "离线版暂不支持选择和进入藏身处，已有购买记录保留。");
+            yield break;
+        }
         if (screen is { Kind: InstanceWaypointsPoe2.WorldPanelUi, B: InstanceWaypointsPoe2.ShipMode }) _shipPanelAt = Walk.Cell(observationTime);
         bool bench = Benches && screen.Kind is InstanceBenchesPoe2.GemReshapingUi or InstanceBenchesPoe2.InstillingUi
             or InstanceBenchesPoe2.AnvilUi;

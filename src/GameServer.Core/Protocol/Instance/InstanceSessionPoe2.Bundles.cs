@@ -72,7 +72,7 @@ public sealed partial class InstanceSessionPoe2
         var tabMessages = AddBoughtTabs(tabs);
         ShopChanged();
         // The tabs and the points in one write, as a single tab's purchase ("set_stash_tabs" with the points).
-        if (tabs.Count > 0) _onStashTabs?.Invoke([.. _boughtTabs], _shopPoints);
+        if (tabs.Count > 0) SaveStashSettings(_shopPoints);
         ShopLog?.Invoke($"bought {what}: {fresh.Count} cosmetics owned ({string.Join(", ", fresh.Select(m => m.Id))})" +
             (cosmetics.Count > fresh.Count ? $", {cosmetics.Count - fresh.Count} already owned" : "") +
             (tabs.Count > 0 ? $", tabs {string.Join(", ", tabs.Select(t => $"{t.Id} x{t.Count} (StashType {t.Type})"))}" : "") +

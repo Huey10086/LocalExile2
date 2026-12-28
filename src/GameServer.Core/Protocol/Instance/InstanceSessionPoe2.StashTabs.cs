@@ -15,6 +15,9 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     private readonly List<SavedStashTab> _boughtTabs = [];
+    // Upgrades change the settings of an existing inventory. Its storage index and item IDs stay fixed.
+    private readonly SortedDictionary<int, SavedStashTab> _upgradedFree = [];
+    public IReadOnlyList<SavedStashTab> UpgradedFreeTabs { get { lock (_lock) return [.. _upgradedFree.Values]; } }
     private Action<IReadOnlyList<SavedStashTab>, uint?>? _onStashTabs;
     private Poe2StashLayouts _stashLayouts = Poe2StashLayouts.Empty;
 
@@ -37,7 +40,15 @@ public sealed partial class InstanceSessionPoe2
         _stashLayouts = layouts ?? Poe2StashLayouts.Empty;
         _onStashTabs = onStashTabs;
         foreach (var tab in bought ?? [])
+        {
+            if (tab.FreeTab is int index)
+            {
+                if (index is >= 0 and < InstanceStashPoe2.TabCount && tab.Type == Poe2StashLayouts.PremiumStash)
+                    _upgradedFree.TryAdd(index, tab with { Name = string.IsNullOrEmpty(tab.Name) ? $"{index + 1}" : tab.Name });
+                continue;
+            }
             AppendStashTab(tab with { Name = string.IsNullOrEmpty(tab.Name) ? InstanceStashTabsPoe2.DefaultName(_stashLayouts, tab.Type, _stashTabs.Count) : tab.Name });
+        }
     }
 
     private Poe2Inventory AppendStashTab(SavedStashTab tab)
@@ -52,13 +63,23 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>The StashType row of tab <paramref name="index"/>.</summary>
-    private byte StashTypeOf(int index) =>
-        index >= InstanceStashPoe2.TabCount && index - InstanceStashPoe2.TabCount < _boughtTabs.Count
-            ? _boughtTabs[index - InstanceStashPoe2.TabCount].Type : InstanceStashPoe2.NormalStash;
+    private byte StashTypeOf(int index) => StashSettings(index)?.Type ?? InstanceStashPoe2.NormalStash;
+
+    private SavedStashTab? StashSettings(int storage) => storage < InstanceStashPoe2.TabCount
+        ? _upgradedFree.GetValueOrDefault(storage) : _boughtTabs.ElementAtOrDefault(storage - InstanceStashPoe2.TabCount);
+
+    private void SetStashSettings(int storage, SavedStashTab settings)
+    {
+        if (storage < InstanceStashPoe2.TabCount) _upgradedFree[storage] = settings;
+        else _boughtTabs[storage - InstanceStashPoe2.TabCount] = settings;
+    }
+
+    private void SaveStashSettings(uint? points = null) =>
+        _onStashTabs?.Invoke([.. _boughtTabs, .. _upgradedFree.Values], points);
 
     /// <summary>The StashType of a stash tab inventory, or null for any other inventory.</summary>
     private byte? StashTypeOf(Poe2Inventory inventory) =>
-        InstanceStashPoe2.TabIndex(inventory.InventoryId, _stashTabs.Count) is int i && _stashTabs[i] == inventory ? StashTypeOf(i) : null;
+        InstanceStashPoe2.TabIndex(inventory.InventoryId, _stashTabs.Count) is int i && _stashTabs[i] == inventory ? StashTypeOf(i) : GuildTypeOf(inventory);
 
     /// <summary>Whether the inventory is a stash tab whose type gives item types slots of their own.</summary>
     private bool IsSlottedTab(Poe2Inventory inventory) => StashTypeOf(inventory) is byte type && _stashLayouts.IsSlotted(type);
@@ -74,6 +95,7 @@ public sealed partial class InstanceSessionPoe2
     // or a price above the balance; else the price is paid and the tab appended.
     private IReadOnlyList<byte[]>? BuyStashTabs(InstanceShopPoe2.Purchase purchase)
     {
+        if (purchase.ItemId == "UpgradeToPremiumStashTab") return UpgradeStashTab(purchase);
         if (InstanceStashTabsPoe2.Find(_stashLayouts, purchase.ItemId) is not { } product) return null;
         ushort refused = purchase.Guild ? InstanceShopPoe2.NotEnoughPoints
             : _stashTabs.Count + product.Count > InstanceStashTabsPoe2.MaxTabs ? InstanceShopPoe2.DoesNotExist
@@ -87,10 +109,59 @@ public sealed partial class InstanceSessionPoe2
         }
         _shopPoints -= purchase.Price;
         var messages = AddBoughtTabs([product]);
-        _onStashTabs?.Invoke([.. _boughtTabs], _shopPoints);
+        SaveStashSettings(_shopPoints);
         ShopLog?.Invoke($"bought {purchase.ItemId}: {product.Count} tab(s) of StashType {product.Type} " +
             $"({_stashLayouts.Type(product.Type)?.Id ?? "?"}) for {purchase.Price} points; {_stashTabs.Count} tabs, balance {_shopPoints}");
         return InstanceShopPoe2.Completed([.. messages], _shopPoints, GuildPoints);
+    }
+
+    // A cart purchase has an empty extra string and no verified tab selector. The local rule is to upgrade
+    // the first normal tab in storage order. Never reinterpret an unknown selector or replace an inventory.
+    private IReadOnlyList<byte[]> UpgradeStashTab(InstanceShopPoe2.Purchase purchase)
+    {
+        const byte premium = Poe2StashLayouts.PremiumStash;
+        if (purchase.Guild || purchase.Price == 0 || purchase.Extra.Length != 0
+            || _stashLayouts.Type(premium) is not { Width: InstanceStashPoe2.TabWidth, Height: InstanceStashPoe2.TabHeight }
+            || _stashLayouts.Size(InstanceStashPoe2.NormalStash) != _stashLayouts.Size(premium))
+            return [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)];
+
+        int storage = Enumerable.Range(0, _stashTabs.Count)
+            .FirstOrDefault(i => StashTypeOf(i) == InstanceStashPoe2.NormalStash, -1);
+        if (storage < 0)
+        {
+            var result = InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist);
+            return ExplainOfflineShopFailures
+                ? [PanelNotice("No ordinary personal stash tab left to upgrade. No points spent.", "没有可升级的个人普通仓库页，未扣点。"), result]
+                : [result];
+        }
+        if (purchase.Price > _shopPoints)
+            return [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.NotEnoughPoints)];
+
+        var upgraded = StashSettings(storage) is { } paid
+            ? paid with { Type = premium }
+            : new SavedStashTab(premium, $"{storage + 1}", FreeTab: storage);
+        uint next = _shopPoints - purchase.Price;
+        // Submit the debit and settings together. A synchronous save refusal leaves both untouched.
+        if (_onStashTabs is not null)
+        {
+            List<SavedStashTab> snapshot = [.. _boughtTabs, .. _upgradedFree.Values];
+            if (upgraded.FreeTab.HasValue) snapshot.Add(upgraded);
+            else snapshot[storage - InstanceStashPoe2.TabCount] = upgraded;
+            try { _onStashTabs(snapshot, next); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                ShopLog?.Invoke($"stash upgrade save rejected ({error.GetType().Name})");
+                return [ShopSaveError(), InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)];
+            }
+        }
+        SetStashSettings(storage, upgraded);
+        _shopPoints = next;
+        ShopLog?.Invoke($"upgraded personal stash {storage} for {purchase.Price} points, balance {next}");
+        List<byte[]> sent = [StashList(InstanceStash.Personal)];
+        if (ExplainOfflineShopFailures)
+            sent.Add(PanelNotice($"Upgraded personal tab {upgraded.Name}. Its contents stayed in place.",
+                $"已将首个普通仓库页「{upgraded.Name}」升级为高级页，物品位置不变。"));
+        return InstanceShopPoe2.Completed(sent, next, GuildPoints);
     }
 
     // Appends the tabs of the products: each tab's inventory (0xdf), then the whole tab list (0x14e: the new tabs loaded,
@@ -128,7 +199,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_stashFolders.Count > 0)
                 messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)],
-                    subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)])));
+                    subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)],
+                    upgradedFree: _upgradedFree)));
             messages.Add(InstanceStashPoe2.TabList(StashTabs()));
         }
         if (added.Any(t => t.Type == InstanceStashPoe2.TradeStash))
@@ -149,14 +221,13 @@ public sealed partial class InstanceSessionPoe2
         }
         else if (name.Length is > 0 and <= InstanceStashTabsPoe2.MaxNameLength)
         {
-            int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
             int folder = kind == InstanceStash.Personal ? tab - PersonalTabCount : -1;
-            if (bought >= 0 && bought < _boughtTabs.Count && InstanceStashTabsPoe2.IsPremium(_boughtTabs[bought].Type))
+            if (StorageOf(kind, tab) is int storage && StashSettings(storage) is { } old && InstanceStashTabsPoe2.IsPremium(old.Type))
             {
-                if (_boughtTabs[bought].Name != name)
+                if (old.Name != name)
                 {
-                    _boughtTabs[bought] = _boughtTabs[bought] with { Name = name };
-                    _onStashTabs?.Invoke([.. _boughtTabs], null);
+                    SetStashSettings(storage, old with { Name = name });
+                    SaveStashSettings();
                 }
             }
             else if (folder >= 0 && folder < _stashFolders.Count && _stashFolders[folder].Name != name)
@@ -182,12 +253,11 @@ public sealed partial class InstanceSessionPoe2
             SetPage(kind, tab, sub, colour: colour);
             return [StashList(kind)];
         }
-        int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
-        if (bought >= 0 && bought < _boughtTabs.Count && InstanceStashTabsPoe2.IsPremium(_boughtTabs[bought].Type)
-            && _boughtTabs[bought].Colour != colour)
+        if (StorageOf(kind, tab) is int storage && StashSettings(storage) is { } old
+            && InstanceStashTabsPoe2.IsPremium(old.Type) && old.Colour != colour)
         {
-            _boughtTabs[bought] = _boughtTabs[bought] with { Colour = colour };
-            _onStashTabs?.Invoke([.. _boughtTabs], null);
+            SetStashSettings(storage, old with { Colour = colour });
+            SaveStashSettings();
         }
         return [StashList(kind)];
     }

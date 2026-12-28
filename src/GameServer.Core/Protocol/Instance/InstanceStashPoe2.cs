@@ -125,7 +125,8 @@ public static class InstanceStashPoe2
     /// was. Folders hold storage indices (<see cref="ListedTabs"/>), which are the list's while no Merchant's tab was
     /// bought.</summary>
     public static IReadOnlyList<InstanceStash.Tab> Tabs(IReadOnlyList<SavedStashFolder>? folders = null,
-        IReadOnlyList<SavedStashTab>? bought = null, IReadOnlyList<SubStash>? subStashes = null)
+        IReadOnlyList<SavedStashTab>? bought = null, IReadOnlyList<SubStash>? subStashes = null,
+        IReadOnlyDictionary<int, SavedStashTab>? upgradedFree = null)
     {
         folders ??= [];
         bought ??= [];
@@ -138,10 +139,15 @@ public static class InstanceStashPoe2
                 if (folders[f].Tabs.Contains(tab)) return FolderIndex(f, tabCount);
             return NoFolder;
         }
-        return [.. listed.Select((s, i) => s < TabCount
-                ? new InstanceStash.Tab((ushort)i, $"{s + 1}", TabInventoryId(s), NormalStash, 0x7c, 0x54, 0x36, Position: (ushort)i,
-                    Parent: ParentOf(s), Loaded: true)
-                : InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], ParentOf(s))),
+        InstanceStash.Tab Record(int storage, int index)
+        {
+            var saved = storage < TabCount ? upgradedFree?.GetValueOrDefault(storage) : bought[storage - TabCount];
+            return saved is not null
+                ? InstanceStashTabsPoe2.Record(index, storage, saved, ParentOf(storage))
+                : new InstanceStash.Tab((ushort)index, $"{storage + 1}", TabInventoryId(storage), NormalStash, 0x7c, 0x54, 0x36,
+                    Position: (ushort)index, Parent: ParentOf(storage), Loaded: true);
+        }
+        return [.. listed.Select(Record),
             .. folders.Select((f, i) => new InstanceStash.Tab(FolderIndex(i, tabCount), f.Name, 0, Folder, 0x7c, 0x54, 0x36,
                 Position: (ushort)f.Tabs.Select(t => listed.IndexOf(t)).Where(t => t >= 0).DefaultIfEmpty(0).Min())),
             .. SubStashRecords(subStashes, listed, bought, tabCount + folders.Count)];
