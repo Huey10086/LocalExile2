@@ -18,6 +18,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
+        public LocalLeech Leech { get; init; }
         public int PassiveIncrease { get; init; }
         public byte WeaponSet { get; init; }
 

@@ -699,13 +699,16 @@ public sealed partial class InstanceSessionPoe2
             measure?.Emit("pool", now, null, PlayerId, new { pool = "es", cause = "damage", before = _playerEnergyShield + shield, after = _playerEnergyShield, maximum = _maximumEnergyShield });
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         }
+        if (CombatRules) RecoupHit(damage, now);
         if (damage == shield)
         {
             foreach (var m in AilmentsOnPlayer(now)) yield return m;
             yield break;
         }
+        int absorbedByMana = DamageToMana(damage - shield, now, false);
+        if (absorbedByMana > 0) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
         int before = _playerLife;
-        _playerLife = Math.Max(0, _playerLife - (damage - shield));
+        _playerLife = Math.Max(0, _playerLife - (damage - shield - absorbedByMana));
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)

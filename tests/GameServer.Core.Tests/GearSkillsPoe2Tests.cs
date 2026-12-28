@@ -24,6 +24,12 @@ public class GearSkillsPoe2Tests
         Mod(1, Poe2ModTable.Prefix, "chaos_spell_skill_gem_level_+", 1), Mod(2, Poe2ModTable.Prefix, "wand_mod_all_spell_damage_+%_final", 20),
         Mod(3, Poe2ModTable.Suffix, "base_cast_speed_+%", 25), Mod(4, Poe2ModTable.Prefix, "foci_mod_all_spell_damage_+%_final", 10),
         Mod(5, Poe2ModTable.Prefix, "fire_spell_skill_gem_level_+", 1), Mod(6, Poe2ModTable.Prefix, "chaos_spell_skill_gem_level_+", 50),
+        Mod(7, Poe2ModTable.Suffix, "skill_speed_+%", 10), Mod(8, Poe2ModTable.Prefix, "keystone_blood_magic", 1),
+        Mod(9, Poe2ModTable.Suffix, "base_skill_gain_life_cost_%_of_mana_cost", 100),
+        Mod(10, Poe2ModTable.Suffix, "base_life_cost_+_with_non_channelling_spells_%_maximum_life", 10),
+        Mod(11, Poe2ModTable.Prefix, "base_life_leech_from_all_spell_damage_permyriad", 1000),
+        Mod(12, Poe2ModTable.Prefix, "base_maximum_life", 200),
+        Mod(13, Poe2ModTable.Prefix, "spell_damage_+%_per_100_max_life_with_non_channelling_skills", 6),
     ]);
 
     const ushort QuickCaster = 0x0f60;
@@ -147,6 +153,57 @@ public class GearSkillsPoe2Tests
 
         Assert.Equal((0, 25), (CastSpeed(Skill(plain)), CastSpeed(Skill(fast))));
         Assert.Equal(1.25, Lands(plain) / Lands(fast), 2);
+    }
+
+    [Fact]
+    public void Non_channelled_spell_damage_uses_whole_hundreds_of_maximum_life()
+    {
+        var session = InWorld(Nova, Item(Weapon1, Wand, (12, 200), (13, 6)));
+        session.CombatRules = true;
+        session.SetUpPassiveRules(null, false, damage: true);
+        Assert.InRange(session.Sheet.MaximumLife, 200, 299);
+        Dot(session);
+        Assert.Equal(112, 1000 - session.MonsterLife(0));
+    }
+
+    [Fact]
+    public void The_covenant_pays_upfront_and_recovers_from_hits_but_not_dot_ticks()
+    {
+        var gear = Item(Weapon1, Wand, (9, 100), (11, 1000));
+        var nova = InWorld(Nova, gear);
+        var dot = InWorld(Contagion, gear);
+        int life = nova.PlayerLife;
+        Dot(nova);
+        Dot(dot);
+        Assert.Equal(900, nova.MonsterLife(0));
+        Assert.Equal(life, nova.PlayerLife);
+        Assert.Equal(life - 5, dot.PlayerLife);
+    }
+
+    [Fact]
+    public void Generic_skill_speed_stacks_with_cast_speed_and_the_wand()
+    {
+        var plain = InWorld(Contagion, Item(Weapon1, Wand));
+        var fast = InWorld(Contagion, Item(Weapon1, Wand, (3, 25), (7, 10)));
+        Assert.Equal(35, CastSpeed(Skill(fast)));
+        Assert.Equal(35, CastSpeed(Skill(fast, Bolt)));
+        Assert.Equal(1.35, Lands(plain) / Lands(fast), 2);
+    }
+
+    [Theory]
+    [InlineData(8, 1, 0)]
+    [InlineData(9, 100, 5)]
+    [InlineData(10, 10, 5)]
+    public void Worn_life_costs_apply_to_the_actual_cast(int hash, int value, int mana)
+    {
+        // A flat-life mod rebuilds the synthetic starting pool from the actual character sheet.
+        var session = InWorld(Contagion, Item(Weapon1, Wand, ((ushort)hash, value), (12, 200)));
+        Assert.InRange(session.Sheet.MaximumLife, 200, 299);
+        int before = session.PlayerLife, pool = session.PlayerMana;
+        if (hash == 8) Assert.Equal(0, session.Sheet.MaximumMana);
+        Cast(session, 0);
+        Assert.Equal(hash == 10 ? session.Sheet.MaximumLife / 10 : 5, before - session.PlayerLife);
+        Assert.Equal(mana, pool - session.PlayerMana);
     }
 
     [Fact]

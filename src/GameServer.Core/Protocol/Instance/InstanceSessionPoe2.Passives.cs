@@ -407,6 +407,8 @@ public sealed partial class InstanceSessionPoe2
     private int PassiveDamage(SkillCastPoe2 cast, int damage) => MoreSpellDamage(cast, Increased(damage,
         _passiveDamage && CombatRules && cast.Gem is not null && cast.Is("Spell")
             ? PassiveDamageIncrease(CombatStatsLocked(observationTime), cast.Is("Attack"), true, cast.Is("Melee"), cast.Is("Projectile"), cast.Is("Area"))
+                + (cast.Is("Channel") ? 0 : _maximumLife / 100 * S(CombatStatsLocked(observationTime),
+                    "spell_damage_+%_per_100_max_life_with_non_channelling_skills"))
             : PassiveIncrease(cast.Is)));
 
     // The wand's, focus's or staff's "more Spell Damage" on a gem's spell (the weapon's own has it in its values: WithGear).

@@ -14,7 +14,7 @@ public sealed partial class InstanceSessionPoe2
     // The stats of the skills by Stats Id; null: not read yet.
     private Dictionary<string, int>? _gearSkills;
 
-    private static readonly string[] CastSpeedStats = ["base_cast_speed_+%", "attack_and_cast_speed_+%"];
+    private static readonly string[] CastSpeedStats = ["base_cast_speed_+%", "attack_and_cast_speed_+%", "skill_speed_+%"];
 
     // Each a "more" multiplier of its own.
     private static readonly string[] MoreSpellDamageStats =

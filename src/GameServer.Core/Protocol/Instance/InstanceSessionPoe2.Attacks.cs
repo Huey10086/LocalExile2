@@ -219,6 +219,7 @@ public sealed partial class InstanceSessionPoe2
             weapon = weapon with { MinimumDamage = shield.Min, MaximumDamage = shield.Max };
         var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo)
         {
+            Leech = WeaponLeech(Poe2Equipment.MainRow(_weaponSet)),
             PassiveIncrease = AttackPassiveIncrease(skillId, weapon),
             WeaponSet = _weaponSet
         };
@@ -484,6 +485,8 @@ public sealed partial class InstanceSessionPoe2
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null, stunScale: use?.Modifiers.HitStunMore ?? 1)) yield return m; }
         finally { _stunHitMelee = false; }
+        foreach (var m in WornHitRecovery(i, before - _monsterLife[i], types, now, true, use?.Leech ?? default))
+            yield return m;
         if (use is null) yield break;
         if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && use.Gem.Is("Strike"))
             GainCombo(use.SkillId, now);

@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -108,23 +109,66 @@ public static class Poe2CharacterStats
         var sums = new Dictionary<string, int>();
         var extra = new Dictionary<uint, int>();
         bool gemsTakeHighest = false;
-        foreach (var (id, key, value) in modifiers ?? [])
+        foreach (var (given, key, value) in modifiers ?? [])
         {
+            // The quest rewards' attributes (a tattoo's additional_dexterity) are the sheet's flats, as an item's.
+            string id = given switch
+            {
+                "additional_strength" => BaseStrength, "additional_dexterity" => BaseDexterity,
+                "additional_intelligence" => BaseIntelligence, "base_all_attributes" => AllAttributes, _ => given,
+            };
             gemsTakeHighest |= id == GemsHighest && value != 0;   // sent as it is too, as any other
             if (id is BaseStrength or BaseDexterity or BaseIntelligence or AllAttributes or BaseLifeStat or LifePercent or BaseManaStat
-                or ManaPercent or MovementPercentStat or BaseEnergyShieldStat or EnergyShieldPercent)
+                or ManaPercent or MovementPercentStat or BaseEnergyShieldStat or EnergyShieldPercent
+                or "additional_strength_and_dexterity" or "additional_strength_and_intelligence" or "additional_dexterity_and_intelligence"
+                or "strength_+%" or "dexterity_+%" or "intelligence_+%")
                 sums[id] = sums.GetValueOrDefault(id) + value;
-            else if (id != AttributeText) extra[key] = extra.GetValueOrDefault(key) + value;
+            else if (id != AttributeText)
+            {
+                // Gear modifiers used in pool conversion can arrive without a client stat key.
+                sums[id] = sums.GetValueOrDefault(id) + value;
+                if (key != 0) extra[key] = extra.GetValueOrDefault(key) + value;
+            }
         }
         int all = sums.GetValueOrDefault(AllAttributes);
-        int strength = row.Strength + sums.GetValueOrDefault(BaseStrength) + all;
-        int dexterity = row.Dexterity + sums.GetValueOrDefault(BaseDexterity) + all;
-        int intelligence = row.Intelligence + sums.GetValueOrDefault(BaseIntelligence) + all;
-        int life = (BaseLife + LifePerLevel * level + LifePerStrength * strength + sums.GetValueOrDefault(BaseLifeStat))
-            * (100 + sums.GetValueOrDefault(LifePercent)) / 100;
+        int strDex = sums.GetValueOrDefault("additional_strength_and_dexterity");
+        int strInt = sums.GetValueOrDefault("additional_strength_and_intelligence");
+        int dexInt = sums.GetValueOrDefault("additional_dexterity_and_intelligence");
+        int AttributeValue(int basis, string flat, string increase, int paired) =>
+            (int)Math.Clamp(((long)basis + sums.GetValueOrDefault(flat) + paired + all)
+                * Math.Max(0L, 100L + sums.GetValueOrDefault(increase)) / 100, 0, int.MaxValue);
+        int strength = AttributeValue(row.Strength, BaseStrength, "strength_+%", strDex + strInt);
+        int dexterity = AttributeValue(row.Dexterity, BaseDexterity, "dexterity_+%", strDex + dexInt);
+        int intelligence = AttributeValue(row.Intelligence, BaseIntelligence, "intelligence_+%", strInt + dexInt);
+        // Convert flat life first. The destination receives its own increases.
+        // Gain-as-extra uses the same input without removing another portion.
+        long flatLife = Math.Max(0L, BaseLife + LifePerLevel * level + (long)LifePerStrength * strength + sums.GetValueOrDefault(BaseLifeStat));
+        int shieldConversion = Math.Clamp(sums.GetValueOrDefault("maximum_life_%_to_convert_to_maximum_energy_shield"), 0, 100);
+        int extraShield = Math.Max(0, sums.GetValueOrDefault("maximum_life_%_to_gain_as_maximum_energy_shield"));
+        int armourConversion = sums.GetValueOrDefault("maximum_life_%_to_convert_to_twice_as_much_armour_per_1%_chaos_resistance");
+        int toArmour = 0;
+        if (armourConversion > 0 && Poe2Build.Is100)
+        {
+            int chaos = Poe2CombatRules.CappedResistance(sums.GetValueOrDefault("base_chaos_damage_resistance_%")
+                + sums.GetValueOrDefault("fire_and_chaos_damage_resistance_%")
+                + sums.GetValueOrDefault("cold_and_chaos_damage_resistance_%")
+                + sums.GetValueOrDefault("lightning_and_chaos_damage_resistance_%"),
+                Poe2CombatRules.BaseMaxResistance + sums.GetValueOrDefault("base_maximum_chaos_damage_resistance_%")
+                + sums.GetValueOrDefault("additional_maximum_all_resistances_%"));
+            toArmour = Math.Clamp(chaos * armourConversion, 0, 100 - shieldConversion);
+            if (toArmour > 0) extra[Armour] = extra.GetValueOrDefault(Armour) + (int)(2 * flatLife * toArmour / 100);
+        }
+        int life = (int)Math.Clamp(flatLife * (100 - shieldConversion - toArmour)
+            * (100L + sums.GetValueOrDefault(LifePercent)) / 10000, 1, int.MaxValue);
         int mana = (BaseMana + ManaPerLevel * level + ManaPerIntelligence * intelligence + sums.GetValueOrDefault(BaseManaStat))
             * (100 + sums.GetValueOrDefault(ManaPercent)) / 100;
-        int energyShield = Math.Max(0, sums.GetValueOrDefault(BaseEnergyShieldStat) * (100 + sums.GetValueOrDefault(EnergyShieldPercent)) / 100);
+        long shieldIncrease = (long)sums.GetValueOrDefault(EnergyShieldPercent)
+            + sums.GetValueOrDefault("global_armour_evasion_energy_shield_+%");
+        long shield = 100L * sums.GetValueOrDefault(BaseEnergyShieldStat) + flatLife * (shieldConversion + extraShield);
+        int shieldFromStrength = sums.GetValueOrDefault("unique_body_armour_maximum_energy_shield_override_is_%_of_strength");
+        int energyShield = (int)Math.Clamp(shieldFromStrength > 0 ? (long)strength * shieldFromStrength / 100
+            : shield * Math.Max(0L, 100 + shieldIncrease) / 10000, 0, int.MaxValue);
+        if (sums.GetValueOrDefault("keystone_blood_magic") != 0) mana = 0;
         return new Sheet(life, mana, strength, dexterity, intelligence, extra.Count == 0 ? null : [.. extra.Select(e => (e.Key, e.Value))],
             Math.Max(-90, sums.GetValueOrDefault(MovementPercentStat)), energyShield, gemsTakeHighest);
     }

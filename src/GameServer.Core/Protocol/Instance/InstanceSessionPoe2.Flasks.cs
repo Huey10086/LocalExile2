@@ -57,12 +57,33 @@ public sealed partial class InstanceSessionPoe2
     private bool SpendMana(uint skillId, int cost, out byte[][] sent)
     {
         sent = [];
-        if (cost <= 0) return true;
-        if (_playerMana < cost) return false;
-        _playerMana -= cost;
-        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
-            after = _playerMana, maximum = _maximumMana, cost }, skillId);
-        sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        var gear = CombatStatsLocked(observationTime);
+        int mana = Math.Max(cost, 0);
+        long extraLife = (long)mana * S(gear, "base_skill_gain_life_cost_%_of_mana_cost") / 100;
+        if (GemOf(skillId) is { } cast && (cast.Gem.Is("Spell") || cast.Gem.Effect.Is("Spell"))
+            && !cast.Gem.Is("Channel") && !cast.Gem.Effect.Is("Channel"))
+            extraLife += (long)_maximumLife * S(gear, "base_life_cost_+_with_non_channelling_spells_%_maximum_life") / 100;
+        if (S(gear, "keystone_blood_magic") != 0)
+        {
+            extraLife += mana;
+            mana = 0;
+        }
+        int life = (int)Math.Clamp(extraLife, 0, int.MaxValue);
+        if (_playerMana < mana || (life > 0 && _playerLife <= life)) return false;
+        if (mana > 0)
+        {
+            _playerMana -= mana;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + mana,
+                after = _playerMana, maximum = _maximumMana, cost = mana }, skillId);
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        }
+        if (life > 0)
+        {
+            _playerLife -= life;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "cost", before = _playerLife + life,
+                after = _playerLife, maximum = _maximumLife, cost = life }, skillId);
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];
+        }
         return true;
     }
 

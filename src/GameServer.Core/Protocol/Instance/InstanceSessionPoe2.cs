@@ -715,6 +715,7 @@ public sealed partial class InstanceSessionPoe2
         double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null)
     {
         public HandRoll? Hand { get; init; }
+        public LocalLeech Leech { get; init; }
         public string? Weapon { get; init; }
         // The passives' increased damage at its start (AttackPassiveIncrease).
         public int Increase { get; init; }
@@ -811,7 +812,10 @@ public sealed partial class InstanceSessionPoe2
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
             measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
                 weapon = basic.Weapon, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true))
-            { Increase = AttackPassiveIncrease(skillId, attack), Hand = basic.Roll, Weapon = basic.Weapon };
+            {
+                Increase = AttackPassiveIncrease(skillId, attack), Hand = basic.Roll, Weapon = basic.Weapon,
+                Leech = WeaponLeech(basic.Part == 1 ? Poe2Equipment.OffRow(_weaponSet) : Poe2Equipment.MainRow(_weaponSet))
+            };
         _attackFreeAt = swing + seconds;
         NoteActionTiming(skillId, swing, seconds);
     }
@@ -877,10 +881,12 @@ public sealed partial class InstanceSessionPoe2
         using var ancestry = measure?.Enter(a.Trace);
         using var hit = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(a.Monster),
             new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = a.Weapon }, a.SkillId));
+        var taken = DamagePoe2.Of(DamageType.Physical, damage);
         if (CombatRules && attack)
         {
             if (PlayerAttackRoll(a.Monster, a.SkillId, from, now, damage, hand: a.Hand) is not { } landed) yield break;
-            damage = WholeHit(MitigateAttack(a.Monster, a.SkillId, landed, DamagePoe2.Of(DamageType.Physical, landed.Damage), now).Total);
+            taken = MitigateAttack(a.Monster, a.SkillId, landed, DamagePoe2.Of(DamageType.Physical, landed.Damage), now);
+            damage = WholeHit(taken.Total);
         }
         ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
         yield return TrackHit(a.Attack.Projectile
@@ -888,7 +894,7 @@ public sealed partial class InstanceSessionPoe2
                 ? PlayerProjectileHit(a.SkillId, MonsterId(a.Monster), shotFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), shotFlags, angle, sequence: null)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
-        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now)) yield return m;
+        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now, taken, attack, a.Leech)) yield return m;
     }
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;

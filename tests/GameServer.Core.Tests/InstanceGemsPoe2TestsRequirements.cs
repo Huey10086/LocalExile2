@@ -52,7 +52,8 @@ public class InstanceGemsPoe2TestsRequirements
 
     // The ring's rolled mod: strength, or global_item_attribute_requirements_+%.
     const ushort StrengthMod = 200, CheaperMod = 201;
-    static readonly Poe2ModTable Mods = new([Mod(StrengthMod, "additional_strength", 1, 50), Mod(CheaperMod, "global_item_attribute_requirements_+%", -50, 0)]);
+    static readonly Poe2ModTable Mods = new([Mod(StrengthMod, "additional_strength", 1, 50), Mod(CheaperMod, "global_item_attribute_requirements_+%", -50, 0),
+        Mod(7612, "global_skill_gems_no_attribute_requirements", 1, 1)]);
 
     static Poe2ModTable.Mod Mod(ushort hash, string stat, int min, int max) =>
         new(stat, hash, stat, Poe2ModTable.Suffix, 1, 0, [stat], [new Poe2ModTable.ModStat(stat, min, max)], [("ring", 1), ("default", 0)]);
@@ -178,6 +179,18 @@ public class InstanceGemsPoe2TestsRequirements
         session.Handle(Release, 5.01);
         uint attack = Poe2StartingSkills.WeaponAttackId;
         Assert.True(Started(session.Handle(UseOn(attack, session.MonsterId(0)), 10), attack));
+    }
+
+    [Fact]
+    public void The_vertex_waives_attributes_but_not_the_character_level()
+    {
+        var ring = WornRing(1, 7612);
+        Assert.Equal((false, 0), Try(InWorld(NeededLevel - 1, ring), 1));
+        var session = InWorld(NeededLevel, ring);
+        Assert.True(session.Sheet.Strength < NeededStrength);
+        Assert.Equal((true, 14), Try(session, 1));
+        TakeOffRing(session, 5);
+        Assert.Equal((false, 0), Try(session, 6));
     }
 
     [Theory]

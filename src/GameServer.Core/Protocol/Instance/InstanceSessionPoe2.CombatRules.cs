@@ -120,6 +120,8 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
+            if (now >= _lastLandedHit + RecentSeconds && S(s, "double_evasion_rating_if_you_havent_been_hit_recently") != 0)
+                flat *= 2;
             return Math.Max(0, flat * (1 + (S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
@@ -173,10 +175,11 @@ public sealed partial class InstanceSessionPoe2
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
         if (ShieldStops(monster, now)) return DefenceOutcome.Blocked;   // Raise Shield: no roll
         int accuracy = _monsters[monster].LevelStats?.Accuracy ?? 0;
-        if (accuracy > 0)
+        if (accuracy > 0 && S(CombatStatsLocked(now), "base_cannot_evade") == 0)
         {
             double evasion = PlayerEvasion(now);
             int chance = Poe2CombatRules.HitChance(accuracy, evasion);
+            if (S(CombatStatsLocked(now), "maximum_chance_to_evade_is_50%") != 0) chance = Math.Max(50, chance);
             bool landed = _playerEvasion.Hits(chance, now, CombatRandom);
             measure?.Emit("evasion_check", now, MonsterId(monster), PlayerId, new { accuracy, evasion, chance_percent = chance, landed });
             if (!landed) return DefenceOutcome.Evaded;
@@ -375,8 +378,22 @@ public sealed partial class InstanceSessionPoe2
         _lifeRegenFrom = now;
         if (!CombatRules || _playerLife <= 0 || _playerLife >= _maximumLife) { _lifeRegenFraction = 0; yield break; }
         var s = CombatStatsLocked(now);
-        double perSecond = (_maximumLife * S(s, "life_regeneration_rate_per_minute_%") / 100.0 + S(s, "base_life_regeneration_rate_per_minute")) / 60
-            * (1 + S(s, "life_regeneration_rate_+%") / 100.0);
+        if (S(s, "no_life_regeneration") != 0 || S(s, "life_recovery_from_regeneration_is_not_applied") != 0)
+        {
+            _lifeRegenFraction = 0;
+            yield break;
+        }
+        double perSecond = 0;
+        {
+            int rate = S(s, "life_regeneration_rate_per_minute_%");
+            int surrounded = S(s, "life_regeneration_rate_per_minute_%_while_surrounded");
+            if (surrounded != 0 && Surrounded(Walk.Cell(now), s, now)) rate += surrounded;
+            int flat = S(s, "base_life_regeneration_rate_per_minute");
+            int perTen = S(s, "base_life_regeneration_rate_per_minute_per_10_intelligence");
+            if (perTen != 0) flat += perTen * (CurrentSheet().Intelligence / 10);
+            perSecond += (_maximumLife * (rate / 100.0) + flat) / 60;
+            perSecond *= 1 + (S(s, "life_regeneration_rate_+%") + S(s, "life_and_mana_regeneration_rate_+%")) / 100.0;
+        }
         if (perSecond <= 0) yield break;
         _lifeRegenFraction += Math.Max(0, now - from) * perSecond;
         int gain = (int)_lifeRegenFraction;
@@ -404,6 +421,7 @@ public sealed partial class InstanceSessionPoe2
         public required byte Pool;
         public double Left;
         public double Rate = 1;
+        public bool KeepAtFull;
         /// <summary>When its hit landed, which may be between two frames (<see cref="DueTick"/>).</summary>
         public double Start;
         public CombatMeasurementPoe2.Link? Trace;
@@ -424,17 +442,17 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A hit's leech: at once without the rules, else an instance recovering over time.
-    private IEnumerable<byte[]> Leech(byte pool, double amount)
+    private IEnumerable<byte[]> Leech(byte pool, double amount, bool keepAtFull = false)
     {
         if (amount <= 0) return [];
         if (!CombatRules) return RecoverPlayer(pool, amount);
-        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime,
+        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime, KeepAtFull = keepAtFull,
             Trace = measure?.Emit("leech_start", observationTime, null, PlayerId, new { pool_id = pool, amount }) });
         return [];
     }
 
     // The leech instances since the last tick: each gives 2 % of its pool's maximum a second until it is spent; a full
-    // pool ends its instances (as PoE's leech does).
+    // pool ends its instances unless a source explicitly keeps them alive.
     private IEnumerable<byte[]> LeechTick(double now)
     {
         double from = double.IsNaN(_leechFrom) ? now : _leechFrom;
@@ -453,7 +471,7 @@ public sealed partial class InstanceSessionPoe2
         }
         byte[][] recovered = [.. RecoverPlayer(InstanceCombatPoe2.LifePool, life), .. RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)];
         // After the recovery: the step that fills a pool ends its leech, however long the step was.
-        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool);
+        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool && !l.KeepAtFull);
         if (_playerMana >= _maximumMana) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.ManaPool);
         _leech.RemoveAll(l => l.Left <= 1e-9);
         foreach (var m in recovered) yield return m;

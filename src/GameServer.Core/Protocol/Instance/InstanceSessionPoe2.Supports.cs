@@ -29,18 +29,21 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit of `damage` from the skill `skillId` on the i-th monster, with its supports' on-hit effects; a skill without
     // supports (or not a gem's) is a plain DamageMonster.
-    private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now)
+    private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now,
+        DamagePoe2 taken = default, bool attack = true, LocalLeech local = default)
     {
         NoteHitSkill(i, skillId);   // wave 95: its kill's and stun's charges
         var m = skillId == 0 ? null : GemModifiers(skillId);
+        int before = _monsterLife[i];
         if (m is null || m.IsEmpty)
         {
             foreach (var msg in DamageMonster(i, damage, now)) yield return msg;
+            foreach (var msg in WornHitRecovery(i, before - _monsterLife[i], taken, now, attack, local)) yield return msg;
             yield break;
         }
         damage = ConditionalDamage(m, DamageType.Physical, i, damage);   // the weapon skills the server knows hit physical
-        int before = _monsterLife[i];
         foreach (var msg in DamageMonster(i, damage, now, stunScale: m.HitStunMore)) yield return msg;
+        foreach (var msg in WornHitRecovery(i, before - _monsterLife[i], taken, now, attack, local)) yield return msg;
         foreach (var msg in AfterSupportedHit(m, i, before, now)) yield return msg;
     }
 

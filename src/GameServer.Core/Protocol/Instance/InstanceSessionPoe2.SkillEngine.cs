@@ -369,7 +369,10 @@ public sealed partial class InstanceSessionPoe2
             ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
             monster, now));
+        int before = _monsterLife[monster];
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
+        if (cast.Is("Attack") || cast.Is("Spell"))
+            sent.AddRange(WornHitRecovery(monster, before - _monsterLife[monster], default, now, cast.Is("Attack")));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
         AfterSkillHit(cast, monster, damage, now, sent);

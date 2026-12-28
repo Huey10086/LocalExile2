@@ -24,7 +24,7 @@ public class CombatRulesPoe2TestsLeech
         [new Poe2Gems.Level(1, 1, [1], new Poe2Gems.Combat(0, 0, [new(0, 0)]))], SkillTypes: Types);
 
     // The player with the leeching strike beside a monster of much life, which swings for `swing` every 2 s from 1 s on (0: never).
-    static InstanceSessionPoe2 InWorld(int life, int mana, bool rules = true, int swing = 0)
+    static InstanceSessionPoe2 InWorld(int life, int mana, bool rules = true, int swing = 0, bool worn = false)
     {
         var support = Gem(701) with
         {
@@ -36,7 +36,14 @@ public class CombatRulesPoe2TestsLeech
             })]),
         };
         var table = new Poe2Gems([Gem(700), support], []);
-        int[] gems = [Poe2Gems.Encode(700, 1, 0), Poe2Gems.EncodeSupport(701, 1, 0, 0)];
+        int[] gems = worn ? [Poe2Gems.Encode(700, 1, 0)] : [Poe2Gems.Encode(700, 1, 0), Poe2Gems.EncodeSupport(701, 1, 0, 0)];
+        var ring = new Poe2Items.ItemType("Metadata/Items/Rings/FourRing1", 1, "Ring", 200, 1, 1, 1, 1,
+            ["Base", "LocalStats", "Mods", "Sockets"], ClassName: "Ring");
+        Poe2ModTable.Mod Mod(ushort hash, string id, int value) => new(id, hash, id, Poe2ModTable.Prefix, 1, 0,
+            [id], [new(id, value, value)], [("default", 1)]);
+        var mods = new Poe2ModTable([Mod(99, "base_maximum_life", 500), Mod(100, "base_life_gain_per_target", 25),
+            Mod(101, "mana_gain_per_target", 15), Mod(102, "base_life_leech_from_physical_attack_damage_permyriad", 2000),
+            Mod(103, "base_mana_leech_from_physical_attack_damage_permyriad", 1000)]);
         var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, Club), Poe2StartingSkills.WeaponSetOneSource);
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: MaximumLife, Mana: MaximumMana, ClassRow: 6,
             Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]);
@@ -45,7 +52,11 @@ public class CombatRulesPoe2TestsLeech
             MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
         var session = new InstanceSessionPoe2(player, monsters: [new Poe2Monster(zombie, 1736, 2, new MonsterObjectPoe2(204, 200, 1_000_000,
                 MonsterObjectPoe2.BaseComponents), swing > 0 ? variety : null, new(2, 1_000_000, 10, 10, 0, 0, 0),
-                swing > 0 ? new(swing, swing, 2000, 7, 21391, 26777) : null)], random: new Random(1), gems: gems, gemTable: table)
+                swing > 0 ? new(swing, swing, 2000, 7, 21391, 26777) : null)], random: new Random(1), gems: gems, gemTable: table,
+            itemTypes: worn ? new Dictionary<string, Poe2Items.ItemType> { [ring.Id] = ring } : null,
+            mods: worn ? mods : null,
+            items: worn ? [new(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Ring1Row), 0, 0, ring.Hash, 1,
+                Rarity: 2, Mods: [new(99, [500]), new(100, [25]), new(101, [15]), new(102, [2000]), new(103, [1000])])] : null)
             { CombatRules = rules, CombatRandom = new NoCriticals() };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), swing > 0 ? -InstanceSessionPoe2.ArrivalSeconds : 0);
         SetPools(session, life, mana);
@@ -118,6 +129,23 @@ public class CombatRulesPoe2TestsLeech
     }
 
     // The player's hits land between two frames, when they are due (DueTick).
+    [Fact]
+    public void Unsupported_strike_gets_flat_life_and_mana_once_and_starts_the_worn_leech()
+    {
+        var session = InWorld(100, 0, worn: true);
+        session.Tick(0);
+        Strike(session, 0);
+        session.Tick(0.01);
+        double at = 0.01;
+        for (int n = 0; n < 10 && Dealt(session) == 0 && session.PlayerDueAt(at) is double next; n++)
+            session.DueTick(at = next);
+        Assert.True(Dealt(session) > 0);
+        Assert.Equal(125, session.PlayerLife);
+        Assert.Equal(15, session.PlayerMana);
+        Assert.Equal(Dealt(session) * .20, session.LeechLeft.Life, 6);
+        Assert.Equal(Dealt(session) * .10, session.LeechLeft.Mana, 6);
+    }
+
     [Fact]
     public void Leech_runs_from_the_hit_not_from_the_frame_before_it()
     {

@@ -37,27 +37,6 @@ public sealed partial class InstanceSessionPoe2
         return [];
     }
 
-    private readonly record struct Recoup(double Life, double Mana, double Last, double End);
-    private readonly List<Recoup> _recoup = [];
-
-    private IEnumerable<byte[]> RecoupTick(double now)
-    {
-        if (_playerLife == 0) _recoup.Clear();
-        double life = 0, mana = 0;
-        for (int i = _recoup.Count - 1; i >= 0; i--)
-        {
-            var r = _recoup[i];
-            if (now <= r.Last) continue;
-            double elapsed = Math.Min(now, r.End) - r.Last;
-            life += r.Life * elapsed;
-            mana += r.Mana * elapsed;
-            if (now >= r.End) _recoup.RemoveAt(i);
-            else _recoup[i] = r with { Last = now };
-        }
-        if (life > 0) foreach (var m in RecoverPlayer(InstanceCombatPoe2.LifePool, life)) yield return m;
-        if (mana > 0) foreach (var m in RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)) yield return m;
-    }
-
     private IEnumerable<byte[]> FeastOfFlesh(SkillCastPoe2 cast, double now)
     {
         int limit = cast.Stat("feast_of_flesh_number_of_corpses");

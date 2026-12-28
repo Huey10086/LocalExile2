@@ -24,8 +24,10 @@ public sealed partial class InstanceSessionPoe2
         var stats = CombatStatsLocked(now);
         // The saved level, not EquippedLevel: the client takes it from the gem's item.
         if (Poe2GemRequirements.Of(g.Gem, g.Level, S(stats, "global_item_attribute_requirements_+%")) is not { } needs) return false;
+        if (needs.Level > _level) return true;
+        if (S(stats, "global_skill_gems_no_attribute_requirements") != 0) return false;
         var (strength, dexterity, intelligence) = CurrentSheet().ForGems;
         if (S(stats, "can_fulfill_dexterity_requirements_with_intelligence") != 0) dexterity = Math.Max(dexterity, intelligence);
-        return needs.Level > _level || needs.Strength > strength || needs.Dexterity > dexterity || needs.Intelligence > intelligence;
+        return needs.Strength > strength || needs.Dexterity > dexterity || needs.Intelligence > intelligence;
     }
 }
