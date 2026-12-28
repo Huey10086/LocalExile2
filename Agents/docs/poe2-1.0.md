@@ -499,7 +499,8 @@ The starting weapon and flasks go only to a character whose items were never sav
 
 Checked live on 2026-12-24: the Steam client, build 27491293, against `main` at `d48fa20f`, a disposable character whose
 save held 7 Orbs of Transmutation in the first stash tab and full stacks of 40 Scrolls of Wisdom in the bag. Each reconnect
-is "Exit to character selection" and Play. The numbers are the same on the client and in the save.
+is "Exit to character selection" and Play. The numbers are the same on the client and in the save. On 2026-12-28 build
+27643583 gave the same results with a full bag and with room in it ([Live Clearfell route](#live-clearfell-route)).
 
 | Step | 60 cells full | One cell free |
 |---|---|---|
@@ -730,27 +731,35 @@ Clearfell Encampment, movement and sword combat. Quest progression past Renly st
 
 ### Live Clearfell route
 
-Played on 2026-12-24 with the Steam client, build 27491293, against `main` at `d48fa20f`: seed 1, default switches,
-loopback, a disposable Witch. She was level 1 for Renly and the first fight. After that her save was set to level 6, then 12.
+Played on 2026-12-28 with the frozen Steam client, [build 27643583](../ClientBuild.md), against `main` at `1b5ccd15`:
+seed 1, default switches, no mods, loopback, a server and save of their own. RouteOne is a new level 1 Duelist. RouteFull
+is another, whose save got 60 full stacks of 40 Scrolls of Wisdom. The account's first stash tab got 7 Orbs of Transmutation.
 
 | Step | Client | Save |
 |---|---|---|
-| Renly | dialogue, reward taken, quest complete | flags and reward kept after a server restart |
-| Camp to Clearfell | arrives at (993, 482) every time | unchanged |
-| Two Drowned at level 1 | both die, the bar moves | 0 to 36 experience, written at once |
-| Two gold drops picked up | 3 and 4 gold | 0, 3, 7 gold, each at its click |
-| Clearfell to camp | arrives at (445, 276) every time | 7 gold, 117515 experience, same items |
-| Exit to character selection holding 7 orbs, bag empty | the 7 orbs are in the bag | 7, once |
-| The same with 60 full cells, orbs from the stash | the 7 orbs stay on the cursor | 7 held, 2400 scrolls, 7 gold |
-| Both exits with the orbs held and the bag full | still held | the same |
+| RouteOne: Renly | dialogue, reward taken | the reward's flags and its uncut gem |
+| Walks past the camp's exit for 14 seconds, 1.4 cells away at the nearest | stays in the camp | unchanged |
+| Camp to Clearfell, by a click | arrives at (1004, 506) every time | unchanged |
+| Nine kills with the starting sword, two drops picked up | Felled Greatclub, Broadhead Quiver | both, 156 experience, 0 gold: none dropped |
+| Clearfell to camp, by a click | arrives at (440, 287) every time | the same items and experience |
+| Exit to character selection holding the 7 orbs from the stash, bag with room | the 7 orbs are in the bag, the stash is empty | 7, once |
+| The orbs back in the stash, Clearfell again, one pile of 3 gold | goes in by itself, without a click | 3 gold |
+| Back to camp, then a reconnect | 3 gold, both items, 7 orbs in the stash | the same, 408 experience |
+| RouteFull: the same exit with 60 full cells | the 7 orbs stay on the cursor | 7 held, 2400 scrolls, stash empty |
+| Orbs back in the stash, reconnect | 7 in the stash, bag full | 7, once; 2400 scrolls |
+| Walks past Clearfell's exit for 8 seconds, 3 cells away at the nearest, then clicks it with the full bag | stays, then arrives in the camp | unchanged |
 
-The tile hashes of client and server agree in both areas (892597717 and 13315637). Dying in Clearfell offers the
-checkpoint and puts her there. Nothing was lost, doubled or blocked.
+The tile hashes of client and server agree in both areas (892597717 and 13315637). RouteOne died twice in Clearfell
+and came back at the checkpoint. Nothing was lost, doubled or blocked, and neither server wrote an error. A click on the ground
+with the orbs held asks whether to keep or destroy them, as before. Not repeated here: crossing an exit with a stack held.
+
+The first record is of 2026-12-24, on build 27491293 against `d48fa20f`, with a Witch. Exits were still taken by walking
+into them and gold by a click. It had the same results, and also crossed both exits with the orbs held and the bag full.
 
 **Contagion crash on `d48fa20f`.** On that revision the generated buff table lacked the 1.0 list lengths.
 The client closed within four seconds on both attempts when the server sent debuff row 497 with an empty list.
 With the measured lengths from [CLIENT-02](https://ehco.github.io/ExileX2/#CLIENT-02), the server withheld
-the incomplete message. The same cast killed its targets and the client kept running. The route above used Chaos Bolt.
+the incomplete message. The same cast killed its targets and the client kept running. The first record used Chaos Bolt.
 Regenerate the buff table when upgrading to v1.0.5.
 
 ### Ogham Manor stairs (WORLD-05)
@@ -837,8 +846,8 @@ Entering the hub can itself add flags that allow return visits. Check access aga
 
 ## Before a playable release
 
-1. Repeat the [live Clearfell route](#live-clearfell-route) on [build 27643583](../ClientBuild.md), with camp exits in
-   both directions and a reconnect.
+1. Repeat the [live Clearfell route](#live-clearfell-route), with camp exits in both directions and a reconnect, after a
+   change to travel, items or saves. Last done on [build 27643583](../ClientBuild.md) on 2026-12-28.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The variable message for scripted
    events and links between quest objects goes out on 1.0 too (code `0x2fe`, wire `0x322`: read from build 27491293, not
    seen live). The fallen Hooded One and his controller are linked by default whenever the player enters their area. A live
