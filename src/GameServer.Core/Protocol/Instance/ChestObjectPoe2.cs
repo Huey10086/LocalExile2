@@ -52,7 +52,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
 
     /// <summary>S→C 0x1f1 (wire 0x206; build 27491293: reader <c>0x1424706e0</c>, handler <c>0x14251f7d8</c>): the TriggerableBlockage of an
     /// object the client has goes on or off. After the object header a u8; when it is on, a u8 count and as many u8: the sections of
-    /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). Not seen live.</summary>
+    /// the model that block. None given: those its file sets (<c>0x142235ebe</c>). Off works live (G1_8's crypt door, 2026-12-28); on was not sent live.</summary>
     public const ushort BlockageId = 0x1f1;
 
     public static byte[] BlockageMessage(uint objectId, bool on)

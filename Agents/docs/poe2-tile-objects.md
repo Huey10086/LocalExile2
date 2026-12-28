@@ -39,7 +39,12 @@ each type a level). `Poe2SwitchDoors` pairs them:
 - They need a `quest-objects.json` written with these types; with an older one the level is as before.
 
 Open: the tomb's own Hull (two blocks beside the opening) may be switched on once it has opened; nothing read says so, so it stays off.
-`MausoleumSecretRoomController` and the room's `SecretRoomMinimapIcon` are not served. None of this was seen in a live client.
+`MausoleumSecretRoomController` and the room's `SecretRoomMinimapIcon` are not served.
+
+Live (2026-12-28, build 27643583, seed 1, packs and chests off): the crypt's door stopped the player until its switch was clicked, then
+let them through without a pull back. The tomb opened and its way worked in both directions. After a visit to G1_7 both were still open
+in the same instance, and the crypt's used switch took no second click. Not tried live: a second click on the tomb's switch, other
+seeds and two players.
 
 ## Off the terrain
 
