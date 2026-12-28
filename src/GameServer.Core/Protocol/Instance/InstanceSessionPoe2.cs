@@ -72,8 +72,9 @@ public sealed partial class InstanceSessionPoe2
         [InstanceBenchesPoe2.SalvageId] = InstanceBenchesPoe2.SalvageLength, [InstanceBenchesPoe2.CloseUiId] = InstanceBenchesPoe2.CloseUiLength,
     };
 
-    /// <summary>How near (in cells) the walk estimate must come to an exit to take it. The client's click on an exit
-    /// is not mapped yet (the exits are not targetable), so walking into the gate takes it.</summary>
+    /// <summary>How near (in cells) the walk estimate must come to an exit to take it: after a click on it (UseOnExit), or by
+    /// walking into it. Retail's exits are clicked (AreaTransition.ot: Targetable, InteractionAction; the client's hint
+    /// "Ctrl-click an area transition"); no rule of its own for walking in was found.</summary>
     public const int ExitReach = 6;
 
     /// <summary>How far (cells) the player must have been from an exit before it takes the player. An arrival is as near as
@@ -164,6 +165,14 @@ public sealed partial class InstanceSessionPoe2
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
         _random = random ?? Random.Shared;
+        // Live sessions must not restart the same entropy, block and crit stream on each transfer.
+        // Preserve deterministic replays that inject a world RNG, without consuming a world roll.
+        Random SessionRolls(int replaySeed) => random is null ? new Random() : new Random(replaySeed);
+        CombatRandom = SessionRolls(104);
+        AilmentRandom = SessionRolls(92);
+        StunRandom = SessionRolls(82);
+        ChargeRandom = SessionRolls(95);
+        SalvageRandom = SessionRolls(106);
         InitExperience(levelStarts, onLevel);
         InitChests(chests, openedChests, onChests);   // before the loot: dropped items' ids follow the chests'
         InitLoot(itemTypes, weapon);
@@ -236,6 +245,8 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause) SetPaused(pause, now);
+            now = GameTime(now);
             RollTick(now);   // the walk estimate along a dodge roll (InstanceSessionPoe2.Dodge.cs)
             observationTime = now;
             using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
@@ -249,6 +260,7 @@ public sealed partial class InstanceSessionPoe2
             finally { _playerWork = outerWork; }
             _startsNow = false;
             NotePlayerActions(answers, now);
+            answers = ShieldUpkeep(answers, now);   // InstanceSessionPoe2.RaiseShield.cs
             if (measure is not null) MeasurePackets(answers, now);
             if (TrialExpeditionsOn) CheckpointSekhemas();
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
@@ -294,6 +306,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]> HandleLocked(ReadOnlySpan<byte> message, double now)
     {
+        if (InWorld && HeldClickRepeats(message, now)) return [];   // the button of a click on an object, still held (.HeldSkills.cs)
         if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
         {
             _clickHeld = false;
@@ -323,11 +336,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == LoadedId) NoteClientReady(now);
         // Outside towns the client asks to pause while it loads the area, then to resume: answer with the state, as
         // PoE1's server answers 0x1d4 with 0x1d3.
-        if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause)
-        {
-            PauseMonsters(pause, now);
-            return [InstanceProtocolPoe2.PauseState(pause)];
-        }
+        if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause) return [InstanceProtocolPoe2.PauseState(pause)];   // Handle paused the clock
         if (InWorld && _playerLife <= 0 && InstanceCombatPoe2.IsResurrect(message))
             return TrialRoutesOn ? [.. FailTrialRoute(), .. Resurrect(now)] : Resurrect(now);
         // A dead player neither walks nor attacks (until resurrected).
@@ -379,6 +388,7 @@ public sealed partial class InstanceSessionPoe2
         if (HandleCheckpointMessage(message, now) is { } checkpointAnswer) return checkpointAnswer;
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
+        if (InWorld && HandleMods(message, now) is { } mods) return mods;      // /mods and the mods' own commands
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
         if (InWorld && HandleGeal(message, now) is { } geal) return geal;      // /geal: a client Function (S→C 0x2ba)
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
@@ -480,7 +490,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceFlasksPoe2.ReadUseFlaskSlot(message) is uint slot)
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
-        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stairUse && UseOnStair(stairUse, now) is { } stairs) return stairs;
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } exitUse && UseOnExit(exitUse, now) is { } toExit) return toExit;
         // An in-area lift (Ogham Manor's): a click walks up and rides it.
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } liftUse && UseOnLift(liftUse, now) is { } lift) return lift;
         // A chest or a breakable (wave 68): a click opens it, an attack breaks a breakable.
@@ -519,7 +529,7 @@ public sealed partial class InstanceSessionPoe2
             // A gem attack the hand cannot use (InstanceSessionPoe2.Attacks.cs) gets nothing; on a monster it costs its mana.
             if (AttackRefused(use.SkillId)) return [];
             byte[][] spentOnTarget = [];
-            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !PayDirectAttack(use.SkillId, now, out spentOnTarget)) return [];
+            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !PayAttack(use.SkillId, now, out spentOnTarget)) return [];
             // An attack on an object waits for the server, as in PoE1: start it from where the player is; the action
             // walks into range itself.
             if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null) _held = new(use.SkillId, use.Flags, target, (use.X, use.Y));
@@ -544,7 +554,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } ground &&
             _player.Skills?.FirstOrDefault(s => s.Id == ground.SkillId) is { } groundSkill && AttackPoe2.Of(groundSkill) is { } groundAttack)
         {
-            if (AttackRefused(ground.SkillId) || !PayDirectAttack(ground.SkillId, now, out var spentOnGround)) return [];
+            if (AttackRefused(ground.SkillId) || !PayAttack(ground.SkillId, now, out var spentOnGround)) return [];
             _held = new(ground.SkillId, ground.Flags, null, (ground.X, ground.Y));
             return [UseAtGround(ground.SkillId, ground.Flags, groundAttack, (ground.X, ground.Y), now), .. spentOnGround];
         }
@@ -584,7 +594,8 @@ public sealed partial class InstanceSessionPoe2
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)
+        // Nor while it walks to an item clicked: another key's hold goes on once the item is taken.
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now) || _pickup is not null
             || LoadingAmmo(held.SkillId, now)) yield break;
         if (_reloadedAt.TryGetValue(held.SkillId, out double loaded)) _attackFreeAt = Math.Max(_attackFreeAt, loaded);
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
@@ -604,7 +615,7 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0 || _player.Skills?.FirstOrDefault(s => s.Id == held.SkillId) is not { } skill ||
             AttackPoe2.Of(skill) is not { } attack) { _held = null; yield break; }
         // Each swing of a held gem attack costs its mana; without it the hold ends. A hand that no longer takes it too.
-        if (AttackRefused(held.SkillId) || !PayDirectAttack(held.SkillId, now, out var paid)) { _held = null; yield break; }
+        if (AttackRefused(held.SkillId) || !PayAttack(held.SkillId, now, out var paid)) { _held = null; yield break; }
         foreach (var m in paid) yield return m;
         if (held.Target is uint target)
         {
@@ -818,6 +829,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _slamTravel = null;
         if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
+        CancelPickup(now);   // the new action replaces the walk to an item on the client: it is not taken as well
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
@@ -890,17 +902,18 @@ public sealed partial class InstanceSessionPoe2
     // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
     // resistances are in `damage` already (MitigateAttack). `kill`: `damage` is all the life it has left (Culling Strike).
     private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false,
-        bool overTime = false, bool lifeLoss = false, bool quiet = false)
+        bool overTime = false, bool lifeLoss = false, bool quiet = false, double stunScale = 1)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         if (SekhemasApproaching && (_trialGuardian == i || _higherGuardians?.Contains(i) == true)) yield break;
         if (TrialChallengesOn && TrialRoutesOn && SekhemasBossLocked(i)) yield break;
         int before = _monsterLife[i], input = damage;
-        if (!lifeLoss) damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
+        // Damage over time has met this and the Toughness on its exact amount (SpellDotTick).
+        if (!lifeLoss && !_dotDamage) damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
         int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
         if (!lifeLoss) damage = AdjustHit(i, damage, now, mitigated);
-        if (!lifeLoss && !kill) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
+        if (!lifeLoss && !kill && !_dotDamage) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         if (TrialChallengesOn && TrialRoutesOn && !kill && !lifeLoss) damage = ChaosBossDamage(i, damage);
         if (TrialRoutesOn && TrialChallengesOn && TrialExpeditionsOn && !kill && !lifeLoss) damage = SekhemasDamageToMonster(i, damage, overTime || quiet);
@@ -910,6 +923,10 @@ public sealed partial class InstanceSessionPoe2
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
         if (_ascendantGrants.Count != 0 && !quiet && !overTime && before > _monsterLife[i])
             RecordAscendantHit(i, before - _monsterLife[i], now);
+        // Its walk ends where it fell. A walk left running goes on by the client's path (MonsterWalk.ClientPath): the next to
+        // ask for the corpse's cell (Unearth's raise asks for every corpse's) made up all its re-paths since the death, four a
+        // second, and got a cell far from the body (live 2026-12-25: casts held up the frames for up to 1.9 s).
+        if (_monsterLife[i] == 0 && _monsterStates[i].Walk.Walking) _monsterStates[i].Walk.Stop(now);
         measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
             maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
             elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
@@ -922,9 +939,9 @@ public sealed partial class InstanceSessionPoe2
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
-        yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
+        foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
-        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
+        foreach (var m in StunMonster(i, damage, stun, now, stunScale)) yield return m;
         if (TrialTicketDrops && _monsterLife[i] == 0)
             foreach (var m in EarnTrialTicket(i)) yield return m;
         if (_monsterLife[i] == 0 && !(TrialExpeditionsOn && (ChaosExpeditionEnemy(i) || IsRoomEnemy(i) || ExpeditionGuardian(i))))
@@ -995,6 +1012,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            now = GameTime(now);
             observationTime = now;
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
@@ -1041,8 +1059,10 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(MonsterModsTick(now));
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
+            sent.AddRange(ModsTick(now));   // before the exit: its change of area ends the session's frames
             if (!TrialRoutesOn || LeavingTo is null) sent.AddRange(ExitTick(now));
             NotePlayerActions(sent, now);
+            ShieldUpkeep(sent, now);
             if (TrialRoutesOn && _trialChoicePending && !FirstDeviceReady) CancelTrialAltar();
             if (TrialExpeditionsOn) CheckpointSekhemas();
             if (measure is not null) MeasurePackets(sent, now);
@@ -1093,9 +1113,9 @@ public sealed partial class InstanceSessionPoe2
         _arrivedAt ??= (x, y);
         if (Walk.Walking) _walkedHere = true;
         else if (_walkedHere || (_pausedAt is null && now - _clientReadyAt >= ExitIdleSeconds)) _stoodHere = true;
-        if (_clickedTrialExit is int gone && _clickPath is null &&
-            Math.Max(Math.Abs(_exitTriggers[gone].X - x), Math.Abs(_exitTriggers[gone].Y - y)) > ExitReach)
-            _clickedTrialExit = null;
+        // Another order ended the walk to the exit clicked.
+        if (_clickedExit is int gone && _clickPath is null
+            && Math.Max(Math.Abs(_exitTriggers[gone].X - x), Math.Abs(_exitTriggers[gone].Y - y)) > ExitReach) _clickedExit = null;
         int nearest = -1;
         for (int i = 0; i < _exits.Count; i++)
         {
@@ -1105,12 +1125,12 @@ public sealed partial class InstanceSessionPoe2
             bool stair = _exits[i].InAreaTarget is not null;
             if (distance > (stair ? ExitReach : ExitRearm)) _exitsOpen[i] = true;
             if (distance > ExitReach || _exits[i].Lift is not null) continue;
-            if (_clickedTrialExit == i) { nearest = i; break; }
+            if (_clickedExit == i) { nearest = i; break; }
             if (!_exitsOpen[i] && (stair || !_stoodHere || !WalksOut(_exitTriggers[i]))) continue;
             if (nearest < 0) nearest = i;
         }
         if (nearest < 0) return [];
-        _clickedTrialExit = null;
+        _clickedExit = null;
         var near = _exits[nearest];
         if (near.InAreaTarget is { } inArea)
         {

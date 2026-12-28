@@ -149,7 +149,7 @@ public static class LevelGenerator
         {
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
-                Secondaries = secondaries, Town = area.IsTown, TrialRoom = area.TrialRoom,
+                Secondaries = secondaries, Town = area.IsTown, TrialRoom = area.TrialRoom, NobleTerraces = area.Id == "G5_15",
             };
             grid = tiler.Generate(topology.Graph, orientation);
             records = tiler.Records;
@@ -230,6 +230,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The area is a town (WorldAreas IsTown): the walkability pass lets an area transition tile be enclosed.</summary>
     public bool Town { get; init; }
     internal Poe2TrialTerrain.Layout? TrialRoom { get; init; }
+    public bool NobleTerraces { get; init; }
 
     /// <summary>The sub-areas' subgraphs (graph, orientation), placed beside the primary (<c>0x142047e50</c>).</summary>
     public List<(string Graph, int Orientation)> Secondaries { get; init; } = [];
@@ -612,7 +613,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         OuterGround(r.Master, r.MasterPath);
         if (r.Margins == (0, 0, 0, 0)) return;
         new OuterBuffer(files, rng, new OuterBuffer.View(_grid, r.X, r.Y, r.W, r.H), _view.X0 - r.X, _view.Y0 - r.Y,
-            _view.X1 - r.X, _view.Y1 - r.Y, _store, _fills, notes).Run();
+            _view.X1 - r.X, _view.Y1 - r.Y, _store, _fills, notes) { NobleTerraces = NobleTerraces }.Run();
     }
 
     /// <summary>The tag of a Sanctum floor's rooms when the server sends none: SanctumRooms row 0's room
@@ -1627,7 +1628,11 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (!master.TryGetValue("FillTiles", out var gft)) return [];
         var (vx, vy, vx1, vy1) = _view;
         var fill = new Fill(files, rng, _grid, vx, vy, vx1 - vx, vy1 - vy, _store,
-            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles, PoolCandidates = (t, k) => pool.Candidates(files, t, k) };
+            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes)
+        {
+            TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles, PoolCandidates = (t, k) => pool.Candidates(files, t, k),
+            NobleTerraces = NobleTerraces,
+        };
         UniqueRooms(master, masterPath, fill, primary);
         Shrines(master, masterPath, fill);
         PreUniqueRooms(master, masterPath, fill);

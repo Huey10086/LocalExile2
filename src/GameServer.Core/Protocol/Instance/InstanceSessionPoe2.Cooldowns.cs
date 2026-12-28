@@ -41,7 +41,7 @@ public sealed partial class InstanceSessionPoe2
         sent = [];
         var gem = GemOf(skillId);
         var cooldown = gem?.Gem.Effect.Sets?.FirstOrDefault()?.Stats.GetValueOrDefault(FlaskThrowCost) > 0
-            ? SkillCooldownPoe2.Of(GemCombat(skillId), playerRecoveryPercent: PlayerCooldownRecovery()) : default;
+            ? SkillCooldownPoe2.Of(GemCombat(skillId), playerRecoveryPercent: PlayerCooldownRecovery(), uniqueModifierMs: GearCooldownMs) : default;
         if (cooldown.HasCooldown && !_skillCooldowns.Ready(skillId, cooldown, now)) return false;
         if (!SpendMana(skillId, out sent)) return false;
         if (cooldown.HasCooldown) _skillCooldowns.TrySpend(skillId, cooldown, now);

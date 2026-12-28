@@ -115,7 +115,7 @@ public sealed partial class InstanceSessionPoe2
                 100 * ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier) * (1 + stat("active_skill_ignite_chance_+%_final") / 100.0)) / 100))
         {
             AddFury();
-            sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
+            sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
                     * mods.AilmentEffectOf(AilmentPoe2.Ignite),
                 now + IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
         }

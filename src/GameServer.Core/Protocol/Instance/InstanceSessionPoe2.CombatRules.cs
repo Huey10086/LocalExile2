@@ -40,7 +40,7 @@ public sealed partial class InstanceSessionPoe2
     public bool CombatRules { get; set; } = CombatRulesDefault;
 
     /// <summary>The rules' own rolls (entropy seeds, crits, blocks), so that the damage rolls do not move.</summary>
-    public Random CombatRandom { get; set; } = new(104);
+    public Random CombatRandom { get; set; }
 
     /// <summary>What the last monster hit on the player came to (tests and logs).</summary>
     public enum DefenceOutcome { None, Hit, Evaded, Blocked }
@@ -174,10 +174,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A monster's hit before its damage: evaded (its accuracy against the player's evasion, by entropy) or blocked
-    // (the shield's chance). Hits without a known monster (its kit's spells) are neither.
+    // (the shield's chance). Indirect kit impacts do not make a melee avoidance roll.
     private DefenceOutcome AvoidHit(int monster, double now)
     {
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
+        if (ShieldStops(monster, now)) return DefenceOutcome.Blocked;   // Raise Shield: no roll
         int accuracy = _monsters[monster].LevelStats?.Accuracy ?? 0;
         if (accuracy > 0)
         {

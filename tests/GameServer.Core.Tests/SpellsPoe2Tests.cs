@@ -66,8 +66,23 @@ public class SpellsPoe2Tests
     // The Witch at (200, 200) with the spell in slot 0, and monsters of `life` that stand still (no variety: no AI).
     internal static InstanceSessionPoe2 InWorld(Poe2Gems.Gem gem, int life, params (int X, int Y)[] monsters)
     {
-        var table = new Poe2Gems([gem], []);
-        int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
+        return InWorldWithLoadout(life, monsters, new Poe2Gems([gem], []), [Poe2Gems.Encode(gem.Row, 1, 0)]);
+    }
+
+    static InstanceSessionPoe2 InWorldWithDuration(Poe2Gems.Gem gem, int life, int percent, params (int X, int Y)[] monsters)
+    {
+        string key = percent > 0 ? "support_more_duration_skill_effect_duration_+%_final"
+            : "support_reduced_duration_skill_effect_duration_+%_final";
+        var support = new Poe2Gems.Gem("duration", 4070, "Duration", 11, 21, 31, 1, Poe2Gems.SupportKind, 1, 0, 0, 100,
+            new(11, "Duration", 11, null, null), [new(1, 402, [502])])
+            { SupportData = new(4070, "Duration", "Duration", 1, 1, ["Duration"], [], [], false, false,
+                [new(1, 100, new Dictionary<string, int> { [key] = percent })]) };
+        return InWorldWithLoadout(life, monsters, new Poe2Gems([gem, support], []),
+            [Poe2Gems.Encode(gem.Row, 1, 0), Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)]);
+    }
+
+    static InstanceSessionPoe2 InWorldWithLoadout(int life, (int X, int Y)[] monsters, Poe2Gems table, int[] gems)
+    {
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48,
             Skills: [.. WitchSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WitchSkills))]);
         // The Rotting Guard's body: MonsterVarieties ObjectSize 3 (monster-varieties.json), which a projectile's touch
@@ -465,6 +480,17 @@ public class SpellsPoe2Tests
                 ("orb_of_storms_base_bolt_frequency_ms", 1000), ("orb_of_storms_maximum_number_of_hits", 6), ("arc_chain_distance", 35)),
                 S(("spell_minimum_base_lightning_damage", 1), ("spell_maximum_base_lightning_damage", 8)), S(("number_of_chains", 3)))]);
 
+        [Theory]
+        [InlineData(30, 10)]
+        [InlineData(-30, 4)]
+        [InlineData(60, 12)] // at most six bolts, two targets each
+        public void Duration_supports_change_orb_pulses_without_raising_the_hit_limit(int percent, int expected)
+        {
+            var s = InWorldWithDuration(OrbOfStorms, 1000, percent, (230, 200), (240, 210));
+            Cast(s, CastAt(30, 0), 0);
+            Assert.Equal(expected, Run(s, 0.033, 9).Count(m => Convert.ToHexString(m, 0, 2) == "01CD"));
+        }
+
         [Fact]
         public void An_orb_strikes_with_chaining_bolts_until_it_expires()
         {
@@ -479,6 +505,102 @@ public class SpellsPoe2Tests
         }
     }
 
+    // The enemy of a spell for one enemy, cast at the ground (InstanceSessionPoe2.SpellPick).
+    public class PickedEnemies
+    {
+        static Poe2Gems.Gem Small(string id, string[] types, int castMs, int durationMs = 0) => SpellGem(id, types, castMs,
+            [new(id, ["is_area_damage"], S(("active_skill_base_area_of_effect_radius", 5), ("base_skill_effect_duration", durationMs),
+                ("living_bomb_base_number_of_bombs_allowed", 9)),
+                S(("spell_minimum_base_fire_damage", 10), ("spell_maximum_base_fire_damage", 15)))]);
+
+        // The spells with their own cast times; areas small enough for one enemy, no chains.
+        static Poe2Gems.Gem Gem(string id) => id switch
+        {
+            "LivingBombPlayer" => Small(id, ["Spell", "Damage", "Area", "Fire", "Duration"], 600, 1000),
+            "LightningWarpPlayer" => Small(id, ["Spell", "Area", "Travel"], 500),
+            "ArcPlayer" => Small(id, ["Spell", "Chains"], 1100),
+            "ExsanguinatePlayer" => Small(id, ["Spell", "Chains"], 1000),
+            _ => SpellGem(id, ["Spell", "Area", "Duration", "DamageOverTime", "Chaos"], 1000, [new(id, [],
+                S(("base_skill_effect_duration", 5000), ("active_skill_base_area_of_effect_radius", 17)), S(("base_chaos_damage_to_deal_per_minute", 6000)))]),
+        };
+
+        static InstanceSessionPoe2 Running(string id, params (int From, int To)[] monsters)
+        {
+            var s = InWorld(Gem(id), 1000, [.. monsters.Select(m => (m.From, 200))]);
+            for (int i = 0; i < monsters.Length; i++)
+            {
+                var walk = s.MonsterWalkOf(i);
+                walk.Speed = 200;
+                walk.Go((monsters[i].To, 200), 0);
+            }
+            return s;
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void The_enemy_nearest_the_cursor_when_the_cast_starts_is_the_one_struck(string id)
+        {
+            // A pack runs past the player during the cast: 0 is next to the cursor (225, 200) at the press, 1 is there at the release.
+            var s = Running(id, (227, 150), (245, 225));
+
+            Cast(s, CastAt(25, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.Equal(1000, s.MonsterLife(1));
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void With_none_in_reach_when_the_cast_starts_the_one_at_the_cursor_at_the_release_is_struck(string id)
+        {
+            var s = Running(id, (290, 225));
+
+            Cast(s, CastAt(25, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void Each_cast_of_a_held_spell_chooses_again(string id)
+        {
+            var s = Running(id, (227, 150), (245, 225));
+
+            s.Handle(CastAt(25, 0), 0);
+            Run(s, 0.033, 4);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.True(s.MonsterLife(1) < 1000);
+        }
+
+        [Theory]
+        [InlineData("LivingBombPlayer", 12)]
+        [InlineData("LightningWarpPlayer", 21)]
+        public void An_enemy_out_of_the_spells_reach_of_the_cursor_is_not_struck(string id, int off)
+        {
+            var s = InWorld(Gem(id), 1000, (230 + off, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.Equal(1000, s.MonsterLife(0));
+        }
+    }
+
     public class GroundAndStorms
     {
         // Flame Wall: 5-8 fire on cast, 105 fire a minute for 4.5 s, a wall 50 long.
@@ -486,6 +608,21 @@ public class SpellsPoe2Tests
             [new("FlameWallPlayer", ["is_area_damage"], S(("number_of_allowed_firewalls", 3), ("console_cast_on_self_custom_range", 15)),
                 S(("spell_minimum_base_fire_damage", 5), ("spell_maximum_base_fire_damage", 8), ("base_fire_damage_to_deal_per_minute", 105)),
                 S(("wall_maximum_length", 50), ("base_skill_effect_duration", 4500)))]);
+
+        [Theory]
+        [InlineData(30, 5.6, 1)]
+        [InlineData(-30, 4.3, 0)]
+        public void Duration_supports_change_wall_expiry(int percent, double at, int expected)
+        {
+            var s = InWorldWithDuration(FlameWall, 1000, percent, (230, 215));
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 1);
+            Assert.Equal(1, s.SpellGroundEffects);
+            Run(s, 1.033, at);
+            Assert.Equal(expected, s.SpellGroundEffects);
+            Run(s, at + 0.033, 8);
+            Assert.Equal(0, s.SpellGroundEffects);
+        }
 
         [Fact]
         public void A_wall_hits_the_monsters_in_it_then_burns_them_for_its_duration()

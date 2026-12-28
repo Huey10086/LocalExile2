@@ -84,6 +84,16 @@ For mechanics compare [Demon Form](https://www.poe2wiki.net/wiki/Demon_Form),
 [Supporting Fire](https://www.poe2wiki.net/wiki/Supporting_Fire). Build
 data takes precedence where the published values differ.
 
+### Interactions with combat and equipment
+
+* The client bar, predicted death and server tick use the same Withered
+  multiplier. Damage over time cannot trigger a new hit when it kills
+  between ticks. See [LifeDrainPoe2Tests](../../tests/GameServer.Core.Tests/LifeDrainPoe2Tests.cs).
+* Changing equipment rebuilds spell records with both cast speed and
+  flat cooldown modifiers. [GearSkillsPoe2Tests](../../tests/GameServer.Core.Tests/GearSkillsPoe2Tests.cs)
+  covers a single item granting both and its removal.
+* The combo gate runs before a direct attack pays any mana or flask cost.
+
 ## Unique item sources
 
 A single reflection weapon export cannot supply an early-game unique pool.

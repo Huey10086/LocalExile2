@@ -73,7 +73,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private GrantedSkillPoe2? MakeAscendantSkill(AscendantGrant grant, InstanceGemsPoe2.Hand hand) =>
-        InstanceGemsPoe2.Skill(grant.Gem, grant.Level, 0, hand, null, 0, GearCooldownMs) is { } record
+        InstanceGemsPoe2.Skill(grant.Gem, grant.Level, 0, hand, null, 0, GearCastSpeed, GearCooldownMs) is { } record
             ? record with { Id = grant.Id } : null;
 
     private IReadOnlyList<byte[]> RefreshAscendantGrants(bool initial = false)

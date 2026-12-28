@@ -67,6 +67,7 @@ public sealed partial class InstanceSessionPoe2
         if (MapRun is { } run) context = context with { ItemQuantity = context.ItemQuantity + run.ItemQuantity, ItemRarity = context.ItemRarity + run.ItemRarity };
         context = context with { WaystoneChance = MapRun?.WaystoneChance ?? 0 };
         var drops = Poe2Drops.Roll(new Poe2DropTables(_itemTypes, _gemTable, _modTable, Uniques), context, _random).ToList();
+        ModsKill(m, drops, now);
         // An Act 1 boss's quest item (wave 71), once: not while the character carries one or after using it.
         if ((Poe2Drops.BossQuestItem(_itemTypes, m.VarietyId, HadQuestItem) ?? LaterBossQuestItem(m.VarietyId)) is { } quest) drops.Add(quest);   // wave 103: Act 2/3's
         if (drops.Count == 0) yield break;
@@ -96,7 +97,18 @@ public sealed partial class InstanceSessionPoe2
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, ground.GridX, ground.GridY, use.SkillId, use.Flags, id)];
     }
 
-    // A move drops the pickup, the walk estimate where the approach has brought the player by now.
+    // A press during the walk to an item: the walk estimate goes where the approach has brought the player by now, so that
+    // an action that replaces the pickup (CancelAttack) starts there. The pickup itself goes on: the press may be refused.
+    private void AdvancePickup(double now)
+    {
+        if (_pickup is not { } p || p.Stop == p.From) return;
+        double t = p.Arrive <= p.Start ? 1 : Math.Clamp((now - p.Start) / (p.Arrive - p.Start), 0, 1);
+        (int X, int Y) at = ((int)Math.Round(p.From.X + (p.Stop.X - p.From.X) * t), (int)Math.Round(p.From.Y + (p.Stop.Y - p.From.Y) * t));
+        Walk.Place(at.X, at.Y, now);
+        _pickup = p with { From = at, Start = now };
+    }
+
+    // A move or another action drops the pickup, the walk estimate where the approach has brought the player by now.
     private void CancelPickup(double now)
     {
         if (_pickup is not { } p || now >= p.Arrive) return;

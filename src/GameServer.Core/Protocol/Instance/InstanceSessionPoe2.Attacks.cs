@@ -22,7 +22,7 @@ public sealed partial class InstanceSessionPoe2
         // The supports that fit, with their speed, as the skill's record has them (InstanceGemsPoe2.Skill): the client swings
         // by the record, and the hits have to land with its swing.
         var supports = SupportsOf((byte)slot);
-        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports), supports);
+        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports, GearCastSpeed), supports);
     }
 
     /// <summary>
@@ -234,7 +234,8 @@ public sealed partial class InstanceSessionPoe2
         var use = new AttackUse(skillId, g.Gem, combat, weapon, modifiers, ammo)
         {
             AscendantCast = ascendantCast,
-            PassiveIncrease = AttackPassiveIncrease(skillId, weapon)
+            PassiveIncrease = AttackPassiveIncrease(skillId, weapon),
+            WeaponSet = _weaponSet
         };
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
@@ -484,6 +485,7 @@ public sealed partial class InstanceSessionPoe2
                 ? PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
         if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage, shot);
+        if (use is { Modifiers.ComboRequired: > 0 }) damage = Increased(damage, use.Modifiers.ComboDamage);
         var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage) : AttackDamageTypes(use, set, damage);
         var ascendantCast = use?.AscendantCast;
         if (_granted.Count != 0)
@@ -508,7 +510,7 @@ public sealed partial class InstanceSessionPoe2
         }
         int before = _monsterLife[i];
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
-        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null)) yield return m; }
+        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null, stunScale: use?.Modifiers.HitStunMore ?? 1)) yield return m; }
         finally { _stunHitMelee = false; }
         if (before > _monsterLife[i] && _granted.Count != 0 && ascendantCast != null)
         {
@@ -518,6 +520,8 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in packets) yield return msg;
         }
         if (use is null) yield break;
+        if (melee && _finishers.Count > 0 && _monsterLife[i] < before && use.WeaponSet == _weaponSet && use.Gem.Is("Strike"))
+            GainCombo(use.SkillId, now);
         if (!use.Modifiers.IsEmpty)
         {
             double physicalShare = whole > 0 ? Math.Clamp(types.Physical / whole, 0, 1) : 0;
