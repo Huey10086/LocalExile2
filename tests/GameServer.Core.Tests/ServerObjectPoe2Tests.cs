@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -224,5 +225,144 @@ public class ServerObjectPoe2Tests
         Assert.Equal([1, 0, 1], updated.SharedStates);
         Assert.Equal(una.ForFlags(left).SharedStates, updated.SharedStates);
         Assert.Equal(una.ForFlags(left).Blob(), updated.Blob());
+    }
+
+    // The secret doors of G1_8 (Poe2SwitchDoors), as quest_objects.py writes their types.
+    static ServerObjectPoe2 SwitchOf(Poe2SwitchDoors.Pair pair) => Poe2ServerObjects.Of(new(pair.Switch,
+        ["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine"], "switch.ao",
+        SharedStates: [[JsonSerializer.SerializeToElement(pair.State), JsonSerializer.SerializeToElement(1 - pair.Used)]]), 110, 100);
+
+    static ServerObjectPoe2 DoorOf(Poe2SwitchDoors.Pair pair) => Poe2ServerObjects.Of(new(pair.Door,
+        ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"], "door.ao"), 130, 100);
+
+    /// <summary>One visit to an instance: a wall across the level at x 128 to 132 where a door is shut, the player at (112, 100) by the switch.</summary>
+    sealed class SwitchVisit
+    {
+        const int Side = 230;
+        static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+        readonly byte[] _cells = [.. Enumerable.Repeat((byte)5, Side * Side)];
+        public readonly InstanceSessionPoe2 Session;
+        double _now = 0.1;
+
+        public SwitchVisit(HashSet<string> used, IReadOnlyList<ServerObjectPoe2> objects, params AreaTransitionObjectPoe2[] exits)
+        {
+            var served = Poe2SwitchDoors.Served(objects, used);
+            Poe2DoorGround[] grounds = [.. served.Where(o => o.Shut).Select(o => Poe2DoorGround.Close(o.TypePath, [_cells], () =>
+            {
+                for (int y = 0; y < Side; y++) Array.Clear(_cells, y * Side + 128, 5);
+            }))];
+            Session = new(new PlayerObjectPoe2(GridX: 112, GridY: 100, Life: 100, Mana: 30), walkSpeed: 10,
+                walkable: (x, y) => _cells[y * Side + x] != 0, exits: exits, serverObjects: served)
+            { DoorGrounds = grounds, SwitchesUsedBefore = [.. used], OnSwitchUsed = s => used.Add(s) };
+            Entered = Session.Handle(AreaGenerated, 0);
+            Session.Tick(0);
+        }
+
+        public IReadOnlyList<byte[]> Entered { get; }
+
+        public bool PathThrough => Poe2Pathfinder.Find(Poe2Pathfinder.Area.FromGrid(_cells, Side, Side), (112, 100), (150, 100), 2, 2, monster: false).Reached;
+
+        public List<byte[]> Click(int i)
+        {
+            List<byte[]> sent = [];
+            byte[] click = Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + Session.ServerObjectId(i).ToString("X8") + "0000006E" + "00000064");
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(click, InstanceSkillsPoe2.UseSkillId);
+            sent.AddRange(Session.Handle(click, _now));
+            sent.AddRange(Session.Handle(InstanceCombatPoe2Tests.Release, _now));
+            for (double end = _now + 3; _now < end; _now += 0.05) sent.AddRange(Session.Tick(_now));
+            return sent;
+        }
+
+        public bool Has(IEnumerable<byte[]> sent, byte[] message) => sent.Any(m => m.AsSpan().SequenceEqual(message));
+
+        public bool Creates(IEnumerable<byte[]> sent, uint id, string type) =>
+            sent.Any(m => m.AsSpan().StartsWith(InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(type), []).AsSpan(0, 10)));
+    }
+
+    [Fact]
+    public void The_crypts_secret_door_is_a_wall_until_its_switch_is_clicked_and_open_ever_after()
+    {
+        var pair = Poe2SwitchDoors.Of(Poe2SwitchDoors.CryptSwitch)!;
+        ServerObjectPoe2[] level = [SwitchOf(pair), DoorOf(pair)];
+        HashSet<string> used = [];
+        var visit = new SwitchVisit(used, level);
+        Assert.False(visit.PathThrough);
+        // Untransitioned (Transitionable 1), blocking with every section of the model (1, 0), no tasks.
+        Assert.Equal("01" + "0100" + "00", Convert.ToHexString(visit.Session.ServerObjects[1].Blob()[^4..]));
+
+        var sent = visit.Click(0);
+        byte[] opens = ChestObjectPoe2.BlockageMessage(visit.Session.ServerObjectId(1), false);
+        Assert.True(visit.PathThrough);
+        Assert.True(visit.Has(sent, opens));
+        Assert.Equal(0, visit.Session.ServerObjects[0].State("enabled"));
+        Assert.Equal((2, false), (visit.Session.ServerObjects[1].TransitionState, visit.Session.ServerObjects[1].Shut));
+        Assert.Equal([pair.Switch], used);
+
+        // A second click changes nothing and tells the client nothing of the door.
+        used.Clear();
+        var before = visit.Session.ServerObjects.Select(o => o.Blob()).ToList();
+        Assert.False(visit.Has(visit.Click(0), opens));
+        Assert.Empty(used);
+        Assert.Equal(before, visit.Session.ServerObjects.Select(o => o.Blob()));
+        Assert.True(visit.PathThrough);
+
+        // Back in the same instance: open from the start, its switch used. Another instance has it shut.
+        var again = new SwitchVisit([pair.Switch], level);
+        Assert.True(again.PathThrough);
+        Assert.Equal(0, again.Session.ServerObjects[0].State("enabled"));
+        Assert.Equal("02" + "00" + "00", Convert.ToHexString(again.Session.ServerObjects[1].Blob()[^3..]));
+        Assert.False(new SwitchVisit([], level).PathThrough);
+    }
+
+    [Fact]
+    public void The_mausoleums_tomb_opens_the_way_to_its_secret_room_once()
+    {
+        const string Room = "1_8/Rooms/Unique/gallery_end_secret_1.arm", Animate = "Metadata/MiscellaneousObjects/AreaTransition_Animate";
+        var pair = Poe2SwitchDoors.Of(Poe2SwitchDoors.MausoleumSwitch)!;
+        ServerObjectPoe2[] level = [SwitchOf(pair), DoorOf(pair)];
+        Poe2Areas.PlacedObject Way(string way, int x, (int X, int Y)? target = null) => new(Animate, null, Room, x, 100, 0, Way: way, Target: target);
+        var telepads = new Dictionary<int, (int X, int Y)> { [1] = (200, 200), [2] = (125, 100), [3] = (50, 50) };
+        IReadOnlyList<AreaTransitionObjectPoe2> Exits(string area) => Poe2Areas.Exits(new(area, 8, 8, ["G1_7", "G1_9"]),
+            [Way("teleport1disabled", 131), Way("teleport2", 205, (125, 100)), Way("teleport3disabled-Arena", 60)], [], roomTags: new Dictionary<string, string>(), telepads: telepads);
+
+        // The arena's closed way stays closed, the way back up is open as before, and no other area has the opener.
+        var exits = Exits("G1_8");
+        Assert.Equal([(200, 200), (125, 100)], exits.Select(e => e.InAreaTarget!.Value));
+        Assert.DoesNotContain(Exits("G1_9"), e => e.InAreaTarget == (200, 200));
+        var down = exits[0];
+        Assert.False(down.Open(new HashSet<string>(), new HashSet<string> { Poe2SwitchDoors.CryptSwitch }));
+
+        HashSet<string> used = [];
+        var visit = new SwitchVisit(used, level, down);
+        bool Opens(SwitchVisit v, IEnumerable<byte[]> sent) => v.Creates(sent, v.Session.ExitId(0), AreaTransitionObjectPoe2.MetadataPath);
+        Assert.True(visit.PathThrough);                                         // start_blocked = false: it never closes the walk
+        Assert.False(visit.Session.ServerObjects[1].Shut);
+        Assert.False(Opens(visit, visit.Entered));
+
+        Assert.True(Opens(visit, visit.Click(0)));
+        Assert.Equal(1, visit.Session.ServerObjects[0].State("open"));
+        Assert.Equal(2, visit.Session.ServerObjects[1].TransitionState);
+        Assert.Equal([pair.Switch], used);
+        Assert.False(Opens(visit, visit.Click(0)));
+
+        var again = new SwitchVisit(used, level, down);
+        Assert.True(Opens(again, again.Entered));
+        Assert.Equal((1, 2), (again.Session.ServerObjects[0].State("open")!.Value, (int)again.Session.ServerObjects[1].TransitionState));
+    }
+
+    [Fact]
+    public void A_switch_opens_its_own_door_only_and_a_level_without_them_is_served_as_before()
+    {
+        var crypt = Poe2SwitchDoors.Of(Poe2SwitchDoors.CryptSwitch)!;
+        var tomb = Poe2SwitchDoors.Of(Poe2SwitchDoors.MausoleumSwitch)!;
+        var both = new SwitchVisit([], [SwitchOf(tomb), DoorOf(tomb), DoorOf(crypt), SwitchOf(crypt)]);
+        both.Click(0);
+        Assert.False(both.PathThrough);
+        Assert.Equal((2, 1), (both.Session.ServerObjects[1].TransitionState, both.Session.ServerObjects[2].TransitionState));
+
+        ServerObjectPoe2[] none = [new("Metadata/NPC/Una", 10, 10, NpcComponents)];
+        Assert.Same(none, Poe2SwitchDoors.Served(none, new HashSet<string> { crypt.Switch }));
+        // A door that nothing could open is not served: the level stays as it was without it.
+        Assert.Equal(none, Poe2SwitchDoors.Served([.. none, DoorOf(crypt)], new HashSet<string>()));
     }
 }

@@ -7,7 +7,7 @@ found only here is missing on the server unless it is added by name. The client 
 further types, since a tile set holds more tiles than one level uses.
 
 Served today: the relic altar (MedallionUI), the shrine (KinarhaActivator), the wounded man, Leitis (ExecutionerFemaleNPC) and the three TreeOfSoulsNailStakes (`Poe2QuestTileTypes`),
-the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), and the chests. The rest falls into these groups:
+the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), the chests, and the secret doors of G1_8 with their switches (`Poe2SwitchDoors`, below). The rest falls into these groups:
 
 - **Chests** (`Metadata/Chests/...`, T2_WeaponDrop, LandmarkSwordChest): served since 2026-12-24 (`Poe2TileChests`),
   with the model the client holds for the record ([poe2-npcs.md](poe2-npcs.md), "Where the client gets the model").
@@ -15,9 +15,31 @@ the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; 
   blocks the level.
 - **Parts of a boss fight or an event** (medallions, StoneCircle, BeastCage, MudGolemWallAnimated, RoofTarget,
   ArenaCrystal ...): need that fight's script.
-- **Switches and quest objects** (CryptSecretDoorSwitch, MausoleumSecretDoorSwitch, KnightGraveSword, TitanValley_Switch,
-  WaterGoddess ...): need the action behind the click.
+- **Switches and quest objects** (KnightGraveSword, TitanValley_Switch, WaterGoddess ...): need the action behind the click.
 - **Spawners and markers** (MudGolemSpawnerBase, TombWallSpawner, TargetMarker1 ...): server-side only, nothing to draw.
+
+## The secret doors of G1_8
+
+Two switches, each with its door, in every generated level of the Mausoleum of the Praetor (seeds 1 to 10, build 27643583; one of
+each type a level). `Poe2SwitchDoors` pairs them:
+
+| Switch (its state, from the .ot) | Door | What is closed until the click |
+|---|---|---|
+| `CryptSecretDoorSwitch`: `enabled` 1 → 0 | `CryptSecretDoor`, `start_blocked = true` | the ground: the model's Hull shuts off 5,701 to 5,747 cells |
+| `MausoleumSecretDoorSwitch`: `open` 0 → 1 | `MausoleumSecretEntrance`, `start_blocked = false` | the way `teleport1disabled` beside it (`Poe2ScriptedWays`), to telepad 1 in the secret room |
+
+- **From the client's files:** the states, that both switches take a click and lose their target once used, both `start_blocked`
+  values, and that each door's `on_transition` plays its opening.
+- **Inferred:** which switch opens which door. No client file holds the script. The names match, and each switch stands 46 to 74 cells
+  from its door and more than 500 from the other. That the ground opens at the click, not at the end of the clip, is inferred too.
+- **On the server:** a shut door closes the walk and shot grids of the session; the click gives those cells back. The used switches are
+  kept for the instance while the Gateway runs, as the shrines are. Another player who is already in the instance sees the change only
+  on entering it again. `Game_POE2_QUEST_BLOCKERS=0` leaves the crypt's door open for both sides.
+- The four are sent at their record's height: both switches stand 134 units off the terrain.
+- They need a `quest-objects.json` written with these types; with an older one the level is as before.
+
+Open: the tomb's own Hull (two blocks beside the opening) may be switched on once it has opened; nothing read says so, so it stays off.
+`MausoleumSecretRoomController` and the room's `SecretRoomMinimapIcon` are not served. None of this was seen in a live client.
 
 ## Off the terrain
 

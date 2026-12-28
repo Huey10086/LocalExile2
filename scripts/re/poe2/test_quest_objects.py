@@ -44,5 +44,14 @@ class ClientMade(unittest.TestCase):
             self.assertEqual([], quest_objects.client_made(["Gone"], {}))
 
 
+class SecretDoors(unittest.TestCase):
+    def test_each_switch_is_written_with_its_door(self):
+        """Without its switch the Gateway serves no door (Poe2SwitchDoors)."""
+        for switch, door in (("Maps/Crypt/Objects/CryptSecretDoorSwitch", "Maps/Crypt/Objects/CryptSecretDoor"),
+                             ("Gallows/Act1/1_8/Objects/MausoleumSecretDoorSwitch", "Gallows/Act1/1_8/Objects/MausoleumSecretEntrance")):
+            for t in (switch, door):
+                self.assertEqual(1, quest_objects.TYPES.count("Metadata/Terrain/" + t), t)
+
+
 if __name__ == "__main__":
     unittest.main()

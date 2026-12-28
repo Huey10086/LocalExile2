@@ -8239,8 +8239,8 @@
     "test": "ServerObjectPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · ServerObjectPoe2Tests.The_crypts_secret_door_is_a_wall_until_its_switch_is_clicked_and_open_ever_after, The_mausoleums_tomb_opens_the_way_to_its_secret_room_once and A_switch_opens_its_own_door_only_and_a_level_without_them_is_served_as_before passed in the offline suite. With the private stage, SwitchDoorsPoe2Tests found both pairs in the generated G1_8 of seeds 1 to 5. Not seen in a live client; which switch opens which door is inferred (Agents/docs/poe2-tile-objects.md)."
   },
   {
     "id": "WORLD-46",

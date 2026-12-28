@@ -96,6 +96,15 @@ public static class Poe2ScriptedWays
     static bool IntoTheCanyon(string area, Poe2Areas.PlacedObject o) =>
         area == "G2_3" && o.Way == "teleport1disabled" && o.Type == Misc + "AreaTransition_Animate";
 
+    /// <summary>The way beside the tomb in the Mausoleum of the Praetor, down to its secret room ("teleport1disabled"; the arena's closed way
+    /// is of the same type).</summary>
+    static readonly Opener SecretTomb = new(null, Poe2SwitchDoors.MausoleumSwitch,
+        "the tomb (MausoleumSecretEntrance) opens over it and its switch stands in the same room; telepad 1 is in the secret room, which nothing else leads to",
+        Telepad: 1);
+
+    static bool UnderTheTomb(string area, Poe2Areas.PlacedObject o) =>
+        area == "G1_8" && o.Way == "teleport1disabled" && o.Type == Misc + "AreaTransition_Animate";
+
     const string LeaveDream = "its name (the boss' exit) and its place in the arena; QuestStates \"Open the Cocoon\" needs the boss' kill flag, and the cocoon stands behind it";
 
     static readonly Dictionary<(string Area, string Type), Opener> Openers = new()
@@ -148,6 +157,7 @@ public static class Poe2ScriptedWays
         : area == "G5_15" && exit.OpenFlag == SeaGate.Flag ? SeaGate
         : area == "G4_13" && exit.OpenFlag == Watchtower.Flag ? Watchtower
         : area == "G2_3" && exit.OpenFlag == Canyon.Flag ? Canyon
+        : area == "G1_8" && exit.OpenedBy == SecretTomb.By ? SecretTomb
         : Openers.FirstOrDefault(o => o.Key.Area == area && o.Value.Flag == exit.OpenFlag && o.Value.By == exit.OpenedBy).Value;
 
     /// <summary>The object as an exit that waits for its opener, or unchanged.</summary>
@@ -157,7 +167,7 @@ public static class Poe2ScriptedWays
             ? o.Model?.EndsWith("/generic_cylinder_vert.ao", StringComparison.OrdinalIgnoreCase) == true ? o with { OpenFlag = Lift.Flag } : o with { Scripted = true }
         : BehindTheSeaGate(area, o) ? o with { OpenFlag = SeaGate.Flag }
         : BehindTheWatchtowersWall(area, o) ? o with { OpenFlag = Watchtower.Flag }
-        : o is { Way: not null } && (IntoTheCanyon(area, o) ? Canyon : Of(area, o.Type)) is { Telepad: { } pad } door
+        : o is { Way: not null } && (IntoTheCanyon(area, o) ? Canyon : UnderTheTomb(area, o) ? SecretTomb : Of(area, o.Type)) is { Telepad: { } pad } door
             ? telepads is not null && telepads.TryGetValue(pad, out var inside) ? o with { OpenFlag = door.Flag, OpenedBy = door.By, Target = inside } : o
         : o is { Way: not null } && Of(area, o.Type) is { End: { } end } closed
             ? objects?.FirstOrDefault(e => string.Equals(e.Type, end, StringComparison.OrdinalIgnoreCase)) is { } there
