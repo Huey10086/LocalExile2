@@ -59,9 +59,10 @@ public sealed partial class RealWorldPoe2Tests
             var skills = Poe2Bosses.SkillsFor(miller, boss.Level, boss.Attack);
             boss = boss with { Object = boss.Object with { Skills = skills } };
             // The two shield charges hit by the line's time while he stands (no run of theirs is sent, Game_POE2_SHIELD_CHARGE);
-            // the table charge runs as its clips have it (Poe2TableCharge) and hits when he reaches the player.
+            // the table charge runs at the speed measured in the client (Poe2TableCharge) and hits when he reaches the player: a little before
+            // his body stops there, 1560 ms after the start.
             foreach (var (effect, distance, delay) in new[] {
-                ("SwollenMillerChargeNear", 18, 800), ("SwollenMillerChargeFar", 40, 800), ("TCSwollenMillerChargeEnraged", 32, 1096) })
+                ("SwollenMillerChargeNear", 18, 800), ("SwollenMillerChargeFar", 40, 800), ("TCSwollenMillerChargeEnraged", 32, 1560) })
             {
                 var move = Assert.Single(Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves), m => m.Effect == effect);
                 var row = Assert.Single(miller.Skills, s => s.Id == effect).Effect;
@@ -101,7 +102,7 @@ public sealed partial class RealWorldPoe2Tests
             int life = session.PlayerLife;
             int? start = null, contact = null, hitMessage = null;
             Cell? hitCell = null;
-            for (int ms = 0; ms <= 4000; ms++)
+            for (int ms = 0; ms <= 6000; ms++)
             {
                 double now = ms / 1000.0;
                 foreach (var m in session.Tick(now))
@@ -127,7 +128,7 @@ public sealed partial class RealWorldPoe2Tests
                     contact = ms - start;
                     hitCell = session.MonsterCell(0, now);
                 }
-                if (ms == start + 1300) break;
+                if (ms == start + (move.Effect == "TCSwollenMillerChargeEnraged" ? 3000 : 1300)) break;
             }
             Assert.NotNull(cast);
             Assert.NotNull(start);
@@ -142,9 +143,16 @@ public sealed partial class RealWorldPoe2Tests
             if (blocked) Assert.Null(contact);
             else
             {
-                Assert.Equal(delay, contact);
-                if (move.Effect == "TCSwollenMillerChargeEnraged") Assert.InRange(Math.Sqrt(Distance(hitCell!.Value, target)), 9, 18);
-                else Assert.Equal(origin, hitCell);
+                if (move.Effect == "TCSwollenMillerChargeEnraged")
+                {
+                    Assert.InRange(contact!.Value, delay - 300, delay + 50);
+                    Assert.InRange(Math.Sqrt(Distance(hitCell!.Value, target)), 9, 18);
+                }
+                else
+                {
+                    Assert.Equal(delay, contact);
+                    Assert.Equal(origin, hitCell);
+                }
             }
         }
     }

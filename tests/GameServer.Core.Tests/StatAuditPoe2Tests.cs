@@ -335,7 +335,7 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
                 var scene = Bench.Plain with { Weapon = Bench.BaseOf(weapon) };
                 Dictionary<string, int> Told(bool ring)
                 {
-                    var s = Bench.Enter(scene with { Before = ring ? (w, t) => { Ask(w, t); PutOn(w, t, c.Stat, c.Value); return t; } : null }, ring ? null : One(c.Stat, c.Value), gem).Session;
+                    var s = Bench.Enter(scene with { Before = ring ? (w, t) => { w.Arrange("mana", t, "off"); Ask(w, t); PutOn(w, t, c.Stat, c.Value); return t; } : null }, ring ? null : One(c.Stat, c.Value), gem).Session;
                     var told = new Dictionary<string, int>();
                     foreach (var k in s.PlayerSkills)
                     {

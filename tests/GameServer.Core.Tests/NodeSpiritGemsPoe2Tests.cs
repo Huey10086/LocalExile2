@@ -250,6 +250,7 @@ public class NodeSpiritGemsPoe2Tests : SpiritKitPoe2
                 s.Tick(2 + n * 3 - 0.01);
                 damage += Use(s, Slot(0), 2 + n * 3);
             }
+            s.Arrange("mana", 200, "off");
             cost = InstanceGemsPoe2.SupportedCombat(Gem("IceNovaPlayer"), 20, [], (IReadOnlyDictionary<string, int>?)WornStats.Call(s, "SkillPlayerStats"))!.Mana;
             return (damage / 60, cost);
         }

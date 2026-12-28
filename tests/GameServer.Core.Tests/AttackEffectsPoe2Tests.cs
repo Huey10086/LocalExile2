@@ -779,8 +779,13 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
             // A skill that is used with Combo has it (Tempest Bell).
             if (gem.Effect.Sets is [var main, ..] && main.Stats.GetValueOrDefault("active_skill_required_number_of_combo_stacks") is > 0 and var combo)
                 foreach (var s in session.PlayerSkills) SkillsEastWorldPoe2.GiveCombo(session, s.Id, combo, 0);
-            // The Concoctions take charges of a mana flask, which this world has none of (PathfinderConcoctionsPoe2Tests has one).
-            if (gem.At(1)?.Combat is { } first && gem.Effect.Stat(first, 0, "flask_throw_base_charges_used") > 0) session.Arrange("mana", 0, "on");
+            // The Concoctions take charges of a mana flask.
+            if (gem.At(1)?.Combat is { } first && gem.Effect.Stat(first, 0, "flask_throw_base_charges_used") > 0)
+            {
+                var flask = PresetWorldPoe2.Items["Metadata/Items/Flasks/FourFlaskMana1"];
+                session._itemTypesByHash[flask.Hash] = flask;
+                Assert.NotNull(session._flasks.Add(Poe2Items.CreateFlask(flask) with { Charges = 50 }, flask.Width, flask.Height, 1));
+            }
             session.GainRageNow(20, 0);      // a channel that costs Rage asks for its least time's (ChannelCostPoe2); below the maximum, which would renew the records without this world's weapon
             Charge(0);   // some skills are refused without (ChargeNeedsPoe2Tests)
             if (bench == Bench.Dying)
