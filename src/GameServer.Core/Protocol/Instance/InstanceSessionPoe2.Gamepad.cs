@@ -45,6 +45,12 @@ public sealed partial class InstanceSessionPoe2
         return InWorld && mode != before && Poe2Build.Is101 ? [PlayerInputPoe2.Update(PlayerId, mode)] : [];
     }
 
+    private bool _gamepad => Poe2Build.Is101 && PlayerInputPoe2.Mode(_clientDevice) != 0;
+
+    // Whether the player rolls and sprints by a direction held, the keys' or the stick's: the client turns the roll to it and has a
+    // sprint of its own (InstanceSessionPoe2.Dodge.cs, .WasdSprint.cs).
+    private bool MovesByDirection => _wasd || _gamepad;
+
     private void NoteGamepad(ReadOnlySpan<byte> message)
     {
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not (Poe2StartingSkills.DodgeRollId or InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill) } use)

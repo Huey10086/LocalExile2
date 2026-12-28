@@ -76,13 +76,17 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (!InWorld) return sent;
         // Told before the roll's own answer (.WasdSprint.cs). A sprint the option below keeps after the release keeps the key too.
-        if (_wasd && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(ShowSprintKey(down));
+        if (MovesByDirection && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(ShowSprintKey(down));
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
             sent.AddRange(EndCoast(now));
             _sprintLetGo = false;   // the key is down again: this roll decides
             if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0)
+            {
                 _rollHeldSince = PlayerStunBlocks(now) ? null : now;   // a stunned player does not roll, so nothing starts a sprint
+                // Whether a gamepad's button sends the 0x2e6 too was not seen: the press itself tells of it, once.
+                if (_gamepad && _rollHeldSince is not null) sent.AddRange(ShowSprintKey(true));
+            }
             else { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
         }
         else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId
@@ -90,7 +94,11 @@ public sealed partial class InstanceSessionPoe2
         {
             _rollHeldSince = null;
             // The option "sprint continues with move input" (C→S 0x2e8, wave 87) keeps a sprint while the player walks.
-            if (!SprintKeepsOnRelease) sent.AddRange(ReleaseSprint(now));
+            if (!SprintKeepsOnRelease)
+            {
+                if (_gamepad) sent.AddRange(ShowSprintKey(false));
+                sent.AddRange(ReleaseSprint(now));
+            }
         }
         // 0x1ac (a held use let go) also follows a plain click (live 2026-11-29), so it ends a sprint under way but does
         // not take back a roll's hold before the sprint starts.
@@ -163,7 +171,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_sprinting && (_rollHeldSince is not null || _sprintHeldOn)) RollIntoSprint(now);   // a roll while sprinting
         if (_sprinting) return WasdSprintStep(now);
-        if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (_wasd ? WasdSprintLead : 0) || !Walk.Walking || PlayerStunBlocks(now)) return [];
+        if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (MovesByDirection ? WasdSprintLead : 0) || !Walk.Walking || PlayerStunBlocks(now)) return [];
         if (World.Poe2PassiveStats.RefusesDodgeAndSprint(PassiveStatBag()) || PassiveStatBag().GetValueOrDefault("cannot_sprint") != 0) return [];   // "Cannot ... Sprint", before 1.0
         double rollSeconds = RollSeconds();
         (_sprinting, _sprintingSince) = (true, now);
@@ -250,7 +258,7 @@ public sealed partial class InstanceSessionPoe2
             (Poe2CharacterStats.MovementVelocityPermyriad, permyriad),
             .. _agilityLeft > 0 ? [(SprintBenefitsStat, 1), (MoveSpeedFromAgilityStat, SprintMovementPercent)] : _agilityShown ? [(SprintBenefitsStat, 0), (MoveSpeedFromAgilityStat, 0)] : Array.Empty<(uint, int)>(),
             // The client's getter (0x142b74a70) takes the player's own value over Character.ot's: 150, not 300.
-            .. Poe2Build.Is100 ? [(SprintTurnRateStat, _wasd ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
+            .. Poe2Build.Is100 ? [(SprintTurnRateStat, MovesByDirection ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
         ];
     }
 }

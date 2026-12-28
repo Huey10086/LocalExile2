@@ -23,7 +23,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// roll goes one of 16 ways.</item>
 /// <item>Re-aims (0x1a8 while Space is held) change nothing: the action's vtable +0x128 is the no-op 0x14010c9b0.</item>
 /// <item>A direction move never cancels it (0x141e5e388) and a Move is refused while it plays (0x141e4d5e7).</item>
-/// <item>With <see cref="RollFollowsKeysStat"/> in its record the keys turn it; the server sends that with WASD only.</item>
+/// <item>With <see cref="RollFollowsKeysStat"/> in its record the keys turn it; the server sends that with WASD and a gamepad.</item>
 /// </list>
 /// The walk estimate follows the roll, which no key changes without that stat, without adding walking speed.
 /// </summary>
@@ -75,7 +75,7 @@ public sealed partial class InstanceSessionPoe2
     public bool RollStats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROLL_STATS") != "0";
 
     // A roll's stats: dodge_roll_base_travel_distance, dodge_roll_travel_distance and virtual_dodge_roll_speed_+%, and whether the
-    // keys steer it (WASD).
+    // keys or the stick steer it.
     private readonly record struct RollSums(int Base, int Distance, int Speed, bool Steers = false);
 
     // A property: DodgeRollRecordStats above is made from it, before a field here would be.
@@ -102,7 +102,7 @@ public sealed partial class InstanceSessionPoe2
     public const int RollStunThreshold = 100;
 
     // The client's sums (1.0: 0x142822e80 and 0x142643060) for a roll beginning now, before it counts as one itself.
-    private RollSums RollSumsAt(double now) => TravelSumsAt(now) with { Steers = _wasd && Poe2Build.Is100 };
+    private RollSums RollSumsAt(double now) => TravelSumsAt(now) with { Steers = MovesByDirection && Poe2Build.Is100 };
 
     private RollSums TravelSumsAt(double now)
     {
@@ -613,7 +613,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A key pressed, changed or let go in a roll changes nothing of it: the client's roll keeps the angle of its start (+0x48), its
     // re-aim is a no-op (0x14010c9b0) and a direction never cancels it (0x141e5e388). The walk takes the keys as they are when it ends.
-    // Not so when its record has RollFollowsKeysStat (WASD): the rest of its way goes along the keys held, whatever way it began;
+    // Not so when its record has RollFollowsKeysStat (WASD, a gamepad): the rest of its way goes along the keys held, whatever way it began;
     // with every key let go it keeps the last way.
     private void SteerRoll(int dx, int dy, double now)
     {

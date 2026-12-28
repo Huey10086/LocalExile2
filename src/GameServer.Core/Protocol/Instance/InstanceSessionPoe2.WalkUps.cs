@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
         Poe2HeldWay.Path(_walkArea!, _playerWalkable, from, goal, Outside(from, bodies, size), size: size).Waypoints;
 
     // Whether the client knows its player as one with a gamepad (InstanceSessionPoe2.Gamepad.cs), which interacts from farther away.
-    private int InteractionMaximum(int objectSize, int distanceOverride) => Poe2Build.Is101 && PlayerInputPoe2.Mode(_clientDevice) != 0
+    private int InteractionMaximum(int objectSize, int distanceOverride) => _gamepad
         ? Poe2ClientReach.GamepadInteractionMaximum(objectSize) : Poe2ClientReach.InteractionMaximum(objectSize, distanceOverride);
 
     // Whether the interaction with an object starts from a cell: the client's range test with the interaction's range.

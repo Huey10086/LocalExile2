@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -95,6 +96,51 @@ public class WasdSprintPoe2Tests
         Assert.InRange(session.Walk.Cell(1.9).X - from.X, 19, 22);      // a quarter circle in 0.6 s, as without WASD
         Assert.InRange(session.Walk.Cell(1.9).Y - from.Y, 19, 22);
     }
+
+    // A gamepad has the same sprint, whatever input mode the client named, and also when only the roll's use and its release tell of the button.
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    public void A_gamepad_sprints_as_with_wasd(bool keyTold, byte inputMode)
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(wasd: false);
+        session.Handle([0x02, 0x00, 0, PlayerInputPoe2.Gamepad], 0);
+        session.Handle([0, 0x62, 0, inputMode], 0);
+        session.Tick(0);
+        session.Handle(Move(180, 0), 0);
+        var sent = keyTold ? session.Handle(KeyDown, 0).ToList() : [];
+        sent.AddRange(session.Handle(Roll, 0));
+        Assert.Equal(InstanceSessionPoe2.SprintState(session.PlayerId, true), Assert.Single(sent, m => Is(m, InstanceSessionPoe2.SprintStateId)));
+        Assert.True(sent.FindIndex(m => Is(m, InstanceSessionPoe2.SprintStateId)) < sent.FindIndex(m => Is(m, 0x1c8)));
+
+        var stats = Run(session, 0, 1.3).Where(m => Is(m.Message, 0x1d3)).ToList();
+        Assert.InRange(stats.First(m => Has(m.Message, InstanceSessionPoe2.IsSprintingStat, 1)).At, 0.42, 0.44);
+        Assert.InRange(stats.First(m => Has(m.Message, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)).At, 1.0, 1.02);
+        Assert.Contains(stats, m => Has(m.Message, InstanceSessionPoe2.SprintTurnRateStat, 300));
+
+        var from = session.Walk.Cell(1.3);
+        var ended = session.Handle(keyTold ? KeyUp : RollReleased, 1.3);
+        Assert.Contains(ended, m => m.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
+        Run(session, 1.3, 2.4);
+        Assert.InRange(session.Walk.Cell(2.4).X - from.X, 22, 24);       // it runs out
+    }
+
+    [Fact]
+    public void A_gamepad_roll_let_go_before_the_sprint_takes_the_key_back()
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(wasd: false);
+        session.Handle([0x02, 0x00, 0, PlayerInputPoe2.Gamepad], 0);
+        session.Handle(Move(180, 0), 0);
+        session.Handle(Roll, 0);
+        Assert.Contains(session.Handle(RollReleased, 0.1), m => m.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
+        Run(session, 0.1, 1.2);
+        Assert.False(session.Sprinting);
+    }
+
+    static readonly byte[] RollReleased = Convert.FromHexString("01AD000000010300");
 
     // Whether a stats update has the key with the value: a pair follows the 15 bytes of its header, list and count.
     static bool Has(byte[] update, uint key, int value) =>
