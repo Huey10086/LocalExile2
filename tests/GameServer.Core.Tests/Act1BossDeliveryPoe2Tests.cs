@@ -518,6 +518,9 @@ public class Act1BossDeliveryPoe2Tests : SharedState
     [InlineData(20, 1.0, 17)]
     public void The_Rust_King_wakes_each_soldier_once_and_goes_on_to_his_next_move(int soldiers, double step, int woken)
     {
+        bool recorded = RustKingRecordedPoe2.Enabled;      // the guides' script, whose one summons wakes a soldier a contact
+        RustKingRecordedPoe2.Enabled = false;
+        using var back = new After(() => RustKingRecordedPoe2.Enabled = recorded);
         const string king = Act1BossScripts.RustKing;
         int[] contacts = [690, 690, 800, 910, 1020, 1130, 1240, 1360, 1470, 1580, 1690, 1800, 1910, 2030, 2140, 2250, 2360, 2470];
         var summon = MoveOf(Act1BossScripts.RustKingScript, "RustKingBossSummonSkeletonsGT");

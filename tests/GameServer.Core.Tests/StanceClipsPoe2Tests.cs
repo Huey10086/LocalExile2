@@ -99,4 +99,18 @@ public class StanceClipsPoe2Tests
         Assert.Equal([900], clips.KeyEventMs(bell, "GroundSlam", "geotrigger")!);
         Assert.InRange(Assert.Single(clips.KeyEventPlaces(bell, "GroundSlam", "geotrigger")!)!.Value.Y, -256, -255);
     }
+
+    /// <summary>A monster created in a stance is sent with no weapon state (-1). With 0 the client drops every attack it is told, without a word
+    /// (seen in the 1.0.1 client, 2026-12-28).</summary>
+    [Fact]
+    public void A_creation_stance_comes_with_no_weapon_state()
+    {
+        var plain = new MonsterObjectPoe2(200, 200, 33, MonsterObjectPoe2.BaseComponents);
+        byte[] without = plain.Blob(), with = (plain with { Stance = 2 }).Blob();
+        int flags = Enumerable.Range(0, without.Length).First(k => with[k] != without[k]);
+        // The flags' bit 4; 13 bytes on, the stance, -1 and the state's two timers. Nothing else differs.
+        Assert.Equal((0, 4), (without[flags], with[flags]));
+        Assert.Equal(new byte[] { 2, 0xff, 0, 0, 0, 0, 0, 0, 0, 0 }, with[(flags + 14)..(flags + 24)]);
+        Assert.Equal(without[(flags + 1)..], with[(flags + 1)..(flags + 14)].Concat(with[(flags + 24)..]).ToArray());
+    }
 }

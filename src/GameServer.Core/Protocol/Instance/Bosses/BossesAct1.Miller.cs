@@ -18,8 +18,7 @@ public static partial class Act1BossScripts
         // Recorded: no pause of his own between two actions; only walks of 0.15 to 1.52 s.
         Rest = _ => 0,
         WalksToMoves = true,
-        // Recorded: he fought on with her up to 139 cells from where he began, 14 s on end beyond 80 (the old radius, where he healed and began anew). As the Devourer's.
-        Arena = new BossArenaPoe2 { RadiusCells = 155, ResetAfterSeconds = 8 },
+        // No arena, as MillerByGuides. Recorded: he fought on with her up to 139 cells from where he began.
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = MillerCalm },

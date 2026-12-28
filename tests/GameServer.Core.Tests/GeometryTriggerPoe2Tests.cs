@@ -171,6 +171,9 @@ public class GeometryTriggerPoe2Tests : SharedState
     static bool CreatesSpike(byte[] m) => m.Length > 17 && m[0] == 0x02 && m[1] == 0xf7
         && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)) == InstanceEntities.ObjectTypeHash(IceSpike);
 
+    // The first of a spike's three stages, one for each wave: the sign, its clip held.
+    static bool IsSign(byte[] m) => CreatesSpike(m) && Convert.ToHexString(m).Contains("08" + "03000000" + "00000000" + "00000000");
+
     [Fact]
     public void Beiras_targeted_field_creates_the_spikes_on_the_server_and_the_first_one_on_the_player_hits()
     {
@@ -231,7 +234,7 @@ public class GeometryTriggerPoe2Tests : SharedState
                 foreach (var m in session.Tick(k * step))
                 {
                     if (start < 0 && m[0] == 0x01 && m[1] == 0xc8) start = k * step;
-                    if (CreatesSpike(m)) at.Add(k * step - start);
+                    if (IsSign(m)) at.Add(k * step - start);
                 }
             return at;
         }
@@ -274,7 +277,7 @@ public class GeometryTriggerPoe2Tests : SharedState
         bool previous = Act1BossScripts.SpawnedObjects;
         try
         {
-            Assert.Equal(playedIsDecoded ? 6 : 0, Run(Beira(table), 0, 4).Count(CreatesSpike));
+            Assert.Equal(playedIsDecoded ? 6 : 0, Run(Beira(table), 0, 4).Count(IsSign));
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }
