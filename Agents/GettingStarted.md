@@ -1,4 +1,4 @@
-# Build and verify LocalExile2
+# Build and verify ExileX2
 
 ## Offline checks
 

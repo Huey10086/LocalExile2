@@ -9,10 +9,10 @@ import sys
 from typing import NamedTuple
 
 
-REPO = "Ehco/LocalExile2"
+REPO = "Ehco/ExileX2"
 API = "repos/" + REPO
 WEB = "https://github.com/" + REPO
-BOARD = "https://ehco.github.io/LocalExile2/#"
+BOARD = "https://ehco.github.io/ExileX2/#"
 DOC = WEB + "/blob/main/Agents/Roadmap.md"
 TASKS = "Agents/roadmap/tasks.json"
 ID = re.compile(r"\b[A-Z]+-[0-9]{2,}\b")
@@ -117,8 +117,7 @@ def tickets(rows, login):
 
 
 def overlaps(active, ident, number):
-    return [t.url for t in active if t.number != number and
-            (ident in t.ids or (t.mine and not t.pr))]
+    return [t.url for t in active if t.number != number and ident in t.ids]
 
 
 def post(result, rows, login):
@@ -161,7 +160,10 @@ def assignment(args):
     if not login or login == "null":
         raise Stop("Sign in to github.com using gh first.")
     active = tickets(rows, login)
-    mine = next((t for t in active if t.mine and not t.pr), None)
+    # An account may hold any number of claims. Only a request for one of them by ID resumes it.
+    claims = [t for t in active if t.mine and not t.pr]
+    mine = next((t for t in claims if args.id in t.ids), None)
+    held = [{"id": t.ids[0], "issue": t.url} for t in claims]
     reserved = {i for t in active for i in t.ids}
 
     def eligible(i):
@@ -178,7 +180,7 @@ def assignment(args):
         ident = min(available, key=lambda i: rows[i]["priority"], default=None)
         if not ident:
             matches = [t for t in active if args.id in t.ids]
-            result = dict(status="unavailable", main=sha, id=args.id, issue=None,
+            result = dict(status="unavailable", main=sha, id=args.id, issue=None, your_claims=held,
                           url=BOARD + args.id if args.id else BOARD.rstrip("#"),
                           reason="No matching open task is ready and unclaimed.",
                           conflicts=[t.url for t in matches])
@@ -197,7 +199,7 @@ def assignment(args):
 
     row = rows[ident]
     result = dict(status="existing" if mine else "available", main=sha, id=ident,
-                  url=BOARD + ident, issue=mine.url if mine else None, task=row,
+                  url=BOARD + ident, issue=mine.url if mine else None, task=row, your_claims=held,
                   test_command="dotnet test tests/GameServer." + row["suite"] +
                                ".Tests --filter FullyQualifiedName~" + row["test"])
     if mine:

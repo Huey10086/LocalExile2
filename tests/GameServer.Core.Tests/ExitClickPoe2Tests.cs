@@ -293,7 +293,7 @@ public class ExitClickPoe2Tests
         Assert.NotNull(Run(s, turns + 20, turns + 5).Left);
     }
 
-    // From LocalExile2: in the camp, on open ground, the way out at (300, 300).
+    // From ExileX2: in the camp, on open ground, the way out at (300, 300).
     static InstanceSessionPoe2 InTown(int x, int y)
     {
         var s = new InstanceSessionPoe2(new(x, y, 100), area: Poe2Areas.ById("G1_town")!, exits: [new(300, 300, Clearfell)],

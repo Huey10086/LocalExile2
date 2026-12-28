@@ -978,7 +978,7 @@ public class EndgamePoe2Tests : SharedState
     static Poe2Monster Target(int x, MonsterRarity rarity = MonsterRarity.Rare) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 65,
         new MonsterObjectPoe2(x, 200, 1, MonsterObjectPoe2.BaseComponents) { Rarity = rarity });
 
-    // BOSS-09, after LocalExile2 61b85996f: out by a town portal and in again by the map device.
+    // BOSS-09, after ExileX2 61b85996f: out by a town portal and in again by the map device.
     [Fact]
     public void A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once()
     {

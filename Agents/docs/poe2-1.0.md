@@ -1,12 +1,12 @@
 # PoE2 1.0.1 development
 
 The default profile on main is **1.0.1**, for the client everybody works on: [Steam build 27643583](../ClientBuild.md). Notes below that name build 27491293 are of 1.0.
-The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) is archived for older installations.
+The [0.5.5 release](https://github.com/Ehco/ExileX2/releases/tag/v0.5.5) is archived for older installations.
 Use separate data directories and disposable saves for each build. Keep the 0.5.5 checkout for regenerating its data.
 
 ## What this branch includes
 
-- The corrected [0.5.5 release commit](https://github.com/Ehco/LocalExile2/commit/d89dac53bb497819fa11606cd73f6fd51a1a772b), including the inventory and stash fixes and [@fdarkam's early port](https://github.com/Ehco/LocalExile2/pull/1).
+- The corrected [0.5.5 release commit](https://github.com/Ehco/ExileX2/commit/d89dac53bb497819fa11606cd73f6fd51a1a772b), including the inventory and stash fixes and [@fdarkam's early port](https://github.com/Ehco/ExileX2/pull/1).
 - [@sealils](https://github.com/sealils/LocalExile2/tree/49d4914c4825b6070fb9654db6052d138ce8591e) contributed PR #5 and the following 224 commits covering simulation, bosses, combat, areas and progression. The merge retains that history.
 - [@overabstractor](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f) contributed the 1.0 message mappings, layouts, stat changes, terrain variant and data tools used here. Their fork covers Steam builds 27347227 and 27353744. This branch leaves out viewer integration, automatic pickup, automatic ground cleanup and the client preparation package.
 
@@ -37,7 +37,7 @@ client) are no beats; counting them from the log's lines makes the beat look les
 
 ## Renly and moving attacks
 
-This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/LocalExile2/pull/8) to the Echo build.
+This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/ExileX2/pull/8) to the Echo build.
 
 - After the Miller quest, choose Renly's reward and place it in an empty backpack cell. The 1.0 client
   uses the same message for reward picks and vendor purchases. The server assigns fresh item IDs across
@@ -138,7 +138,7 @@ stat checks. These checks do not measure rendered effects or final tick rounding
 
 ## Reproduce the offline tests
 
-Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
+Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/ExileX2/).
 
 The [build compatibility matrix](poe2-compatibility.md) lists dated results and untested cases for each Steam build.
 The [v1.0.6 test report](../releases/v1.0.6.md#verification) separates offline tests,
@@ -749,7 +749,7 @@ checkpoint and puts her there. Nothing was lost, doubled or blocked.
 
 **Contagion crash on `d48fa20f`.** On that revision the generated buff table lacked the 1.0 list lengths.
 The client closed within four seconds on both attempts when the server sent debuff row 497 with an empty list.
-With the measured lengths from [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02), the server withheld
+With the measured lengths from [CLIENT-02](https://ehco.github.io/ExileX2/#CLIENT-02), the server withheld
 the incomplete message. The same cast killed its targets and the client kept running. The route above used Chaos Bolt.
 Regenerate the buff table when upgrading to v1.0.5.
 

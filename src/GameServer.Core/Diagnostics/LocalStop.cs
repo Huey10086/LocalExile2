@@ -21,7 +21,7 @@ public sealed class LocalStop : IDisposable
             });
             return;
         }
-        signal = new(false, EventResetMode.AutoReset, $@"Local\LocalExile2.Stop.{Environment.ProcessId}");
+        signal = new(false, EventResetMode.AutoReset, $@"Local\ExileX2.Stop.{Environment.ProcessId}");
         registration = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
         {
             try { shutdown.Cancel(); } catch (ObjectDisposedException) { }
