@@ -6343,7 +6343,7 @@
     "title": "Trace vendor refresh after an item definition disappears",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock. A stock line whose item type is no longer in the item table stops the whole vendor window: opening it ends in an exception (key not found) instead of a window without that line. Expected: the line is left out or refused, its neighbors keep their ids and prices, and nothing missing is charged.",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock. VendorsPoe2Tests.A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices plays the scene of the check, at an unchanged level; a level refresh already accepts a line whose type is gone. Such a line is not listed, so it cannot be selected or charged, and it stays in the stock.",
     "task": "Keep a stock line across a level refresh with its item type omitted from the refreshed catalogue. Restore the type for a later visit.",
     "verify": "Record how the retired line is listed, priced and selected. Verify adjacent offers retain their own item IDs and no missing item is charged.",
     "files": [
@@ -6354,8 +6354,8 @@
     "test": "VendorsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VendorsPoe2Tests.A_line_whose_item_type_is_gone_is_left_out_and_its_neighbours_keep_their_prices passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. The window opens without the missing line, the line after it costs its own price and gives its own item, and the missing line is back with its type."
   },
   {
     "id": "TRADE-24",

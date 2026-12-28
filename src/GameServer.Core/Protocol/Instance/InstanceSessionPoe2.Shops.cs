@@ -181,7 +181,8 @@ public sealed partial class InstanceSessionPoe2
             var items = new List<InventoryItem>();
             foreach (var offer in tabs[t].Offers)
             {
-                var type = _itemTypes[offer.TypeId];
+                // A base the item table no longer has is not shown and stays in the stock, for a table that has it again.
+                if (!_itemTypes.TryGetValue(offer.TypeId, out var type)) continue;
                 if (grid.FreeCell(type.Width, type.Height) is not { } cell) break;   // the tab is full
                 var priced = Poe2Shops.Priced(type, offer, gold!);
                 grid.Restore(priced, type.Width, type.Height, cell.X, cell.Y);
