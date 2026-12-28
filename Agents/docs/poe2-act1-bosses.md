@@ -277,6 +277,67 @@ to it, no MonsterPacks row names it, and none of its rooms or tiles marks a plac
 set, `BossArena_01.tdt`, has the key `MrBossman`, which only `boss_1.arm` of the Grim Tangle asks for). The server puts
 nothing there.
 
+## How large the arenas are
+
+A player farther than `BossArenaPoe2.RadiusCells` from where the boss stood at the start, for 8 s, starts the fight again
+(`BossDecide`). The radii are the server's choice. Measured on seeds 1 to 3 of the 1.0.1 levels against the scripts in use, **every
+boss with a radius has ground of his own room beyond it, so a player who has not left can reset the fight.** Only the Bloated Miller
+has no radius.
+
+| Boss | Room, long × short side | Farthest cell | Radius | Room beyond the radius | Force field | Reset from inside |
+|---|---|---|---|---|---|---|
+| The Bloated Miller (G1_1) | open, 253 × 227 | 271 to 275 | none | none | no | no |
+| Beira (G1_2) | open, 276 × 207 | 176 | 95 | 58 % | no | **yes** |
+| The Devourer (G1_3) | 255 × 226 | 187 | 155 | 7 % | no | **yes**, both tunnel mouths and one corner (170) |
+| The Brambleghast (G1_4) | 141 × 111 | 108 | 75 | 39 % | no | **yes** |
+| The Rust King (G1_5, three each seed) | open, 207 × 207 at most | 82 to 179 | 85 | 0 to 48 % | no | **yes**, in 4 of the 5 rooms met |
+| The Rotten Druid (G1_6) | 213 × 209 | 185 (177 with the field up) | 75 | 50 % | yes, two | **yes** |
+| Lachlann (G1_7) | 224 × 189 | 146 | 75 | 55 % | yes | **yes** |
+| Draven (G1_8) | 181 × 177 | 118 | 75 | 33 % | yes | **yes**, seen live |
+| Asinia (G1_9) | 203 × 176 | 109 to 110 | 75 | 26 % | yes, four | **yes** |
+| The Crowbell (G1_11) | 489 × 142 | 403 to 404 | 80 | 61 % | no | **yes** |
+| The King in the Mists (G1_12) | 207 × 206 | 128 | 80 | 39 % | no (see below) | **yes** |
+| his treant | the same | up to 216 | 80 | by where he turned | no | **yes** |
+| The Executioner (G1_13_2) | 303 × 245 | 227 to 231 | 80 | 68 to 70 % | yes | **yes** |
+| Candlemass (G1_15) | the chapel, 217 × 151 | 155 | 75 | 49 % | no | **yes** |
+| Count Geonor (G1_15) | 159 × 155 | 93 | 80 | 6 % | no | **yes**, two corners |
+| the Putrid Wolf | the same | up to 163 | 80 | by where he turned | no | **yes** |
+
+All in grid cells, straight from the boss's cell, as the rule measures. A later form's radius counts from the cell where it woke
+(`WakeDormant`), so its row has the longest way across the room. The arenas without a field keep the fault when BOSS-51 is done, whose
+raised field holds the player in.
+
+**How it was measured.** `Act1BossPlacesPoe2Tests.The_farthest_cell_of_an_arena` generates each level, takes the boss's cell as the server
+places him and joins the walkable cells round it, within the extent the client names for the arena (below). Where the room has none:
+
+- Beira, the Rust King and the Miller stand in open country. The room file's whole rectangle is measured; its edge is no wall.
+- Candlemass's room file also has a front hall and two corridors. The chapel is cut where the corridors begin: ours.
+
+The field's own shape is laid over the ground for the numbers with the field up. That ground ends at y 855 at Draven's door (seed 1); live
+(2026-12-28) a player was stopped there at y 854 to 855. He stood 94 to 99 cells from Draven, and the fight reset four times.
+
+**What the client says.**
+
+- *An extent, for 13 of Act 1's 23 room files with a boss point, and for the Cemetery's two:* a line `"hide_teleports" x y right bottom
+  "Metadata/MiscellaneousObjects/SectorDisableInstantTeleports"` (also `…2`, `…3`) at the end of the `.arm`. `BossBase.ot` calls these the boss's
+  arena sectors: they go at his death (`arena_sector_destruction`), its state `roaming` is "for disabling instant portals on roaming bosses vs
+  arena bosses", `arena_sector_id` tells several bosses of one level apart. The rooms with a field have theirs up to the door. The
+  Crowbell has five, for the parts of his way; the first three alone reach 287 cells from him.
+- *No leash.* Looked for by name (leash, arena size, radius or range, a distance or range for aggro, chase or reset, a return to the spawn) in
+  every `.ot`, `.otc`, `.act` and `.geal`, the table schema and the program's text: no distance or time at which a boss gives up. The
+  `.ots` files that BossBase names, which run on the server, are not in the client.
+  That the sector is also the limit of a fight is not said anywhere: its name and its comments speak of portals only.
+- *Two ranges that are no leash:* MonsterVarieties' MinAgroRange (60 to 150 for these bosses) and MaxAgroRange (105 to 250) say how near he
+  notices a player; `GlobalAudioParamEvents` `range` (90 to 170) is for the music.
+- The King in the Mists' room has a blockage of its own, `1_12/Objects/BossRitualForceField` (server-only, `start_blocked = true`), which the
+  server does not place. What it closes, and when, is open.
+
+**What the recordings of the official server say:** the Miller fought on 139 cells from where he began, Beira with the player 86 cells
+off, the Rust King 70 (the scripts' notes). None shows a reset.
+
+**Open.** Which rule the official server has. A better one here would ask whether the player has left the named extent, not how far off he is;
+it needs the sector lines read into the level (nothing reads them yet) and a rule for the four bosses without one.
+
 ## When its drops fall
 
 `set_monster_delay_item_drops_millis` of the boss's `.ot` (bosses.json `dropDelayMs`): Lachlann 5500, Asinia 3500, the Miller

@@ -1,13 +1,15 @@
 using GameServer.Core.World;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace GameServer.Gateway.Tests;
 
 /// <summary>Where the levels of the installed 1.0 bundles put the Rust King (G1_5) and the Rotten Druid (G1_6).</summary>
 [Collection("Private campaign")]
-public sealed class Act1BossPlacesPoe2Tests(LocalBundles bundles) : IClassFixture<LocalBundles>
+public sealed partial class Act1BossPlacesPoe2Tests(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>
 {
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
     static string Stage(string path) => LocalStage.Of(path);
 

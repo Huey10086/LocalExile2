@@ -8528,8 +8528,8 @@
     "test": "Act1BossPlacesPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1BossPlacesPoe2Tests.The_farthest_cell_of_an_arena passed for all 14 bosses with the private stage of client build 27643583, seeds 1 to 3. The table is in poe2-act1-bosses.md, 'How large the arenas are': every boss with a reset radius has ground of his own room beyond it. The client names an extent for most arenas (SectorDisableInstantTeleports in the room files) but no leash. The_ground_ends_at_Dravens_field_where_a_player_was_stopped ties the measure to a live client."
   },
   {
     "id": "BOSS-61",
