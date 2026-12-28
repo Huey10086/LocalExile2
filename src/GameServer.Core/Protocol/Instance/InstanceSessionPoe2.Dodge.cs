@@ -23,8 +23,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// roll goes one of 16 ways.</item>
 /// <item>Re-aims (0x1a8 while Space is held) change nothing: the action's vtable +0x128 is the no-op 0x14010c9b0.</item>
 /// <item>A direction move never cancels it (0x141e5e388) and a Move is refused while it plays (0x141e4d5e7).</item>
+/// <item>With <see cref="RollFollowsKeysStat"/> in its record the keys turn it; the server sends that with WASD only.</item>
 /// </list>
-/// The walk estimate follows the roll, which no key changes, without adding walking speed.
+/// The walk estimate follows the roll, which no key changes without that stat, without adding walking speed.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -53,6 +54,10 @@ public sealed partial class InstanceSessionPoe2
     public static uint UsesAnimationLengthStat => Poe2Build.Stat(0x2ceeu);
     public static uint VirtualUsesAnimationLengthStat => Poe2Build.Stat(0x6aa2u);
 
+    /// <summary>dynamic_target_updating_prioritises_movement_vector, an ImplicitStat of DodgeRollPlayer's stat set: with it in the
+    /// roll's record the client turns the roll to the movement keys held (0x141988a20 on 0.5.5h), without it none turns.</summary>
+    public static uint RollFollowsKeysStat => Poe2Build.Stat(0x4676u);
+
     /// <summary>How long a roll's 0x1c8 may wait in the Actor's queued slot (+0x248) behind the action in progress before
     /// the client drops it: the roll's action_allowed_queue_time_override_ms = 100 (DodgeRollPlayer ConstantStats; read
     /// at 0x141e4efc5).</summary>
@@ -69,8 +74,9 @@ public sealed partial class InstanceSessionPoe2
     /// has seen the client take the roll's new record right before its 0x1c8 (2026-12-26, Lioneye's Glare).</summary>
     public bool RollStats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ROLL_STATS") != "0";
 
-    // A roll's stats: dodge_roll_base_travel_distance, dodge_roll_travel_distance and virtual_dodge_roll_speed_+%.
-    private readonly record struct RollSums(int Base, int Distance, int Speed);
+    // A roll's stats: dodge_roll_base_travel_distance, dodge_roll_travel_distance and virtual_dodge_roll_speed_+%, and whether the
+    // keys steer it (WASD).
+    private readonly record struct RollSums(int Base, int Distance, int Speed, bool Steers = false);
 
     // A property: DodgeRollRecordStats above is made from it, before a field here would be.
     private static RollSums PlainRoll => new(DodgeRollBaseTravelDistance, DodgeRollBaseTravelDistance, 0);
@@ -82,13 +88,16 @@ public sealed partial class InstanceSessionPoe2
     private static IReadOnlyList<(uint Key, int Value)> RollRecordStats(RollSums sums) =>
     [
         .. Poe2Build.Is100 ? [(UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
-        (DodgeRollBaseTravelDistanceStat, sums.Base), (DodgeRollTravelDistanceStat, sums.Distance),
+        (DodgeRollBaseTravelDistanceStat, sums.Base), .. sums.Steers ? [(RollFollowsKeysStat, 1)] : Array.Empty<(uint, int)>(),
+        (DodgeRollTravelDistanceStat, sums.Distance),
         .. Poe2Build.Is100 ? [(VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
         .. sums.Speed != 0 ? [(DodgeRollSpeedStat, sums.Speed)] : Array.Empty<(uint, int)>(),
     ];
 
     // The client's sums (1.0: 0x142822e80 and 0x142643060) for a roll beginning now, before it counts as one itself.
-    private RollSums RollSumsAt(double now)
+    private RollSums RollSumsAt(double now) => TravelSumsAt(now) with { Steers = _wasd && Poe2Build.Is100 };
+
+    private RollSums TravelSumsAt(double now)
     {
         if (!RollStats || !Poe2Build.Is100 || !World.Poe2PassiveStats.Enabled) return PlainRoll;
         var bag = PassiveStatBag();
@@ -590,6 +599,19 @@ public sealed partial class InstanceSessionPoe2
 
     // A key pressed, changed or let go in a roll changes nothing of it: the client's roll keeps the angle of its start (+0x48), its
     // re-aim is a no-op (0x14010c9b0) and a direction never cancels it (0x141e5e388). The walk takes the keys as they are when it ends.
+    // Not so when its record has RollFollowsKeysStat (WASD): the rest of its way goes along the keys held, whatever way it began;
+    // with every key let go it keeps the last way.
+    private void SteerRoll(int dx, int dy, double now)
+    {
+        if (!_rollSent.Steers || (dx, dy) == (0, 0) || _roll is not { Motion: null, Stands: false } r || now < r.Start || now >= r.End) return;
+        double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
+        (double X, double Y) way = (dx / length, dy / length);
+        if (Math.Abs(way.X - r.Way.X) < 0.01 && Math.Abs(way.Y - r.Way.Y) < 0.01) return;
+        RollTravelled(r, now);
+        _actionFacing = ((int)Math.Round(way.X * 100), (int)Math.Round(way.Y * 100));
+        _roll = Tracked(r with { Way = way }, RollPlace(r, now), now);
+    }
+
     // The sprint begins at the roll's sprint_start (InstanceSessionPoe2.Sprint.cs): the roll goes on to its end in the
     // sprint's clip (SprintRollProgress), and the walk at the sprint's speed follows it.
     private void RollIntoSprint(double now)

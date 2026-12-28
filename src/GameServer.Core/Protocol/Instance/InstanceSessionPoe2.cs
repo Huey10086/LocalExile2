@@ -480,7 +480,11 @@ public sealed partial class InstanceSessionPoe2
             PrepareMove(move.Dx, move.Dy, now);
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate, unless the player cannot stand there.
-            if (RollKeepsMove(now)) RollAsTheClient((move.X, move.Y), now);
+            if (RollKeepsMove(now))
+            {
+                RollAsTheClient((move.X, move.Y), now);
+                SteerRoll(move.Dx, move.Dy, now);
+            }
             else if (!fromClick && (move.X != 0 || move.Y != 0) && _playerWalkable?.Invoke(move.X, move.Y) != false
                 && !Walk.Passed(move.X, move.Y, ClientTrailSeconds, now))
             {
