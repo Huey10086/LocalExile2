@@ -23,7 +23,14 @@ public sealed class StunOnHitPoe2Tests : SharedState
         s.StunBar = true;
         s.StunRandom = new Lowest();
         s.Tick(0);
-        var sent = (List<byte[]>)WornStats.Call(s, "HitMonsterOnce", 0, 400, 400, 0, (200, 200), false, 5.0)!;
+        // A blow of the player's: its hit message, then the damage, as they leave the server.
+        var made = s.AsPlayer(() =>
+        {
+            var blow = InstanceSkillsPoe2.ActionHit(0x1000, s.MonsterId(0), InstanceSkillsPoe2.MeleeHitFlags, 64, sequence: null);
+            blow = (byte[])WornStats.Call(s, "TrackHit", blow, 0, 5.0)!;
+            return [blow, .. (List<byte[]>)WornStats.Call(s, "DamageMonster", 0, 400, 5.0)!];
+        });
+        var sent = (List<byte[]>)WornStats.Call(s, "WithHitStuns", made)!;
 
         var hit = Assert.Single(sent, IsActionHit);
         Assert.Equal(onHit, (HitFlags(hit) & StunPoe2.HitStunFlag) != 0);
