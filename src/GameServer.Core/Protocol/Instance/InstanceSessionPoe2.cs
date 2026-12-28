@@ -361,6 +361,12 @@ public sealed partial class InstanceSessionPoe2
         if (NoteAim(message, now)) return [];   // C→S 0x62: the input mode and the cursor, answered in AimTick (.WasdAim.cs)
         if (InWorld && HeldClickRepeats(message, now)) return [];   // the button of a click on an object, still held (.HeldSkills.cs)
 
+        // The way of a sprint is the client's 0x63 to the cursor. A button held through it leads the walk after it.
+        if (ClicksToMove && _sprinting && IsMoveButton(message))
+        {
+            _clickHeld |= InstanceSkillsPoe2.ReadUseSkill(message, out _)?.SkillId == ClickMoveSkill;
+            return [];
+        }
         if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
         {
             _clickHeld = false;
@@ -423,6 +429,9 @@ public sealed partial class InstanceSessionPoe2
         if (ReadReleaseSkill(message) == ClickMoveSkill) _clickHeld = false;
         if (InWorld && _clickHeld && _playerLife > 0 && !PlayerStunBlocks(now))
         {
+            bool aims = InstanceHeldPoe2.ReadAimAbsolute(message) is { SkillId: ClickMoveSkill } || InstanceSkillsPoe2.ReadAim(message) is { SkillId: ClickMoveSkill };
+            if (aims && ClicksToMove && _sprinting) return [];
+            if (aims) EndCoast(now);
             if (InstanceHeldPoe2.ReadAimAbsolute(message) is { SkillId: ClickMoveSkill } absolute)
                 return ClickMove(absolute.X, absolute.Y, now, absoluteCell: true);
             if (InstanceSkillsPoe2.ReadAim(message) is { SkillId: ClickMoveSkill } relative)
@@ -480,7 +489,7 @@ public sealed partial class InstanceSessionPoe2
             // continue from the simulated cell instead of snapping back to that old anchor.
             bool fromClick = _clickPath is not null;
             _clickPath = null;
-            _clickHeld = false;
+            _clickHeld &= ClicksToMove && (_sprinting || _coast is not null);
             if (_queuedUse?.Use.SkillId == ClickMoveSkill) _queuedUse = null;
             PrepareMove(move.Dx, move.Dy, now);
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of

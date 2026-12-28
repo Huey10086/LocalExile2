@@ -76,7 +76,11 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (!InWorld) return sent;
         // Told before the roll's own answer (.WasdSprint.cs). A sprint the option below keeps after the release keeps the key too.
-        if (MovesByDirection && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease)) sent.AddRange(down ? ShowSprintKey(true) : SprintKeyUp(now));
+        // Not with click-to-move: there the client runs to the cursor for as long as it takes the key for held.
+        if (RealSprint && ReadRollKey(message) is bool down && _playerLife > 0 && (down || !SprintKeepsOnRelease || ClicksToMove)) sent.AddRange(down ? ShowSprintKey(true) : SprintKeyUp(now));
+        // The mouse button of click-to-move is not the roll's key: held, it sends its use again every 80 ms (live 2026-12-28), and neither
+        // that nor a click on the ground or its release takes the key back.
+        if (ClicksToMove && (_sprinting || _rollHeldSince is not null) && (IsMoveButton(message) || IsHeldUseReleased(message))) return sent;
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
             sent.AddRange(EndCoast(now));
@@ -105,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
         }
         // 0x1ac (a held use let go) also follows a plain click (live 2026-11-29), so it ends a sprint under way but does
         // not take back a roll's hold before the sprint starts.
-        else if (_sprinting && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
+        else if (_sprinting && IsHeldUseReleased(message))
         {
             _rollHeldSince = null;
             if (!SprintKeepsOnRelease) sent.AddRange(ReleaseSprint(now));
@@ -117,6 +121,12 @@ public sealed partial class InstanceSessionPoe2
         }
         return sent;
     }
+
+    private static bool IsHeldUseReleased(ReadOnlySpan<byte> message) => message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId;
+
+    // A click on the ground, or a button held: over a monster the use sent again is the button's attack. Only a press starts another skill.
+    private static bool IsMoveButton(ReadOnlySpan<byte> message) => InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use
+        && (use is { SkillId: ClickMoveSkill, TargetId: null } || use.SkillId != Poe2StartingSkills.DodgeRollId && InstanceHeldPoe2.IsContinuation(use));
 
     /// <summary>
     /// When a hit fells the sprinting player (KeywordPopups Sprint: "If you are Hit while Sprinting you will be Heavily
@@ -168,7 +178,7 @@ public sealed partial class InstanceSessionPoe2
     // the next one. Counted from the press, the sprint began without a roll: the stats alone, the old faster walk (live 2026-12-28).
     private double? RollOfThePress(double now)
     {
-        if (!MovesByDirection || _sprinting || !RollsOn(now)) return now;
+        if (!RealSprint || _sprinting || !RollsOn(now)) return now;
         var r = _roll!;
         return _sprintKeyToldUp < r.Began && now < SprintStartOf(r) ? r.Began : null;
     }
@@ -179,7 +189,8 @@ public sealed partial class InstanceSessionPoe2
         _sprinting && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: Poe2StartingSkills.DodgeRollId } use
         && (use.Flags & InstanceHeldPoe2.PressFlag) == 0;
 
-    // The sprint starts at the roll's sprint_start while the key is held and the player walks; it ends at death.
+    // The sprint starts at the roll's sprint_start while the key is held and the player walks; it ends at death. With click-to-move it
+    // starts out of any roll: the client names its way to the cursor (0x63) only once it has is_sprinting.
     private IEnumerable<byte[]> SprintStep(double now)
     {
         if (_playerLife <= 0)
@@ -189,10 +200,11 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_sprinting && (_rollHeldSince is not null || _sprintHeldOn)) RollIntoSprint(now);   // a roll while sprinting
         if (_sprinting) return WasdSprintStep(now);
-        if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (MovesByDirection ? WasdSprintLead : 0) || !Walk.Walking || PlayerStunBlocks(now)) return [];
+        if (_rollHeldSince is not double since || now < since + SprintStartDelay * RollSeconds() / DodgeRollSeconds - (RealSprint ? WasdSprintLead : 0) || !(Walk.Walking || ClicksToMove && RollKeepsMove(now)) || PlayerStunBlocks(now)) return [];
         if (World.Poe2PassiveStats.RefusesDodgeAndSprint(PassiveStatBag()) || PassiveStatBag().GetValueOrDefault("cannot_sprint") != 0) return [];   // "Cannot ... Sprint", before 1.0
         double rollSeconds = RollSeconds();
         (_sprinting, _sprintingSince) = (true, now);
+        if (ClicksToMove && _queuedUse?.Use.SkillId == ClickMoveSkill) _queuedUse = null;   // sent again when the sprint is over
         _sprintMinions = ActiveMinions(now).Count(m => m.Persistent);
         List<byte[]> wolf = [.. WolfSprintChanged(now)];
         (_sprintStunFrom, _sprintStunUntil) = (now + SprintMinimumSeconds, double.PositiveInfinity);
@@ -276,7 +288,7 @@ public sealed partial class InstanceSessionPoe2
             (Poe2CharacterStats.MovementVelocityPermyriad, permyriad),
             .. _agilityLeft > 0 ? [(SprintBenefitsStat, 1), (MoveSpeedFromAgilityStat, SprintMovementPercent)] : _agilityShown ? [(SprintBenefitsStat, 0), (MoveSpeedFromAgilityStat, 0)] : Array.Empty<(uint, int)>(),
             // The client's getter (0x142b74a70) takes the player's own value over Character.ot's: 150, not 300.
-            .. Poe2Build.Is100 ? [(SprintTurnRateStat, MovesByDirection ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
+            .. Poe2Build.Is100 ? [(SprintTurnRateStat, RealSprint ? WasdSprintTurnRateSent : SprintTurnRate), (SprintTurnLimitStat, on && _sprintTurns ? 1 : 0)] : Array.Empty<(uint, int)>(),
         ];
     }
 }

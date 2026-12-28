@@ -12,7 +12,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class PlayerInputPoe2
 {
-    public const byte Gamepad = 2, Touch = 3, Wasd = 4;
+    public const byte Mouse = 1, Gamepad = 2, Touch = 3, Wasd = 4;
 
     /// <summary>C→S 0x200 (wire 0x21b on 1.0.1): u8 route, u8 the device used from now on.</summary>
     public const ushort DeviceId = 0x200;
