@@ -29,12 +29,14 @@ public sealed class Poe2AnimationClips
     /// <param name="ContactAt">Where each "contact" of <paramref name="Events"/> is (x, y: model space, world units; null
     /// for one without a position).</param>
     /// <param name="ContactRef">Its second point in the same way ("contact_ref"; null for one without).</param>
+    /// <param name="ContactUp">How high above the ground (world units) each of <paramref name="ContactAt"/> is; null in a file from before it was read.</param>
     /// <param name="Root">Its root motion: how far ahead (world units) the clip has its object, evenly spaced over its length.</param>
     /// <param name="At">Where its other named events are, in the same way ("at"; null in a file from before it was read).</param>
     /// <param name="Aims">When it takes the action's aim along to its target, of a clip that strikes: [from ms, to ms, degrees a second (0: at once), change].</param>
     public sealed record Clip(int Length, Dictionary<string, int[]>? Events = null, int[]? Trail = null, int[]? Slow = null,
         Pattern[]? Patterns = null, float[]?[]? ContactAt = null, float[]?[]? ContactRef = null, Move[]? Moves = null, Turn[]? Turns = null,
-        float[]? Root = null, double[][]? Aims = null, Dictionary<string, float[]?[]>? At = null)
+        float[]? Root = null, double[][]? Aims = null, Dictionary<string, float[]?[]>? At = null,
+        float?[]? ContactUp = null)
     {
         /// <summary>Where the n-th event of a name is; null when the data has no position for it.</summary>
         public StrikePlace? PlaceOf(string name, int n) => name == "contact" ? Strike(n)
@@ -513,6 +515,10 @@ public sealed class Poe2AnimationClips
 
         /// <summary>Where each contact of <see cref="ContactsSeconds"/> is, as <see cref="ContactAt"/>; empty for a sweep.</summary>
         public IReadOnlyList<StrikePlace?> ContactsAt { get; init; } = [];
+
+        /// <summary>How high above the ground each of <see cref="ContactsAt"/> is (<see cref="Clip.ContactUp"/>); empty when the data has none
+        /// or the AOFiles the monster may have differ.</summary>
+        public IReadOnlyList<float?> ContactsUp { get; init; } = [];
     }
 
     /// <summary>
@@ -562,7 +568,11 @@ public sealed class Poe2AnimationClips
                     return (null, part == pool
                         ? $"{key}: its AOFiles time it differently and the object names none"
                         : $"{key} is a 'then' chain whose parts time it differently (Game_POE2_ACT_THEN_FIRST=0)");
-                else if (!first.ContactsAt.SequenceEqual(t.ContactsAt)) first = first with { ContactAt = first.ContactAt == t.ContactAt ? t.ContactAt : null, ContactsAt = [] };
+                else
+                {
+                    if (!first.ContactsAt.SequenceEqual(t.ContactsAt)) first = first with { ContactAt = first.ContactAt == t.ContactAt ? t.ContactAt : null, ContactsAt = [] };
+                    if (!first.ContactsUp.SequenceEqual(t.ContactsUp)) first = first with { ContactsUp = [] };
+                }
             }
         return (first, null);
     }
@@ -760,6 +770,7 @@ public sealed class Poe2AnimationClips
             SweepExcludes = source == "sweep" ? [.. clip.Patterns!.Select(p => p.Excludes)] : [],
             ContactAt = source == "contact" ? clip.Strike(0) : null,
             ContactsAt = source == "contact" && clip.ContactAt is { } places ? [.. places.Select((_, n) => clip.Strike(n))] : [],
+            ContactsUp = source == "contact" ? clip.ContactUp ?? [] : [],
         }, null);
     }
 

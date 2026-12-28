@@ -558,4 +558,85 @@ public partial class MonsterSkillsPoe2Tests
     }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
+
+    // The Porcupine Crab: its attack is an empty action, whose spikes are another skill's projectiles.
+    const string CrabId = "Metadata/Monsters/QuillCrab/QuillCrab", CrabJson = """
+    {"monsters": [{"id":"Metadata/Monsters/QuillCrab/QuillCrab","name":"Porcupine Crab","tags":["ranged"],"skills":[
+      {"effect":2130,"id":"QuillCrabSpikeBurstEmptyAction","active":"empty_action_attack","castMs":1666,"levels":[[1,34906,43029]],"animation":"Snipe","role":"move","parts":["QuillCrabSpikeBurst"]},
+      {"effect":2131,"id":"QuillCrabSpikeBurst","active":"monster_projectile_weapon","castMs":1000,"levels":[[1,34907,43030]],"multiplier":-3000,"skillId":1000,"role":"part","projectile":{"id":"Metadata/Projectiles/Spike","speed":1500,"radius":2,"useTarget":false}}]}]}
+    """;
+
+    static bool IsTriggered(byte[] m, uint skillId, out ushort sequence)
+    {
+        sequence = 0;
+        if (m.Length < 19 || !m.AsSpan(0, 6).SequenceEqual(InstanceSkillsPoe2.TriggeredAction(First, skillId, 0, 0, 0).AsSpan(0, 6))
+            || BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)) != skillId) return false;
+        sequence = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(17));
+        return true;
+    }
+
+    [Fact]
+    public void An_empty_actions_projectile_is_started_as_an_action_of_its_own_and_its_hit_names_it()
+    {
+        var monster = Monster(CrabId, 220, maxAttack: 40, speed: 0, attackEffect: 0, attackLevels: [],
+            ranged: new Poe2Monsters.RangedSkill(2131, [[1, 34907, 43030]], "Metadata/Projectiles/QuillCrabSpike", 1750, 1, 0));
+        var kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Parse(CrabJson).Find(CrabId), monster)!;
+        var move = Assert.Single(kit.Moves);
+        Assert.Equal((MonsterMoveKind.Projectile, 0x102u, (uint?)0x103u), (move.Kind, move.SkillId, move.TriggeredSkillId));
+
+        var sent = Run(InWorld(true, monster with { Kit = kit }), 6);
+
+        double attack = sent.First(m => IsAction(m.Message, First, 0x102)).At;
+        var spikes = sent.Where(m => IsTriggered(m.Message, 0x103, out _)).ToList();
+        Assert.NotEmpty(spikes);
+        Assert.True(spikes[0].At > attack);
+        var hits = sent.Where(s => s.Message.Length > 2 && s.Message[0] == 0x01 && s.Message[1] == 0xcd).ToList();
+        Assert.NotEmpty(hits);
+        Assert.All(hits, h => Assert.Contains(spikes, t => IsTriggered(t.Message, 0x103, out ushort sequence) && t.At <= h.At
+            && IsProjectileHit(h.Message, First, sequence, InstanceSkillsPoe2.FirstDetachedClone)));
+    }
+
+    // Without a height the client starts a triggered projectile 138 units up; the clip's contact is 30 units up.
+    [Theory]
+    [InlineData(true, 100, 4)]
+    [InlineData(true, 200, 4)]      // the client scales it itself (use_scaled_contact_offset)
+    [InlineData(false, 200, 8)]
+    public void The_triggered_projectile_is_told_the_height_of_the_clips_contact(bool scales, int size, int height)
+    {
+        const string Ao = "Metadata/Monsters/QuillCrab/QuillCrab.ao";
+        var clips = Poe2AnimationClips.Parse("""
+        {"animations":{"Snipe":{"row":63,"second":false}},
+         "rigs":{"AO":{"amd":"rig.amd","clips":{"attack_02":{"length":1666,"events":{"contact":[968,1043]},"contactAt":[[0,-18.6],[0,-10]],"contactUp":[30,30]}}}},
+         "varieties":{"CRAB":{"aos":["AO"],"usesAnimationLength":true,"acts":{"Snipe":{"pool":[{"clip":"attack_02"}]}}}}}
+        """.Replace("AO\"", Ao + "\"").Replace("CRAB", CrabId));
+        var monster = Monster(CrabId, 220, maxAttack: 40, speed: 0, attackEffect: 0, attackLevels: [],
+            ranged: new Poe2Monsters.RangedSkill(2131, [[1, 34907, 43030]], "Metadata/Projectiles/QuillCrabSpike", 1750, 1, 0));
+        monster = monster with { Variety = monster.Variety! with { ModelSizeMultiplier = size } };
+        string json = scales ? CrabJson.Replace("\"multiplier\":-3000", "\"multiplier\":-3000,\"flags\":[\"use_scaled_contact_offset\"]") : CrabJson;
+        var session = InWorld(true, monster with { Kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Parse(json).Find(CrabId), monster)! });
+        session.AnimationClips = clips;
+
+        var spikes = Run(session, 6).Where(m => IsTriggered(m.Message, 0x103, out _)).ToList();
+
+        Assert.True(spikes.Count >= 2);     // one for each contact
+        Assert.All(spikes, s =>
+        {
+            Assert.NotEqual(0, BinaryPrimitives.ReadUInt16BigEndian(s.Message.AsSpan(19)) & 0x200);
+            // After the flags and the u32: the block's two flag bytes and the height.
+            Assert.Equal(new byte[] { 0x20, 0, 0, 0, 0, (byte)height }, s.Message[25..31]);
+        });
+    }
+
+    [Fact]
+    public void A_projectile_of_the_moves_own_starts_no_second_action()
+    {
+        var sling = new Poe2Monsters.RangedSkill(1732, [[1, 22044, 27480]], "Metadata/Projectiles/SlingUrchinProjectile", 2250, 2, -40);
+        var monster = Monster(ImpId, 220, ranged: sling, attackEffect: 1204, attackLevels: [[1, 21399, 26781, 26782, 26783, 26784, 26785, 26786]]);
+        Assert.All(monster.Kit?.Moves ?? Poe2MonsterSkills.Build(Table.Find(ImpId), monster)!.Moves, m => Assert.Null(m.TriggeredSkillId));
+
+        var sent = Run(InWorld(true, monster), 4);
+
+        Assert.Contains(sent, s => IsAction(s.Message, First, 0x102));
+        Assert.DoesNotContain(sent, s => s.Message.Length > 2 && BinaryPrimitives.ReadUInt16BigEndian(s.Message) == InstanceSkillsPoe2.TriggeredActionId);
+    }
 }

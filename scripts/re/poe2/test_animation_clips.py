@@ -265,7 +265,7 @@ class ActStatementsAndViews(unittest.TestCase):
 	metadata = "tail/rig.amd"
 	animations = '[ { "name": "attack_01", "events": [
 		{ "type": "StandardEventType", "time": 0.9, "name": "contact" },
-		{ "type": "StandardEventType", "time": 0.4967530369758606, "name": "contact", "position": [ 0.0, -323.27099609375, 0.0 ] },
+		{ "type": "StandardEventType", "time": 0.4967530369758606, "name": "contact", "position": [ 0.0, -323.27099609375, -30.0 ] },
 		{ "type": "StandardEventType", "time": 0.515625, "name": "bug_trigger", "position": [ 0.0, -434.5, 0.0 ] },
 		{ "type": "StandardEventType", "time": 0.8, "name": "bug_trigger", "position": [ 1.0, 2.0, 0.0 ], "contact_ref": [ 3.0, -4.5, 0.0 ] },
 		{ "type": "StandardEventType", "time": 0.7, "name": "bug_trigger" }, { "type": "StandardEventType", "time": 0.7, "name": "bang" } ] },
@@ -282,6 +282,8 @@ class ActStatementsAndViews(unittest.TestCase):
         self.assertEqual(rig["attack_01"]["events"]["contact"], [497, 900])
         self.assertEqual(rig["attack_01"]["contactAt"], [[0.0, -323.27099609375], None])
         self.assertNotIn("contactAt", rig["attack_02"])
+        self.assertEqual(rig["attack_01"]["contactUp"], [30.0, None])
+        self.assertNotIn("contactUp", rig["attack_02"])
         # A named event's place, with its second point; null for the time that has none.
         self.assertEqual(rig["attack_01"]["events"]["bug_trigger"], [516, 700, 800])
         self.assertEqual(rig["attack_01"]["at"], {"bug_trigger": [[0.0, -434.5], None, [1.0, 2.0, 3.0, -4.5]]})

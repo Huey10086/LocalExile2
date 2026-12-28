@@ -531,17 +531,29 @@ public sealed partial class InstanceSessionPoe2
                     var aimAt = player;
                     ushort shotSequence = s.SwingSequence;
                     int fired = 0;
-                    foreach (var (contact, place) in contacts.Select((c, n) => (c, n < places.Count ? places[n] : null))) Schedule(now + contact, t =>
+                    var ups = swing?.ContactsUp ?? [];
+                    foreach (var (contact, place, up) in contacts.Select((c, n) => (c, n < places.Count ? places[n] : null, n < ups.Count ? ups[n] : null))) Schedule(now + contact, t =>
                     {
                         if (!MonsterAlive(i)) return [];
                         var from = From(t);
                         var on = StillAhead(at, Aimed(aimAt), from);
+                        // An empty action's projectile is an action of its own at each contact, which the hits name (as Beira's ice spears):
+                        // its clones count from the first and it shares nothing with the other contacts.
+                        byte[][] shown = [];
+                        ushort named = shotSequence;
+                        if (move.TriggeredSkillId is uint part)
+                        {
+                            named = NextActionSequence(MonsterId(i));
+                            shown = [InstanceSkillsPoe2.TriggeredAction(MonsterId(i), part, named, on.X, on.Y, TriggeredPartFlags,
+                                height: up is { } high ? InstanceSkillsPoe2.ProjectileHeight(high * (move.TriggeredScales ? 1 : move.ActorScale)) : null)];
+                        }
+                        bool own = move.TriggeredSkillId is not null;
                         // The client's volley at each contact: its count, fan, range, steps and touch (Poe2MonsterVolley).
-                        if (LaunchVolley(i, Blow(1, move.MaxCells) with { Projectile = shot, ColdDot = move.ColdDot }, from, on, t, shotSequence,
-                            dot: move.Dot, contacts: contacts.Count, fired: fired, contactAt: place) is int released)
+                        if (LaunchVolley(i, Blow(1, move.MaxCells) with { Projectile = shot, ColdDot = move.ColdDot }, from, on, t, named,
+                            dot: move.Dot, contacts: own ? 1 : contacts.Count, fired: own ? 0 : fired, contactAt: place) is int released)
                         {
                             fired += released;
-                            return [];
+                            return shown;
                         }
                         double dx = on.X - from.X, dy = on.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
                         if (length == 0) (dx, dy, length) = (0, 1, 1);
@@ -549,9 +561,9 @@ public sealed partial class InstanceSessionPoe2
                         {
                             Monster = i, Attack = Blow(1, move.MaxCells) with { Projectile = shot, ColdDot = move.ColdDot },
                             X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = move.MaxCells + ShotOvershootCells, Release = t,
-                            Sequence = shotSequence, Dot = move.Dot,
+                            Sequence = named, Dot = move.Dot,
                         });
-                        return [];
+                        return shown;
                     });
                 }
                 break;

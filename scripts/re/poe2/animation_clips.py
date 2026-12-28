@@ -35,6 +35,8 @@ an ACT pool names, its length (ms) and:
 - "contactAt": the "position" (x, y: model space, world units) of each "contact" of "events", in the same order; null for
   one without a position or from the .amd; absent when none has one. It is where a geometry skill of origin 3 is centred
   (Poe2GeometryAttack.ContactCell);
+- "contactUp": how high above the ground (world units: the position's z, which counts down) each of "contactAt" is; absent when all are 0.
+  A triggered projectile has to be told it (S->C 0x1f9), or the client starts it 138 units up;
 - "at": the "position" of the other named events in the same way, {name: [place, ...]}, for each that has one (not of "footstep"), with its
   "contact_ref" behind it as [x, y, x2, y2] when it has that: where a triggered part of origin 3 is centred (the Crowbell's bell_attack_01:
   "geotrigger" 256 units ahead);
@@ -799,7 +801,7 @@ def rig(ao):
         if not exclude:
             for e, t in amd_events:
                 events.setdefault(e, []).append(t)
-        contact_at = [(t, None, None) for t in events.get("contact", [])]
+        contact_at = [(t, None, None, None) for t in events.get("contact", [])]
         trail, slow, moves, glides, turns, placed = None, None, [], [], [], {}
         for e in own:
             if not isinstance(e.get("time"), (int, float)):
@@ -811,7 +813,8 @@ def rig(ao):
                     at = e.get("position")
                     ref = e.get("contact_ref")
                     contact_at.append((ms, [float(at[0]), float(at[1])] if isinstance(at, list) and len(at) == 3 else None,
-                                       [float(ref[0]), float(ref[1])] if isinstance(ref, list) and len(ref) == 3 and any(ref) else None))
+                                       [float(ref[0]), float(ref[1])] if isinstance(ref, list) and len(ref) == 3 and any(ref) else None,
+                                       round(-float(at[2]), 2) + 0.0 if isinstance(at, list) and len(at) == 3 else None))
                 elif e["name"] != "footstep" and isinstance(at := e.get("position"), list) and len(at) == 3:
                     ref = e.get("contact_ref")
                     second = ref[:2] if isinstance(ref, list) and len(ref) == 3 and any(ref) else []
@@ -843,7 +846,7 @@ def rig(ao):
         for k, places in placed.items():     # one for each of the event's times, null for one without a place
             left = sorted(places, key=lambda c: c[0])
             at_of[k] = [left.pop(0)[1] if left and left[0][0] == ms else None for ms in events[k]]
-        contact_ref, contact_at = [ref for _, _, ref in contact_at], [at for _, at, _ in contact_at]
+        contact_ref, contact_up, contact_at = [c[2] for c in contact_at], [c[3] for c in contact_at], [c[1] for c in contact_at]
         if "slow_begin" in events and "slow_end" in events:
             slow = [events["slow_begin"][0], events["slow_end"][0]]
         patterns = []
@@ -864,7 +867,8 @@ def rig(ao):
                 **({"set": p["damage_statset_index"]} if isinstance(p.get("damage_statset_index"), int) else {}),
                 **({"stays": True} if p.get("move_with_initiator") is False or p.get("is_detached") else {})})
         clips[name] = {"length": clip_len, **({"events": events} if events else {}),
-                       **({"contactAt": contact_at} if any(contact_at) else {}), **({"at": at_of} if at_of else {}),
+                       **({"contactAt": contact_at} if any(contact_at) else {}),
+                       **({"contactUp": contact_up} if any(contact_up) else {}), **({"at": at_of} if at_of else {}),
                        **({"contactRef": contact_ref} if any(contact_ref) else {}), **({"trail": trail} if trail else {}),
                        **({"slow": slow} if slow else {}), **({"moves": sorted(moves, key=lambda m: m["from"])} if moves else {}),
                        **({"glides": sorted(glides, key=lambda g: g["from"])} if glides else {}),
