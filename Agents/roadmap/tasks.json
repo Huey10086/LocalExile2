@@ -2760,7 +2760,7 @@
     "title": "Retry the Flame Ruby hand-in after a disabled visit",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts. Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in plays the scene of the check.",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts. Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in plays the scene of the check. Without the later acts a hand-in that takes a quest item is refused whole (Zarka's three items and the Final Letter); before, its flag was set and the item stayed.",
     "task": "Meet Zarka with later acts disabled and return with the same character when enabled. Submit the hand-in twice.",
     "verify": "Verify the first visit preserves the ruby and eligibility. Exactly one enabled hand-in may consume the ruby and set its flags.",
     "files": [
@@ -2772,7 +2772,7 @@
     "suite": "Core",
     "needs": [],
     "done": true,
-    "proof": "Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A meeting without the later acts leaves the ruby with the player."
+    "proof": "Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts and Act2And3QuestsPoe2Tests.Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in passed on fb2ad5afa with the fix, client build 27643583, played on the server alone. Neither a meeting nor a hand-in without the later acts takes the ruby or sets a flag, and the hand-in with them takes it once."
   },
   {
     "id": "QUEST-29",
