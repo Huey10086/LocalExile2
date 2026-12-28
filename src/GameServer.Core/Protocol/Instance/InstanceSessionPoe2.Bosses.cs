@@ -227,10 +227,10 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in StartFight(i, b, at, player, now)) yield return m;
             yield break;
         }
-        // The arena: a player out of it for long resets the fight.
+        // The arena: a player out of it for long resets the fight. Behind a raised field he is in it, however far he stands.
         if (b.Script.Arena is { } arena)
         {
-            if (Distance(b.Spawn, player) > arena.RadiusCells)
+            if (Distance(b.Spawn, player) > arena.RadiusCells && !HeldInArena(i, player))
             {
                 if (double.IsNaN(b.OutSince)) b.OutSince = now;
                 else if (now - b.OutSince >= arena.ResetAfterSeconds)

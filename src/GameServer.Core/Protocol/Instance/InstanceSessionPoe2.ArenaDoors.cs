@@ -68,12 +68,18 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (boss, sides) in _arenaFights.ToList())
         {
             if (sides is not { } known || _playerLife <= 0) continue;
-            bool up = _objects[_arenaDoors[boss][0]].TransitionState == DoorClosed;
-            if (!up) sent.AddRange(RaiseArenaDoors(boss, Context(boss), now));
+            if (!FieldUp(boss)) sent.AddRange(RaiseArenaDoors(boss, Context(boss), now));
             else if (On(known.Out, Walk.Cell(now))) sent.AddRange(SetArenaDoors(boss, Context(boss), DoorOpen));
         }
         return sent;
     }
+
+    private bool FieldUp(int boss) => _objects[_arenaDoors[boss][0]].TransitionState == DoorClosed;
+
+    // Whether the raised field of a boss's fight holds a player at this cell in with him: then no distance is out of the arena (Draven's door is
+    // 105 cells from him, BossArenaPoe2's radius 75). Not with a field that is down, or that is a picture only.
+    private bool HeldInArena(int boss, (int X, int Y) player) =>
+        _arenaFights.GetValueOrDefault(boss) is { } sides && FieldUp(boss) && On(sides.In, player);
 
     private bool On(bool[] cells, (int X, int Y) at)
     {

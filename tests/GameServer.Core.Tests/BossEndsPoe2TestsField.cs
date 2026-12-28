@@ -51,7 +51,8 @@ public partial class BossEndsPoe2Tests
 
     static ServerObjectPoe2 FieldDoor(int y = DoorY) => new(InstanceSessionPoe2.BossForceFieldDoor, DoorX, y, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"]);
 
-    static Hall Enter(int player, int boss, int? pack = null, bool ground = true, int[]? doors = null, byte[]? level = null, bool next = false)
+    static Hall Enter(int player, int boss, int? pack = null, bool ground = true, int[]? doors = null, byte[]? level = null, bool next = false,
+        BossArenaPoe2? arena = null)
     {
         byte[] walk = [.. level ?? Enumerable.Repeat((byte)5, Side * Side)];
         for (int y = 0; y < Side; y++)
@@ -68,7 +69,7 @@ public partial class BossEndsPoe2Tests
             BossTable = table, FieldGrounds = ground ? [.. doors.Select(y => Field([walk, shots], y))] : [],
             WalkArea = Poe2Pathfinder.Area.FromGrid(walk, Side, Side), ShotGrid = (shots, Side, Side),
         };
-        session.OverrideBoss(Rootdredge, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [] }] });
+        session.OverrideBoss(Rootdredge, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [] }], Arena = arena });
         var hall = new Hall { Walk = walk, Shots = shots, Session = session };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return hall;
@@ -215,6 +216,51 @@ public partial class BossEndsPoe2Tests
         Assert.True(hall.Joined());
         hall.Session.PlaceFar(290, DoorY, 2.1);
         Assert.Equal([true], Blockages(Run(hall.Session, 2.15, 3)));
+    }
+
+    // Seen live on 2026-12-28: Draven's door is farther from him than the radius that ends his fight.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_player_held_at_the_field_is_not_out_of_the_arena(bool ground)
+    {
+        var hall = Enter(player: 290, boss: 320, ground: ground, arena: new() { RadiusCells = 40, ResetAfterSeconds = 2 });
+        Run(hall.Session, 0, 1);
+        Damage(hall.Session, 300, 1.05);
+        int life = hall.Session.MonsterLife(0);
+        Assert.InRange(life, 1, 999);
+        if (ground) hall.Hold(-127, 1.1);
+        else hall.Session.PlaceFar(DoorX + 5, DoorY, 1.1);      // nothing known of the ground: the radius alone
+        var sent = new List<byte[]>();
+        bool fights = true;
+        for (double t = 1.15; t < 12; t += 0.05)
+        {
+            sent.AddRange(hall.Session.Tick(t));
+            fights &= hall.Session.BossFighting(0);
+        }
+        Assert.InRange(hall.Session.PlayerCellAt(12).X, DoorX + 4, DoorX + 8);
+        Assert.Equal(ground, fights);
+        if (!ground) return;
+        Assert.Empty(Blockages(sent));
+        Assert.True(hall.Up);
+        Assert.False(hall.Joined());
+        Assert.InRange(hall.Session.MonsterLife(0), 1, life);
+    }
+
+    [Fact]
+    public void The_radius_still_ends_the_fight_of_a_player_who_was_put_outside()
+    {
+        var hall = Enter(player: 290, boss: 320, arena: new() { RadiusCells = 40, ResetAfterSeconds = 2 });
+        Run(hall.Session, 0, 1);
+        Damage(hall.Session, 300, 1.05);
+        hall.Session.PlaceFar(200, DoorY, 1.1);
+        Run(hall.Session, 1.15, 2.5);
+        Assert.True(hall.Session.BossFighting(0));
+        Assert.False(hall.Up);
+        Run(hall.Session, 2.55, 6);
+        Assert.False(hall.Session.BossFighting(0));
+        Assert.Equal(1000, hall.Session.MonsterLife(0));
+        Assert.True(hall.Joined());
     }
 
     [Fact]

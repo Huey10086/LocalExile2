@@ -314,6 +314,8 @@ Transitionable to 2 (S→C 0x2f9) for the fight of the nearest boss and back to 
   notice him by `MaxAgroRange`, often from outside the door (the Goblin Giant: 135 cells, the door 86 away; the Queen of Filth: 200 and 161).
   A field that closed at once would keep him out for good. What the real server does then is not in the client. His minions that are left
   outside are brought to him, as after a checkpoint's travel (ours too).
+- The radius that resets a fight (`BossArenaPoe2`, ours) does not count for a player whom the raised field holds in: Draven's is 75 cells and
+  his door stands 105 from him, so a player at the field for 8 s started the fight again and opened it (seen live on 2026-12-28).
 - The bosses' own `door_type` values are not in the client; the nearest boss of the area is the server's rule.
 - `BossForceFieldDoorVisuals` (G4_11_2) has no known trigger and is not served.
 
