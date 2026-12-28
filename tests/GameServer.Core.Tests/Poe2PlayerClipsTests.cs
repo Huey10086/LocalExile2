@@ -97,4 +97,33 @@ public sealed class Poe2PlayerClipsTests
 
     [Fact]
     public void AdditiveLayerComesFromTheAnimationRow() => Assert.True(Clips.KeyOf("ContagionPlayer")!.Value.Additive);
+
+    [Fact]
+    public void Bounded_rolling_slam_scales_both_contacts_and_locks_on_the_same_clock()
+    {
+        // The middle duration band of Rolling Slam in 1.0.1 includes the 1.69 s starter club swing.
+        var clips = Poe2PlayerClips.Parse("""
+        {
+          "animations":{"DoubleSlam":[1,false]},
+          "effects":{"RollingSlamPlayer":"DoubleSlam","OtherPlayer":"DoubleSlam"},
+          "stances":[["OneHandSword",false,null]],
+          "classes":{"Warrior":"warrior.act"},
+          "characters":{"warrior.act":{"OneHandSword":{"DoubleSlam":0}}},
+          "chains":[[[{"clip":"slam","min_duration":1.35,"max_duration":1.7}]]],
+          "clips":{"slam":{"length":1500,"contact":[553,1150],"lock":[[262,575],[625,1141]]}}
+        }
+        """);
+        var (timing, gap) = clips.Contact("Warrior", "RollingSlamPlayer", 0, null, 1.69);
+        Assert.Null(gap);
+        Assert.NotNull(timing);
+        Assert.Equal(2, timing.Contacts.Length);
+        Assert.Equal(1.69 * 553 / 1500, timing.Contacts[0], 6);
+        Assert.Equal(1.69 * 1150 / 1500, timing.Contacts[1], 6);
+        var (locks, reason) = clips.LockWindows("Warrior", "RollingSlamPlayer", 0, null, 1.69);
+        Assert.Null(reason);
+        Assert.NotNull(locks);
+        Assert.Equal(1.69 * 1141 / 1500, locks[1].To, 6);
+        Assert.Null(clips.Contact("Warrior", "OtherPlayer", 0, null, 1.69).Timing);
+        Assert.Null(clips.Contact("Warrior", "RollingSlamPlayer", 0, null, 1.7).Timing);
+    }
 }

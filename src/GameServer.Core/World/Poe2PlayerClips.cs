@@ -195,7 +195,7 @@ public sealed class Poe2PlayerClips
             double d = part is [{ Hand: > 0 and var hand }, ..] && durationOfHand is not null
                 ? durationOfHand((Poe2AttackTime.HandTag)hand) : durationSeconds;
             if (!(d > 0) || !double.IsFinite(d)) return (null, "no action duration");
-            var (t, gap) = PartTiming(part, d);
+            var (t, gap) = PartTiming(effectId, part, d);
             if (t is null) return (null, $"{where}: {gap}");
             if (first is null) first = t;
             else if (!first.Contacts.SequenceEqual(t.Contacts, Close))
@@ -235,7 +235,7 @@ public sealed class Poe2PlayerClips
         (double From, double To)[]? first = null;
         foreach (var part in chain)
         {
-            var (passing, gap) = Passing(part, durationSeconds);
+            var (passing, gap) = Passing(effectId, part, durationSeconds);
             if (passing is null) return (null, $"{where}: {gap}");
             foreach (var (_, clip) in passing)
             {
@@ -256,7 +256,7 @@ public sealed class Poe2PlayerClips
         a.Length == b.Length && a.Zip(b).All(p => Math.Abs(p.First.From - p.Second.From) < 1e-6 && Math.Abs(p.First.To - p.Second.To) < 1e-6);
 
     // The pool entries that pass the duration (0x141e64460), or a gap.
-    (List<(Entry Entry, Clip Clip)>?, string?) Passing(Entry[] pool, double duration)
+    (List<(Entry Entry, Clip Clip)>?, string?) Passing(string effectId, Entry[] pool, double duration)
     {
         var passing = new List<(Entry Entry, Clip Clip)>();
         foreach (var e in pool)
@@ -271,14 +271,21 @@ public sealed class Poe2PlayerClips
         if (passing.Any(p => p.Entry.Other)) return (null, $"ACT modifier not modelled on {passing.First(p => p.Entry.Other).Entry.Clip}");
         // Below natural speed the Actor clamps when its resource's slow_animations_go_to_idle (+0x102) is set
         // (0x141e66400); Character.ot names no value, and the field's default (registration 0x141e4ab50) is not read.
-        if (passing.Any(p => duration > p.Clip.Length / 1000.0))
+        // For Rolling Slam the middle clip explicitly covers 1.35 to 1.70 seconds even
+        // though the clip lasts 1.50 seconds. Use the action clock for the selected
+        // bounded, multi-contact variant, keeping hits and cancellation windows aligned.
+        // This local timing model is not a measurement of the client's idle policy.
+        bool stretchSlam = effectId == "RollingSlamPlayer" && passing.Count == 1
+            && passing[0].Entry is { MinDuration: not null, MaxDuration: not null }
+            && passing[0].Clip.Contacts.Length >= 2;
+        if (!stretchSlam && passing.Any(p => duration > p.Clip.Length / 1000.0))
             return (null, "the clip would play below natural speed (the character's slow_animations_go_to_idle default is not read)");
         return (passing, null);
     }
 
-    (ActionTiming?, string?) PartTiming(Entry[] pool, double duration)
+    (ActionTiming?, string?) PartTiming(string effectId, Entry[] pool, double duration)
     {
-        var (passing, gap) = Passing(pool, duration);
+        var (passing, gap) = Passing(effectId, pool, duration);
         if (passing is null) return (null, gap);
         var timings = passing.Select(p => Timing(p.Entry, p.Clip, duration)).ToList();
         if (timings.Any(t => t is null)) return (null, $"{passing[timings.FindIndex(t => t is null)].Entry.Clip} has no contact event");
