@@ -233,6 +233,7 @@ public sealed partial class InstanceSessionPoe2
         bool slotted = IsSlottedTab(into);
         var sub = SubStashOf(into);
         var target = slotted ? SlotTarget(into, entry, maxStack) : sub is not null ? SubStashFree(sub, entry) : null;
+        if (slotted && target is null) return MoveIntoSlots(from, entry, into, maxStack);
         bool room = slotted || sub is not null ? target is not null : TabHolds(into, entry.Item.TypeHash) && (into.FreeCell(entry.Width, entry.Height) is not null
             || maxStack > 1 && into.Items.Where(e => e.Item.TypeHash == entry.Item.TypeHash).Sum(e => Math.Max(0, maxStack - e.Item.StackSize)) >= entry.Item.StackSize);
         if (!room || from.Remove(itemId) is not { } removed) return [];

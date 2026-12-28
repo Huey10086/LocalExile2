@@ -1167,4 +1167,16 @@ public class StashTabsPoe2Tests
         session.Handle(Colour(5, 0x778899), 1);                             // and one is changed without the other
         Assert.Equal([0x112233u, 0x778899u], session.BoughtStashTabs.Select(t => t.Colour));
     }
+
+    [Fact]
+    public void A_deposit_larger_than_the_slots_room_fills_the_slot_and_goes_on_into_the_spare_stack()
+    {
+        // The slot holds 35 of 40 and the spare cell 30 of 40: fifteen units of room for the twelve.
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashTabsPoe2.CurrencyStash, "Currency")],
+            stash: [new(Tab4, 14, 0, Wisdom.Hash, 35), new(Tab4, 27, 0, Wisdom.Hash, 30)], items: [new(Main, 0, 0, Wisdom.Hash, 12)]);
+        session.Handle(new LoginWriter().U16(InstanceStashPoe2.QuickDepositId).U8(0).U16(4).U32(session.MainInventory.Single().Id).U8(0).U16(0).U32(0).U32(0).ToArray(), 1);
+        Assert.Equal([new SavedItem(Tab4, 14, 0, Wisdom.Hash, 40), new SavedItem(Tab4, 27, 0, Wisdom.Hash, 37)], session.SavedStash.OrderBy(s => s.X));
+        Assert.Empty(session.MainInventory);
+    }
 }

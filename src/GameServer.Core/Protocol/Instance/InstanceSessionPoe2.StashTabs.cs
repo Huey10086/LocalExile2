@@ -247,4 +247,40 @@ public sealed partial class InstanceSessionPoe2
                 ?? spares.FirstOrDefault(s => tab.Overlaps((byte)s.X, (byte)s.Y, 1, 1).Count == 0 && Takes(s));
         return target is null ? null : ((byte)target.X, (byte)target.Y);
     }
+
+    // A stack that no single slot takes whole (SlotTarget), whole or not at all: what its own slot has room for goes there, the rest
+    // onto the spare slots with its type, then into free spare ones. The removal, then each cell's change (0xde), saved.
+    private IReadOnlyList<byte[]> MoveIntoSlots(Poe2Inventory from, Poe2Inventory.Entry entry, Poe2Inventory into, int maxStack)
+    {
+        if (StashTypeOf(into) is not byte type || !TabHolds(into, entry.Item.TypeHash)
+            || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } itemType)
+            return [];
+        int Room(Poe2StashLayouts.Slot s) => entry.Width > s.Width || entry.Height > s.Height ? 0
+            : into.Overlaps((byte)s.X, (byte)s.Y, entry.Width, entry.Height) switch
+            {
+                [] => maxStack,
+                [var there] when there.Item.TypeHash == entry.Item.TypeHash => Math.Max(0, maxStack - there.Item.StackSize),
+                _ => 0,
+            };
+        var own = _stashLayouts.SlotOf(type, itemType.Id);
+        var spares = _stashLayouts.SpareSlots(type).Where(s => s != own).ToList();
+        bool Free(Poe2StashLayouts.Slot s) => into.Overlaps((byte)s.X, (byte)s.Y, 1, 1).Count == 0;
+        var moved = IsMerchantTab(into) ? entry.Item : Unlisted(from, entry.Item);   // as MoveWhole
+        int left = entry.Item.StackSize;
+        var parts = new List<(Poe2StashLayouts.Slot Slot, int Count)>();
+        foreach (var slot in (own is null ? [] : new[] { own }).Concat(spares.Where(s => !Free(s))).Concat(spares.Where(Free)))
+        {
+            if (left == 0) break;
+            if (Math.Min(left, Room(slot)) is not (> 0 and var count)) continue;
+            parts.Add((slot, count));
+            left -= count;
+        }
+        if (left > 0 || parts.Count == 0 || from.Remove(entry.Id) is not { } removed) return [];
+        var sent = new List<byte[]> { removed };
+        foreach (var (slot, count) in parts)
+        {
+            if (into.Place(moved with { StackSize = (ushort)count }, entry.Width, entry.Height, (byte)slot.X, (byte)slot.Y, maxStack) is { } placed) sent.Add(placed.Change);
+        }
+        return [.. sent, .. ItemsChangedInto(into, entry.Item)];
+    }
 }

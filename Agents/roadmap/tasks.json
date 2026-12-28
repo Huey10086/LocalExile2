@@ -6400,7 +6400,7 @@
     "title": "Resolve a currency deposit with room in both dedicated and spare cells",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one. A Ctrl + click deposit into a currency tab moves a stack whole or not at all: 12 units are refused when the own slot has room for 5 and the spare stack for 10, and nothing moves. Expected: the own slot is filled first and the rest goes onto the spare stack. Stacks of an ordinary tab are already topped up that way.",
+    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one. StashTabsPoe2Tests.A_deposit_larger_than_the_slots_room_fills_the_slot_and_goes_on_into_the_spare_stack plays the scene of the check. A stack that one cell takes whole still goes there whole; only a larger one is divided, own slot first, and one that does not fit in all of them stays in the bag. The order is inferred.",
     "task": "Partially fill the dedicated slot and a matching spare stack. Deposit a quantity larger than the dedicated capacity but within the combined space.",
     "verify": "Check priority and remainder placement against the slot limits. Reconcile the bag and both cells after reopening.",
     "files": [
@@ -6412,8 +6412,8 @@
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "StashTabsPoe2Tests.A_deposit_larger_than_the_slots_room_fills_the_slot_and_goes_on_into_the_spare_stack passed on fb2ad5afa with the fix and the test added, client build 27643583, played on the server alone. Of 12 units 5 fill the own slot, 7 go onto the spare stack, and the bag is empty."
   },
   {
     "id": "TRADE-27",
