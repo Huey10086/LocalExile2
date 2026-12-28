@@ -19,12 +19,13 @@ public class WasdSprintPoe2Tests
         return writer.U8(0).ToArray();
     }
 
+    // Not with WASD: a client that has named no input mode. Click-to-move is in ClickSprintPoe2Tests.
     static InstanceSessionPoe2 InWorld(bool wasd = true)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
             Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))));
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
-        session.Handle([0, 0x62, 0, wasd ? (byte)1 : (byte)0], 0);
+        if (wasd) session.Handle([0, 0x62, 0, 1], 0);
         session.Tick(0);
         return session;
     }
@@ -338,7 +339,7 @@ public class WasdSprintPoe2Tests
     }
 
     [Fact]
-    public void Click_to_move_has_no_run_out()
+    public void Without_a_named_input_mode_there_is_no_run_out()
     {
         var session = InWorld(wasd: false);
         session.Handle(Move(180, 0), 0);

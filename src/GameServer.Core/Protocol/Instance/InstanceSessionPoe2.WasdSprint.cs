@@ -10,7 +10,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// cuts that short, so a direction pressed then is answered when it is over; a stop never moves it and is answered at once.
 /// Measured on the 1.0.1 client and on recordings of the real game (2026-12-25); the run-out's rules also in the WaystoneWorks
 /// 0.5.5h notes (docs/protocol/movement.md, "Coasting after a sprint"). Measured with WASD; that a gamepad is the same is
-/// taken from the client's code, which asks for no device there. Click-to-move sprints as before.
+/// taken from the client's code, which asks for no device there. Nor does it for click-to-move, where the client itself makes the way:
+/// each frame it has is_sprinting and the key is held, it goes from the player to the cursor and sends that as a direction, 0x63
+/// (27643583: 0x1401d9ab0; seen live 2026-12-28).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -36,6 +38,9 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How long the run-out lasts and how far it goes, from the walking speed to a stop: 1.1 s and 23 to 25 cells on two
     /// recordings of the real 1.0.1 game (2026-12-25).</summary>
     public const double SprintCoastSeconds = 1.1, SprintCoastCells = 23;
+
+    // Whether the client is told of the key and makes the sprint itself. A client that has named no input mode gets the stats alone.
+    private bool RealSprint => MovesByDirection || ClicksToMove;
 
     private bool _sprintKeyShown;            // the key as the client was last told it
 
@@ -80,9 +85,9 @@ public sealed partial class InstanceSessionPoe2
     private void BeginWasdSprint(double rolledAt, double rollSeconds)
     {
         (_sprintRollBegan, _sprintRollSeconds) = (rolledAt, rollSeconds);
-        (_sprintTurns, _sprintFast, _sprintHeldOn, _sprintLetGo) = (!MovesByDirection, !MovesByDirection, MovesByDirection, false);
+        (_sprintTurns, _sprintFast, _sprintHeldOn, _sprintLetGo) = (!RealSprint, !RealSprint, RealSprint, false);
         // A hit fells him once the least time is over.
-        if (MovesByDirection) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + WasdSprintLeastAfterRoll);
+        if (RealSprint) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + WasdSprintLeastAfterRoll);
     }
 
     // The next step of the sprint's stats, and the end of its least time.
@@ -135,7 +140,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void BeginCoast((double X, double Y) way, double now)
     {
-        if (!MovesByDirection || way == (0, 0) || _playerLife <= 0 || RollKeepsMove(now) || PlayerStunBlocks(now)) return;     // a new roll goes its own way
+        if (!RealSprint || way == (0, 0) || _playerLife <= 0 || RollKeepsMove(now) || PlayerStunBlocks(now)) return;     // a new roll goes its own way
         var at = Walk.Cell(now);
         _coast = new(at, way, now);
         (_coastMove, _coastSeen) = (null, null);
