@@ -8765,8 +8765,8 @@
     "test": "GamepadSkillBarPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GamepadSkillBarPoe2Tests.A_gamepad_targeting_option_is_saved_and_comes_back passed for every option on 023e9068, client build 27643583, read from the client and played on the server alone. The client picks the target alone; the values are in poe2-client-messages.md."
   },
   {
     "id": "CLIENT-36",
