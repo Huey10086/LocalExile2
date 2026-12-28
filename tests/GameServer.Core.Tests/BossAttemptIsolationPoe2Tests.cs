@@ -90,8 +90,8 @@ public partial class BossResetPoe2Tests
         var s = InWorld(new BossScriptPoe2 { Immobile = true });
         Run(s, 0, 1);
         var apply = typeof(InstanceSessionPoe2).GetMethod("SpellAddDot", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        object[] args = [0, "ignite", 50d, 20d, 1d, "ignited",
-            .. Enumerable.Repeat(Type.Missing, apply.GetParameters().Length - 6)];
+        object[] args = [0, "ignite", Poe2DamageType.Fire, 50d, 20d, 1d, "ignited",
+            .. Enumerable.Repeat(Type.Missing, apply.GetParameters().Length - 7)];
         _ = ((IEnumerable<byte[]>)apply.Invoke(s, args)!).ToList();
         Run(s, 1.05, 2);
         Assert.True(s.MonsterLife(0) < 1000);

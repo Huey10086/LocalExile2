@@ -29,10 +29,12 @@ public static class Poe2Areas
 
     // The campaign audit found tile placement failures on specific seed-1 and
     // seed-2 layouts.
+    // Noble Terraces generates, but its seed-1 entrance cannot reach the boss exit.
     // Auth chooses the seed before issuing the ticket, so the client and Gateway agree.
     public static uint CampaignSeed(ushort hash, uint configured) => (hash, configured) switch
     {
         (0xfed3, 1) => 2, // G4_8b
+        (0x818b, 1) => 2, // G5_15
         (0xcdd8, 1 or 2) => 3, // G6_6_2
         (0xb4c4, 2) => 1, // G4_2_2
         (0x72a2, 2) => 1, // G4_3_2
