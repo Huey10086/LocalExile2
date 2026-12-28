@@ -156,7 +156,7 @@ public sealed partial class InstanceSessionPoe2
         bool asBuilt = Equipment.All(e => e.Key == Poe2Equipment.Weapon1Row || e.Value.Items.Count == 0)
             && !_handsWorn.Reflection && _handsWorn.SwordLevels == 0 && _weaponAura == default && _weaponUtility == null
             && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
-            && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
+            && !EquipmentModifiers().Any(m => m.Key == 0) && !WornGemLevels().Any() && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         _skillsRemade = true;
         var sheet = CurrentSheet();
@@ -263,13 +263,13 @@ public sealed partial class InstanceSessionPoe2
         // The off-hand grant has a different actor id, so equipping a sceptre keeps the wand spell.
         var offHand = Poe2Equipment.IsSceptre(OffHand) && Poe2StartingSkills.Granted(OffHand, _gemTable) is { } grant
             ? grant with { Id = Poe2StartingSkills.OffHandGrantedSkillId }
-            : BucklerGrant(hand);
+            : BucklerGrant(hand) ?? OffHandGrant(hand);
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
             Poe2StartingSkills.WeaponGrantedSkillId, Poe2StartingSkills.OffHandGrantedSkillId };
         return
         [
             // The roll does not depend on the hands: its record stays as it was last sent (InstanceSessionPoe2.DodgeDistance.cs).
-            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : WithWeaponAura(s)),
+            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : WithGear(s)),
             .. reflection is not null ? new[] { reflection } : [],
             .. offHand is not null ? new[] { offHand } : [],
             .. (_player.Skills ?? []).Where(s => !startingIds.Contains(s.Id))
@@ -322,9 +322,11 @@ public sealed partial class InstanceSessionPoe2
             }
             if (beforeCraft is null || !beforeCraft.SequenceEqual(CurrentSheet().Stats))
                 statsOnly.AddRange(EquipmentStatsMessages());
+            statsOnly.AddRange(GearSkillsChanged());
             return statsOnly;
         }
         _handsWorn = hands;
+        _gearSkills = ReadGearSkills();
         _basicChain = null;
         var messages = new List<byte[]>();
         // Retire the previous weapon's summons before its id is re-used by a new skill.
@@ -408,6 +410,7 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, _weaponSet), InstanceEquipmentPoe2.WeaponSetAnswered()];
         NoteWeaponSetPassives();   // wave 101
         _weaponSet = set;
+        foreach (var finisher in _finishers.Values) finisher.Count = 0;
         _player = _player with { WeaponSet = set };
         _onWeaponSet?.Invoke(set);
         if (measure is not null) MeasureLoadout();

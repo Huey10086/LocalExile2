@@ -5,12 +5,17 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
+// These suites change global serialization switches. Other tests read them while building monster skills.
+[CollectionDefinition(nameof(Poe2SkillRecordStats), DisableParallelization = true)]
+public sealed class SkillRecordSwitchesCollection { }
+
 /// <summary>
 /// GeometryAttack and GeometrySpell (PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape";
 /// Steam build 26744644): a geometry skill's record carries its stat set and skill_behaviour_variation (the client's
 /// Geometry action finds its row by it, 0x141999054), and the server hits in the shape the client collects its targets in
 /// (Poe2GeometryAttack: 0x14199ead0 places it, 0x14199c890 collects).
 /// </summary>
+[Collection(nameof(Poe2SkillRecordStats))]
 public class GeometryAttackPoe2Tests
 {
     // Client stat keys (Stats.datc64 row + 1), as the client's code passes them.

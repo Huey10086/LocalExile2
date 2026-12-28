@@ -56,7 +56,8 @@ public sealed partial class InstanceSessionPoe2
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
             || !_gems.TryGetValue((byte)slot, out var g) || Poe2SkillKinds.Of(g.Gem.Effect.Id) is not { } info) return null;
-        return (g.Gem, g.Level, GemCombat(skillId) ?? new Poe2Gems.Combat(0, 0, []), info);
+        var combat = InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), SupportsOf((byte)slot), 0, out int level);
+        return (g.Gem, level, combat ?? new Poe2Gems.Combat(0, 0, []), info);
     }
 
     // The minion level of a gem's level (gems.json "minionLevel"), the player's without one.
@@ -69,12 +70,22 @@ public sealed partial class InstanceSessionPoe2
         variety != Poe2Monsters.UnearthMinion ? MinionOf?.Invoke(variety, level)
         : _minionType?.Level == level ? _minionType : _minionAt?.Invoke(level);
 
+    // The most levels a socketed gem's minions are registered above its own for.
+    private const int MostGearLevels = 15;
+
     // Register levels a cut or upgrade can reach too: late registration is not known to work (wave 51).
     private IEnumerable<(string Variety, int Level)> SkillMinionLevels()
     {
-        foreach (var (gem, level) in _gems.Values)
+        foreach (var (slot, (gem, level)) in _gems)
             if (SummonedVariety(gem) is { } variety)
-                yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
+            {
+                var original = gem.At(level)?.Combat;
+                yield return (variety, MinionLevelOf(original ?? new Poe2Gems.Combat(0, 0, [])));
+                if (_supports.ContainsKey(slot) && GemCombat(InstanceGemsPoe2.FirstGemSkillId + slot) is { } raised)
+                    yield return (variety, MinionLevelOf(raised));
+                if (EquippedLevel(gem, level) is var eq && eq != level && gem.At(eq)?.Combat is { } worn)
+                    yield return (variety, MinionLevelOf(worn));
+            }
 
         const string effect = "SummonSkeletalWarriorsPlayer";
         if (_itemTypesByHash.Values.Any(t => t.Grants?.Id == effect && Poe2Equipment.IsSceptre(t))
@@ -85,6 +96,11 @@ public sealed partial class InstanceSessionPoe2
             yield return (skeleton, MinionLevelOf(summon));
         }
         if (_gemTable.UncutGems.Count == 0) yield break;
+        // The levels other equipment can add to a socketed gem while in the area.
+        foreach (var (gem, level) in _gems.Values)
+            if (SummonedVariety(gem) is { } variety)
+                foreach (var row in gem.Levels.Where(l => l.GemLevel > level && l.GemLevel <= level + MostGearLevels))
+                    if (row.Combat is { } combat) yield return (variety, MinionLevelOf(combat));
         foreach (var gem in _gemTable.Gems)
         {
             if (gem.Kind is not (Poe2Gems.SkillKind or Poe2Gems.SpiritKind)

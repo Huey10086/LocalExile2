@@ -43,11 +43,6 @@ public sealed partial class InstanceSessionPoe2
         return speed == 0 ? ms : Math.Max(1, (int)Math.Round(ms * 100d / Math.Max(1, 100 + speed)));
     }
 
-    private GrantedSkillPoe2 WithWeaponAura(GrantedSkillPoe2 skill) =>
-        _weaponAura.Speed != 0 && skill.Spell is { } spell
-            ? skill with { Spell = spell with { AttackMs = WeaponAuraTime(spell.AttackMs) } } : skill;
-
-
     private void RefreshWeaponEffects()
     {
         var main = WornType(Poe2Equipment.MainRow(_weaponSet));

@@ -30,6 +30,23 @@ sealed class OuterBuffer(TerrainCache files, LevelRandom rng, OuterBuffer.View g
         public bool CheckGrounds { get => map.CheckGrounds; set => map.CheckGrounds = value; }
     }
 
+    public bool NobleTerraces { get; init; }
+
+    // At the Terraces harbour the spread replaces deep water with harbour water.
+    // The straight tile on the border still has the original water corners. Retain
+    // every other part of the requested key, including edge points and heights.
+    static bool TerracesWaterEdge(TileKey requested, TileKey border, string edge)
+    {
+        const string harbour = "Metadata/Terrain/Oriath/Domes/Harbour/";
+        if (edge != harbour + "DomesCoastalCliffs.et" && edge != harbour + "DomesSeawall.et") return false;
+        var corrected = requested.Clone();
+        for (int i = 0; i < 4; i++)
+            if (corrected.Grounds[i] == harbour + "DomesHarbourWater.gt" &&
+                border.Grounds[i] == harbour + "DomesOceanDeepwater.gt")
+                corrected.Grounds[i] = border.Grounds[i];
+        return !corrected.Equals(requested) && corrected.Equals(border);
+    }
+
     int W => grid.Width;
     int H => grid.Height;
 
@@ -193,6 +210,11 @@ sealed class OuterBuffer(TerrainCache files, LevelRandom rng, OuterBuffer.View g
         foreach (int c in first) (key.Grounds[c], key.Heights[c]) = (g0, (sbyte)(h0 - low));
         foreach (int c in second) (key.Grounds[c], key.Heights[c]) = (g1, (sbyte)(h1 - low));
         var list = store.Candidates("", key);
+        if (list.Count == 0 && NobleTerraces && TerracesWaterEdge(key, rotated, type.Path))
+        {
+            list = store.Candidates("", rotated);
+            if (list.Count > 0) notes.Add($"Terraces harbour continuation at ({x}, {y})");
+        }
         if (list.Count == 0)
         {
             if (type.N0 != 0) throw new NotSupportedException("outer buffer edge tiles with heights (edge +0x4c) are not ported");
