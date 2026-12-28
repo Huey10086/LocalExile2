@@ -49,9 +49,10 @@ public sealed class Poe2CosmeticLooks
 
     /// <summary>One cosmetic's look (by its MtxTypes / MTXTypeGameSpecific HASH32): ItemVisualIdentity and
     /// ItemVisualEffect HASH16s (0 for none), the slot groups it fits, its stats (client keys = Stats row + 1) and,
-    /// for a pet, the pet's object type.</summary>
+    /// for a pet, the pet's object type. Unsupported: its models are still PoE1's, fitted to PoE1's bodies (mtx_looks.py): on a
+    /// PoE2 character they sit inside the body (Abyssal Lich Body Armour, live 2026-12-25), so they are not drawn.</summary>
     public sealed record Look(uint Hash, ushort Visual, ushort Effect, IReadOnlyList<int> Groups,
-        IReadOnlyList<(uint Key, int Value)> Stats, PetType? Pet = null);
+        IReadOnlyList<(uint Key, int Value)> Stats, PetType? Pet = null, bool Unsupported = false);
 
     readonly Dictionary<byte, Slot> _slots;
     readonly Dictionary<uint, Look> _looks;
@@ -83,7 +84,7 @@ public sealed class Poe2CosmeticLooks
     /// <summary>The look and slot of a worn cosmetic when it fits the slot (its groups name the slot's group, or it
     /// lists none), else null.</summary>
     public (Slot Slot, Look Look)? Worn(byte slot, uint hash) =>
-        SlotOf(slot) is { } s && Of(hash) is { } l && (l.Groups.Count == 0 || l.Groups.Contains(s.Group)) ? (s, l) : null;
+        SlotOf(slot) is { } s && Of(hash) is { Unsupported: false } l && (l.Groups.Count == 0 || l.Groups.Contains(s.Group)) ? (s, l) : null;
 
     /// <summary>
     /// The model's records dressed in the worn cosmetics (MicrotransactionSlot Id â†’ MtxTypes HASH32): a skin or
@@ -187,6 +188,6 @@ public sealed class Poe2CosmeticLooks
             (ushort)(l.TryGetProperty("effect", out var e) ? e.GetInt32() : 0),
             l.TryGetProperty("groups", out var gs) ? [.. gs.EnumerateArray().Select(x => x.GetInt32())] : [],
             l.TryGetProperty("stats", out var sts) ? [.. sts.EnumerateArray().Select(x => ((uint)x[0].GetInt32(), x[1].GetInt32()))] : [],
-            pet);
+            pet, l.TryGetProperty("unsupported", out var un) && un.ValueKind == JsonValueKind.True);
     }
 }
