@@ -1349,7 +1349,7 @@ partial class Program
             count = run.PackCells(count);
         }
         return Poe2MonsterPacks.Place(packs, walkable, layout.Width, layout.Height, count, [spawn, .. exits.Select(e => (e.GridX, e.GridY)), .. clear ?? []],
-            random, packOf, packRows, Poe2IntroClear.KeepOut([.. layout.Objects ?? [], .. layout.QuestTiles], walkable, layout.Width, layout.Height),
+            random, packOf, packRows, Poe2PacksKeepOut(layout, Poe2IntroClear.KeepOut([.. layout.Objects ?? [], .. layout.QuestTiles], walkable, layout.Width, layout.Height)),
             variety => Poe2Varieties.Value.GetValueOrDefault(variety)?.Body.Size ?? 0, companions, monsters);
     }
 
