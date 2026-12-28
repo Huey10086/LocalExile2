@@ -321,6 +321,7 @@ partial class Program
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 var serverObjects = Poe2AreaServerObjects(remote, area,
                     Poe2WithTileNpcs(remote, area, Poe2WithQuestObjects(remote, area, objects, layout), layout), areaRow?.Level);   // wave 102; the tiles' glyphs
+                serverObjects = Poe2SwitchDoors.Served(serverObjects, Poe2SwitchesUsed(instanceKey));
                 // Before anybody reads the walk grid: the player's walk, the monsters' and minions', the packs, the drops and the chests.
                 layout = Poe2ClosedBySent(remote, Poe2AreaId(area), layout, serverObjects);
                 if (tour is null)
@@ -374,7 +375,10 @@ partial class Program
                     [.. monsters.Where(m => !m.Dormant).Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY)), .. chests.Select(c => (c.GridX, c.GridY))])];
                 // What was placed since the level's own were closed, before the session takes the grids.
                 layout = Poe2ClosedByPlaced(remote, Poe2AreaId(area), layout, serverObjects.Skip(levels), ServerLevelsPoe2.ClosingOf, Environment.GetEnvironmentVariable("Game_POE2_SENT_HULLS"));
-                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled);
+                // The last: opening a door writes into the grids the session reads. The packs were drawn on the open ground, behind the door too.
+                (layout, serverObjects, var doorGrounds) = Poe2ClosedByDoors(layout, serverObjects, ServerLevelsPoe2.HullOf, tour is null && Poe2QuestBlocking.Enabled);
+                // The arenas' fields come and go in the same grids: a second copy would leave the doors' ground in the first.
+                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled, own: doorGrounds.Count > 0);
                 walkable = layout.Walkable ?? walkable;
                 serverObjects = Poe2ArenaTests.WithPassed([.. serverObjects], Poe2ArenaTests.In(Poe2AreaId(area), objects), questFlagSet);
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
@@ -444,6 +448,8 @@ partial class Program
                     entered: rescue is null)
                 {
                     ClientDevice = (byte)opening.Flag,
+                    DoorGrounds = doorGrounds, SwitchesUsedBefore = Poe2SwitchesUsed(instanceKey),
+                    OnSwitchUsed = type => Poe2UsedSwitches[(instanceKey, type)] = true,
                     StashLayouts = Poe2StashLayoutTable.Value,
                     Mods = Poe2Mods,
                     EssencePrisons = Poe2PlacedPrisons.GetValueOrDefault(instanceKey) ?? [],

@@ -6,16 +6,17 @@ partial class Program
 {
     /// <summary>The ground that the force fields of the bosses' arenas close during the fight (InstanceSessionPoe2.ArenaDoors.cs), still open. The session
     /// gets grids of its own, for a generated level's serve other sessions too: who enters again finds them open, as his fight starts again.
-    /// A door whose Hull is unknown here, or any with the blockers off (Game_POE2_QUEST_BLOCKERS=0), gets no field: both sides leave the ground open.</summary>
+    /// A door whose Hull is unknown here, or any with the blockers off (Game_POE2_QUEST_BLOCKERS=0), gets no field: both sides leave the ground open.
+    /// <paramref name="own"/>: the layout's grids are the session's already (Poe2ClosedByDoors made them), and what opens a door writes into them.</summary>
     internal static (ServerLevelsPoe2.AreaData Layout, IReadOnlyList<Poe2FieldGround> Fields) Poe2ArenaFields(
-        ServerLevelsPoe2.AreaData layout, IEnumerable<ServerObjectPoe2> objects, Func<string, DoodadHull?> hullOf, bool on)
+        ServerLevelsPoe2.AreaData layout, IEnumerable<ServerObjectPoe2> objects, Func<string, DoodadHull?> hullOf, bool on, bool own = false)
     {
         if (!on || layout.Cells is null) return (layout, []);
         var doors = objects.Where(o => string.Equals(o.TypePath, InstanceSessionPoe2.BossForceFieldDoor, StringComparison.OrdinalIgnoreCase) && o.Model is not null)
             .Select(o => (Door: o, Hull: hullOf(o.Model!))).Where(d => d.Hull is not null).ToList();
         if (doors.Count == 0) return (layout, []);
-        layout = layout with { Cells = [.. layout.Cells], ShotCells = layout.ShotCells is { } shots ? [.. shots] : null };
-        IReadOnlyList<byte[]> grids = layout.ShotCells is { } own ? [layout.Cells, own] : [layout.Cells];
+        if (!own) layout = layout with { Cells = [.. layout.Cells], ShotCells = layout.ShotCells is { } level ? [.. level] : null };
+        IReadOnlyList<byte[]> grids = layout.ShotCells is { } shots ? [layout.Cells!, shots] : [layout.Cells!];
         return (layout, [.. doors.Select(d =>
         {
             var placed = new PlacedDoodad(d.Door.Model!, d.Door.GridX, d.Door.GridY, d.Door.Rotation, d.Door.Pose?.Scale ?? 1, d.Door.Pose?.Mirror ?? false);

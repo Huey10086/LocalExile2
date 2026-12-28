@@ -1,0 +1,3 @@
+[
+  {"case": "Despair 17, Incessant Cacophony", "quantity": "seconds", "reason": "its curses never expire (curses_never_expire), which PoB leaves out of the duration; the bench watches a curse for 25 s"}
+]

@@ -72,6 +72,8 @@ public static class AreaObjects
         "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellChance", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellAlchemy",
         "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellRegal", "Metadata/Terrain/Gallows/Act5/5_15/Objects/BellCosmeticAnimated",
         "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelCosmetic", "Metadata/Terrain/Gallows/Act5/5_3_1/Objects/WaterWheelBlockerCosmetic",
+        // The secret doors of the Mausoleum of the Praetor (G1_8) and their switches.
+        Poe2SwitchDoors.CryptSwitch, Poe2SwitchDoors.CryptDoor, Poe2SwitchDoors.MausoleumSwitch, Poe2SwitchDoors.MausoleumDoor,
     };
 
     /// <summary>The Ziggurat Encampment's door to the Temple of Kopec (Act 3), which a tile of the town places.</summary>

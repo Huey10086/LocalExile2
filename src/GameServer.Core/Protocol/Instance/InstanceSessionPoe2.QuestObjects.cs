@@ -86,6 +86,11 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in PullBallistaLever(i, now)) yield return m;
             yield break;
         }
+        if (Poe2SwitchDoors.Of(o.TypePath) is { } pair)
+        {
+            foreach (var m in UseSwitch(i, pair)) yield return m;
+            yield break;
+        }
         if (Poe2ScriptedWays.Openables.GetValueOrDefault(o.TypePath) is { } state)
         {
             if (o.State(state) != 0) yield break;

@@ -60,6 +60,16 @@ sealed class ServerLevelsPoe2
             return this with { Cells = cells, ShotCells = shots };
         }
 
+        /// <summary>This area, in grids of its own, with the ground closed under shut doors, and that ground, door by door, to open it.</summary>
+        public (AreaData Area, IReadOnlyList<Poe2DoorGround> Doors) ClosedByDoors(IReadOnlyList<ObjectHull> doors)
+        {
+            if (Cells is null || doors.Count == 0) return (this, []);
+            byte[] cells = [.. Cells];
+            byte[]? shots = ShotCells is null ? null : [.. ShotCells];
+            return (this with { Cells = cells, ShotCells = shots }, [.. doors.Select(d =>
+                Poe2DoorGround.Close(d.Type, shots is null ? [cells] : [cells, shots], () => Walkability.Close(d, cells, shots, Width, Height)))]);
+        }
+
         /// <summary>The ground heights, one a cell as the walk grid.</summary>
         public short[]? Heights { get; init; }
 

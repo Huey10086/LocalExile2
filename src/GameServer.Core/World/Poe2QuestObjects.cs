@@ -890,6 +890,8 @@ public static class Poe2QuestObjects
         // Its click sets no flag: it opens the way behind it (Poe2ScriptedWays).
         [Poe2ScriptedWays.BeastArenaDoor] = new([], [], []),
         [Poe2ScriptedWays.SluiceLever] = new([], [], []),
+        [Poe2SwitchDoors.CryptSwitch] = new([], [], []),
+        [Poe2SwitchDoors.MausoleumSwitch] = new([], [], []),
         [BallistaLever] = new([], [], []),
         [SummonPantheon] = new([], [PantheonSummoned], [PantheonSummoned]),
         [Bust(1)] = new([], ["DominusBustHeldBefore1"], ["DominusBustHeld1", "DominusBustHeldBefore1"]),

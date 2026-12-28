@@ -72,6 +72,32 @@ public sealed class ArenaFieldsPoe2Tests(ITestOutputHelper output, LocalBundles 
         Assert.Equal(level.Cells!, own.Cells!);
     }
 
+    static readonly DoodadHull Stone = DoodadHull.Load(_ =>
+        "version 2\nextends \"nothing\"\nHull\n{\n\tproj_tri = \"-4 -4 4 -4 4 4\"\n\tproj_tri = \"-4 -4 4 4 -4 4\"\n}\n", "stone.ao")!;
+
+    static ServerObjectPoe2 CryptDoor(int x, int y, string model) =>
+        new(Poe2SwitchDoors.CryptDoor, x, y, ["Positioned", "Transitionable", "TriggerableBlockage"], Model: model) { Shut = true };
+
+    // G1_8 has both: the crypt's secret door opens and the field comes and goes in the grids the session reads.
+    [Fact]
+    public void A_field_and_a_secret_door_share_the_session_s_grids()
+    {
+        var level = Level();
+        var (behind, objects, doors) = Program.Poe2ClosedByDoors(level, [CryptDoor(40, 40, "stone.ao"), Door(100, 100)], _ => Stone, on: true);
+        var (own, fields) = Program.Poe2ArenaFields(behind, objects, _ => Strip, on: true, own: doors.Count > 0);
+        var field = Assert.Single(fields);
+        int stone = 40 * Side + 40, strip = 100 * Side + 100;
+        Assert.Equal((0, 5), (own.Cells![stone], own.Cells![strip]));
+        field.Set(true, fields);
+        Assert.Equal((0, 0), (own.Cells![stone], own.Cells![strip]));
+        Assert.Single(doors).Open();
+        Assert.Equal((5, 0), (own.Cells![stone], own.Cells![strip]));
+        field.Set(false, fields);
+        Assert.Equal(level.Cells!, own.Cells!);
+        Assert.Equal(level.ShotCells!, own.ShotCells!);
+        Assert.All(level.Cells!, c => Assert.Equal(5, c));
+    }
+
     [Fact]
     public void A_door_that_cannot_be_closed_here_gets_no_field()
     {
@@ -83,6 +109,35 @@ public sealed class ArenaFieldsPoe2Tests(ITestOutputHelper output, LocalBundles 
             Assert.Same(level, same);
             Assert.Empty(fields);
         }
+    }
+
+    [LocalWorldTheory]
+    [InlineData(1u)] [InlineData(2u)] [InlineData(3u)]
+    public void Dravens_field_and_the_crypts_door_leave_each_other_s_ground_alone(uint seed)
+    {
+        const string model = "Metadata/Terrain/Woods/GraveyardDungeons/Feature/Thick_Hidden_Door_01_door.ao";
+        DoodadHull? HullOf(string m) => DoodadHull.Load(p => bundles.File(p) is { } b ? TerrainText.Decode(b) : null, m);
+        var layout = ServerLevelsPoe2.From(bundles.Generate("G1_8", seed));
+        var types = new Poe2ServerObjects.ObjectType[]
+        {
+            new(InstanceSessionPoe2.BossForceFieldDoor, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"], Wall),
+            new(Poe2SwitchDoors.CryptSwitch, ["Positioned", "BaseEvents", "Animated", "InteractionAction"]),
+            new(Poe2SwitchDoors.CryptDoor, ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"], model),
+        }.ToDictionary(t => t.Id);
+        var (_, all) = Program.Poe2Layout("local-test", Poe2Areas.ById("G1_8")?.Hash ?? 0, 1, layout);
+        var served = Poe2SwitchDoors.Served(Poe2ServerObjects.InArea([.. all, .. layout.QuestTiles.Where(q => !all.Contains(q))], types, []), new HashSet<string>());
+        var (behind, sent, doors) = Program.Poe2ClosedByDoors(layout, served, HullOf, on: true);
+        var (own, fields) = Program.Poe2ArenaFields(behind, sent, HullOf, on: true, own: doors.Count > 0);
+        var (door, field) = (Assert.Single(doors), Assert.Single(fields));
+        Assert.All(door.Cells, c => Assert.True(ReferenceEquals(c.Grid, own.Cells) || ReferenceEquals(c.Grid, own.ShotCells)));
+        Assert.DoesNotContain(door.Cells, c => field.Covers(c.Cell % own.Width, c.Cell / own.Width));
+        byte[] shut = [.. own.Cells!];
+        field.Set(true, fields);
+        Assert.NotEqual(shut, own.Cells!);
+        door.Open();
+        field.Set(false, fields);
+        Assert.Equal(layout.Cells!, own.Cells!);
+        Assert.Equal(layout.ShotCells, own.ShotCells);
     }
 
     /// <summary>Every boss of the campaign with such doors: with them shut no way leads from his side to where the player comes from, with them open one does.
