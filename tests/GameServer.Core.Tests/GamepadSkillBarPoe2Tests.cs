@@ -125,6 +125,45 @@ public class GamepadSkillBarPoe2Tests
         Assert.Equal((byte)5, interact);
     }
 
+    static byte[] Targeting(int value) => [0x00, 0x5e, 0, (byte)(value >> 8), (byte)value];
+
+    static byte[][] TargetingSent(IEnumerable<byte[]> messages) => [.. messages.Where(m => Id(m) == GamepadTargetingId)];
+
+    // Every option of the menu's two pages, and the button that turns targeting on.
+    public static TheoryData<int> TargetingOptions() => [1, 1 << 4, 1 << 5, 1 << 6, 1 << 7, 1 << 12, 2 << 12, 3 << 12, 1 << 8, 1 << 9, 1 << 10, 1 << 11, 1 << 14, 2 << 14, 3 << 14, 0xfff1];
+
+    [Theory]
+    [MemberData(nameof(TargetingOptions))]
+    public void A_gamepad_targeting_option_is_saved_and_comes_back(int value)
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        Assert.Empty(TargetingSent(session.Handle(Generated, 0)));                      // none chosen: the client starts at 0 itself
+        Assert.Empty(session.Handle(Targeting(value), 1));
+        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
+        Assert.Contains(0x3e000000 | value, saved);
+        for (int entry = 0; entry < 2; entry++)                                          // the next area, and the character opened again
+            Assert.Equal([Targeting(value)], TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
+    }
+
+    [Fact]
+    public void Gamepad_targeting_leaves_the_bar_alone_and_can_be_turned_off_again()
+    {
+        if (!Poe2Build.Is101) return;
+        var saved = new List<int>();
+        var session = Session(saved);
+        var before = Bar(session.Handle(Generated, 0));
+        session.Handle(Targeting(0x1011), 1);
+        session.Handle(Bind(5, 0x104), 2);                                                // a change of the bar keeps it
+        Assert.Contains(0x3e001011, saved);
+        var restored = Session(saved, [.. saved]);
+        var (slots, interact) = Bar(restored.Handle(Generated, 0));
+        Assert.Equal(new Dictionary<int, uint>(before.Slots) { [5] = 0x104 }.OrderBy(s => s.Key), slots.OrderBy(s => s.Key));
+        Assert.Equal(before.Interact, interact);
+        restored.Handle(Targeting(0), 1);
+        Assert.Empty(TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
+    }
+
     static readonly byte[] Generated = [0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
     static byte[] Bind(byte slot, uint skill) => [0x00, 0x5c, 0, slot, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill];

@@ -156,6 +156,7 @@ public sealed partial class InstanceSessionPoe2
             if (slot < InstanceProtocolPoe2.SkillBarSlots)
                 _slots[(byte)slot] = RestoredSkill(id);
             else if (slot == SavedInteractSlot && id < PadSlotCount) _interactButton = (byte)id;
+            else if (slot == SavedTargetingSlot) _gamepadTargeting = (ushort)id;
         }
         _onProgress = onProgress;
         (_player, _objectType, PlayerId, _exits, _monsters) = (player, objectType, playerId, exits ?? [], monsters ?? []);
@@ -499,6 +500,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && Poe2Build.Is101 && ReadBindInteract(message) is { } interact) return BindInteract(interact);
+        if (InWorld && Poe2Build.Is101 && ReadGamepadTargeting(message) is { } targeting) return KeepGamepadTargeting(targeting);
         if (InWorld && InstanceProtocolPoe2.ReadSkillConfig(message) is { } config) return ConfigureSkill(PlainSkill(config.SkillId), config.Sets, config.Switch, now);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option, now);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk(now);

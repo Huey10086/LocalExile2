@@ -66,6 +66,28 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The skill list id of a gamepad action, as the client makes it (0x14250c930).</summary>
     public static uint PadActionId(PadAction action) => 0x80080000u | (uint)action << 8;
 
+    /// <summary>
+    /// C→S and S→C 0x5e (wire 0x69 on 1.0.1): u8 route, u16 the gamepad targeting options. The client sends them after each change
+    /// (0x14250cfd0, from the options pages 0x1403995a1 and 0x140399671 and the targeting button 0x1401b694a) and takes the server's
+    /// (0x1425014c6) without an answer. It starts each session at 0 (0x1424fea19), so they last only when the server keeps them.
+    /// <list type="bullet">
+    /// <item>bit 0: targeting is on (the button);</item>
+    /// <item>bits 1-3: the page in use, 1 automatic, 2 melee, 3 ranged. The client puts its own there; it sends 0;</item>
+    /// <item>bits 4-7 melee, 8-11 ranged: a large selection area, distance weighting, aim overrides the soft lock, combat direction first;</item>
+    /// <item>bits 12-13 melee, 14-15 ranged: the threat bias, 0 off, 1 low, 2 medium, 3 high.</item>
+    /// </list>
+    /// Only the client's input and interface code reads them: it picks the target and names it in the skill use, which the server goes by.
+    /// </summary>
+    public const ushort GamepadTargetingId = 0x5e;
+
+    private ushort _gamepadTargeting;
+
+    public static byte[] GamepadTargeting(ushort options) => new LoginWriter().U16(GamepadTargetingId).U8(0).U16(options).ToArray();
+
+    /// <summary>The options of a C→S <see cref="GamepadTargetingId"/>; null for any other message.</summary>
+    public static ushort? ReadGamepadTargeting(ReadOnlySpan<byte> m) =>
+        m.Length >= 5 && BinaryPrimitives.ReadUInt16BigEndian(m) == GamepadTargetingId ? BinaryPrimitives.ReadUInt16BigEndian(m[3..]) : null;
+
     // UseBoundSkill (1) is a slot with a skill, and Interact has its own field.
     // A keyboard edit on an older profile must preserve any controller bindings in the save.
     private static readonly uint[] SavedPadActionIds =
@@ -76,6 +98,8 @@ public sealed partial class InstanceSessionPoe2
     // the bar does not have.
     private const uint SavedPadAction = 0xfd0000;
     private const byte SavedInteractSlot = 0x3f;
+    // The targeting options likewise.
+    private const byte SavedTargetingSlot = 0x3e;
 
     private byte? _interactButton;
 
@@ -86,7 +110,8 @@ public sealed partial class InstanceSessionPoe2
         saved == SavedMove ? ClickMoveSkill : (saved & 0xffff00) == SavedPadAction ? PadActionId((PadAction)(saved & 0xff)) : LoadedSkillId(saved);
 
     private void SaveSkillBar() => _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | SavedSkill(s.Value)))
-        .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : []).Order()]);
+        .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : [])
+        .Concat(_gamepadTargeting != 0 ? [SavedTargetingSlot << 24 | _gamepadTargeting] : []).Order()]);
 
     private static byte PadSlot(PadButton button) => (byte)(FirstPadSlot + (byte)button);
 
@@ -123,6 +148,7 @@ public sealed partial class InstanceSessionPoe2
         DefaultSkillBar();
         yield return FullSkillList(SkillIds);
         if (Poe2Build.Is101 && _interactButton is { } button) yield return SetInteractButton(button);
+        if (Poe2Build.Is101 && _gamepadTargeting != 0) yield return GamepadTargeting(_gamepadTargeting);
     }
 
     public static byte[] SetInteractButton(byte button) =>
@@ -131,6 +157,16 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The button of a C→S <see cref="BindInteractId"/>; null for any other message.</summary>
     public static byte? ReadBindInteract(ReadOnlySpan<byte> m) =>
         m.Length >= 4 && BinaryPrimitives.ReadUInt16BigEndian(m) == BindInteractId && m[3] < PadSlotCount ? m[3] : null;
+
+    private IReadOnlyList<byte[]> KeepGamepadTargeting(ushort options)
+    {
+        if (options != _gamepadTargeting)
+        {
+            _gamepadTargeting = options;
+            SaveSkillBar();
+        }
+        return [];
+    }
 
     private IReadOnlyList<byte[]> BindInteract(byte button)
     {
