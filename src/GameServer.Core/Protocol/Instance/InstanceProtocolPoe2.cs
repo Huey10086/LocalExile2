@@ -42,7 +42,7 @@ public static class InstanceProtocolPoe2
     /// 0x140c6b060 → 0x142139640) offers each entry whose id is a skill of the player's Actor
     /// (<see cref="ActorSkillsPoe2"/>), so a granted skill is not selectable without it. u8 route, u8 merge (0 = replace
     /// the list, 0x1421386c0; else update entries, 0x142138af0), u8 count, then per entry: u32 skill id (big-endian),
-    /// u8 (+4), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
+    /// u8 (+4: the player's choices for the skill, <see cref="KeptSkillFlags"/>), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
     /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa: the weapon sets the skill may
     /// be used with, bit n = set n; <paramref name="setsOf"/>, else <see cref="AllWeaponSets"/>), 3 bytes (+0xb: <see cref="SkillSwitch"/>,
     /// <paramref name="switchOf"/>), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
@@ -50,12 +50,12 @@ public static class InstanceProtocolPoe2
     /// overwrites entries it finds by id: a merge cannot add a skill to the list (InstanceSessionPoe2.SkillListUpdate).
     /// </summary>
     public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false, Func<uint, SkillSwitch>? switchOf = null,
-        Func<uint, byte>? setsOf = null)
+        Func<uint, byte>? setsOf = null, Func<uint, byte>? flagsOf = null)
     {
         var w = new LoginWriter().U16(SkillListId).U8(0).U8(merge ? (byte)1 : (byte)0).U8(checked((byte)skills.Count));
         foreach (var (id, slots) in skills)
         {
-            w.U32(id).U8(0);
+            w.U32(id).U8(flagsOf?.Invoke(id) ?? 0);
             for (int i = 0; i < SkillBarSlotBytes; i++) w.U8((byte)(slots >> (8 * i)));
             var on = switchOf?.Invoke(id) ?? default;
             w.U8(0).U8(0).U8(setsOf?.Invoke(id) ?? AllWeaponSets).U8(on.Set1).U8(on.Set2).U8(on.Set3).Bytes(new byte[24]).Bytes(new byte[24]);
@@ -102,6 +102,15 @@ public static class InstanceProtocolPoe2
         }
         return m.Length == at + 1 + 3 + 48 ? (BinaryPrimitives.ReadUInt32BigEndian(m[3..]), (byte)(m[at] & AllWeaponSets), new(m[at + 1], m[at + 2], m[at + 3])) : null;
     }
+
+    /// <summary>The bits of a skill entry's flags byte (+4) that the client sets for the whole skill (build 27643583: 0x142536f80): 5
+    /// from the gamepad targeting page (0x14036ed1e), 7 from the skill panel (0x140bc6c5d). Its bits 1, 4 and 6 come with the 24
+    /// bytes at +0xe, which are not kept.</summary>
+    public const byte KeptSkillFlags = 0xa0;
+
+    /// <summary>The <see cref="KeptSkillFlags"/> of a skill's C→S <see cref="SkillConfigId"/>; null for any other message.</summary>
+    public static (uint SkillId, byte Flags)? ReadSkillFlags(ReadOnlySpan<byte> m) =>
+        ReadSkillConfig(m) is { } config ? (config.SkillId, (byte)(m[7] & KeptSkillFlags)) : null;
 
     /// <summary>The skill entry's slot mask is 5 bytes: 40 skill bar slots.</summary>
     public const int SkillBarSlotBytes = 5, SkillBarSlots = 8 * SkillBarSlotBytes;

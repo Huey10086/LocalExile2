@@ -113,6 +113,22 @@ public sealed partial class InstanceSessionPoe2
     private const byte SavedInteractSlot = 0x3f;
     // The targeting options likewise.
     private const byte SavedTargetingSlot = 0x3e;
+    // Bit n of a skill's own flags, under 0x40 + n: the skill.
+    private const byte SavedSkillFlag = 0x40;
+
+    // What the player chose for one skill (InstanceProtocolPoe2.KeptSkillFlags), by skill. The client puts it in its own list and
+    // takes the server's in each skill list, so without it every list, and each area, took the choice back.
+    private readonly Dictionary<uint, byte> _skillFlags = [];
+
+    private byte SkillFlagsOf(uint skill) => _skillFlags.GetValueOrDefault(skill);
+
+    private void KeepSkillFlags(uint skill, byte flags)
+    {
+        if (!_skillListIds.Contains(skill) || SkillFlagsOf(skill) == flags) return;
+        if (flags == 0) _skillFlags.Remove(skill);
+        else _skillFlags[skill] = flags;
+        SaveSkillBar();
+    }
 
     private byte? _interactButton;
 
@@ -124,7 +140,9 @@ public sealed partial class InstanceSessionPoe2
 
     private void SaveSkillBar() => _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | SavedSkill(s.Value)))
         .Concat(_interactButton is { } button ? [SavedInteractSlot << 24 | button] : [])
-        .Concat(_gamepadTargeting != 0 ? [SavedTargetingSlot << 24 | _gamepadTargeting] : []).Order()]);
+        .Concat(_gamepadTargeting != 0 ? [SavedTargetingSlot << 24 | _gamepadTargeting] : [])
+        .Concat(_skillFlags.SelectMany(s => Enumerable.Range(0, 8).Where(bit => (s.Value >> bit & 1) != 0)
+            .Select(bit => (int)((uint)(SavedSkillFlag + bit) << 24 | SavedSkill(s.Key))))).Order()]);
 
     private static byte PadSlot(PadButton button) => (byte)(FirstPadSlot + (byte)button);
 

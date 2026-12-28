@@ -164,6 +164,43 @@ public class GamepadSkillBarPoe2Tests
         Assert.Empty(TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
     }
 
+    // The flags byte of a skill in the last skill list that has it: right behind the skill's id.
+    static byte FlagsOf(IEnumerable<byte[]> messages, uint skill)
+    {
+        byte? flags = null;
+        foreach (var m in messages.Where(m => Id(m) == InstanceProtocolPoe2.SkillListId))
+            for (int i = 0, at = 5; i < m[4]; i++, at += 64)
+                if (BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at)) == skill) flags = m[at + 4];
+        return flags!.Value;
+    }
+
+    // C→S 0x67: the skill's whole entry, with its flags, usable with every weapon set.
+    static byte[] Configure(uint skill, byte flags) =>
+        [0x00, 0x67, 0, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill, flags, .. new byte[7], 7, .. new byte[51]];
+
+    [Theory]
+    [InlineData(0x20)]
+    [InlineData(0x80)]
+    [InlineData(0xa0)]
+    public void A_targeting_choice_for_one_skill_is_saved_and_comes_back(byte flags)
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        Assert.Equal(0, FlagsOf(session.Handle(Generated, 0), Poe2StartingSkills.WeaponAttackId));
+        session.Handle(Configure(Poe2StartingSkills.WeaponAttackId, flags), 1);
+        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
+        // A change of the bar sends the skill's entry again.
+        Assert.Equal(flags, FlagsOf(session.Handle(Bind(5, Poe2StartingSkills.WeaponAttackId), 2), Poe2StartingSkills.WeaponAttackId));
+        for (int entry = 0; entry < 2; entry++)
+        {
+            var entered = Session(saved, [.. saved]).Handle(Generated, 0);
+            Assert.Equal(flags, FlagsOf(entered, Poe2StartingSkills.WeaponAttackId));
+            Assert.Equal(0, FlagsOf(entered, Poe2StartingSkills.PunchId));
+        }
+        session.Handle(Configure(Poe2StartingSkills.WeaponAttackId, 0), 3);
+        Assert.Equal(0, FlagsOf(Session(saved, [.. saved]).Handle(Generated, 0), Poe2StartingSkills.WeaponAttackId));
+    }
+
     static readonly byte[] Generated = [0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
     static byte[] Bind(byte slot, uint skill) => [0x00, 0x5c, 0, slot, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill];
