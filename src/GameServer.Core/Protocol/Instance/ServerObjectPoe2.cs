@@ -82,6 +82,9 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// </summary>
     public float? Height { get; init; }
 
+    /// <summary>Its level line's lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public World.Poe2Pose? Pose { get; init; }
+
     /// <summary>The parts (shared states by name, or <see cref="World.Poe2QuestTriggers.Transition"/>) whose quest flag
     /// change is sent to the object in place (S→C 0x2f9 to its StateMachine and Transitionable) instead of creating it
     /// again, so the client plays its on_transition / on_state_* events
@@ -361,8 +364,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
                 // Monster.ot has 0 (the Gateway sends the player 0 and the monsters 1).
                 case "Positioned":
-                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
-                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose);
                     break;
                 case "Animated":
                     w.U8((byte)((Model is null ? 0 : 1) | (Clip is null ? 0 : ClipThen is null ? 8 : 0x28)));
@@ -487,7 +489,7 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// (64 NPCTalk rows have both NPCTextAudio and FinishNPCChat: Finn's "Ominous Altars" 208/209 with
     /// NPCTextAudio 7638/7639, Una's "Gather the Runes" 152). Ended at the choice, their lines were never heard. Music
     /// (the songs, live with the chat ended at once: the client's Script2 plays them) keeps that.</summary>
-    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip";
+    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip" or "Glyph";
 
     /// <summary>Whether the row runs at the click on its NPC, with no list first: it has no line to choose and no talk to hear, and its
     /// script ends the chat (Doryani at the time portal, A3CataclysmStop; the Hooded One before the cocoons). Whether the client would
@@ -499,6 +501,11 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     public bool Available(IReadOnlySet<string> questFlags, string? area = null) =>
         (area is null || Areas is null || Areas.Contains(area)) && (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains)
         && !(World.Poe2Benches.HandInOf(Script) is { Item: null } unlock && questFlags.Contains(unlock.Unlocks));   // Farrow raises the anvil once
+
+    /// <summary>Whether the talk is still to be heard: a flag of its QuestFlags1 (<see cref="Start"/>) is not set. The
+    /// story glyphs' is NEVER_SET, which the data leaves out: theirs plays at every click.</summary>
+    public bool Unheard(IReadOnlySet<string> questFlags) =>
+        Category == "Glyph" || Category is "Quests" or "Gossip" && (Start ?? []).Any(f => f != NeverSet && !questFlags.Contains(f));
 
     /// <summary>The flags the Script sets at once with SetQuestFlag(flag), or for the party or the session (this server keeps
     /// them all with the character).</summary>

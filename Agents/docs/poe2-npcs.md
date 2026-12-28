@@ -44,6 +44,13 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     (A3CataclysmStop) and the Hooded One before the cocoons (A6HoodedOneFirstDreamSeen). The last two end the chat in their
     script and have no voice; the server runs them at the click and opens no window (`NpcTalk.RunsAtOnce`; ours, how the
     client lists such a row is not known).
+- **What a click starts at once** (1.0.1; `InstanceSessionPoe2.DirectTalk`). The client's dialogue (`0x1424ff590`) also takes an
+  option's index with no list open: the first voiced talk still to be heard, one with a QuestFlags1 flag the player lacks
+  (`NpcTalk.Unheard`; the client's search is `0x142207490`). The client's "has a quest" marker (`0x1418ed0f0`) follows the
+  same rule, so an Introduction the server left in the list kept Una's marker up after her quest was taken. Continue then
+  opens the option list. A posting's or story glyph's text (category Glyph) plays at every click and its end closes the
+  dialogue; a glyph with several texts keeps its list. A talk whose script ends the chat (Finn leaves after his) comes
+  after the others. Confirmed in game 2026-12-25: the marker goes, and Clearfell's Proclamation opens without a prompt.
   - Live 2026-12-01: the Grelwood's Hooded One in the Tree of Souls (`HoodedMentorOldForestInTree`, row 300, in 1.0 299: no NPCTalk
     rows, no `_10`, no NPCAudios) opened with no option. The client is right: he has none in the data. The server
     gave him the camp Hooded One's options by the earlier rule (the longest type Id prefixing his), which the client
@@ -265,6 +272,17 @@ What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`,
     CanopyGlyph1, VillageGlyph1, ManorGlyph2/3), `PrisonIsland/StatueofJustice_Plaque_01.ao` (the Cemetery's four),
     `HuntingGrounds/MainPost01.ao`, `Manor/CaptainNote.ao`, `WardenOffice/LoreObject01.ao`, `Manor/ReadingStand_05.ao`.
 
+  Their height is the record's z plus the tile's height (`Poe2Level.OffTheGroundAt`; one within 20 units of the ground stands on it). Without it the
+  camp's notice lay at the foot of its post (live 2026-12-25); its record has z −151.711.
+
+  Their lean, size and mirroring (`Poe2Pose`, `PositionedPoe2`): a line's quaternion holds its whole rotation, its scale and flip
+  follow. Clearfell's ClearfellPosting3 is a sheet lying flat in its model, stood up by the quaternion and drawn at 0.5; without
+  them a big one lay askew (live 2026-12-26). The client's own placement (1.0.1 `0x14245fe20`) sets angle, scale (+0x47c),
+  mirror, height and, when the quaternion's x or y is not 0, rotz(−angle) · quaternion (+0x4d4); a mirroring room or tile
+  negates its y and z (`0x142452e50`). Positioned's creation data has all of them. Of the 16 808 server objects the campaign's
+  areas place (seed 1), 337 lean, 887 have a size of their own and 6 328 are mirrored. Whether retail's server sends the mirror
+  bit is not known; the client applies it to what it places itself.
+
   The tile glyphs:
   - ClearfellPosting1 "Proclamation" (304, NPCTextAudio 7618 IronCountStory3Glyph): `Woods/Lumbermill/Encampment_01.tmd`
     cell (277, 203), a tile of `1_town_ExileEncampment/tiles.tst` (`"…/Encampment_01.tdt" FI R270`): the camp. Seed 1
@@ -295,6 +313,26 @@ other tiles, `feature/boss_01.tdt` (tag `bosstile`; the Grim Tangle boss room as
 `feature/GrimTangle_RootShadow_glyph_1.tdt` (tag `bossglyph`), are asked for by nothing. `server-objects.json` has rows
 for Glyph2 and Glyph3 (they are in the tile sets, `"tileset npc"`), so a tile placing them is served.
 
+## Lore objects
+
+The list of every lore object is the client's own: the NPCs rows with an NPCTalk row of the category `Glyph` (5). Build
+1.0.1 has 164 with a text (161 that can be built: `GargoyleGlyphInterlude`, `GrottoGlyph` and `GraveyardGlyph` have no `.ot`);
+`server_objects.py` with `POE2_EXTRA_OBJECTS=campaign-npcs` writes a row for each. The staged test `Every_lore_object_can_be_read`
+clicks every one of them, so a new build's additions are checked. What is not in the option rows is in `Poe2LoreObjects`
+(2026-12-25):
+
+- **Gates.** A shared state `unlocked`, `targetable` or `conquerors` whose 0 is `DisableTargetable(); HideMinimapIcon();`: the
+  encounter beside the object sets it to 1 (VampireGlyphAct1-5 "Sanguar Codex", FlameWraithGlyph, RashidaGlyph,
+  LocustmasterGlyph, BathysphereGlyph_, ChattersawBook, SinBook, NunLandmarkGlyph, GardensPainterGlyph_,
+  GraveyardCaretakerLandmark, PietyLetterGlyph, the Conquerors ones). Those encounters are not served, so the objects could
+  never be clicked: they start open. **If an encounter is built, close its object's gate again and open it at the end.**
+  A state with a quest flag rule stays the flag's (FaustusBoatGlyph's `reveal`, HarbourBoatshedKeyUsed).
+- **Glyph walls** (a Transitionable: Wayfarer's Stones, Varashta's Etchings, Testament of Keth ...): `on_transition` lights
+  the wall. The server transitions it in place with the flag its text sets when read (that this is the real trigger is an
+  assumption). The Architect's diaries are clickable only when transitioned, so they are created so.
+- **Nothing to read**: the Hunting Grounds' signpost's one text requires NEVER_SET, and the Abandoned Rhoa's are used up. A
+  click opens no window (before: an empty one).
+
 ## What an option does
 
 By NPCTalkCategory and the row's Script (`ChooseTalk`):
@@ -303,7 +341,7 @@ By NPCTalkCategory and the row's Script (`ChooseTalk`):
 |---|---|
 | Gossip | sets the start flags, plays the talk (`0xa3` with the index); Continue (`0xa4`) sets the finish flag (and the row's other `_5` flags, below) and lists the options |
 | Quests | as Gossip, but the start flags are set when the talk is accepted (`0xa4` at its end); a Script with `FinishNPCChat()` ends the chat with both flags and runs `EnableWaypoint`, `AreaTransitionTo` (when the area is served; `Game_POE2_QUEST_TRAVEL=0` turns it off), `ForceInteractWithNPC` and `globals.X.TriggerInteraction( triggerer )` (that NPC's dialogue opens, `0xa3`, after the `Delay` around the call; only `hooded_one_reveal`; `endgame_transition` is a way, taken at once: poe2-quests.md): after its talk (on Continue) when the row has NPCTextAudio (as for a Gossip row), else at once |
-| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); the quest waves |
+| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); offered without a pick after the finishing speech (`poe2-quests.md`, "The quest reward window") |
 | BuyItems | the buy window (`0xaf`) on the NPCShop's stock (waves 41, 71) |
 | SellItems | "Disenchant Items": the NPC sale (`0xd9`), paid in shards (wave 71) |
 | IdentifyItems | `triggerer.IdentifyItems()`: every unidentified magic, rare or unique item of the main inventory is identified (replaced, `0xde`), free, then the options again (`0xa3` `0xff`, as PoE1's server answers the same row). Then the chat line "1 Item identified" / "n Items identified" (ClientStrings 7074 / 7073, S→C `0x18` without a sender): the 1.0 executable names neither row, so the server sends it, as PoE1's did; that `0x18` is the message PoE2 uses for it is not seen live. The script's `SendSoundEffect(IdentifyAll)` is not sent (its PoE2 message is not known) |

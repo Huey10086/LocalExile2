@@ -88,12 +88,13 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The account's stash folders (wave 53): each holds at least one tab (a free or a bought one, wave 57), and a tab is
-    // in one folder at most.
+    // in one folder at most. A folder the client emptied itself stays here without tabs until the next list goes out: the
+    // client's records, whose indices its messages name, still have it.
     private List<SavedStashFolder> _stashFolders = [];
     private Action<IReadOnlyList<SavedStashFolder>>? _onStashFolders;
 
     /// <summary>The stash folders as the account keeps them.</summary>
-    public IReadOnlyList<SavedStashFolder> StashFolders { get { lock (_lock) return [.. _stashFolders]; } }
+    public IReadOnlyList<SavedStashFolder> StashFolders { get { lock (_lock) return FilledFolders(); } }
 
     // The saved folders, with tabs the stash does not have, tabs already in an earlier folder and empty folders left out.
     private void InitStashFolders(IEnumerable<SavedStashFolder>? folders, Action<IReadOnlyList<SavedStashFolder>>? onStashFolders)
@@ -103,16 +104,25 @@ public sealed partial class InstanceSessionPoe2
         foreach (var f in folders ?? [])
         {
             List<int> tabs = [.. (f.Tabs ?? []).Where(t => t >= 0 && t < _stashTabs.Count && StashTypeOf(t) != InstanceStashPoe2.TradeStash && placed.Add(t))];
-            if (tabs.Count > 0) _stashFolders.Add(new(f.Name ?? InstanceStashPoe2.NewFolderName, tabs));
+            if (tabs.Count > 0) _stashFolders.Add(f with { Name = f.Name ?? InstanceStashPoe2.NewFolderName, Tabs = tabs });
         }
     }
 
     /// <summary>The tab list as the client is sent it: the free tabs, the bought ones but the Merchant's, then the folders
-    /// (<see cref="InstanceStashPoe2.Tabs"/>).</summary>
-    private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs, SubStashRecords(), _upgradedFree);
+    /// (<see cref="InstanceStashPoe2.Tabs"/>). From here on the session has the indices and positions of this list.</summary>
+    private IReadOnlyList<InstanceStash.Tab> StashTabs()
+    {
+        _stashFolders.RemoveAll(f => f.Tabs.Count == 0);
+        TakeNumbering(InstanceStash.Personal);
+        return InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs, SubStashRecords(), _upgradedFree, KeptTabSettings());
+    }
 
     /// <summary>The trade list: the Merchant's tabs (<see cref="InstanceStashPoe2.TradeTabs"/>).</summary>
-    private IReadOnlyList<InstanceStash.Tab> TradeStashTabs() => InstanceStashPoe2.TradeTabs(_boughtTabs);
+    private IReadOnlyList<InstanceStash.Tab> TradeStashTabs()
+    {
+        TakeNumbering(InstanceStashPoe2.TradeKind);
+        return InstanceStashPoe2.TradeTabs(_boughtTabs, KeptTabSettings());
+    }
 
     /// <summary>How many tabs the personal list shows (its folders' indices start there).</summary>
     private int PersonalTabCount => InstanceStashPoe2.ListedTabs(_boughtTabs, InstanceStash.Personal).Count;
@@ -128,28 +138,26 @@ public sealed partial class InstanceSessionPoe2
 
     // C→S 0xf1: a normal tab into a folder (folder = that folder's index), out of its folder (0xffff), or into a new
     // folder (folder = the tab itself: "Create new folder"). The client moves a tab into an existing folder or out of one
-    // itself, but for a new folder it waits, with the panel's button disabled, for a tab list that has the folder. So every
-    // 0xf1 is answered with the whole list (S→C 0x14e), which also puts back a local move the server refused (a folder
-    // index it does not have, a folder into a folder). A folder left empty goes: the folders after it move down one index,
-    // which the list sent tells the client. Saved with the account at each change.
-    private IReadOnlyList<byte[]> MoveStashTab(byte kind, ushort tab, ushort folder)
+    // itself, so that gets no answer: a list would put the tabs back to the positions before the drag, whose 0xec comes
+    // right after the 0xf1 (AnswerApplied). For a new folder it waits, with the panel's button disabled, for a tab list that
+    // has the folder; and a move the server refuses (a folder index it does not have, a folder into a folder) is put back
+    // by the list too. A folder left empty goes with the next list. Saved with the account at each change.
+    private IReadOnlyList<byte[]> MoveStashTab(byte kind, ushort tab, ushort folder, double now)
     {
         if (kind != InstanceStash.Personal) return [];
         int into = folder - PersonalTabCount;
-        bool create = folder == tab, outOf = folder == InstanceStashPoe2.NoFolder, existing = into >= 0 && into < _stashFolders.Count;
+        bool create = folder == tab, existing = into >= 0 && into < _stashFolders.Count;
         // The folders keep storage indices (the list's own while no Merchant's tab sits among the bought ones).
-        if (StorageOf(kind, tab) is int stored && (create || outOf || existing))
-        {
-            var folders = _stashFolders.Select(f => f with { Tabs = [.. f.Tabs.Where(t => t != stored)] }).ToList();
-            if (create) folders.Add(new(InstanceStashPoe2.NewFolderName, [stored]));
-            else if (existing) folders[into] = folders[into] with { Tabs = [.. folders[into].Tabs, stored] };
-            folders.RemoveAll(f => f.Tabs.Count == 0);
-            bool changed = folders.Count != _stashFolders.Count
-                || folders.Zip(_stashFolders).Any(p => p.First.Name != p.Second.Name || !p.First.Tabs.SequenceEqual(p.Second.Tabs));
-            _stashFolders = folders;
-            if (changed) _onStashFolders?.Invoke([.. _stashFolders]);
-        }
-        return [InstanceStashPoe2.TabList(StashTabs())];
+        if (StorageOf(kind, tab) is not int stored || !create && !existing && folder != InstanceStashPoe2.NoFolder)
+            return [StashList(kind, now)];
+        int from = _stashFolders.FindIndex(f => f.Tabs.Contains(stored));
+        if (!create && from == (existing ? into : -1)) return [StashList(kind, now)];   // it is there already
+        TakeOutOfFolders([stored]);
+        if (existing && !create) _stashFolders[into] = _stashFolders[into] with { Tabs = [.. _stashFolders[into].Tabs, stored] };
+        if (create) _stashFolders.Add(new(InstanceStashPoe2.NewFolderName, [stored]));
+        IReadOnlyList<byte[]> answer = create ? [StashList(kind, now)] : AnswerApplied(kind, now);
+        SaveStashLayout();
+        return answer;
     }
 
     // The click on the Stash object, once the player is in reach: S→C 0x98 kind 1 with the object; the panel keeps its
