@@ -847,4 +847,68 @@ public class BossesAct1Poe2Tests
         Assert.Equal(1, session.BossPhase(0));
         Assert.Equal(1, session.BossStateValue(0, "raising_wolves"));
     }
+
+    [Fact]
+    public void A_boss_already_in_the_room_brings_no_second_form_and_leaves_the_marker_to_another()
+    {
+        const string First = Act1BossScripts.KingInTheMists, Second = Act1BossScripts.KingInTheMistsTreant, Other = Act1BossScripts.Beira;
+        string Row(string id, int row) => $"{{\"id\":\"{id}\",\"row\":{row},\"name\":\"{row}\",\"areas\":[{{\"area\":\"x\",\"level\":1}}],\"bar\":true,\"skills\":[]}}";
+        foreach (int[] order in new int[][] { [0, 1, 2], [2, 1, 0], [1, 2, 0] })
+        {
+            string[] ids = [First, Second, Other];
+            var table = Poe2Bosses.Parse("{\"bosses\":[" + string.Join(',', order.Select(i => Row(ids[i], i + 1))) + "]}");
+            Poe2Areas.PlacedObject[] level = [new(First, null, null, 50, 60, 0)];
+            var placed = table.Place("x", level, Rooms.Take(1), new HashSet<string>(), formOf: new Dictionary<string, string> { [Second] = First }).ToList();
+            Assert.Equal([(First, 50), (Other, 300)], placed.Select(o => (o.Type, o.X)));
+        }
+    }
+
+    [Fact]
+    public void Coming_and_going_during_the_opening_plays_it_once_and_a_new_fight_again()
+    {
+        var table = Poe2Bosses.Parse("""
+            {"bosses": [{"id":"Metadata/Monsters/Baron/BaronBossHumanForm","row":1542,"name":"Count Geonor","areas":[{"area":"G1_15","level":15}],"killFlag":null,"bar":true,
+              "skills":[{"effect":1199,"id":"MeleeAtAnimationSpeedBoss","active":"melee","castMs":1000,"levels":[[1,500,600]]},{"effect":2735,"id":"CTS1BossFightStart","active":"change_to_stance1","castMs":1000,"levels":[[1,22701,28137]],"starting":true}]}]}
+            """);
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var v = new Poe2Monsters.Variety(Act1BossScripts.Geonor, 1542, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: human,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 4, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
+        var attack = Poe2Monsters.AttackOf(v, Level15);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills), monsters: [new Poe2Monster(Act1BossScripts.Geonor, 1542, 15,
+            new MonsterObjectPoe2(205, 200, 9000, v.Components, SharedStates: human, Skills: Poe2Bosses.SkillsFor(table.Find(Act1BossScripts.Geonor)!, 15, attack)), v, Level15, attack)], random: new Random(1)) { BossTable = table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        string intro = 0x103.ToString("X8");                            // the starting effect's skill, after the melee's
+        int Intros(IEnumerable<byte[]> sent) => sent.Count(m => m[0] == 0x01 && m[1] == 0xc8 && Convert.ToHexString(m).Contains(intro));
+        int first = 0;
+        for (int k = 0; k < 40; k++)                                    // out of the arena and back three times within two seconds
+        {
+            double t = k * 0.05;
+            if (k % 12 == 4) session.Walk.Place(290, 200, t);
+            if (k % 12 == 10) session.Walk.Place(200, 200, t);
+            first += Intros(session.Tick(t));
+        }
+        first += Intros(Run(session, 2, 4));
+        Assert.Equal(1, first);
+        WornStats.Set(session, "_playerLife", 0);
+        int second = Intros(session.Handle(Convert.FromHexString("006C0000"), 4.1)) + Intros(Run(session, 4.15, 20));
+        Assert.Equal(1, second);
+    }
+
+    [Theory]
+    [InlineData("A", "B", "C")]
+    [InlineData("A", "C", "B")]
+    public void Of_two_bosses_that_wait_for_a_spot_the_earlier_in_the_table_takes_it(string first, string next, string last)
+    {
+        string Row(string id, int row) => $"{{\"id\":\"{id}\",\"row\":{row},\"name\":\"{id}\",\"areas\":[{{\"area\":\"x\",\"level\":1}}],\"bar\":true,\"skills\":[]}}";
+        var table = Poe2Bosses.Parse("{\"bosses\":[" + Row(first, 1) + "," + Row(next, 2) + "," + Row(last, 3) + "]}");
+        IEnumerable<(string, int, string?)> In(int spots, params string[] killed) => table.Place("x", [], Rooms.Take(spots), killed.ToHashSet()).Select(o => (o.Type, o.X, o.Placement));
+        Assert.Equal([(first, 300, first + "#1"), (next, 600, next + "#1"), (last, 900, last + "#1")], In(3));
+        Assert.Equal([(first, 300, first + "#1")], In(1));
+        // The other one waits on; the id of the placement names the one who stands there on every visit, and takes him off once he is dead too.
+        for (int visit = 0; visit < 2; visit++) Assert.Equal([(next, 300, next + "#1")], In(1, first + "#1"));
+        for (int visit = 0; visit < 2; visit++) Assert.Equal([(last, 300, last + "#1")], In(1, first + "#1", next + "#1"));
+        Assert.Empty(In(1, first + "#1", next + "#1", last + "#1"));
+        Assert.Equal([(next, 600, next + "#1"), (last, 300, last + "#1")], In(2, first + "#1"));      // who has a spot keeps it
+    }
 }

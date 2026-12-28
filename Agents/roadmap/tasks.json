@@ -5137,7 +5137,7 @@
     "title": "Trace aggro after a distant hit and retreat",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in MonsterAiPoe2Tests.A_monster_out_of_its_aggro_range_stays_put. A_hit_from_the_player_provokes_a_monster_beyond_its_aggro_range covers the start of the pursuit. Missing: what ends it.",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.A_monster_out_of_its_aggro_range_stays_put. A_hit_from_the_player_provokes_a_monster_beyond_its_aggro_range covers the start of the pursuit. MonsterAiPoe2Tests.A_monster_hit_from_afar_never_lets_go_and_an_untouched_one_waits_for_its_range plays the scene of the check.",
     "task": "Provoke a monster outside its normal range, break contact and return without attacking again.",
     "verify": "Record acquisition and release positions and compare with an untouched monster. Identify the actual condition that ends pursuit.",
     "files": [
@@ -5147,15 +5147,15 @@
     "test": "MonsterAiPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterAiPoe2Tests.A_monster_hit_from_afar_never_lets_go_and_an_untouched_one_waits_for_its_range passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. No distance ends the pursuit; a hit provokes a monster from beyond its aggro range, an untouched one waits for that range."
   },
   {
     "id": "BOSS-12",
     "title": "Pause a melee swing before contact",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterAiPoe2Tests.Monsters_wait_for_the_client_to_load_and_while_it_is_paused. BossResetPoe2Tests.An_announced_hit_and_the_adds_wait_for_the_end_of_a_pause_and_come_once covers a boss. Missing: an ordinary monster's swing compared with a run without the pause.",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.Monsters_wait_for_the_client_to_load_and_while_it_is_paused. BossResetPoe2Tests.An_announced_hit_and_the_adds_wait_for_the_end_of_a_pause_and_come_once covers a boss. MonsterAiPoe2Tests.A_swing_paused_before_its_contact_hits_once_after_the_pause plays the scene of the check.",
     "task": "Pause between windup and impact, advance several ticks and resume. Compare with a run without the pause.",
     "verify": "Check that paused time deals no damage and the pending swing produces at most one contact on resume.",
     "files": [
@@ -5166,15 +5166,15 @@
     "test": "MonsterAiPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterAiPoe2Tests.A_swing_paused_before_its_contact_hits_once_after_the_pause passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-13",
     "title": "Apply two hits across energy shield depletion",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterAiPoe2Tests.The_energy_shield_takes_a_hit_before_life.",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.The_energy_shield_takes_a_hit_before_life. MonsterAiPoe2Tests.Two_hits_across_the_last_of_the_energy_shield_overflow_once plays the scene of the check.",
     "task": "Use two fixed hits in one tick that together exceed the remaining shield. Repeat on consecutive ticks without regeneration.",
     "verify": "Compare the final shield and life values and match the overflow to the damage beyond the shield.",
     "files": [
@@ -5184,15 +5184,15 @@
     "test": "MonsterAiPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterAiPoe2Tests.Two_hits_across_the_last_of_the_energy_shield_overflow_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-14",
     "title": "Reconcile a walking monster at a leg change",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterAnchorPoe2Tests.A_walking_estimate_goes_on_to_its_leg_end_from_the_client_cell_at_the_same_speed.",
+    "evidence": "Existing coverage in MonsterAnchorPoe2Tests.A_walking_estimate_goes_on_to_its_leg_end_from_the_client_cell_at_the_same_speed. MonsterAnchorPoe2Tests.A_report_told_twice_round_a_change_of_leg_adds_no_way plays the scene of the check.",
     "task": "Apply the same client position report just before and after a monster changes its walking leg.",
     "verify": "Compare corrected positions and remaining walk distance. Replaying a report at the same time must not add travel.",
     "files": [
@@ -5202,15 +5202,15 @@
     "test": "MonsterAnchorPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterAnchorPoe2Tests.A_report_told_twice_round_a_change_of_leg_adds_no_way passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-15",
     "title": "Resume pursuit when a blocking body leaves",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterBodiesPoe2Tests.A_walk_stands_on_the_cell_before_the_first_refused_step. A_pack_held_in_a_doorway_goes_on_when_the_way_is_free and Monsters_behind_a_full_front_stand_and_come_on_when_there_is_room cover a pack held up by others. Missing: one blocking body removed, with the occupied cells.",
+    "evidence": "Existing coverage in MonsterBodiesPoe2Tests.A_walk_stands_on_the_cell_before_the_first_refused_step. A_pack_held_in_a_doorway_goes_on_when_the_way_is_free and Monsters_behind_a_full_front_stand_and_come_on_when_there_is_room cover a pack held up by others. MonsterBodiesPoe2Tests.A_pursuer_goes_on_when_the_body_in_a_corridor_leaves plays the scene of the check.",
     "task": "Place a blocking body in a narrow route, let the pursuer stop and then move the blocker away.",
     "verify": "Trace occupied cells and resumed travel. No step may cross the blocker while present or be held by its old position afterward.",
     "files": [
@@ -5221,15 +5221,15 @@
     "test": "MonsterBodiesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterBodiesPoe2Tests.A_pursuer_goes_on_when_the_body_in_a_corridor_leaves passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-16",
     "title": "Measure pursuit around a moving corner target",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in MonsterClientPathPoe2Tests.The_client_re_paths_every_quarter_second_from_where_it_got_to.",
+    "evidence": "Existing coverage in MonsterClientPathPoe2Tests.The_client_re_paths_every_quarter_second_from_where_it_got_to. MonsterClientPathPoe2Tests.A_target_round_the_corner_is_followed_alike_at_every_tick plays the scene of the check.",
     "task": "Move a target around a right angle within one repath interval. Replay using smaller ticks on the same grid.",
     "verify": "Record each repath time and endpoint. Separate legal pursuit lag from a path cutting through the corner.",
     "files": [
@@ -5240,15 +5240,15 @@
     "test": "MonsterClientPathPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterClientPathPoe2Tests.A_target_round_the_corner_is_followed_alike_at_every_tick passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The way is searched again every 0.25 s from the time of the order, the same at every tick length, so a corner costs lag only and never a way through the wall."
   },
   {
     "id": "BOSS-17",
     "title": "Order deferred life updates from two attackers",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterHitSyncPoe2Tests.A_deferred_life_update_takes_the_life_when_it_goes_out.",
+    "evidence": "Existing coverage in MonsterHitSyncPoe2Tests.A_deferred_life_update_takes_the_life_when_it_goes_out. MonsterHitSyncPoe2Tests.Overlapping_hits_of_two_attackers_never_give_life_back plays the scene of the check.",
     "task": "Offset two contacts so their queued messages overlap. Swap attacker order and repeat with one lethal contact.",
     "verify": "Match each damage delta to its contact and check that a later queued update cannot restore life after death.",
     "files": [
@@ -5259,15 +5259,15 @@
     "test": "MonsterHitSyncPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterHitSyncPoe2Tests.Overlapping_hits_of_two_attackers_never_give_life_back passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-18",
     "title": "Cross the emergence radius repeatedly",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterEmergePoe2Tests.Near_the_player_it_starts_its_emerge_action_and_steps_its_transitionable.",
+    "evidence": "Existing coverage in MonsterEmergePoe2Tests.Near_the_player_it_starts_its_emerge_action_and_steps_its_transitionable. MonsterEmergePoe2Tests.Walking_in_and_out_of_its_radius_raises_it_once plays the scene of the check.",
     "task": "Enter and leave the trigger radius twice during the emergence clip, then remain in range.",
     "verify": "Check one transition for that emergence, one visible actor and no attack before the clip permits it.",
     "files": [
@@ -5277,15 +5277,15 @@
     "test": "MonsterEmergePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterEmergePoe2Tests.Walking_in_and_out_of_its_radius_raises_it_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-19",
     "title": "Resolve a lethal hit during a lurking monster’s rise",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterEmergePoe2Tests.A_lurking_monster_waits_visible_and_hittable_and_rises_with_its_state_set.",
+    "evidence": "Existing coverage in MonsterEmergePoe2Tests.A_lurking_monster_waits_visible_and_hittable_and_rises_with_its_state_set. MonsterEmergePoe2Tests.A_lurker_killed_while_it_rises_stays_dead plays the scene of the check.",
     "task": "Kill a hittable lurker after the rise starts and advance past its scheduled animation end.",
     "verify": "Verify one death and no delayed attack, second creation or return to an active stance.",
     "files": [
@@ -5298,15 +5298,15 @@
     "needs": [
       "BOSS-18"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterEmergePoe2Tests.A_lurker_killed_while_it_rises_stays_dead passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-20",
     "title": "Check a projectile against a target crossing its line",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in RangedMonstersPoe2Tests.A_player_who_walks_off_the_line_is_missed.",
+    "evidence": "Existing coverage in RangedMonstersPoe2Tests.A_player_who_walks_off_the_line_is_missed. RangedMonstersPoe2Tests.A_shot_asks_where_the_player_is_at_each_tick_and_not_which_way_the_player_came plays the scene of the check.",
     "task": "Cross a projectile path before, at and after its arrival at the crossing cell. Use identical endpoints and different travel times.",
     "verify": "Record collision time, hit count and health for each path. Establish whether the check samples movement or only the endpoint.",
     "files": [
@@ -5317,15 +5317,15 @@
     "test": "RangedMonstersPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "RangedMonstersPoe2Tests.A_shot_asks_where_the_player_is_at_each_tick_and_not_which_way_the_player_came passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The shot looks at the player's place at each tick within 3 cells while it passes; the way between two ticks is not asked."
   },
   {
     "id": "BOSS-21",
     "title": "Switch from a ranged windup to melee distance",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in RangedMonstersPoe2Tests.In_melee_reach_it_swings_its_melee.",
+    "evidence": "Existing coverage in RangedMonstersPoe2Tests.In_melee_reach_it_swings_its_melee. RangedMonstersPoe2Tests.A_throw_begun_goes_on_when_the_player_steps_into_melee_reach plays the scene of the check.",
     "task": "Close the distance after a throw starts and stay in melee reach until the next action.",
     "verify": "Trace skill choice and projectile creation. Distinguish a committed throw from an extra melee contact during the same action.",
     "files": [
@@ -5336,15 +5336,15 @@
     "test": "RangedMonstersPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "RangedMonstersPoe2Tests.A_throw_begun_goes_on_when_the_player_steps_into_melee_reach passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The throw is committed; the next action starts only after it."
   },
   {
     "id": "BOSS-22",
     "title": "Remove an allied aura when its owner dies",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Session.An_aura_covers_the_allies_in_its_radius_and_makes_them_hit_harder. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it covers an aura on the player. Missing: an ally whose damage drops when the source dies.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Session.An_aura_covers_the_allies_in_its_radius_and_makes_them_hit_harder. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it covers an aura on the player. MonsterModsPoe2Tests.The_aura_of_a_dead_bearer_leaves_its_ally_once plays the scene of the check.",
     "task": "Keep an ally inside the aura, kill the source and compare the next fixed attack with an unaided control.",
     "verify": "Check the ally’s damage and buff removal. Repeated ticks must not subtract the aura twice.",
     "files": [
@@ -5354,15 +5354,15 @@
     "test": "MonsterModsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterModsPoe2Tests.The_aura_of_a_dead_bearer_leaves_its_ally_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-23",
     "title": "Trace an ally between two aura sources",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.An_aura_adds_to_the_monsters_own_increases. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it shows two equal auras on the player counted once. Missing: an ally between two damage auras.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.An_aura_adds_to_the_monsters_own_increases. Two_Hinder_auras_slow_once_and_the_last_ones_death_ends_it shows two equal auras on the player counted once. MonsterModsPoe2Tests.An_ally_between_two_bearers_has_the_aura_once plays the scene of the check.",
     "task": "Move one ally from a single radius into an overlap and out through the second radius. Reverse source creation order.",
     "verify": "Record active sources and damage at all four positions. Identify the stacking rule and check for a residual bonus outside both.",
     "files": [
@@ -5374,15 +5374,15 @@
     "needs": [
       "BOSS-22"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterModsPoe2Tests.An_ally_between_two_bearers_has_the_aura_once passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The aura does not add up, leaves nothing outside both circles, and the order of creation does not matter."
   },
   {
     "id": "BOSS-24",
     "title": "Create one death ground for simultaneous lethal hits",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.A_ground_on_death_burns_for_its_share_of_the_maximum_hit.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.A_ground_on_death_burns_for_its_share_of_the_maximum_hit. MonsterModsPoe2Tests.Two_lethal_hits_at_once_lay_one_ground plays the scene of the check.",
     "task": "Deliver two lethal contacts to one ground-producing monster in a single update and compare with a single killing hit.",
     "verify": "Count spawned grounds, damage intervals and expiry messages. The second contact must not duplicate the death effect.",
     "files": [
@@ -5393,15 +5393,15 @@
     "test": "MonsterModsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterModsPoe2Tests.Two_lethal_hits_at_once_lay_one_ground passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-25",
     "title": "Check curse rejection on a mixed pack",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.The_rarity_shrinks_slows_and_curses_and_hexproof_stops_curses.",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.The_rarity_shrinks_slows_and_curses_and_hexproof_stops_curses. SkillKindsPoe2Tests.A_curse_over_a_mixed_pack_takes_the_susceptible_one_only plays the scene of the check.",
     "task": "Cast one curse over a susceptible target and a hexproof target, then refresh it with the targets in reverse order.",
     "verify": "Compare active buffs and affected stats per target. The immune member must not suppress or inherit the other member’s curse.",
     "files": [
@@ -5413,15 +5413,15 @@
     "test": "MonsterModsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillKindsPoe2Tests.A_curse_over_a_mixed_pack_takes_the_susceptible_one_only passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-26",
     "title": "Place a pack beside a narrow arrival corridor",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in MonsterPacksPoe2Tests.Packs_spread_over_open_ground_away_from_the_arrival_with_their_members_together.",
+    "evidence": "Existing coverage in MonsterPacksPoe2Tests.Packs_spread_over_open_ground_away_from_the_arrival_with_their_members_together. MonsterPacksPoe2Tests.A_corridor_too_small_for_the_pack_ends_and_keeps_the_arrival_clear plays the scene of the check.",
     "task": "Constrain the walkable cells around the arrival exclusion zone and request more pack members than fit. Replay with fixed seeds.",
     "verify": "Check placement terminates, respects blocked cells and protects the arrival. Record the number of omitted members and repeatability.",
     "files": [
@@ -5433,15 +5433,15 @@
     "needs": [
       "BOSS-07"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MonsterPacksPoe2Tests.A_corridor_too_small_for_the_pack_ends_and_keeps_the_arrival_clear passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Members that find no room are left out; a seed repeats its placement."
   },
   {
     "id": "BOSS-27",
     "title": "Cross two phase thresholds with one hit",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in BossFidelityPoe2Tests.A_phase_plays_its_stance_change_and_a_reset_goes_back_to_stance_1.",
+    "evidence": "Existing coverage in BossFidelityPoe2Tests.A_phase_plays_its_stance_change_and_a_reset_goes_back_to_stance_1. BossFidelityPoe2Tests.A_blow_through_several_thresholds_stops_at_the_first plays the scene of the check.",
     "task": "Use a scripted boss with several thresholds and compare a single large hit with separate hits to the same remaining life.",
     "verify": "Record phase, stance and one-time triggers in order. Identify which intermediate actions are skipped and whether any repeat on the next tick.",
     "files": [
@@ -5452,15 +5452,15 @@
     "test": "BossFidelityPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossFidelityPoe2Tests.A_blow_through_several_thresholds_stops_at_the_first passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A single blow is held at the next threshold, so every phase is entered once and in order."
   },
   {
     "id": "BOSS-28",
     "title": "Reset Beira during the wolf revive wave",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_wolves_rise_at_the_trigger_rows_points_and_her_revive_wave_plays.",
+    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_wolves_rise_at_the_trigger_rows_points_and_her_revive_wave_plays. BeiraFullSkillsPoe2Tests.A_reset_in_the_middle_of_her_wolf_wave_leaves_nothing_of_it plays the scene of the check.",
     "task": "End the attempt after wolves are scheduled and restart before the original wave would finish.",
     "verify": "Compare the new attempt with a fresh encounter. Old summons must neither revive into the new fight nor consume its spawn slots.",
     "files": [
@@ -5471,15 +5471,15 @@
     "test": "BeiraFullSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BeiraFullSkillsPoe2Tests.A_reset_in_the_middle_of_her_wolf_wave_leaves_nothing_of_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-29",
     "title": "Track Beira’s moving frost waves through a reset",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_frost_waves_are_daemons_that_move_out_at_her_clips_event_and_go_at_its_end.",
+    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_frost_waves_are_daemons_that_move_out_at_her_clips_event_and_go_at_its_end. BeiraFullSkillsPoe2Tests.A_reset_takes_her_frost_waves_with_it plays the scene of the check.",
     "task": "Reset during outward travel and stand on the former wave path in the next attempt.",
     "verify": "Log daemon ownership, disappearance and damage times. Separate old waves from newly cast waves before changing cleanup.",
     "files": [
@@ -5490,15 +5490,15 @@
     "test": "BeiraFullSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BeiraFullSkillsPoe2Tests.A_reset_takes_her_frost_waves_with_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-30",
     "title": "Check Rathbreaker’s pack on a lethal threshold crossing",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Existing coverage in BossesAct2And3Poe2Tests.Rathbreaker_calls_the_pack_at_sixty_percent_and_the_spearmen_come_after_his_death.",
+    "evidence": "Existing coverage in BossesAct2And3Poe2Tests.Rathbreaker_calls_the_pack_at_sixty_percent_and_the_spearmen_come_after_his_death. BossesAct2And3Poe2Tests.A_lethal_blow_from_above_the_threshold_brings_the_pack_before_the_death plays the scene of the check.",
     "task": "Compare killing Rathbreaker from above the pack threshold with a slower kill after the pack arrives.",
     "verify": "Count pack and spearman spawns by trigger. Check subsequent ticks for duplicate death waves and document threshold ordering.",
     "files": [
@@ -5508,15 +5508,15 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct2And3Poe2Tests.A_lethal_blow_from_above_the_threshold_brings_the_pack_before_the_death passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A blow is held at the pack's threshold; whoever has not been called when he dies is not called any more, the spearmen come once at his death."
   },
   {
     "id": "BOSS-31",
     "title": "Trace placement priority when several bosses compete for one vacated spot",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_without_a_spot_takes_a_killed_ones_and_the_others_keep_theirs.",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_without_a_spot_takes_a_killed_ones_and_the_others_keep_theirs. BossesAct1Poe2Tests.Of_two_bosses_that_wait_for_a_spot_the_earlier_in_the_table_takes_it plays the scene of the check.",
     "task": "Queue two unplaced varieties behind one defeated boss with a marker. Reverse variety order and compare both results with all markers present.",
     "verify": "Identify which waiting variety takes the marker, what happens to the other and whether the assigned placement ID remains usable on a repeat visit.",
     "files": [
@@ -5527,15 +5527,15 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct1Poe2Tests.Of_two_bosses_that_wait_for_a_spot_the_earlier_in_the_table_takes_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The order in the table decides who takes a spot that comes free; the other waits until that one is dead too."
   },
   {
     "id": "BOSS-32",
     "title": "Avoid reserving room markers for preplaced boss forms",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_the_level_places_is_not_added_and_uses_no_spot.",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_the_level_places_is_not_added_and_uses_no_spot. BossesAct1Poe2Tests.A_boss_already_in_the_room_brings_no_second_form_and_leaves_the_marker_to_another plays the scene of the check.",
     "task": "Include a preplaced boss with a scripted second form and a separate boss requiring a room marker.",
     "verify": "Check that the initial form appears once, its successor stays dormant and the separate boss can still claim its marker.",
     "files": [
@@ -5548,15 +5548,15 @@
     "needs": [
       "BOSS-31"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct1Poe2Tests.A_boss_already_in_the_room_brings_no_second_form_and_leaves_the_marker_to_another passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-33",
     "title": "Suppress duplicate introduction effects on repeated arena entry",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesAct1Poe2Tests.Count_Geonor_starts_his_fight_with_BossBases_starting_effect_which_plays_his_intro_line.",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.Count_Geonor_starts_his_fight_with_BossBases_starting_effect_which_plays_his_intro_line. BossesAct1Poe2Tests.Coming_and_going_during_the_opening_plays_it_once_and_a_new_fight_again plays the scene of the check.",
     "task": "Walk out and back during an ongoing introduction without resetting the encounter, then start a genuinely fresh attempt.",
     "verify": "Count the starting effect per attempt. Confirm repeated proximity alone does not restart the opening action.",
     "files": [
@@ -5567,15 +5567,15 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct1Poe2Tests.Coming_and_going_during_the_opening_plays_it_once_and_a_new_fight_again passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-34",
     "title": "Trace the Devourer’s burrow when the player moves before contact",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossBodyMovesPoe2Tests.The_Devourer_teleports_under_the_player_at_its_first_contact_naming_no_target_object.",
+    "evidence": "Baseline test: BossBodyMovesPoe2Tests.The_Devourer_teleports_under_the_player_at_its_first_contact_naming_no_target_object. BossBodyMovesPoe2Tests.The_Devourer_comes_up_where_the_player_was_when_he_began plays the scene of the check.",
     "task": "Start the burrow on a stationary player and move across the arena before the first contact.",
     "verify": "Compare the emergence cell with the player positions at cast and contact. Record the attack centre independently of the movement endpoint.",
     "files": [
@@ -5586,15 +5586,15 @@
     "test": "BossBodyMovesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossBodyMovesPoe2Tests.The_Devourer_comes_up_where_the_player_was_when_he_began passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. He comes up at the player's cell of the start of the action, not at the cell of the contact."
   },
   {
     "id": "BOSS-35",
     "title": "Check a retreat teleport against an enclosed arena edge",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossBodyMovesPoe2Tests.A_late_boss_s_teleport_ends_where_the_client_puts_it. A_teleport_goes_behind_the_way_she_faces_and_stays_when_nothing_is_free covers no legal cell. Missing: the retreat beside an enclosed arena edge compared with open ground.",
+    "evidence": "Baseline test: BossBodyMovesPoe2Tests.A_late_boss_s_teleport_ends_where_the_client_puts_it. A_teleport_goes_behind_the_way_she_faces_and_stays_when_nothing_is_free covers no legal cell. BossBodyMovesPoe2Tests.A_retreat_past_the_arenas_edge_ends_at_the_edge plays the scene of the check.",
     "task": "Place the King in the Mists near a blocked boundary with the intended retreat point beyond it.",
     "verify": "Report the accepted destination and separation from the player. Compare with the same retreat on open ground and with no legal destination.",
     "files": [
@@ -5604,15 +5604,15 @@
     "test": "BossBodyMovesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossBodyMovesPoe2Tests.A_retreat_past_the_arenas_edge_ends_at_the_edge passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-36",
     "title": "Keep a vine cascade aligned while the caster turns",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_vine_cascade_is_a_line_ahead_of_the_Brambleghast_a_fifth_of_its_length_a_wave.",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_vine_cascade_is_a_line_ahead_of_the_Brambleghast_a_fifth_of_its_length_a_wave. Act1BossDeliveryPoe2Tests.A_vine_cascade_keeps_the_way_it_began_with_when_the_player_goes_round_him plays the scene of the check.",
     "task": "Trigger the Brambleghast cascade and turn the boss after the first wave. Compare the remaining points with a stationary control.",
     "verify": "Determine whether origin and direction are captured once or refreshed per wave. Match damage locations to emitted points.",
     "files": [
@@ -5623,15 +5623,15 @@
     "test": "Act1BossDeliveryPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1BossDeliveryPoe2Tests.A_vine_cascade_keeps_the_way_it_began_with_when_the_player_goes_round_him passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The line of the first wave is kept."
   },
   {
     "id": "BOSS-37",
     "title": "Trace a volatile tree destroyed before its emergence clip ends",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Brambleghasts_volatile_trees_grow_from_a_server_spawner_and_stand_up_when_its_clip_ends.",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Brambleghasts_volatile_trees_grow_from_a_server_spawner_and_stand_up_when_its_clip_ends. Act1BossDeliveryPoe2Tests.The_growing_trees_hang_on_the_Brambleghast_and_the_grown_ones_on_themselves plays the scene of the check.",
     "task": "Destroy the spawner during the growth animation and compare with destroying it after the tree becomes active.",
     "verify": "Record spawner and tree lifetimes separately. Identify whether pending activation belongs to the spawner or an independent actor.",
     "files": [
@@ -5642,15 +5642,15 @@
     "test": "Act1BossDeliveryPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1BossDeliveryPoe2Tests.The_growing_trees_hang_on_the_Brambleghast_and_the_grown_ones_on_themselves passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. His death ends the growth of trees that do not stand yet; grown ones stay. A growing tree cannot be struck."
   },
   {
     "id": "BOSS-38",
     "title": "Exhaust the Rust King’s dormant soldiers midway through a summon",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Rust_King_raises_a_soldier_at_each_contact_of_his_summon_on_a_ring_round_him.",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Rust_King_raises_a_soldier_at_each_contact_of_his_summon_on_a_ring_round_him. Act1BossDeliveryPoe2Tests.The_Rust_King_wakes_each_soldier_once_and_goes_on_to_his_next_move plays the scene of the check.",
     "task": "Provide fewer available soldiers than contact events and let the summon finish, then advance to the next move.",
     "verify": "Each dormant actor may wake once. Check that excess contacts do not duplicate soldiers and the boss can select another move.",
     "files": [
@@ -5660,15 +5660,15 @@
     "test": "Act1BossDeliveryPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1BossDeliveryPoe2Tests.The_Rust_King_wakes_each_soldier_once_and_goes_on_to_his_next_move passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-39",
     "title": "Check Candlemass barrage ownership across overlapping flights",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.Candlemass_fires_four_candles_at_each_contact_of_his_barrage_and_they_hit_where_they_land.",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.Candlemass_fires_four_candles_at_each_contact_of_his_barrage_and_they_hit_where_they_land. Act1BossDeliveryPoe2Tests.Every_candle_lands_where_it_was_sent_though_the_player_moves_between_the_groups plays the scene of the check.",
     "task": "Delay the first group’s impacts beyond the next release and move the player between groups.",
     "verify": "Associate each landing with its original projectile group and location. Verify one arrival per emitted candle.",
     "files": [
@@ -5679,15 +5679,15 @@
     "test": "Act1BossDeliveryPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1BossDeliveryPoe2Tests.Every_candle_lands_where_it_was_sent_though_the_player_moves_between_the_groups passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-40",
     "title": "Match triggered waves to irregular animation contacts",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Mode_two_spreads_the_waves_over_the_duration_and_mode_three_takes_one_per_contact.",
+    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Mode_two_spreads_the_waves_over_the_duration_and_mode_three_takes_one_per_contact. GeometryTriggerPoe2Tests.Waves_on_contacts_come_with_them_however_uneven_and_however_long_the_tick plays the scene of the check.",
     "task": "Use the same duration with unevenly spaced contacts for the time-driven and contact-driven trigger modes.",
     "verify": "Compare expected wave timestamps and emitted counts. Contact-driven waves must follow contacts even when several fall inside one tick.",
     "files": [
@@ -5698,15 +5698,15 @@
     "test": "GeometryTriggerPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GeometryTriggerPoe2Tests.Waves_on_contacts_come_with_them_however_uneven_and_however_long_the_tick passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-41",
     "title": "Isolate a supported trigger beside an undecoded row",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Rows_with_what_is_not_decoded_are_not_placed.",
+    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Rows_with_what_is_not_decoded_are_not_placed. GeometryTriggerPoe2Tests.An_undecoded_row_borrows_no_place_from_its_neighbour plays the scene of the check.",
     "task": "Place one supported and one unsupported generator in a synthetic skill table. Swap their order and request both.",
     "verify": "The known generator must retain its own positions. The unknown one must not borrow the preceding row’s placement.",
     "files": [
@@ -5717,15 +5717,15 @@
     "test": "GeometryTriggerPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "GeometryTriggerPoe2Tests.An_undecoded_row_borrows_no_place_from_its_neighbour passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-42",
     "title": "Separate cooldown state for campaign copies of a boss",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesAct2And3Poe2Tests.CampaignCopiesShareTheScript.",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.CampaignCopiesShareTheScript. BossFidelityPoe2Tests.Two_actors_of_one_script_wait_for_their_own_cooldowns plays the scene of the check.",
     "task": "Start two actors using the same registered script and consume a long cooldown on one.",
     "verify": "Compare the other actor’s available move set with an isolated control. A shared definition cannot share per-fight cooldown state.",
     "files": [
@@ -5736,15 +5736,15 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossFidelityPoe2Tests.Two_actors_of_one_script_wait_for_their_own_cooldowns passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-43",
     "title": "Trace a locked move already in progress at phase change",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossesAct2And3Poe2Tests.PhaseLocksReplaceMoves.",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.PhaseLocksReplaceMoves. BossFidelityPoe2Tests.A_move_under_way_at_a_phase_change_still_lands_and_is_not_picked_again plays the scene of the check.",
     "task": "Cross a single phase boundary after a soon-to-be-locked move starts but before its contact.",
     "verify": "Record the pending contact and next selection separately. Establish whether the active move finishes while subsequent uses are forbidden.",
     "files": [
@@ -5755,15 +5755,15 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossFidelityPoe2Tests.A_move_under_way_at_a_phase_change_still_lands_and_is_not_picked_again passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The locked move lands and ends first; only then does the new phase pick."
   },
   {
     "id": "BOSS-44",
     "title": "Track Doryani’s target identity at the mech handoff",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossesAct2And3Poe2Tests.KetzuliIsUntargetableInHisIntermissionsAndDoryaniHandsOverToTheMech.",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.KetzuliIsUntargetableInHisIntermissionsAndDoryaniHandsOverToTheMech. Act2And3QuestsPoe2TestsDoryani.After_the_handover_blows_and_the_life_bar_are_the_mechs_alone plays the scene of the check.",
     "task": "Keep a single-target action pending across the handoff and issue another against the old actor afterwards.",
     "verify": "Record which actor receives each hit, when the old actor stops accepting new actions and how many health bars remain.",
     "files": [
@@ -5774,15 +5774,15 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act2And3QuestsPoe2TestsDoryani.After_the_handover_blows_and_the_life_bar_are_the_mechs_alone passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. He keeps half his life after the handover, acts no more, and one life bar, the mech's, remains."
   },
   {
     "id": "BOSS-45",
     "title": "Preserve summon identity across indirect monster references",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesAct2And3Poe2Tests.SummonsResolveThroughSummonedSpecificMonsters.",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.SummonsResolveThroughSummonedSpecificMonsters. BossesAct2And3Poe2Tests.Two_summons_keep_their_own_varieties_in_either_order plays the scene of the check.",
     "task": "Construct two summon skills with different indirect references but overlapping display names. Reverse the input rows.",
     "verify": "Each skill must resolve its own variety and count. Check a missing reference cannot silently substitute the other summon.",
     "files": [
@@ -5793,15 +5793,15 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct2And3Poe2Tests.Two_summons_keep_their_own_varieties_in_either_order passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-46",
     "title": "Distinguish boss event lines from move-specific lines",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossesLatePoe2Tests.Lines_follow_their_move_and_the_fight_s_events.",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Lines_follow_their_move_and_the_fight_s_events. BossesLatePoe2Tests.Each_line_goes_to_its_own_event_or_move_in_any_order plays the scene of the check.",
     "task": "Give a synthetic late boss an intro, death and two move lines with a long common name prefix. Reorder the line groups.",
     "verify": "Map each line to its event and skill. Identify ambiguity and confirm unrelated move names do not acquire the death line.",
     "files": [
@@ -5811,15 +5811,15 @@
     "test": "BossesLatePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesLatePoe2Tests.Each_line_goes_to_its_own_event_or_move_in_any_order passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-47",
     "title": "Classify a late boss move with a missing gameplay event",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: BossesLatePoe2Tests.Moves_take_their_kind_timing_range_and_adds_from_the_data.",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Moves_take_their_kind_timing_range_and_adds_from_the_data. BossesLatePoe2Tests.A_move_without_a_contact_keeps_its_clips_length_and_one_without_an_animation_is_not_picked plays the scene of the check.",
     "task": "Remove contact events from an otherwise complete action clip while retaining a duration and animation key.",
     "verify": "Report the selected telegraph, busy time and eligibility. Compare with a move lacking an animation key entirely.",
     "files": [
@@ -5829,15 +5829,15 @@
     "test": "BossesLatePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesLatePoe2Tests.A_move_without_a_contact_keeps_its_clips_length_and_one_without_an_animation_is_not_picked passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-48",
     "title": "Count triggered damage once when the payload has no action",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.An_action_deals_the_hit_it_triggers.",
+    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.An_action_deals_the_hit_it_triggers. BossesLateScriptsPoe2Tests.A_payload_without_an_action_strikes_only_with_the_move_that_triggers_it plays the scene of the check.",
     "task": "Register an action with a nonselectable damage payload and run enough decisions to pass its cooldown twice.",
     "verify": "Count selected actions and damage events. The payload must never enter the move rotation independently.",
     "files": [
@@ -5850,15 +5850,15 @@
     "needs": [
       "BOSS-47"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesLateScriptsPoe2Tests.A_payload_without_an_action_strikes_only_with_the_move_that_triggers_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-49",
     "title": "Keep map-specific boss scaling out of campaign copies",
     "priority": "P2",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesLatePoe2Tests.Map_boss_scaling_is_zero_unless_set.",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Map_boss_scaling_is_zero_unless_set. BossesLatePoe2Tests.Map_scaling_leaves_the_campaign_copy_alone_and_does_not_add_up plays the scene of the check.",
     "task": "Apply a nonzero map scaling value to one plan and build a campaign plan with the same boss and monster level.",
     "verify": "Compare campaign life and hit range with an unmodified control. Check repeated map construction does not compound the multiplier.",
     "files": [
@@ -5868,15 +5868,15 @@
     "test": "BossesLatePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesLatePoe2Tests.Map_scaling_leaves_the_campaign_copy_alone_and_does_not_add_up passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "BOSS-50",
     "title": "Register a formerly trigger-only boss once it gains a selectable action",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.Registration_leaves_other_agents_bosses_alone.",
+    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.Registration_leaves_other_agents_bosses_alone. BossesLateScriptsPoe2Tests.A_boss_is_registered_once_it_has_a_move_to_pick_and_then_kept plays the scene of the check.",
     "task": "Load a catalogue entry containing only triggered payloads. Add a selectable action to that entry and register the corrected catalogue on the same registry.",
     "verify": "The first pass must leave room for fallback, the corrected pass must register exactly one script and another pass must preserve the registered instance.",
     "files": [
@@ -5887,8 +5887,8 @@
     "test": "BossesLateScriptsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesLateScriptsPoe2Tests.A_boss_is_registered_once_it_has_a_move_to_pick_and_then_kept passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. A boss without a move to pick is left to the framework until the data has one."
   },
   {
     "id": "TRADE-01",

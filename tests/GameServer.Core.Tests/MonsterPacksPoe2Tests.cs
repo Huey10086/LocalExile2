@@ -262,4 +262,32 @@ public class MonsterPacksPoe2Tests : SharedState
     {
         Assert.Empty(Poe2MonsterPacks.Place([], Open, 400, 400, 159_600, [], new Random(3)));
     }
+
+    [Fact]
+    public void A_corridor_too_small_for_the_pack_ends_and_keeps_the_arrival_clear()
+    {
+        // A corridor 9 wide, open from 0 to 400; the arrival's circle leaves only its last cells.
+        const int height = 9;
+        foreach (int left in new[] { 30, 12 })
+        {
+            int width = 50 + Poe2MonsterPacks.ClearOfArrival + left;
+            bool Corridor(int x, int y) => x >= 0 && x < width && y is >= 0 and < height;
+            var packs = new List<Poe2MonsterPacks.Pack> { new("G1-rottenwolf", 40, 40, [("wolf", 1)]) };
+            List<Poe2Areas.PlacedObject> Place(int seed) => Poe2MonsterPacks.Place(packs, Corridor, width, height, width * height, [(50, 4)], new Random(seed), sizeOf: _ => 3);
+            int least = int.MaxValue;
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var placed = Place(seed);
+                least = Math.Min(least, placed.Count);
+                Assert.Equal(placed.Select(o => (o.X, o.Y)), Place(seed).Select(o => (o.X, o.Y)));
+                Assert.All(placed, o =>
+                {
+                    Assert.True(Corridor(o.X, o.Y));
+                    Assert.True(Math.Abs(o.X - 50) > Poe2MonsterPacks.ClearOfArrival - 40 * 3, $"{o.X}");
+                });
+                for (int i = 0; i < placed.Count; i++) for (int j = 0; j < i; j++) Assert.False(Poe2Bodies.Blocks((placed[i].X, placed[i].Y), 3, new(placed[j].X, placed[j].Y, 3)));
+            }
+            Assert.InRange(least, 0, 40 * Poe2MonsterPacks.MinimumPacks - 1);      // fewer than asked for: the rest is left out
+        }
+    }
 }

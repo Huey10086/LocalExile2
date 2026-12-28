@@ -1002,4 +1002,29 @@ public class SkillKindsPoe2Tests
         Assert.Equal(123, during);
         Assert.Equal(plain, after);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_curse_over_a_mixed_pack_takes_the_susceptible_one_only(bool reversed)
+    {
+        var hexproof = new Poe2MonsterRarity.Mod("Hexproof", 0x4001, "TBD", true, 1, ["Hexproof"], [("hexproof", 1, 1)], [("default", 1)], false);
+        var table = new Poe2MonsterRarity.Table(new Dictionary<MonsterRarity, IReadOnlyList<(string, int)>> { [MonsterRarity.Magic] = [] }, [hexproof], [], [], new Dictionary<string, IReadOnlyList<string>>());
+        Poe2Monster[] pack = [Monster("Metadata/Monsters/Far", 1735, 230, 10000), Poe2MonsterRarity.With(Monster("Metadata/Monsters/Far", 1735, 234, 10000),
+            Poe2MonsterRarity.Create(table, MonsterRarity.Magic, [new ItemMod(ModSection.Explicit, hexproof.Hash, [1])], []), visuals: false)];
+        if (reversed) Array.Reverse(pack);
+        int open = reversed ? 1 : 0, immune = 1 - open;
+        var s = Session([Flammability], pack);
+        Assert.Equal((1, 0), (s.MonsterCurseShare(open), s.MonsterCurseShare(immune)));
+        foreach (double at in new[] { 0.0, 2.0 })                       // cast, then cast anew
+        {
+            s.Handle(Use(Slot0, 32, 0), at);
+            s.Handle(InstanceCombatPoe2Tests.Release, at + 0.01);
+            for (double t = at + 0.05; t < at + 1.9; t += 0.05) s.Tick(t);
+            Assert.Single(s.BuffsOn(s.MonsterId(open)));
+            Assert.Empty(s.BuffsOn(s.MonsterId(immune)));
+            Assert.Equal(1.23, s.MonsterTakenMore(open, Poe2SkillKinds.Element.Fire, at + 1.9), 6);
+            Assert.Equal(1, s.MonsterTakenMore(immune, Poe2SkillKinds.Element.Fire, at + 1.9), 6);
+        }
+    }
 }

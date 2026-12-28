@@ -363,4 +363,39 @@ public class MonsterBodiesPoe2Tests
         double six = Watch(Pack(6, 3), walk, 14).Orders / 14.0 / 6, thirty = Watch(Pack(30, 3), walk, 14).Orders / 14.0 / 30;
         Assert.True(six > 0.5 && thirty <= 1 / MonsterWalk.CorrectionSeconds + 0.5, $"{six:0.0} and {thirty:0.0} a second and monster");
     }
+
+    [Fact]
+    public void A_pursuer_goes_on_when_the_body_in_a_corridor_leaves()
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7,
+            MaxAgroRange: 90, ObjectSize: 3);
+        Poe2Monster Guard(int x, Poe2Monsters.Attack? a) => new(variety.Id, 1736, 2, new MonsterObjectPoe2(x, 46, 20, MonsterObjectPoe2.BaseComponents), variety, null, a);
+        const int w = 4 * 23;
+        var cells = new byte[w * w];
+        for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) cells[y * w + x] = (byte)(x is > 60 or < 24 || Math.Abs(y - 46) <= 5 ? 5 : 0);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 75, GridY: 46, Life: 5800, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch))),
+            walkable: (x, y) => x is >= 0 and < w && y is >= 0 and < w && cells[y * w + x] > 0, monsters: [Guard(12, new(10, 10, 2000, 7, 21391, 26777)), Guard(45, null)]) { MonsterBodiesEnabled = true };
+        session.WalkArea = Poe2Pathfinder.Area.FromGrid(cells, w, w);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        double closest = double.MaxValue, t = 0;
+        for (; t <= 12; t += 0.05)
+        {
+            session.Tick(t);
+            var at = session.MonsterCell(0, t);
+            closest = Math.Min(closest, Apart((at.X, at.Y), (45, 46)));
+            Assert.True(at.X < 45, $"past the blocker at {t}");
+        }
+        var stood = session.MonsterCell(0, t);
+        Assert.InRange(closest, 6, 12);
+        Assert.Equal(stood, session.MonsterCell(0, t - 1));
+        session.MonsterWalkOf(1).Anchor((85, 85), t);
+        double from = t, passed = 0;
+        for (; t <= from + 10; t += 0.05)
+        {
+            session.Tick(t);
+            if (passed == 0 && session.MonsterCell(0, t).X >= 46) passed = t - from;
+        }
+        Assert.InRange(passed, 0.1, 4);                                 // over the very place the body stood on, without a long wait
+        Assert.True(Apart(session.MonsterPosition(0, t), (75, 46)) < 12);
+    }
 }

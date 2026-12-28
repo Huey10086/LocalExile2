@@ -113,4 +113,30 @@ public class MonsterAnchorPoe2Tests
         Assert.Equal(1.0, clips.ActionSeconds("Metadata/Monsters/Timed", "SpellBuffFire", 0x8001, null, 1.0));
         Assert.Null(clips.ActionSeconds("Metadata/Monsters/Plant", "Melee", 0x8001, null, 1.0));
     }
+
+    [Theory]
+    [InlineData(1.9)]
+    [InlineData(2.1)]
+    public void A_report_told_twice_round_a_change_of_leg_adds_no_way(double at)
+    {
+        MonsterWalk Walk(int reports)
+        {
+            var walk = new MonsterWalk(0, 0, 10);
+            walk.Go((20, 0), 0);
+            if (at > 2) walk.Go((20, 30), 2);
+            for (int i = 0; i < reports; i++) walk.Anchor((18, 0), at);
+            return walk;
+        }
+        var once = Walk(1);
+        foreach (int reports in new[] { 2, 5 })
+        {
+            var again = Walk(reports);
+            Assert.Equal((18.0, 0.0), again.Position(at));
+            Assert.Equal((once.To, once.Arrive, once.Drift), (again.To, again.Arrive, again.Drift));
+            foreach (double t in new[] { at + 0.1, at + 1, at + 9 }) Assert.Equal(once.Position(t), again.Position(t));
+        }
+        // The way left from the cell told, at the same speed.
+        double left = at > 2 ? Math.Sqrt(2 * 2 + 30 * 30) : 2;
+        Assert.Equal(at + left / 10, once.Arrive, 6);
+    }
 }

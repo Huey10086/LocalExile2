@@ -335,4 +335,68 @@ public class RangedMonstersPoe2Tests : SharedState
         }
         finally { InstanceSessionPoe2.RangedTargetsPlayer = false; }
     }
+
+    [Fact]
+    public void A_throw_begun_goes_on_when_the_player_steps_into_melee_reach()
+    {
+        List<(double At, uint Skill)> Actions(bool close, out List<double> hits)
+        {
+            var session = InWorld(220);
+            var actions = new List<(double, uint)>();
+            hits = [];
+            for (int k = 0; k <= 160; k++)
+            {
+                double t = k * 0.02;
+                if (close && k == 15) session.Walk.Place(216, 200, t);
+                foreach (var m in session.Tick(t))
+                {
+                    if (m[0] == 0x01 && m[1] == 0xc8) actions.Add((Math.Round(t, 2), Convert.ToHexString(m).Contains((ActorSkillsPoe2.FirstSkillId + 1).ToString("X8")) ? 1u : 0));
+                    if (IsPlayerLife(m)) hits.Add(Math.Round(t, 2));
+                }
+            }
+            return actions;
+        }
+        var far = Actions(false, out _);
+        Assert.All(far, a => Assert.Equal(1u, a.Skill));
+        var near = Actions(true, out var hits);
+        Assert.Equal((0, 1u), near[0]);
+        Assert.All(near.Skip(1), a => Assert.Equal(0u, a.Skill));
+        Assert.InRange(near[1].At, 1.32, 1.4);                          // not before the throw is over
+        Assert.Single(hits, t => t < 1.32);                             // the shot, and no melee with it
+        Assert.InRange(hits[0], 0.89, 1.0);
+    }
+
+    [Fact]
+    public void A_shot_asks_where_the_player_is_at_each_tick_and_not_which_way_the_player_came()
+    {
+        // 25 cells at 18 cells a second: the shot leaves at 0.9 s and is at the player's cell from about 2.1 to 2.4 s.
+        var slow = SlingImp with { Ranged = SlingImp.Ranged! with { Speed = 200 } };
+        (double At, int Hits, int Life) Run(Func<double, int> y)
+        {
+            var s = InWorld(225, variety: slow);
+            s.Tick(0);
+            double at = 0;
+            int hits = 0;
+            for (int k = 1; k < 155; k++)
+            {
+                double t = 0.02 * k;
+                if (hits == 0) s.Walk.Place(200, 200 + y(t), t);
+                foreach (var m in s.Tick(t)) if (IsPlayerLife(m)) { hits++; at = at == 0 ? t : at; }
+            }
+            return (Math.Round(at, 2), hits, s.PlayerLife);
+        }
+        var stands = Run(_ => 0);
+        Assert.Equal((2.08, 1), (stands.At, stands.Hits));
+        Assert.True(stands.Life < 58);
+        (double, int, int) none = (0, 0, 58);
+        Func<double, int> Only(double from, double to) => t => t >= from && t < to ? 0 : 15;
+        Assert.Equal(none, Run(Only(1.5, 2.0)));                        // over the line before the shot is there
+        Assert.Equal(stands, Run(Only(2.0, 2.2)));                      // as it comes
+        Assert.Equal((2.3, 1, stands.Life), Run(Only(2.29, 2.4)));      // while it passes: its width and the player's
+        Assert.Equal(none, Run(Only(2.5, 3.1)));                        // behind it
+        Assert.Equal(1, Run(_ => 3).Hits);
+        Assert.Equal(none, Run(_ => 4));
+        // From one side to the other between two ticks: the way between is not asked.
+        foreach (double at in new[] { 2.05, 2.15, 2.25 }) Assert.Equal(none, Run(t => t < at ? -9 : 9));
+    }
 }

@@ -205,4 +205,72 @@ public class GeometryTriggerPoe2Tests : SharedState
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }
+
+    [Fact]
+    public void Waves_on_contacts_come_with_them_however_uneven_and_however_long_the_tick()
+    {
+        // One clip with five uneven contacts; the row's own 1000 ms over six waves, or a wave a contact.
+        double[] contacts = [0.2, 0.23, 0.9, 0.95, 1.4];
+        const string ao = "Metadata/Monsters/Hags/UrchinHagBoss.ao";
+        var clips = new Poe2AnimationClips(
+            new Dictionary<string, Poe2AnimationClips.Variety> { [Act1BossScripts.Beira] = new([ao], false, true, new Dictionary<string, Poe2AnimationClips.Key> { ["Revive"] = new([new Poe2AnimationClips.Entry("revive_01")]) }) },
+            new Dictionary<string, Poe2AnimationClips.Rig> { [ao] = new(null, new() { ["revive_01"] = new(3000, new() { ["contact"] = [.. contacts.Select(c => (int)Math.Round(c * 1000))] }) }) },
+            []);
+        List<double> Spikes(int mode, double step)
+        {
+            var session = Beira(Poe2Bosses.Parse(Json.Replace("\"mode\":2", $"\"mode\":{mode}")));
+            session.AnimationClips = clips;
+            double start = -1;
+            var at = new List<double>();
+            for (int k = 0; k * step < 5; k++)
+                foreach (var m in session.Tick(k * step))
+                {
+                    if (start < 0 && m[0] == 0x01 && m[1] == 0xc8) start = k * step;
+                    if (CreatesSpike(m)) at.Add(k * step - start);
+                }
+            return at;
+        }
+        bool previous = Act1BossScripts.SpawnedObjects;
+        try
+        {
+            Act1BossScripts.SpawnedObjects = true;
+            foreach (double step in new[] { 0.01, 0.5 })
+            {
+                var spread = Spikes(2, step);
+                Assert.Equal(6, spread.Count);
+                for (int w = 0; w < 6; w++) Assert.InRange(spread[w] - (0.2 + w / 6.0), -1e-6, step + 1e-6);
+                var struck = Spikes(3, step);
+                Assert.Equal(contacts.Length, struck.Count);
+                for (int w = 0; w < contacts.Length; w++) Assert.InRange(struck[w] - contacts[w], -1e-6, step + 1e-6);
+            }
+        }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void An_undecoded_row_borrows_no_place_from_its_neighbour(bool reversed, bool playedIsDecoded)
+    {
+        const string played = "GTCarrionCroneIceSpikeFieldEnemyTargeted", neighbour = "GTNeighbour";
+        using var doc = System.Text.Json.JsonDocument.Parse(Json);
+        var skills = doc.RootElement.GetProperty("bosses")[0].GetProperty("skills").EnumerateArray().Select(s => s.GetRawText()).ToList();
+        string other = skills[2].Replace(played, neighbour).Replace("6223", "6224").Replace("\"row\":519", "\"row\":520");
+        string Undecoded(string row) => row.Replace("\"shape\":1", "\"shape\":5");
+        string[] rows = playedIsDecoded ? [skills[2], Undecoded(other)] : [Undecoded(skills[2]), other];
+        if (reversed) Array.Reverse(rows);
+        string head = Json[..(Json.IndexOf("\"skills\":[", StringComparison.Ordinal) + 10)];
+        var table = Poe2Bosses.Parse(head + string.Join(',', [skills[0], skills[1], .. rows]) + "]}]}");
+        var row = table.Find(Act1BossScripts.Beira)!.Skills.ToDictionary(s => s.Id);
+        Assert.Equal((519, playedIsDecoded), (row[played].Trigger!.Row, row[played].Trigger!.Supported));
+        Assert.Equal((520, !playedIsDecoded), (row[neighbour].Trigger!.Row, row[neighbour].Trigger!.Supported));
+        bool previous = Act1BossScripts.SpawnedObjects;
+        try
+        {
+            Assert.Equal(playedIsDecoded ? 6 : 0, Run(Beira(table), 0, 4).Count(CreatesSpike));
+        }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
+    }
 }
