@@ -1728,7 +1728,7 @@
     "title": "Restore independent revive points in two areas",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in CheckpointsPoe2Tests.A_later_checkpoint_walked_by_becomes_the_revive_point.",
+    "evidence": "Existing coverage in CheckpointsPoe2Tests.A_later_checkpoint_walked_by_becomes_the_revive_point. Lit checkpoints are kept per area instance in the server's memory and are forgotten at the next login (LitCheckpointsPoe2Tests.A_login_forgets_all_of_them_even_in_a_live_instance), so the reload in this task describes the older rule.",
     "task": "Light the same checkpoint numbers in two areas in different orders, return to the first and resurrect.",
     "verify": "Verify that each area restores its own last valid marker after a second visit and after reload.",
     "files": [
