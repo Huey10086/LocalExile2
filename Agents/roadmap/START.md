@@ -20,7 +20,7 @@ python -B scripts/dev/poe2_work.py next --group SKILL
 python -B scripts/dev/poe2_work.py next --id SKILL-01
 ```
 
-These examples are previews. Each reads tasks at a pinned commit and all open issues and pull requests. An existing claim for your account takes priority, even with a filter. Otherwise, the picker takes the first available highest-priority task in file order. Dependencies must be verified on main. Live checks are excluded unless explicitly requested with `--include-live`. If a GitHub claim or PR action needs separate authorization, ask first. A private stage may still be required for some regression tasks. Check the task’s inputs before claiming.
+These examples are previews. Each reads tasks at a pinned commit and all open issues and pull requests. You may hold several claims at once: `your_claims` lists the open ones, and `--id` with one of them resumes it. Otherwise, the picker takes the first available highest-priority task in file order that nobody has claimed, you included. Claim only what you are going to work on, and close a claim you give up. Dependencies must be verified on main. Live checks are excluded unless explicitly requested with `--include-live`. If a GitHub claim or PR action needs separate authorization, ask first. A private stage may still be required for some regression tasks. Check the task’s inputs before claiming.
 
 With permission to post, replace `SKILL-01` in the following command with the previewed ID. The claim command rechecks availability and creates a public issue only when needed.
 
@@ -32,7 +32,7 @@ python -B scripts/dev/poe2_work.py claim --id SKILL-01
 |---|---|
 | `available` | Preview only. Check scope and prerequisites before claiming. |
 | `claimed` | Check the issue URL, continuing ownership and current main revision before coding. |
-| `existing` | Resume only if this is your intended task. Never replace another session’s work. |
+| `existing` | You already hold this task. Resume only if this is your intended task. Never replace another session’s work. |
 | `unavailable` | Stop for the requested scope. Review any blockers, proof or linked work. |
 | `conflict` or `error` | Stop. Inspect GitHub before retrying. A timed-out POST may already have created the issue. |
 
