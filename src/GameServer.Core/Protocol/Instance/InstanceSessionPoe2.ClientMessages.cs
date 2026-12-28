@@ -59,6 +59,7 @@ public sealed partial class InstanceSessionPoe2
             if (ExitToSelectOn) ExitRequested = true;
             return [];
         }
+        if (PlayerInputPoe2.ReadDevice(message) is { } device) return ChangeDevice(device);
         if (Poe2ClientMessages.ReadSprintWithMoveSetting(message) is bool sprintWithMove)
         {
             _sprintContinuesWithMove = sprintWithMove;

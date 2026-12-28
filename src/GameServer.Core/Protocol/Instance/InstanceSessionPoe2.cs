@@ -156,6 +156,8 @@ public sealed partial class InstanceSessionPoe2
             if (slot < InstanceProtocolPoe2.SkillBarSlots)
                 _slots[(byte)slot] = RestoredSkill(id);
             else if (slot == SavedInteractSlot && id < PadSlotCount) _interactButton = (byte)id;
+            else if (slot == SavedTargetingSlot) _gamepadTargeting = (ushort)id;
+            else if (slot >= SavedSkillFlag && slot < SavedSkillFlag + 8) _skillFlags[RestoredSkill(id)] = (byte)(SkillFlagsOf(RestoredSkill(id)) | 1 << (int)(slot - SavedSkillFlag));
         }
         _onProgress = onProgress;
         (_player, _objectType, PlayerId, _exits, _monsters) = (player, objectType, playerId, exits ?? [], monsters ?? []);
@@ -499,6 +501,8 @@ public sealed partial class InstanceSessionPoe2
         }
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && Poe2Build.Is101 && ReadBindInteract(message) is { } interact) return BindInteract(interact);
+        if (InWorld && Poe2Build.Is101 && ReadGamepadTargeting(message) is { } targeting) return KeepGamepadTargeting(targeting);
+        if (InWorld && Poe2Build.Is101 && InstanceProtocolPoe2.ReadSkillFlags(message) is { } chosen) KeepSkillFlags(PlainSkill(chosen.SkillId), chosen.Flags);
         if (InWorld && InstanceProtocolPoe2.ReadSkillConfig(message) is { } config) return ConfigureSkill(PlainSkill(config.SkillId), config.Sets, config.Switch, now);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option, now);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk(now);
@@ -802,8 +806,9 @@ public sealed partial class InstanceSessionPoe2
     {
         CancelAttack(now);
         flags = GroundFlags(flags);
+        aim = GamepadSwingAim(skillId, attack, aim);
         var (x, y) = Walk.Cell(now);
-        BeginAtGround(skillId, attack, (x, y), aim, now, inPlace: (flags & InstanceSkillsPoe2.InPlaceFlag) != 0);
+        BeginAtGround(skillId, attack, (x, y), aim, now, inPlace: (flags & (InstanceSkillsPoe2.InPlaceFlag | InstanceSkillsPoe2.StandFlag)) != 0);
         return StartPlayerAction(x, y, x + aim.X, y + aim.Y, skillId, flags);
     }
 
@@ -1281,7 +1286,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var ids = changed.Distinct().ToList();
         return ids.All(_skillListIds.Contains)
-            ? InstanceProtocolPoe2.SkillList([.. ids.Select(id => (id, SlotMask(id)))], merge: true, TellSwitch, WeaponSetsOf)
+            ? InstanceProtocolPoe2.SkillList([.. ids.Select(id => (id, SlotMask(id)))], merge: true, TellSwitch, WeaponSetsOf, SkillFlagsOf)
             : FullSkillList(_skillListIds.Union(ids));
     }
 
@@ -1291,7 +1296,7 @@ public sealed partial class InstanceSessionPoe2
         var list = ids.Distinct().Order().ToList();
         _skillListIds.Clear();
         _skillListIds.UnionWith(list);
-        return InstanceProtocolPoe2.SkillList([.. list.Select(id => (id, SlotMask(id)))], switchOf: TellSwitch, setsOf: WeaponSetsOf);
+        return InstanceProtocolPoe2.SkillList([.. list.Select(id => (id, SlotMask(id)))], switchOf: TellSwitch, setsOf: WeaponSetsOf, flagsOf: SkillFlagsOf);
     }
 
     private InstanceProtocolPoe2.SkillSwitch TellSwitch(uint skillId) => _switchTold[skillId] = SwitchOf(skillId);

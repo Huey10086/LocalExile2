@@ -12,7 +12,11 @@ public sealed record PlacedArmRoom(string Path, int X, int Y, int Width, int Hei
 
 /// <summary>A named point of a placed .arm room in area cells (<see cref="AreaObjects.RoomPoints"/>): its name, cell,
 /// angle and room.</summary>
-public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room);
+public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room)
+{
+    /// <summary>The ground of the point's room, in area cells.</summary>
+    public (int X, int Y, int Width, int Height) Ground { get; init; }
+}
 
 /// <summary>A camp of the Conquerors league in a placed room (<see cref="AreaObjects.Poe2Camps"/>): its spawner, and the line that
 /// marks its chest's place, null without one.</summary>
@@ -214,7 +218,10 @@ public static class AreaObjects
                     var (cx, cy) = Orientation.Map(code, (int)p.X, (int)p.Y, room.Room.Width * 23, room.Room.Height * 23);
                     float angle = code >= 4 ? MathF.PI * 2 - p.Angle : p.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
-                    var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path);
+                    var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path)
+                    {
+                        Ground = (code & 1) == 0 ? (room.X * 23, room.Y * 23, room.Room.Width * 23, room.Room.Height * 23) : (room.X * 23, room.Y * 23, room.Room.Height * 23, room.Room.Width * 23),
+                    };
                     if (!placed.Contains(point)) placed.Add(point);
                 }
             }

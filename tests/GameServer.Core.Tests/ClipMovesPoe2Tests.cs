@@ -1,3 +1,5 @@
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit.Abstractions;
@@ -349,6 +351,35 @@ public class ClipMovesPoe2Tests(ITestOutputHelper output)
         Assert.True(at.X > before.X);
         Assert.InRange(260 - at.X, reach - 2, reach + size + 1);
     }
+
+    // A held swing at nothing from standing: the client plays the weapon's stepping clip each time. With the server's cell left behind, its aim
+    // came within reach after two swings and the steps stopped (live 2026-12-28).
+    [Theory]
+    [InlineData(CharacterClass.Duelist, PlayerInputPoe2.Gamepad, 4)]
+    [InlineData(CharacterClass.Warrior, PlayerInputPoe2.Gamepad, 4)]
+    [InlineData(CharacterClass.Duelist, PlayerInputPoe2.Wasd, 40)]
+    public void A_held_weapon_strike_at_nothing_steps_on_with_every_swing(CharacterClass of, byte device, byte aim)
+    {
+        if (!Poe2Build.Is101 || !Ready || !HasGlidingClips) return;
+        var row = Poe2Classes.Of(of);
+        var weapon = Poe2Items.StartingWeapon(PresetWorldPoe2.Items, row.Index);
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 50, ClassRow: row.Index,
+            Skills: Poe2StartingSkills.For(row, weapon, gems: PresetWorldPoe2.Gems)), objectType: row.ObjectType, itemTypes: PresetWorldPoe2.Items,
+            weapon: weapon, gemTable: PresetWorldPoe2.Gems) { ClientDevice = device, WaitForClient = false, PlayerClips = PresetWorldPoe2.Clips };
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        s.Handle([0, 0x62, 0, 1], 0);
+        s.Tick(0.1);
+        uint skill = Poe2StartingSkills.WeaponAttackId;
+        s.Handle([0x01, 0xa5, 0, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill, 4, 0,
+            device == PlayerInputPoe2.Gamepad ? (byte)1 : (byte)0xff, 0, 0, 0, 0, aim, 0, 0, 0, 0], 1);
+        var cells = new List<int> { 200 };
+        for (int i = 1; i <= 400; i++)
+            if (s.Tick(1 + i / 100.0).Any(m => m[0] == 0x01 && m[1] == 0xc8)) cells.Add(s.Walk.Cell(1 + i / 100.0).X);
+        Assert.InRange(cells.Count, 5, 9);
+        Assert.All(cells.Zip(cells.Skip(1)), c => Assert.InRange(c.Second - c.First, 12, 18));
+    }
+
+    static bool HasGlidingClips => Has(PresetWorldPoe2.Clips.HasGlides, "player-clips.json does not say where a clip carries the player: run scripts/re/poe2/player_clips.py");
 
     // Filmed on 2026-12-27: 8 uses of 8 at a place 48 cells away ended one step behind where he had walked to.
     [Fact]

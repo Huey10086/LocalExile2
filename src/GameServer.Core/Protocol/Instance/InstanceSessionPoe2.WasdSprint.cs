@@ -3,13 +3,14 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// A sprint with WASD. The client turns its roll into a real sprint, which faces the way it runs, only while the server has
+/// A sprint with WASD or a gamepad. The client turns its roll into a real sprint, which faces the way it runs, only while the server has
 /// told it that the key is held (S→C 0x2e7) and with is_sprinting there at the roll's sprint_start; without them the stats
 /// alone gave a faster walk that still strafed. When the sprint ends the client plays SprintEnd: it runs out along its last
 /// way for about a second and starts no walk meanwhile. An S→C 0x64 with a direction puts it on the message's cell, which
 /// cuts that short, so a direction pressed then is answered when it is over; a stop never moves it and is answered at once.
 /// Measured on the 1.0.1 client and on recordings of the real game (2026-12-25); the run-out's rules also in the WaystoneWorks
-/// 0.5.5h notes (docs/protocol/movement.md, "Coasting after a sprint"). Click-to-move and gamepads sprint as before.
+/// 0.5.5h notes (docs/protocol/movement.md, "Coasting after a sprint"). Measured with WASD; that a gamepad is the same is
+/// taken from the client's code, which asks for no device there. Click-to-move sprints as before.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -43,8 +44,34 @@ public sealed partial class InstanceSessionPoe2
     private double _sprintRollBegan, _sprintRollSeconds;
     private bool _sprintTurns = true, _sprintFast = true, _sprintHeldOn, _sprintLetGo;
 
+    // When a release that waits is told, and when the last one was.
+    private double? _sprintKeyUpAt;
+    private double _sprintKeyToldUp = double.NegativeInfinity;
+
+    // The key let go. The client turns a roll into a sprint at its sprint_start only while the key is held and was so from the roll's start
+    // on (Actor +0x2b2 bit 5 and +0x935 on 27643583: 0x141eef3f5; the roll's start sets the second, 0x14222a1a0, and a release told clears it
+    // for the rest of the roll, 0x14223d07c). So a release in a roll is told just before that, and one taken back by then is not told at all.
+    private IEnumerable<byte[]> SprintKeyUp(double now)
+    {
+        if (!_sprinting && _sprintKeyShown && RollsOn(now) && SprintStartOf(_roll!) - WasdSprintLead is var due && now < due)
+        {
+            _sprintKeyUpAt = due;
+            return [];
+        }
+        _sprintKeyToldUp = now;
+        return ShowSprintKey(false);
+    }
+
+    private IEnumerable<byte[]> SprintKeyTick(double now)
+    {
+        if (_sprintKeyUpAt is not double due || now < due && RollsOn(now)) return [];
+        _sprintKeyToldUp = now;
+        return ShowSprintKey(false);
+    }
+
     private IEnumerable<byte[]> ShowSprintKey(bool held)
     {
+        _sprintKeyUpAt = null;
         if (_sprintKeyShown == held) return [];
         _sprintKeyShown = held;
         return [SprintState(PlayerId, held)];
@@ -53,9 +80,9 @@ public sealed partial class InstanceSessionPoe2
     private void BeginWasdSprint(double rolledAt, double rollSeconds)
     {
         (_sprintRollBegan, _sprintRollSeconds) = (rolledAt, rollSeconds);
-        (_sprintTurns, _sprintFast, _sprintHeldOn, _sprintLetGo) = (!_wasd, !_wasd, _wasd, false);
+        (_sprintTurns, _sprintFast, _sprintHeldOn, _sprintLetGo) = (!MovesByDirection, !MovesByDirection, MovesByDirection, false);
         // A hit fells him once the least time is over.
-        if (_wasd) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + WasdSprintLeastAfterRoll);
+        if (MovesByDirection) _sprintStunFrom = Math.Max(_sprintStunFrom, rolledAt + rollSeconds + WasdSprintLeastAfterRoll);
     }
 
     // The next step of the sprint's stats, and the end of its least time.
@@ -108,7 +135,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void BeginCoast((double X, double Y) way, double now)
     {
-        if (!_wasd || way == (0, 0) || _playerLife <= 0 || RollKeepsMove(now) || PlayerStunBlocks(now)) return;     // a new roll goes its own way
+        if (!MovesByDirection || way == (0, 0) || _playerLife <= 0 || RollKeepsMove(now) || PlayerStunBlocks(now)) return;     // a new roll goes its own way
         var at = Walk.Cell(now);
         _coast = new(at, way, now);
         (_coastMove, _coastSeen) = (null, null);

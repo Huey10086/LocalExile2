@@ -10,7 +10,8 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>The orb is within 24 cells (0x240 squared) of the aim moved by (-5, -5). With Player +0x44f at 2 or 3 the client takes the orb
-    /// that lies best in the aim's direction within 96 cells instead; this server sends 0 there.</summary>
+    /// that lies best in the aim's direction within 96 cells instead; for a gamepad
+    /// (<see cref="PlayerInputPoe2"/>) this server does not follow that yet.</summary>
     private const int OrbAimCellsSquared = 0x240, OrbAimShift = -5, OrbRangeSlack = 10;
 
     private SpellOrbState? _channelOrb;

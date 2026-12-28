@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
     // The player's creation blob: with the benches on, its league quest flag set holds the character's (the bench's
     // Targetable wants CraftingBenchToolsUsed); a flag set later reaches the client on the next area entry.
     private byte[] PlayerBlob() =>
-        ((Benches ? ShownPlayer() with { LeagueQuestFlags = Poe2Benches.LeagueBits(_questFlags) } : ShownPlayer()) with { ClassRow = ShownClass() }).Blob();
+        ((Benches ? ShownPlayer() with { LeagueQuestFlags = Poe2Benches.LeagueBits(_questFlags) } : ShownPlayer()) with { ClassRow = ShownClass(), InputDevice = PlayerInputPoe2.Mode(_clientDevice) }).Blob();
 
     private bool IsSalvageBench(int i) =>
         Benches && string.Equals(_objects[i].TypePath, Poe2Benches.SalvageBenchPath, StringComparison.OrdinalIgnoreCase);

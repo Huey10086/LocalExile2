@@ -125,6 +125,82 @@ public class GamepadSkillBarPoe2Tests
         Assert.Equal((byte)5, interact);
     }
 
+    static byte[] Targeting(int value) => [0x00, 0x5e, 0, (byte)(value >> 8), (byte)value];
+
+    static byte[][] TargetingSent(IEnumerable<byte[]> messages) => [.. messages.Where(m => Id(m) == GamepadTargetingId)];
+
+    // Every option of the menu's two pages, and the button that turns targeting on.
+    public static TheoryData<int> TargetingOptions() => [1, 1 << 4, 1 << 5, 1 << 6, 1 << 7, 1 << 12, 2 << 12, 3 << 12, 1 << 8, 1 << 9, 1 << 10, 1 << 11, 1 << 14, 2 << 14, 3 << 14, 0xfff1];
+
+    [Theory]
+    [MemberData(nameof(TargetingOptions))]
+    public void A_gamepad_targeting_option_is_saved_and_comes_back(int value)
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        Assert.Empty(TargetingSent(session.Handle(Generated, 0)));                      // none chosen: the client starts at 0 itself
+        Assert.Empty(session.Handle(Targeting(value), 1));
+        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
+        Assert.Contains(0x3e000000 | value, saved);
+        for (int entry = 0; entry < 2; entry++)                                          // the next area, and the character opened again
+            Assert.Equal([Targeting(value)], TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
+    }
+
+    [Fact]
+    public void Gamepad_targeting_leaves_the_bar_alone_and_can_be_turned_off_again()
+    {
+        if (!Poe2Build.Is101) return;
+        var saved = new List<int>();
+        var session = Session(saved);
+        var before = Bar(session.Handle(Generated, 0));
+        session.Handle(Targeting(0x1011), 1);
+        session.Handle(Bind(5, 0x104), 2);                                                // a change of the bar keeps it
+        Assert.Contains(0x3e001011, saved);
+        var restored = Session(saved, [.. saved]);
+        var (slots, interact) = Bar(restored.Handle(Generated, 0));
+        Assert.Equal(new Dictionary<int, uint>(before.Slots) { [5] = 0x104 }.OrderBy(s => s.Key), slots.OrderBy(s => s.Key));
+        Assert.Equal(before.Interact, interact);
+        restored.Handle(Targeting(0), 1);
+        Assert.Empty(TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
+    }
+
+    // The flags byte of a skill in the last skill list that has it: right behind the skill's id.
+    static byte FlagsOf(IEnumerable<byte[]> messages, uint skill)
+    {
+        byte? flags = null;
+        foreach (var m in messages.Where(m => Id(m) == InstanceProtocolPoe2.SkillListId))
+            for (int i = 0, at = 5; i < m[4]; i++, at += 64)
+                if (BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at)) == skill) flags = m[at + 4];
+        return flags!.Value;
+    }
+
+    // C→S 0x67: the skill's whole entry, with its flags, usable with every weapon set.
+    static byte[] Configure(uint skill, byte flags) =>
+        [0x00, 0x67, 0, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill, flags, .. new byte[7], 7, .. new byte[51]];
+
+    [Theory]
+    [InlineData(0x20)]
+    [InlineData(0x80)]
+    [InlineData(0xa0)]
+    public void A_targeting_choice_for_one_skill_is_saved_and_comes_back(byte flags)
+    {
+        var saved = new List<int>();
+        var session = Session(saved);
+        Assert.Equal(0, FlagsOf(session.Handle(Generated, 0), Poe2StartingSkills.WeaponAttackId));
+        session.Handle(Configure(Poe2StartingSkills.WeaponAttackId, flags), 1);
+        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
+        // A change of the bar sends the skill's entry again.
+        Assert.Equal(flags, FlagsOf(session.Handle(Bind(5, Poe2StartingSkills.WeaponAttackId), 2), Poe2StartingSkills.WeaponAttackId));
+        for (int entry = 0; entry < 2; entry++)
+        {
+            var entered = Session(saved, [.. saved]).Handle(Generated, 0);
+            Assert.Equal(flags, FlagsOf(entered, Poe2StartingSkills.WeaponAttackId));
+            Assert.Equal(0, FlagsOf(entered, Poe2StartingSkills.PunchId));
+        }
+        session.Handle(Configure(Poe2StartingSkills.WeaponAttackId, 0), 3);
+        Assert.Equal(0, FlagsOf(Session(saved, [.. saved]).Handle(Generated, 0), Poe2StartingSkills.WeaponAttackId));
+    }
+
     static readonly byte[] Generated = [0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
     static byte[] Bind(byte slot, uint skill) => [0x00, 0x5c, 0, slot, (byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill];

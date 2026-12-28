@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -42,6 +43,31 @@ public class WasdAimPoe2Tests
 
         Assert.All(InstanceSessionPoe2.StanceChange(session.PlayerId, true), m => Assert.Contains(m, sent));
         Assert.DoesNotContain(session.Tick(0.2), m => m[0] == 0x02 && m[1] == 0xa6);
+    }
+
+    static byte[] Device(byte device) => [0x02, 0x00, 0, device];
+    static byte ModeOf(IEnumerable<byte[]> sent) => sent.Last(m => m.Length == 19 && m[0] == 0x02 && m[1] == 0xf9)[^1];
+
+    [Fact]
+    public void A_gamepad_keeps_its_mode_whatever_the_input_mode_says_and_WASD_comes_back_after_it()
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd);
+        Assert.Equal(4, ModeOf(session.Tick(0.1)));
+        session.Handle(Device(2), 0.2);
+        session.Handle(Mouse, 0.21);
+        Assert.Equal(2, ModeOf(session.Tick(0.3)));
+        session.Handle(Wasd, 0.31);
+        var sent = session.Tick(0.4);
+        Assert.Equal((0, 2), (sent.Last(m => m.Length == 19 && m[0] == 0x02 && m[1] == 0xf9)[^2], ModeOf(sent)));     // no combat stance of the cursor
+        session.Handle(CursorAt(210, 190), 0.41);
+        Assert.Empty(Aims(session.Tick(0.45)));
+        session.Handle(Device(4), 0.5);
+        Assert.Equal(4, ModeOf(session.Tick(0.6)));
+        session.Handle(Mouse, 0.7);             // the other order: the input mode first, then the device
+        session.Handle(Wasd, 0.7);
+        session.Handle(Device(2), 0.7);
+        Assert.Equal(2, ModeOf(session.Tick(0.8)));
     }
 
     [Fact]
@@ -111,6 +137,65 @@ public class WasdAimPoe2Tests
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x0400, sequence: 0x8001), Assert.Single(use));
         Assert.Equal((200, 200), session.Walk.Cell(1.5));
         Assert.Equal(100, session.MonsterLife(0));
+    }
+
+    // The same uses from the gamepad's button 1.
+    static byte[] Pad(byte[] use) { use[9] = 1; return use; }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_gamepad_swings_towards_a_targeted_monster_out_of_reach_without_walking_to_it(bool held)
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd, x: 240);
+        session.Handle(Device(2), 0);
+        var sent = session.Handle(Pad(PunchMonster(240, 200)), 0).ToList();
+        if (!held) session.Handle(Release, 0);
+        for (int i = 1; i <= 30; i++) sent.AddRange(session.Tick(i * 0.05));
+
+        var swings = sent.Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
+        Assert.Equal(held ? 3 : 1, swings.Count);
+        Assert.All(swings, m => Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x0440, sequence: 0x8001)[..^3], m[..^3]));
+        Assert.Equal((200, 200), session.Walk.Cell(1.5));
+        Assert.Equal(100, session.MonsterLife(0));
+    }
+
+    // With the stick at rest a gamepad aims a few cells away or at the player itself: within the weapon's reach the client leaves the
+    // step out, so the action is aimed farther along the same way.
+    [Theory]
+    [InlineData(4, 0, 230, 200)]
+    [InlineData(-3, 4, 182, 224)]
+    [InlineData(60, 0, 260, 200)]
+    [InlineData(0, 0, 200, 230)]        // the way it faces
+    public void A_gamepad_swing_at_nothing_is_aimed_beyond_the_weapons_reach(int x, int y, int toX, int toY)
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd, x: 400);
+        session.Handle(Device(2), 0);
+        session.Handle(Pad(PunchAt(0, 50)), 0);         // it faces +y
+        session.Handle(Release, 0);
+        for (int i = 1; i <= 30; i++) session.Tick(i * 0.05);
+
+        var swing = Assert.Single(session.Handle(Pad(PunchAt(x, y)), 2), m => m[0] == 0x01 && m[1] == 0xc8);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, toX, toY, 0x102, 0x0440, sequence: 0x8001)[..^3], swing[..^3]);
+        // The mouse and WASD aim where they aim.
+        var wasd = InWorld(Wasd, x: 400);
+        if ((x, y) != (0, 0)) Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 200 + x, 200 + y, 0x102, 0x0400, sequence: 0x8001), Assert.Single(wasd.Handle(PunchAt(x, y), 0), m => m[0] == 0x01 && m[1] == 0xc8));
+    }
+
+    [Fact]
+    public void A_gamepad_hits_a_targeted_monster_in_reach()
+    {
+        if (!Poe2Build.Is101) return;
+        var session = InWorld(Wasd);
+        session.Handle(Device(2), 0);
+        session.Handle(Pad(PunchMonster(206, 200)), 0);
+        session.Handle(Release, 0);
+        for (int i = 1; i <= 20; i++) session.Tick(i * 0.05);
+
+        Assert.True(session.MonsterLife(0) < 100);
+        Assert.Equal((200, 200), session.Walk.Cell(1));
     }
 
     [Fact]

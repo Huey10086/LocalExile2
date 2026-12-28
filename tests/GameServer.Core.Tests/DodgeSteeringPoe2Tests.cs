@@ -63,6 +63,21 @@ public class DodgeSteeringPoe2Tests
         Assert.Equal((x, y), session.Walk.Cell(1));
     }
 
+    // The stick turns it likewise.
+    [Fact]
+    public void With_a_gamepad_the_rest_of_a_roll_goes_the_way_of_the_stick()
+    {
+        if (!Protocol.Poe2Build.Is101) return;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior)))) { ClientDevice = PlayerInputPoe2.Gamepad };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        session.Handle(Move(180, 0), 0);
+        var sent = session.Handle(Convert.FromHexString("01A500000001030400FF000000001000000000"), 0);
+        Assert.Contains(sent, m => m.AsSpan().IndexOf(new BlobWriter().Stats([(InstanceSessionPoe2.RollFollowsKeysStat, 1)]).ToArray().AsSpan(1)) >= 0);
+        session.Handle(Move(0, 180), 0.5);
+        Assert.Equal((235, 211), session.RollEnd);
+    }
+
     [Fact]
     public void With_wasd_letting_go_of_the_keys_keeps_the_way_and_turning_wins_no_distance()
     {

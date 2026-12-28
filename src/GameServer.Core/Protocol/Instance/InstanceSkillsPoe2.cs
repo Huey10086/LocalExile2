@@ -358,6 +358,10 @@ public static class InstanceSkillsPoe2
     /// 0x141c20110): yes with bit 0 or 6. Without it, it first walks until the target is in range.</summary>
     public const ushort InPlaceFlag = 0x0001;
 
+    /// <summary>The same with bit 6, and the swing keeps its step: with bit 0 the client also takes out the step forward that a melee
+    /// clip makes (build 27643583: 0x141c20aa6, 0x141f357a9, 0x141fdf53f), and only the start asks for bit 6 (0x141c20148, 0x141c36cb5).</summary>
+    public const ushort StandFlag = 0x0040;
+
     /// <summary>The C→S 0x1a5 option bit for a target object id.</summary>
     public const byte TargetOption = 0x08;
 

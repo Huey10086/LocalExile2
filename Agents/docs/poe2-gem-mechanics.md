@@ -3254,8 +3254,8 @@ moved by (-5, -5) that nothing stands before (`0x141ce9e10`). The burst is then 
 go on when the channel ends (`0x141727320`): the orb's clock stands still, its next pulse comes a whole period after the release, and its life is
 shorter by what that pulse was put off. The channel ends when the player is further than its range and 10 cells from the orb, or loses sight of it
 (`0x1417273f0`). No message is needed: `0x30e` (`0x141eadb80`) does the same to an orb, and the server does not send it. Not built: with
-Player `+0x44f` at 2 or 3 the client takes the orb that lies best in the aim's direction, up to 96 cells away. That byte comes from the server
-(`0x1420e5da9`, `0x1420e7706`), which sends 0 always; that it is what `0x62` InputMode reports (a gamepad's) is inferred. `flameblast_cast_speed_+%_final_when_targeting_solar_orb` is read by the client but no gem carries it. Not seen in the real client.
+Player `+0x44f` at 2 or 3 the client takes the orb that lies best in the aim's direction, up to 96 cells away. That byte is the input device
+(`PlayerInputPoe2.cs`): the server sends 2 for a gamepad, so with one the client may take an orb that the server does not. `flameblast_cast_speed_+%_final_when_targeting_solar_orb` is read by the client but no gem carries it. Not seen in the real client.
 
 **Where the walls stand**: Flame Wall and Frost Wall stand at the aim, however near. `console_cast_on_self_custom_range` (15) is asked for by the
 client's input code only (`0x1401e3e5f`, `0x1401e8686`), before it sends the aim; no action class reads it.
