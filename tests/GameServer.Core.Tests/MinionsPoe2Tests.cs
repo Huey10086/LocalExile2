@@ -235,4 +235,57 @@ public class MinionsPoe2Tests
 
         Assert.Contains(woke, m => Id(m) == InstanceMovementPoe2.DirectionMoveEchoId && Actor(m) == minion);
     }
+
+    static InstanceSessionPoe2 Raised(uint minionLife, params Poe2Monster[] live)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000, Skills: [new(Unearth, 1, 1, Minion: true)]),
+            monsters: [Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0), .. live], minion: Crawler(2, minionLife), random: new Random(1));
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Handle(CastEast, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(0.6);
+        return session;
+    }
+
+    [Fact]
+    public void A_minion_whose_victim_dies_before_its_swing_lands_goes_for_the_other_one()
+    {
+        var session = Raised(1000, Monster("Metadata/Monsters/Zombies/Live", 1735, 215, 1000, damage: 0), Monster("Metadata/Monsters/Zombies/Live", 1735, 228, 1000, damage: 0));
+        uint minion = session.MinionIds.Single(), near = session.MonsterId(1), far = session.MonsterId(2);
+        bool Swing(byte[] m) => Id(m) == InstanceSkillsPoe2.ActionStartedId && Actor(m) == minion;
+        double now = 0.6;
+        var sent = new List<byte[]>();
+        for (; !sent.Any(Swing) && now < 10; now += 0.02) sent.AddRange(session.Tick(now));
+        Assert.Equal(near, ActionTarget(sent.Last(Swing)));
+        Assert.Equal((1000, 1000), (session.MonsterLife(1), session.MonsterLife(2)));
+        sent = [.. session.DamageMonsterQuietly(1, 1000, now)];
+        for (double end = now + 6; now < end; now += 0.02) sent.AddRange(session.Tick(now));
+        Assert.InRange(sent.Count(m => m.SequenceEqual(InstanceCombatPoe2.LifeUpdate(near, 0))), 0, 1);
+        Assert.Equal(0, session.MonsterLife(1));
+        Assert.All(sent.Where(Swing), m => Assert.Equal(far, ActionTarget(m)));
+        Assert.Contains(sent, Swing);
+        Assert.InRange(session.MonsterLife(2), 1, 999);
+    }
+
+    [Fact]
+    public void A_monster_turns_to_the_player_when_the_minion_it_fights_expires()
+    {
+        var session = Raised(100_000, Monster("Metadata/Monsters/Zombies/Live", 1735, 235, 1_000_000, damage: 25));
+        uint minion = session.MinionIds.Single(), zombie = session.MonsterId(1);
+        var sent = new List<(double At, byte[] M)>();
+        double gone = 0;
+        for (double now = 0.62; now < 40; now += 0.05)
+        {
+            sent.AddRange(session.Tick(now).Select(m => (now, m)));
+            if (gone == 0 && session.MinionIds.Count == 0) gone = now;
+        }
+        Assert.InRange(gone, 5, 30);
+        var swings = sent.Where(m => Id(m.M) == InstanceSkillsPoe2.ActionStartedId && Actor(m.M) == zombie).ToList();
+        Assert.All(swings.Where(m => m.At < gone), m => Assert.Equal(minion, ActionTarget(m.M)));
+        Assert.Contains(swings, m => m.At < gone);
+        Assert.All(swings.Where(m => m.At > gone), m => Assert.Equal(session.PlayerId, ActionTarget(m.M)));
+        Assert.Contains(swings, m => m.At > gone);
+        Assert.True(session.PlayerLife < 5000);
+        Assert.Single(sent, m => m.M.SequenceEqual(InstanceCombatPoe2.LifeUpdate(minion, 0)));
+    }
 }

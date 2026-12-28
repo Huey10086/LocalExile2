@@ -222,4 +222,20 @@ public class QuestWalkthroughPoe2Tests
         Assert.True(ServerObjectPoe2.CanSerialize(Controller.Components));
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, objects[0].Blob()[19..23]);
     }
+
+    [Fact]
+    public void The_arena_exit_gate_is_open_again_on_a_later_visit()
+    {
+        InstanceSessionPoe2 Enter(params string[] flags) => new(new PlayerObjectPoe2(GridX: 514, GridY: 960, Life: 58), walkSpeed: 10,
+            serverObjects: [Poe2ServerObjects.Of(ExitDoor, 514, 931)], questFlags: flags);
+        bool Through(InstanceSessionPoe2 s) { s.Handle(AreaGenerated, 0); s.Walk.Turn(0, -1, 0); return s.Walk.Cell(6).Y < 925; }
+        var (closed, open) = (Enter(), Enter("BitterGuyDestroyed"));
+        Assert.Equal((1, 2), (closed.ServerObjects[0].TransitionState, open.ServerObjects[0].TransitionState));
+        Assert.Equal((true, false), (closed.QuestBlocked(514, 931), open.QuestBlocked(514, 931)));
+        // The same picture as the gate that opened before the player's eyes.
+        var seen = Poe2ServerObjects.Of(ExitDoor, 514, 931).ForFlags(new HashSet<string>()).ForFlags(new HashSet<string> { "BitterGuyDestroyed" });
+        Assert.Equal(seen.Blob(), open.ServerObjects[0].Blob());
+        Assert.False(Through(closed));
+        Assert.True(Through(open));
+    }
 }

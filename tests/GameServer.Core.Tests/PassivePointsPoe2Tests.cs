@@ -195,4 +195,49 @@ public class PassivePointsPoe2Tests
         Assert.Contains((SpiritKey, 30), session.Sheet.Stats);
         Assert.DoesNotContain(picked, m => m[1] == InstancePassivesPoe2.CharacterPassivesId && m[0] == 0);
     }
+
+    [Fact]
+    public void A_mixed_reward_of_a_dialogue_counts_once_however_often_it_is_heard()
+    {
+        InstanceSessionPoe2 Enter(IEnumerable<string>? flags, IEnumerable<int>? passives, params (string Flag, Poe2Quests.PassiveReward Reward)[] rewards)
+        {
+            var quests = new Poe2Quests(Flags, [new("G1_town", 0x3f70, 1, true)], passiveRewards: rewards.ToDictionary(r => r.Flag, r => r.Reward));
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10, levelStarts: [0, 1, 2, 3],
+                serverObjects: [Una(210, 200)], quests: quests, area: Town, questFlags: flags, passiveNodes: Nodes, passives: passives);
+            return s;
+        }
+        List<byte[]> Hear(InstanceSessionPoe2 s, double at)
+        {
+            s.Handle(Click(0x1001), at);
+            s.Handle(InstanceCombatPoe2Tests.Release, at);
+            s.Tick(at + 1);
+            return [.. s.Handle(Option(0), at + 1), .. s.Handle(Goodbye, at + 2)];
+        }
+        var mixed = ("UnaIntroduced", new Poe2Quests.PassiveReward(2, 2, [("base_spirit", SpiritKey, 30)]));
+        var session = Enter(null, null, mixed);
+        session.Handle(AreaGenerated, 0);
+        var told = Hear(session, 0);
+        Assert.Single(told, m => m.AsSpan().SequenceEqual(Tree(1, 2, 2)));
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId, [.. session.Sheet.Stats, .. QuiverPoe2Tests.EmptyHands]), told);
+        Assert.Contains((SpiritKey, 30), session.Sheet.Stats);
+        Assert.Equal(2, session.PassivePointsLeft);
+        // As two rewards of their own.
+        var apart = Enter(["UnaIntroduced", "SpiritDraught1Used"], null, ("UnaIntroduced", new(2, 2)), ("SpiritDraught1Used", new(0, 0, [("base_spirit", SpiritKey, 30)])));
+        Assert.Contains(Tree(1, 2, 2), apart.Handle(AreaGenerated, 0));
+        Assert.Equal(apart.Sheet.Stats.OrderBy(x => x), session.Sheet.Stats.OrderBy(x => x));
+
+        session.Handle(Allocate(MeleeDamage), 3);
+        Assert.Equal(1, session.PassivePointsLeft);
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Hear(session, 10);
+            session.Handle(Allocate(MeleeDamage), 14);
+            Assert.Equal((2, 1), (session.QuestPassivePoints, session.PassivePointsLeft));
+            Assert.Equal([MeleeDamage], session.Passives.Select(p => (ushort)p));
+            Assert.Contains((SpiritKey, 30), session.Sheet.Stats);
+            var again = Enter(session.QuestFlags, session.Passives, mixed);
+            Assert.Contains(Tree(1, 2, 2, MeleeDamage), again.Handle(AreaGenerated, 0));
+            session = again;
+        }
+    }
 }

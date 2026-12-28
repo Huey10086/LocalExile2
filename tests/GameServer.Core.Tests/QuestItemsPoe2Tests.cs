@@ -279,4 +279,36 @@ public class QuestItemsPoe2Tests
         // No flask in the bar: nothing, and no item of the main inventory is touched by the bar's id.
         Assert.Empty(session.Handle(Use(InstanceFlasksPoe2.FlaskInventoryId, 1), 1));
     }
+
+    [Fact]
+    public void A_book_read_with_the_tree_open_gives_its_points_once()
+    {
+        var tree = new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+            { [0x0f60] = new(0x0f60, "melee_damage1", "Melee Damage", []), [0x0f61] = new(0x0f61, "melee_damage2", "Melee Damage", []), [0x0f62] = new(0x0f62, "melee_damage3", "Melee Damage", []) });
+        var allocated = new List<IReadOnlyList<int>>();
+        InstanceSessionPoe2 Enter(IEnumerable<string> flags, IEnumerable<SavedItem> items, IEnumerable<int>? passives, int points) =>
+            new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+                levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types, items: items, questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"),
+                passiveNodes: tree, passives: passives, questPassivePoints: (ushort)points);
+        byte[] Allocate(ushort node) => new GameServer.Core.Protocol.Login.LoginWriter().U16(InstancePassivesPoe2.AllocateId).U8(0).U16(node).U8(0).U16(0).U8(0).ToArray();
+        var session = Enter(["UnaSkillBookHeld"], [new SavedItem(Main, 0, 0, Book.Hash, 1)], null, 0);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Allocate(0x0f60), 1);                  // no point yet
+        Assert.Empty(session.SavedPassives());
+        uint book = session.MainInventory.Single().Id;
+        session.Handle(Use(Main, book), 2);
+        Assert.Equal(2, session.QuestPassivePoints);
+        session.Handle(Allocate(0x0f60), 3);
+        session.Handle(Use(Main, book), 4);                   // the old item once more
+        Assert.Equal(2, session.QuestPassivePoints);
+        session.Handle(Allocate(0x0f61), 5);
+        session.Handle(Allocate(0x0f62), 6);                  // a third point is not there
+        Assert.Equal([0x0f60, 0x0f61], session.SavedPassives().Order());
+        var again = Enter(session.QuestFlags, session.SavedItems, session.SavedPassives(), 0);
+        again.Handle(AreaGenerated, 0);
+        again.Handle(Allocate(0x0f62), 1);
+        again.Handle(Use(Main, book), 2);
+        Assert.Equal(2, again.QuestPassivePoints);
+        Assert.Equal([0x0f60, 0x0f61], again.SavedPassives().Order());
+    }
 }

@@ -377,4 +377,74 @@ public class GeometryAttackPoe2Tests : SharedState
             if (File.Exists(Path.Combine(d.FullName, "GameServer.slnx"))) return d.FullName;
         return Directory.GetCurrentDirectory();
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public void A_ring_takes_a_body_by_its_nearest_edge(int body)
+    {
+        var ring = new GeometryAttackData(1, Shape: 4, Origin: 2, From: 13, To: 13, Ahead: 0, Radius: 30, Width: 15, Arc: 0,
+            AreaScales: true, LengthScales: true, SizeScales: false);
+        var cast = Poe2GeometryAttack.Place(ring, (100, 100), (120, 100), (20, 0))!;
+        for (int from = 0; from < 45; from++)
+            Assert.Equal((from, from >= 15 - body && from <= 30 + body), (from, Poe2GeometryAttack.Contains(cast, (100 + from, 100), body)));
+    }
+
+    [Fact]
+    public void A_narrow_sector_is_the_same_on_both_sides_of_its_axis_in_every_direction()
+    {
+        var narrow = Swipe with { Arc = 40 };
+        (int X, int Y)[] ways = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        bool[,] first = new bool[61, 61];
+        for (int w = 0; w < 4; w++)
+        {
+            var (fx, fy) = ways[w];
+            var cast = Poe2GeometryAttack.Place(narrow, (500, 500), (500 + 20 * fx, 500 + 20 * fy), (20 * fx, 20 * fy))!;
+            for (int along = -30; along <= 30; along++)
+                for (int side = -30; side <= 30; side++)
+                {
+                    bool In(int a, int b) => Poe2GeometryAttack.Contains(cast, (500 + a * fx - b * fy, 500 + a * fy + b * fx), 0);
+                    bool hit = In(along, side);
+                    if (w == 0) first[along + 30, side + 30] = hit;
+                    Assert.Equal((w, along, side, first[along + 30, side + 30]), (w, along, side, hit));
+                    if (Math.Abs(along * Math.Tan(20 * Math.PI / 180) - Math.Abs(side)) > 0.75) Assert.Equal((along, side, hit), (along, side, In(along, -side)));
+                    if (along < -3) Assert.False(hit);
+                }
+        }
+        Assert.True(first[50, 30] && first[50, 35] && first[50, 25] && !first[50, 45] && !first[50, 15]);
+    }
+
+    [Fact]
+    public void A_diagonal_rectangle_ends_square_and_a_longer_one_is_no_wider()
+    {
+        // Along (3, 4) / 5: 50 cells long, 10 wide, for a body of no size.
+        foreach (int length in new[] { 50, 90 })
+        {
+            var cast = Poe2GeometryAttack.Place(Wave with { Radius = length, Width = 10 }, (300, 300), (330, 340), (30, 40))!;
+            int inside = 0;
+            for (int x = 180; x <= 420; x++)
+                for (int y = 180; y <= 420; y++)
+                {
+                    double along = ((x - 300) * 3 + (y - 300) * 4) / 5.0, side = Math.Abs((y - 300) * 3 - (x - 300) * 4) / 5.0;
+                    bool hit = Poe2GeometryAttack.Contains(cast, (x, y), 0);
+                    if (along is > 1.5 && along < length - 1.5 && side < 3.5) { inside++; Assert.True(hit, $"{length}: ({x}, {y}) along {along} side {side}"); }
+                    if (along < -1.5 || along > length + 1.5 || side > 6.5) Assert.False(hit, $"{length}: ({x}, {y}) along {along} side {side}");
+                }
+            Assert.True(inside > 6 * (length - 5));
+        }
+    }
+
+    [Fact]
+    public void An_actors_scale_widens_the_shape_and_leaves_its_offset()
+    {
+        foreach (bool scales in new[] { false, true })
+            foreach (int scale in new[] { 1, 2 })
+                foreach (int way in new[] { 1, -1 })
+                {
+                    var c = Poe2GeometryAttack.Place(Circle(10) with { Offset = [10, -20], SizeScales = scales }, (100, 100), (100 + 30 * way, 100), (30 * way, 0), actorScale: scale)!;
+                    Assert.Equal((100 + 20 * way, 100 + 10 * way), c.Centre);         // 20 ahead and 10 aside, turned with the facing
+                    Assert.Equal(scales ? 10 * scale : 10, c.Radius);
+                }
+    }
 }

@@ -822,4 +822,297 @@ public partial class CraftingPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    static InstanceSessionPoe2 Bench(IEnumerable<SavedItem> items, Poe2ModTable? mods = null, int seed = 1) =>
+        Bench(items, mods, new Random(seed));
+
+    static InstanceSessionPoe2 Bench(IEnumerable<SavedItem> items, Poe2ModTable? mods, Random random)
+    {
+        string[] orbs = [Poe2Crafting.ChaosOrb, Poe2Crafting.OrbOfAnnulment, Poe2Crafting.OrbOfScouring, Poe2Crafting.DivineOrb, Poe2Crafting.BlessedOrb,
+            Poe2Crafting.SacredOrb, Poe2Crafting.VaalOrb, Poe2Crafting.ArtificersOrb, Poe2Crafting.RegalOrb];
+        string[] omens = [Poe2Crafting.OmenGreaterAnnulment, Poe2Crafting.OmenBlessed, Poe2Crafting.OmenCorruption];
+        var types = Types.Values.Concat(orbs.Select(o => new Poe2Items.ItemType(o, 1, o, OrbHash(o), 1, 1, 1, 2000, ["Base", "Usable", "Stack"], 20)))
+            .Concat(omens.Select(o => new Poe2Items.ItemType(o, 1, o, OrbHash(o), 1, 1, 1, 2001, ["Base", "Stack", "Toggleable", "Usable"], 10)))
+            .GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), itemTypes: types,
+            weapon: Wand, items: items, mods: mods ?? Table, random: random) { CraftingData = Data };
+        session.Handle(AreaGenerated, 0);
+        return session;
+    }
+
+    static uint OrbHash(string id) => 0x71000000u + (uint)(id.Aggregate(7, (h, c) => h * 31 + c) & 0xffffff);
+
+    static uint Id(InstanceSessionPoe2 s, uint hash) => s.MainInventory.First(e => e.Item.TypeHash == hash).Id;
+
+    static bool Craft(InstanceSessionPoe2 s, string orb, Poe2Items.ItemType target) =>
+        s.Handle(UseOn(Main, Id(s, OrbHash(orb)), Main, Id(s, target.Hash)), 0).Count > 0;
+
+    static int Left(InstanceSessionPoe2 s, string orb) => s.MainInventory.Where(e => e.Item.TypeHash == OrbHash(orb)).Sum(e => (int)e.Item.StackSize);
+
+    static Item ItemOf(InstanceSessionPoe2 s, Poe2Items.ItemType type) => s.MainInventory.Single(e => e.Item.TypeHash == type.Hash).Item;
+
+    static string Json(object o) => System.Text.Json.JsonSerializer.Serialize(o);
+
+    static SavedItem RareWand(int fractured, params ItemMod[] mods) => new(Main, 4, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, RequiredLevel: 1,
+        Mods: [.. mods.Select(m => new SavedMod(m.Hash, m.Values))], Craft: new SavedCraft(Fractured: (byte)fractured));
+
+    [Fact]
+    public void Chaos_without_a_legal_replacement_changes_and_costs_nothing()
+    {
+        SavedItem[] items = [new(Main, 0, 0, OrbHash(Poe2Crafting.ChaosOrb), 2), RareWand(1, Ex(BigSpell), Ex(BigCast))];
+        var none = Bench(items, new([BigSpell, BigCast]));               // both are above the wand's level: neither can come back
+        string before = Json(none.SavedItems);
+        Assert.False(Craft(none, Poe2Crafting.ChaosOrb, Wand));
+        Assert.Equal(before, Json(none.SavedItems));
+
+        var one = Bench(items, new([BigSpell, BigCast, Mana]));
+        Assert.True(Craft(one, Poe2Crafting.ChaosOrb, Wand));
+        Assert.Equal([BigSpell.Hash, Mana.Hash], Explicits(ItemOf(one, Wand)).Select(m => m.Hash));
+        Assert.Equal((1, 1), (Left(one, Poe2Crafting.ChaosOrb), (int)ItemOf(one, Wand).FracturedCount));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Greater_annulment_takes_what_is_removable_and_is_used_up(int removable)
+    {
+        string orb = Poe2Crafting.OrbOfAnnulment, omen = Poe2Crafting.OmenGreaterAnnulment;
+        ItemMod[] mods = [Ex(Spell), Ex(Cast), .. removable == 2 ? new[] { Ex(Int) } : []];
+        var session = Bench([new(Main, 0, 0, OrbHash(orb), 2), new(Main, 1, 0, OrbHash(omen), 1), RareWand(1, mods)]);
+        Assert.NotEmpty(session.Handle(RightClick(Id(session, OrbHash(omen))), 0));
+        Assert.True(Craft(session, orb, Wand));
+        Assert.Equal([Spell.Hash], Explicits(ItemOf(session, Wand)).Select(m => m.Hash));
+        Assert.Equal((1, 0), (Left(session, orb), Left(session, omen)));
+        Assert.False(Craft(session, orb, Wand));                         // only the fractured one is left
+        Assert.Equal(1, Left(session, orb));
+    }
+
+    [Fact]
+    public void A_regal_with_a_kind_and_a_type_omen_needs_a_modifier_of_both()
+    {
+        Poe2ModTable.Mod T(string id, ushort hash, string kind, string tag) => Mod(id, hash, kind, 1, id, "wand", (id, 1, 2)) with { ModTags = [tag] };
+        Poe2ModTable.Mod own = T("Own", 501, Poe2ModTable.Prefix, "caster"), kindOnly = T("KindOnly", 502, Poe2ModTable.Prefix, "life"),
+            tagOnly = T("TagOnly", 503, Poe2ModTable.Suffix, "caster"), both = T("Both", 504, Poe2ModTable.Prefix, "caster");
+        var magic = WandItem(ItemRarity.Magic, 10, Ex(own));
+        string[] omens = [Poe2Crafting.OmenSinistralCoronation, Poe2Crafting.OmenHomogenisingCoronation];
+        Poe2Crafting.Outcome? Regal(int seed, params Poe2ModTable.Mod[] mods) =>
+            Poe2Crafting.Apply(Poe2Crafting.RegalOrb, magic, Wand, Ctx(seed, omens) with { Mods = new Poe2ModTable(mods) });
+        for (int seed = 0; seed < 30; seed++)
+        {
+            var o = Regal(seed, own, kindOnly, tagOnly, both)!;
+            Assert.Equal([own.Hash, both.Hash], Explicits(o.Item).Select(m => m.Hash));
+            Assert.Equal(omens.Order(), o.OmensUsed!.Order());
+            Assert.Null(Regal(seed, own, kindOnly, tagOnly));            // refused, no filter is given up
+        }
+    }
+
+    [Fact]
+    public void The_second_exalted_modifier_sees_the_tags_the_first_one_blocks()
+    {
+        Poe2ModTable.Mod P(string id, ushort hash, params (string, int)[] w) => new(id, hash, id, Poe2ModTable.Prefix, 1, hash, [id], [new(id, 1, 2)], w);
+        Poe2ModTable.Mod fire = P("FireP", 601, ("no_fire", 0), ("wand", 1), ("default", 0)) with { AddsTags = ["no_cold"] },
+            cold = P("ColdP", 602, ("no_cold", 0), ("wand", 1), ("default", 0)) with { AddsTags = ["no_fire"] }, plain = P("PlainP", 603, ("wand", 1), ("default", 0));
+        var table = new Poe2ModTable([fire, cold, plain, Cast]);
+        var rare = WandItem(ItemRarity.Rare, 10, Ex(Cast));
+        var seen = new HashSet<string>();
+        for (int seed = 0; seed < 80; seed++)
+        {
+            var two = Explicits(Poe2Crafting.Apply(Poe2Crafting.ExaltedOrb, rare, Wand, Ctx(seed, Poe2Crafting.OmenGreaterExaltation) with { Mods = table })!.Item).Skip(1).ToList();
+            Assert.Equal(2, two.Count);
+            Assert.Contains(table.Candidates(Poe2ModTable.TagsOf(Wand), 10, null, [Ex(Cast)]), p => p.Mod.Hash == two[0].Hash);
+            Assert.Contains(table.Candidates(Poe2ModTable.TagsOf(Wand), 10, null, [Ex(Cast), two[0]]), p => p.Mod.Hash == two[1].Hash);
+            seen.Add(string.Join('+', two.Select(m => table.ByHash(m.Hash)!.Id)));
+        }
+        Assert.Equal(["ColdP+PlainP", "FireP+PlainP", "PlainP+ColdP", "PlainP+FireP"], seen.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Scouring_keeps_a_fractured_suffix_that_a_later_orb_never_replaces()
+    {
+        var session = Bench([new(Main, 0, 0, OrbHash(Poe2Crafting.OrbOfScouring), 1), new(Main, 1, 0, OrbHash(Poe2Crafting.ChaosOrb), 20),
+            new(Main, 2, 0, ExaltType.Hash, 1), RareWand(1, Ex(Cast, 11), Ex(Spell), Ex(Mana))]);
+        Assert.True(Craft(session, Poe2Crafting.OrbOfScouring, Wand));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Assert.Equal((Cast.Hash, 11), (Assert.Single(Explicits(ItemOf(session, Wand))).Hash, Explicits(ItemOf(session, Wand))[0].Values[0]));
+            Assert.Equal(1, ItemOf(session, Wand).FracturedCount);
+            session = Bench(session.SavedItems);
+        }
+        Assert.False(Craft(session, Poe2Crafting.ChaosOrb, Wand));       // nothing to remove
+        Assert.NotEmpty(session.Handle(UseOn(Main, Id(session, ExaltType.Hash), Main, Id(session, Wand.Hash)), 0));
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.True(Craft(session, Poe2Crafting.ChaosOrb, Wand));
+            var mods = Explicits(ItemOf(session, Wand));
+            Assert.Equal(2, mods.Count);
+            Assert.Equal((Cast.Hash, 11), (mods[0].Hash, mods[0].Values[0]));
+        }
+    }
+
+    sealed class Drawn(params int[] draws) : SteadyRandom
+    {
+        public readonly List<(int Min, int Max)> Asked = [];
+        public override int Next(int min, int max) { Asked.Add((min, max)); return draws[Asked.Count - 1]; }
+    }
+
+    [Fact]
+    public void Divine_passes_over_a_fractured_modifier_between_two_others()
+    {
+        Poe2ModTable.Mod one = Mod("One", 701, Poe2ModTable.Prefix, 1, "One", "wand", ("a", 1, 9)),
+            locked = Mod("Locked", 702, Poe2ModTable.Prefix, 1, "Locked", "wand", ("b", 20, 29), ("c", 30, 39)),
+            three = Mod("Three", 703, Poe2ModTable.Suffix, 1, "Three", "wand", ("d", 40, 49), ("e", 50, 59), ("f", 60, 69));
+        var item = Poe2Items.Create(Wand) with
+        {
+            Rarity = ItemRarity.Rare, ItemLevel = 10, FracturedCount = 1,
+            Mods = [Ex(locked, 25, 35), Ex(one, 5), Ex(three, 45, 55, 65)],
+        };
+        // The save holds the fractured modifier first among the explicits; an enchantment and an implicit may stand around it.
+        item = item with { Mods = [new ItemMod(ModSection.Implicit, 777, [6]), .. item.Mods] };
+        var random = new Drawn(7, 1, 42, 53, 64);
+        var made = Poe2Crafting.Apply(Poe2Crafting.DivineOrb, item, Wand, Ctx(0) with { Mods = new([one, locked, three]), Random = random })!.Item;
+        Assert.Equal([(5, 11), (1, 10), (40, 50), (50, 60), (60, 70)], random.Asked);
+        Assert.Equal(["7", "25,35", "1", "42,53,64"], made.Mods.Select(m => string.Join(',', m.Values)));
+        Assert.Equal(1, made.FracturedCount);
+    }
+
+    [Fact]
+    public void The_blessed_omen_turns_a_divine_orb_to_the_implicits_or_the_use_is_refused()
+    {
+        string divine = Poe2Crafting.DivineOrb, omen = Poe2Crafting.OmenBlessed;
+        SavedItem[] With(SavedItem target) => [new(Main, 0, 0, OrbHash(divine), 2), new(Main, 1, 0, OrbHash(omen), 1), new(Main, 2, 0, OrbHash(Poe2Crafting.BlessedOrb), 1), target];
+        var wand = RareWand(0, Ex(Spell, 25)) with { Implicits = [new SavedMod(777, [5])] };
+        bool moved = false;
+        for (int seed = 0; seed < 10; seed++)
+        {
+            var session = Bench(With(wand), null, seed);
+            session.Handle(RightClick(Id(session, OrbHash(omen))), 0);
+            Assert.True(Craft(session, divine, Wand));
+            Assert.Equal(25, Explicits(ItemOf(session, Wand)).Single().Values[0]);
+            moved |= ItemOf(session, Wand).Mods[0].Values[0] != 5;
+            Assert.Equal((1, 0), (Left(session, divine), Left(session, omen)));
+            var blessed = Bench(With(wand), null, seed);
+            Assert.True(Craft(blessed, Poe2Crafting.BlessedOrb, Wand));
+            Assert.Equal(25, Explicits(ItemOf(blessed, Wand)).Single().Values[0]);
+        }
+        Assert.True(moved);
+        var bare = Bench(With(new(Main, 4, 0, Cuirass.Hash, 1, ItemLevel: 20, Rarity: 2, RequiredLevel: 1, Mods: [new SavedMod(Life.Hash, [30])])));
+        bare.Handle(RightClick(Id(bare, OrbHash(omen))), 0);
+        Assert.False(Craft(bare, divine, Cuirass));
+        Assert.Equal((2, 1, 30), (Left(bare, divine), Left(bare, omen), Explicits(ItemOf(bare, Cuirass)).Single().Values[0]));
+    }
+
+    [Fact]
+    public void The_corruption_omen_leaves_out_only_the_unchanged_outcome()
+    {
+        var start = Poe2Items.Create(Cuirass) with { Rarity = ItemRarity.Magic, ItemLevel = 20, Mods = [Ex(Life, 30)] };
+        IEnumerable<Poe2Crafting.CorruptionOutcome> Seen(params string[] omens) => Enumerable.Range(0, 200).Select(seed =>
+        {
+            var o = Poe2Crafting.Corrupt(start, Cuirass, Ctx(seed, omens) with { Mods = WithCorruption }, out var what)!;
+            Assert.Equal(omens, o.OmensUsed ?? []);
+            Assert.True(o.Item.Corrupted);
+            return what;
+        }).Distinct().Order();
+        Assert.Equal(Enum.GetValues<Poe2Crafting.CorruptionOutcome>().Where(o => o <= Poe2Crafting.CorruptionOutcome.Socket).Order(), Seen());
+        Assert.Equal(Seen().Where(o => o != Poe2Crafting.CorruptionOutcome.None), Seen(Poe2Crafting.OmenCorruption));
+
+        string vaal = Poe2Crafting.VaalOrb, omen = Poe2Crafting.OmenCorruption;
+        var session = Bench([new(Main, 0, 0, OrbHash(vaal), 2), new(Main, 1, 0, OrbHash(omen), 1), new(Main, 4, 0, Cuirass.Hash, 1)]);
+        session.Handle(RightClick(Id(session, OrbHash(omen))), 0);
+        Assert.True(Craft(session, vaal, Cuirass));
+        Assert.Equal((1, 0), (Left(session, vaal), Left(session, omen)));
+    }
+
+    [Fact]
+    public void A_corruption_enchantment_stays_beside_the_implicit_and_the_affix_after_a_reload()
+    {
+        var wands = new Poe2ModTable([Spell, Cast, Corruption]);
+        for (int seed = 0; seed < 100; seed++)
+        {
+            var session = Bench([new(Main, 0, 0, OrbHash(Poe2Crafting.VaalOrb), 1), RareWand(0, Ex(Spell, 30)) with { Implicits = [new SavedMod(777, [8])] }], wands, seed);
+            Assert.True(Craft(session, Poe2Crafting.VaalOrb, Wand));
+            if (!ItemOf(session, Wand).Mods.Any(m => m.Section == ModSection.Enchant)) continue;
+            string Rows() => string.Join(' ', ItemOf(session, Wand).Mods.OrderBy(m => m.Section).ThenBy(m => m.Hash).Select(m => $"{m.Section}:{m.Hash}:{string.Join(',', m.Values)}"));
+            string made = Rows();
+            Assert.Contains("Implicit:777:8", made);
+            Assert.Contains("Explicit:101:30", made);
+            Assert.Matches("Enchant:401:[456]", made);
+            session = Bench(session.SavedItems, wands);
+            Assert.Equal(made, Rows());
+            return;
+        }
+        Assert.Fail("no enchantment in 100 corruptions");
+    }
+
+    [Fact]
+    public void A_refused_mirror_copies_once_there_is_a_rectangle_for_the_copy()
+    {
+        var items = from y in Enumerable.Range(0, 5) from x in Enumerable.Range(0, 12) where !(x is 2 or 3 && y < 3) && (x, y) is not (11, 0) and not (0, 4)
+                    select new SavedItem(Main, (byte)x, (byte)y, Rune.Hash, 10);
+        var session = Bench([.. items, new(Main, 2, 0, Cuirass.Hash, 1), new(Main, 11, 0, MirrorType.Hash, 1)]);   // one free cell
+        bool Copy() => session.Handle(UseOn(Main, Id(session, MirrorType.Hash), Main, session.MainInventory.First(e => e.Item.TypeHash == Cuirass.Hash).Id), 0).Any(m => m[0] == 0 && m[1] == 0xde);
+        string before = Json(session.SavedItems);
+        Assert.False(Copy());
+        Assert.Equal(before, Json(session.SavedItems));
+        session = Bench(session.SavedItems.Where(i => !(i.X is 6 or 7 && i.Y < 3)));
+        Assert.True(Copy());
+        Assert.Equal([false, true], session.MainInventory.Where(e => e.Item.TypeHash == Cuirass.Hash).Select(e => e.Item.Mirrored).Order());
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == MirrorType.Hash);
+    }
+
+    [Fact]
+    public void The_last_augment_socket_keeps_the_filled_one()
+    {
+        var session = Bench([new(Main, 0, 0, OrbHash(Poe2Crafting.ArtificersOrb), 3), new(Main, 4, 0, Cuirass.Hash, 1, Craft: new SavedCraft(Sockets: [Rune.Hash]))]);
+        Assert.True(Craft(session, Poe2Crafting.ArtificersOrb, Cuirass));
+        Assert.False(Craft(session, Poe2Crafting.ArtificersOrb, Cuirass));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            Assert.Equal([Rune.Hash, null], ItemOf(session, Cuirass).Sockets.Select(s => s.Gem?.TypeHash));
+            Assert.Equal(2, Left(session, Poe2Crafting.ArtificersOrb));
+            session = Bench(session.SavedItems);
+        }
+    }
+
+    [Fact]
+    public void A_sacred_orb_changes_the_stored_roll_alone()
+    {
+        var hybrid = Cuirass with { Id = Poe2Crafting.SacredOrb + "Coat", Armour = new(100, 60, 0) };
+        var both = Mod("LocalBoth", 710, Poe2ModTable.Prefix, 1, "LocalBoth", "body_armour", ("local_armour_and_evasion_+%", 50, 50));
+        var table = new Poe2ModTable([both]);
+        var start = Poe2Items.Create(hybrid) with { Rarity = ItemRarity.Magic, ItemLevel = 20, Quality = 20, Mods = [Ex(both, 50)], Sockets = [new(SocketColour.White, Poe2Items.Create(Rune))] };
+        foreach (int roll in new[] { 0, Item.MaximumDefenceBaseRoll })
+        {
+            var made = Poe2Crafting.Apply(Poe2Crafting.SacredOrb, start, hybrid, Ctx(0) with { Mods = table, Random = new Drawn1(roll) })!.Item;
+            Assert.Equal(roll, made.DefenceBaseRoll);
+            Assert.Equal((180, 108, 0), Poe2ItemProperties.Defences(made, hybrid, table));   // (base) x 1.2 x 1.5, whatever the roll
+            Assert.Equal((start.Quality, start.Mods, start.Sockets), (made.Quality, made.Mods, made.Sockets));
+        }
+        var session = Bench([new(Main, 0, 0, OrbHash(Poe2Crafting.SacredOrb), 1), new(2, 0, 0, Cuirass.Hash, 1, Craft: new SavedCraft(Quality: 15, Sockets: [Rune.Hash]))], null, new Drawn1(29));
+        uint worn = session.Worn.Values.SelectMany(w => w).Single(e => e.Item.TypeHash == Cuirass.Hash).Id;
+        Assert.NotEmpty(session.Handle(UseOn(Main, Id(session, OrbHash(Poe2Crafting.SacredOrb)), 2, worn), 0));
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var item = session.Worn.Values.SelectMany(w => w).Single(e => e.Item.TypeHash == Cuirass.Hash).Item;
+            Assert.Equal((29, 15, Rune.Hash), ((int)item.DefenceBaseRoll, (int)item.Quality, item.Sockets.Single().Gem!.TypeHash));
+            session = Bench(session.SavedItems);
+        }
+    }
+
+    sealed class Drawn1(int value) : SteadyRandom { public override int Next(int max) => Math.Min(value, max - 1); }
+
+    [Fact]
+    public void Jewellers_orbs_only_ever_raise_a_gem_and_keep_its_supports()
+    {
+        var support = Poe2Items.Create(Rune);
+        var gem = Poe2Items.Create(Gem) with { Sockets = [new(Poe2Items.SupportSocketColour), new(Poe2Items.SupportSocketColour, support)] };
+        (string Orb, int Sockets)[] orbs = [(Poe2Crafting.LesserJewellersOrb, 3), (Poe2Crafting.GreaterJewellersOrb, 4), (Poe2Crafting.PerfectJewellersOrb, 5)];
+        for (int from = 2; from <= 5; from++)
+            foreach (var (orb, to) in orbs)
+            {
+                var start = gem with { Sockets = [.. gem.Sockets, .. Enumerable.Repeat(new ItemSocket(Poe2Items.SupportSocketColour), from - 2)] };
+                var made = Use(orb, start, Gem);
+                Assert.Equal((from, orb, from < to ? to : 0), (from, orb, made?.Item.Sockets.Count ?? 0));
+                if (made is not null) Assert.Equal([null, support], made.Item.Sockets.Take(2).Select(s => s.Gem));
+            }
+    }
 }

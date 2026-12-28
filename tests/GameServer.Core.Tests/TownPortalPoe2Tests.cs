@@ -544,4 +544,41 @@ public class TownPortalPoe2Tests
         Assert.Equal((306, 250, 4.6f), Poe2TownPortals.Spot([new("Metadata/MiscellaneousObjects/Waypoint", null, null, 282, 252, 0),
             new(Poe2TownPortals.MarkerType, null, null, 306, 250, 4.6f)]));
     }
+
+    [Fact]
+    public void A_death_during_the_cast_costs_the_scroll_and_opens_nothing_later()
+    {
+        int deaths = 0;
+        for (double start = 0; start < 2; start += 0.1)
+        {
+            string who = "PortalDeath" + Guid.NewGuid();
+            var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+                [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
+            Poe2Monster zombie = new(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
+                variety, null, new Poe2Monsters.Attack(60, 60, 2000, 7, 21391, 26777));
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 30), walkSpeed: 10, area: Poe2Areas.ById("G1_2"),
+                monsters: [zombie], random: new Random(1), itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Scroll.Id] = Scroll },
+                items: [new SavedItem(Main, 0, 0, Scroll.Hash, 3)]) { TownPortalOn = true, PortalCharacter = who, PortalInstance = 7 };
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            Run(session, 0, start);
+            if (session.PlayerLife == 0) break;
+            byte[] Use() => Convert.FromHexString($"007000{Main:X8}{session.MainInventory.Single().Id:X8}");
+            int Scrolls() => session.MainInventory.Sum(e => (int)e.Item.StackSize);
+            session.Handle(Use(), start);
+            Assert.Equal(2, Scrolls());                                               // paid at once
+            double died = start;
+            while (session.PlayerLife > 0 && died < start + 4) Run(session, died += 0.05, died);
+            if (session.TownPortal is not null) continue;                             // the portal came first
+            deaths++;
+            Run(session, died, died + 3);
+            Assert.Null(session.TownPortal);
+            session.Handle(Convert.FromHexString("006C0000"), died + 3);
+            Assert.True(session.PlayerLife > 0);
+            Assert.Null(session.TownPortal);
+            Assert.Equal(2, Scrolls());
+            session.Handle(Use(), died + 3.1);
+            Assert.Equal(1, Scrolls());
+        }
+        Assert.True(deaths > 0);
+    }
 }

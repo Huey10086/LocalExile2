@@ -208,4 +208,27 @@ public class QuestWalkthroughPoe2TestsSong
         }
         Assert.Contains("Other", session.QuestFlags);
     }
+
+    [Fact]
+    public void Asking_after_the_roots_have_opened_changes_nothing()
+    {
+        var saved = new Saved();
+        var session = Session(saved);
+        int objects = session.ServerObjects.Count;
+        Sing(session, 0);
+        Sing(session, 6.5);
+        for (double now = 13; now < 16; now += 0.1) session.Tick(now);
+        Assert.False(session.QuestBlocked(426, 330));
+        int saves = saved.Flags.Count;
+        var states = session.ServerObjects.Select(o => (o.State("sing"), o.TransitionState)).ToArray();
+
+        var sent = new List<byte[]>(Sing(session, 20));
+        for (double now = 26.1; now < 40; now += 0.1) sent.AddRange(session.Tick(now));
+
+        Assert.False(session.QuestBlocked(426, 330));
+        Assert.Contains(Unblocked, session.QuestFlags);
+        Assert.Equal((saves, objects), (saved.Flags.Count, session.ServerObjects.Count));
+        Assert.Equal(states, session.ServerObjects.Select(o => (o.State("sing"), o.TransitionState)));
+        Assert.DoesNotContain(FlagsMessage(session), sent);
+    }
 }

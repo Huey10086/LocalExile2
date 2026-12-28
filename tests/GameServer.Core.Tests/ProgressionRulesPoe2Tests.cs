@@ -198,4 +198,27 @@ public class ProgressionRulesPoe2Tests
         memory.Leave(b, _ => false);
         Assert.Equal(1, memory.Killed("k"));
     }
+
+    [Fact]
+    public void Each_death_in_a_map_costs_once_and_never_the_level()
+    {
+        var (session, saved) = Dying(Map, rules: true);
+        double now = 0;
+        uint before = 1025;
+        for (int death = 1; death <= 6; death++)
+        {
+            for (; session.PlayerLife > 0 && now < 1000; now += 0.1) session.Tick(now);
+            Assert.Equal(0, session.PlayerLife);
+            for (double end = now + 3; now < end; now += 0.1) session.Tick(now);         // dead on the ground
+            uint expected = Math.Max(525, before - 123);
+            Assert.Equal((expected, 2), (session.Experience, session.Level));
+            Assert.Equal(expected, saved[^1]);
+            before = expected;
+            session.Handle(Convert.FromHexString("006C0000"), now);
+            Assert.True(session.PlayerLife > 0);
+            session.Walk.Place(203, 200, now);
+        }
+        Assert.Equal([902u, 779u, 656u, 533u, 525u], saved.Distinct());
+        Assert.InRange(saved.Count, 5, 6);
+    }
 }

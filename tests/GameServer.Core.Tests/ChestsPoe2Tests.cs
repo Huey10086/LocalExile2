@@ -298,4 +298,27 @@ public class ChestsPoe2Tests
         Assert.False(session.Chests[1].Opened);                        // a chest is opened by a click only
         Assert.Equal([0], saved.Opened);
     }
+
+    [Fact]
+    public void A_second_click_on_the_way_opens_only_the_second_chest()
+    {
+        var saved = new Saved();
+        var session = Session(saved, [Poe2Chests.Of(Mossy, 230, 206), Poe2Chests.Of(Mossy, 290, 200)]);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(Click(0x1002), 0.3);
+        var sent = new List<byte[]>();
+        double nearest = double.MaxValue;
+        for (double now = 0.4; now < 15; now += 0.1)
+        {
+            sent.AddRange(session.Tick(now));
+            var at = session.Walk.Cell(now);
+            nearest = Math.Min(nearest, Math.Sqrt((at.X - 230) * (at.X - 230) + (at.Y - 206) * (at.Y - 206)));
+        }
+        Assert.InRange(nearest, 0, 13);                                // past the first chest, in its range
+        Assert.Equal([false, true], session.Chests.Select(c => c.Opened));
+        Assert.Equal([1], saved.Opened);
+        Assert.Single(sent, m => m.SequenceEqual(ChestObjectPoe2.OpenedMessage(0x1002, InstanceSessionPoe2.DefaultPlayerId)));
+        Assert.NotEmpty(session.GroundItems);
+        Assert.All(session.GroundItems.Values, g => Assert.InRange(g.GridX, 260, 320));
+    }
 }

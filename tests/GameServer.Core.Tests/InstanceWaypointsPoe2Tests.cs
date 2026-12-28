@@ -104,4 +104,14 @@ public class InstanceWaypointsPoe2Tests
         Assert.Equal((100, 112), (x, y));
         Assert.Null(Poe2Areas.WaypointArrival(objects[1..], null));
     }
+
+    [Fact]
+    public void A_waypoint_arrival_takes_the_nearest_ring_of_8_to_20_cells_whatever_the_way_in()
+    {
+        Poe2Areas.PlacedObject[] objects = [new("Metadata/MiscellaneousObjects/Waypoint", "w.ao", "room", 100, 100, 0)];
+        (int, int)? At(params (int, int)[] free) => Poe2Areas.WaypointArrival(objects, (x, y) => free.Contains((x, y)));
+        foreach (var pocket in new[] { (91, 104), (108, 93), (100, 120), (80, 87) }) Assert.Equal(pocket, At(pocket));
+        Assert.Equal((91, 104), At((100, 120), (91, 104)));                 // the nearer ring first
+        Assert.Equal((100, 100), At());                                    // nothing free: its own cell
+    }
 }

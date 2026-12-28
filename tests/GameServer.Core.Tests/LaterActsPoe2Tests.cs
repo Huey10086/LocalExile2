@@ -481,4 +481,44 @@ public class LaterActsPoe2Tests : SharedState
         // A marker off the walkable ground is passed over.
         Assert.Equal((308, 292), Poe2Travel.FallbackArrival([marker, waypoint], exits, (x, y) => x >= 300));
     }
+
+    [Fact]
+    public void A_stop_chosen_again_or_changed_during_the_departure_does_nothing()
+    {
+        foreach (int second in new[] { 0, 1 })
+        {
+            var session = Session(G2Town);
+            Assert.Equal(InstanceProtocolPoe2.ChangeArea(G2_1.Hash), session.Handle(CaravanStop(0), 1)[^1]);
+            var flags = session.QuestFlags.ToArray();
+            var sent = session.Handle(CaravanStop(second), 1.1).Concat(session.Handle(CaravanStop(1 - second), 1.2)).ToList();
+            for (double now = 1.3; now < 4; now += 0.1) sent.AddRange(session.Tick(now));
+            Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceProtocolPoe2.ChangeArea(G2_1.Hash)) || m.SequenceEqual(InstanceProtocolPoe2.ChangeArea(G2_2.Hash)));
+            Assert.Equal(G2_1.Hash, session.LeavingTo);
+            Assert.Equal(flags, session.QuestFlags);
+        }
+    }
+
+    [Fact]
+    public void Boarding_and_coming_back_visit_no_stop_until_one_is_chosen()
+    {
+        var quests = new Poe2Quests(["Visited-G2_town", "Visited-G2_1", "Visited-G2_2", "CaravanToTraitorsPassage"], [],
+            entered: new Dictionary<string, string[]> { ["G2_town"] = ["Visited-G2_town"], ["G2_1"] = ["Visited-G2_1"], ["G2_2"] = ["Visited-G2_2"] },
+            granted: new Dictionary<string, string[]> { ["G2_town"] = ["Visited-G2_1", "Visited-G2_2"], ["G2_2"] = ["CaravanToTraitorsPassage"] });
+        InstanceSessionPoe2 Enter(Poe2Areas.Area area, IEnumerable<string>? flags)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100), walkSpeed: 10, questFlags: flags, quests: quests, area: area) { LaterActsTravel = true };
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            return session;
+        }
+        string Visits(InstanceSessionPoe2 s) => string.Join(' ', s.QuestFlags.Where(f => f.StartsWith("Visited", StringComparison.Ordinal)).Order());
+        var boarded = Enter(G2Town, null);
+        string first = Visits(boarded);
+        Assert.DoesNotContain("Visited-G2_2", first);                          // the gated stop
+        var back = Enter(G2Town, boarded.QuestFlags);
+        Assert.Equal(first, Visits(back));
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(G2_1.Hash), back.Handle(CaravanStop(0), 1)[^1]);
+        Assert.DoesNotContain("Visited-G2_2", Visits(back));
+        var there = Enter(G2_1, back.QuestFlags);
+        Assert.Equal("Visited-G2_1 Visited-G2_town", Visits(there));
+    }
 }

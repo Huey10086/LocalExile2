@@ -301,4 +301,26 @@ public class WeaponSetPoe2Tests
         // Positioned (2 + 17 bytes), then the stats' empty count: the set is the byte after it.
         Assert.Equal(2 + 17 + 1, differ[0]);
     }
+
+    [Fact]
+    public void Back_from_the_empty_set_the_skills_are_the_ones_of_a_login()
+    {
+        var session = InWorld();
+        string Skills(InstanceSessionPoe2 s) => string.Join('|', s.PlayerSkills.OrderBy(k => k.Id).Select(k => $"{k.Id:X}:{k.EffectsPerLevelRow}:{string.Join(',', (k.Stats ?? []).Select(x => $"{x.Key:X}={x.Value}"))}"));
+        string Bar(InstanceSessionPoe2 s) => string.Join('|', ((System.Collections.IEnumerable)typeof(InstanceSessionPoe2)
+            .GetField("_slots", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(s)!).Cast<object>().Select(x => x.ToString()).Order());
+        string login = Skills(session);
+        session.Handle(Convert.FromHexString("005C0001" + Poe2StartingSkills.PunchId.ToString("X8")), 0);
+        string bar = Bar(session);
+        Assert.NotEqual(Bar(InWorld()), bar);
+        session.Handle(Swap(1), 0);
+        Assert.NotEqual(login, Skills(session));
+        var bare = InWorld(weaponSet: 1);
+        Assert.Equal(Skills(bare), Skills(session));
+        session.Handle(Swap(0), 1);
+        Assert.Equal(login, Skills(session));
+        Assert.Equal(bar, Bar(session));
+        Assert.Equal(session.PlayerSkills.Count, session.PlayerSkills.Select(k => k.Id).Distinct().Count());
+        Assert.Equal(login, Skills(InWorld()));
+    }
 }

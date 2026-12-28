@@ -295,4 +295,32 @@ public class NpcDialoguePoe2Tests
         // Nothing left to identify: only the options again.
         Assert.Equal([InstanceNpcsPoe2.Talk(npc)], session.Handle(Option(9), 2));
     }
+
+    [Fact]
+    public void Two_glyphs_on_neighbouring_tiles_each_read_their_own_text()
+    {
+        Poe2Areas.PlacedObject one = new(OldForestGlyph.Id, null, null, 1264, 598, 0), two = new(LostSonGlyph.Id, null, null, 1267, 598, 0);
+        var types = new Dictionary<string, Poe2ServerObjects.ObjectType> { [one.Type] = OldForestGlyph, [two.Type] = LostSonGlyph };
+        for (int visit = 0; visit < 2; visit++)
+        {
+            var placed = Poe2Areas.WithTileNpcs(Poe2Areas.WithTileNpcs([], [one, two, one]), [two, one]);
+            Assert.Equal([one, two], placed);
+            var glyphs = Poe2ServerObjects.InArea(placed, types, []);
+            Assert.Equal([OldForestGlyph.NpcRow, LostSonGlyph.NpcRow], glyphs.Select(g => g.NpcRow));
+            Assert.NotEqual(glyphs[0].NpcRow, glyphs[1].NpcRow);
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1265, GridY: 595, Life: 58), walkSpeed: 10, serverObjects: glyphs);
+            session.Handle(AreaGenerated, 0);
+            for (int i = 0; i < 4; i++)
+            {
+                uint id = session.ServerObjectId(i % 2);
+                session.Handle(Click(id), 3 * i);
+                session.Handle(InstanceCombatPoe2Tests.Release, 3 * i);
+                session.Tick(3 * i + 1);
+                Assert.Equal(id, session.TalkingTo);
+                Assert.Equal([InstanceNpcsPoe2.Talk(id, 0)], session.Handle(Option(0), 3 * i + 1));
+                session.Handle(Convert.FromHexString("00A400"), 3 * i + 1.5);
+                session.Handle(Convert.FromHexString("00A400"), 3 * i + 1.6);
+            }
+        }
+    }
 }

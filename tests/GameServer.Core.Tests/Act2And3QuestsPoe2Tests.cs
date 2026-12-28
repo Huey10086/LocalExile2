@@ -822,4 +822,70 @@ public class Act2And3QuestsPoe2Tests
         // Act 1's camp is unchanged: Visited-G1_1 (the World panel's pin) and MillerDefeated.
         Assert.Equal(["MillerDefeated", "Visited-G1_1"], Poe2LaterQuests.Granted(Quests, new("G1_town", 0x3f70, 15, ["G1_1", "G1_2"], Town: true, Act: 1)));
     }
+
+    [Fact]
+    public void Meeting_zarka_without_the_later_acts_leaves_the_ruby_for_one_hand_in()
+    {
+        var ruby = new SavedItem(Main, 0, 0, Types[Ruby].Hash, 1);
+        var off = Session(false, ["FlameRubyHeld"], [ruby], Zarka);
+        Open(off, 0x1001);
+        off.Handle(Goodbye, 2);
+        Assert.Contains("FlameRubyHeld", off.QuestFlags);
+        Assert.Single(off.MainInventory);
+        var on = Session(true, off.QuestFlags, off.SavedItems, Zarka);
+        Open(on, 0x1001);
+        int used = 0;
+        for (int i = 0; i < 2; i++)
+            used += on.Handle(Option(4), 2 + 2 * i).Concat(on.Handle(Goodbye, 3 + 2 * i)).Count(m => m[0] == 0 && m[1] == 0xde);
+        Assert.Equal(1, used);
+        Assert.Empty(on.MainInventory);
+        Assert.Contains("EyeOfTheTitanUsed", on.QuestFlags);
+        Assert.DoesNotContain("FlameRubyHeld", on.QuestFlags);
+    }
+
+    [Fact]
+    public void Meeting_oswald_is_no_delivery_and_the_hammer_goes_once()
+    {
+        var met = Session(true, [], null, Oswald);
+        Open(met, 0x1001);
+        met.Handle(Option(0), 2);
+        met.Handle(Goodbye, 3);
+        Assert.Contains("OswaldG3IntroSeen", met.QuestFlags);
+        Assert.DoesNotContain("TreasureVaultHamerDelivered", met.QuestFlags);
+        Assert.Equal(2, met.ServerObjects[0].TransitionState);
+
+        var with = Session(true, [.. met.QuestFlags, "TreasureVaultHamerHeld"], [new SavedItem(Main, 0, 0, Types[Hammer].Hash, 1)], Oswald);
+        Open(with, 0x1001);
+        Assert.Single(with.MainInventory);                    // the second meeting takes nothing either
+        with.Handle(Option(11), 2);
+        with.Handle(Goodbye, 3);
+        Assert.Empty(with.MainInventory);
+        Assert.Contains("TreasureVaultHamerDelivered", with.QuestFlags);
+        Assert.DoesNotContain("TreasureVaultHamerHeld", with.QuestFlags);
+
+        var after = Session(true, with.QuestFlags, with.SavedItems, Oswald);
+        Open(after, 0x1001);
+        var flags = after.QuestFlags.Order().ToArray();
+        after.Handle(Option(11), 2);
+        after.Handle(Goodbye, 3);
+        Assert.Equal(flags, after.QuestFlags.Order());
+        Assert.Equal(2, after.ServerObjects[0].TransitionState);
+    }
+
+    [Fact]
+    public void A_save_with_only_the_delivery_flags_gains_the_history_once_and_no_item()
+    {
+        foreach (string[] sparse in new[] { ["ZarkaA2RubyReceived"], ["TreasureVaultHamerDelivered"], new[] { "SanctumIntroNewHaveQuestTexts" } })
+        {
+            var one = Poe2LaterQuests.WithImplied(sparse).ToList();
+            Assert.Equal(one, Poe2LaterQuests.WithImplied(one));
+            var session = Session(true, one, null, Zarka, Oswald);
+            session.Handle(AreaGenerated, 0);
+            var again = Session(true, Poe2LaterQuests.WithImplied([.. session.QuestFlags]), session.SavedItems, Zarka, Oswald);
+            again.Handle(AreaGenerated, 0);
+            Assert.Equal(session.QuestFlags.Order(), again.QuestFlags.Order());
+            Assert.Empty(again.MainInventory);
+            Assert.DoesNotContain(again.QuestFlags, f => f is "FlameRubyHeld" or "TreasureVaultHamerHeld");
+        }
+    }
 }

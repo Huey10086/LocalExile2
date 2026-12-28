@@ -336,4 +336,104 @@ public class NpcSessionPoe2Tests
         Assert.Empty(fromTown.Handle(TravelTo(0x0f14), 1));               // The Riverbank: no waypoint
         Assert.Null(fromTown.LeavingTo);
     }
+
+    [Fact]
+    public void A_click_on_another_npc_on_the_way_drops_the_first_talk()
+    {
+        var saved = new Saved();
+        var session = Session(Town, saved, objects: [Una(240, 210), UnaInjured(290, 200)]);
+        session.Handle(AreaGenerated, 0);
+        var flags = session.QuestFlags.Order().ToArray();
+        session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Handle(Click(0x1002), 0.3);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0.3);
+        var sent = new List<byte[]>();
+        double nearest = 99;
+        for (double now = 0.4; now < 14; now += 0.1)
+        {
+            sent.AddRange(session.Tick(now));
+            var at = session.Walk.Cell(now);
+            nearest = Math.Min(nearest, Math.Max(Math.Abs(at.X - 240), Math.Abs(at.Y - 210)));
+        }
+        Assert.InRange(nearest, 0, 12);                       // past the first one, within reach
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1002)], sent.Where(m => m[0] == 0 && m[1] == 0xa3));
+        Assert.Equal(0x1002u, session.TalkingTo);
+        Assert.Equal(flags, session.QuestFlags.Order());
+    }
+
+    [Fact]
+    public void A_talk_left_before_its_end_keeps_its_start_flags_and_can_be_finished_later()
+    {
+        InstanceSessionPoe2 Talking(Saved saved, IEnumerable<string>? flags)
+        {
+            var session = Session(Town, saved, flags, objects: [Una(210, 200)]);
+            session.Handle(AreaGenerated, 0);
+            session.Handle(Click(0x1001), 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            session.Tick(1);
+            return session;
+        }
+        var saved = new Saved();
+        var left = Talking(saved, null);
+        left.Handle(Option(13), 1);                           // start and finish have the same flag: accepted at once
+        left.Handle(Goodbye, 2);
+        left.Handle(Option(1), 3);                            // only a finish flag, and the player leaves the town here
+        Assert.Contains("TreeOfSoulsQuestReceived", saved.Flags!);
+        Assert.DoesNotContain("UnaClearfell1GossipSeen", saved.Flags!);
+
+        var back = Talking(saved, saved.Flags);
+        Assert.DoesNotContain("UnaClearfell1GossipSeen", back.QuestFlags);
+        back.Handle(Goodbye, 1.5);                            // closed without an option: accepts nothing
+        Assert.DoesNotContain("UnaClearfell1GossipSeen", back.QuestFlags);
+        back = Talking(saved, saved.Flags);
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001, 1)], back.Handle(Option(1), 2));
+        back.Handle(Goodbye, 3);
+        Assert.Contains("UnaClearfell1GossipSeen", saved.Flags!);
+    }
+
+    [Fact]
+    public void A_late_continue_after_the_speaker_changed_adds_nothing()
+    {
+        var saved = new Saved();
+        var session = Session(Town, saved, objects: [UnaInjured(210, 200)]);
+        session.Handle(AreaGenerated, 0);
+        void Open(double at) { session.Handle(Click(0x1001), at); session.Handle(InstanceCombatPoe2Tests.Release, at); }
+        Open(0);
+        session.Tick(1);
+        session.Handle(Option(2), 1);                         // ends the chat and makes her again
+        var flags = session.QuestFlags.Order().ToArray();
+        var late = session.Handle(Goodbye, 1.1).Concat(session.Handle(Option(2), 1.2)).Concat(session.Handle(Goodbye, 1.3)).Concat(session.Tick(1.4)).ToList();
+        Assert.DoesNotContain(Ids(late), id => id is "02F7" or "02FA" or "00DE" or "005A");
+        Assert.Equal(flags, session.QuestFlags.Order());
+        Open(2);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), session.Tick(3));
+        Assert.Equal(0x1001u, session.TalkingTo);
+    }
+
+    [Fact]
+    public void Two_variants_with_the_same_talk_share_nothing_but_the_quest_flags()
+    {
+        ServerObjectPoe2 Variant(string id) => new("Metadata/NPC/Four_Act1/" + id, 210, 200, NpcComponents, SharedStates: [1])
+        {
+            StateDefaults = [("visible", 1)],
+            Talks = new Dictionary<int, NpcTalk> { [0] = new(0, "Gossip", Excludes: ["UnaIntroduced"], Start: ["UnaIntroduced"], Finish: "UnaIntroduced"), [1] = new(1, "Gossip", Finish: "UnaClearfell1GossipSeen") },
+        };
+        string Try(string id, Poe2Areas.Area area, IEnumerable<string>? flags, Saved saved)
+        {
+            var session = Session(area, saved, flags, objects: [Variant(id)]);
+            session.Handle(AreaGenerated, 0);
+            session.Handle(Click(0x1001), 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            session.Tick(1);
+            return string.Join('|', new[] { Option(0), Goodbye, Option(1), Goodbye }.SelectMany((m, i) => session.Handle(m, 2 + i)).Select(Convert.ToHexString))
+                + string.Join(' ', session.QuestFlags.Order());
+        }
+        Saved first = new(), alone = new(), after = new();
+        Assert.Equal(Try("HoodedMentor", Town, null, new()), Try("HoodedMentorAfterIronCount", Town, null, first));
+        // The second variant after the first: as it is alone with the same flags, in the next area too.
+        string with = Try("HoodedMentorAfterIronCount", Clearfell, first.Flags, after);
+        Assert.Equal(Try("HoodedMentor", Clearfell, [.. first.Flags!], alone), with);
+        Assert.NotEqual(Try("HoodedMentor", Clearfell, null, new()), with);
+    }
 }

@@ -95,4 +95,17 @@ public class Poe2LeagueFeatureTests
         Assert.Equal(3, count);
         Assert.Empty(draws);
     }
+
+    [Fact]
+    public void Whole_hundreds_and_a_full_count_draw_nothing_more()
+    {
+        for (uint seed = 1; seed < 60; seed++)
+        {
+            uint first = new LevelRandom(seed) { Log = [] }.Next(100u);
+            Assert.Equal([(first < 99 ? 1 : 0, 1), (1, 0), (first < 1 ? 2 : 1, 1), (first < 99 ? 2 : 1, 1), (2, 0)],
+                new[] { 99, 100, 101, 199, 200 }.Select(c => (Roll(c, 0, 0, 0, 10, seed).Count, Roll(c, 0, 0, 0, 10, seed).Draws.Count)));
+            Assert.Equal((2, 0), (Roll(200, 50, 0, 0, 2, seed).Count, Roll(200, 50, 0, 0, 2, seed).Draws.Count));      // at the most
+            Assert.Equal((first < 50 ? 3 : 2, 1), (Roll(200, 50, 0, 0, 3, seed).Count, Roll(200, 50, 0, 0, 3, seed).Draws.Count));
+        }
+    }
 }

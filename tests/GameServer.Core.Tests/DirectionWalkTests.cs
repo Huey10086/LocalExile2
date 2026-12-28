@@ -185,4 +185,40 @@ public class DirectionWalkTests
         Assert.Equal((110, 100), s.Walk.Cell(s.GameTime(22)));
         Assert.Equal((120, 100), s.Walk.Cell(s.GameTime(23)));
     }
+
+    [Fact]
+    public void A_slide_ends_with_the_wall_whatever_the_updates()
+    {
+        // A wall at x 10 down to y 14; from (5, 5) down right.
+        static bool Open(int x, int y) => x != 10 || y > 14;
+        DirectionWalk Walk() { var w = new DirectionWalk(5, 5, speed: 10, walkable: Open); w.Turn(127, 127, 0); return w; }
+        var cells = new List<(int X, int Y)>();
+        var fine = Walk();
+        for (int i = 1; i <= 300; i++) { var c = fine.Cell(i / 100.0); if (cells.Count == 0 || cells[^1] != c) cells.Add(c); }
+        Assert.All(cells, c => Assert.True(Open(c.X, c.Y)));
+        Assert.All(cells.Zip(cells.Skip(1)), p => Assert.True(Math.Abs(p.First.X - p.Second.X) <= 1 && Math.Abs(p.First.Y - p.Second.Y) <= 1));
+        Assert.Contains(cells, c => c is { X: 9, Y: 13 });
+        var past = cells.Where(c => c.Y >= 17).ToList();
+        Assert.True(past.Count > 5 && past.All(c => Math.Abs(c.X - past[0].X - (c.Y - past[0].Y)) <= 1), string.Join(' ', cells));   // diagonal again
+        var (x, y) = Walk().Cell(3);
+        Assert.InRange(Math.Abs(x - cells[^1].X) + Math.Abs(y - cells[^1].Y), 0, 1);
+        var split = Walk();
+        double corner = 0;
+        while (fine.Cell(3) is var _ && split.Cell(corner).Y < 14) corner += 0.01;
+        Assert.InRange(Math.Abs(split.Cell(3).X - x) + Math.Abs(split.Cell(3).Y - y), 0, 1);
+    }
+
+    [Fact]
+    public void The_first_open_strip_brings_the_walls_back()
+    {
+        // Off the ground up to x 9, open from 10 to 20, a wall from 21 to 30, open again.
+        static bool Open(int x, int y) => x is >= 10 and <= 20 or > 30;
+        foreach (double[] ticks in new double[][] { [5], [0.45, 0.55, 5], [.. Enumerable.Range(1, 100).Select(i => i / 20.0)] })
+        {
+            var walk = new DirectionWalk(5, 5, speed: 10, walkable: Open);
+            walk.Turn(127, 0, 0);
+            foreach (double t in ticks) walk.Cell(t);
+            Assert.Equal((20, 5), walk.Cell(5));
+        }
+    }
 }
