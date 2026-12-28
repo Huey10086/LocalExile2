@@ -33,16 +33,11 @@ public sealed class InherentSpellPoe2Tests
         if (flags.Length == 0) Assert.Equal(48, s.PlayerMana);
     }
 
-    [Theory]
-    [InlineData(null, false, 30)] // socketed
-    [InlineData(8000, false, 30)] // exact staff grant
-    [InlineData(8001, false, 10)] // wrong stat-set row
-    [InlineData(8000, true, 10)]  // switching away and back cancels the grant
-    public void Unleash_repeats_only_the_next_eligible_spell_without_extra_costs(int? row, bool swap, int firstHit)
+    private static (InstanceSessionPoe2 Session, uint Skill) UnleashSession(int? row, int cost = 0)
     {
         var enchant = SpellsPoe2Tests.SpellGem("UnleashPlayer", ["Spell", "Buff", "Cooldown"], 100,
             [new("UnleashPlayer", [], new() { ["base_osm_duration"] = 4000, ["staff_unleash_number_of_seals_for_next_skill"] = 2,
-                ["staff_unleash_cooldown_%_of_cast_time"] = 1200 }, new())], 0);
+                ["staff_unleash_cooldown_%_of_cast_time"] = 1200 }, new())], cost);
         var attack = SpellsPoe2Tests.SpellGem("IceNovaPlayer", ["Spell", "Area", "Cold", "Nova"], 200,
             [new("IceNovaPlayer", ["is_area_damage"], new() { ["active_skill_base_area_of_effect_radius"] = 30 },
                 new() { ["spell_minimum_base_cold_damage"] = 10, ["spell_maximum_base_cold_damage"] = 10 })]) with { Row = 901, Hash = 901 };
@@ -59,7 +54,50 @@ public sealed class InherentSpellPoe2Tests
             [new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2, new(205, 200, 500, MonsterObjectPoe2.BaseComponents))],
             random: new Random(1), gems: gems, gemTable: table);
         s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
-        Cast(s, .1, staff is null ? Slot : Poe2StartingSkills.WeaponGrantedSkillId);
+        return (s, staff is null ? Slot : Poe2StartingSkills.WeaponGrantedSkillId);
+    }
+
+    [Theory]
+    [InlineData("DarkPactPlayer")]
+    [InlineData("AbyssalPactPlayer")]
+    [InlineData("GalvanicFieldBuffPlayer")]
+    [InlineData("UnleashPlayer")]
+    [InlineData("FlameEffigyPlayer")]
+    public void A_weapon_utility_never_gets_an_ordinary_projectile(string id)
+    {
+        var weapon = new Poe2Items.ItemType("Metadata/Items/Weapons/TwoHandWeapons/Staves/FourStaff1",
+            2200, "Staff", 2, 1, 4, 1, 0, ["Base"], ItemClass: 8, Wieldable: 2, StartingClasses: [1],
+            Grants: new(28, id, "Staff", 100, [[1, 7000, 8000, 4, 7]]));
+        var grant = Poe2StartingSkills.Granted(weapon);
+        Assert.NotNull(grant);
+        Assert.Null(grant.Spell);
+    }
+
+    [Theory]
+    [InlineData(8000, 9, 9, 30)]  // one payment, two repeats
+    [InlineData(8000, 99, 0, 10)] // insufficient mana
+    [InlineData(8001, 9, 0, 10)]  // different stat-set row
+    public void A_staff_spell_must_pay_the_matching_grants_cost_to_arm_its_echoes(int row, int cost, int paid, int hit)
+    {
+        var (session, _) = UnleashSession(row, cost);
+        int before = session.PlayerMana;
+        session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponGrantedSkillId:X8}0400FF000000000500000000"), .1);
+        Assert.Equal(before - paid, session.PlayerMana);
+        session.Handle(InstanceCombatPoe2Tests.Release, .1);
+        session.Tick(1);
+        Cast(session, 1.2, Slot + 1);
+        Assert.Equal(500 - hit, session.MonsterLife(0));
+    }
+
+    [Theory]
+    [InlineData(null, false, 30)] // socketed
+    [InlineData(8000, false, 30)] // exact staff grant
+    [InlineData(8001, false, 10)] // wrong stat-set row
+    [InlineData(8000, true, 10)]  // switching away and back cancels the grant
+    public void Unleash_repeats_only_the_next_eligible_spell_without_extra_costs(int? row, bool swap, int firstHit)
+    {
+        var (s, skill) = UnleashSession(row);
+        Cast(s, .1, skill);
         if (swap)
         {
             Assert.NotEmpty(s.Handle([0x00, 0xfe, 0x00, 1], 1.05));
