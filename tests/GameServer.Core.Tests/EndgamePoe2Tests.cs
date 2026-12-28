@@ -1255,12 +1255,12 @@ public class EndgamePoe2Tests : SharedState
         Action<SavedAtlasPoe2>? onAtlas = null, Func<string, uint, bool>? generates = null, Func<string, bool>? enemies = null, ulong portalInstance = 0,
         Action<SavedAtlasPoe2>? onAtlasWithItems = null, Action<IReadOnlyList<SavedItem>>? onItems = null, Poe2Waystones.MapRun? run = null,
         Func<Poe2Endgame.OpenMap, Poe2MapEncounter?>? prepare = null, Func<IReadOnlyList<SavedItem>, bool>? commitCost = null,
-        IReadOnlyList<AreaTransitionObjectPoe2>? exits = null)
+        IReadOnlyList<AreaTransitionObjectPoe2>? exits = null, Poe2ModTable? mods = null, int seed = 1, IReadOnlyDictionary<string, Poe2Items.ItemType>? types = null)
     {
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: [.. WarriorSkills]);
         var session = new InstanceSessionPoe2(player, walkSpeed: 10, questFlags: flags, quests: Poe2Quests.Empty, area: area,
-            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Waystone.Id] = Waystone }, items: items, onItems: onItems, monsters: monsters,
-            random: new Random(1), exits: exits)
+            itemTypes: types ?? new Dictionary<string, Poe2Items.ItemType> { [Waystone.Id] = Waystone }, items: items, onItems: onItems, monsters: monsters,
+            random: new Random(seed), exits: exits, mods: mods)
         {
             EndgameOn = on, EndgameCharacter = "Exile", MapRun = run ?? map?.Run, MapSeed = map?.Seed ?? 0, OnAtlas = onAtlas, OnAtlasWithItems = onAtlasWithItems,
             MapGenerates = generates, MapHasEnemies = enemies, PrepareMap = prepare, CommitWaystone = commitCost,
@@ -1269,5 +1269,318 @@ public class EndgamePoe2Tests : SharedState
         };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
+    }
+
+    // The hub (0) and two nodes beside it that share one behind them (3), with a leaf (4) at the first.
+    static readonly Poe2Atlas.Layout Diamond = new(7, [new(0, 0, 0, "G_Endgame_Town", "Grass", [1, 2]), new(1, 1, 0, "MapSavanna", "Grass", [0, 3, 4]),
+        new(2, 0, 1, "MapSavanna", "Grass", [0, 3]), new(3, 1, 1, "MapSavanna", "Grass", [1, 2]), new(4, 2, 0, "MapSavanna", "Grass", [1])]);
+
+    static (string Done, string Seen, string Runnable) Of(Poe2Atlas.State s) =>
+        (string.Join(' ', s.Completed), string.Join(' ', s.Revealed.Select(n => n.Id)), string.Join(' ', s.Runnable.Select(n => n.Id)));
+
+    [Fact]
+    public void Two_overlapping_lists_of_completed_nodes_merge_to_their_union_in_either_order()
+    {
+        var layout = Poe2Atlas.Generate(Rules, 7);
+        int a = layout.Nodes[0].Links[0], b = layout.Nodes[a].Links.First(n => n != 0), c = layout.Nodes[0].Links.First(n => n != a && n != b);
+        int[] one = [0, a, b], two = [a, c];
+        var union = new Poe2Atlas.State(layout, one.Union(two));
+        foreach (var lists in new[] { new[] { one, two }, [two, one] })
+        {
+            var state = new Poe2Atlas.State(layout);
+            for (int time = 0; time < 2; time++)
+            {
+                foreach (var list in lists) Assert.True(state.Reconcile(7, list));
+                Assert.Equal(Of(union), Of(state));
+                Assert.Equal(new[] { 0, a, b, c }.Order(), state.Completed);
+                Assert.Empty(state.Runnable.Select(n => n.Id).Intersect(state.Completed));
+                Assert.Equal(state.Runnable.Count, state.Runnable.Distinct().Count());
+            }
+        }
+    }
+
+    [Fact]
+    public void A_list_of_another_seed_changes_nothing_and_one_of_the_same_adds_its_known_nodes()
+    {
+        var layout = Poe2Atlas.Generate(Rules, 7);
+        int a = layout.Nodes[0].Links[0], b = layout.Nodes[0].Links[1];
+        var state = new Poe2Atlas.State(layout, [a]);
+        var before = Of(state);
+        int[] mixed = [b, b, -1, layout.Nodes.Count, 100000, a];
+        Assert.False(state.Reconcile(8, mixed));
+        Assert.Equal(before, Of(state));
+        Assert.True(state.Reconcile(7, mixed));
+        Assert.Equal(new[] { 0, a, b }.Order(), state.Completed);
+        Assert.True(state.Reconcile(7, []));
+        Assert.True(state.IsCompleted(0));
+    }
+
+    [Fact]
+    public void A_shared_neighbour_is_reported_by_the_first_completion_only()
+    {
+        foreach (var (first, second) in new[] { (1, 2), (2, 1) })
+        {
+            var state = new Poe2Atlas.State(Diamond);
+            Assert.Equal(first == 1 ? [3, 4] : [3], state.Complete(first)!);
+            Assert.Equal(second == 1 ? [4] : [], state.Complete(second)!);
+            Assert.Equal(("0 1 2", "0 1 2 3 4", "3 4"), Of(state));
+        }
+    }
+
+    [Fact]
+    public void A_leaf_completes_with_nothing_to_reveal_and_is_refused_after_that()
+    {
+        var state = new Poe2Atlas.State(Diamond, [1]);
+        Assert.Empty(state.Complete(4)!);
+        Assert.Null(state.Complete(4));
+        var saved = Written(Poe2Endgame.Save(state));
+        Assert.Equal([0, 1, 4], saved.Completed);
+        var again = new Poe2Atlas.State(Diamond, saved.Completed);
+        Assert.Equal(("0 1 4", "0 1 2 3 4", "2 3"), Of(again));
+        Assert.Null(again.Complete(4));
+    }
+
+    [Fact]
+    public void Two_characters_of_one_seed_share_the_layout_and_nothing_else()
+    {
+        var links = Poe2Endgame.LayoutOf(7)!.Nodes[0].Links;
+        var one = Poe2Endgame.StateOf("One", new(7, [0, links[0]]))!;
+        var two = Poe2Endgame.StateOf("Two", new(7, [0, links[1]]))!;
+        Assert.Same(one.Layout, two.Layout);
+        var before = Of(two);
+        Assert.NotNull(one.Complete(links[2]));
+        Assert.Equal(before, Of(two));
+        var (savedOne, savedTwo) = (Written(Poe2Endgame.Save("One")), Written(Poe2Endgame.Save("Two")));
+        var ones = Of(one);
+        Poe2Endgame.Reset();
+        Assert.Equal((ones, before), (Of(Poe2Endgame.StateOf("One", savedOne)!), Of(Poe2Endgame.StateOf("Two", savedTwo)!)));
+        Assert.Equal(new[] { 0, links[1] }.Order(), savedTwo.Completed);
+    }
+
+    [Fact]
+    public void An_atlas_of_no_ring_is_the_hub_alone_and_of_one_ring_has_six_neighbours_in_a_closed_circle()
+    {
+        for (uint seed = 1; seed <= 20; seed++)
+        {
+            var hub = Poe2Atlas.Generate(Rules, seed, rings: 0);
+            Assert.Equal((0, 0, 0), (Assert.Single(hub.Nodes).Q, hub.Nodes[0].R, hub.Nodes[0].Links.Count));
+            Assert.Empty(new Poe2Atlas.State(hub).Runnable);
+            var ring = Poe2Atlas.Generate(Rules, seed, rings: 1);
+            Assert.Equal(7, ring.Nodes.Select(n => (n.Q, n.R)).Distinct().Count());
+            Assert.Equal((7, 6), (ring.Nodes.Count, new Poe2Atlas.State(ring).Runnable.Count));
+            Assert.All(ring.Nodes, n => Assert.Equal(n.Links.Count, n.Links.Distinct().Count()));
+            Assert.All(ring.Nodes.Skip(1), n => Assert.Equal((3, 1), (n.Links.Count, Poe2Atlas.Distance(n.Q, n.R, 0, 0))));   // the hub and one on each side
+        }
+    }
+
+    [Fact]
+    public void A_cached_layout_keeps_its_maps_until_the_reset()
+    {
+        var first = Poe2Endgame.LayoutOf(7)!;
+        Assert.Contains(first.Nodes, n => n.Area == "MapSavanna");
+        Poe2Endgame.Rules = Rules with { Maps = [Rules.Maps[0]] };
+        Assert.Same(first, Poe2Endgame.LayoutOf(7));                                    // the cache goes by the seed alone
+        Assert.DoesNotContain(Poe2Endgame.LayoutOf(8)!.Nodes, n => n.Area == "MapSavanna");
+        Poe2Endgame.Reset();
+        Assert.DoesNotContain(Poe2Endgame.LayoutOf(7)!.Nodes, n => n.Area == "MapSavanna");
+        Poe2Endgame.Rules = Rules;
+        Poe2Endgame.Reset();
+        Assert.Equal(first.Nodes.Select(n => (n.Area, n.Biome)), Poe2Endgame.LayoutOf(7)!.Nodes.Select(n => (n.Area, n.Biome)));
+    }
+
+    [Fact]
+    public void Biomes_at_the_same_distance_go_by_their_names_in_byte_order()
+    {
+        // Renamed biomes give the same layout as long as the names' byte order is the same ("B" before "a"), and at a tie another
+        // when it is not. The server runs without languages (InvariantGlobalization), so no culture can sort them otherwise.
+        static int[] Layout(uint seed, params string[] biomes) => [.. Poe2Atlas.Generate(Rules with { Biomes = biomes, Maps = [new("MapSavanna", biomes.ToDictionary(b => b, _ => 1))] }, seed, 5)
+            .Nodes.Select(n => Array.IndexOf(biomes, n.Biome))];
+        int tied = 0;
+        for (uint seed = 1; seed <= 40; seed++)
+        {
+            var layout = Layout(seed, "x1", "x2");
+            Assert.Equal(layout, Layout(seed, "B", "a"));
+            Assert.Equal(layout, Layout(seed, "z", "ä"));
+            if (!layout.SequenceEqual(Layout(seed, "a", "B"))) tied++;
+        }
+        Assert.True(tied > 0);
+        Assert.Throws<System.Globalization.CultureNotFoundException>(() => new System.Globalization.CultureInfo("sv-SE"));
+    }
+
+    [Fact]
+    public void A_few_seeds_have_outer_nodes_cut_off_from_the_hub_by_the_holes()
+    {
+        // Per number of rings: the first such seed of 1 to 1000 (0: none), how many there are, the nodes cut off in all and the most in one.
+        // The holes are left out of the layout; these nodes are in it and no way leads to them.
+        foreach (var (rings, expected) in new[] { (2, (0, 0, 0, 0)), (3, (103, 12, 14, 2)), (5, (2, 25, 36, 5)), (10, (21, 43, 54, 4)), (15, (25, 30, 34, 2)) })
+        {
+            int first = 0, seeds = 0, lost = 0, biggest = 0;
+            for (uint seed = 1; seed <= 1000; seed++)
+            {
+                var layout = Poe2Atlas.Generate(Rules, seed, rings);
+                var seen = new HashSet<int> { 0 };
+                var next = new Queue<int>([0]);
+                while (next.TryDequeue(out int id)) foreach (int l in layout.Nodes[id].Links) if (seen.Add(l)) next.Enqueue(l);
+                int gone = layout.Nodes.Count - seen.Count;
+                if (gone == 0) continue;
+                if (first == 0) first = (int)seed;
+                (seeds, lost, biggest) = (seeds + 1, lost + gone, Math.Max(biggest, gone));
+            }
+            Assert.Equal(expected, (first, seeds, lost, biggest));
+        }
+    }
+
+    [Fact]
+    public void A_modifier_with_too_few_values_or_none_known_shifts_no_other()
+    {
+        static Poe2ModTable.Mod Row(string id, ushort hash, params string[] stats) => new(id, hash, id, "Suffix", 1, hash, [id], [.. stats.Select(s => new Poe2ModTable.ModStat(s, 0, 100))], [("default", 1)]);
+        var table = new Poe2ModTable([Row("Short", 1, "map_pack_size_+%", "map_item_drop_quantity_+%"), Row("Whole", 3, "map_item_drop_rarity_+%", "map_map_item_drop_chance_+%", "map_number_of_rare_packs_+%")]);
+        ItemMod[] mods = [new(ModSection.Explicit, 1, [8]), new(ModSection.Explicit, 2, [90, 91]), new(ModSection.Explicit, 3, [20, 15, 25])];
+        var expected = Poe2Waystones.Run(5, [("map_pack_size_+%", 8), ("map_item_drop_rarity_+%", 20), ("map_map_item_drop_chance_+%", 15), ("map_number_of_rare_packs_+%", 25)]);
+        Assert.Equal((8, 0, 20, 15, 25), (expected.PackSize, expected.ItemQuantity, expected.ItemRarity, expected.WaystoneChance, expected.RarePacks));
+        foreach (var order in new[] { mods, [mods[2], mods[1], mods[0]] }) Assert.Equal(expected, Poe2Waystones.Run(5, Poe2Waystones.StatsOf(order, table)));
+    }
+
+    [Fact]
+    public void Adjusted_chances_stay_between_none_and_all_and_the_other_rules_stay()
+    {
+        var rules = new Poe2MonsterRarity.AreaRules(5, 5, 600, 400, [], [], new HashSet<string>());
+        Poe2MonsterRarity.AreaRules Adjusted(int magic, int rare) =>
+            Poe2Waystones.Run(1, [("map_number_of_magic_packs_+%", magic), ("map_number_of_rare_packs_+%", rare)]).Adjust(rules)!;
+        var up = Adjusted(5000, -300);
+        Assert.Equal((10000, 0, 255.0), (up.MagicChance, up.RareChance, up.MagicPacks));
+        var down = Adjusted(-300, 5000);
+        Assert.Equal((0, 10000, 0.0), (down.MagicChance, down.RareChance, down.MagicPacks));
+        foreach (var a in new[] { up, down }) Assert.Equal(rules, a with { MagicChance = rules.MagicChance, RareChance = rules.RareChance, MagicPacks = rules.MagicPacks });
+    }
+
+    [Fact]
+    public void The_pack_density_is_rounded_once_after_all_bonuses()
+    {
+        static int Cells(int cells, params int[] sizes) => Poe2Waystones.Run(1, sizes.Select(s => ("map_pack_size_+%", s))).PackCells(cells);
+        Assert.Equal(1051 * 110 / 100, Cells(1051, 5, 5));
+        Assert.NotEqual(1051 + 2 * (Cells(1051, 5) - 1051), Cells(1051, 5, 5));
+        Assert.Equal((1051, 0, 0), (Cells(1051), Cells(1051, -100), Cells(1051, -70, -70)));
+        Assert.Equal(1051, Cells(1051, 30, -30));
+    }
+
+    static Poe2ModTable WaystoneMods => new([new("Rich", 1, "Rich", "Suffix", 1, 1, ["r"], [new("map_item_drop_quantity_+%", 100, 100)], [("default", 1)]),
+        new("Dense", 2, "Dense", "Prefix", 1, 2, ["d"], [new("map_pack_size_+%", 30, 30)], [("default", 1)])]);
+    static readonly Poe2Items.ItemType Waystone9 = Waystone with { Id = "Metadata/Items/MapKeys/MapKeyTier9", Row = 809, Hash = 0x5b5b5b5b, WaystoneTier = 9, Components = ["Base", "Mods"] };
+    static readonly Poe2Items.ItemType Waystone3 = Waystone with { Components = ["Base", "Mods"] };
+    static readonly Poe2Items.ItemType Pebble = new("Metadata/Items/Test/Pebble", 900, "Pebble", 0x5c5c5c5c, 1, 1, 1, 2, ["Base"]);
+
+    [Fact]
+    public void The_waystone_taken_is_the_one_whose_map_opens_and_the_other_stays_as_it_was()
+    {
+        var types = new[] { Waystone3, Waystone9, Pebble }.ToDictionary(t => t.Id);
+        SavedItem[] bag = [new(1, 7, 3, Pebble.Hash, 1), new(1, 2, 2, Waystone9.Hash, 1, Rarity: 1, Mods: [new(1, [100])]), new(1, 0, 4, Pebble.Hash, 1), new(1, 9, 1, Waystone.Hash, 1, Rarity: 1, Mods: [new(2, [30])])];
+        var opened = new HashSet<int>();
+        foreach (var order in new[] { bag, [bag[3], bag[2], bag[1], bag[0]], [bag[3], bag[0], bag[1], bag[2]], [bag[1], bag[2], bag[3], bag[0]] })
+            foreach (bool swapped in new[] { false, true })
+            {
+                Poe2Endgame.Reset();
+                IReadOnlyList<SavedItem> saved = [];
+                SavedItem Placed(SavedItem i) => !swapped || i.TypeHash == Pebble.Hash ? i : i with { X = (byte)(11 - i.X), Y = (byte)(4 - i.Y) };
+                var start = order.Select(Placed).ToList();
+                var hub = Session(Hub, items: start, types: types, mods: WaystoneMods, onItems: i => saved = i);
+                hub.Handle(Chat($"/atlas run {Poe2Endgame.StateOf("Exile")!.Runnable.First().Id}"), 1);
+                var run = hub.EnteringMap!.Run;
+                var spent = Assert.Single(start, s => !saved.Any(i => i.X == s.X && i.Y == s.Y));
+                Assert.Equal(spent.TypeHash == Waystone9.Hash ? (9, 73, 100, 0) : (3, 67, 0, 30), (run.Tier, run.AreaLevel, run.ItemQuantity, run.PackSize));
+                var again = Session(Hub, items: saved, types: types, mods: WaystoneMods);
+                Assert.Equal(3, again.MainInventory.Count);
+                var other = start.Single(s => s.TypeHash != Pebble.Hash && s != spent);
+                var kept = again.MainInventory.Single(e => e.Item.TypeHash != Pebble.Hash);
+                Assert.Equal((other.TypeHash, other.X, other.Y), (kept.Item.TypeHash, kept.X, kept.Y));
+                Assert.Equal((other.Mods![0].Hash, other.Mods[0].Values[0]), (Assert.Single(kept.Item.Mods).Hash, kept.Item.Mods[0].Values[0]));
+                opened.Add(run.Tier);
+            }
+        Assert.Equal(2, opened.Count);
+    }
+
+    [Fact]
+    public void A_plain_waystone_after_a_rich_one_opens_a_map_with_nothing_of_the_first()
+    {
+        var types = new[] { Waystone3, Waystone9 }.ToDictionary(t => t.Id);
+        Poe2Endgame.OpenMap Open(Poe2Items.ItemType type, params SavedMod[] mods)
+        {
+            var node = Poe2Endgame.StateOf("Exile")!.Runnable.First();
+            var hub = Session(Hub, items: [new(1, 0, 0, type.Hash, 1, Rarity: (byte)(mods.Length > 0 ? 1 : 0), Mods: mods)], types: types, mods: WaystoneMods);
+            hub.Handle(Chat($"/atlas run {node.Id}"), 1);
+            return hub.EnteringMap!;
+        }
+        var rich = Open(Waystone9, new SavedMod(1, [100]), new SavedMod(2, [30]));
+        Assert.Equal((9, 100, 30), (rich.Run.Tier, rich.Run.ItemQuantity, rich.Run.PackSize));
+        Assert.NotNull(Poe2Endgame.Complete("Exile", rich.Run));
+        var plain = Open(Waystone);
+        Assert.NotEqual(rich.Node, plain.Node);
+        Poe2Endgame.Reset();
+        var fresh = Open(Waystone);
+        Assert.Equal(new Poe2Waystones.MapRun(3, 67), plain.Run);
+        Assert.Equal(fresh.Run, plain.Run);
+        Assert.Equal(plain.Run, Session(Savanna, monsters: [Target(210)], map: plain).MapRun);
+    }
+
+    [Theory]
+    [InlineData(new[] { 0, 1 })]
+    [InlineData(new[] { 1, 0 })]
+    public void A_rare_and_a_unique_complete_the_map_with_the_last_of_them_in_either_order(int[] order)
+    {
+        var (state, node) = WayToSavanna();
+        var map = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        var saved = new List<SavedAtlasPoe2>();
+        var session = Session(Savanna, monsters: [Target(230, MonsterRarity.Unique), Target(240), Target(250, MonsterRarity.Normal)], map: map, onAtlas: saved.Add);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.RareMonsters, session.Objective);
+        session.KillMonster(order[0], 1);
+        Assert.False(state.IsCompleted(node));
+        Assert.Empty(saved);
+        session.KillMonster(order[1], 2);
+        Assert.True(state.IsCompleted(node));
+        Assert.Equal(1, session.MonsterLife(2));                          // the normal one lives
+        session.KillMonster(2, 3);
+        Assert.Contains(node, Assert.Single(saved).Completed);
+    }
+
+    [Fact]
+    public void A_node_completed_while_its_map_is_made_takes_no_waystone_and_leaves_the_open_map()
+    {
+        var state = Poe2Endgame.StateOf("Exile")!;
+        int open = state.Runnable[0].Id, node = state.Runnable[1].Id;
+        var before = Poe2Endgame.Activate("Exile", open, new(1, 65)).Map!;
+        int charged = 0;
+        var result = Poe2Endgame.Activate("Exile", node, new(2, 66), _ =>
+        {
+            Assert.True(state.Reconcile(state.Seed, [node]));
+            return new([1], 1, 1, (0, 0), [new Poe2Monster(CrowBell, 1, 65, new MonsterObjectPoe2(0, 0, 1, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Rare })]);
+        }, commitCost: _ => { charged++; return true; });
+        Assert.Null(result.Map);
+        Assert.NotNull(result.Why);
+        Assert.Equal(0, charged);
+        Assert.Same(before, Poe2Endgame.OpenOf("Exile"));
+        Assert.Same(before, Poe2Endgame.TakePortal("Exile"));
+        Assert.NotNull(Poe2Endgame.Complete("Exile", before.Run));
+    }
+
+    [Fact]
+    public void The_rolled_rarity_decides_what_is_to_be_defeated_and_the_shown_one_only_without_it()
+    {
+        static Poe2Monster Of(int x, MonsterRarity shown, MonsterRarity? rolled) =>
+            Target(x, shown) with { Rolled = rolled is { } r ? new(r, [], [], new Dictionary<string, int>()) : null };
+        var (state, node) = WayToSavanna();
+        var map = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        var saved = new List<SavedAtlasPoe2>();
+        Poe2Monster[] monsters = [Of(230, MonsterRarity.Normal, MonsterRarity.Rare), Of(240, MonsterRarity.Rare, MonsterRarity.Normal), Of(250, MonsterRarity.Rare, null), Of(260, MonsterRarity.Normal, null)];
+        var encounter = new Poe2MapEncounter([.. Enumerable.Repeat((byte)1, 300 * 300)], 300, 300, (200, 200), monsters);
+        Assert.Null(encounter.Failure("MapSavanna"));
+        Assert.Equal("no map boss or rare monster was placed", (encounter with { Monsters = [monsters[1], monsters[3]] }).Failure("MapSavanna"));
+        var session = Session(Savanna, monsters: monsters, map: map, onAtlas: saved.Add);
+        session.KillMonster(1, 1);
+        session.KillMonster(3, 1);
+        session.KillMonster(0, 2);
+        Assert.False(state.IsCompleted(node));
+        session.KillMonster(2, 3);
+        Assert.True(state.IsCompleted(node));
+        Assert.Single(saved);
     }
 }

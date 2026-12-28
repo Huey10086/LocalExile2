@@ -6737,7 +6737,7 @@
     "title": "Merge overlapping Atlas completion lists in either order",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours. EndgamePoe2Tests.Two_overlapping_lists_of_completed_nodes_merge_to_their_union_in_either_order plays the scene of the check.",
     "task": "Reconcile partially overlapping lists on the same seed twice, reversing their order in a second state.",
     "verify": "Compare completed, visible and runnable nodes with the union. Each completed node must disappear from the runnable list once.",
     "files": [
@@ -6749,15 +6749,15 @@
     "needs": [
       "ATLAS-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.Two_overlapping_lists_of_completed_nodes_merge_to_their_union_in_either_order passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-08",
     "title": "Reject a changed Atlas seed without partial updates",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes. EndgamePoe2Tests.A_list_of_another_seed_changes_nothing_and_one_of_the_same_adds_its_known_nodes plays the scene of the check.",
     "task": "Mix valid node IDs with repeated and unknown IDs in a snapshot from another seed. Follow it with a matching snapshot.",
     "verify": "Verify rejection leaves the original state unchanged. The matching snapshot may add only known nodes and must preserve the hub.",
     "files": [
@@ -6769,15 +6769,15 @@
     "needs": [
       "ATLAS-07"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_list_of_another_seed_changes_nothing_and_one_of_the_same_adds_its_known_nodes passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-09",
     "title": "Keep waystone reward modifiers local to the active run",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards. EndgamePoe2Tests.A_plain_waystone_after_a_rich_one_opens_a_map_with_nothing_of_the_first plays the scene of the check.",
     "task": "Run a modified waystone followed by an unmodified one on a different node using a fixed reward roll.",
     "verify": "Compare the second run with a fresh unmodified control. Verify reward modifiers and area level come from the current stone.",
     "files": [
@@ -6790,15 +6790,15 @@
     "needs": [
       "ATLAS-01"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_plain_waystone_after_a_rich_one_opens_a_map_with_nothing_of_the_first passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-10",
     "title": "Complete mixed objectives in opposite kill orders",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once. Missing: both kill orders in one comparison.",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once. EndgamePoe2Tests.A_rare_and_a_unique_complete_the_map_with_the_last_of_them_in_either_order plays the scene of the check.",
     "task": "Kill the unique objective first and the rare objective last, then reverse the order on another run. Leave a normal monster alive.",
     "verify": "Check objective counters after each kill and a single completion save when the final required monster dies.",
     "files": [
@@ -6811,8 +6811,8 @@
     "needs": [
       "BOSS-09"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_rare_and_a_unique_complete_the_map_with_the_last_of_them_in_either_order passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-11",
@@ -6840,7 +6840,7 @@
     "title": "Audit reachability of outer Atlas islands",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes. EndgamePoe2Tests.A_few_seeds_have_outer_nodes_cut_off_from_the_hub_by_the_holes plays the scene of the check.",
     "task": "Generate layouts at several fixed seeds and ring sizes. Traverse links from the hub and compare visited IDs with all retained cells.",
     "verify": "Report isolated components and the first seed exhibiting one, or the tested range without one. Distinguish missing cells from unreachable retained nodes.",
     "files": [
@@ -6850,15 +6850,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_few_seeds_have_outer_nodes_cut_off_from_the_hub_by_the_holes passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Nodes without a way to the hub do occur: with the default ten rings in 43 of the seeds 1 to 1000, first in 21, 54 nodes in all and at most four in one layout. They are kept nodes behind left out cells, not missing ones."
   },
   {
     "id": "ATLAS-13",
     "title": "Check Atlas coordinates at the zero and one ring limits",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes. EndgamePoe2Tests.An_atlas_of_no_ring_is_the_hub_alone_and_of_one_ring_has_six_neighbours_in_a_closed_circle plays the scene of the check.",
     "task": "Generate zero-ring and one-ring layouts with valid weighted maps and several biomes.",
     "verify": "Check the hub-only state has no runnable nodes. With one ring, require six distinct adjacent cells and no duplicate link at the closing edge.",
     "files": [
@@ -6868,15 +6868,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.An_atlas_of_no_ring_is_the_hub_alone_and_of_one_ring_has_six_neighbours_in_a_closed_circle passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-14",
     "title": "Resolve equal-distance biome seeds across cultures",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes. EndgamePoe2Tests.Biomes_at_the_same_distance_go_by_their_names_in_byte_order plays the scene of the check.",
     "task": "Find a tied biome assignment in a synthetic seeded layout. Generate it under two cultures in isolated test scopes using biome names with different collation.",
     "verify": "Compare node IDs, biomes and map areas and identify the tie breaker. Restore the original culture after each run.",
     "files": [
@@ -6886,15 +6886,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.Biomes_at_the_same_distance_go_by_their_names_in_byte_order passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. Ties go to the biome whose name comes first in byte order, then to the cell. The server runs without cultures (InvariantGlobalization), so no culture can change it."
   },
   {
     "id": "ATLAS-15",
     "title": "Trace cached layouts across changes to map rules",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes. EndgamePoe2Tests.A_cached_layout_keeps_its_maps_until_the_reset plays the scene of the check.",
     "task": "Generate a layout, change the synthetic map catalogue while keeping its seed and compare cached and newly generated layouts. Restore global state in cleanup.",
     "verify": "Document which reset invalidates old map choices. Check a subsequent clean initialization does not reuse the previous catalogue.",
     "files": [
@@ -6904,15 +6904,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_cached_layout_keeps_its_maps_until_the_reset passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The cache goes by the seed alone: changed rules reach an old seed only after the reset."
   },
   {
     "id": "ATLAS-16",
     "title": "Reveal a shared neighbour only once across two completions",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours. EndgamePoe2Tests.A_shared_neighbour_is_reported_by_the_first_completion_only plays the scene of the check.",
     "task": "Use a diamond-shaped link graph where two runnable nodes expose one shared hidden neighbour. Complete them in both orders.",
     "verify": "The shared ID must be reported only by the first completion revealing it. The final runnable sets must agree.",
     "files": [
@@ -6922,15 +6922,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_shared_neighbour_is_reported_by_the_first_completion_only passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-17",
     "title": "Distinguish a successful leaf completion from a refused replay",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours. EndgamePoe2Tests.A_leaf_completes_with_nothing_to_reveal_and_is_refused_after_that plays the scene of the check.",
     "task": "Complete a visible leaf whose neighbours are already revealed, then repeat the request and save the state.",
     "verify": "Check the successful result is an empty reveal list and the replay is refused. Reload with the leaf completed and no extra nodes.",
     "files": [
@@ -6942,15 +6942,15 @@
     "needs": [
       "ATLAS-16"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_leaf_completes_with_nothing_to_reveal_and_is_refused_after_that passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-18",
     "title": "Separate progress for two characters sharing one layout seed",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours. EndgamePoe2Tests.Two_characters_of_one_seed_share_the_layout_and_nothing_else plays the scene of the check.",
     "task": "Create two character states using the same layout and different completed nodes. Advance one, serialize both and reopen.",
     "verify": "Verify the immutable layout may be shared while completion, visibility and runnable choices remain independent.",
     "files": [
@@ -6961,15 +6961,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.Two_characters_of_one_seed_share_the_layout_and_nothing_else passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-19",
     "title": "Keep rolled values aligned across incomplete waystone modifiers",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards. EndgamePoe2Tests.A_modifier_with_too_few_values_or_none_known_shifts_no_other plays the scene of the check.",
     "task": "Combine a known mod with too few values, an unknown mod and a valid multi-stat mod. Compare with an explicit list of complete stat pairs.",
     "verify": "Each recognized row must use only its own available values. Later rewards cannot shift into missing positions.",
     "files": [
@@ -6980,15 +6980,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_modifier_with_too_few_values_or_none_known_shifts_no_other passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-20",
     "title": "Match the charged waystone to the activated tier when several are carried",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_into_the_node. It covers a single waystone. Missing: two different stones in one bag and the one left over.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_into_the_node. It covers a single waystone. EndgamePoe2Tests.The_waystone_taken_is_the_one_whose_map_opens_and_the_other_stays_as_it_was plays the scene of the check.",
     "task": "Place two waystones with different tiers and modifiers in a shuffled inventory alongside ordinary items. Open a node and reload the bag.",
     "verify": "Match the removed item’s tier and rolled stats to the active run. The other stone must retain its original values and position.",
     "files": [
@@ -7001,15 +7001,15 @@
     "needs": [
       "ATLAS-19"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.The_waystone_taken_is_the_one_whose_map_opens_and_the_other_stays_as_it_was passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The first waystone of the inventory is taken."
   },
   {
     "id": "ATLAS-21",
     "title": "Clamp adjusted monster probabilities without changing unrelated rolls",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards. EndgamePoe2Tests.Adjusted_chances_stay_between_none_and_all_and_the_other_rules_stay plays the scene of the check.",
     "task": "Drive magic chance above its maximum and rare chance below zero with synthetic modifiers, then exchange their signs.",
     "verify": "Check both adjusted chances stay between zero and 10000. Inspect the separate magic pack count and preserve unrelated rarity settings.",
     "files": [
@@ -7019,15 +7019,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.Adjusted_chances_stay_between_none_and_all_and_the_other_rules_stay passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-22",
     "title": "Round fractional pack density only after combining modifiers",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards. EndgamePoe2Tests.The_pack_density_is_rounded_once_after_all_bonuses plays the scene of the check.",
     "task": "Use an odd walkable cell count with two bonuses whose individual rounded contributions differ from their combined result.",
     "verify": "Compare PackCells with a single integer calculation on the combined percentage. Check neutral and fully reduced density.",
     "files": [
@@ -7037,8 +7037,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.The_pack_density_is_rounded_once_after_all_bonuses passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-23",
@@ -7084,7 +7084,7 @@
     "title": "Complete a node while its map preparation is suspended",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_slow_preparation_cannot_replace_the_run_that_opened_while_it_was_generating.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_slow_preparation_cannot_replace_the_run_that_opened_while_it_was_generating. EndgamePoe2Tests.A_node_completed_while_its_map_is_made_takes_no_waystone_and_leaves_the_open_map plays the scene of the check.",
     "task": "Pause generation, reconcile completion of that same node without opening a competing run and release the original preparation.",
     "verify": "Require a refused activation, zero cost callbacks and no published map for the completed node. Confirm previously active portals stay available.",
     "files": [
@@ -7095,8 +7095,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_node_completed_while_its_map_is_made_takes_no_waystone_and_leaves_the_open_map passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-26",
@@ -7122,7 +7122,7 @@
     "title": "Drain a second completion queued behind a failed Atlas write",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect. EndgamePoe2Tests.A_second_completion_behind_a_failed_write_is_kept_and_saved_at_the_reconnect plays the scene of the check.",
     "task": "Hold the first reply while another node completes, then fail both attempts for the first write. Reconnect the same character.",
     "verify": "Check the failed queue cannot report success or send a partial successor. Reconciliation must retain both local completions and drain the full snapshot.",
     "files": [
@@ -7135,15 +7135,15 @@
     "needs": [
       "ATLAS-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_second_completion_behind_a_failed_write_is_kept_and_saved_at_the_reconnect passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "ATLAS-28",
     "title": "Resolve objective eligibility when rolled and displayed rarities disagree",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_a_unique_to_defeat_outlast_a_portal_trip_and_complete_the_map_once. EndgamePoe2Tests.The_rolled_rarity_decides_what_is_to_be_defeated_and_the_shown_one_only_without_it plays the scene of the check.",
     "task": "Use synthetic monsters with different rolled and object rarity values, plus a control with no rolled rarity.",
     "verify": "Record the effective targets selected at activation and credited at death. Identify which data source takes precedence and when fallback applies.",
     "files": [
@@ -7154,15 +7154,15 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.The_rolled_rarity_decides_what_is_to_be_defeated_and_the_shown_one_only_without_it passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. The rolled rarity takes precedence; the shown one counts only for a monster without a roll."
   },
   {
     "id": "ATLAS-29",
     "title": "Validate Atlas save replies against owner and submitted nodes",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas. EndgamePoe2Tests.Only_a_reply_of_the_owner_with_every_completed_node_ends_the_save plays the scene of the check.",
     "task": "Return successful replies with either a foreign owner or a missing completion. Follow each with a valid reply containing an additional confirmed node.",
     "verify": "Neither invalid reply may finish the save or import foreign progress. Check one retry, preserved local nodes and adoption of the extra node only from the valid reply.",
     "files": [
@@ -7174,15 +7174,15 @@
     "needs": [
       "ATLAS-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.Only_a_reply_of_the_owner_with_every_completed_node_ends_the_save passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone. One retry follows a wrong reply; after two the save stays pending."
   },
   {
     "id": "ATLAS-30",
     "title": "Release the map transfer queue after the first assignment throws",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_second_portal_uses_the_instance_pending_for_the_first_even_when_it_already_took_a_portal.",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_second_portal_uses_the_instance_pending_for_the_first_even_when_it_already_took_a_portal. EndgamePoe2Tests.A_first_transfer_that_throws_lets_the_waiting_one_ask_for_a_new_instance plays the scene of the check.",
     "task": "Block a second portal transfer behind a pending first assignment, then fail the first send with an exception while the run stays active.",
     "verify": "Verify the waiting transfer reaches Auth, requests a new instance and completes within a bounded wait. No failed assignment may bind the run.",
     "files": [
@@ -7195,8 +7195,8 @@
     "needs": [
       "ATLAS-03"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "EndgamePoe2Tests.A_first_transfer_that_throws_lets_the_waiting_one_ask_for_a_new_instance passed on 86a5dab48 with the new test added, client build 27643583, played on the server alone."
   },
   {
     "id": "CLIENT-01",
