@@ -480,6 +480,7 @@ public sealed partial class InstanceSessionPoe2
             PrepareMove(move.Dx, move.Dy, now);
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate, unless the player cannot stand there.
+            if (MoveDuringCoast(move, now) is { } runsOut) return runsOut;   // after a WASD sprint (.WasdSprint.cs)
             if (RollKeepsMove(now))
             {
                 RollAsTheClient((move.X, move.Y), now);
@@ -1377,6 +1378,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(SpeedTick(now));
         sent.AddRange(FlaskTick(now));
         sent.AddRange(SprintTick(now));
+        sent.AddRange(CoastTick(now));
         sent.AddRange(AimTick(now));   // the input mode and the cursor (InstanceSessionPoe2.WasdAim.cs)
         if (LeavingTo is null) sent.AddRange(OpeningTick());   // the map of a waystone, once its level is made
         sent.AddRange(ModsTick(now));   // before the exit: its change of area ends the session's frames

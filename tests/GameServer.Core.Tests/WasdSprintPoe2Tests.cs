@@ -1,0 +1,161 @@
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+
+namespace GameServer.Core.Tests;
+
+/// <summary>A sprint with WASD (InstanceSessionPoe2.WasdSprint.cs): the key told to the client, the sprint's stats in time for
+/// the roll's sprint_start, its least time and the run-out after it. The player rolls east from (200, 200), a second long.</summary>
+public class WasdSprintPoe2Tests
+{
+    static readonly byte[] KeyDown = Convert.FromHexString("02E60001"), KeyUp = Convert.FromHexString("02E60000");
+    static readonly byte[] Roll = Convert.FromHexString("01A500000001030400FF000000001000000000");
+
+    static byte[] Move(int dx, int dy, int x = 0, int y = 0)
+    {
+        var writer = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        foreach (int value in new[] { dx, dy, x, y }) InstanceProtocol.CompactInt(writer, value);
+        return writer.U8(0).ToArray();
+    }
+
+    static InstanceSessionPoe2 InWorld(bool wasd = true)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
+            Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))));
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        session.Handle([0, 0x62, 0, wasd ? (byte)1 : (byte)0], 0);
+        session.Tick(0);
+        return session;
+    }
+
+    // The key held through the roll until a time, a tick every hundredth.
+    static InstanceSessionPoe2 Sprint(double until)
+    {
+        var session = InWorld();
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        Run(session, 0, until);
+        return session;
+    }
+
+    static List<(double At, byte[] Message)> Run(InstanceSessionPoe2 session, double from, double to)
+    {
+        var sent = new List<(double, byte[])>();
+        for (int i = (int)Math.Round(from * 100) + 1; i <= (int)Math.Round(to * 100); i++)
+            sent.AddRange(session.Tick(i / 100.0).Select(m => (i / 100.0, m)));
+        return sent;
+    }
+
+    static bool Is(byte[] m, ushort id) => (m[0] << 8 | m[1]) == id;
+
+    [Fact]
+    public void The_client_is_told_of_the_key_before_the_roll_and_when_it_is_let_go()
+    {
+        var session = InWorld();
+        Assert.Equal(InstanceSessionPoe2.SprintState(session.PlayerId, true), Assert.Single(session.Handle(KeyDown, 0)));
+        Assert.Equal("02E7" + "00001000" + "00000000" + "00" + "0000" + "01", Convert.ToHexString(InstanceSessionPoe2.SprintState(0x1000, true)));
+        Assert.Empty(session.Handle(KeyDown, 0.01));                 // told once
+        Assert.Equal(InstanceSessionPoe2.SprintState(session.PlayerId, false), Assert.Single(session.Handle(KeyUp, 0.1)));
+        Assert.Empty(InWorld(wasd: false).Handle(KeyDown, 0));
+    }
+
+    [Fact]
+    public void Its_stats_come_in_steps_the_flag_before_the_rolls_sprint_start_and_the_speed_after_the_roll()
+    {
+        var session = InWorld();
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        double? flag = null, turns = null, speed = null;
+        foreach (var (at, m) in Run(session, 0, 1.3).Where(m => Is(m.Message, 0x1d3)))
+        {
+            if (Has(m, InstanceSessionPoe2.IsSprintingStat, 1)) flag ??= at;
+            if (Has(m, InstanceSessionPoe2.SprintTurnLimitStat, 1)) turns ??= at;
+            if (Has(m, InstanceSessionPoe2.MoveSpeedFromSprintStat, 50)) speed ??= at;
+        }
+        Assert.InRange(flag!.Value, 0.42, 0.44);
+        Assert.InRange(turns!.Value, 0.48, 0.50);
+        Assert.InRange(speed!.Value, 1.0, 1.02);
+    }
+
+    // Whether a stats update has the key with the value: a pair follows the 15 bytes of its header, list and count.
+    static bool Has(byte[] update, uint key, int value) =>
+        update.AsSpan(15).IndexOf(InstanceCombatPoe2.StatsUpdate(1, [(key, value)]).AsSpan(15)) >= 0;
+
+    [Fact]
+    public void A_key_let_go_just_after_the_sprint_began_ends_it_once_the_least_time_is_over()
+    {
+        var session = Sprint(0.6);
+        Assert.True(session.Sprinting);
+        session.Handle(KeyUp, 0.6);
+        Run(session, 0.6, 1.1);
+        Assert.True(session.Sprinting);
+        Run(session, 1.1, 1.14);
+        Assert.False(session.Sprinting);
+    }
+
+    [Fact]
+    public void A_sprint_runs_out_along_its_way_before_a_new_direction_counts()
+    {
+        var session = Sprint(2);
+        var from = session.Walk.Cell(2);
+        session.Handle(KeyUp, 2);
+        Assert.False(session.Sprinting);
+        Run(session, 2, 3.1);
+        var end = session.Walk.Cell(3.1);
+        Assert.InRange(end.X - from.X, 22, 24);
+        Assert.Equal(from.Y, end.Y);
+        // The key east is held still: the walk goes on from there, and the client is told.
+        Run(session, 3.1, 4.1);
+        Assert.InRange(session.Walk.Cell(4.1).X - end.X, 35, 38);
+    }
+
+    [Fact]
+    public void A_stop_in_the_run_out_is_answered_at_once_and_a_direction_the_client_does_not_run_on_in_ends_it()
+    {
+        var session = Sprint(2);
+        session.Handle(KeyUp, 2);
+        Run(session, 2, 2.2);
+        Assert.Single(session.Handle(Move(0, 0), 2.2), m => Is(m, InstanceMovementPoe2.DirectionMoveEchoId));
+        Run(session, 2.2, 3.2);
+        var at = session.Walk.Cell(3.2);
+        Assert.Equal(at, session.Walk.Cell(4));
+
+        // The client's cell has not moved since the key went up: it is not running out, so the direction counts now.
+        session = Sprint(2);
+        var here = session.Walk.Cell(2);
+        session.Handle(KeyUp, 2);
+        Run(session, 2, 2.3);
+        Assert.Single(session.Handle(Move(0, 180, here.X, here.Y), 2.3), m => Is(m, InstanceMovementPoe2.DirectionMoveEchoId));
+        Run(session, 2.3, 3.3);
+        Assert.InRange(session.Walk.Cell(3.3).Y - here.Y, 34, 38);
+    }
+
+    [Fact]
+    public void A_roll_or_a_skill_ends_the_run_out()
+    {
+        var session = Sprint(2);
+        session.Handle(KeyUp, 2);
+        Run(session, 2, 2.2);
+        session.Handle(Roll, 2.2);
+        Assert.True(session.Rolling(2.3));
+        Run(session, 2.2, 2.4);
+        Assert.True(session.Rolling(2.41));
+    }
+
+    [Fact]
+    public void Click_to_move_has_no_run_out()
+    {
+        var session = InWorld(wasd: false);
+        session.Handle(Move(180, 0), 0);
+        session.Handle(KeyDown, 0);
+        session.Handle(Roll, 0);
+        Run(session, 0, 2);
+        Assert.True(session.Sprinting);
+        var from = session.Walk.Cell(2);
+        session.Handle(KeyUp, 2);
+        session.Handle(Move(0, 180), 2);
+        Assert.Equal((from.X, from.Y + 37), session.Walk.Cell(3));
+    }
+}
