@@ -353,6 +353,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> HandleLocked(ReadOnlySpan<byte> message, double now)
     {
         if (InWorld && !_noteDone && ShotMessage(message) is { } ofAmmo) message = ofAmmo;   // InstanceSessionPoe2.Ammunition.cs
+        if (NoteAim(message, now)) return [];   // C→S 0x62: the input mode and the cursor, answered in AimTick (.WasdAim.cs)
         if (InWorld && HeldClickRepeats(message, now)) return [];   // the button of a click on an object, still held (.HeldSkills.cs)
 
         if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
@@ -707,6 +708,11 @@ public sealed partial class InstanceSessionPoe2
         // into range itself.
         CancelAttack(now);
         var (x, y) = Walk.Cell(now);
+        if (MonsterIndex(target) is int far && AttackPoe2.Of(skill) is { } swing && SwingsShortOf(far, skill.Id, swing, now))
+        {
+            var at = MonsterCell(far, now);
+            return UseAtGround(skill.Id, (ushort)(flags & ~0x0080), swing, (at.X - x, at.Y - y), now);   // without a use on an object's flag
+        }
         // A gem's attack lands as its data says (InstanceSessionPoe2.Attacks.cs); any other attack hits the monster once.
         if (MonsterIndex(target) is int monster && AttackPoe2.Of(skill) is { } attack && !BeginSkillAttack(skill.Id, attack, monster, (0, 0), now))
             BeginAttack(monster, attack, now, skill.Id);
@@ -798,6 +804,7 @@ public sealed partial class InstanceSessionPoe2
     private void BeginAtGround(uint skillId, AttackPoe2 attack, (int X, int Y) from, (int X, int Y) aim, double now, bool inPlace = false)
     {
         var (x, y) = from;
+        inPlace |= _wasd;   // the client stands in its combat stance without the flag (InstanceSessionPoe2.WasdAim.cs)
         // A gem's attack lands as its data says (InstanceSessionPoe2.Attacks.cs).
         if (BeginSkillAttack(skillId, attack, null, aim, now, inPlace)) { }
         // A projectile (a wand's Chaos Bolt) hits the first monster on its way, else the monsters in the area.
@@ -1366,6 +1373,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(SpeedTick(now));
         sent.AddRange(FlaskTick(now));
         sent.AddRange(SprintTick(now));
+        sent.AddRange(AimTick(now));   // the input mode and the cursor (InstanceSessionPoe2.WasdAim.cs)
         if (LeavingTo is null) sent.AddRange(OpeningTick());   // the map of a waystone, once its level is made
         sent.AddRange(ModsTick(now));   // before the exit: its change of area ends the session's frames
         if (LeavingTo is null && ExitWalkTick(now) is { } change) sent.AddRange(change);
