@@ -198,7 +198,7 @@ public static class Poe2Projectiles
     private const float DegreesToRadians = 0.01745329238474369f;   // 0x143bd5668
 
     // MSVC's normal_distribution<float> (0x141d18bb0): the polar method, whose second value is the next draw's.
-    private sealed class NormalDraw(Poe2TinyMt mt, float mean, float deviation)
+    internal sealed class NormalDraw(Poe2TinyMt mt, float mean, float deviation)
     {
         private float? _kept;
 

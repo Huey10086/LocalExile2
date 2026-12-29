@@ -100,17 +100,19 @@ public sealed partial class InstanceSessionPoe2
 
     private void RampageRounds(Rampage r, double now)
     {
+        // Releasing the channel can switch clips halfway through a scheduled round.
+        bool Running() => _rampage == r && double.IsNaN(r.Ended);
         foreach (var paw in RampagePaws)
             Schedule(now + paw.At, t =>
             {
-                if (_rampage == r && double.IsNaN(r.Ended)) RampagePaw(r, paw.Side, paw.Ahead, t);
+                if (Running()) RampagePaw(r, paw.Side, paw.Ahead, t);
                 return [];
             }, cancellable: true);
         if (RampageUse(r, now) is { } use && use.Modifiers.Stat("support_stomping_ground") != 0)
-            foreach (double step in RampageSteps) Stomp(use, now + step, null);
+            foreach (double step in RampageSteps) Stomp(use, now + step, null, Running);
         Schedule(now + RampageRound, t =>
         {
-            if (_rampage == r && double.IsNaN(r.Ended)) RampageRounds(r, t);
+            if (Running()) RampageRounds(r, t);
             return [];
         }, cancellable: true);
     }

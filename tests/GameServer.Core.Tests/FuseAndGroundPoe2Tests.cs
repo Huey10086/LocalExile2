@@ -38,6 +38,62 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
         else SupportProof.Of(support, "support_long_fuse_detonation_damage_+%_final", "skill_detonation_time_+%");
     }
 
+    [Fact]
+    public void Adhesive_Grenades_II_count_whole_stationary_seconds_at_the_actual_burst_and_cap_at_forty_percent()
+    {
+        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        const string support = "Adhesive Grenades II";
+        double Blast(string? with, int fuse = 0, double? early = null)
+        {
+            var s = Armed("Explosive Grenade", with);
+            s.BonusPlayerStats["grenade_fuse_duration_+%"] = fuse;
+            double at = Strike(s, 0.5, early ?? 8, _ => s.MonsterLife(0) < Many);
+            if (early is double when)
+            {
+                Assert.True(double.IsNaN(at));
+                WornStats.Call(s, "SetOffGrenades", (205, 200), 100d, when);
+                s.Tick(when + 0.01);
+            }
+            Assert.True(s.MonsterLife(0) < Many);
+            return Many - s.MonsterLife(0);
+        }
+        double plain = Blast(null);
+        Assert.Equal(plain, Blast("Adhesive Grenades I"));
+        Assert.Equal(1, Blast(support, -80) / plain, 2);   // 0.6 s fuse
+        Assert.Equal(1.2, Blast(support) / plain, 2);      // 3 s less flight
+        Assert.Equal(1.4, Blast(support, 100) / plain, 2);
+        Assert.Equal(1.1, Blast(support, 100, early: 2.35) / plain, 2);
+        SupportProof.Of(support, "grenade_hit_damage_+%_final_per_500_ms_stopped_up_to_cap", "grenade_hit_damage_+%_final_per_500_ms_stopped_cap");
+    }
+
+    [Fact]
+    public void Adhesive_Grenades_II_also_counts_the_time_a_planned_grenade_waits_on_the_ground()
+    {
+        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        double Blast(int fire, params string[] supports)
+        {
+            var scene = new PlayerStatBenchPoe2.Scene("planned grenade",
+                new Dictionary<string, int> { ["attack_minimum_added_fire_damage"] = fire, ["attack_maximum_added_fire_damage"] = fire },
+                Weapon: PlayerStatBenchPoe2.BaseOf(18),
+                Supports: supports, Roll: 0.5, CriticalRoll: 0.999);
+            var (s, t) = PlayerStatBenchPoe2.Enter(scene, gem: "ExplosiveGrenadePlayer");
+            int before = s.MonsterLife(0);
+            s.Handle(PresetWorldPoe2.UseAt(First, 5, 0), t);
+            s.Handle(Release, t + 0.02);
+            PlayerStatBenchPoe2.Play(s, t + 0.03, t + 7);
+            Assert.Single(s.PlannedGrenades(t + 7));
+            Assert.Equal(before, s.MonsterLife(0));
+            WornStats.Call(s, "DetonatePlanned", (205, 200), 20d, t + 7);
+            s.Tick(t + 7.01);
+            Assert.Empty(s.PlannedGrenades(t + 7.01));
+            Assert.True(s.MonsterLife(0) < before);
+            return before - s.MonsterLife(0);
+        }
+        // Small hits lose a whole point to integer damage. Also check the multiplier with a large, fixed roll.
+        Assert.Equal(Math.Floor(Blast(0, "Planned Fuse") * 1.4), Blast(0, "Planned Fuse", "Adhesive Grenades II"));
+        Assert.Equal(1.4, Blast(5000, "Planned Fuse", "Adhesive Grenades II") / Blast(5000, "Planned Fuse"), 3);
+    }
+
     // Planned Fuse: the grenade lies until a Detonator reaches it, then deals 40 % more; four lie at the most, the oldest goes unexploded.
     [Fact]
     public void Planned_Fuse_waits_for_a_detonator()

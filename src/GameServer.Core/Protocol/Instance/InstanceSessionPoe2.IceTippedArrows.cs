@@ -50,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var stats = SkillStatBag(cast.SkillId);
             double seconds = stats.GetValueOrDefault("base_osm_duration") / 1000.0 * GemModifiers(cast.SkillId).DurationMultiplier;
-            int attacks = stats.GetValueOrDefault("shearing_bolts_number_of_empowered_attacks");
+            int attacks = stats.GetValueOrDefault("shearing_bolts_number_of_empowered_attacks") + GemModifiers(cast.SkillId).Stat(EmpowersMore);
             _iceTips = (cast.SkillId, attacks, stats.GetValueOrDefault("shearing_bolts_non_skill_base_physical_damage_%_to_convert_to_cold"), t + seconds);
             return ApplyBuff(PlayerId, IceTippedBuff, seconds, t, cast.SkillId, stacks: attacks);
         }, cancellable: true);

@@ -255,7 +255,7 @@ public sealed partial class InstanceSessionPoe2
         if (damage <= 0) return sent;
         var (more, area) = SpellSupports(cast);
         var from = MonsterCell(i, now);
-        double least = first.Stat("skill_fragment_min_firing_distance"), most = first.Stat("skill_fragment_max_firing_distance");
+        var (least, most) = FragmentRange(ModifiersOf(cast), first.Stat("skill_fragment_min_firing_distance"), first.Stat("skill_fragment_max_firing_distance"));
         int count = first.Projectiles;
         var group = new Crystals(new SpellCast(cast, def, more, area), first with { Hit = [new SpellDamage(Poe2DamageType.Physical, damage, damage)] }, []);
         for (int n = 0; n < count; n++)

@@ -6,6 +6,21 @@ namespace GameServer.Core.Protocol.Instance;
 // Ground, Encroaching Ground, with the durations' supports.
 public sealed partial class InstanceSessionPoe2
 {
+    // Adhesive Grenades II. The 1.0.0 patch notes and the gem text both specify whole seconds despite the
+    // stat names. The server's first landing is the same estimate used by detonators to find a resting grenade.
+    private static AttackUse StationaryGrenade(AttackUse use, double down, double burst)
+    {
+        var m = use.Modifiers;
+        int each = m.Stat("grenade_hit_damage_+%_final_per_500_ms_stopped_up_to_cap");
+        if (each <= 0 || m.Stat("grenade_skill_does_not_bounce_off_ground") == 0) return use;
+        double seconds = Math.Floor(Math.Max(0, burst - down) + 1e-9);
+        int bonus = (int)Math.Min(m.Stat("grenade_hit_damage_+%_final_per_500_ms_stopped_cap"), each * seconds);
+        if (bonus <= 0) return use;
+        var copy = m.Copy();
+        copy.More.Add(new(bonus, Scope: HitScopePoe2.Hit, Condition: SupportsPoe2.Conditions.Detonation));
+        return use with { Modifiers = copy };
+    }
+
     // The time to an attack's detonation, ms: skill_detonation_time, as the client counts it (Poe2SkillRecordStats.DetonationMs).
     private int FuseMs(SkillModifiers m, int own, int increase = 0)
     {
