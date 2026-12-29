@@ -81,13 +81,16 @@ public sealed partial class InstanceSessionPoe2
             : [.. Poe2StartingSkills.WeaponStats(Poe2StartingSkills.UnarmedMinimumDamage, Poe2Squire.FistMaximum, Poe2StartingSkills.UnarmedAttackMs, Poe2StartingSkills.UnarmedAttackDistance),
                 (Poe2StartingSkills.MainHandTotalBaseAttackDurationMs, Poe2StartingSkills.UnarmedAttackMs)];
         var hand = new InstanceGemsPoe2.Hand(stats, 0);
+        // Which of his Actor's hand records the client checks a skill against: with 0 it takes him for unarmed, whatever he holds, and starts
+        // no attack that needs a weapon (seen in the real client's memory, 2026-12-29). His fists are the unarmed ones, as the player's.
+        byte armed = weapon?.Weapon is null ? (byte)0 : Poe2StartingSkills.WeaponSetSource(0), held = off is null ? armed : Poe2StartingSkills.WeaponSetSource(0);
         int critical = weapon?.Weapon?.Critical ?? Poe2Squire.FistCritical;
         var skills = new List<SquireSkill>();
 
         var (effects, sets) = weapon?.Attack is { } attack ? (attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow)
             : (Poe2StartingSkills.PunchEffectsPerLevelRow, Poe2StartingSkills.PunchStatSetsPerLevelRow);
         var basic = _gemTable.Gems.FirstOrDefault(g => g.Levels.Any(l => l.EffectsPerLevelRow == effects));
-        var record = new GrantedSkillPoe2(SquireAttackId, effects, sets, Stats: stats);
+        var record = new GrantedSkillPoe2(SquireAttackId, effects, sets, Stats: stats, Source: armed);
         var (least, most) = InstanceGemsPoe2.DamageRange(stats);
         var plain = new SquireSkill(SquireAttackId, record, SquireUse.Attack, basic, basic?.Levels.First(l => l.EffectsPerLevelRow == effects).Combat, null,
             AttackPoe2.Of(record)!, least, most, critical);
@@ -119,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
             var taken = InstanceGemsPoe2.OwnHand(g, combat, hand)!.Stats ?? [];
             var (low, high) = InstanceGemsPoe2.DamageRange(taken);
             int crit = combat.Sets?.FirstOrDefault()?.Critical ?? 0;
-            var skill = new SquireSkill(id, r with { Id = id, Source = 0 }, use, g, combat, SupportsPoe2.Modifiers(g, SupportsPoe2.Compatible(g, with)),
+            var skill = new SquireSkill(id, r with { Id = id, Source = held }, use, g, combat, SupportsPoe2.Modifiers(g, SupportsPoe2.Compatible(g, with)),
                 AttackPoe2.Of(new(id, 0, 0, Stats: taken))!, low, high, crit > 0 || use == SquireUse.Warcry ? crit : critical);
             if (otherStats is null || use is not (SquireUse.Attack or SquireUse.Leap) || !AttacksPoe2.WeaponAllows(g, second!.Wieldable ?? 0)) return skill;
             var other = InOffHand(skill, InstanceGemsPoe2.OwnHand(g, combat, new(otherStats, 0))!.Stats ?? []);

@@ -238,8 +238,15 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 // The slots it holds, then no skill ids (MonsterHeld.Write); nothing held is the two empty counts.
                 case "Inventories": if (Held is { } held) held.Write(w); else w.U8(0).U8(0); break;
-                // As the player's: three empty entries, the flags byte, the skill list, 14 bytes (40 with no skills).
-                case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, Skills ?? []);
+                // As the player's: three entries of its hands, the flags byte, the skill list, 14 bytes (40 with no skills).
+                case "Actor":
+                    // What its hands hold: the client checks an attack against it. The 0x324 after the object says it too, but does not count for one that is made
+                    // in a stance (beetles, the Squire): with zeros here it stayed at no weapon and was seen doing no attack at all (1.0.1, lab 2026-12-29).
+                    if (Skills is { Count: > 0 })
+                        foreach (var (main, off) in new[] { (MainHandType, OffHandType), (MainHandType, OffHandType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType) })
+                            w.U8(main).U8(off).U32(0);
+                    else w.Zeros(18);
+                    w.U8(0); ActorSkillsPoe2.WriteList(w, Skills ?? []);
                     // Of the 14 bytes the first is flags; its bit 4 is the stance it stands in (1.0.1: 0x14254465f), as four values: the stance's number
                     // in its ACT, its weapon state and that state's two timers (Actor +0x1c8 to +0x1d0).
                     // The second is flags too; its bit 8 is a ridden mount's, whose rider's object id follows (1.0: 0x142530af6).

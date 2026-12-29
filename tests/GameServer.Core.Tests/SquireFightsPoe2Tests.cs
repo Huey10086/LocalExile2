@@ -478,6 +478,18 @@ public sealed class SquireFightsPoe2Tests : SharedState
         return s.Held is null;
     }
 
+    // His gem's own words: "+25 to an Attribute for each socketed Skill or Support Gem of that Attribute", doubled for a gem of one attribute.
+    [Fact]
+    public void A_gem_in_his_gem_gives_25_of_each_of_its_two_attributes_or_50_of_its_only_one()
+    {
+        if (!Ready) return;
+        (int, int, int) Of(params SavedGem[] sockets) => Fight([], sockets) is var s ? (Entry(s, Str), Entry(s, Dex), Entry(s, Int)) : default;
+        Assert.Equal((120, 120, 120), Of());
+        Assert.Equal((170, 120, 120), Of(Socket("EarthquakePlayer", 1)));
+        Assert.Equal((120, 145, 145), Of(Socket("KillingPalmPlayer", 1)));
+        Assert.Equal((170, 145, 145), Of(Socket("EarthquakePlayer", 1), Socket("KillingPalmPlayer", 2)));
+    }
+
     // At level 20 Earthquake asks for 157 Strength. His own gem is always at the level the player's allows, 20 here: 120 and 50 for the gem.
     // So a gem the player's level allows never asks too much of him; only an item can, here with the 20 less Strength of a unique belt's
     // modifier on his mace, a made-up item: 150. The game's own such item is in the next test.
@@ -777,6 +789,31 @@ public sealed class SquireFightsPoe2Tests : SharedState
         // Nothing changed: nothing is sent.
         Assert.DoesNotContain(Run(armed, 4, 5), m => m.SequenceEqual(actor));
         Assert.Equal(bare.ComponentIndex("Actor"), Seen().ComponentIndex("Actor"));
+    }
+
+    static MonsterObjectPoe2 HisObject(InstanceSessionPoe2 s) => ((Poe2Monster)Field2(Call(s, "FindMinion", Him(s))!, "Monster")).Object;
+    static SavedItem[] Hands(string? main, string? off) =>
+        [.. main is null ? [] : (SavedItem[])[Weapon(main)], .. off is null ? [] : (SavedItem[])[Plain(Poe2Squire.OffhandRow, off)]];
+
+    // The client checks each attack against the hands of his Actor and shows none that does not fit them (the real client, 2026-12-29: he stood still while he
+    // struck): his creation has them, and his skills name the record of his weapon set. Without one they are the client's own bare hands.
+    [Theory]
+    [InlineData("One Hand Mace", (byte)13, null, null)]
+    [InlineData("Two Hand Mace", (byte)18, null, null)]
+    [InlineData("One Hand Mace", (byte)13, "Buckler", (byte)95)]
+    [InlineData("Spear", (byte)80, null, null)]
+    [InlineData(null, InstanceSkillsPoe2.UnarmedType, null, null)]
+    public void The_client_knows_his_hands_from_his_creation(string? main, byte mainType, string? off, byte? offType)
+    {
+        if (!Ready) return;
+        var s = Fight(Hands(main, off), [Socket("EarthquakePlayer", 1)]);
+        var sent = Run(s, 1, 3);
+        var o = HisObject(s);
+        Assert.Equal((mainType, offType ?? InstanceSkillsPoe2.NoWeaponType), (o.MainHandType, o.OffHandType));
+        byte none = InstanceSkillsPoe2.NoWeaponType;
+        byte[] hands = [o.MainHandType, o.OffHandType, 0, 0, 0, 0, o.MainHandType, o.OffHandType, 0, 0, 0, 0, none, none, 0, 0, 0, 0, 0];
+        Assert.Contains(sent, m => m.Length > 100 && U32(m, 2) == Him(s) && m.AsSpan().IndexOf(hands) > 0);
+        Assert.All(o.Skills!.Where(k => k.Id is Attack or >= First), k => Assert.Equal(main is null ? 0 : Poe2StartingSkills.WeaponSetSource(0), k.Source));
     }
 
     static object Field2(object of, string name) => of.GetType().GetField(name)?.GetValue(of) ?? of.GetType().GetProperty(name)!.GetValue(of)!;
