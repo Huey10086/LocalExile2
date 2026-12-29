@@ -260,6 +260,74 @@ public sealed class SquirePoe2Tests : SharedState
             Poe2Squire.SocketsAt(15), Poe2Squire.SocketsAt(19), Poe2Squire.SocketsAt(20), Poe2Squire.SocketsAt(40)));
     }
 
+    // His object's Stats: what the client compares an item or a gem with while he is out (0x141a2cf20), each kind in the order Str, Dex, Int.
+    static uint[][] OfHim => [[Str, Dex, Int],
+        [Poe2CharacterStats.StrengthForRequirements, Poe2CharacterStats.DexterityForRequirements, Poe2CharacterStats.IntelligenceForRequirements],
+        [Poe2CharacterStats.StrengthForGemRequirements, Poe2CharacterStats.DexterityForGemRequirements, Poe2CharacterStats.IntelligenceForGemRequirements]];
+
+    // The keys as the client's own Stats table numbers them (row + 1).
+    [Theory]
+    [InlineData("level")]
+    [InlineData("mercenary_companion_level_equals_player_level_minus_1")]
+    [InlineData("life_unreserved")]
+    [InlineData("virtual_strength_for_requirements")]
+    [InlineData("virtual_intelligence_for_gem_requirements")]
+    public void His_stats_keys_are_the_clients(string id)
+    {
+        string? file = Environment.GetEnvironmentVariable("Game_POE2_TEST_DATA") is { } dir ? Path.Combine(dir, "client-tables", "Stats.json") : null;
+        if (file is null || !File.Exists(file) || !Protocol.Poe2Build.Is101) return;
+        using var rows = JsonDocument.Parse(File.ReadAllBytes(file));
+        uint row = (uint)rows.RootElement.EnumerateArray().First(r => r.GetProperty("Id").GetString() == id).GetProperty("_row").GetInt32() + 1;
+        Assert.Equal(row, id switch
+        {
+            "level" => InstanceSessionPoe2.LevelKey, "life_unreserved" => InstanceSessionPoe2.LifeUnreservedKey,
+            "virtual_strength_for_requirements" => Poe2CharacterStats.StrengthForRequirements,
+            "virtual_intelligence_for_gem_requirements" => Poe2CharacterStats.IntelligenceForGemRequirements,
+            _ => InstanceSessionPoe2.LevelBelowThePlayersKey,
+        });
+    }
+
+    static void HisObjectHas(InstanceSessionPoe2 s, int strength, int dexterity, int intelligence)
+    {
+        var stats = s.MinionObject(Him(s)).ExtraStats;
+        foreach (uint[] kind in OfHim)
+            Assert.Equal((strength, dexterity, intelligence), (stats.Single(e => e.Key == kind[0]).Value, stats.Single(e => e.Key == kind[1]).Value, stats.Single(e => e.Key == kind[2]).Value));
+        // The client takes one off this one because of the other.
+        Assert.Equal((s.MinionLevel(Him(s)) + 1, 1), (stats.Single(e => e.Key == InstanceSessionPoe2.LevelKey).Value, stats.Single(e => e.Key == InstanceSessionPoe2.LevelBelowThePlayersKey).Value));
+    }
+
+    [Theory]
+    [InlineData(1, 6)]
+    [InlineData(90, 120)]
+    public void His_object_has_his_attributes(int player, int each)
+    {
+        if (!Ready) return;
+        var s = With(player);
+        Run(s, 1, 3);
+        HisObjectHas(s, each, each, each);
+        // In the creation: the base list and one for each weapon set.
+        byte[] told = [.. new BlobWriter().Stats([(Str, each)]).ToArray()[1..]], made = s.MinionObject(Him(s)).Blob();
+        Assert.Equal(3, Enumerable.Range(0, made.Length - told.Length + 1).Count(i => made.AsSpan(i, told.Length).SequenceEqual(told)));
+    }
+
+    [Fact]
+    public void His_object_hears_of_other_attributes_and_only_then()
+    {
+        if (!Ready) return;
+        var s = With(items: [Plain(Poe2Squire.GlovesRow, "Gloves", ("additional_strength", 17), ("additional_dexterity", 5))]);
+        Run(s, 1, 3);
+        uint him = Him(s);
+        HisObjectHas(s, 137, 125, 120);
+        PickUp(s, 86, s.SquireWorn[Poe2Squire.GlovesRow][0].Id, 3);
+        var sent = Run(s, 3, 4);
+        HisObjectHas(s, 120, 120, 120);
+        (uint, int)[] now = [(InstanceSessionPoe2.LevelKey, 90), (InstanceSessionPoe2.LevelBelowThePlayersKey, 1), .. OfHim.SelectMany(k => k.Select(key => (key, 120)))];
+        foreach (var m in InstanceCombatPoe2.StatsUpdate(him, true, now)) Assert.Single(sent, m.SequenceEqual);
+        Assert.Equal(him, Him(s));
+        var later = Run(s, 4, 5);
+        Assert.DoesNotContain(later, m => InstanceCombatPoe2.StatsUpdate(him, true, now).Any(m.SequenceEqual));
+    }
+
     // Stats 0xf0, 0x232, 0x235, 0x238 in one entry, after the count of entries.
     [Fact]
     public void His_record_has_one_minion_entry_with_his_values()
@@ -375,6 +443,35 @@ public sealed class SquirePoe2Tests : SharedState
         Assert.Equal([40, 40, 40, 0], Of(("base_resist_all_elements_%", 10)));
         Assert.Equal([75, 30, 30, 0], Of(("base_fire_damage_resistance_%", 60)));
         Assert.Equal([30, 30, 30, 15], Of(("base_chaos_damage_resistance_%", 15)));
+    }
+
+    // What his panel shows: the numbers a hit on him is reckoned with, sent once and again when they change.
+    [Fact]
+    public void The_client_is_told_his_final_defences()
+    {
+        if (!Ready) return;
+        var light = ItemWorldPoe2.Types.Values.Where(t => t.ClassName == "Helmet" && Poe2Items.IsGeneralGearBase(t)).OrderBy(t => t.DropLevel).ThenBy(t => t.Row).First();
+        var shield = ItemWorldPoe2.Types.Values.Where(t => t.ClassName == "TowerShield" && Poe2Items.IsGeneralGearBase(t)).OrderBy(t => t.DropLevel).ThenBy(t => t.Row).First();
+        var s = With(items: [In(Poe2Squire.HelmRow, ItemWorldPoe2.Item(light, [ItemWorldPoe2.With(("base_fire_damage_resistance_%", 60))])), In(Poe2Squire.OffhandRow, ItemWorldPoe2.Item(shield))]);
+        Run(s, 1, 3);
+        var him = Call(s, "FindMinion", Him(s))!;
+        Dictionary<uint, int> Told() => (((uint Key, int Value)[])Call(s, "AllyStatsTold", him, 3.0)!).ToDictionary(t => t.Key, t => t.Value);
+        var told = Told();
+        var keys = InstanceSessionPoe2.ResistanceKeys;
+        Assert.Equal((75, 90, 75), (told[keys[Poe2DamageType.Fire].Capped], told[keys[Poe2DamageType.Fire].Uncapped], told[keys[Poe2DamageType.Fire].Maximum]));
+        Assert.Equal((30, 30, 75), (told[keys[Poe2DamageType.Cold].Capped], told[keys[Poe2DamageType.Cold].Uncapped], told[keys[Poe2DamageType.Cold].Maximum]));
+        Assert.Equal(30, told[keys[Poe2DamageType.Lightning].Capped]);
+        Assert.False(told.ContainsKey(keys[Poe2DamageType.Chaos].Capped));
+        Assert.Equal((int)Math.Round((double)Call(s, "AllyArmour", him, 3.0)!, MidpointRounding.AwayFromZero), told[Poe2CharacterStats.Armour]);
+        Assert.Equal(shield.Block!.Value, told[InstanceSessionPoe2.BlockKey]);
+
+        // The helmet off: the fire resistance is his gem's alone, and the client hears of it.
+        PickUp(s, 85, s.SquireWorn[Poe2Squire.HelmRow][0].Id, 3);
+        var sent = Run(s, 3, 4);
+        told = Told();
+        Assert.Equal(30, told[keys[Poe2DamageType.Fire].Capped]);
+        byte[] now = InstanceCombatPoe2.StatsUpdate(Him(s), true, [.. told.OrderBy(t => t.Key).Select(t => (t.Key, t.Value))]).First();
+        Assert.Single(sent, now.SequenceEqual);
     }
 
     [Fact]

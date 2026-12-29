@@ -13,8 +13,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// twice that for a gem of one attribute; the worn items' global stats count for him and not for the player (inferred); an item
 /// whose requirements he no longer meets gives nothing, as the player's (ours).</item>
 /// <item><b>His life</b>: the minion's of his type and level with the items' flat life. Increases of it are Toughness.</item>
-/// <item><b>The client</b>: the panel reads his life and attributes from the minion entry of the player's skill record, and his
-/// object from the variable <c>mercenary</c>.</item>
+/// <item><b>The client</b>: it finds his object by the variable <c>mercenary</c>, and then reads his life and attributes from that; while
+/// he is not there, the panel reads them from the minion entry of the player's skill record.</item>
 /// </list>
 /// How he fights is in InstanceSessionPoe2.SquireFights.cs.
 /// </summary>
@@ -88,6 +88,12 @@ public sealed partial class InstanceSessionPoe2
             && From.SequenceEqual(o.From) && Gear.Count == o.Gear.Count && Gear.All(e => o.Gear.TryGetValue(e.Key, out int v) && v == e.Value);
     }
 
+    // level, mercenary_companion_level_equals_player_level_minus_1 and life_unreserved.
+    internal const uint LevelKey = 1;
+    internal static uint LevelBelowThePlayersKey => Poe2Build.Stat(LevelBelow100);
+    internal static uint LifeUnreservedKey => Poe2Build.Stat(LifeUnreserved100);
+    private const uint LevelBelow100 = 0x6b5a, LifeUnreserved100 = 0x2620;
+
     private Squire? _squire;
     private double _nextSquire;
     private uint _squireTold;                                   // the object the client's `mercenary` names
@@ -159,8 +165,45 @@ public sealed partial class InstanceSessionPoe2
         SquireNow() is not { } squire ? type : type with
         {
             Attack = SquireArms(squire).Attack,
-            Object = type.Object with { Life = (uint)Math.Max(1, type.Object.Life + squire.Of("base_maximum_life")), Skills = SquireArms(squire).Records, Held = SquireLook() },
+            Object = type.Object with
+            {
+                Life = (uint)Math.Max(1, type.Object.Life + squire.Of("base_maximum_life")), Skills = SquireArms(squire).Records, Held = SquireLook(),
+                ExtraStats = [.. type.Object.ExtraStats, .. AttributesTold(squire)],
+            },
         };
+
+    // Once he is out (the player's variable `mercenary`) the client takes his attributes from his own object's Stats and no longer from
+    // the skill's record: the panel (0x140549ec0, 0x140f24850: 0x232, 0x238, 0x235) and what an item or a gem asks of him (0x141a2cf20,
+    // 0x14214c790), which is compared with the stats for requirements, as the player's. Without them the panel showed 0 for all
+    // three and the client let him wear nothing (live 2026-12-29). His level there is `level` less one, and 0 without
+    // mercenary_companion_level_equals_player_level_minus_1 (0x140549f4e): so `level` is the player's.
+    private static IReadOnlyList<(uint Key, int Value)> AttributesTold(Squire he) =>
+    [
+        (LevelKey, he.Level + 1), (LevelBelowThePlayersKey, 1),
+        (Poe2CharacterStats.Strength, he.Strength), (Poe2CharacterStats.Dexterity, he.Dexterity), (Poe2CharacterStats.Intelligence, he.Intelligence),
+        (Poe2CharacterStats.StrengthForRequirements, he.Strength), (Poe2CharacterStats.DexterityForRequirements, he.Dexterity),
+        (Poe2CharacterStats.IntelligenceForRequirements, he.Intelligence),
+        (Poe2CharacterStats.StrengthForGemRequirements, he.Strength), (Poe2CharacterStats.DexterityForGemRequirements, he.Dexterity),
+        (Poe2CharacterStats.IntelligenceForGemRequirements, he.Intelligence),
+    ];
+
+    // The final defences of his panel, as the player's sheet gets its own (InstanceSessionPoe2.SheetDefences.cs): the client derives none of them,
+    // and showed 0 % for each resistance (live 2026-12-29). They are the numbers a hit on him is reckoned with.
+    private IEnumerable<(uint Key, int Value)> SquireDefencesTold(Minion m, double now)
+    {
+        foreach (var (type, keys) in ResistanceKeys)
+        {
+            var (uncapped, maximum) = AllyResistanceSums(m, type, now);
+            yield return (keys.Capped, Poe2CombatRules.CappedResistance(uncapped, maximum));
+            yield return (keys.Uncapped, uncapped);
+            yield return (keys.Maximum, Math.Min(Poe2CombatRules.AbsoluteMaxResistance, maximum));
+        }
+        yield return (Poe2CharacterStats.Armour, (int)Math.Round(AllyArmour(m, now), MidpointRounding.AwayFromZero));
+        yield return (Poe2CharacterStats.EvasionRating, (int)Math.Round(AllyEvasion(m, now), MidpointRounding.AwayFromZero));
+        int block = SquireBlock(m);
+        yield return (BlockKey, block);
+        foreach (uint key in BlockShownKeys) yield return (key, block);
+    }
 
     // His increased maximum life, which is Toughness: the player's for its minions and companions, and his items'.
     private double SquireTaken(Minion m) => !IsSquire(m) || SquireNow() is not { } squire ? 1 : Poe2Squire.DamageTaken(squire.Of("maximum_life_+%")
@@ -206,7 +249,8 @@ public sealed partial class InstanceSessionPoe2
         return skill with
         {
             Minions = [[(Poe2CharacterStats.MaximumLife, life), (Poe2CharacterStats.Strength, squire.Strength),
-                (Poe2CharacterStats.Intelligence, squire.Intelligence), (Poe2CharacterStats.Dexterity, squire.Dexterity)]],
+                (Poe2CharacterStats.Intelligence, squire.Intelligence), (Poe2CharacterStats.Dexterity, squire.Dexterity),
+                (LifeUnreservedKey, life)]],        // the life beside the maximum while he is not there (0x140f2567f); 0 without it
         };
     }
 
@@ -239,7 +283,10 @@ public sealed partial class InstanceSessionPoe2
             else if (squire.Of("base_maximum_life") - had is not 0 and var change)
                 foreach (var m in SquireLife(out_, change)) yield return m;
             if (!same && _minions.Find(m => m.SkillId == skillId) is { } armed)
+            {
+                foreach (var m in SquireLearns(armed, squire)) yield return m;
                 foreach (var m in SquireRearms(armed, squire)) yield return m;
+            }
         }
         if (_minions.Find(m => m.SkillId == skillId) is { } there && there.Id != _squireTold)
         {
@@ -253,6 +300,18 @@ public sealed partial class InstanceSessionPoe2
             _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skillId), skill] };
             yield return InstanceGemsPoe2.ActorSkills(PlayerId, [skill]);
         }
+    }
+
+    // A gem or an item of other attributes: his object has the new ones.
+    private static IEnumerable<byte[]> SquireLearns(Minion m, Squire he)
+    {
+        var told = AttributesTold(he);
+        if (told.All(t => m.Monster.Object.ExtraStats.Contains(t))) return [];
+        m.Monster = m.Monster with
+        {
+            Object = m.Monster.Object with { ExtraStats = [.. m.Monster.Object.ExtraStats.Where(s => told.All(t => t.Key != s.Key)), .. told] },
+        };
+        return InstanceCombatPoe2.StatsUpdate(m.Id, m.Monster.Object.WeaponSets, told);
     }
 
     // An item with life put on or taken off: his maximum follows, and what he has lost stays lost (ours).

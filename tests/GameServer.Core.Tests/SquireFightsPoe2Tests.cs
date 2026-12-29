@@ -760,6 +760,8 @@ public sealed class SquireFightsPoe2Tests : SharedState
         {
             var s = Fight([Mace()], level: level);
             (s.RefusesClientEnders, s.Untried) = (refuses, InstanceSessionPoe2.UntriedFrom(opened));
+            // The Gateway's sessions have both from the start; here he was made before with the bench's.
+            typeof(InstanceSessionPoe2).GetField("_squire", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(s, null);
             Run(s, 1, 3);
             var skills = ((Poe2Monster)Field2(Call(s, "FindMinion", Him(s))!, "Monster")).Object.Skills!;
             Assert.Equal([Attack, Leap, Bulwark, Cry], skills.Select(k => k.Id));

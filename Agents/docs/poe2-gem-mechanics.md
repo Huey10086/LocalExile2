@@ -683,8 +683,12 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
       cannot be moved (ours). Their stats count for him alone (inferred).
     - **An older server** has no such inventories: it puts the items in the main inventory, and what finds no room stays in the save; a build
       from before that rule (the old `main`) loses what finds no room. Keep a copy of the save before going back to one.
-    - The client's panel reads his life and attributes from the minion entry of the skill's record (count, then stats lists; reader
-      `0x142573e20`) and finds him by the object variable `mercenary` of the player; he has `mercenary_owner`. Not seen in the client yet.
+    - The client's panel finds him by the object variable `mercenary` of the player; he has `mercenary_owner`. While he is there it reads
+      his own object's Stats: life, the three attributes, resistances, armour, evasion and block. The minion entry of the skill's record
+      (count, then stats lists; reader `0x142573e20`) counts only while he is switched off (`0x140f25390`; life is `life_unreserved` of the maximum).
+    - An item goes on by hand only when the same Stats meet it: `virtual_strength_for_requirements` and the other two, and his level, which is
+      `level` less one, or 0 without `mercenary_companion_level_equals_player_level_minus_1` (`0x140549ec0`, `0x14211bb20`). Seen live on
+      2026-12-29 without them: all zeros in the panel and every item refused. With them: not seen yet.
   - Not built: riding the Rhoa, the mercenary, Spirit Vessel, Demon
     Magus, Keeper of the Flame, Dead Ringer; Lunar Blessing,
     Strength of companions (`companions_gain_your_strength`: the +2 life for each is only told of the player).

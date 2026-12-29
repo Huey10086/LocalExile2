@@ -74,13 +74,20 @@ public sealed partial class InstanceSessionPoe2
 
     private int AllyResistance(Minion m, Poe2DamageType type, double now)
     {
-        if (OwnStat(m, "minion_resistances_equal_yours") != 0) return PlayerResistanceLocked(type, now);   // with your own maximum (0x142724580)
+        var (uncapped, maximum) = AllyResistanceSums(m, type, now);
+        return Poe2CombatRules.CappedResistance(uncapped, maximum);
+    }
+
+    private (int Uncapped, int Maximum) AllyResistanceSums(Minion m, Poe2DamageType type, double now)
+    {
+        if (OwnStat(m, "minion_resistances_equal_yours") != 0) return ResistanceSumsLocked(type, now);   // with your own maximum (0x142724580)
         // Its type's own, as a monster's: a spectre and a minion at the normal rarity, a companion at the rare one (Path of Building's).
         int own = AllyBaseResistance(m, type, m.Companion ? MonsterRarity.Rare : MonsterRarity.Normal);
         if (type == Poe2DamageType.Chaos)
-            return Poe2CombatRules.CappedResistance(own + SquireResistance(m, type) + OwnStat(m, "minion_chaos_resistance_%", "totem_chaos_resistance_%")
-                + CompanionStat(m, "companion_chaos_resistance_%") + CompanionStatInPresence(m, "companions_in_presence_base_chaos_damage_resistance_%", now) + AllyStat(m, "base_chaos_damage_resistance_%", now));
-        if (Array.Find(AllyResistances, r => r.Type == type) is not { Stat: { } stat } of) return 0;
+            return (own + SquireResistance(m, type) + OwnStat(m, "minion_chaos_resistance_%", "totem_chaos_resistance_%")
+                + CompanionStat(m, "companion_chaos_resistance_%") + CompanionStatInPresence(m, "companions_in_presence_base_chaos_damage_resistance_%", now) + AllyStat(m, "base_chaos_damage_resistance_%", now),
+                Poe2CombatRules.BaseMaxResistance);
+        if (Array.Find(AllyResistances, r => r.Type == type) is not { Stat: { } stat } of) return (0, Poe2CombatRules.BaseMaxResistance);
         int value = own + SquireResistance(m, type) + OwnStat(m, of.Minion) + OwnStat(m, "minion_elemental_resistance_%", "totem_elemental_resistance_%")
             + CompanionStat(m, "companion_elemental_resistance_%") + CompanionStatInPresence(m, "companions_in_presence_base_resist_all_elements_%", now)
             + (m.Supports?.Stat("minion_elemental_resistance_%") ?? 0) + (m.Supports?.Stat(of.Minion) ?? 0)
@@ -88,7 +95,7 @@ public sealed partial class InstanceSessionPoe2
             + AllyStat(m, stat, now) + AllyStat(m, "base_resist_all_elements_%", now);
         int maximum = Poe2CombatRules.BaseMaxResistance + OwnStat(m, "minion_maximum_all_elemental_resistances_%", "totem_maximum_all_elemental_resistances_%")
             + OwnStat(m, of.Minion.Replace("minion_", "minion_base_maximum_")) + AllyStat(m, "additional_maximum_all_elemental_resistances_%", now) + (m.Tamed?[stat.Replace("base_", "base_maximum_")] ?? 0);
-        return Poe2CombatRules.CappedResistance(value, maximum);
+        return (value, maximum);
     }
 
     private static int AllyBaseResistance(Minion m, Poe2DamageType type, MonsterRarity rarity) => m.Monster.Variety is not { } v ? 0
@@ -209,7 +216,9 @@ public sealed partial class InstanceSessionPoe2
         var all = InPresence(m, now) ? _presenceAuras.AsEnumerable() : [];
         if (_banner is { } banner && InBanner(m, now)) all = all.Concat(banner.Stats);
         if (_carried.Count > 0) all = all.Concat(CarriedOver(m, now).SelectMany(b => b.Stats));
-        return [.. all.Where(s => s.Value != 0 && s.Key != Poe2CharacterStats.MovementVelocityPermyriad && s.Key != ActionSpeedStat).GroupBy(s => s.Key).Select(g => (g.Key, g.Sum(s => s.Value))).OrderBy(s => s.Key)];
+        var told = all.Select(s => (s.Key, s.Value));
+        if (IsSquire(m)) told = told.Concat(SquireDefencesTold(m, now));
+        return [.. told.Where(s => s.Value != 0 && s.Key != Poe2CharacterStats.MovementVelocityPermyriad && s.Key != ActionSpeedStat).GroupBy(s => s.Key).Select(g => (g.Key, g.Sum(s => s.Value))).OrderBy(s => s.Key)];
     }
 
     private IEnumerable<byte[]> AllyShieldTick(Minion m, double step, double now)
