@@ -289,7 +289,7 @@ has no radius.
 | The Bloated Miller (G1_1) | open, 253 × 227 | 271 to 275 | none | none | no | no |
 | Beira (G1_2) | open, 276 × 207 | 176 | 95 | 58 % | no | **yes** |
 | The Devourer (G1_3) | 255 × 226 | 187 | 155 | 7 % | no | **yes**, both tunnel mouths and one corner (170) |
-| The Brambleghast (G1_4) | 141 × 111 | 108 | 75 | 39 % | no | **yes** |
+| The Brambleghast (G1_4) | 141 × 111 | 108 | 75 | 39 % | no | **yes**, seen live |
 | The Rust King (G1_5, three each seed) | open, 207 × 207 at most | 82 to 179 | 85 | 0 to 48 % | no | **yes**, in 4 of the 5 rooms met |
 | The Rotten Druid (G1_6) | 213 × 209 | 185 (177 with the field up) | 75 | 50 % | yes, two | **yes** |
 | Lachlann (G1_7) | 224 × 189 | 146 | 75 | 55 % | yes | **yes** |
@@ -315,6 +315,15 @@ places him and joins the walkable cells round it, within the extent the client n
 
 The field's own shape is laid over the ground for the numbers with the field up. That ground ends at y 855 at Draven's door (seed 1); live
 (2026-12-28) a player was stopped there at y 854 to 855. He stood 94 to 99 cells from Draven, and the fight reset four times.
+
+**Seen live without a field** (the Brambleghast, seed 1, 2026-12-28; the cells at 84 and 61 are inside the extent the client names, held by
+`The_Brambleghast_began_again_with_the_player_inside_his_arena`):
+
+- Player still at (573, 467), 84 cells from the boss's start: the fight began again after 11 s, its bar went, and the boss, at 412 of 870
+  life, had 870 when next hit.
+- Player still at (599, 482), 61 cells: no reset in 94 s, until the boss killed him. At (594, 482), 62 cells: none in 35 s.
+
+Only Draven and the Brambleghast were tried live; the other rows are measured.
 
 **What the client says.**
 

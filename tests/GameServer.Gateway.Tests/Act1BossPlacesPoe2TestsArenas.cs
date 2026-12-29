@@ -132,4 +132,17 @@ public sealed partial class Act1BossPlacesPoe2Tests
         Assert.Equal(855, draven.Held!.Max(c => c.Y));
         Assert.True(draven.Ground.Max(c => c.Y) > 855);
     }
+
+    // Live 2026-12-28 (client 1.0.1, radius 75): the fight started again with the player standing at the first cell and went on for 94 s
+    // with him at the second. Both are inside the extent that the client names.
+    [LocalWorldFact]
+    public void The_Brambleghast_began_again_with_the_player_inside_his_arena()
+    {
+        var arena = Assert.Single(Arenas("G1_4", 1));
+        Assert.Equal((610, 542), arena.At);
+        Assert.True(arena.Named);
+        Assert.Contains((573, 467), arena.Ground);
+        Assert.Contains((599, 482), arena.Ground);
+        Assert.Equal((84, 61), ((int)Math.Round(Distance((573, 467), arena.At)), (int)Math.Round(Distance((599, 482), arena.At))));
+    }
 }
