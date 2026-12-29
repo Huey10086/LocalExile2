@@ -35,7 +35,8 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
     static bool HasSpectres => Ready && Varieties.Value.Values.Any(v => v.Spectre != 0);
 
     // Load an already-bound gem through the same roster, minion factory and tick path as a relog.
-    static (InstanceSessionPoe2 Session, InstanceSessionPoe2.Minion Spectre) Enter(string id, bool wall = false, int targetX = 219, bool warriors = false, int corpses = 0, int? secondX = null, bool waveTargets = false)
+    static (InstanceSessionPoe2 Session, InstanceSessionPoe2.Minion Spectre) Enter(string id, bool wall = false, int targetX = 219, bool warriors = false, int corpses = 0, int? secondX = null, bool waveTargets = false,
+        Func<string, byte, Poe2Monster?>? of = null)
     {
         var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "SummonSpectrePlayer");
         var v = Varieties.Value["Metadata/Monsters/" + id];
@@ -57,8 +58,8 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
         for (int k = 1; k <= corpses; k++) s._monsterLife[k] = 0;
         typeof(InstanceSessionPoe2).GetProperty("TamedAs")!.SetValue(s,
             (Func<ushort, Poe2Monsters.Variety?>)(h => Bound.Value.GetValueOrDefault(h)));
-        if (!PresetWorldPoe2.Knows(v.Id) || Poe2AnimationClips.Shared.VarietyCount == 0)
-            typeof(InstanceSessionPoe2).GetProperty("MinionOf")!.SetValue(s, (Func<string, byte, Poe2Monster?>)Minion);
+        if (of is not null || !PresetWorldPoe2.Knows(v.Id) || Poe2AnimationClips.Shared.VarietyCount == 0)
+            typeof(InstanceSessionPoe2).GetProperty("MinionOf")!.SetValue(s, of ?? Minion);
         s.BonusSpirit = 2000;
         if (wall)
         {
@@ -72,6 +73,53 @@ public sealed class SpectreSkillsPoe2Tests : IDisposable
         m.FreeAt = m.NextDecision = 1;
         m.Walk.Place((200, 200), 1);
         return (s, m);
+    }
+
+    // The spectre with its plain attack alone, as every one was before it carried its variety's skills.
+    static Poe2Monster? Plain(string id, byte level) =>
+        Poe2Monsters.InArea([new(id, null, null, 0, 0, 0)], Varieties.Value, level, Levels.Value, [], minion: true).FirstOrDefault();
+
+    static long Deals(string id, Func<string, byte, Poe2Monster?> of, double seconds = 20)
+    {
+        var (s, _) = Enter(id, of: of);
+        Run(s, 1, 1 + seconds);
+        return TargetLife - (long)s.MonsterLife(0);
+    }
+
+    // Skills that lie round their user, belong to its death or deal nothing must not take the attack away that it has without them.
+    [Theory]
+    [InlineData("HeadlessIceGoblin/HeadlessIceGoblin")]
+    [InlineData("Hags/TrenchHag")]
+    [InlineData("ManOWar/ManoWar")]
+    [InlineData("PitifulFabrications/PitifulFabrication02")]
+    [InlineData("SoulGemMonster/SoulGemlingHost")]
+    [InlineData("TumourMonsters/Statue06/TumourStatue6")]
+    [InlineData("Skeletons/BoneRabble/BoneRabblePriest")]
+    public void Skills_never_leave_a_spectre_without_a_way_to_fight(string id)
+    {
+        if (!HasSpectres) return;
+        Assert.True(Deals(id, Plain) > 0);
+        Assert.True(Deals(id, Minion) > 0);
+    }
+
+    /// <summary>Every variety, with its skills and with its plain attack: written to the file PROBE_SPECTRES names; without it nothing runs.</summary>
+    [Fact]
+    public void Every_spectre_is_measured_with_its_skills_and_without()
+    {
+        if (!HasSpectres || Environment.GetEnvironmentVariable("PROBE_SPECTRES") is not { Length: > 0 } file) return;
+        using var lines = new StreamWriter(file);
+        foreach (var v in Varieties.Value.Values.Where(v => v.Spectre != 0).OrderBy(v => v.Id, StringComparer.Ordinal))
+        {
+            string id = v.Id["Metadata/Monsters/".Length..];
+            string Of(Func<string, byte, Poe2Monster?> of)
+            {
+                try { return Deals(id, of).ToString(); }
+                catch (Exception e) { return "ERR " + e.GetType().Name; }
+            }
+            var kit = Minion(v.Id, 80)?.Kit;
+            lines.WriteLine(string.Join('\t', id, Of(Plain), Of(Minion), kit is null ? "plain" : string.Join(' ', kit.Moves.Select(m =>
+                $"{m.Kind}:{m.Effect}{(m.Generic ? "(swing)" : "")}{(kit.EndsUser.Contains(m.SkillId) ? "(ends)" : "")}:{m.Damage.Max:0}:{m.MaxCells:0}:{m.CooldownSeconds:0.#}"))));
+        }
     }
 
     static IEnumerable<uint> Started(List<(double At, byte[] Message)> messages, uint id) =>

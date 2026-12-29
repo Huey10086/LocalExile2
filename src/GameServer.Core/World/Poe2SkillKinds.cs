@@ -334,8 +334,13 @@ public static class Poe2SkillKinds
 
     /// <summary>Whether a player's minion of this variety carries its variety's skills (<see cref="Poe2MonsterSkills.Equip"/>): those of <see cref="NeedsSkills"/>,
     /// the companions, the raven flock and monsters which can be tamed or bound.</summary>
-    public static bool CarriesItsSkills(string varietyId, Poe2Monsters.Variety? variety) => NeedsSkills(varietyId) || variety is { Beast: not 0 }
-        || CompanionVarieties.Contains(varietyId) || (variety is { Spectre: not 0 } && !DedicatedMinions.Contains(varietyId));
+    public static bool CarriesItsSkills(string varietyId, Poe2Monsters.Variety? variety) => CarriesAnyway(varietyId, variety)
+        || (variety is { Spectre: not 0 } && !DedicatedMinions.Contains(varietyId));
+
+    static bool CarriesAnyway(string varietyId, Poe2Monsters.Variety? variety) => NeedsSkills(varietyId) || variety is { Beast: not 0 } || CompanionVarieties.Contains(varietyId);
+
+    /// <summary>Whether it carries them for Bind Spectre alone.</summary>
+    internal static bool OnlyAsSpectre(string varietyId, Poe2Monsters.Variety? variety) => !CarriesAnyway(varietyId, variety) && CarriesItsSkills(varietyId, variety);
 
     // Some player-only rows (the hound, offerings, etc.) also have a Spectre hash. Their gems already
     // define what skills they use. Do not change their Actor layout when enabling wild monster skills.

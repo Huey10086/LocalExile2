@@ -70,16 +70,49 @@ public sealed partial class InstanceSessionPoe2
     private static Poe2Monsters.Attack? FightingAttack(Minion m) =>
         AttackOf(m) ?? m.SpectreRange;
 
-    private static bool SpectreCanSwing(Minion m) => m.Monster is { Attack: { } attack, NoSwing: false }
-        && (m.Monster.Kit is not { } kit || (!kit.SuppressBasicSwing && !kit.BasicShot && !kit.BasicShape
+    private static bool SpectreCanSwing(Minion m) => SpectreCanSwing(m.Monster);
+
+    private static bool SpectreCanSwing(Poe2Monster monster) => monster is { Attack: { } attack, NoSwing: false }
+        && (monster.Kit is not { } kit || (!kit.SuppressBasicSwing && !kit.BasicShot && !kit.BasicShape
             && attack.SkillId == kit.MeleeSkillId && (kit.Moves.Any(x => x.SkillId == attack.SkillId && x.Generic)
                 || kit.Own?.Skill is { Role: "move", Active: "companion_bear_maul" })));
 
     // Only dash attacks whose full landing geometry is known. Keep the animation-checked Move as
     // the authority. CompanionMoves alone can contain a dropped clip.
-    private static CompanionMove? SpectreLeap(Minion m, MonsterMove move)
+    private static CompanionMove? SpectreLeap(Minion m, MonsterMove move) => SpectreLeap(m.Monster, move);
+
+    // What a spectre may start of its own accord: no part, no command, nothing without a record, and nothing that belongs to its death.
+    private static bool SpectreStarts(MonsterKit kit, MonsterMove x) => !x.Generic && !x.Channels && !x.EndsIt && x.SkillId != kit.Command?.SkillId
+        && !kit.EndsUser.Contains(x.SkillId) && kit.Records.Any(r => r.Id == x.SkillId);
+
+    // How far a shape that lies round its user or before it reaches; null when it takes nothing ahead at all. Its MaxCells is only
+    // how far off a wild monster may be to begin it.
+    private static int? SpectreShapeReach(Poe2Monster monster, MonsterMove x) => x is not { Kind: MonsterMoveKind.Area, Released: null, Geometry: { } shape } ? (int)x.MaxCells
+        : Poe2GeometryAttack.StartsFrom(shape, null, monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1, null, 0, 40)?.Far;
+
+    /// <summary>Whether a variety's skills give its spectre something to fight with by itself: a swing, or a move of its own that deals
+    /// damage. Without one it keeps its plain attack (<see cref="Poe2MonsterSkills.Equip"/>), as before it carried skills.</summary>
+    internal static bool SpectreFights(Poe2Monster monster) => SpectreCanSwing(monster) || monster.Kit is { } kit && kit.Moves.Any(x => SpectreStarts(kit, x)
+        && (SpectreLeap(monster, x) is not null || !x.CarriesItself && (x.Damage.Max > 0 || IsSpectreSoulrend(x)) && x.Kind switch
+        {
+            MonsterMoveKind.Melee => monster.Attack is not null && kit.CompanionMoves.Any(o => o.SkillId == x.SkillId && o.Kind == CompanionMoveKind.Strike),
+            MonsterMoveKind.Area => SpectreShapeReach(monster, x) is not null,
+            MonsterMoveKind.Projectile or MonsterMoveKind.Mortar => x.Shot is { DealsNothing: false, Volley: not null },
+            _ => false,
+        }));
+
+    // One that cannot swing has to come as near as its own shapes need.
+    private static double SpectreStopsAt(Minion m, double swing)
     {
-        if (move.Kind != MonsterMoveKind.Dash || m.Monster is not { Attack: not null, Kit: { } kit }) return null;
+        if (SpectreCanSwing(m) || m.Monster.Kit is not { } kit) return swing;
+        var reaches = kit.Moves.Where(x => SpectreStarts(kit, x) && x is { Kind: MonsterMoveKind.Area, CarriesItself: false, Damage.Max: > 0 })
+            .Select(x => SpectreShapeReach(m.Monster, x)).OfType<int>().ToList();
+        return reaches.Count == 0 ? swing : Math.Min(swing, Math.Max(1, reaches.Max() - 1));
+    }
+
+    private static CompanionMove? SpectreLeap(Poe2Monster monster, MonsterMove move)
+    {
+        if (move.Kind != MonsterMoveKind.Dash || monster is not { Attack: not null, Kit: { } kit }) return null;
         if (move.Active == "dash_to_target")
             return kit.CompanionMoves.FirstOrDefault(o => o.SkillId == move.SkillId && o.Kind == CompanionMoveKind.Leap)
                 is { Parts.Count: > 0 } leap && leap.Skill.Parts?.Length == leap.Parts.Count &&
@@ -129,9 +162,7 @@ public sealed partial class InstanceSessionPoe2
         (int X, int Y)? corpseAim = null;
         foreach (var x in kit.Moves)
         {
-            if (x.Generic || x.Channels || x.EndsIt || x.SkillId == kit.Command?.SkillId
-                || now < m.MovesReady.GetValueOrDefault(x.SkillId, double.NegativeInfinity)
-                || !kit.Records.Any(r => r.Id == x.SkillId)) continue;
+            if (!SpectreStarts(kit, x) || now < m.MovesReady.GetValueOrDefault(x.SkillId, double.NegativeInfinity)) continue;
             (int X, int Y)? corpse = null;
             if (IsSpectreDetonation(x))
             {
@@ -139,6 +170,10 @@ public sealed partial class InstanceSessionPoe2
                 if (corpse is null) continue;
             }
             else if (!CastReaches(x, d, reach, true)) continue;
+            // A shape is placed from its user: beyond it the use would hit nothing.
+            else if (x is { Kind: MonsterMoveKind.Area, Released: null, Geometry: { } around } && !SpectreWavePart(m, x, out _, out _)
+                && !Poe2GeometryAttack.Reaches(around.WithMoreArea(AllyAreaModifier(m, now)), null, at, aim, aim,
+                    m.Monster.Variety is { ModelSizeMultiplier: > 0 } size ? size.ModelSizeMultiplier / 100.0 : 1, null)) continue;
             var action = SpectreLeap(m, x);
             if (action is null)
             {

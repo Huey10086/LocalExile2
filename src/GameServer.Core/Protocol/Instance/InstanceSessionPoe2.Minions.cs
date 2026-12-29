@@ -609,6 +609,7 @@ public sealed partial class InstanceSessionPoe2
                 yield break;
             }
             (goal, stopAt) = (c, Math.Max(1, SwingReach(m, attack) - 1));
+            if (m.Spectre) stopAt = SpectreStopsAt(m, stopAt);
         }
         else
         {
