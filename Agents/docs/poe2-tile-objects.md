@@ -56,6 +56,38 @@ its animation, the display text TombCoffinAmbush = "Coffin"). In seeds 1 to 3 of
 TombWallCoffins 7 to 9 cells behind them in the wall. That a click on a coffin starts the ambush fits both, but which monster comes is
 only on the official server: a recording of one opened coffin there would tell. No monster is guessed.
 
+### The prison's spawners (G4_5_1)
+
+The Abandoned Prison's tiles place five spawner types, the four `PrisonSpawner…` and `TortureSpawnerGround`. All are server_only and not served. "(inf.)" marks
+an inferred cell; the rest is read from the client's files or measured in the generated levels of seeds 1 to 3 (build 27643583).
+
+| Type | Seeds 1, 2, 3 | Room | Monster (row) | How it comes out | Its door | Trigger |
+|---|---|---|---|---|---|---|
+| `PrisonSpawnerGround` | 30, 22, 18 | `chattersaw_01` 9 a level; the boss room 2; `4open_mid_01`, `_02` and cell-block rooms | one of PrisonSkeletonUnarmed, …OneHandSword, …OneHandSwordShield (Risen Rattler), PrisonZombieUnarmed_, …OneHandAxe (Eternal Prisoner) (54); 1 to 3 (inf.) | `DoAction( WalkEmerge )`, turned and moved aside a little at random | a `PrisonDoorClosed` 8 to 17 cells behind it (inf.) | not in the client; she comes near (inf.) |
+| `PrisonSpawnerUpper` | 13, 14, 8 | `chattersaw_01` 6 a level; the boss room 2; `4open_mid_01`, `_02` | PrisonZombieUnarmed_ or …OneHandAxe (Eternal Prisoner) (55); 1 to 3 (inf.) | `DoAction( Emerge2 )`: `emerge_prison_unarmed_01`, 5.53 s | a `PrisonTallWallDoorClosed_0` 24 cells behind it, 315 units over the ground (inf.) | not in the client; with the ground spawner beside it (inf.) |
+| `PrisonSpawnerProwler` | 4, 2, 2 | `chattersaw_01` 2 a level; `4open_mid_01` | SkeletonProwler_ (Prowling Skeleton) (56); 1 (inf.) | `DoAction( Emerge2 )`: `emerge_prison_01`, 2.33 s | none: the nearest is 21 cells off or more, and another spawner's (inf.) | not in the client; she comes near (inf.) |
+| `PrisonSpawnerProx` | 79, 60, 66 | most rooms: `prison_gate_01`, the `2open` to `6open` ones; never `chattersaw_01` or the boss room | no row of its own; it preloads `PrisonSpawnerProx01` and `02` and becomes one of them (inf.): PrisonZombieProxEmerge_ (Eternal Prisoner) (238), 1 (inf.), or PrisonSkeletonUnarmed (Risen Rattler) (239), 1 or 2 (inf.) | 01: waits with NoAI; `ChangeToStance2` out of stance 3, `prison_idle_01` to `prison_emerge_02` (inf.). 02: `DoAction( WalkEmerge )` | a `PrisonDoorProx` 9 cells behind it, one each (inf.) | not in the client; she comes near, after both names (inf.) |
+| `TortureSpawnerGround` | 5, 7, 7 | the boss room only (`boss_01`, `boss_02`) | row 54's five (236); 4 (inf.), the first after 1.5 s (inf.) | as `PrisonSpawnerGround` | a `PrisonDoorClosed` 16 cells behind it, a `PrisonTallWallDoorClosed_0` 28 behind (inf.) | the room's `TortureLever`, by its `TortureEncounterController` (inf.) |
+
+- **Sources:** monster and script from `TableMonsterSpawners`; states, blockage and preloads from the types' `.ot`; clips from the monsters' `.act`;
+  numbers, rooms and doors from the generated levels (`PrisonSpawnersPoe2Tests` holds the numbers and the doors). Rows 236 and 237 are the torture
+  room's, not the prison spawners'. No level places 237, `TortureSpawnerUpper`: `TortureSpawnerGround` preloads it, and has a tall door over its own
+  as the upper spawners do. Its row names row 55's two monsters.
+- **Which door is whose** is inferred from their places. In all three seeds each spawner but the prowlers' faces straight away from its door, at the same distance for its
+  tile, and no two of a type share one. Upper and ground spawners stand in pairs, 4 cells apart, before the same ground door. That door is
+  one of two models: `DoorF` 8 cells straight behind, `DoorG` 9 to 10 behind and 13 to 14 aside.
+- **What the doors do:** `PrisonDoorClosed` has a TriggerableBlockage with `start_blocked = true`; `PrisonDoorProx` and the tall ones have none, so they block
+  nothing by themselves. All are Transitionable: the clip stands at its start until the transition plays it. That the spawner's script sends it is inferred.
+  All stand on closed ground, so none opens a way for the player. Two `PrisonDoorClosed` and two `PrisonTallWallDoorClosed_270` a level have no spawner within reach.
+- **WalkEmerge** is `PrisonSkeletonWalkEmerge` (skill 8850, 1.77 s) or `PrisonZombieWalkEmerge` (8849, 2.57 s), both `walk_emerge_distance` 195, 18 cells: the walk is
+  drawn from behind the door. The scripts also set the monster's shared state `emerge` to 1 and give it the buff `hidden_monster`, with no end.
+- **`PrisonSpawnerProx02` is seen:** it has a prisoner's body, stands in `prison_idle_01`, and its state `active` 1 plays `prison_emerge_01` and leaves the body on the floor.
+- **The area's packs bring the same monsters:** the skeletons are G4-necromancerskeletons and …-landmark (MonsterPacks 399, 400), the prisoners
+  G4-necromancerzombies (403), the prowler G4-skeletonprowlers (404). PrisonZombieProxEmerge_ is in no pack of the area. None of its other packs
+  (torturers, rats, gibbets, guards) shares a monster with a spawner.
+- **Searched for a trigger:** every table of `Data/Balance` (3,497 files) and all 12,772 .ot and .act types name these spawners only in the rows above, their own types and
+  MiscObjects 810 (`PrisonSpawnerProx02`). None gives a distance or an event. A recording of one opened door on the official server would.
+
 ## The secret doors of G1_8
 
 Two switches, each with its door, in every generated level of the Mausoleum of the Praetor (seeds 1 to 10, build 27643583; one of
