@@ -81,6 +81,7 @@ public sealed partial class InstanceSessionPoe2
         var prize = Poe2MysteryBoxes.Roll(box, _ownedMtx, MysteryBoxRandom);
         _mysteryBoxes.RemoveAt(index);
         bool isNew = _ownedMtx.Add(prize.Hash);
+        RetireShopReceipts([prize.Hash]);
         ShopChanged();
         MysteryBoxesChanged();
         ShopLog?.Invoke($"opened {box.Name} (record {id}): {prize.Id} (MtxTypes row {prize.Row}){(isNew ? "" : ", already owned")}; " +

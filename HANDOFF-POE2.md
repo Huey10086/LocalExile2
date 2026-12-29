@@ -207,6 +207,20 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   `Game_POE2_PLAYER_AILMENTS=1`: the ailment buffs on the HUD from Grave Skeleton casters and Rusted Soldier archers; a
   charm moved into the flask bar.
 - Wave 93: a node applied on the Genesis Tree logs "passives: Genesis tree: ..."; no "not framed" line after it.
+- Offline shop (1.0.1). Use `/shopback` or `/shopback list 2` to inspect receipts. Unequip
+  the parts added by a purchase, then use `/shopback <number>` in the same area. Only the new
+  parts should disappear, with one credit of the actual price. A later overlapping grant
+  invalidates the older receipt. Mixed packs, services, boxes, guild purchases and previous
+  sessions do not create eligible receipts. Check that a refused pick preserves the worn list.
+  A synchronous save error should not charge for a cosmetic pack. Gateway saves remain queued.
+  With session measurement enabled, check `shop_purchase`, `shop_return` and `shop_cosmetic`.
+  The skill-specific picker reports that binding is unavailable.
+- Optional offline catalogue copy on .NET 10 (local input only).
+  `dotnet run --project scripts/dev/shop-view -- source.json offline.json` writes a new file for
+  a launcher that consumes a separate catalogue. It removes the 13 known personal and guild
+  hideout pairs, both music players and the guild member bundle. Skin transfers stay visible
+  and protected against charges. The Gateway cannot change the client's web catalogue.
+  The command never installs the result. Keep both files outside the repository.
 - Wave 94 (`Game_POE2_MTX_DRAW=1` for the Gateway and Auth): a body armour skin, a weapon effect, attachments, a pet
   that follows, footprints, the character screen.
 - Wave 95: flask charges per kill (half a charge per normal kill, 2 magic, 10 rare); Seething at low life; with
