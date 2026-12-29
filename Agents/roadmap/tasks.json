@@ -7860,8 +7860,8 @@
     "test": "Poe2GatewaySessionsTests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · Poe2GatewaySessionsTests.Party_invite_refuses_unknown_offline_and_own_names_without_closing_or_messaging_others passed (7/7 Gateway session tests, 28/28 Core ClientMessages tests): PartyInvite (0x00b6) checks Poe2LiveSessions.IsOnline and answers unknown, offline, or self-invite names with a single ChatLine refusal while keeping the connection open and messaging no other session."
   },
   {
     "id": "PARTY-03",

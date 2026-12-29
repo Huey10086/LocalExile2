@@ -304,6 +304,23 @@ public static class Poe2ClientMessages
     public static bool IsExitToCharacterSelect(ReadOnlySpan<byte> m) =>
         m.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(m) == ExitToCharacterSelectId;
 
+    /// <summary>C→S 0x00b6 (PartyInvite, wire 0x00c3 on 1.0.1): u8 route, wstr invited character name.</summary>
+    public const ushort PartyInviteId = 0x00b6;
+
+    /// <summary>Reads a C→S 0x00b6 (PartyInvite): the invited character's name, else null.</summary>
+    public static string? ReadPartyInvite(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < 5 || BinaryPrimitives.ReadUInt16BigEndian(m) != PartyInviteId) return null;
+        try
+        {
+            var r = new LoginReader(m);
+            r.U16(); r.U8();
+            string name = r.WStr();
+            return r.Short || r.Position != m.Length ? null : name;
+        }
+        catch (InvalidDataException) { return null; }
+    }
+
     /// <summary>A friend answer's account name (for the log), else null.</summary>
     public static string? ReadFriendAnswer(ReadOnlySpan<byte> m)
     {
