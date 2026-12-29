@@ -262,4 +262,80 @@ public class AreaTransitionPoe2Tests
         session.Handle(Click(session, 0, 220, 200), 1.6);
         Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), session.Tick(1.7));
     }
+
+    // WORLD-17: adjacent exits reached within one long movement update vs shorter steps, in both object orders.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void Adjacent_exits_in_one_long_step_take_only_the_clicked_exit_in_both_orders(bool reverseOrder, bool shortSteps, bool clickFar)
+    {
+        var near = new AreaTransitionObjectPoe2(218, 200, Clearfell);
+        var far = new AreaTransitionObjectPoe2(224, 200, Town);
+        AreaTransitionObjectPoe2[] exits = reverseOrder ? [far, near] : [near, far];
+        int nearIndex = reverseOrder ? 1 : 0, farIndex = reverseOrder ? 0 : 1;
+
+        // Crossing both exits in one long movement step without clicking takes neither.
+        var walkOnly = Session(exits);
+        walkOnly.Handle(AreaGenerated, 0);
+        walkOnly.Handle(WalkEast, 0);
+        int walkChanges = walkOnly.Tick(3.5).Count(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1);
+        Assert.Equal(0, walkChanges);
+        Assert.Null(walkOnly.LeavingTo);
+
+        // Clicking one of the two adjacent exits takes only that exit in both object orders and both step granularities.
+        var session = Session(exits);
+        session.Handle(AreaGenerated, 0);
+        int targetIndex = clickFar ? farIndex : nearIndex;
+        var target = exits[targetIndex];
+        session.Handle(Click(session, targetIndex, target.GridX, target.GridY), 0);
+
+        var changes = new List<byte[]>();
+        if (shortSteps)
+        {
+            for (int step = 1; step <= 35; step++)
+                changes.AddRange(session.Tick(step * 0.1).Where(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1));
+        }
+        else
+        {
+            changes.AddRange(session.Tick(3.5).Where(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1));
+        }
+
+        Assert.Single(changes);
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(clickFar ? Town : Clearfell), changes[0]);
+        Assert.Same(target, session.LeavingBy);
+        // Subsequent ticks and clicks after the accepted transfer produce no second area change.
+        int otherIndex = clickFar ? nearIndex : farIndex;
+        var other = exits[otherIndex];
+        session.Handle(Click(session, otherIndex, other.GridX, other.GridY), 3.6);
+        Assert.DoesNotContain(session.Tick(4.0), m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1);
+    }
+
+    // WORLD-17: clicking the first adjacent exit then switching to the second before arrival produces at most one transfer.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Switching_click_between_adjacent_exits_before_arrival_transfers_once(bool reverseOrder)
+    {
+        var near = new AreaTransitionObjectPoe2(250, 200, Clearfell);
+        var far = new AreaTransitionObjectPoe2(256, 200, Town);
+        AreaTransitionObjectPoe2[] exits = reverseOrder ? [far, near] : [near, far];
+        int nearIndex = reverseOrder ? 1 : 0, farIndex = reverseOrder ? 0 : 1;
+
+        var session = Session(exits);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(session, nearIndex, near.GridX, near.GridY), 0);
+        Assert.Empty(session.Tick(0.5));
+        session.Handle(Click(session, farIndex, far.GridX, far.GridY), 0.5);
+
+        var changes = session.Tick(6.0).Where(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1).ToList();
+        Assert.Single(changes);
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(Town), changes[0]);
+        Assert.Same(far, session.LeavingBy);
+    }
 }

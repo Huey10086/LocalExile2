@@ -1781,8 +1781,8 @@
     "test": "AreaTransitionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · AreaTransitionPoe2Tests.Adjacent_exits_in_one_long_step_take_only_the_clicked_exit_in_both_orders and Switching_click_between_adjacent_exits_before_arrival_transfers_once passed (29/29 AreaTransitionPoe2Tests): walking past adjacent exits in one long step takes neither; clicking either exit in either object order over one long tick or 0.1s steps emits exactly one ChangeArea for the clicked exit; switching click before arrival transfers once to the last accepted exit."
   },
   {
     "id": "WORLD-18",
