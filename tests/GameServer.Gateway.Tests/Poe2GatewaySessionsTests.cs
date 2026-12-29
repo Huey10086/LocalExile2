@@ -230,7 +230,7 @@ public class Poe2GatewaySessionsTests
 
                 InstanceDirectory.LoginLink? link = null;
                 var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-                link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, account, LoginDialect.Poe2V100);
+                link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, account);
                 session.Handle(new AccountLogin(2, account, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                     new byte[32], false, false, 0x40, 0));
                 var assigned = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
