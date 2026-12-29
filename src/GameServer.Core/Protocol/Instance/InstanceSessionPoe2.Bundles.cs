@@ -66,11 +66,18 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceShopPoe2.PurchaseResult(refused)];
         }
 
-        _shopPoints -= purchase.Price;
+        // A pure cosmetic pack, like a single appearance, has one points/ownership save.
+        // A mixed pack also changes stash or service records and cannot safely be refunded here.
+        bool reversible = tabs.Count == 0 && others.Count == 0;
+        uint next = _shopPoints - purchase.Price;
+        if (reversible && !TrySaveShop(next, [.. _ownedMtx.Concat(fresh.Select(m => m.Hash)).Order()]))
+            return [ShopSaveError(), InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)];
+        _shopPoints = next;
         foreach (var m in fresh) _ownedMtx.Add(m.Hash);
+        RetireShopReceipts(cosmetics.Select(m => m.Hash));
         foreach (var part in others) ShopPartGrants!.Grant(part.Id, part.Quantity);
         var tabMessages = AddBoughtTabs(tabs);
-        ShopChanged();
+        if (!reversible) ShopChanged();
         // The tabs and the points in one write, as a single tab's purchase ("set_stash_tabs" with the points).
         if (tabs.Count > 0) SaveStashSettings(_shopPoints);
         ShopLog?.Invoke($"bought {what}: {fresh.Count} cosmetics owned ({string.Join(", ", fresh.Select(m => m.Id))})" +
@@ -78,6 +85,9 @@ public sealed partial class InstanceSessionPoe2
             (tabs.Count > 0 ? $", tabs {string.Join(", ", tabs.Select(t => $"{t.Id} x{t.Count} (StashType {t.Type})"))}" : "") +
             (others.Count > 0 ? $", granted {string.Join(", ", others.Select(p => $"{p.Id} x{p.Quantity}"))}" : "") +
             $"; balance {_shopPoints}");
-        return InstanceShopPoe2.Completed([.. tabMessages, .. fresh.Count > 0 ? OwnedListMessages() : []], _shopPoints, GuildPoints);
+        var records = reversible ? ReceiptMessages(bundle.Id, bundle.Name, purchase.Price, fresh.Select(m => m.Hash))
+            : fresh.Count > 0 ? OwnedListMessages() : [];
+        if (ExplainOfflineShopFailures && fresh.Any(m => HideoutDecoration(m.Id))) records = [.. records, CollectionNotice()];
+        return InstanceShopPoe2.Completed([.. tabMessages, .. records], _shopPoints, GuildPoints);
     }
 }

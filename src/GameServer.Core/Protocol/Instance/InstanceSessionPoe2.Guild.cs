@@ -439,7 +439,7 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             : $"guild purchase of {purchase.ItemId} for {purchase.Price} refused: code {code}, guild points {before}");
         if (code == InstanceShopPoe2.Success && SendOwnedLists && GuildProduct(purchase.ItemId) is null)
             sent = [.. sent, InstanceShopPoe2.Owned(GuildOwnedRecords(), InstanceMicrotransactions.StoreSecond)];
-        if (ExplainOfflineShopFailures && code == InstanceShopPoe2.Success && purchase.ItemId == "GuildTheForgeMastersMapDevice")
+        if (ExplainOfflineShopFailures && code == InstanceShopPoe2.Success && hash is uint h && _mtxTable.ByHash(h) is { } item && HideoutDecoration(item.Id))
             sent = [.. sent, PanelNotice("Added to the guild collection. Hideout placement is not available offline.",
                 "已加入公会外观收藏。离线版尚不支持在藏身处摆放。")];
         return code == InstanceShopPoe2.Success ? InstanceShopPoe2.Completed(sent, _shopPoints, GuildPoints) : [InstanceShopPoe2.PurchaseResult(code)];

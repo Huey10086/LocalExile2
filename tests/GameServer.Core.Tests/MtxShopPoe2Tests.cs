@@ -26,7 +26,6 @@ public class MtxShopPoe2Tests
     static InstanceSessionPoe2 InWorld(uint points, IEnumerable<uint>? owned = null, List<(uint Points, IReadOnlyList<uint> Owned)>? saved = null,
         Poe2Microtransactions? table = null, bool sendLists = true)
     {
-        // The owned lists are off in the game (they crashed the client live, SendOwnedLists); these tests check them on.
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10) { SendOwnedLists = sendLists };
         session.SetUpShop(points, owned, table ?? Table, saved is null ? null : (p, o) => saved.Add((p, o)));
         session.Handle(AreaGenerated, 0);
@@ -209,6 +208,100 @@ public class MtxShopPoe2Tests
         Assert.Equal(buy[0], all[4]);
         Assert.Equal([(Horns.Hash, 101u)], OwnedOf(all[1]).Records);
         Assert.Equal(InstanceShopPoe2.HideoutUnlocks(), all[2]);
+    }
+
+    [Fact]
+    public void Insufficient_points_refresh_the_balance_and_explain_the_shortfall_without_saving()
+    {
+        var saved = new List<(uint Points, IReadOnlyList<uint> Owned)>();
+        var s = InWorld(15, saved: saved);
+        s.ExplainOfflineShopFailures = true;
+        var reply = s.Handle(Purchase("BanditOtterPet", 50), 1);
+        Assert.Equal(3, reply.Count);
+        Assert.Equal(InstanceShopPoe2.ChatLineId, reply[0][1]);
+        Assert.Equal(15u, BalanceOf(reply[^2]));
+        Assert.Equal(InstanceShopPoe2.NotEnoughPoints, ResultOf(reply[^1]));
+        Assert.Empty(saved);
+        Assert.Empty(s.OwnedMicrotransactions);
+    }
+
+    [Fact]
+    public void Failed_personal_shop_save_keeps_ownership_and_balance_unchanged()
+    {
+        var s = InWorld(400, owned: [Horns.Hash]);
+        s.SetUpShop(400, [Horns.Hash], Table, (_, _) => throw new IOException("queue unavailable"));
+        var reply = s.Handle(Purchase("BanditOtterPet", 50), 1);
+        Assert.NotEqual(InstanceShopPoe2.Success, ResultOf(reply[^1]));
+        Assert.Equal([Horns.Hash], s.OwnedMicrotransactions);
+        Assert.Equal(400u, s.ShopPoints);
+        Assert.NotEmpty(s.Handle(Chat("/points 10"), 2));
+        Assert.Equal(400u, s.ShopPoints);
+    }
+
+    [Fact]
+    public void Local_shop_buyback_needs_a_current_receipt_and_an_unequipped_personal_item()
+    {
+        var saved = new List<(uint Points, IReadOnlyList<uint> Owned)>();
+        var s = InWorld(150, [Horns.Hash], saved);
+        s.ExplainOfflineShopFailures = true;
+        Assert.NotEmpty(s.Handle(Chat("/shopback 101"), 1));
+        Assert.Empty(saved);
+        var purchase = s.Handle(Purchase("BanditOtterPet", 50), 2);
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(purchase[^1]));
+        s.Handle(Pick(18, 6216), 3);
+        s.Handle(Chat("/shopback 1"), 4);
+        Assert.Equal(100u, s.ShopPoints);
+        Assert.Equal(2, s.OwnedMicrotransactions.Count);
+        s.Handle(Pick(18, 0), 5);
+        s.Handle(Chat("/shopback"), 6);
+        Assert.Single(saved);
+        var back = s.Handle(Chat("/shopback 1"), 7);
+        Assert.Equal(150u, BalanceOf(back[^1]));
+        Assert.Equal([(Horns.Hash, 101u)], OwnedOf(back[0]).Records);
+        Assert.Equal(2, saved.Count);
+        Assert.Equal([Horns.Hash], saved.Last().Owned);
+        Assert.Equal(150u, saved.Last().Points);
+        s.Handle(Chat("/shopback 1"), 8);
+        Assert.Equal(2, saved.Count);
+        Assert.Equal(150u, s.ShopPoints);
+    }
+
+
+    [Fact]
+    public void Refund_cannot_overflow_replay_or_remove_a_previous_sessions_purchase()
+    {
+        var s = InWorld(100);
+        s.Handle(Purchase(Otter.Id, 50), 1);
+        s.Handle(Chat("/points set 4294967295"), 2);
+        s.Handle(Chat("/shopback 1"), 3);
+        Assert.Equal(uint.MaxValue, s.ShopPoints);
+        Assert.Contains(Otter.Hash, s.OwnedMicrotransactions);
+        s.Handle(Chat("/points set 50"), 4);
+        s.Handle(Chat("/shopback 1"), 5);
+        s.Handle(Purchase(Otter.Id, 40), 6);
+        s.Handle(Chat("/shopback 1"), 7);
+        Assert.Equal(60u, s.ShopPoints);
+        s.SetUpShop(60, [Otter.Hash], Table, null);
+        s.Handle(Chat("/shopback 2"), 8);
+        Assert.Equal(60u, s.ShopPoints);
+        Assert.Contains(Otter.Hash, s.OwnedMicrotransactions);
+    }
+
+    [Fact]
+    public void Save_failure_keeps_receipt_for_retry_and_never_credits_twice()
+    {
+        var s = InWorld(100);
+        bool reject = false;
+        s.SetUpShop(100, [], Table, (_, _) => { if (reject) throw new IOException(); });
+        s.Handle(Purchase(Otter.Id, 50), 1);
+        reject = true;
+        s.Handle(Chat("/shopback 1"), 2);
+        Assert.Equal(50u, s.ShopPoints);
+        Assert.Contains(Otter.Hash, s.OwnedMicrotransactions);
+        reject = false;
+        s.Handle(Chat("/shopback 1"), 3);
+        Assert.Empty(s.OwnedMicrotransactions);
+        Assert.Equal(100u, s.ShopPoints);
     }
 
     [Theory]

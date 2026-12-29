@@ -368,6 +368,45 @@ public class CosmeticLooksPoe2Tests : SharedState
         for (int i = 1; i < teleports.Count; i++) Assert.True(teleports[i].T - teleports[i - 1].T > 1);
     }
 
+    [Theory]
+    [InlineData(1, 6216)]
+    [InlineData(1, 13)]
+    [InlineData(18, 11)]
+    public void An_owned_cosmetic_cannot_replace_an_unrelated_slot(byte slot, uint record)
+    {
+        var (session, _) = Enter([new(1, MaceSkin), new(18, KiwiHash)]);
+        var before = session.WornCosmetics.ToArray();
+        int writes = 0;
+        session.SetUpCosmetics(before, _ => writes++);
+        var reply = session.Handle(Pick(slot, record), 1);
+        Assert.Equal(before, session.WornCosmetics);
+        Assert.Equal(0, writes);
+        Assert.Equal(InstanceShopPoe2.WornId, Id(Assert.Single(reply)));
+        Assert.Equal(Kiwi.Type, Assert.Single(session.Pets).Type);
+    }
+
+    [Fact]
+    public void Misplaced_legacy_cosmetics_are_preserved_but_not_advertised_as_worn()
+    {
+        var (session, entered) = Enter([new(1, OtterHash), new(18, MaceSkin)]);
+        Assert.Equal(2, session.WornCosmetics.Count);
+        Assert.DoesNotContain(entered, m => Id(m) == InstanceShopPoe2.WornId);
+        Assert.Empty(session.Pets);
+    }
+
+    [Fact]
+    public void Slot_rules_work_even_with_model_updates_disabled()
+    {
+        var (session, _) = Enter([], draw: false);
+        session.CosmeticSlotRules = Table;
+        session.Handle(Pick(1, 6216), 1);
+        Assert.Empty(session.WornCosmetics);
+        session.Handle(Pick(19, 6216), 2);
+        Assert.Equal(OtterHash, Assert.Single(session.WornCosmetics).Hash);
+        Assert.Empty(session.Pets);
+        Assert.True(Table.CanWear(8, 0x12345678));
+    }
+
     [Fact]
     public void Picking_a_pet_replaces_the_old_one_and_a_skin_is_drawn_at_once()
     {

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using GameServer.Core.Accounts;
 using GameServer.Core.World;
@@ -28,6 +29,8 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            _shopReceipts.Clear();
+            _shopHinted = false;
             _shopPoints = points;
             _ownedMtx.Clear();
             foreach (uint hash in owned ?? []) _ownedMtx.Add(hash);
@@ -51,18 +54,21 @@ public sealed partial class InstanceSessionPoe2
     private static byte[] PanelNotice(string english, string chinese) =>
         InstanceShopPoe2.ChatLine(ChineseShopNotices ? chinese : english);
 
-    private static byte[] ShopSaveError() =>
-        PanelNotice("Could not save the purchase. No points spent.", "商城保存失败，未扣点。");
-
     /// <summary>Add an offline-specific explanation before the native shop result.</summary>
     public bool ExplainOfflineShopFailures { get; set; }
 
-    // Personal and guild offers share these IDs after the guild prefix is removed.
-    // Only the actual hideout offers are excluded, never decorations or previously saved ownership.
-    private static bool UnavailableHideout(string id) => id is
-        "MembraneHideout" or "RedQueensChambersHideout" or "BlackCathedralHideout" or "ChaosHideout" or
-        "TranscendentHideout" or "HourglassHideout" or "MonolithHideout" or "CanopyHideout" or "TwistedHideout" or
-        "VastiriPlainsHideout" or "MausoleumHideout" or "CivicSquareHideout" or "AlpinePlateauHideout";
+    // The catalogue sells decorations as collection records. They never dress a character.
+    private static bool HideoutDecoration(string id) =>
+        id.EndsWith("MapDevice", StringComparison.Ordinal) || id.EndsWith("Decoration", StringComparison.Ordinal)
+        || id.EndsWith("Waypoint", StringComparison.Ordinal) || id.EndsWith("WarpRune", StringComparison.Ordinal)
+        || id.EndsWith("PeddlersRain", StringComparison.Ordinal) || id.EndsWith("CraftingBench", StringComparison.Ordinal)
+        || id is "HideoutDisplayCase" or "SwordmasterMerchant" or "UndyingSyndicateMerchant"
+            or "AstrolabeMapStash" or "CurrencyCofferStash" or "CurioDisplayUniqueStash"
+            or "ColossalSnakeEggStash" or "ColossalHatchlingSalvageBench" or "ColossalHatchlingWell";
+
+    private static byte[] CollectionNotice() =>
+        PanelNotice("Hideout decoration added to the collection. Offline placement is unavailable.",
+            "藏身处装饰已收藏，离线版暂不能摆放，不能装备到角色身上。");
 
     private static byte[]? UnavailableProduct(string itemId)
     {
@@ -70,7 +76,7 @@ public sealed partial class InstanceSessionPoe2
         string id = guildItem ? itemId[5..] : itemId;
         return id switch
         {
-            _ when UnavailableHideout(id) => PanelNotice(
+            _ when Poe2OfflineShopCatalogue.IsHideout(id) => PanelNotice(
                 "Offline hideout selection and travel are unavailable. No points spent.",
                 "离线版暂不支持选择和进入藏身处，未扣点。"),
             "SkinTransfer" or "SkinTransferPack10" or "SkinTransferPack50" => PanelNotice(
@@ -99,6 +105,11 @@ public sealed partial class InstanceSessionPoe2
             // Check every part before either wallet or any ownership record is changed.
             if (unavailable is null && _shopBundles.Find(purchase.ItemId) is { } bundle)
                 unavailable = bundle.Parts.Select(p => UnavailableProduct(p.Id)).FirstOrDefault(m => m is not null);
+            if (unavailable is null && (PersonalOffer(purchase.ItemId) is { } offer && Unsupported(offer.Hash)
+                || _shopBundles.Find(purchase.ItemId) is { } pack && pack.Parts.Any(p => p.Hash != 0
+                    && Unsupported(_mtxTable.Find(p.Id)?.Hash ?? p.Hash))))
+                unavailable = PanelNotice("This product includes an incompatible model. No points spent.",
+                    "商品包含当前版本无法显示的外观，未扣点。");
             if (unavailable is not null)
             {
                 var refusal = InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist);
@@ -149,18 +160,45 @@ public sealed partial class InstanceSessionPoe2
             // Points goes to Steam's checkout, which the server cannot answer.
             if (_shopHinted) return [InstanceShopPoe2.Balance(_shopPoints, GuildPoints)];
             _shopHinted = true;
-            return [InstanceShopPoe2.Balance(_shopPoints, GuildPoints), InstanceShopPoe2.ChatLine(
-                $"Shop points: {Number(_shopPoints)}. To add points, type /points <amount> in chat (up to {Number(InstanceShopPoe2.MaxPoints)} in all).")];
+            return [InstanceShopPoe2.Balance(_shopPoints, GuildPoints), PanelNotice(
+                $"Offline shop points: {Number(_shopPoints)}. Steam checkout is unavailable. Use /points <amount> in chat (limit {Number(InstanceShopPoe2.MaxPoints)}). /shopback lists returns. Hideout decorations are collection-only.",
+                $"离线商城余额 {Number(_shopPoints)} 点。这里不支持 Steam 付款。可在聊天框输入 /points 数量，余额上限 {Number(InstanceShopPoe2.MaxPoints)}。/shopback 查看可退商品。藏身处暂不可进入，装饰只能收藏。塑形、音乐盒和公会扩员暂不可用。")];
         }
         if (InstanceShopPoe2.ReadListsRequest(message) is { } lists)
             return SendOwnedLists ? [.. InstanceShopPoe2.AnswerLists(lists, OwnedRecords(),
                 lists.HasFlag(InstanceMicrotransactions.Lists.GuildStore) ? GuildOwnedRecords() : null)] : [];
-        if (InstanceShopPoe2.ReadPurchase(message) is { } purchase) return ShopPurchase(purchase);
+        if (InstanceShopPoe2.ReadPurchase(message) is { } purchase)
+        {
+            var reply = ShopPurchase(purchase);
+            if (measure is not null && reply.Count > 0 && reply[^1].Length == 5
+                && BinaryPrimitives.ReadUInt16BigEndian(reply[^1]) == InstanceShopPoe2.PurchaseResultId)
+            {
+                // Keep only resolved catalogue IDs. Never record the request text, extra field or chat.
+                string? product = _shopBundles.Find(purchase.ItemId)?.Id ?? PersonalOffer(purchase.ItemId)?.Id;
+                measure.Emit("shop_purchase", observationTime, PlayerId, null,
+                    new { product, purchase.Guild, purchase.Price, result = BinaryPrimitives.ReadUInt16BigEndian(reply[^1].AsSpan(3)) });
+            }
+            return reply;
+        }
+        // The catalogue identifies this as a keyed skill effect, distinct from wearing a character cosmetic.
+        // Until its keys can be resolved, never apply its stats to the player or overwrite a different skill.
+        if (message.Length == 12 && BinaryPrimitives.ReadUInt16BigEndian(message) == 0x7c)
+        {
+            measure?.Emit("shop_cosmetic", observationTime, PlayerId, null, new { reason = "skill_binding_unavailable" });
+            return ExplainOfflineShopFailures ? [PanelNotice(
+                "This effect cannot be bound to a specific skill offline. Use /shopback for eligible returns.",
+                "该特效暂不能绑定到指定技能，原搭配未改动。可输入 /shopback 查看可退商品。")] : [];
+        }
         if (InstanceShopPoe2.ReadPickCosmetic(message) is { } pick) return PickCosmetic(pick.Slot, pick.RecordId, pick.Option);
-        if (InstanceShopPoe2.ReadChat(message) is { } text && InstanceShopPoe2.ParsePointsCommand(text) is { } command)
-            return PointsCommand(command.Action, command.Amount, command.Error);
-        if (InstanceShopPoe2.ReadChat(message) is { } goldText && InstanceShopPoe2.ParseGoldCommand(goldText) is { } gold)
-            return GoldCommand(gold.Action, gold.Amount, gold.Error);
+        if (InstanceShopPoe2.ReadChat(message) is { } text)
+        {
+            if (InstanceShopPoe2.ParsePointsCommand(text) is { } command)
+                return PointsCommand(command.Action, command.Amount, command.Error);
+            if (InstanceShopPoe2.ParseGoldCommand(text) is { } gold)
+                return GoldCommand(gold.Action, gold.Amount, gold.Error);
+            if (text.TrimStart().StartsWith('/'))
+                return ShopReturnChat(text);
+        }
         return null;
     }
 
@@ -194,16 +232,23 @@ public sealed partial class InstanceSessionPoe2
 
     private List<SavedCosmeticPoe2> SavedWorn() => [.. _worn.Select(w => new SavedCosmeticPoe2(w.Key, w.Value.Hash, w.Value.Option))];
 
+    /// <summary>Slot constraints also apply when drawing custom model components is disabled.</summary>
+    public Poe2CosmeticLooks? CosmeticSlotRules { get; set; }
+
+    private bool FitsCosmeticSlot(byte slot, uint hash) =>
+        (CosmeticSlotRules ?? CosmeticLooks)?.CanWear(slot, hash) ?? true;
+
     // The worn slots the client can be told of: an owned microtransaction the table knows (its record id is its row + 1).
     private List<InstanceShopPoe2.WornCosmetic> WornEntries() =>
-        [.. _worn.Where(w => _ownedMtx.Contains(w.Value.Hash) && !Unsupported(w.Value.Hash))
+        [.. _worn.Where(w => _ownedMtx.Contains(w.Value.Hash) && !Unsupported(w.Value.Hash) && FitsCosmeticSlot(w.Key, w.Value.Hash))
             .Select(w => (w.Key, w.Value.Option, Mtx: _mtxTable.ByHash(w.Value.Hash)))
             .Where(w => w.Mtx is not null)
             .Select(w => new InstanceShopPoe2.WornCosmetic(w.Key, (uint)w.Mtx!.Row + 1, w.Mtx.Hash, w.Option))];
 
     // A cosmetic PoE2 cannot show (Poe2CosmeticLooks.Look.Unsupported): offered greyed, never worn or drawn. None without the
     // table: then no cosmetic is drawn.
-    private bool Unsupported(uint hash) => CosmeticLooks?.Of(hash) is { Unsupported: true };
+    private bool Unsupported(uint hash) =>
+        (CosmeticSlotRules ?? CosmeticLooks)?.Of(hash) is { Unsupported: true };
 
     // The worn table with the worn items' own records (upserted by id into the records list, so they are known even if
     // the shop's 0x227 never came; the whole owned list goes by 0x227, whose count is a u32, not this message's u8).
@@ -227,31 +272,58 @@ public sealed partial class InstanceSessionPoe2
     // client as it was.
     private IReadOnlyList<byte[]> PickCosmetic(byte slot, uint recordId, byte option)
     {
+        IReadOnlyList<byte[]> Refuse(string reason, string english, string chinese)
+        {
+            ShopLog?.Invoke($"cosmetic pick refused: {reason}, slot {slot}, record {recordId}");
+            measure?.Emit("shop_cosmetic", observationTime, PlayerId, null, new { slot, recordId, reason });
+            var reply = new List<byte[]>();
+            if (SendOwnedLists) reply.Add(WornMessage());
+            if (ExplainOfflineShopFailures) reply.Add(PanelNotice(english, chinese));
+            return reply;
+        }
+
         if (slot is 0 or >= InstanceShopPoe2.WornSlotCount)
-        {
-            ShopLog?.Invoke($"cosmetic pick refused: slot {slot} is not a MicrotransactionSlot Id (record {recordId})");
-            return SendOwnedLists ? [WornMessage()] : [];
-        }
+            return Refuse("slot", "Unavailable cosmetic slot.", "这个外观栏位暂不可用，原搭配已保留。");
+        bool had = _worn.TryGetValue(slot, out var was);
         bool changed;
-        if (recordId == 0)
-        {
-            changed = _worn.Remove(slot);
-            ShopLog?.Invoke($"cosmetic slot {slot} emptied");
-        }
-        else if (_ownedMtx.Select(h => _mtxTable.ByHash(h)).FirstOrDefault(m => m is not null && (uint)m.Row + 1 == recordId) is { } mtx && !Unsupported(mtx.Hash))
-        {
-            changed = !_worn.TryGetValue(slot, out var was) || was != (mtx.Hash, option);
-            _worn[slot] = (mtx.Hash, option);
-            ShopLog?.Invoke($"cosmetic slot {slot} wears {mtx.Id} ({mtx.Name}, record {recordId}, option {option})");
-        }
+        if (recordId == 0) changed = _worn.Remove(slot);
         else
         {
-            ShopLog?.Invoke($"cosmetic pick refused: record {recordId} is not an owned microtransaction this game version can show (slot {slot})");
-            return SendOwnedLists ? [WornMessage()] : [];
+            var item = _ownedMtx.Select(h => _mtxTable.ByHash(h)).FirstOrDefault(m => m is not null && (uint)m.Row + 1 == recordId);
+            if (item is null)
+                return Refuse("ownership", "This cosmetic is not in your collection.", "个人收藏中没有这件外观，原搭配已保留。");
+            if (HideoutDecoration(item.Id))
+                return Refuse("decoration", "Hideout decorations cannot be worn.", "藏身处装饰只能收藏，无法装备到角色身上。");
+            if (Unsupported(item.Hash))
+                return Refuse("model", "This model is incompatible.", "当前版本不支持这件外观，原搭配已保留。");
+            if (!FitsCosmeticSlot(slot, item.Hash))
+                return Refuse("fit", "This cosmetic does not fit this slot.", "这件外观与栏位不匹配，原搭配已保留。");
+            changed = !had || was != (item.Hash, option);
+            _worn[slot] = (item.Hash, option);
         }
-        if (changed) _onWorn?.Invoke(SavedWorn());
-        // The pick drawn (wave 94): the dressed look, the stats and, for a Pet slot, the pets.
-        return SendOwnedLists ? [WornMessage(), .. changed ? CosmeticDrawMessages(slot) : []] : [];
+        if (changed)
+        {
+            try { _onWorn?.Invoke(SavedWorn()); }
+            catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                if (had) _worn[slot] = was;
+                else _worn.Remove(slot);
+                return Refuse("save", "Could not save this cosmetic change.", "外观保存失败，已恢复原搭配。");
+            }
+            ShopLog?.Invoke($"cosmetic slot {slot}, record {recordId}, option {option}");
+        }
+        measure?.Emit("shop_cosmetic", observationTime, PlayerId, null,
+            new { slot, recordId, option, changed, draw = CosmeticLooks is not null });
+        if (!SendOwnedLists) return [];
+        var updates = new List<byte[]> { WornMessage() };
+        if (changed) updates.AddRange(CosmeticDrawMessages(slot));
+        if (changed && recordId != 0 && ExplainOfflineShopFailures && CosmeticLooks is { } looks
+            && looks.Worn(slot, _worn[slot].Hash) is (var target, var look) && look.Pet is null
+            && (slot == Poe2CosmeticLooks.SkillGemEffectSlot || (look.Stats.Count == 0
+                && (target.Model is null || (target.WeaponEffect ? look.Effect : look.Visual) == 0))))
+            updates.Add(PanelNotice("Selection saved. This effect is not drawn on the character model by the offline server.",
+                "已保存外观选择，离线服务端暂不能在角色模型上显示此效果。可输入 /shopback 查看可退商品。"));
+        return updates;
     }
 
     private IReadOnlyList<InstanceMicrotransactions.Record> GuildOwnedRecords() =>
@@ -304,11 +376,15 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceShopPoe2.PurchaseResult(refused)];
         }
         var bought = offer!;
-        _shopPoints -= purchase.Price;
+        uint next = _shopPoints - purchase.Price;
+        if (!TrySaveShop(next, [.. _ownedMtx.Append(bought.Hash).Order()]))
+            return [ShopSaveError(), InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.DoesNotExist)];
+        _shopPoints = next;
         _ownedMtx.Add(bought.Hash);
-        ShopChanged();
         ShopLog?.Invoke($"bought {purchase.ItemId} ({bought.Name}, MtxTypes row {bought.Row}) for {purchase.Price} points; balance {_shopPoints}");
-        return InstanceShopPoe2.Completed(OwnedListMessages(), _shopPoints, GuildPoints);
+        var messages = ReceiptMessages(bought.Id, bought.Name, purchase.Price, [bought.Hash]);
+        if (ExplainOfflineShopFailures && HideoutDecoration(bought.Id)) messages = [.. messages, CollectionNotice()];
+        return InstanceShopPoe2.Completed(messages, _shopPoints, GuildPoints);
     }
 
     // Both owned lists (0x227 records and store owned), for a purchase's answer: they go before its 0x141, whose handler
@@ -324,18 +400,22 @@ public sealed partial class InstanceSessionPoe2
     // The answer is a chat line and the balance (the shop's label follows it).
     private IReadOnlyList<byte[]> PointsCommand(InstanceShopPoe2.PointsAction action, uint amount, string? error)
     {
-        if (error is not null) return [InstanceShopPoe2.ChatLine($"Points: {error}. Usage: /points <amount> or /points set <amount>")];
+        if (error is not null) return [PanelNotice($"Points: {error}. Usage: /points <amount> or /points set <amount>",
+            "请输入有效的点数。/points 数量 增加点数，/points set 数量 设置余额。")];
         uint before = _shopPoints;
-        _shopPoints = InstanceShopPoe2.Apply(action, _shopPoints, amount);
+        uint next = InstanceShopPoe2.Apply(action, before, amount);
+        if (next != before && !TrySaveShop(next, [.. _ownedMtx]))
+            return [ShopSaveError(), InstanceShopPoe2.Balance(before, GuildPoints)];
+        _shopPoints = next;
         string line = action == InstanceShopPoe2.PointsAction.Show
             ? $"Points: {Number(_shopPoints)}. Add more with /points <amount> (up to {Number(InstanceShopPoe2.MaxPoints)} in all)."
             : $"Points: {Number(before)} -> {Number(_shopPoints)}" + (_shopPoints == InstanceShopPoe2.MaxPoints ? " (the most the balance holds)." : ".");
         if (_shopPoints != before)
-        {
-            ShopChanged();
             ShopLog?.Invoke($"/points {action.ToString().ToLowerInvariant()} {amount}: {before} -> {_shopPoints}");
-        }
-        return [InstanceShopPoe2.ChatLine(line), InstanceShopPoe2.Balance(_shopPoints, GuildPoints)];
+        string zh = action == InstanceShopPoe2.PointsAction.Show
+            ? $"离线商城余额 {Number(next)} 点。可用 /points 数量 增加点数。"
+            : $"离线商城余额由 {Number(before)} 变为 {Number(next)} 点。" + (next == InstanceShopPoe2.MaxPoints ? "已达上限。" : "");
+        return [PanelNotice(line, zh), InstanceShopPoe2.Balance(next, GuildPoints)];
     }
 
     private static string Number(uint n) => n.ToString("N0", CultureInfo.InvariantCulture);

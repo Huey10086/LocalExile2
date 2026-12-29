@@ -560,7 +560,16 @@ partial class Program
                 session.SendOwnedLists = Environment.GetEnvironmentVariable("Game_POE2_MTX_LISTS") != "0";
                 // Wave 94: the worn cosmetics drawn (skins, weapon effects, attachments, pets, stats), off unless
                 // Game_POE2_MTX_DRAW=1 (data/poe2/mtx-looks.json, scripts/re/poe2/mtx_looks.py).
-                if (Poe2CosmeticLooks.Enabled) session.CosmeticLooks = Poe2CosmeticLooks.Current;
+                try
+                {
+                    session.CosmeticSlotRules = Poe2CosmeticLooks.Current;
+                    if (Poe2CosmeticLooks.Enabled) session.CosmeticLooks = session.CosmeticSlotRules;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+                    or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
+                {
+                    Console.WriteLine($"[gateway] cosmetic slot table unavailable, model updates disabled: {e.Message}");
+                }
                 session.CosmeticLog = line => Console.WriteLine($"[gateway] {remote} cosmetics: {line}");
                 session.ShopLog = line => Console.WriteLine($"[gateway] {remote} shop: {line}");
                 // Bundles grant their parts (data/poe2/mtx-bundles.json, from the client's cached catalogue by mtx.py).

@@ -81,10 +81,18 @@ public sealed class Poe2CosmeticLooks
     /// <summary>The table in <see cref="DefaultPath"/>, loaded on first use.</summary>
     public static Poe2CosmeticLooks Current => Loaded.Value;
 
-    /// <summary>The look and slot of a worn cosmetic when it fits the slot (its groups name the slot's group, or it
-    /// lists none), else null.</summary>
+    // Pet entries have no group list. Treating that as an unrestricted skin makes the panel
+    // say the pet is equipped in a slot that cannot spawn it. Leave unclassified effects alone.
+    private static bool Fits(Slot slot, Look look) => look.Pet is not null
+        ? slot.Id is PetSlot1 or PetSlot2
+        : look.Groups.Count == 0 || slot.Group < 0 || look.Groups.Contains(slot.Group);
+
+    public bool CanWear(byte slot, uint hash) =>
+        SlotOf(slot) is not { } s || Of(hash) is not { } l || Fits(s, l);
+
+    /// <summary>The known look and slot of a wearable cosmetic, else null.</summary>
     public (Slot Slot, Look Look)? Worn(byte slot, uint hash) =>
-        SlotOf(slot) is { } s && Of(hash) is { Unsupported: false } l && (l.Groups.Count == 0 || l.Groups.Contains(s.Group)) ? (s, l) : null;
+        SlotOf(slot) is { } s && Of(hash) is { Unsupported: false } l && Fits(s, l) ? (s, l) : null;
 
     /// <summary>
     /// The model's records dressed in the worn cosmetics (MicrotransactionSlot Id â†’ MtxTypes HASH32): a skin or
