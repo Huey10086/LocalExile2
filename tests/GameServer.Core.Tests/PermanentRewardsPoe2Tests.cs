@@ -50,12 +50,13 @@ public class PermanentRewardsPoe2Tests : SharedState
     }
 
     static InstanceSessionPoe2 Session(string[] flags, IReadOnlyList<ServerObjectPoe2>? objects = null, IReadOnlyList<Poe2Monster>? monsters = null,
-        bool later = true, IReadOnlyList<Poe2Areas.PlacedObject>? markers = null, List<string>? saved = null)
+        bool later = true, IReadOnlyList<Poe2Areas.PlacedObject>? markers = null, List<string>? saved = null, Poe2PassiveTree? tree = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Mana: 30, ClassRow: 6), walkSpeed: 100, itemTypes: Types,
             serverObjects: objects ?? [], monsters: monsters ?? [], questFlags: flags, quests: Quests, area: new("G2_6", 0x5a11, 20, [], Act: 2), random: new Random(3),
             onQuestFlags: all => { saved?.Clear(); saved?.AddRange(all); })
             { LaterActsTravel = later, QuestDropMarkers = markers ?? [] };
+        if (tree is not null) session.SetUpPassiveRules(tree, rules: true);
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -177,6 +178,28 @@ public class PermanentRewardsPoe2Tests : SharedState
         // Back again: the used relic stays in the altar.
         Assert.True(InWindow(s.Handle(Choose(serpent: true), 4), 0xe800));
         Assert.DoesNotContain("MedallionHyenaActive", saved);
+    }
+
+    // Live 2026-12-29: without its quest flag in the message the client dropped the node, and the window showed neither side in use.
+    [Fact]
+    public void The_tree_names_the_quest_flag_the_relics_node_needs()
+    {
+        const string flag = "MedallionsUsedMaster", unmet = "GoddessOfJusticePoweredReceivedBefore";
+        var tree = new Poe2PassiveTree(new Dictionary<ushort, Poe2PassiveTree.Node>
+        {
+            [Poe2QuestObjects.RelicNode] = new(Poe2QuestObjects.RelicNode, [], Free: true) { QuestFlag = flag },
+            [Poe2QuestObjects.JusticeNode] = new(Poe2QuestObjects.JusticeNode, [], Free: true) { QuestFlag = unmet },
+        }, new Dictionary<ushort, IReadOnlyList<int>>());
+        Assert.Equal([unmet, flag], tree.QuestFlags);
+        var s = Session(["MedallionSerpentClanHeld"], [Object(Poe2QuestObjects.RelicAltar, 210)], tree: tree);
+
+        byte[] before = s.PassivesMessage(), after = Tree(s.Handle(Choose(serpent: true), 1));
+
+        // Behind the ids, the points, the level and the class: u16 blocks, then u8 block and its bits. Only the flags the tree asks for.
+        Assert.Equal([0, 0], before[11..13]);
+        int row = Quests.FlagRow(flag)!.Value;
+        Assert.Equal([0, 1, (byte)(row >> 6), .. BitConverter.GetBytes(1UL << (row & 63)), 0], after[11..23]);
+        Assert.True(InWindow([after], 0xe800));
     }
 
     static byte[] Weigh(bool mana) => [0x02, 0xd6, 0, mana ? (byte)1 : (byte)0];

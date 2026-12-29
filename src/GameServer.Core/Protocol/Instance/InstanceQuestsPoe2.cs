@@ -23,11 +23,18 @@ public static class InstanceQuestsPoe2
     /// </summary>
     public static void WriteFlagSet(BlobWriter w, IEnumerable<int> flags)
     {
+        var blocks = Blocks(flags);
+        w.U16((ushort)blocks.Count);
+        foreach (var (block, bits) in blocks) w.U8((byte)block).U32((uint)bits).U32((uint)(bits >> 32));
+    }
+
+    /// <summary>The blocks of 64 flags that have any set, in ascending order.</summary>
+    internal static SortedDictionary<int, ulong> Blocks(IEnumerable<int> flags)
+    {
         var blocks = new SortedDictionary<int, ulong>();
         foreach (int f in flags)
             if (f >= 0 && f <= MaxFlag) blocks[f >> 6] = blocks.GetValueOrDefault(f >> 6) | 1UL << (f & 63);
-        w.U16((ushort)blocks.Count);
-        foreach (var (block, bits) in blocks) w.U8((byte)block).U32((uint)bits).U32((uint)(bits >> 32));
+        return blocks;
     }
 
     /// <summary>The bytes of <see cref="WriteFlagSet"/>.</summary>
