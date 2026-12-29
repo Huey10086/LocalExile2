@@ -27,8 +27,8 @@ public sealed partial class InstanceSessionPoe2
         IReadOnlyList<(int X, int Y)> path = [goal];
         if (PlayerGround is { } ground)
             path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, Outside(from, BodiesNear(from, now)), monster: false, player: true).Waypoints;
-        if (trialExit && _walkArea is not null) path = TrialEntrancePath(from, goal, path, BodiesNear(from, now));
         _clickHeld = true;
+        if (trialExit && _walkArea is not null) path = TrialEntrancePath(from, goal, path, BodiesNear(from, now));
         PrepareMove((int)dx, (int)dy, now);
         _clickPath = new(path.SkipWhile(p => p == from));
         return [NextClickLeg(now)];
