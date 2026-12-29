@@ -36,9 +36,10 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
         Assert.True(n >= least, $"only {n} measured");
     }
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void Flat_and_increased_defences_raise_the_items_own_and_nothing_else()
+    public void Flat_and_increased_defences_raise_the_items_own_and_nothing_else(int part, int parts)
     {
         if (!ItemWorldPoe2.Ready) return;
         var bases = new[] { "Body Armour", "Helmet", "Gloves", "Boots", "Buckler", "Focus" }.SelectMany(c => ItemWorldPoe2.Types.Values.Where(t => t.ClassName == c
@@ -56,7 +57,7 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
                 if (n++ % 3 != 0 && type.ClassName != "Body Armour") continue;
                 cases.Add((type, mod, rolled, of));
             }
-        Parallel.ForEach(cases, new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(cases, part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
             {
                 var (type, mod, rolled, of) = c;
                 var other = type.ClassName == "Body Armour" ? ItemWorldPoe2.Plain("Helmet") : belt;
@@ -68,7 +69,7 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
                 var actual = (Sheet(s, Poe2CharacterStats.Armour), Sheet(s, Poe2CharacterStats.EvasionRating), s.Sheet.MaximumEnergyShield);
                 if (actual != expected) lock (faults) faults.Add($"{mod.Id} {string.Join(",", rolled.Values)} on {type.Name}: {actual} instead of {expected}");
             });
-        Report(faults, n, 1000);
+        Report(faults, n, 1000);                         // of the whole list
     }
 
     [Fact]
@@ -83,7 +84,7 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
 
         var mace = ItemWorldPoe2.Plain("One Hand Mace");
         foreach (double roll in new[] { 0, 0.999999 })
-            Assert.Equal(Nearest((roll == 0 ? mace.Weapon!.MinimumDamage : mace.Weapon!.MaximumDamage) * 1.2), Hit(mace, [], roll, quality: 20).Damage);
+            Assert.Equal(PlainAttackPoe2.Of(Nearest((roll == 0 ? mace.Weapon!.MinimumDamage : mace.Weapon!.MaximumDamage) * 1.2)), Hit(mace, [], roll, quality: 20).Damage);
     }
 
     static (int Damage, double Seconds, InstanceSessionPoe2 Session) Hit(Poe2Items.ItemType weapon, SavedMod[] mods, double roll, int quality = 0, SavedItem[]? more = null, Poe2Monsters.LevelStats? stats = null)
@@ -113,15 +114,16 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
                 && (t.Implicits ?? []).All(i => i.Stats.Length == 0)).MaxBy(t => t.DropLevel);
             if (weapon is null) continue;
             var (plainLow, plainHigh) = (Hit(weapon, [], 0).Damage, Hit(weapon, [], 0.999999).Damage);
-            if ((plainLow, plainHigh) != (weapon.Weapon!.MinimumDamage, weapon.Weapon.MaximumDamage))
+            double share = PlainAttackPoe2.Share(weapon, 100);     // what the attack deals of each type
+            if ((plainLow, plainHigh) != (Nearest(weapon.Weapon!.MinimumDamage * share), Nearest(weapon.Weapon.MaximumDamage * share)))
                 faults.Add($"{weapon.Name} plain: {plainLow}-{plainHigh} instead of {weapon.Weapon.MinimumDamage}-{weapon.Weapon.MaximumDamage}");
             Parallel.ForEach(Rolls(id => id == "local_physical_damage_+%" || id.StartsWith("local_minimum_added_", StringComparison.Ordinal)).ToList(), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
             {
                 var (mod, rolled, of) = c;
                 if (mod.Stats.Any(st => st.Id.StartsWith("local_") && !st.Id.Contains("added") && st.Id is not "local_physical_damage_+%" and not "local_accuracy_rating")) return;
                 Interlocked.Increment(ref n);
-                int Expected(int own, string end) => WholeItemsPoe2.Client(own + of($"local_{end}_added_physical_damage"), 0, of("local_physical_damage_+%"))
-                    + types.Skip(1).Sum(t => of($"local_{end}_added_{t}_damage"));
+                int Expected(int own, string end) => Nearest(WholeItemsPoe2.Client(own + of($"local_{end}_added_physical_damage"), 0, of("local_physical_damage_+%")) * (float)share)
+                    + types.Skip(1).Sum(t => Nearest(of($"local_{end}_added_{t}_damage") * (float)share));     // the client's single precision: 275 x 3.62 is 995
                 var expected = (Expected(weapon.Weapon.MinimumDamage, "minimum"), Expected(weapon.Weapon.MaximumDamage, "maximum"));
                 var actual = (Hit(weapon, [rolled], 0).Damage, Hit(weapon, [rolled], 0.999999).Damage);
                 if (actual != expected) lock (faults) faults.Add($"{mod.Id} {string.Join(",", rolled.Values)} on {weapon.Name}: {actual} instead of {expected}");
@@ -300,6 +302,17 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
         Assert.True(Fires((milliseconds + 2) / 1000.0));
     }
 
+    // A crossbow without a reload time in the data loads in a fixed time that no speed changes; the first weapon of a class had none.
+    [Fact]
+    public void Every_crossbow_that_loads_has_its_reload_time()
+    {
+        if (!ItemWorldPoe2.Ready) return;
+        var crossbows = ItemWorldPoe2.Types.Values.Where(t => t.ClassName == "Crossbow" && t.Weapon is not null).ToList();
+        Assert.True(crossbows.Count > 30);
+        Assert.Equal(["Trarthan Cannon"], crossbows.Where(t => t.Weapon!.ReloadMs <= 0).Select(t => t.Name));     // "Cannot load or fire Ammunition"
+        Assert.Equal(800, crossbows.Single(t => t.Name == "Makeshift Crossbow").Weapon!.ReloadMs);
+    }
+
     // "+8 to Weapon Range" and the corruption's percentage: the weapon's reach, and how far off the player stops to strike.
     [Fact]
     public void Weapon_range_is_reach()
@@ -337,14 +350,16 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
         string[] types = ["physical", "fire", "cold", "lightning", "chaos"];
         var (mace, ring) = (ItemWorldPoe2.Plain("One Hand Mace"), ItemWorldPoe2.Plain("Ring"));
         int Strike(SavedMod[] mods, double roll) => Hit(mace, [], roll, more: [ItemWorldPoe2.Item(ring, mods) with { InventoryId = Row(ring) }]).Damage;
-        var (low, high) = (Strike([], 0), Strike([], 0.999999));
+        // The attack deals its share of each type, the mace's physical damage together with the ring's.
+        Assert.Equal((PlainAttackPoe2.Of(mace.Weapon!.MinimumDamage), PlainAttackPoe2.Of(mace.Weapon.MaximumDamage)), (Strike([], 0), Strike([], 0.999999)));
         var faults = new List<string>();
         int n = 0;
         foreach (var (mod, rolled, of) in Rolls(id => id.StartsWith("attack_minimum_added_", StringComparison.Ordinal)))
         {
             if (mod.Stats.Any(s => !s.Id.StartsWith("attack_", StringComparison.Ordinal) || !s.Id.Contains("_added_"))) continue;
             n++;
-            var expected = (low + types.Sum(t => of($"attack_minimum_added_{t}_damage")), high + types.Sum(t => of($"attack_maximum_added_{t}_damage")));
+            int Expected(int own, string end) => types.Sum(t => PlainAttackPoe2.Of((t == "physical" ? own : 0) + of($"attack_{end}_added_{t}_damage")));
+            var expected = (Expected(mace.Weapon.MinimumDamage, "minimum"), Expected(mace.Weapon.MaximumDamage, "maximum"));
             var actual = (Strike([rolled], 0), Strike([rolled], 0.999999));
             if (actual != expected) faults.Add($"{mod.Id} {string.Join(",", rolled.Values)}: {actual} instead of {expected}");
         }
@@ -370,8 +385,8 @@ public class ItemStatLocalPoe2Tests(ITestOutputHelper output)
                     SavedMod[] weapon = [ItemWorldPoe2.With(("local_minimum_added_fire_damage", 50), ("local_maximum_added_fire_damage", 50)), .. local ? new[] { rolled } : []];
                     var (damage, _, s) = Hit(mace, weapon, 0.999999, more: local ? [] : [ItemWorldPoe2.Item(ring, [rolled]) with { InventoryId = Row(ring) }]);
                     var left = s.LeechLeft;
-                    double expected = (damage - 50) * of(stat) / 10_000.0, actual = pool == "life" ? left.Life : left.Mana;
-                    if (damage != mace.Weapon!.MaximumDamage + 50 || Math.Abs(actual - expected) > 1e-6 || (pool == "life" ? left.Mana : left.Life) != 0)
+                    double expected = (damage - PlainAttackPoe2.Of(50)) * of(stat) / 10_000.0, actual = pool == "life" ? left.Life : left.Mana;
+                    if (damage != PlainAttackPoe2.Of(mace.Weapon!.MaximumDamage) + PlainAttackPoe2.Of(50) || Math.Abs(actual - expected) > 1e-6 || (pool == "life" ? left.Mana : left.Life) != 0)
                         faults.Add($"{mod.Id} {string.Join(",", rolled.Values)}: {left} of {damage} instead of {expected}");
                 }
         Report(faults, n, 16);

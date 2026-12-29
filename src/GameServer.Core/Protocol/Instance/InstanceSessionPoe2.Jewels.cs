@@ -9,9 +9,10 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? SocketJewel(InstanceGemsPoe2.SocketClick click)
     {
         var worn = EquipmentOf(click.InventoryId);
-        var inventory = worn ?? (click.InventoryId == _mainInventory.InventoryId ? _mainInventory : null);
+        var inventory = worn ?? (IsBag(click.InventoryId) ? _mainInventory : null);
         if (inventory?.Find(click.ItemId) is not { } host
-            || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type) || !Poe2Items.IsBejewelled(type, host.Item)) return null;
+            || !_itemTypesByHash.TryGetValue(host.Item.TypeHash, out var type)
+            || !Poe2Items.IsBejewelled(type, host.Item) && host.Item.Sockets.ElementAtOrDefault((int)Math.Min(click.Socket, int.MaxValue))?.Colour != Poe2Items.JewelSocketColour) return null;
         // "Mirrored copies cannot be modified": a copy's jewels are its own for good (inferred for its sockets), else each
         // Mirror would hand out the jewels again.
         if (host.Item.Mirrored || click.Socket >= host.Item.Sockets.Count) return [];

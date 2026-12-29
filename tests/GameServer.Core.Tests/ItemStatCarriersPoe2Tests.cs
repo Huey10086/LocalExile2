@@ -63,9 +63,10 @@ public class ItemStatCarriersPoe2Tests(ITestOutputHelper output) : SharedState
         Assert.True(checkedCount >= least, $"only {checkedCount} checked");
     }
 
-    [Fact]
+    [Theory]
+    [InParts(4)]
     [Trait("Speed", "Slow")]
-    public void Every_affix_and_corruption_of_equipment()
+    public void Every_affix_and_corruption_of_equipment(int part, int parts)
     {
         if (!ItemWorldPoe2.Ready) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -74,7 +75,7 @@ public class ItemStatCarriersPoe2Tests(ITestOutputHelper output) : SharedState
         var anyBase = ItemWorldPoe2.Types.Values.Where(t => Poe2Items.IsGeneralGearBase(t) && Item.CanSerialize(t.Components)).ToList();
         var faults = new List<string>();
         int n = 0;
-        foreach (var mod in ItemWorldPoe2.Mods.Mods.Where(m => m.Domain is Poe2ModTable.ItemDomain or Poe2ModTable.DesecratedDomain && m.Stats.Count > 0))
+        foreach (var mod in InPartsAttribute.Of(ItemWorldPoe2.Mods.Mods.Where(m => m.Domain is Poe2ModTable.ItemDomain or Poe2ModTable.DesecratedDomain && m.Stats.Count > 0), part, parts))
         {
             bool Takes(Poe2Items.ItemType t) => mod.SpawnWeights.FirstOrDefault(w => w.Tag == "default" || t.Tags?.Contains(w.Tag) == true).Weight > 0
                 || mod.Essences?.Any(e => e.Classes.Contains(t.ClassName)) == true;
@@ -87,7 +88,8 @@ public class ItemStatCarriersPoe2Tests(ITestOutputHelper output) : SharedState
                 if (Check($"{mod.Id} ({(high ? "highest" : "lowest")})", type, ItemWorldPoe2.Item(type, [new(mod.Hash, values)]), mod.Stats.Select((s, i) => (s.Id, values[i]))) is { } fault) faults.Add(fault);
             }
         }
-        Assert_(faults, n, 3000);
+        Assert_(faults, n, 1);
+        if (InPartsAttribute.Together(nameof(Every_affix_and_corruption_of_equipment), part, parts, n) is { } all) Assert.True(all[0] >= 3000, $"only {all[0]} checked");
     }
 
     [Fact]
@@ -135,8 +137,9 @@ public class ItemStatCarriersPoe2Tests(ITestOutputHelper output) : SharedState
         Assert_(faults, n, 700);
     }
 
-    [Fact]
-    public void Every_rune_soul_core_and_idol_in_every_kind_of_item_it_is_for()
+    [Theory]
+    [InParts(3)]
+    public void Every_rune_soul_core_and_idol_in_every_kind_of_item_it_is_for(int part, int parts)
     {
         if (!ItemWorldPoe2.Ready) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -152,7 +155,7 @@ public class ItemStatCarriersPoe2Tests(ITestOutputHelper output) : SharedState
                 var effects = rune.Socketable!.Effects.Where(e => e.ItemClasses.Contains(host.ItemClass ?? -1) || e.Category == "All"
                     || e.Category == "Martial Weapon" && martial || e.Category == "Armour" && armour).ToList();
                 if (effects.Count == 0) continue;
-                n++;
+                if (n++ % parts != part) continue;       // the count is of the whole list
                 if (Check($"{rune.Name} as {string.Join(" and ", effects.Select(e => e.Category))}", host, ItemWorldPoe2.Item(host, sockets: [rune.Hash]),
                     effects.SelectMany(e => e.Stats).Select(s => (s.Id, s.Value))) is { } fault) faults.Add(fault);
             }

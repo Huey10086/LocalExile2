@@ -288,7 +288,7 @@ public class CraftingPoe2TestsForesight
     public void A_jewel_put_in_or_taken_out_ends_the_foresight()
     {
         // The two socket clicks changed places with 1.0 (JewelSocketsPoe2Tests).
-        static byte[] Click(bool place, uint id) => Convert.FromHexString(place == Poe2Build.Is100
+        static byte[] Click(bool place, uint id) => Convert.FromHexString(place
             ? $"003900{Main:X8}{id:X8}00000001FF0000" : $"003800{Main:X8}{id:X8}0000000100FF0000");
         foreach (bool place in new[] { true, false })
         {
@@ -381,7 +381,7 @@ public class CraftingPoe2TestsForesight
         Assert.Equal([(1, true), (2, false), (3, false)], parts.Select(p => InstanceForesightPoe2.Read(p)!).Select(r => ((int)r.Number, r.Use is not null)));
         Assert.Equal(new InstanceItemsPoe2.UseOn(1, 2, 3, 4), InstanceForesightPoe2.Read(parts[0])!.Use);
         Assert.Null(InstanceForesightPoe2.Read(parts[0].AsSpan()[..^1]));
-        Assert.Equal((0x2ef, 0x2f0, 0x2f1, 0x2f2), (Poe2WireIds.Client100.ToWire(InstanceForesightPoe2.RequestId), Poe2WireIds.Client100.ToWire(InstanceForesightPoe2.TwoItemRequestId),
-            Poe2WireIds.Client100.ToWire(InstanceForesightPoe2.TypeRequestId), Poe2WireIds.Client100.ToWire(InstanceForesightPoe2.ResultId)));
+        Assert.Equal((0x2ef, 0x2f0, 0x2f1, 0x2f2), (Poe2WireIds.Client.ToWire(InstanceForesightPoe2.RequestId), Poe2WireIds.Client.ToWire(InstanceForesightPoe2.TwoItemRequestId),
+            Poe2WireIds.Client.ToWire(InstanceForesightPoe2.TypeRequestId), Poe2WireIds.Client.ToWire(InstanceForesightPoe2.ResultId)));
     }
 }

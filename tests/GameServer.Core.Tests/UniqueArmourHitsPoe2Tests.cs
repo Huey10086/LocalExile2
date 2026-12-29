@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 /// client has a calculator its result (scripts/re/poe2/client_calc.py) is the one expected.</summary>
 public class UniqueArmourHitsPoe2Tests
 {
-    internal static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    internal static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     internal static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     // Space, the dodge roll (SprintPoe2Tests).
     internal static readonly byte[] DodgeUse = Convert.FromHexString("01A500000001030400FF0000000007FFFFFFE8");

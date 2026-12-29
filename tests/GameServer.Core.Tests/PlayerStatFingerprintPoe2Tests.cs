@@ -13,7 +13,7 @@ public class PlayerStatFingerprintPoe2Tests(ITestOutputHelper output)
     [Fact]
     public void Every_node_stat_is_measured()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || Environment.GetEnvironmentVariable("Game_POE2_STAT_FINGERPRINT_OUT") is not { } file) return;
+        if (!PresetWorldPoe2.Ready || Environment.GetEnvironmentVariable("Game_POE2_STAT_FINGERPRINT_OUT") is not { } file) return;
         var stats = Environment.GetEnvironmentVariable("Game_POE2_STAT_FINGERPRINT_ONLY") is { } only
             ? File.ReadAllLines(only).Where(l => l.Length > 0).ToList()
             : [.. Enumerable.Range(4, 65500).Select(id => PresetWorldPoe2.Passives.Find((ushort)id)).Where(n => n is { Keystone: false })

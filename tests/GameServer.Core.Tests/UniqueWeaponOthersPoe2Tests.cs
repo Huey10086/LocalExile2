@@ -15,7 +15,7 @@ public class UniqueWeaponOthersPoe2Tests : SharedState
     // What the weapons trigger is off until a client has shown it.
     public UniqueWeaponOthersPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(',', InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static void Play(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 1 / 60.0) s.Tick(t); }
     static uint Slot(int k) => InstanceGemsPoe2.GemSkillId(k);
 
@@ -202,7 +202,7 @@ public class UniqueWeaponOthersPoe2Tests : SharedState
             else if (t >= 2 + left.Count) left.Add(100.0 * life / most);
         }
         // 6 % in the first second, each later one half more; a quarter more in 1.0.1, so it lives two seconds longer.
-        double[] shares = Protocol.Poe2Build.Is101 ? [94, 86.5, 77.125, 65.406, 50.758, 32.447, 9.559] : [94, 85, 71.5, 51.25, 20.875];
+        double[] shares = [94, 86.5, 77.125, 65.406, 50.758, 32.447, 9.559];
         Assert.Equal(shares.Length, left.Count);
         foreach (var (expected, k) in shares.Select((v, k) => (v, k))) Assert.InRange(left[k], expected - Rounded(k), expected + Rounded(k));
         // The life is whole: a small husk's loss is rounded each second.
@@ -323,10 +323,11 @@ public class UniqueWeaponOthersPoe2Tests : SharedState
         var other = ItemWorldPoe2.Plain("Crossbow");
         Assert.True(Lost(Armed(other), Slot(0), 3, 1.5) > 0);
         Assert.Equal(0, Lost(Armed(cannon), Slot(0), 3, 1.5));
-        // The grenade: 65 % of the weapon's damage, a second and a half after it is thrown.
+        // The grenade: 65 % of the weapon's damage at its first level, here what the character's level gives it, a second and a half after it is thrown.
         var w = cannon.Weapon!;
         int one = Lost(Armed(cannon), Poe2StartingSkills.WeaponAttackId, 1, 4);
-        Assert.InRange(one, w.MinimumDamage * 0.65 - 1, w.MaximumDamage * 0.65 + 1);
+        double part = PlainAttackPoe2.Share("MeleeGrenadeLauncherPlayer", 100);
+        Assert.InRange(one, w.MinimumDamage * part - 1, w.MaximumDamage * part + 1);
         Assert.Equal(0, Lost(Armed(cannon), Poe2StartingSkills.WeaponAttackId, 1, 1.4));
         // As it is delivered: refused until the real client was seen to survive the throw (InstanceSessionPoe2.ChargeNeeds.cs).
         var delivered = Armed(cannon);

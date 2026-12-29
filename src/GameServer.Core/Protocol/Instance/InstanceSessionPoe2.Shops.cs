@@ -87,8 +87,31 @@ public sealed partial class InstanceSessionPoe2
     {
         _sold.AddRange(sold.Select(s => s with { Item = s.Item with { Price = [] } }));
         if (_sold.Count > BuybackLimit) _sold.RemoveRange(0, _sold.Count - BuybackLimit);
-        return _shopOpen && BuybackChange() is { } change ? [change] : [];
+        if (!_shopOpen) return [];
+        // Recorded (28 Dec, 1.0.1, 52 windows): the window lists the Buyback grid only once something was sold, and comes again with every sale.
+        bool listed = _shopIds.Contains(InstanceNpcsPoe2.BuybackTabId);
+        if (listed && !Poe2Shops.Recorded) return BuybackChange() is { } change ? [change] : [];
+        List<byte[]> sent = [];
+        if (!listed) sent.Add(AddBuyback());
+        if (BuybackChange() is { } laid) sent.Add(laid);
+        sent.Add(ShopWindowMessage());
+        return sent;
     }
+
+    // The open window's inventories and named tabs, and how many tabs it numbers itself.
+    private List<uint> _shopIds = [];
+    private List<InstanceNpcsPoe2.ShopTab> _shopTabs = [];
+    private int _shopUnnamed;
+
+    private byte[] AddBuyback()
+    {
+        _shopRevisions[InstanceNpcsPoe2.BuybackTabId] = 0;
+        _shopIds.Add(InstanceNpcsPoe2.BuybackTabId);
+        return InstanceInventoriesPoe2.AddInventory(InstanceNpcsPoe2.BuybackTabId, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
+    }
+
+    private byte[] ShopWindowMessage() =>
+        InstanceNpcsPoe2.ShopWindow(_talkingTo, _shopOpen ? _shopRow : (ushort)0, _shopIds, _shopTabs, unnamed: _shopUnnamed);
 
     // The Buyback tab's contents, newest first, each at the gold paid: its old lines leave the window and every sold
     // item comes back under a new shop item id (one 0xde with the inventory's next revision). Null without gold's type.
@@ -172,8 +195,11 @@ public sealed partial class InstanceSessionPoe2
         _shopOpen = _itemTypes.TryGetValue(Poe2Items.GoldCoin, out var gold);
         _shopRow = Poe2Shops.ShopRow(_objects[npc].TypePath);
         var tabs = _shopOpen ? StockOf(_objects[npc].TypePath) : [];
-        var ids = new List<uint>();
-        var windowTabs = new List<InstanceNpcsPoe2.ShopTab>();
+        _shopIds = [];
+        _shopTabs = [];
+        // Recorded: only a gambler's tabs have names (the client's own strings), a weapon or caster vendor's the client numbers.
+        bool named = !(Poe2Shops.Recorded && _shopOpen && tabs.All(t => t.ClientString is null));
+        _shopUnnamed = named ? 0 : tabs.Count;
         for (int t = 0; t < tabs.Count; t++)
         {
             uint tab = InstanceNpcsPoe2.FirstShopTabId + (uint)t;
@@ -183,7 +209,9 @@ public sealed partial class InstanceSessionPoe2
             {
                 // A base the item table no longer has is not shown and stays in the stock, for a table that has it again.
                 if (!_itemTypes.TryGetValue(offer.TypeId, out var type)) continue;
-                if (grid.FreeCell(type.Width, type.Height) is not { } cell) break;   // the tab is full
+                // Recorded: the Scroll of Wisdom in the corner, the rest column by column.
+                if ((Poe2Shops.Recorded ? offer is { Restock: true, TypeId: Poe2Shops.ScrollOfWisdom } && items.Count == 0 ? ((byte)(InstanceNpcsPoe2.ShopTabSlot.Width - 1), (byte)0)
+                    : grid.FreeCellByColumn(type.Width, type.Height) : grid.FreeCell(type.Width, type.Height)) is not (byte X, byte Y) cell) break;   // the tab is full
                 var priced = Poe2Shops.Priced(type, offer, gold!);
                 grid.Restore(priced, type.Width, type.Height, cell.X, cell.Y);
                 uint itemId = _nextShopItemId++;
@@ -191,22 +219,20 @@ public sealed partial class InstanceSessionPoe2
                 _shop[itemId] = new(tab, itemId, cell.X, cell.Y, offer, type, priced);
             }
             _shopRevisions[tab] = 1;
-            ids.Add(tab);
+            _shopIds.Add(tab);
             // Colour 0: the tab bar's default. A tab with a ClientStrings row (the gamble's) goes with an empty name, so the
             // window shows the row's text.
-            windowTabs.Add(tabs[t].ClientString is uint row ? new(0, "", ClientString: row) : new(0, tabs[t].Name));
+            if (named) _shopTabs.Add(tabs[t].ClientString is uint row ? new(0, "", ClientString: row) : new(0, tabs[t].Name));
             yield return InstanceInventoriesPoe2.AddInventory(tab, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
             yield return InstanceInventoriesPoe2.InventoryChange(tab, 1, [], items, InstanceNpcsPoe2.ShopManager);
         }
-        if (_shopOpen)
+        if (_shopOpen && (!Poe2Shops.Recorded || _sold.Count > 0))
         {
-            _shopRevisions[InstanceNpcsPoe2.BuybackTabId] = 0;
-            ids.Add(InstanceNpcsPoe2.BuybackTabId);
-            yield return InstanceInventoriesPoe2.AddInventory(InstanceNpcsPoe2.BuybackTabId, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
+            yield return AddBuyback();
             yield return BuybackChange()!;
         }
         // The NPCShop row (wave 71: G1_Weapons / G1_Magic / G1_Gamble; wave 99: the later acts' own), 0 without stock.
-        yield return InstanceNpcsPoe2.ShopWindow(_talkingTo, _shopOpen ? _shopRow : (ushort)0, ids, windowTabs);
+        yield return ShopWindowMessage();
     }
 
     // Câ†’S 0xa9 / 0xad: a shop line bought. A supplies line stays (sent again, as PoE1's gem vendors replenish); a rolled
@@ -220,7 +246,7 @@ public sealed partial class InstanceSessionPoe2
             VendorLog?.Invoke($"{what}: refused, {(_talkingTo == 0 ? "no vendor open" : $"not a line of the window ({_shop.Count} lines)")}");
             return [];
         }
-        if (inventory is uint into && into != _mainInventory.InventoryId)
+        if (inventory is uint into && !IsBag(into))
         {
             VendorLog?.Invoke($"{what}: refused, not the main inventory (0x{_mainInventory.InventoryId:x})");
             return [];
@@ -254,7 +280,7 @@ public sealed partial class InstanceSessionPoe2
             gamble = true;
         }
         item ??= Poe2Shops.Create(line.Type, line.Offer with { Stack = pieces });
-        byte[]? change = inventory is not null ? PlaceBought(item, type, x, y) : null;
+        byte[]? change = inventory is not null ? PlaceBought(BagOf(inventory.Value), item, type, x, y) : null;
         change ??= _mainInventory.Add(item, type.Width, type.Height, type.MaxStack);
         if (change is null)
         {
@@ -300,11 +326,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A bought item into the cell chosen: a free one, or onto a stack of its type with room for all of it. Null elsewhere
     // (nothing changes; it then goes to the first place free).
-    private byte[]? PlaceBought(Item item, Poe2Items.ItemType type, byte x, byte y)
+    private byte[]? PlaceBought(Poe2Inventory bag, Item item, Poe2Items.ItemType type, byte x, byte y)
     {
-        var under = _mainInventory.Overlaps(x, y, type.Width, type.Height);
+        var under = bag.Overlaps(x, y, type.Width, type.Height);
         bool fits = under.Count == 0 || under.Count == 1 && under[0].Item.TypeHash == item.TypeHash && under[0].Item.StackSize + item.StackSize <= type.MaxStack;
-        return fits ? _mainInventory.Place(item, type.Width, type.Height, x, y, type.MaxStack)?.Change : null;
+        return fits ? bag.Place(item, type.Width, type.Height, x, y, type.MaxStack)?.Change : null;
     }
 
     // C→S 0xab (1.0's wire 0xb8, a Ctrl + click), static and not seen live: a line of the open window at the first free
@@ -313,7 +339,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> BuyQuantity(ReadOnlySpan<byte> message)
     {
         if (InstanceNpcsPoe2.ReadBuyQuantity(message) is { } buy)
-            return BuyFromShop(buy.ItemId, buy.InventoryId == _mainInventory.InventoryId ? null : buy.InventoryId, 0, 0, buy.Count);
+            return BuyFromShop(buy.ItemId, IsBag(buy.InventoryId) ? null : buy.InventoryId, 0, 0, buy.Count);
         VendorLog?.Invoke($"buy with Ctrl: not understood, nothing bought: {Convert.ToHexString(message)}");
         return [];
     }

@@ -303,7 +303,7 @@ public class UniqueArmourFormsPoe2Tests : SharedState
         var sent = ((IEnumerable<byte[]>)WornStats.Call(with.S, "WaypointsCounted")!).ToList();
         Assert.Equal(with.Armour + 10, with.S.PlayerArmour(0.7), 6);
         Assert.NotEmpty(sent);
-        Assert.Contains((Protocol.Poe2Build.Stat(0x6b93), waypoints + 1), ((PlayerObjectPoe2)Field(with.S, "_player")).Stats!);
+        Assert.Contains((0x6b97u, waypoints + 1), ((PlayerObjectPoe2)Field(with.S, "_player")).Stats!);
         Assert.Empty((IEnumerable<byte[]>)WornStats.Call(without.S, "WaypointsCounted")!);
     }
 

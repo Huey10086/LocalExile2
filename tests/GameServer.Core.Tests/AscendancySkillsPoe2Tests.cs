@@ -11,7 +11,7 @@ public class AscendancySkillsPoe2Tests : SharedState
 {
     const ushort MirageDeadeye = 5817, DemonForm = 25239;
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static byte[] Refund(ushort node) => new LoginWriter().U16(InstancePassivesPoe2.RefundId).U8(0).U16(node).U8(0).ToArray();
 
@@ -150,7 +150,6 @@ public class AscendancySkillsPoe2Tests : SharedState
     [Fact]
     public void The_skill_ids_are_those_of_the_clients_own_inventory()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         for (int cell = 0; cell < InstanceGemsPoe2.AscendancySkillCount; cell++)
         {
             uint id = InstanceGemsPoe2.GemSkillId(InstanceGemsPoe2.FirstAscendancySlot + cell);

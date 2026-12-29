@@ -138,8 +138,8 @@ public class JewelStatsPoe2Tests : SharedState
             var attack = AttackPoe2.Of(skill)!;
             Assert.Equal((192, 358), (attack.MinimumDamage, attack.MaximumDamage));
             Assert.Equal(160, stats[Poe2StartingSkills.MainHandMinimumPhysicalDamage]);
-            Assert.Equal(16, stats[Poe2Build.Is100 ? 0x104u : 0x103u]);
-            Assert.Equal(30, stats[Poe2Build.Is100 ? 0x101u : 0x100u]);
+            Assert.Equal(16, stats[0x104u]);
+            Assert.Equal(30, stats[0x101u]);
             Assert.Equal(17, session.CombatStats(0)["base_maximum_life"]);
 
             var support = new SkillModifiers { NoDamage = DamageTypeSet.Fire };

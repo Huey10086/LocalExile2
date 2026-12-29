@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponMeasuredPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly (string, int) NoCritical = ("critical_strike_chance_+%", -100);
 
     static string WeaponOf(int wieldable) => PresetWorldPoe2.Items.Values.Where(t => t.Wieldable == wieldable && Poe2Items.IsGearBase(t)).OrderBy(t => t.DropLevel).ThenBy(t => t.Row).First().Id;
@@ -30,7 +30,7 @@ public class UniqueWeaponMeasuredPoe2Tests : SharedState
         if (Off) return;
         (string, int)[] big = [("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000)];
         double none = Hit(null, big).Hit;
-        Assert.Equal(none * 1.5, Hit(null, [.. big, (stat, 50)]).Hit, 1.01);
+        Assert.Equal(none * 1.5, Hit(null, [.. big, (stat, 50)]).Hit, 2.01);     // two types, each in whole points before and after the roll
         Assert.Equal(Hit(null, [.. big, (plain, 50)]).Hit, Hit(null, [.. big, (stat, 50)]).Hit);
         Assert.Equal(Hit("FireballPlayer").Hit, Hit("FireballPlayer", (stat, 50)).Hit);
     }

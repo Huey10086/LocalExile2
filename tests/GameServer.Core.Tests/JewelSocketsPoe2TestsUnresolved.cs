@@ -74,7 +74,7 @@ public sealed class JewelSocketsPoe2TestsUnresolved : IDisposable
     static byte[] Put(uint inventory, uint id, uint socket, string skill = "FF0000") => Click(true, inventory, id, socket, skill);
     static byte[] Take(uint inventory, uint id, uint socket, string skill = "FF0000") => Click(false, inventory, id, socket, skill);
     static byte[] Click(bool place, uint inventory, uint id, uint socket, string skill) => Convert.FromHexString(
-        place == Poe2Build.Is100 ? $"003900{inventory:X8}{id:X8}{socket:X8}{skill}" : $"003800{inventory:X8}{id:X8}{socket:X8}00{skill}");
+        place ? $"003900{inventory:X8}{id:X8}{socket:X8}{skill}" : $"003800{inventory:X8}{id:X8}{socket:X8}00{skill}");
     static byte[] UseOn(uint item, uint inventory, uint target) => Convert.FromHexString($"008F00{Main:X8}{item:X8}{inventory:X8}{target:X8}");
     static uint IdOf(InstanceSessionPoe2 session, Poe2Items.ItemType type) => session.MainInventory.Single(e => e.Item.TypeHash == type.Hash).Id;
     static string Json(object? value) => JsonSerializer.Serialize(value);

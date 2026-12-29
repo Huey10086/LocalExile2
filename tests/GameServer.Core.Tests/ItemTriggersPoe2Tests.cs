@@ -13,7 +13,7 @@ public class ItemTriggersPoe2Tests : SharedState
     // What an item grants or triggers and no client has seen is closed unless Game_POE2_UNTRIED names it; these tests open it.
     public ItemTriggersPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(",", InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
 
     static Poe2Monster Still(int x, uint life = 10_000_000) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
         new MonsterObjectPoe2(x, 200, life, MonsterObjectPoe2.BaseComponents)) { LevelStats = new(60, 1000, 0, 0, 0, 0, 0) };
@@ -190,7 +190,7 @@ public class ItemTriggersPoe2Tests : SharedState
         Run(s, 2.95, 3.1);
         Assert.InRange(s.MonsterLife(0), Full - 2 * high, Full - 2 * low);
 
-        // It chains over 40 units, 36.8 cells: farther than a chain without a distance of its own.
+        // It chains over 40 cells: farther than a chain without a distance of its own.
         var wide = Coil(true, 210, 244, 300);
         wide.OnPlayerDamageTaken(DamageType.Lightning, threshold, 1);
         Run(wide, 1, 1.1);

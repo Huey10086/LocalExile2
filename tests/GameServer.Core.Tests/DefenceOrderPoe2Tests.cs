@@ -161,7 +161,6 @@ public class DefenceOrderPoe2Tests
     [Fact]
     public void The_client_is_told_a_monsters_resistances_and_what_an_exposure_makes_of_them()
     {
-        if (!Poe2Build.Is100) return;
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 1000, Mana: 500), monsters: [Monster(MonsterRarity.Rare)], random: new Random(1)) { CombatRules = true };
         byte[] Told(params (uint, int)[] stats) => InstanceCombatPoe2.StatsUpdate(s.MonsterId(0), stats);
         bool Has(IEnumerable<byte[]> sent, byte[] message) => sent.Any(m => m.AsSpan().SequenceEqual(message));

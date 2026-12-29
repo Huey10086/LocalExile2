@@ -13,7 +13,7 @@ public class UniqueWeaponSurgesPoe2Tests : SharedState
     // What the weapons trigger is off until a client has shown it.
     public UniqueWeaponSurgesPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(',', InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const string OfCharge = "gain_X_instilling_chaos_when_any_charge_is_consumed", Lances = "spear_skills_inflict_bloodstone_lance_on_hit";
 
     static void Play(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 1 / 60.0) s.Tick(t); }
@@ -80,7 +80,7 @@ public class UniqueWeaponSurgesPoe2Tests : SharedState
             return (100_000_000 - s.MonsterLife(1), s.Surges(4).Chaos);
         }
         var plain = With("Spire of Ire", required, "SpearThrowPlayer", CharacterClass.Huntress, ItemWorldPoe2.Dummies(null, (203, 200)), (OfCharge, 2));
-        double hit = ItemWorldPoe2.Attack(plain, 1, x: 203).Damage;
+        double hit = ItemWorldPoe2.Attack(plain, 1, x: 203).Damage / PlainAttackPoe2.Grown;     // the weapon's
         var with = Thrown(2);
         Assert.Equal(hit * share, with.Beside, 1.51);
         Assert.Equal(1, with.Left);     // one projectile takes one

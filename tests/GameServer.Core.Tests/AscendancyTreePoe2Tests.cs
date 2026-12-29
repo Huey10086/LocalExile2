@@ -11,7 +11,7 @@ public class AscendancyTreePoe2Tests
 {
     static readonly string[] AllPoints = ["AscendancyPoints1", "AscendancyPoints2", "AscendancyPoints3", "AscendancyPoints4"];
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2PassiveTree Tree => PresetWorldPoe2.PassiveTree;
     static Poe2Passives Nodes => PresetWorldPoe2.PassiveNodes;
 

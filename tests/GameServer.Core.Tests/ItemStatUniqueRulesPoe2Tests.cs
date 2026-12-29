@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatUniqueRulesPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static readonly (string, int)[] Large = [("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000)];
     static readonly (string, int) Never = ("critical_strike_chance_+%", -100);
@@ -375,7 +375,7 @@ public class ItemStatUniqueRulesPoe2Tests : SharedState
             return ItemWorldPoe2.Attack(s, 1).Damage;
         }
         Assert.Equal(Hit(false, 0), Hit(false, 50), 0.01);
-        Assert.Equal(500, Hit(true, 50) - Hit(true, 0), 2.0);
+        Assert.Equal(500 * PlainAttackPoe2.Grown, Hit(true, 50) - Hit(true, 0), 2.0);
     }
 
     [Fact]
@@ -390,7 +390,7 @@ public class ItemStatUniqueRulesPoe2Tests : SharedState
             return ((System.Collections.IEnumerable)SkillsEastWorldPoe2.Field(s, "_leech")!).Cast<object>().Sum(l => (double)l.GetType().GetField("PerSecond")!.GetValue(l)!);
         }
         double plain = Leeched("cold");
-        Assert.InRange(Leeched("cold", (Stat, 1)) - plain, 40, 101);     // 10 % of a thousand, less the level's leech resistance
+        Assert.InRange((Leeched("cold", (Stat, 1)) - plain) / PlainAttackPoe2.Grown, 40, 101);     // 10 % of a thousand and its share, less the level's leech resistance
         Assert.Equal(Leeched("fire"), Leeched("fire", (Stat, 1)), 1e-6);
     }
 
@@ -514,7 +514,7 @@ public class ItemStatUniqueRulesPoe2Tests : SharedState
         double plain = Hit();
         Assert.Equal(plain, Hit(increase), 0.01);
         Assert.Equal(plain, Hit(stat), 2.01);
-        Assert.Equal(plain + 10 * share, Hit(stat, increase), 2.01);
+        Assert.Equal(plain + 10 * share * PlainAttackPoe2.Grown, Hit(stat, increase), 2.01);
     }
 
     // ---- Use ----

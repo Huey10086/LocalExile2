@@ -98,9 +98,10 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         return e;
     }
 
-    [Fact]
+    [Theory]
+    [InParts(8)]
     [Trait("Speed", "Slow")]
-    public void The_character_has_what_its_rare_gives()
+    public void The_character_has_what_its_rare_gives(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -108,7 +109,7 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         var shown = new ConcurrentDictionary<string, string>();
         int n = 0;
         var without = Character(ItemWorldPoe2.World([])).ToDictionary(x => x.Name, x => x.Value);
-        Parallel.ForEach(Rares(_ => true, 1000), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Rares(_ => true, 1000), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             Interlocked.Increment(ref n);
             var bare = c.Beside.Length == 0 ? without : Character(ItemWorldPoe2.World(c.Beside)).ToDictionary(x => x.Name, x => x.Value);
@@ -279,7 +280,7 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
                 int own = (most ? hands.Damage[i].Max : hands.Damage[i].Min) + Of($"attack_{(most ? "maximum" : "minimum")}_added_{kind}_damage");
                 int more = Of($"{kind}_damage_+%", "damage_+%", "attack_damage_+%") + (kind is "physical" or "chaos" ? 0 : Of("elemental_damage_+%", "elemental_damage_with_attack_skills_+%"))
                     + (held.ClassName == "Bow" ? Of("damage_+%_with_bow_skills") : 0) + (held.ClassName is "Bow" or "Crossbow" ? Of("projectile_damage_+%") : 0);
-                return Nearest(own * ((100 + more) / 100f));
+                return Nearest(own * ((100 + more) / 100f) * PlainAttackPoe2.Share(held, 100));
             }).Sum();
             Interlocked.Increment(ref n);
             var wrong = new List<string>();
@@ -497,16 +498,17 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         return (before - s.MonsterLife(0), seconds, used);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(8)]
     [Trait("Speed", "Slow")]
-    public void A_spell_has_the_level_the_damage_and_the_speed_of_the_rare()
+    public void A_spell_has_the_level_the_damage_and_the_speed_of_the_rare(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
         var faults = new ConcurrentBag<string>();
         var plain = new ConcurrentDictionary<(string, int), Lazy<(int Damage, double Seconds, int Level)>>();
         int n = 0, left = 0;
-        Parallel.ForEach(Rares(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet" or "Sceptre", 14), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Rares(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet" or "Sceptre", 14), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             var sums = WholeItemsPoe2.Sum(WholeItemsPoe2.Lines(c.Item, c.Type));
             int Of(params string[] ids) => ids.Sum(id => sums.GetValueOrDefault(id));
@@ -533,9 +535,10 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         Report(faults, n);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(5)]
     [Trait("Speed", "Slow")]
-    public void A_hit_leeches_and_gives_what_the_rare_says()
+    public void A_hit_leeches_and_gives_what_the_rare_says(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -543,7 +546,7 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         int n = 0;
         var mace = ItemWorldPoe2.Plain("One Hand Mace");
         bool Attacks(Poe2Items.ItemType t) => t.Name != "Trarthan Cannon" && t.ClassName is "One Hand Mace" or "Two Hand Mace" or "One Hand Sword" or "Spear" or "Warstaff" or "Bow" or "Dagger";
-        Parallel.ForEach(Rares(t => Attacks(t) || t.ClassName is "Ring" or "Gloves" or "Amulet" or "Quiver", 30), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Rares(t => Attacks(t) || t.ClassName is "Ring" or "Gloves" or "Amulet" or "Quiver", 30), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             var sums = WholeItemsPoe2.Sum(WholeItemsPoe2.Lines(c.Item, c.Type));
             int Of(params string[] ids) => ids.Sum(id => sums.GetValueOrDefault(id));
@@ -555,7 +558,7 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
             // The leech is of the physical part alone, so what the hit does of the other types is taken off.
             var held = Attacks(c.Type) ? c.Type : c.Type.ClassName == "Quiver" ? ItemWorldPoe2.Plain("Bow") : mace;
             var hands = held == c.Type ? WholeItemsPoe2.Made(c.Item, c.Type, sums).Weapon! : WholeItemsPoe2.Made(ItemWorldPoe2.Item(held), held, new Dictionary<string, int>()).Weapon!;
-            int physical = Nearest((hands.Damage[0].Max + Of("attack_maximum_added_physical_damage")) * ((100 + Of("physical_damage_+%", "damage_+%", "attack_damage_+%")) / 100f));
+            int physical = Nearest((hands.Damage[0].Max + Of("attack_maximum_added_physical_damage")) * ((100 + Of("physical_damage_+%", "damage_+%", "attack_damage_+%")) / 100f) * PlainAttackPoe2.Share(held, 100));
             if (sums.Keys.Any(Left) || held.ClassName == "Bow" && Of("projectile_damage_+%", "damage_+%_with_bow_skills") != 0) return;
             (InstanceSessionPoe2 S, double Life, double Mana, int LifeBefore, int ManaBefore) Strike(bool kills)
             {
@@ -604,6 +607,7 @@ public partial class WholeItemsInPlayPoe2Tests(ITestOutputHelper output) : Share
         };
         double physical = 1000 + mace.Weapon!.MinimumDamage + Math.Floor(0.1 * (mace.Weapon.MaximumDamage - mace.Weapon.MinimumDamage + 1)), lightning = 201;
         int dealt = Blow([Place(ItemWorldPoe2.Item(mace), Poe2Equipment.Weapon1Row)], 0.1, besides, resist: 40).Dealt;
-        Assert.InRange(dealt, 2 * (physical + 0.6 * lightning) - 3, 2 * (physical + 0.6 * lightning) + 3);
+        double whole = 2 * (physical + 0.6 * lightning) * PlainAttackPoe2.Grown;     // the attack's share of both
+        Assert.InRange(dealt, whole - 6, whole + 6);
     }
 }

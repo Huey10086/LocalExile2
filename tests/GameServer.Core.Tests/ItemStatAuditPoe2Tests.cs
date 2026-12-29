@@ -12,7 +12,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatAuditPoe2Tests : SharedState
 {
-    static bool Off => !ItemWorldPoe2.Ready || !PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !ItemWorldPoe2.Ready || !PresetWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string Stat, int Value)[] stats) => stats.ToDictionary(s => s.Stat, s => s.Value);
 
     // The brute beside the player strikes, or with `shot` shoots an arrow: what the player loses.
@@ -60,7 +60,7 @@ public class ItemStatAuditPoe2Tests : SharedState
             var s = World(roll, Wear(mace), worn ? OfUnique(ring, "attack_minimum_added_chaos_damage", 5, 90) : Wear(ring));
             return ItemWorldPoe2.Attack(s, 1).Damage;
         }
-        Assert.Equal(Strike(false) + added, Strike(true));
+        Assert.Equal(Strike(false) + PlainAttackPoe2.Of(added), Strike(true));
     }
 
     static SavedItem Wear(Poe2Items.ItemType type, params SavedMod[] mods) =>
@@ -90,7 +90,7 @@ public class ItemStatAuditPoe2Tests : SharedState
         if (Off) return;
         var mace = ItemWorldPoe2.Plain("One Hand Mace");
         int Strike(SavedItem worn) => ItemWorldPoe2.Attack(World(roll, worn), 1).Damage;
-        Assert.Equal(Strike(Wear(mace)) + added, Strike(OfUnique(mace, "local_minimum_added_cold_damage_per_player_level", 4, 9)));   // level 100
+        Assert.Equal(Strike(Wear(mace)) + PlainAttackPoe2.Of(added), Strike(OfUnique(mace, "local_minimum_added_cold_damage_per_player_level", 4, 9)));   // level 100
     }
 
     // The added part of a base's hidden implicit, at both ends of the weapon's damage.
@@ -110,7 +110,8 @@ public class ItemStatAuditPoe2Tests : SharedState
                 double turned = new[] { "fire", "cold", "lightning", "chaos" }.Sum(t => (double)weapon * Of($"hidden_%_base_damage_is_{t}") / 100);
                 double expected = weapon * (100 - Of("hidden_%_base_damage_is_")) / 100.0 + turned + Of(roll == 0 ? "hidden_added_minimum_" : "hidden_added_maximum_");
                 var item = Wear(type) with { Implicits = [new SavedMod(mod.Hash, [.. mod.Stats.Select(s => s.Max)])] };
-                Assert.InRange(ItemWorldPoe2.Attack(World(roll, item), 1).Damage, expected - 1, expected + 1);
+                // The attack deals its share of it, each type in whole points.
+                Assert.InRange(ItemWorldPoe2.Attack(World(roll, item), 1).Damage, expected * PlainAttackPoe2.Grown - 1.5, expected * PlainAttackPoe2.Grown + 1.5);
                 n++;
             }
         Assert.True(n > 0);

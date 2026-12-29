@@ -331,9 +331,9 @@ public class UniqueArmourLimitsPoe2Tests
             Stats(("minimum_physical_melee_attack_damage_+_per_rage", each * 100), ("maximum_physical_melee_attack_damage_+_per_rage", each * most * 100)), null).Hit;
         double none = Hit(0, "with a mace", 1), ten = Hit(10, "with a mace", 1) - Hit(10, "with a mace", 0), twenty = Hit(20, "with a mace", 1) - Hit(20, "with a mace", 0);
         Assert.Equal(Hit(0, "with a mace", 0), none);
-        // A thousand and two thousand added, more by the Rage's own share.
-        Assert.InRange(ten, 1000, 1200);
-        Assert.InRange(twenty, 2000, 2600);
+        // A thousand and two thousand added, more by the Rage's own share, times the attack's.
+        Assert.InRange(ten / PlainAttackPoe2.Grown, 1000, 1200);
+        Assert.InRange(twenty / PlainAttackPoe2.Grown, 2000, 2600);
         // The maximum counts by itself: the same roll takes twice as much of a maximum raised by twice as much.
         double same = Hit(10, "with a mace", 1), three = Hit(10, "with a mace", 1, 3) - same, five = Hit(10, "with a mace", 1, 5) - same;
         Assert.True(three > 0);
@@ -563,7 +563,8 @@ public class UniqueArmourLimitsPoe2Tests
         }
         if (End(0) is not double plain) return;
         int window = SkillsEastWorldPoe2.Gem("SnipePlayer").Effect.Sets![0].Stats["perfect_strike_timing_window_base_ms"];
-        Assert.Equal(plain + window * value / 100_000.0, End(value)!.Value, 3);
+        double stretch = SupportRecordFinalsPoe2Tests.Stretch(SkillsEastWorldPoe2.InFight("SnipePlayer", 1, 1), SkillsEastWorldPoe2.Gem("SnipePlayer"));
+        Assert.Equal(plain + window * stretch * value / 100_000.0, End(value)!.Value, 3);
     }
 
     [Theory]
@@ -766,7 +767,7 @@ public class UniqueArmourLimitsPoe2Tests
         Assert.Equal(hit.Damage * value / 100.0, hit.Broken, 0.1);
         Assert.Equal(0, Of(0).Broken);
         var both = Of(value, ("attack_minimum_added_fire_damage", 500), ("attack_maximum_added_fire_damage", 500));   // the fire breaks nothing
-        Assert.Equal(hit.Damage + 500, both.Damage);
+        Assert.Equal(hit.Damage + PlainAttackPoe2.Of(500), both.Damage);
         Assert.Equal(hit.Broken, both.Broken, 0.1);
     }
 
@@ -778,7 +779,7 @@ public class UniqueArmourLimitsPoe2Tests
         int[] Of(bool broken, params (string, int)[] stats)
         {
             var s = ItemWorldPoe2.World([ItemWorldPoe2.Item(ItemWorldPoe2.Plain("One Hand Mace")) with { InventoryId = ItemWorldPoe2.Inventory(Poe2Equipment.Weapon1Row) }],
-                monsters: ItemWorldPoe2.Dummies(new(60, 20, 600, 10, 100, 0, 0), (205, 200), (206, 202), (225, 200)));
+                monsters: ItemWorldPoe2.Dummies(new(60, 20, 600, 10, 100, 0, 0), (205, 200), (194, 200), (225, 200)));   // struck, behind the player, too far
             s.CombatRandom = new ItemWorldPoe2.Always(0.5);
             foreach (var (id, v) in stats.Append(Armoured).Append(("attack_minimum_added_physical_damage", 1000)).Append(("attack_maximum_added_physical_damage", 1000))) s.BonusPlayerStats[id] = v;
             if (broken) s.BreakPlayerArmour(1_000_000, 1);

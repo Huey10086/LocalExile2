@@ -9,11 +9,11 @@ namespace GameServer.Core.Tests;
 /// Darkness and of plants that overgrow.</summary>
 public class ItemStatAmbushPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);
     static readonly (string, int)[] Heavy = [("attack_minimum_added_physical_damage", 5000), ("attack_maximum_added_physical_damage", 5000)];
     // A hit that leaves every bar of the level 60 monster (8386, monster-hit-types.json) partly full: a full one empties at once.
-    const int Light = 500;
+    const int Light = 160;     // 500 by the attack's share: more of it would freeze or pin at once
     static readonly (string, int)[] LightHit = [("attack_minimum_added_physical_damage", Light), ("attack_maximum_added_physical_damage", Light)];
     static Dictionary<string, int> Stats(params (string Stat, int Value)[] stats) => stats.ToDictionary(s => s.Stat, s => s.Value);
 
@@ -62,7 +62,7 @@ public class ItemStatAmbushPoe2Tests
     {
         if (Off) return;
         var all = Hits.Carriers("local_ambushing_strikes_inflict_corrupted_blood_%_damage_dealt").ToList();
-        Assert.Equal(Protocol.Poe2Build.Is101 ? 6 : 4, all.Count);     // 1.0.1 has a runeforged one too
+        Assert.Equal(6, all.Count);     // 1.0.1 has a runeforged one too
         foreach (var (_, value, with, without) in all)
         {
             var hit = Stab(with, true);

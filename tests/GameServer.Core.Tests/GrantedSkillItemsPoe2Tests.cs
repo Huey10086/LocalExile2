@@ -66,7 +66,12 @@ public class GrantedSkillItemsPoe2Tests : SharedState
         Assert.Equal(before.Length + skill.Payload().Length, wand.Wire().Length);
         Assert.True(Holds(wand, skill));
         Assert.Equal((wand with { InherentSkill = skill }).Wire(), wand.Wire());
-        Assert.False(Holds(wand with { Rarity = ItemRarity.Rare, Identified = false }, skill));
+        // Unidentified it is sent with the base's own skill too (recorded on the official server, 28 Dec, 1.0.1: 14 of 14 wands, staves and sceptres).
+        var hidden = wand with { Rarity = ItemRarity.Rare, Identified = false };
+        Assert.True(Holds(hidden, skill));
+        Item.ShowUnidentifiedSkills = false;
+        Assert.False(Holds(hidden, skill));
+        Item.ShowUnidentifiedSkills = true;
         var plain = Poe2Items.Create(Plain);
         Assert.Null(Poe2GrantedSkillItems.Current.For(plain));
         Assert.False(Holds(plain, skill));
@@ -103,7 +108,7 @@ public class GrantedSkillItemsPoe2Tests : SharedState
 
     static readonly SavedItem[] WandAndSupport = [new(WeaponOne, 0, 0, Wand.Hash, 1), new(Main, 0, 0, Support.Hash, 1, GemExperience: 1)];
 
-    static byte[] Click(bool place, uint id, uint socket = 0) => Convert.FromHexString(place == Poe2Build.Is100
+    static byte[] Click(bool place, uint id, uint socket = 0) => Convert.FromHexString(place
         ? $"00390000000003{id:X8}{socket:X8}007F7F" : $"00380000000003{id:X8}{socket:X8}00007F7F");
 
     static void Put(InstanceSessionPoe2 s)
@@ -220,11 +225,15 @@ public class GrantedSkillItemsPoe2Tests : SharedState
         Assert.Equal(1252, Sells(AtLevel(20) with { Rarity = ItemRarity.Rare }));   // before the rarity's factor
         Assert.Equal(1, Sells(AtLevel(5)));                                         // no row for the level
         Assert.Equal(1, Poe2Shops.SellPrice(Poe2Items.Create(Plain), Plain, NoMods));
-        // An unidentified item is sent without its skill, so it is priced as before.
+        // An unidentified item is sent with its base's skill (recorded: 14 of 14 wands, staves and sceptres), so it is priced with it.
         var hidden = wand with { Rarity = ItemRarity.Rare, Identified = false };
         int priced = Sells(hidden);
+        Item.ShowUnidentifiedSkills = false;
+        int without = Sells(hidden);
+        Item.ShowUnidentifiedSkills = true;
+        Assert.True(priced > without);
         Poe2GrantedSkillItems.Current = null;
-        Assert.Equal(Sells(hidden), priced);
+        Assert.Equal(Sells(hidden), without);
         Poe2GrantedSkillItems.Current = Granted(priced: false);
         Assert.Equal(1, Sells(wand));
     }

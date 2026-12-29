@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What desecrated modifiers, essences and the conquerors' modifiers bring, measured by the amount.</summary>
 public class ItemStatRarePoe2Tests
 {
-    static bool Off => !Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string Stat, int Value)[] stats) => stats.ToDictionary(s => s.Stat, s => s.Value);
 
     // The most damage over time a monster has from one use, without what an ailment deals.
@@ -363,8 +363,8 @@ public class ItemStatRarePoe2Tests
     {
         if (Off) return;
         const string Stat = "dagger_skills_%_chance_to_fire_doubled_amount_of_projectiles";
-        Assert.Equal((20, 1), (OfRecord("PestilentVolleyPlayer", Protocol.Poe2Build.Stat(0x70d9), (Stat, 20)), OfRecord("PestilentVolleyPlayer", Protocol.Poe2Build.Stat(0x62e9), (Stat, 20))));
-        Assert.Equal((0, 0), (OfRecord("PestilentVolleyPlayer", Protocol.Poe2Build.Stat(0x62e9)), OfRecord("LightningArrowPlayer", Protocol.Poe2Build.Stat(0x70d9), (Stat, 20))));
+        Assert.Equal((20, 1), (OfRecord("PestilentVolleyPlayer", 0x70ddu, (Stat, 20)), OfRecord("PestilentVolleyPlayer", 0x62edu, (Stat, 20))));
+        Assert.Equal((0, 0), (OfRecord("PestilentVolleyPlayer", 0x62edu), OfRecord("LightningArrowPlayer", 0x70ddu, (Stat, 20))));
         double Mean(string gem, int wieldable, int chance)
         {
             var (s, _) = Bench.Enter(Bench.Plain with { Weapon = Bench.BaseOf(wieldable) }, Stats((Stat, chance)), gem);
@@ -383,7 +383,7 @@ public class ItemStatRarePoe2Tests
     {
         if (Off) return;
         const string Stat = "%_chance_for_crossbow_reload_to_be_instant";
-        Assert.Equal((15, 0), (OfRecord("FragmentationRoundsAmmoPlayer", Protocol.Poe2Build.Stat(0x5a3f), (Stat, 15)), OfRecord("LightningArrowPlayer", Protocol.Poe2Build.Stat(0x5a3f), (Stat, 15))));
+        Assert.Equal((15, 0), (OfRecord("FragmentationRoundsAmmoPlayer", 0x5a40u, (Stat, 15)), OfRecord("LightningArrowPlayer", 0x5a40u, (Stat, 15))));
         int rolled = 0, n = 0;
         foreach (int chance in new[] { 0, 50, 100 })
             for (int k = 0; k < 12; k++)
@@ -466,7 +466,7 @@ public class ItemStatRarePoe2Tests
             s.BonusPlayerStats[$"attack_minimum_added_{type}_damage"] = s.BonusPlayerStats[$"attack_maximum_added_{type}_damage"] = 1000;
             int damage = ItemWorldPoe2.Attack(s, 1).Damage;
             Assert.True(damage > 1000);
-            Assert.InRange(s.MonsterCorruptedBlood(0), (type == "fire" ? damage - 1000 : damage) * percent / 100.0 - 1, (type == "fire" ? damage - 1000 : damage) * percent / 100.0 + 1);
+            Assert.InRange(s.MonsterCorruptedBlood(0), (type == "fire" ? damage - PlainAttackPoe2.Of(1000) : damage) * percent / 100.0 - 1, (type == "fire" ? damage - PlainAttackPoe2.Of(1000) : damage) * percent / 100.0 + 1);
             // "Hits that inflict Corrupted Blood cannot also remove Corrupted Blood with their damage" (KeywordPopups).
             double one = s.MonsterCorruptedBlood(0);
             Assert.Equal(damage, ItemWorldPoe2.Attack(s, 4).Damage);
@@ -556,10 +556,10 @@ public class ItemStatRarePoe2Tests
             return ItemWorldPoe2.Attack(s, 1).Damage;
         }
         double all = Hit("fire");
-        Assert.Equal(all - 5000, Hit("lightning"), 1.01);
+        Assert.Equal(all - 5000 * PlainAttackPoe2.Grown, Hit("lightning"), 1.01);
         Assert.Equal(all, Hit("cold"), 1.01);
-        Assert.Equal(all - 2000, Hit("cold", ("non_skill_base_lightning_damage_%_to_convert_to_cold", 40)), 1.01);
-        Assert.Equal(all - 3000, Hit("lightning", ("non_skill_base_lightning_damage_%_to_convert_to_cold", 40)), 1.01);
+        Assert.Equal(all - 2000 * PlainAttackPoe2.Grown, Hit("cold", ("non_skill_base_lightning_damage_%_to_convert_to_cold", 40)), 1.01);
+        Assert.Equal(all - 3000 * PlainAttackPoe2.Grown, Hit("lightning", ("non_skill_base_lightning_damage_%_to_convert_to_cold", 40)), 1.01);
     }
 
     // ---- Ready Stance ------------------------------------------------------------------------------------------------
@@ -615,8 +615,8 @@ public class ItemStatRarePoe2Tests
         var three = Lost(true, 100, 0, (200, 230), (200, 175));
         Assert.Equal(whole, three[0]);
         Assert.Equal(1, three.Skip(1).Count(l => l > 0));                                   // one clone
-        Assert.Equal((15, 1), (OfRecord("EarthrendPlayer", Protocol.Poe2Build.Stat(0x6faf), (Stat, 15)), OfRecord("EarthrendPlayer", Protocol.Poe2Build.Stat(0x62e6), (Stat, 15))));
-        Assert.Equal(0, OfRecord("LightningArrowPlayer", Protocol.Poe2Build.Stat(0x6faf), (Stat, 15)));
+        Assert.Equal((15, 1), (OfRecord("EarthrendPlayer", 0x6fb3u, (Stat, 15)), OfRecord("EarthrendPlayer", 0x62eau, (Stat, 15))));
+        Assert.Equal(0, OfRecord("LightningArrowPlayer", 0x6fb3u, (Stat, 15)));
     }
 
     // The chance is the client's own roll of the action's sequence.
@@ -726,8 +726,8 @@ public class ItemStatRarePoe2Tests
         if (Off) return;
         (string, int)[] added = [($"local_minimum_added_{type}_damage", 1000), ($"local_maximum_added_{type}_damage", 1000)];
         int all = MaceHit(null, added);
-        Assert.Equal(all - 500, MaceHit(type, added));
-        Assert.Equal(all - 250, MaceHit(type, added, "Soul Core of Topotante"));    // 25%
+        Assert.Equal(all - PlainAttackPoe2.Of(500), MaceHit(type, added));
+        Assert.Equal(all - PlainAttackPoe2.Of(250), MaceHit(type, added, "Soul Core of Topotante"));    // 25%
         Assert.Equal(all, MaceHit(null, added, "Soul Core of Topotante"));          // no resistance to lower
     }
 

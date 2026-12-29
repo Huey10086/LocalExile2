@@ -257,7 +257,7 @@ public class MonsterModsPoe2Tests
         {
             var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 500, GridY: 500, Life: 100, Skills: WarriorSkills),
                 monsters: [.. monsters], random: new Random(1))
-            { Buffs = BuffTable, GroundEffectTable = Poe2GroundEffects.Parse(Json), GroundEffectsEnabled = true, MonsterModVisuals = visuals };
+            { Buffs = BuffTable, GroundEffectTable = Poe2GroundEffects.Parse(Json), GroundEffectsEnabled = true, MonsterModVisuals = visuals, SightRange = false };
             return s;
         }
 
@@ -370,8 +370,8 @@ public class MonsterModsPoe2Tests
         static void Run(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 0.05) s.Tick(t); }
 
         [Theory]
-        [InlineData(33, true)]
-        [InlineData(34, false)]
+        [InlineData(36, true)]
+        [InlineData(37, false)]
         public void The_Hinder_aura_slows_the_player_within_its_radius(int away, bool hindered)
         {
             var s = Near(Monster(500 + away, 500, MonsterRarity.Rare, HinderAura));
@@ -516,6 +516,41 @@ public class MonsterModsPoe2Tests
                 found.Add((Math.Round(s.MonsterDamageMore(2, t), 6), s.MonsterAuras(2).Count));
             }
             Assert.Equal([(1.4, 1), (1.4, 1), (1.4, 1), (1, 0)], found);
+        }
+
+        // Recorded on the official server, 28 Dec, 1.0.1: 8 of 8 stood up 1.98 s after their death with full life and gave nothing more, none after
+        // the rare one's death (4 of 4).
+        [Fact]
+        public void The_pack_of_a_rare_that_revives_stands_up_again_until_it_dies()
+        {
+            var band = new object();
+            var level = new Poe2Monsters.LevelStats(5, 158, 29.93, 100, 0, 0, 0);
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 500, GridY: 500, Life: 100, Skills: WarriorSkills), levelStarts: [0, 1_000_000], random: new Random(1),
+                monsters: [Monster(500, 500, MonsterRarity.Normal) with { RevivalBand = band, LevelStats = level },
+                    Monster(520, 500, MonsterRarity.Rare, Heated) with { RevivalBand = band }, Monster(540, 500, MonsterRarity.Normal)])
+            { Buffs = BuffTable, GroundEffectTable = Poe2GroundEffects.Parse(Json), GroundEffectsEnabled = true };
+            s.Handle(AreaGenerated, 0);
+            uint gained = s.Experience;
+            for (int k = 0; k < 3; k += 2) _ = s.DamageMonsterQuietly(k, 100000, 1).ToList();
+            uint first = s.Experience;
+            Assert.True(first > gained);
+            int ground = s.GroundItems.Count;
+            Run(s, 1.05, 2.9);
+            Assert.True(s.MonsterDead(0));
+            Run(s, 2.95, 3.1);
+            Assert.False(s.MonsterDead(0));
+            Assert.Equal(1000, s.MonsterLife(0));
+            Assert.True(s.MonsterDead(2));                       // of no such pack
+
+            _ = s.DamageMonsterQuietly(0, 100000, 3.2).ToList();
+            Assert.Equal((first, ground), (s.Experience, s.GroundItems.Count));
+            Run(s, 3.25, 5.3);
+            Assert.False(s.MonsterDead(0));                      // again
+
+            _ = s.DamageMonsterQuietly(1, 100000, 5.4).ToList();
+            _ = s.DamageMonsterQuietly(0, 100000, 5.5).ToList();
+            Run(s, 5.55, 9);
+            Assert.True(s.MonsterDead(0));
         }
 
         [Fact]

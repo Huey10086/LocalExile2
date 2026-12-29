@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponCraftPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly Lazy<Poe2CraftingData> Data = new(() => Poe2CraftingData.Load(Path.Combine(Path.GetDirectoryName(ItemWorldPoe2.Table("uniques.json"))!, "crafting.json")));
     static Poe2Items.ItemType TypeOf(Item item) => ItemWorldPoe2.Types.Values.First(t => t.Hash == item.TypeHash);
     static Item Unique(string name) => ItemWorldPoe2.Uniques.Create(name, ItemWorldPoe2.Types, new Random(1), 100)!;

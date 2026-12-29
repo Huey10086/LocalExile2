@@ -37,7 +37,7 @@ public class GearRecoupPoe2Tests
             return stat == Life ? with.Life - without.Life : with.Mana - without.Mana;
         }
         double whole = Poe2PassiveStats.RecoupSeconds;
-        Assert.Equal(Poe2Build.Is100 ? 8 : 4, whole);
+        Assert.Equal(8, whole);
         Assert.InRange(Gained(whole / 2), 9, 11);
         Assert.InRange(Gained(whole - 0.5), 17, 19);
         Assert.InRange(Gained(whole + 1), 19, 21);

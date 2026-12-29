@@ -83,7 +83,7 @@ public class MinionGearTypesPoe2Tests
     static int Hit(InstanceSessionPoe2 s)
     {
         int before = s.MonsterLife(0);
-        WornStats.Call(s, "MinionHitDamage", First(s), 0, 100, 0.7);
+        WornStats.Call(s, "MinionDamagesMonster", First(s), 0, 100, 0.7);
         return before - s.MonsterLife(0);
     }
 }

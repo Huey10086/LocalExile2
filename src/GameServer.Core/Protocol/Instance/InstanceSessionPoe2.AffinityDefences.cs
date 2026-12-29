@@ -75,7 +75,7 @@ public sealed partial class InstanceSessionPoe2
         return GainGuard((int)(ArmourRows().Sum(row => WornDefences(row).Armour) * (long)share / 100), ArmourGuardSeconds, now);
     }
 
-    private static readonly (string Buff, PlayerAilmentPoe2 Ailment)[] DamagingAilments =
+    internal static readonly (string Buff, PlayerAilmentPoe2 Ailment)[] DamagingAilments =
         [("bleeding", PlayerAilmentPoe2.Bleed), ("ignited", PlayerAilmentPoe2.Ignite), ("poison", PlayerAilmentPoe2.Poison)];
 
     // "Remove a random Ailment when you start Sprinting", "... when you Dodge Roll if you haven't Dodge Rolled Recently".

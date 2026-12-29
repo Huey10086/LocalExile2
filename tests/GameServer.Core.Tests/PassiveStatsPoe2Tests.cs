@@ -235,7 +235,6 @@ public class PassiveStatsPoe2Tests : SharedState
     public void The_passives_speed_reaches_a_cries_and_a_marks_record(string type, string stat)
     {
         uint key = type == "Warcry" ? InstanceGemsPoe2.WarcrySpeedStat : InstanceGemsPoe2.SkillSpeedStat;
-        if (!Protocol.Poe2Build.Is100) return;
         var gem = TestGem([type], castMs: 800);
         var bag = Bag((stat, 100), ("skill_speed_+%", 25), ("attack_speed_+%", 40), ("base_cast_speed_+%", 40));
         Assert.DoesNotContain(InstanceGemsPoe2.Skill(gem, 1, 0)!.Stats ?? [], s => s.Key == key);
@@ -319,7 +318,7 @@ public class PassiveStatsPoe2Tests : SharedState
     [Fact]
     public void Iron_Reflexes_and_the_ascendancies_more_change_armour_and_evasion()
     {
-        Assert.Equal((1500.0, 0.0), Poe2PassiveStats.ArmourAndEvasion(Bag((Poe2PassiveStats.IronReflexes, 1)), 1000, 500));
+        Assert.Equal((1000.0, 0.0), Poe2PassiveStats.ArmourAndEvasion(Bag((Poe2PassiveStats.IronReflexes, 1)), 1000, 500));   // the base evasion is in the 1000 already
         Assert.Equal((500.0, 250.0), Poe2PassiveStats.ArmourAndEvasion(Bag(("witchhunter_armour_evasion_+%_final", -50)), 1000, 500));
         Assert.Equal(2000 + 1000, Poe2PassiveStats.PhysicalArmour(Bag(("double_armour_effect", 1), ("evasion_rating_also_reduces_physical_damage", 1)), 1000, 500, 0), 6);
         Assert.Equal(1000 + 60, Poe2PassiveStats.PhysicalArmour(Bag(("current_energy_shield_%_as_physical_damage_reduction", 60)), 1000, 500, 100), 6);
@@ -453,7 +452,7 @@ public class PassiveStatsPoe2Tests : SharedState
         byte[] roll = Convert.FromHexString("01A500000001030400FF000000001000000007");
         static bool Rolled(InstanceSessionPoe2 s, byte[] m) => s.Handle(m, 0).Any(x => x.Length > 1 && x[0] == 0x01 && x[1] == 0xc8);
         Assert.True(Rolled(InWorld(), roll));
-        Assert.Equal(Poe2Build.Is100, Rolled(InWorld(UnwaveringNode), roll));
+        Assert.True(Rolled(InWorld(UnwaveringNode), roll));
     }
 
     [Fact]
@@ -466,7 +465,7 @@ public class PassiveStatsPoe2Tests : SharedState
         session.Handle(Convert.FromHexString("01A500000001030400FF0000000007FFFFFFE8"), 0);
         for (double t = 0.05; t < 0.8; t += 0.05) session.Tick(t);
 
-        Assert.Equal(walk * (Poe2Build.Is100 ? 1.25 : 1), session.Walk.Speed, 6);
+        Assert.Equal(walk * 1.25, session.Walk.Speed, 6);
         Assert.Equal(50, Poe2PassiveStats.SprintBonus(Bag(), 50));
     }
 
@@ -507,13 +506,9 @@ public class PassiveStatsPoe2Tests : SharedState
         while (t < 60 && session.PlayerLife == left) { session.Tick(t += 0.05); }
 
         Assert.True(full > low);
-        Assert.Equal(Poe2Build.Is100, Buffed());
-        Assert.Equal(Poe2Build.Is100 ? plain * 6 / 5 : plain, Dealt());
+        Assert.True(Buffed());
+        Assert.Equal(plain * 6 / 5, Dealt());
         Assert.Equal((8, 20), (Poe2PassiveStats.PainAttunementSeconds, Poe2PassiveStats.PainAttunementMorePercent));
-        // The old critical rule is gone on 1.0.
-        var stats = Bag((Poe2PassiveStats.PainAttunement, 1));
-        Assert.Equal(Poe2Build.Is100 ? (100, 100) : (70, 130),
-            (Poe2PassiveStats.CriticalBonus(stats, 100, true, false), Poe2PassiveStats.CriticalBonus(stats, 100, false, true)));
     }
 
     [Theory]

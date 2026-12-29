@@ -12,11 +12,11 @@ public class ItemBuffsPoe2Tests : SharedState
     // What an item grants or triggers and no client has seen is closed unless Game_POE2_UNTRIED names it; these tests open it.
     public ItemBuffsPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(",", InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
 
     static Poe2Monster Still(int x, uint life, int y = 200) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
         new MonsterObjectPoe2(x, y, life, MonsterObjectPoe2.BaseComponents)) { LevelStats = new(60, 1000, 0, 0, 0, 0, 0) };
-    static readonly Poe2Monster Next = Still(214, 1_000_000), Distant = Still(260, 1_000_000);
+    static readonly Poe2Monster Next = Still(196, 1_000_000), Distant = Still(260, 1_000_000);
 
     static SavedItem Granting(string unique, string effect, int itemLevel, bool grants = true)
     {
@@ -111,7 +111,7 @@ public class ItemBuffsPoe2Tests : SharedState
         if (Off) return;
         int Hurt(bool worn, bool shocked)
         {
-            var s = Fight(worn ? Granting("The Coming Calamity", "UniqueHeraldOfThunderPlayer", itemLevel) : null, Still(205, 1), Still(205, 1_000_000, 202), Still(214, 1_000_000, 202));
+            var s = Fight(worn ? Granting("The Coming Calamity", "UniqueHeraldOfThunderPlayer", itemLevel) : null, Still(205, 1), Still(205, 1_000_000, 202), Still(196, 1_000_000, 202));
             if (shocked) s.ShockMonster(0, 10);
             Strike(s, 1, 2.5);
             for (int k = 0; k < 5; k++) Strike(s, 3 + 2 * k, 5 + 2 * k, 1, 202);
@@ -384,7 +384,7 @@ public class ItemBuffsPoe2Tests : SharedState
         var s = Walked(true, out double now);
         Assert.NotEmpty(s.GroundEffectsNow);
         Assert.All(s.GroundEffectsNow, g => Assert.Equal(("IgnitedGround", false), (g.Type, g.Hostile)));
-        Assert.All(s.GroundEffectsNow, g => Assert.Equal(20 * 23 / 25.0, g.RadiusCells, 1.5));
+        Assert.All(s.GroundEffectsNow, g => Assert.Equal(20, g.RadiusCells, 1.5));
         double own = Ignite(s, 0);
         Assert.InRange(own, low * 0.2 - 0.2, high * 0.2 + 0.2);
         Assert.Equal((own, own, 0), (Ignite(s, 1), Ignite(s, 2), Ignite(s, 3)));    // from the first to the second, from that to the third
@@ -437,7 +437,7 @@ public class ItemBuffsPoe2Tests : SharedState
         int[] Struck(bool worn, bool armed)
         {
             (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
-            var s = ItemWorldPoe2.World([.. worn ? new[] { Granting("Thunderfist", "CracklingPalmPlayer", itemLevel) } : [], .. armed ? new[] { Held } : []], monsters: [Still(205, 1_000_000), Still(214, 1_000_000), Still(235, 1_000_000)]);
+            var s = ItemWorldPoe2.World([.. worn ? new[] { Granting("Thunderfist", "CracklingPalmPlayer", itemLevel) } : [], .. armed ? new[] { Held } : []], monsters: [Still(205, 1_000_000), Still(196, 1_000_000), Still(235, 1_000_000)]);
             s.BonusSpirit = 1000;
             Run(s, 0.1, 1);
             s.Handle(PresetWorldPoe2.UseOn(Poe2StartingSkills.PunchId, s.MonsterId(0), 205, 200), 1);
@@ -680,6 +680,145 @@ public class ItemBuffsPoe2Tests : SharedState
             Assert.Equal("DreadBannerReservationPlayer", Assert.Single(at.CarriedBanners).Reservation);
             Assert.Equal((30, 2, 15), (BuiltUp(at, "ailment_threshold_+%_final_from_dread_banner"), BuiltUp(at, "additional_maximum_all_elemental_resistances_%"), BuiltUp(at, "generate_x_charges_for_any_flask_per_minute")));
         }
+    }
+
+    // Svalinn's Cast on Block with a spell in its socket: the gem's test (CastOnBlockPoe2Tests) from the shield.
+    static InstanceSessionPoe2 Shield(params SavedItem[] inside)
+    {
+        (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
+        var s = ItemWorldPoe2.World([Held, Granting("Svalinn", "MetaCastOnBlockPlayer", 60) with { Craft = new(InherentSupports: inside.Select((g, i) => (g, i)).ToDictionary(x => x.i, x => x.g)) }],
+            monsters: [Still(220, 1_000_000)]);
+        s.BonusSpirit = 1000;
+        s.Arrange("mana", 0.01, "on");
+        Run(s, 0.1, 2);
+        return s;
+    }
+
+    static readonly uint OnShield = InstanceSessionPoe2.ModSkillId(Poe2Equipment.Offhand1Row);
+
+    static void Block(InstanceSessionPoe2 s, double now) => _ = ((IEnumerable<byte[]>)WornStats.Call(s, "Blocked", 0, 100, now)!).Count();
+
+    static int BlocksUntilItCasts(InstanceSessionPoe2 s)
+    {
+        for (int blocks = 1; blocks < 200; blocks++)
+        {
+            Block(s, 2 + blocks * 0.01);
+            if (s.EnergyOf(OnShield) == 0) return blocks;
+        }
+        return 0;
+    }
+
+    [Fact]
+    [Trait("Confirms", "MetaCastOnBlockPlayer")]
+    public void Svalinns_Cast_on_Block_triggers_the_spell_in_its_socket()
+    {
+        if (Off) return;
+        var s = Shield(Banner("Comet", 1));
+        Assert.Equal(0, s.EnergyOf(OnShield));
+        Assert.True(BlocksUntilItCasts(s) > 1);
+        Run(s, 2.6, 6);
+        Assert.True(s.MonsterLife(0) < 1_000_000);
+
+        // Without a spell it gathers none and does nothing.
+        var empty = Shield();
+        Block(empty, 2);
+        Run(empty, 2.6, 6);
+        Assert.Equal((0.0, 1_000_000), (empty.EnergyOf(OnShield), empty.MonsterLife(0)));
+
+        // Taken off, no spell comes.
+        var off = Shield(Banner("Comet", 1));
+        ItemWorldPoe2.TakeOff(off, Poe2Equipment.Offhand1Row, 2);
+        Run(off, 2, 2.5);
+        for (int i = 0; i < 100; i++) Block(off, 2.5 + i * 0.01);
+        Run(off, 3.5, 7);
+        Assert.Equal((0.0, 1_000_000), (off.EnergyOf(OnShield), off.MonsterLife(0)));
+    }
+
+    // The level and the quality of the gem inside count, and a support beside it.
+    [Fact]
+    public void A_spell_in_Svalinn_has_its_gems_level_quality_and_supports()
+    {
+        if (Off) return;
+        uint inside = InstanceGemsPoe2.SocketedIn(OnShield, 0);
+        (int Level, int Quality, int Supports) Of(InstanceSessionPoe2 s)
+        {
+            var g = ((Poe2Gems.Gem Gem, int Level, byte Slot))WornStats.Call(s, "GemOf", inside)!;
+            return (g.Level, g.Gem.Quality, ((System.Collections.ICollection)WornStats.Call(s, "SupportsOf", g.Slot)!).Count);
+        }
+        Assert.Equal((1, 0, 1), Of(Shield(Banner("Comet", 1))));
+        var support = PresetWorldPoe2.Gems.Gems.First(g => g.Kind == Poe2Gems.SupportKind && g.Name.StartsWith("Magnified Area", StringComparison.Ordinal));
+        Assert.Equal((12, 20, 2), Of(Shield(Banner("Comet", 12) with { Craft = new(Quality: 20) }, new(1, 5, 0, support.Hash, 1))));
+    }
+
+    [Fact]
+    public void Spells_go_into_Svalinns_sockets_by_hand_and_stay_when_saved()
+    {
+        if (Off) return;
+        (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
+        InstanceSessionPoe2 With(params SavedItem[] items)
+        {
+            var s = ItemWorldPoe2.World([Held, .. items], monsters: [Still(220, 1_000_000)]);
+            s.BonusSpirit = 1000;
+            s.Arrange("mana", 0.01, "on");
+            Run(s, 0.1, 1);
+            return s;
+        }
+        InstanceSessionPoe2 Put(SavedItem gem, out bool taken)
+        {
+            var s = With(Granting("Svalinn", "MetaCastOnBlockPlayer", 60), gem);
+            s.Handle(Convert.FromHexString("002A0000000001" + s.MainInventory.Single(e => e.Item.TypeHash == gem.TypeHash).Id.ToString("X8") + "000000"), 1);
+            string host = ItemWorldPoe2.Inventory(Poe2Equipment.Offhand1Row).ToString("X8") + s.Worn[Poe2Equipment.Offhand1Row].Single().Id.ToString("X8") + "00000000";
+            taken = s.Handle(Convert.FromHexString("003900" + host + "007F7F"), 1).Count > 0;
+            Run(s, 1, 2);
+            return s;
+        }
+        foreach (string other in new[] { "War Banner", "Cast on Critical", "Armour Breaker" })
+        {
+            Put(Banner(other, 1), out bool wrong);
+            Assert.False(wrong, other);
+        }
+        var s = Put(Banner("Comet", 1), out bool comet);
+        Assert.True(comet);
+        Assert.Null(s.Held);
+        var again = With(System.Text.Json.JsonSerializer.Deserialize<SavedItem[]>(System.Text.Json.JsonSerializer.Serialize(s.SavedItems))!.Single(i => i.Rarity == (byte)ItemRarity.Unique));
+        foreach (var at in new[] { s, again }) Assert.True(BlocksUntilItCasts(at) > 1);
+    }
+
+    // Spellslinger of an amulet's modifier, with a spell in its socket.
+    static InstanceSessionPoe2 Slinger(string inside)
+    {
+        (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
+        var type = ItemWorldPoe2.Plain("Amulet");
+        var s = ItemWorldPoe2.World([Held, ItemWorldPoe2.Item(type, [ItemWorldPoe2.Mod("ConquerorsAmuletSpellslinger1")]) with { ItemLevel = 65, InventoryId = ItemWorldPoe2.Inventory(Poe2Equipment.AmuletRow),
+            Craft = new(InherentSupports: new Dictionary<int, SavedItem> { [0] = Banner(inside, 1) }) }], monsters: [Still(210, 1_000_000)],
+            gems: [new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Spark" && g.Kind != Poe2Gems.SupportKind).Hash, 1, 0)]);
+        s.BonusSpirit = 1000;
+        s.Arrange("mana", 0.01, "on");
+        Run(s, 0.1, 3);
+        return s;
+    }
+
+    static readonly uint OnAmulet = InstanceSessionPoe2.ModSkillId(Poe2Equipment.AmuletRow);
+
+    [Fact]
+    public void Spellslinger_of_an_item_invokes_the_spell_in_its_socket()
+    {
+        if (Off) return;
+        var s = Slinger("Ice Nova");
+        double t = 3;
+        for (int n = 0; n < 40; n++, t += 1.5)
+        {
+            s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(0), s.MonsterId(0), 210, 200), t);
+            Run(s, t, t + 1.4);
+        }
+        double had = s.EnergyOf(OnAmulet);
+        Assert.True(had > 0);
+        Run(s, t, t + 3);
+        int before = s.MonsterLife(0);
+        s.Handle(PresetWorldPoe2.UseOn(OnAmulet, s.MonsterId(0), 210, 200), t + 3);
+        Run(s, t + 3, t + 4);
+        Assert.True(s.MonsterLife(0) < before);
+        Assert.True(s.EnergyOf(OnAmulet) < had);
     }
 
     // What no client has been sent stays closed until the switch names it; "all" and a name open it.

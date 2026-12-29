@@ -124,8 +124,8 @@ public partial class WholeItemsInPlayPoe2Tests
             return s;
         }
         int plain = ItemWorldPoe2.Attack(World(worn with { Craft = null }), 1).Damage;
-        Assert.Equal(2 * (roll == 0 ? bow.Weapon!.MinimumDamage : bow.Weapon!.MaximumDamage), plain);
-        Assert.Equal(Nearest(plain * 0.8), ItemWorldPoe2.Attack(World(worn), 1).Damage);
+        Assert.Equal(PlainAttackPoe2.Of(2 * (roll == 0 ? bow.Weapon!.MinimumDamage : bow.Weapon!.MaximumDamage)), plain);
+        Assert.Equal(plain * 0.8, ItemWorldPoe2.Attack(World(worn), 1).Damage, 1.01);     // whole points before the share and after it
     }
 
     [Fact]
@@ -150,11 +150,11 @@ public partial class WholeItemsInPlayPoe2Tests
             {
                 var with = new Dictionary<string, int>(sums);
                 with[$"non_skill_base_all_damage_%_to_gain_as_{e}"] = with.GetValueOrDefault($"non_skill_base_all_damage_%_to_gain_as_{e}") + with.GetValueOrDefault(Random);
-                return AttackTypes(with, held, hands, 0.5, none, true).Values.Sum();
-            }).ToList();
+                return AttackTypes(with, held, hands, 0.5, none, true).Values.Where(d => d > 0).ToList();
+            }).Select(d => (Sum: d.Sum(), Types: d.Count)).ToList();
             int dealt = Blow(worn, 0.5, besides).Dealt;
-            // Each type was rolled in whole numbers here, the sum there: up to half a point for each of five.
-            if (expected.All(e => Math.Abs(dealt - e) > 2.51 + e * 0.001)) faults.Add($"{dealt} instead of {string.Join(" or ", expected.Select(e => $"{e:f0}"))}\n    {WholeItemsPoe2.Text(c.Item, c.Type)}");
+            // Each type was rolled in whole numbers there, the sum here: up to half a point for each; and each is rounded down in the hit: under one more.
+            if (expected.All(e => dealt > e.Sum + 0.5 * e.Types + 0.01 + e.Sum * 0.001 || dealt < e.Sum - 1.5 * e.Types - 0.01 - e.Sum * 0.001)) faults.Add($"{dealt} instead of {string.Join(" or ", expected.Select(e => $"{e.Sum:f1} of {e.Types} types"))}\n    {WholeItemsPoe2.Text(c.Item, c.Type)}");
         });
         Report(faults, n);
     }

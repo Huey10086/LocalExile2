@@ -57,15 +57,15 @@ sealed class PobParityBench
 
     readonly Poe2Gems _gems;
     readonly Poe2Passives _passives;
+    readonly Poe2PassiveTree _tree;
     readonly ILookup<string, Poe2Gems.Gem> _byEffect;
-    readonly Poe2PassiveTree _tree;   // for the passives that are another one for the class
 
     PobParityBench(string data)
     {
         _gems = Poe2Gems.Load(Path.Combine(data, "gems.json"));
         _passives = Poe2Passives.Load(Path.Combine(data, "passives.json"), Path.Combine(data, "gold-respec-prices.json"));
-        _byEffect = _gems.Gems.ToLookup(g => g.Effect.Id);
         _tree = Poe2PassiveTree.Load(Path.Combine(data, "passive-tree.json"));
+        _byEffect = _gems.Gems.ToLookup(g => g.Effect.Id);
     }
 
     /// <summary>Why the comparison does not run: it is asked for with POB_PARITY=1 and needs the extracted data. Null when it runs.</summary>
@@ -157,6 +157,8 @@ sealed class PobParityBench
             { CombatRules = true, CombatRandom = new Chance(crit), BonusSpirit = 1000 };
         s.SetUpPassiveRules(_tree, rules: false, ascendancy: true, damage: true);
         s.Handle(AreaGenerated, 0);
+        s.SetPools(life: s._maximumLife);     // PoB's character is on full life; the tick makes the skills' records for it
+        s.Tick(0);
         return s;
     }
 

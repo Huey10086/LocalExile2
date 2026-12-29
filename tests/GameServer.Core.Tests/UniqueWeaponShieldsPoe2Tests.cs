@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponShieldsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static uint Slot(int k) => InstanceGemsPoe2.GemSkillId(k);
 
     static SavedItem Of(string unique, params (string Stat, int Value)[] local)
@@ -131,7 +131,7 @@ public class UniqueWeaponShieldsPoe2Tests : SharedState
         double plain = Hit(0, 12);
         Assert.True(plain > 0);
         Assert.Equal(plain * 1.12, Hit(1, 12), plain * 0.01 + 1);
-        Assert.Equal(plain * 1.36, Hit(3, 12), plain * 0.01 + 1);
+        Assert.Equal(plain * 1.36, Hit(3, 12), plain * 0.01 + 2);     // its own type and the fire it gains, each rounded down
         Assert.Equal(plain, Hit(3, 0));
         Assert.Equal(3, With(5).SacrificialFlames);
 

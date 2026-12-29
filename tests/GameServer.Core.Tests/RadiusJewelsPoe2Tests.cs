@@ -198,6 +198,8 @@ public class RadiusJewelsPoe2Tests(ITestOutputHelper output) : SharedState
         // The highest roll is no critical hit, the lowest is one, of double damage and what is added to it.
         WornStats.Roll(s, new ItemWorldPoe2.Always(critical == 0 ? 0.999999 : 0));
         double most = critical == 0 ? mace.Weapon!.MaximumDamage : mace.Weapon!.MinimumDamage;
-        Assert.Equal(Math.Round(most * (100 + increased) / 100) * (critical == 0 ? 1 : (200 + critical) / 100.0), ItemWorldPoe2.Attack(s, 1).Damage, critical == 0 ? 0.001 : 1.01);
+        // The attack deals its share of it at the character's level.
+        double strikes = PlainAttackPoe2.Share(mace, 90);
+        Assert.Equal(Math.Round(most * (100 + increased) / 100 * strikes) * (critical == 0 ? 1 : (200 + critical) / 100.0), ItemWorldPoe2.Attack(s, 1).Damage, critical == 0 ? 0.001 : 1.01);
     }
 }

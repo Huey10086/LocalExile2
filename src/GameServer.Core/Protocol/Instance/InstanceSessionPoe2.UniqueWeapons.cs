@@ -129,7 +129,7 @@ public sealed partial class InstanceSessionPoe2
     // the text takes nothing off it).
     private List<int> SplashOf(AttackUse use, IReadOnlyCollection<int> struck, double now)
     {
-        if (!Poe2PassiveStats.Enabled || struck.Count == 0 || use.Actor is not null || !use.Gem.Is("Strike") && !use.Gem.Is("MeleeSingleTarget") || use.Reckoning == 0 && S(PassiveStatBag(), "melee_splash") == 0 && !DivineStrikesOn(now)) return [];
+        if (!Poe2PassiveStats.Enabled || struck.Count == 0 || use.Actor is not null && !use.Overgrown || !use.Gem.Is("Strike") && !use.Gem.Is("MeleeSingleTarget") || !(use.Overgrown && use.ByTotem) && use.Reckoning == 0 && S(PassiveStatBag(), "melee_splash") == 0 && !DivineStrikesOn(now)) return [];
         double radius = AreaCells(SplashUnits) * use.Modifiers.RadiusMultiplier * Math.Sqrt(1 + use.Reckoning * ReckoningArea / 100.0);
         return [.. Enumerable.Range(0, _monsters.Count).Where(k => _monsterLife[k] > 0 && !struck.Contains(k) && struck.Any(i => InArea(k, MonsterCell(i, now), radius, now)))];
     }

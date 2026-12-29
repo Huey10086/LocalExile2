@@ -26,7 +26,7 @@ public class ItemStatOpenRulesPoe2Tests : SharedState
     public void The_slain_explode_for_a_quarter_of_their_life_as_chaos_by_the_chance(int chance, int lost)
     {
         if (Off) return;
-        var s = World(ItemWorldPoe2.Dummies(null, (205, 200), (215, 200), (260, 200)), ("explode_enemies_for_25%_life_as_chaos_on_kill_chance_%", chance));
+        var s = World(ItemWorldPoe2.Dummies(null, (205, 200), (195, 200), (260, 200)), ("explode_enemies_for_25%_life_as_chaos_on_kill_chance_%", chance));
         int whole = s.MonsterLife(1);
         WornStats.SetMonsterLife(s, 0, 1);
         s.Handle(PresetWorldPoe2.UseOn(Poe2StartingSkills.WeaponAttackId, s.MonsterId(0), 205, 200), 1);

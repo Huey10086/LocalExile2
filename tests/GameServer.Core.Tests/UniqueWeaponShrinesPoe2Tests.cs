@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponShrinesPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Bag(InstanceSessionPoe2 s, double at) => (Dictionary<string, int>)WornStats.Call(s, "CombatStatsLocked", at)!;
     static void Play(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 1 / 30.0) s.Tick(t); }
 

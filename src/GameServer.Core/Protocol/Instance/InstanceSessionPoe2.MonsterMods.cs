@@ -54,8 +54,8 @@ public sealed partial class InstanceSessionPoe2
     // A stat from the auras on the i-th monster: per aura its bearer's affix's value (the same aura does not stack).
     private int AuraStat(int i, string stat)
     {
-        if (!_auraOn.TryGetValue(i, out var on)) return 0;
-        int total = 0;
+        int total = SpiritStat(i, stat);
+        if (!_auraOn.TryGetValue(i, out var on)) return total;
         foreach (var (buff, bearer) in on)
             foreach (var mod in _monsters[bearer].Rolled?.Affixes ?? [])
                 if (Poe2MonsterModEffects.AuraOf(mod)?.Buff == buff)
@@ -107,7 +107,7 @@ public sealed partial class InstanceSessionPoe2
     public Poe2MonsterSpeeds MonsterSpeeds { get; set; } = Poe2MonsterSpeeds.Default;
 
     // Its walk's share for the stance it is in: the one it changed to, else the one it is created in.
-    private double StanceWalk(int i) => 1 + MonsterSpeeds.Walk(_monsters[i].VarietyId, StanceOf(i) ?? CreationStance(i)) / 100.0;
+    private double StanceWalk(int i) => 1 + MonsterSpeeds.Walk(_monsters[i].VarietyId, StanceOf(i) ?? CreationStance(i)) / 100.0 + (_hidden.Contains(i) ? HiddenHaste : 0);
 
     // The monster's speed stats for the client, its own with the auras'. They are virtual stats the client does not work
     // out itself, and the aura's buff alone carries no value: without them it swings and walks at the plain speed.

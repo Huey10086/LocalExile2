@@ -108,7 +108,7 @@ public class MonsterWeaponsPoe2Tests
         // Weapon1 with its class's stance (row 13: 4) and nothing at +0x68.
         var held = Weapons.Holds(Weapons.Find(RattlerId)!, 5, 9)!;
 
-        Assert.Equal([Poe2Build.Is100 ? new HeldItem(0, 0x0e, 45814, 4, 0) : new HeldItem(0, 0x0e, 45814, 0xff, 47321), new HeldItem(1, None, 47321, 0xff, 0), new HeldItem(0xb, None, 62464, 0xff, 0)],
+        Assert.Equal([new HeldItem(0, 0x0e, 45814, 4, 0), new HeldItem(1, None, 47321, 0xff, 0), new HeldItem(0xb, None, 62464, 0xff, 0)],
             held.Items);
         Assert.Equal(((byte)0x0e, None, true), (held.MainType, held.OffType, held.Bow));
         // main_hand_weapon_type (key 3) = WieldableClasses row 6, the Bow's.
@@ -126,7 +126,7 @@ public class MonsterWeaponsPoe2Tests
 
         Assert.Equal(Convert.FromHexString(
             "03"
-            + "00" + "0e" + "f6b2" + "00000000" + "00" + "0000" + "00000000" + "00" + (Poe2Build.Is100 ? "04" + "0000" : "ff" + "d9b8") + "000000"
+            + "00" + "0e" + "f6b2" + "00000000" + "00" + "0000" + "00000000" + "00" + ("04" + "0000") + "000000"
             + "01" + none + "d9b8" + "00000000" + "00" + "0000" + "00000000" + "00" + "ff" + "0000" + "000000"
             + "0b" + none + "00f4" + "00000000" + "00" + "0000" + "00000000" + "00" + "ff" + "0000" + "000000"
             + "00"), w.ToArray());
@@ -153,14 +153,13 @@ public class MonsterWeaponsPoe2Tests
         // hand on its own.
         var held = Weapons.Holds(Weapons.Find(StringlessId)!, 0, 0)!;
 
-        Assert.Equal(Poe2Build.Is100 ? [new HeldItem(1, None, 8095, 0xff, 0)] : [], held.Items);
+        Assert.Equal([new HeldItem(1, None, 8095, 0xff, 0)], held.Items);
         Assert.Equal((InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType, false), (held.MainType, held.OffType, held.Bow));
     }
 
     [Fact]
     public void On_1_0_a_bow_and_a_crossbow_take_the_layout_of_every_weapon()
     {
-        if (!Poe2Build.Is100) return;
         // Most archers' columns: the bow in Weapon1, the arrow (class 120, type 0x79) in Weapon2.
         var bow = Weapons.Holds(Weapons.Find("Test/BowFirst")!, 0, 0)!;
         Assert.Equal([new HeldItem(0, 0x0e, 47321, 4, 0), new HeldItem(1, 0x79, 45814, 0xff, 0), new HeldItem(0xb, None, 62464, 0xff, 0)], bow.Items);
@@ -182,7 +181,6 @@ public class MonsterWeaponsPoe2Tests
         Assert.Contains((keys["skill_fires_projectiles"], 1), stats);
         Assert.Contains((keys["virtual_base_number_of_projectiles"], 1), stats);
         Assert.DoesNotContain(stats, s => s.Key == keys["skill_projectiles_are_arrows"]);
-        if (!Poe2Build.Is100) return;
         // Its kit fires it, as a bow's does.
         var armed = Rattler with { Weapons = Weapons.Find("Test/Crossbowman"), WeaponTable = Weapons };
         var kit = Monster(armed, 230).Kit!;
@@ -193,7 +191,6 @@ public class MonsterWeaponsPoe2Tests
     [Fact]
     public void Before_1_0_the_crossbow_layout_is_not_ported_and_a_helmet_goes_to_slot_8()
     {
-        if (!Poe2Build.Is100) Assert.Null(Weapons.Holds(Weapons.Find("Test/Crossbow")!, 0, 0));       // ItemClasses row 80: 0x141d912c0's 0x51 branch
         Assert.Equal([new HeldItem(8, None, 77, 0xff, 0)], Weapons.Holds(Weapons.Find("Test/Helmet")!, 0, 0)!.Items);
     }
 
@@ -237,11 +234,11 @@ public class MonsterWeaponsPoe2Tests
         Assert.Equal((MonsterMoveKind.Projectile, true, false, false), (shot.Kind, shot.Basic, shot.Generic, shot.MeleeAction));
         Assert.Equal("Metadata/Projectiles/DefaultArrow", shot.Shot!.Id);
         Assert.Equal(3260 / InstanceSessionPoe2.UnitsPerCell, shot.Shot.CellsPerSecond, 6);
-        Assert.Equal(55, shot.MaxCells);                                    // MaximumAttackDistance
+        Assert.Equal((55, Poe2ClientReach.Reach(55, Rattler.Body, Poe2ClientReach.Player)), (shot.StartCells, (int)shot.MaxCells));    // MaximumAttackDistance, and what the client's test allows beyond it
         Assert.Equal(InstanceSessionPoe2.DefaultMeleeKey, shot.Animation);  // the class's default key (0x141b1f8b0)
         Assert.Equal(1, shot.Shot.Volley!.Count);
         Assert.True(kit.BasicShot && kit.KeepsDistance);
-        Assert.Equal(55, kit.RangeCells);
+        Assert.Equal(57, kit.RangeCells);
     }
 
     [Fact]
@@ -252,7 +249,7 @@ public class MonsterWeaponsPoe2Tests
 
         // What the client's calculators give a bow's default attack: skill_projectiles_are_arrows (0x5743, 0x14230aaf0),
         // skill_fires_projectiles (0x3312, 0x14238fd10), virtual_base_number_of_projectiles (0x4d4e, 0x142339540) = 1.
-        var (arrows, fires, count) = Poe2Build.Is100 ? (Poe2Build.Stat(0x5648), Poe2Build.Stat(0x3229), Poe2Build.Stat(0x4c2f)) : (0x5743u, 0x3312u, 0x4d4eu);
+        var (arrows, fires, count) = (0x564bu, 0x322au, 0x4c31u);
         Assert.Equal((arrows, fires, count),
             (keys["skill_projectiles_are_arrows"], keys["skill_fires_projectiles"], keys["virtual_base_number_of_projectiles"]));
         foreach (uint key in new[] { arrows, fires, count, keys["skill_can_fire_arrows"], keys["projectile_uses_contact_position"] })
@@ -382,12 +379,12 @@ public class MonsterWeaponsPoe2Tests
     {
         var soulrend = Skills.Find(UndertakerId)!.Skills[0];
 
-        // base_cold_damage_to_deal_per_minute 1 × the monster spell base (BaseEffectiveness 13.25 × (3.885209 + 0.3885 × 9)
+        // base_cold_damage_to_deal_per_minute 1 × the monster spell base (BaseEffectiveness 13.25 × 3.885209 × (1 + 0.1 × 9)
         // × 1.0175^9 at level 10) / 3.6, for base_skill_effect_duration 500 ms × (1 + skill_effect_duration_+% 100 %).
         var dot = Poe2MonsterSkills.DotOf(soulrend, level: 10, scale: 1)!;
 
         Assert.Equal(("cold", 1.0), (dot.Type, dot.Seconds));
-        Assert.Equal(13.25 * (3.885209 + 0.3885 * 9) * Math.Pow(1.0175, 9) / 3.6, dot.PerSecond, 9);
+        Assert.Equal(13.25 * 3.885209 * (1 + 0.1 * 9) * Math.Pow(1.0175, 9) / 3.6, dot.PerSecond, 9);
         Assert.Equal(31.76, dot.PerSecond, 2);
         Assert.Null(Poe2MonsterSkills.DotOf(Skills.Find(RattlerId)!.Skills[0], 10));
     }

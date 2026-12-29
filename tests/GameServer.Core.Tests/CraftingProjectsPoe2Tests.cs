@@ -486,7 +486,8 @@ public class CraftingProjectsPoe2Tests : SharedState
         Assert.Equal(goes ? ItemWorldPoe2.Types[id].Hash : (uint?)null, Assert.Single(mace.Item.Sockets).Gem?.TypeHash);
     }
 
-    /// <summary>Every augment of the client's table on both maces: accepted exactly when one of its categories names maces.</summary>
+    /// <summary>Every augment of the client's table on both maces: accepted exactly when one of its categories names maces.
+    /// Not the Masterwork Rune: the socket is empty, and it needs an augment to upgrade (0x142b6f900).</summary>
     [Fact]
     public void Of_all_augments_a_mace_takes_those_whose_category_names_it()
     {
@@ -500,7 +501,8 @@ public class CraftingProjectsPoe2Tests : SharedState
             int taken = 0, refused = 0;
             foreach (var core in Loaded.Value.SoulCores.Where(c => ItemWorldPoe2.Types.ContainsKey(c.Id)))
             {
-                bool named = core.Stats.Any(s => both.Contains(s.Category) || own.Contains(s.Category));
+                // Without a modifier there is nothing for a Breath of Aldur and its like to transform (ItemErrorRuneConvertNoModToConvert).
+                bool named = core.Id != Poe2Crafting.MasterworkRune && !core.Id.Contains("/RuneConvert") && core.Stats.Any(s => both.Contains(s.Category) || own.Contains(s.Category));
                 Assert.True(named == Poe2Crafting.Apply(core.Id, mace, type, context) is not null, $"{core.Id} on a {className}");
                 if (named) taken++; else refused++;
             }

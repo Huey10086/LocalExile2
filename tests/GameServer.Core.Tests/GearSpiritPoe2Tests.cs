@@ -202,7 +202,6 @@ public class GearSpiritPoe2Tests
     [Fact]
     public void A_swap_away_from_the_sceptre_ends_what_it_paid_for_in_both_sets_pools()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var session = Wearing(new Poe2Gems([Herald], []), Rare(Inventory(Poe2Equipment.Weapon1Row), Sceptre));
         for (double t = 0.1; t < 1; t += 0.1) session.Tick(t);
         Assert.Equal((100, 30), (session.SpiritMaximum, session.SpiritReserved));
@@ -223,7 +222,6 @@ public class GearSpiritPoe2Tests
     [Fact]
     public void Alphas_Howl_moves_the_pool_and_leaves_what_a_herald_reserves()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var before = Poe2Uniques.Current;
         Poe2Uniques.Current = new([AlphasHowl]);
         try

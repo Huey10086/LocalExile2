@@ -45,6 +45,11 @@ public static class Poe2ItemFind
     /// in full, without diminishing returns.</summary>
     public static readonly Chances Before = new(Magic: 24, Rare: 6, Unique: 0.25, RaritySlope: 1, RarityPower: 1, QuantitySlope: 1, QuantityPower: 1);
 
+    /// <summary>A monster's gear up to level 13 (<see cref="Poe2Drops.RecordedAt"/>): of normal monsters' 72 pieces 9 were magic and none rare (28 and 27 Dec
+    /// 2026, 1.0.1, official server). That bosses with 16 to 32 times the chance gave no rare piece beside their guaranteed one says the
+    /// same: 0, or too little to see. The rest is <see cref="Counted"/>'s.</summary>
+    public static readonly Chances RecordedLow = Counted with { Magic = 12.5, Rare = 0 };
+
     /// <summary>The ones in use. THIS LINE changes them back: <see cref="Before"/> in place of <see cref="Counted"/>. Everything
     /// that is from the client's data (what adds up, monsters' and chests' own modifiers) stays as it is.</summary>
     public static readonly Chances Base = Counted;

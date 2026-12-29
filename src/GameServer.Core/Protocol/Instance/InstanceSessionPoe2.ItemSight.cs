@@ -50,6 +50,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> GroundItemGone(uint id)
     {
         _groundItems.Remove(id);
+        if (_falling.Remove(id)) return [];
         return _unseenItems.Remove(id) ? [] : [InstanceProtocolPoe2.RemoveObject(id)];
     }
 
@@ -64,6 +65,7 @@ public sealed partial class InstanceSessionPoe2
         }
         foreach (var (id, ground) in _groundItems)
         {
+            if (_falling.Contains(id)) continue;
             double distance = ItemDistance(ground, now);
             if (!_unseenItems.TryGetValue(id, out var since))
             {

@@ -59,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
     {
         using var together = SaveTogether();
         ItemsChanged();
-        return into == _mainInventory ? [.. QuestItemHeld(item)] : [];
+        return IsBag(into.InventoryId) ? [.. QuestItemHeld(item)] : [];
     }
 
     private string? UncountedItemFlag(string typeId) =>
@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
     // lifted out of a stash comes in on the cursor and goes into the backpack without a move (InitItems).
     private IEnumerable<string> CarriedTypes(IEnumerable<SavedItem>? items, IReadOnlyDictionary<string, Poe2Items.ItemType>? types)
     {
-        var carried = (items ?? []).Where(i => i.InventoryId == _mainInventory.InventoryId || i.InventoryId == _cursor.InventoryId)
+        var carried = (items ?? []).Where(i => i.InventoryId == _mainInventory.InventoryId || i.InventoryId == _chest.InventoryId || i.InventoryId == _cursor.InventoryId)
             .Select(i => i.TypeHash).ToHashSet();
         return (types ?? new Dictionary<string, Poe2Items.ItemType>()).Where(t => carried.Contains(t.Value.Hash)).Select(t => t.Key);
     }

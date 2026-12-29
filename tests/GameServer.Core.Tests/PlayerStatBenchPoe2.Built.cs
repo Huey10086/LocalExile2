@@ -203,7 +203,7 @@ static partial class PlayerStatBenchPoe2
             s.GainRageNow(20, t);
             s.SetPools(life: s.Sheet.MaximumLife / 10);
             int was = s.PlayerLife;
-            WornStats.Call(s, "NoteForm", Poe2StartingSkills.WeaponAttackId, t + 1);
+            WornStats.Call(s, "NoteForm", Poe2StartingSkills.PunchId, t + 1);
             return Math.Round(100.0 * (s.PlayerLife - was) / s.Sheet.MaximumLife);      // percent of the maximum
         },
         ["Glory kept by its skill"] = (scene, stats) =>
@@ -298,7 +298,7 @@ static partial class PlayerStatBenchPoe2
             var (s, t) = PlantedNow(With(scene, ("base_maximum_life", 1_000_000)), stats, s => was = s.PlayerState("is_ignited", (double)Field(s, "observationTime")!) != 0);
             return !was ? double.NaN : s.PlayerState("is_ignited", t) != 0 ? 100 : 0;
         },
-        ["walk lost to a fireball"] = WalkLost("FireballPlayer"), ["walk lost to a frostbolt"] = WalkLost("FrostboltPlayer"),
+        ["walk lost to a fireball"] = WalkLost("FireballPlayer"), ["walk lost to an arc"] = WalkLost("ArcPlayer"), ["walk lost to a frostbolt"] = WalkLost("FrostboltPlayer"),
         ["orbs of storms standing"] = (scene, stats) =>
         {
             var (s, t) = Enter(With(scene, ("base_maximum_mana", 10_000)), stats, "OrbOfStormsPlayer");

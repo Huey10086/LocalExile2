@@ -84,7 +84,7 @@ public class PassiveRulesPoe2TestsAscendancy
         public List<byte[]> Receive(string wire)
         {
             byte[] sent = Convert.FromHexString(wire);
-            var messages = InstanceSessionPoe2.Split(sent, out int read, Poe2WireIds.Client100);
+            var messages = InstanceSessionPoe2.Split(sent, out int read, Poe2WireIds.Client);
             Assert.Equal(sent.Length, read);
             return [.. messages.SelectMany(m => Session.Handle(m, 0))];
         }

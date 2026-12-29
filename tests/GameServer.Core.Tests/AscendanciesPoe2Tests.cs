@@ -14,7 +14,7 @@ public class AscendanciesPoe2Tests
     static readonly uint First = InstanceGemsPoe2.GemSkillId(0);
     static readonly byte[] Release = Convert.FromHexString("01AC00");
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     internal static InstanceSessionPoe2 World(int[] nodes, string gem = "Fireball", ItemRarity? body = ItemRarity.Normal, MonsterRarity rarity = MonsterRarity.Normal,
         Poe2HitTypes.Hit? hits = null, string? gem2 = null, int level = 1, params (string Stat, int Value)[] stats)
@@ -310,7 +310,7 @@ public class AscendanciesPoe2Tests
         var (none, storms, winter) = (Burnt(), Burnt(39640), Burnt(18849));
         Assert.Equal((1.0, 0.0), (none.MonsterShockFactor(0, 1.6), none.MonsterChillSlow(0, 1.6)));
         // Client 1.0.1 gave Shaper of Storms the other's stat too and took Shaper of Winter out of the tree.
-        Assert.Equal((true, Protocol.Poe2Build.Is101), (storms.MonsterShockFactor(0, 1.6) > 1, storms.MonsterChillSlow(0, 1.6) > 0));
+        Assert.Equal((true, true), (storms.MonsterShockFactor(0, 1.6) > 1, storms.MonsterChillSlow(0, 1.6) > 0));
         Assert.Equal((1.0, true), (winter.MonsterShockFactor(0, 1.6), winter.MonsterChillSlow(0, 1.6) > 0));
     }
 

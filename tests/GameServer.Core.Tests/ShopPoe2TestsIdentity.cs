@@ -10,6 +10,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Whose vendor stock a character sees when several share a vendor or, in turn, a name: characters in a disposable
 /// database, entered through Auth's own login and ticket directory.</summary>
+[Collection(SharedState.Name)]
 public sealed class ShopPoe2TestsIdentity : IDisposable
 {
     const string Renly = "Metadata/NPC/Four_Act1/Renly";
@@ -24,8 +25,11 @@ public sealed class ShopPoe2TestsIdentity : IDisposable
     readonly TcpClient _socket = new();
     readonly Poe2VendorStockStore _kept = new();
 
+    readonly bool _recorded = Poe2Shops.Recorded;
+
     public ShopPoe2TestsIdentity()
     {
+        Poe2Shops.Recorded = false;     // whose stock it is, not what is in it
         _db = new SaveDatabase(Path.Combine(_folder, "saves.db"));
         _accounts = new AccountService(new SqliteAccountStore(_db));
         _directory = new InstanceDirectory(new InstanceRegistry(), _accounts);
@@ -40,6 +44,7 @@ public sealed class ShopPoe2TestsIdentity : IDisposable
 
     public void Dispose()
     {
+        Poe2Shops.Recorded = _recorded;
         _socket.Dispose();
         _listener.Dispose();
         _db.Dispose();
@@ -66,7 +71,7 @@ public sealed class ShopPoe2TestsIdentity : IDisposable
         string account = _accounts.GetAccount(character.AccountId)!.Name;
         InstanceDirectory.LoginLink? link = null;
         var login = new LoginServerSession(_accounts) { Assign = s => _directory.AssignStart(s, link!) };
-        link = new(_socket.GetStream(), login.Keyring.Ciphers(1), login, "test", LoginDialect.Poe2V100);
+        link = new(_socket.GetStream(), login.Keyring.Ciphers(1), login, "test");
         login.Handle(new AccountLogin(2, account, new byte[32], AccountService.ClientPasswordDigest("pw1234"), new byte[32], false, false, 0x40, 0));
         uint index = (uint)_accounts.Characters(character.AccountId).ToList().FindIndex(c => c.Id == character.Id);
         var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(login.Handle(new PlayPoe2(0, [new(index, 0)]))));

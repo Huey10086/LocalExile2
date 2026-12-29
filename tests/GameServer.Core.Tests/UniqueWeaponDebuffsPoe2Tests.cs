@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponDebuffsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly (string, int) NoCritical = ("critical_strike_chance_+%", -100);
     static (string, int)[] Added(string type, int amount) => [($"attack_minimum_added_{type}_damage", amount), ($"attack_maximum_added_{type}_damage", amount)];
     static void Set(InstanceSessionPoe2 s, string field, object value) =>

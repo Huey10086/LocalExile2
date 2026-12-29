@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueFlasksPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
     static T Of<T>(object of, string field) => (T)of.GetType().GetField(field)!.GetValue(of)!;
     static List<object> Recoveries(InstanceSessionPoe2 s) => [.. ((System.Collections.IEnumerable)East.Field(s, "_recoveries")!).Cast<object>()];

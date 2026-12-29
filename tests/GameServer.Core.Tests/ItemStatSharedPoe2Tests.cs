@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatSharedPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static Accounts.SavedItem Placed(Accounts.SavedItem item, Poe2Items.ItemType type) => item with { InventoryId = ItemWorldPoe2.Inventory(ItemWorldPoe2.RowOf(type)) };
 
@@ -291,9 +291,10 @@ public class ItemStatSharedPoe2Tests : SharedState
             Stats(("keystone_avatar_of_fire", keystone)), null).Hit;
         double mace = Bench.Strike(Unique.Scene("with a mace", ("critical_strike_chance_+%", -100)), Stats(), null).Hit;
         // Of the thousand cold 750 is converted and dealt, the rest is not; so of the mace's own.
-        Assert.Equal((1000 + mace) * 0.75, Hit("cold", 1), 2.01);
-        Assert.Equal(1000 + mace * 0.75, Hit("fire", 1), 2.01);
-        Assert.Equal(1000 + mace, Hit("cold", 0), 2.01);
+        double added = 1000 * PlainAttackPoe2.Grown;
+        Assert.Equal((added + mace) * 0.75, Hit("cold", 1), 2.01);
+        Assert.Equal(added + mace * 0.75, Hit("fire", 1), 2.01);
+        Assert.Equal(added + mace, Hit("cold", 0), 2.01);
     }
 
     [Fact]

@@ -11,7 +11,7 @@ public class AscendancyAgainstYouPoe2Tests
 {
     const string Zombie = "Metadata/Monsters/Zombies/CourtGuardZombieUnarmed";
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // Every roll is this share of its range.
     sealed class Rolls(double roll) : SteadyRandom(1)

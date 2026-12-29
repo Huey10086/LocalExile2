@@ -69,14 +69,16 @@ public class ItemStatWeaponOnHitPoe2Tests(ITestOutputHelper output)
         int Dealt(int resistance, params SavedMod[] mods) =>
             ItemWorldPoe2.Attack(World([Worn(Mace, [added, .. mods])], monsterStats: ($"base_{type}_damage_resistance_%", resistance)), 1).Damage;
         int all = Dealt(0);
-        Assert.Equal(all - 60, Dealt(60));
+        // The attack deals its share of the hundred; what the resistance leaves is rounded down.
+        int After(int resistance) => all - PlainAttackPoe2.Of(100) + (int)(PlainAttackPoe2.Of(100) * (100 - resistance) / 100.0 + 1e-6);
+        Assert.Equal(After(60), Dealt(60));
         var faults = new List<string>();
         int n = 0;
         foreach (var (mod, value, rolled) in Rolls(stat))
             foreach (int resistance in new[] { 60, 5 })
             {
                 n++;
-                int expected = all - (counts ? Math.Max(0, resistance - value) : resistance), actual = Dealt(resistance, rolled);
+                int expected = After(counts ? Math.Max(0, resistance - value) : resistance), actual = Dealt(resistance, rolled);
                 if (actual != expected) faults.Add($"{mod} {value} against {resistance}: {actual} instead of {expected}");
             }
         Report(faults, n, 4);

@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What the implicits of base types do that no other mod does (InstanceSessionPoe2.BaseImplicits.cs).</summary>
 public class ItemStatSharedBasesPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static readonly double CellsOfAMetre = InstanceSessionPoe2.AreaCells(10);
     static readonly (string, int)[] Large = [("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000)];
@@ -81,15 +81,17 @@ public class ItemStatSharedBasesPoe2Tests
         }
         double plain = Hit(3, 0);
         Assert.True(plain > 9000);
-        foreach (int n in new[] { 0, 1, 3 }) Assert.Equal(0.1 * n, (Hit(n, 10) - Hit(n, 0)) / 10_000, 0.002);
+        foreach (int n in new[] { 0, 1, 3 }) Assert.Equal(0.1 * n, (Hit(n, 10) - Hit(n, 0)) / (10_000 * PlainAttackPoe2.Grown), 0.002);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Speed", "Slow")]
-    public void Lucky_physical_damage_counts_the_better_of_two_rolls()
+    public void Lucky_physical_damage_counts_the_better_of_two_rolls(bool attack)
     {
         if (Off) return;
-        double Mean(bool attack, bool lucky)
+        double Mean(bool lucky)
         {
             string kind = attack ? "attack" : "spell";
             var scene = Unique.Scene(attack ? "with a mace" : "plain", ($"{kind}_minimum_added_physical_damage", 0), ($"{kind}_maximum_added_physical_damage", 100_000));
@@ -103,11 +105,7 @@ public class ItemStatSharedBasesPoe2Tests
             }
             return sum / N;
         }
-        foreach (bool attack in new[] { true, false })
-        {
-            double plain = Mean(attack, false), lucky = Mean(attack, true);
-            Assert.InRange(lucky / plain, 1.2, 1.48);   // 2/3 against 1/2 of the range, each within three errors of the mean
-        }
+        Assert.InRange(Mean(true) / Mean(false), 1.2, 1.48);   // 2/3 against 1/2 of the range, each within three errors of the mean
     }
 
     [Fact]
@@ -199,7 +197,8 @@ public class ItemStatSharedBasesPoe2Tests
     public void Physical_damage_pins()
     {
         if (Off) return;
-        double Share(params (string, int)[] stats) => Bench.Strike(Unique.Scene("with a mace", Large), Stats(stats), null) is var u ? u.Session.MonsterPinShare(0) : 0;
+        // Less than Large: that much would pin at once, which ends the build-up.
+        double Share(params (string, int)[] stats) => Bench.Strike(Unique.Scene("with a mace", ("attack_minimum_added_physical_damage", 320), ("attack_maximum_added_physical_damage", 320)), Stats(stats), null) is var u ? u.Session.MonsterPinShare(0) : 0;
         Assert.Equal(0, Share());
         Assert.True(Share(("base_physical_damage_can_pin", 1)) > 0);
     }
@@ -449,7 +448,7 @@ public class ItemStatSharedBasesPoe2Tests
         double Added(double roll)
         {
             int Of(bool implicits) => Swing("Dark Blade", implicits, before: s => { WornStats.Set(s, "_random", new ItemWorldPoe2.Always(roll)); s.GainRageNow(30, 0.99); }).Damage;
-            return (Of(true) - Of(false)) / rage;
+            return (Of(true) - Of(false)) / rage / PlainAttackPoe2.Grown;     // the attack's share of what is added
         }
         Assert.Equal((33.0, 57.0), (Added(0.1), Added(0.9)), new Near(2));
     }

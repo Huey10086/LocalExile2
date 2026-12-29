@@ -100,6 +100,15 @@ public class DefencesPoe2Tests
         Assert.Equal(0.1, s.PlayerFreezeShare, 6);
     }
 
+    // Official, 28 Dec, 1.0.1: 76 cold damage on a threshold of 101 slowed by 75, more than the 50 a monster's chill stops at.
+    [Fact]
+    public void A_chill_on_the_player_does_not_stop_at_50()
+    {
+        var s = Fight(1880, Hit((Poe2DamageType.Cold, 100)), 5000, 0, worn: ("base_cold_damage_resistance_%", 75));   // 1880 of 2500: 75.2
+        Run(s, 0, 1.2);
+        Assert.Equal(75, s.PlayerChill(1.2), 6);
+    }
+
     [Fact]
     public void A_pause_takes_nothing_off_the_players_freeze_bar()
     {

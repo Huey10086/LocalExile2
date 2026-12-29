@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueJewelleryPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
     static (InstanceSessionPoe2 S, double At) World(params (string, int)[] stats) => On(Bench.Plain, stats);
@@ -334,7 +334,7 @@ public class UniqueJewelleryPoe2Tests : SharedState
         if (Off) return;
         double Chill(bool ailing, params (string, int)[] stats)
         {
-            var (s, t, _) = ItemStatUniqueHitsPoe2Tests.Swing([], [("attack_minimum_added_physical_damage", 40_000), ("attack_maximum_added_physical_damage", 40_000), .. stats], before: w =>
+            var (s, t, _) = ItemStatUniqueHitsPoe2Tests.Swing([], [("attack_minimum_added_physical_damage", (int)(40_000 / PlainAttackPoe2.Grown)), ("attack_maximum_added_physical_damage", (int)(40_000 / PlainAttackPoe2.Grown)), .. stats], before: w =>
             {
                 if (!ailing) return;
                 if (bleeding) w.BleedMonster(0, 1, 20, 0.9); else w.PoisonMonster(0, 1, 20, 0.9);
@@ -564,7 +564,7 @@ public class UniqueJewelleryPoe2Tests : SharedState
         Assert.Equal(0.05, Gained(("consecrated_ground_while_stationary_radius", 25)), 0.0005);
     }
 
-    // By hand: 25 is 2.5 metres, 250 units of the world, 23 cells; 14 is 12.9 cells. Gifts from Above's stat is a flag: 14 at least.
+    // By hand: 25 is 2.5 metres, 25 cells. Gifts from Above's stat is a flag: 14 at least.
     [Fact]
     public void Consecrated_ground_reaches_as_far_as_its_radius()
     {
@@ -575,8 +575,8 @@ public class UniqueJewelleryPoe2Tests : SharedState
             var at = s.Walk.Cell(t);
             return (bool)Call(s, "OnConsecratedGround", ((int, int))((int)at.X + cells, (int)at.Y), t)!;
         }
-        Assert.Equal("True False False", $"{Holds(25, 22)} {Holds(25, 24)} {Holds(12, 22)}");
-        Assert.Equal("True False True False", $"{Holds(0, 12, gift: 1)} {Holds(0, 14, gift: 1)} {Holds(25, 22, gift: 1)} {Holds(0, 0)}");
+        Assert.Equal("True False False", $"{Holds(25, 25)} {Holds(25, 26)} {Holds(12, 22)}");
+        Assert.Equal("True False True False", $"{Holds(0, 14, gift: 1)} {Holds(0, 15, gift: 1)} {Holds(25, 22, gift: 1)} {Holds(0, 0)}");
     }
 
     // ---- Unique charms ----

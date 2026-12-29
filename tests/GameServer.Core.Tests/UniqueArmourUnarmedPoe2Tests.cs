@@ -56,11 +56,11 @@ public class UniqueArmourUnarmedPoe2Tests : SharedState
     {
         if (Off) return;
         int plain = Hit(World(), Punch);
-        Assert.Equal(8, plain);   // the Warrior's fists: 2 to 8
+        Assert.Equal(PlainAttackPoe2.Of(8), plain);   // the Warrior's fists: 2 to 8, times what Punch deals of it
         foreach (string type in new[] { "lightning", "cold" })
         {
             (string, int)[] stats = [($"attack_minimum_added_melee_{type}_damage_while_unarmed", 1), ($"attack_maximum_added_melee_{type}_damage_while_unarmed", 100)];
-            Assert.Equal(108, Hit(World(stats: stats), Punch));
+            Assert.Equal(PlainAttackPoe2.Of(8) + PlainAttackPoe2.Of(100), Hit(World(stats: stats), Punch));
             string mace = PlayerStatBenchPoe2.BaseOf(5);
             Assert.Equal(Hit(World(weapon: mace), Poe2StartingSkills.WeaponAttackId), Hit(World(weapon: mace, stats: stats), Poe2StartingSkills.WeaponAttackId));
         }
@@ -92,8 +92,8 @@ public class UniqueArmourUnarmedPoe2Tests : SharedState
         var s = World(stats: [.. Even, (stat, per)]);
         int strength = Attribute(s, "Strength");
         Assert.True(strength >= 2 * per);
-        Assert.Equal(10000, Hit(World(stats: Even), Punch));
-        Assert.Equal(10000 + 100 * (strength / per), Hit(s, Punch));
+        Assert.Equal(PlainAttackPoe2.Of(10000), Hit(World(stats: Even), Punch));
+        Assert.Equal(PlainAttackPoe2.Of(10000 + 100 * (strength / per)), Hit(s, Punch));
         string mace = PlayerStatBenchPoe2.BaseOf(5);
         Assert.Equal(Hit(World(weapon: mace, stats: Even), Poe2StartingSkills.WeaponAttackId), Hit(World(weapon: mace, stats: [.. Even, (stat, per)]), Poe2StartingSkills.WeaponAttackId));
     }
@@ -107,7 +107,7 @@ public class UniqueArmourUnarmedPoe2Tests : SharedState
         var s = World(ItemWorldPoe2.Item(ItemWorldPoe2.Plain("Gloves"), [new(mod.Hash, [mod.Stats[0].Max])]), stats: [.. Even, (stat, 5)]);
         int intelligence = Attribute(s, "Intelligence");
         Assert.True(intelligence > 30);
-        Assert.Equal(10000 + 100 * (intelligence / 5), Hit(s, Punch));
+        Assert.Equal(PlainAttackPoe2.Of(10000) + PlainAttackPoe2.Of(100 * (intelligence / 5)), Hit(s, Punch));
         string mace = PlayerStatBenchPoe2.BaseOf(5);
         Assert.Equal(Hit(World(weapon: mace, stats: Even), Poe2StartingSkills.WeaponAttackId), Hit(World(weapon: mace, stats: [.. Even, (stat, 5)]), Poe2StartingSkills.WeaponAttackId));
     }
@@ -120,7 +120,7 @@ public class UniqueArmourUnarmedPoe2Tests : SharedState
         (int, int) Range() => (Of(s, Punch, Poe2StartingSkills.MainHandMinimumTotalDamage), Of(s, Punch, Poe2StartingSkills.MainHandMaximumTotalDamage));
         double more = 1 + Attribute(s, "Strength") / 5 / 100.0;
         Assert.Equal((8, 12), Range());
-        Assert.Equal((int)Math.Round(12 * more), Hit(s, Punch), 1.0);
+        Assert.Equal(PlainAttackPoe2.Of(12 * more), Hit(s, Punch), 1.0);
         Break(s, "One", "Other");
         Assert.Equal((11, 16), Range());
         Break(s, "Two");
@@ -151,7 +151,7 @@ public class UniqueArmourUnarmedPoe2Tests : SharedState
         shield.Arrange("wear", 1, PlayerStatBenchPoe2.BaseOf("TowerShield"));
         Assert.Null(WornStats.Call(shield, "FacebreakerDamage"));
         // The client greys the skill by this stat of the player's (0x14229cab0).
-        Assert.Contains(((PlayerObjectPoe2)SkillsEastWorldPoe2.Field(s, "_player")!).Stats!, x => x.Key == Protocol.Poe2Build.Stat(0x6274) && x.Value == 1);
+        Assert.Contains(((PlayerObjectPoe2)SkillsEastWorldPoe2.Field(s, "_player")!).Stats!, x => x.Key == 0x6277u && x.Value == 1);
     }
 
     [Fact]

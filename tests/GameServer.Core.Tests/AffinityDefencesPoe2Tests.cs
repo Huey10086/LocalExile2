@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// stat and by the amount its text and the client's calculators say.</summary>
 public class AffinityDefencesPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Of(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
     static (InstanceSessionPoe2 S, double At) World(params (string, int)[] stats) => Bench.Enter(Bench.Plain with { Weapon = Bench.BaseOf(5) },

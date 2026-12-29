@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The passives of Darkness and the Shades (InstanceSessionPoe2.AssassinSkills.cs, .Stealth.cs, .Darkness.cs), each in play with the node and without it.</summary>
 public class ShadowPassivesPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     const string Shadowcloak = "darkness_remnants_you_create_grant_X_darkguard_stacks";
 

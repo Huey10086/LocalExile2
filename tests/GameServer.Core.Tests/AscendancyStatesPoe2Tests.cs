@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// each in play with the node and without it.</summary>
 public class AscendancyStatesPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Bench.Scene Of(params (string Stat, int Value)[] stats) => new("made", stats.ToDictionary(s => s.Stat, s => s.Value));
 

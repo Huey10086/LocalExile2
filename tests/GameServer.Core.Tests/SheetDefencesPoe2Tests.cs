@@ -91,7 +91,7 @@ public sealed class SheetDefencesPoe2Tests
         var first = s.Tick(0);
         Assert.Equal(200 * percentTaken / 100, Lost(s));
         Assert.Equal(100 - percentTaken, Sent(first, 0x12c));
-        Assert.Equal(134 + penalty, Sent(first, Protocol.Poe2Build.Stat(0x7df)));
+        Assert.Equal(134 + penalty, Sent(first, 0x7e0u));
         Assert.Equal(75, Sent(first, 0x8b));
     }
 
@@ -119,7 +119,7 @@ public sealed class SheetDefencesPoe2Tests
         var s = Session(worn: false, 1, shield: shield);
         var sent = s.Tick(0);
         Assert.Equal(block, s.PlayerBlockChance(0));
-        foreach (uint key in new uint[] { 0x3ad, 0x54ee, 0x429, 0x54f1 }) Assert.Equal(block, Sent(sent, Protocol.Poe2Build.Stat(key)));
+        foreach (uint key in new uint[] { 0x3ad, 0x54f1, 0x42a, 0x54f4 }) Assert.Equal(block, Sent(sent, key));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class SheetDefencesPoe2Tests
         s.BonusPlayerStats["base_maximum_fire_damage_resistance_%"] = 5;
         var sent = Enumerable.Range(9, 6).SelectMany(i => s.Tick(i * 0.1)).ToList();
         Assert.Equal(80, Sent(sent, 0x12c));
-        Assert.Equal(134, Sent(sent, Protocol.Poe2Build.Stat(0x7df)));
+        Assert.Equal(134, Sent(sent, 0x7e0u));
     }
 
     [Fact]

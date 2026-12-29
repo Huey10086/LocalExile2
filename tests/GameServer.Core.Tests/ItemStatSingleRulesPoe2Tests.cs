@@ -223,9 +223,9 @@ public class ItemStatSingleRulesPoe2Tests(Xunit.Abstractions.ITestOutputHelper o
         var (s, _, damage) = Unique.Swing([], [.. Large, ("base_life_leech_from_physical_attack_damage_permyriad_on_opening_strike", 3000)], before: s => WornStats.SetMonsterLife(s, 0, life));
         if (opening) Assert.InRange(s.LeechLeft.Life, damage * 0.3 - 1.5, damage * 0.3 + 1.5);
         else Assert.Equal(0, s.LeechLeft.Life);
-        // Physical damage alone: as much fire on the same blow leeches nothing more.
+        // Physical damage alone: fire on the same blow leeches nothing more (little enough that the hit stays under the 40,000 leech counts).
         var (burning, _, more) = Unique.Swing([], [.. Large, ("base_life_leech_from_physical_attack_damage_permyriad_on_opening_strike", 3000),
-            ("attack_minimum_added_fire_damage", 10_000), ("attack_maximum_added_fire_damage", 10_000)], before: s => WornStats.SetMonsterLife(s, 0, life));
+            ("attack_minimum_added_fire_damage", 2_500), ("attack_maximum_added_fire_damage", 2_500)], before: s => WornStats.SetMonsterLife(s, 0, life));
         Assert.True(more > damage + 5000);
         Assert.Equal(s.LeechLeft.Life, burning.LeechLeft.Life, 0.01);
     }
@@ -869,7 +869,8 @@ public class ItemStatSingleRulesPoe2Tests(Xunit.Abstractions.ITestOutputHelper o
         {
             var ((plain, _), (with, mana)) = (Hit(false, roll), Hit(true, roll));
             Assert.True(mana > 100 && Given(stat, mace) > 0);
-            Assert.InRange(with - plain, mana * Given(stat, mace) / 100 - 1, mana * Given(stat, mace) / 100 + 1);
+            double dealt = mana * Given(stat, mace) / 100 * PlainAttackPoe2.Grown;     // the attack's share of what is added
+            Assert.InRange(with - plain, dealt - 1, dealt + 1);
         }
     }
 
@@ -894,7 +895,8 @@ public class ItemStatSingleRulesPoe2Tests(Xunit.Abstractions.ITestOutputHelper o
         }
         var plain = Hit(false, 0.999999);
         int[] Gained(int others) => [.. Hit(true, 0.999999, others).Zip(plain, (a, b) => a - b)];
-        void Is(int[] expected, int[] gained) => Assert.All(expected.Zip(gained), x => Assert.InRange(x.Second, x.First - 1, x.First + 1));
+        // The attack deals its share of what is added.
+        void Is(int[] expected, int[] gained) => Assert.All(expected.Zip(gained), x => Assert.InRange(x.Second, x.First * PlainAttackPoe2.Grown - 1, x.First * PlainAttackPoe2.Grown + 1));
         Assert.True(8 * power > most && most > 2 * power);
         Is([0, power, power, 0], Gained(0));
         Is([0, power, 2 * power, 0], Gained(1));

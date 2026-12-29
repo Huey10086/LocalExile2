@@ -116,7 +116,7 @@ public class AscendancyRulesPoe2Tests
         Assert.True(plain > 0);
         Assert.Equal(plain, with);
         // 4000 of it, in both ends of the range, so the same on any roll.
-        Assert.Equal(1000, Dealt(4000, 41008) - Dealt(4000, null), 1.01);
+        Assert.Equal(1000 * PlainAttackPoe2.Grown, Dealt(4000, 41008) - Dealt(4000, null), 1.01);
     }
 
     [Fact]
@@ -364,6 +364,26 @@ public class AscendancyRulesPoe2Tests
         Assert.Equal(500 - most / 20, left);
         Assert.Equal(1.3, hit / plain, 0.02);
         Assert.Equal(1, Cast(0, 58932).Hit / Cast(0).Hit, 0.001);      // nothing to sacrifice
+        // "for which this Sacrifice was fully made": less than the share is given all the same, for no more damage.
+        var (partly, none) = Cast(most / 40, 58932);
+        Assert.Equal(0, none);
+        Assert.Equal(1, partly / Cast(most / 40).Hit, 0.001);
+        // Every spell: Contagion, which has only damage over time, and a curse, which has none.
+        (double Rate, int Shield) Put(string gem, params int[] nodes)
+        {
+            var (s, t) = Bench.Enter(Of(("base_maximum_mana", 5000), ("base_maximum_energy_shield", 1000)), null, gem, Nodes(nodes));
+            s.SetPools(shield: 500, lostAt: t + 100);
+            s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(0), s.MonsterId(0), 205, 200), t);
+            s.Handle(Convert.FromHexString("01AC00"), t + 0.01);
+            Bench.Play(s, t, t + 2);
+            return (s.MonsterSpellDot(0), s.PlayerEnergyShield);
+        }
+        var (rate, whole) = Put("ContagionPlayer");
+        var (raised, given) = Put("ContagionPlayer", 58932);
+        Assert.True(rate > 0);
+        Assert.Equal((500, 500 - most / 20), (whole, given));
+        Assert.Equal(1.3, raised / rate, 0.01);
+        Assert.Equal(500 - most / 20, Put("EnfeeblePlayer", 58932).Shield);
     }
 
     [Fact]
@@ -386,10 +406,10 @@ public class AscendancyRulesPoe2Tests
         Assert.Equal(0.6, Taken(Taught(51546), Poe2DamageType.Fire, 1000, 1) / small, 0.002);
         Assert.Equal(1, Taken(Taught(51546), Poe2DamageType.Fire, 20_000, 1) / large, 0.002);
         Assert.Equal(1.5, Taught(51546).PlayerStunThreshold(1) / Tough().PlayerStunThreshold(1), 0.001);
-        // Attacks 15 % more, and no spell.
+        // Attacks 15 % more, and no spell. (The bare mace's 22 is too small to show it.)
         double Dealt(string? gem, bool taught)
         {
-            var (s, t) = Bench.Enter(Of(("base_maximum_mana", 5000)) with { Weapon = gem is null ? Bench.BaseOf(5) : null }, null, gem, Nodes([51546]));
+            var (s, t) = Bench.Enter(Of(("base_maximum_mana", 5000), ("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000)) with { Weapon = gem is null ? Bench.BaseOf(5) : null }, null, gem, Nodes([51546]));
             if (taught) _ = ((IEnumerable<byte[]>)WornStats.Call(s, "OnImmobilised", 0, t)!).Count();
             s.Handle(PresetWorldPoe2.UseOn(gem is null ? Poe2StartingSkills.WeaponAttackId : InstanceGemsPoe2.GemSkillId(0), s.MonsterId(0), 205, 200), t);
             s.Handle(Convert.FromHexString("01AC00"), t + 0.01);

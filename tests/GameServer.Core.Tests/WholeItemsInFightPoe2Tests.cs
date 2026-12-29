@@ -76,7 +76,7 @@ public partial class WholeItemsInPlayPoe2Tests
                 double gained = own.Values.Sum() * (Of($"non_skill_base_all_damage_%_to_gain_as_{kind}") + (Elements.Contains(kind) ? Of("non_skill_base_all_damage_%_to_gain_as_cold_fire_lightning") : 0)) + Elements.Sum(e => own[e]) * Of($"non_skill_base_elemental_damage_%_to_gain_as_{kind}") + own["physical"] * Of($"non_skill_base_physical_damage_%_to_gain_as_{kind}");
                 int more = Of($"{kind}_damage_+%", "damage_+%", "attack_damage_+%") + (Elements.Contains(kind) ? Of("elemental_damage_+%", "elemental_damage_with_attack_skills_+%") : 0)
                     + (held.ClassName == "Bow" ? Of("damage_+%_with_bow_skills") : 0) + (shoots ? Of("projectile_damage_+%", near ? "projectile_damage_+%_vs_enemies_within_2m_distance" : "projectile_damage_+%_vs_enemies_further_than_6m_distance") : 0);
-                return Nearest((own[kind] + gained / 100) * ((100 + more) / 100f));
+                return Nearest((own[kind] + gained / 100) * PlainAttackPoe2.Share(held, 100) * ((100 + more) / 100f));
             });
         }
         var (least, highest) = (End(false), End(true));
@@ -86,9 +86,10 @@ public partial class WholeItemsInPlayPoe2Tests
     static bool OfTheHit(string id) => id.Contains("crit", StringComparison.Ordinal) && !id.Contains("self") && !id.Contains("allies") && !id.Contains("minion") && !id.Contains("thorns") || id.Contains("penetration", StringComparison.Ordinal) || id.StartsWith("non_skill_base_", StringComparison.Ordinal)
         || id.Contains("damage_+%", StringComparison.Ordinal) && !id.Contains("allies") && !id.Contains("minion") && !id.Contains("thorns");
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void An_attacks_critical_hits_penetration_and_extra_damage_are_the_rares()
+    public void An_attacks_critical_hits_penetration_and_extra_damage_are_the_rares(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -97,7 +98,7 @@ public partial class WholeItemsInPlayPoe2Tests
         int n = 0;
         var flat = WholeItemsPoe2.Kinds.ToDictionary(k => k, _ => 10_000);
         var besides = flat.SelectMany(f => new[] { "minimum", "maximum" }.Select(e => ($"attack_{e}_added_{f.Key}_damage", f.Value))).ToDictionary(f => f.Item1, f => f.Value);
-        Parallel.ForEach(Having(t => AttacksWith(t) || t.ClassName is "Quiver" or "Ring" or "Gloves" or "Amulet" or "Helmet" or "Belt", OfTheHit, 2, seen), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Having(t => AttacksWith(t) || t.ClassName is "Quiver" or "Ring" or "Gloves" or "Amulet" or "Helmet" or "Belt", OfTheHit, 2, seen), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             if (c.Sums.ContainsKey("local_chance_to_deal_double_damage_%")) return;
             int Of(params string[] ids) => ids.Sum(id => c.Sums.GetValueOrDefault(id));
@@ -113,7 +114,7 @@ public partial class WholeItemsInPlayPoe2Tests
                     if (critical && chance <= 0) continue;   // the Dreaming Quarterstaff has none
                     double roll = (chance + (critical ? -2 : 2)) / 10_000;
                     double expected = AttackTypes(c.Sums, held, hands, roll, flat, near).Sum(d => d.Value * (Elements.Contains(d.Key) ? 100 - Math.Max(0, Resist - Of($"local_{d.Key}_penetration_%", $"base_reduce_enemy_{d.Key}_resistance_%", "reduce_enemy_elemental_resistance_%")) : 100) / 100) * (critical ? 1 + bonus / 100 : 1);
-                    int dealt = Blow(worn, roll, besides, near ? 205 : Of("critical_strike_chance_+%_from_far_combat_distance") != 0 ? 280 : 272, Resist, step: Coarse).Dealt;
+                    int dealt = Blow(worn, roll, besides, near ? 205 : Of("critical_strike_chance_+%_from_far_combat_distance") != 0 ? 286 : 272, Resist, step: Coarse).Dealt;
                     if (Math.Abs(dealt - expected) > 15) wrong.Add($"{(near ? "near" : "far")} {(critical ? $"critical (chance {chance}, bonus {bonus})" : "no critical")} {dealt} instead of {expected:f0}");
                 }
                 if (wrong.Count > 0) faults.Add($"{string.Join("; ", wrong)}\n    {WholeItemsPoe2.Text(c.Item, c.Type)}");
@@ -143,9 +144,10 @@ public partial class WholeItemsInPlayPoe2Tests
 
     static bool MoreShots(string id) => id.Contains("additional_projectiles", StringComparison.Ordinal);
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void A_spells_critical_hits_and_extra_damage_are_the_rares()
+    public void A_spells_critical_hits_and_extra_damage_are_the_rares(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
@@ -153,7 +155,7 @@ public partial class WholeItemsInPlayPoe2Tests
         var seen = new ConcurrentDictionary<string, int>();
         int n = 0;
         var bares = new ConcurrentDictionary<(string Gem, int Level, double Roll), int>();   // without an item: many items have the same chance
-        Parallel.ForEach(Having(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet" or "Sceptre", id => OfTheHit(id) && !id.Contains("attack"), 2, seen), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Having(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet" or "Sceptre", id => OfTheHit(id) && !id.Contains("attack"), 2, seen), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             int Of(params string[] ids) => ids.Sum(id => c.Sums.GetValueOrDefault(id));
             foreach (var (gem, element) in Casts)
@@ -277,16 +279,17 @@ public partial class WholeItemsInPlayPoe2Tests
         Report(faults, n);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(2)]
     [Trait("Speed", "Slow")]
-    public void The_ailments_of_a_spell_are_the_rares()
+    public void The_ailments_of_a_spell_are_the_rares(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
         var faults = new ConcurrentBag<string>();
         var seen = new ConcurrentDictionary<string, int>();
         int n = 0;
-        Parallel.ForEach(Having(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet", OfAilments, 2, seen), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Having(t => t.ClassName is "Wand" or "Staff" or "Focus" or "Amulet" or "Ring" or "Gloves" or "Helmet", OfAilments, 2, seen), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, c =>
         {
             foreach (var (gem, element) in Casts)
             {
@@ -432,18 +435,20 @@ public partial class WholeItemsInPlayPoe2Tests
             Same("seconds between two hits", hit.Between, plain.Between * 100 / (100 + speed), 0.05);
             // The attack: its own damage and what is added to it, more by the sum of the increases.
             var kinds = new[] { "physical", "fire", "cold", "lightning" };
-            double Dealt(double roll, double own)
+            double Dealt(double roll, double own, double critical = 1)
             {
-                // The fixed draw applies separately to each damage range, before adding the types.
-                double added = kinds.Sum(k =>
+                // The fixed draw applies separately to each damage range. Each type is rounded down once, after everything that changes it
+                // (InstanceSessionPoe2.WholeDamage.cs, from the official recording); the warrior's own hit is physical.
+                double more = critical * (100 + Of("minion_damage_+%", "allies_in_presence_damage_+%")) / 100;
+                return kinds.Sum(k =>
                 {
                     int low = Of($"allies_in_presence_attack_minimum_added_{k}_damage");
                     int high = Of($"allies_in_presence_attack_maximum_added_{k}_damage");
-                    return Math.Min(high, low + Math.Floor(roll * (high - low + 1)));
+                    double added = Math.Min(high, low + Math.Floor(roll * (high - low + 1)));
+                    return Math.Floor(((k == "physical" ? own : 0) + added) * more + 1e-6);
                 });
-                return (own + added) * (100 + Of("minion_damage_+%", "allies_in_presence_damage_+%")) / 100;
             }
-            Same("damage", hit.Dealt, Dealt(Usual, plain.Dealt), 1.01 + plain.Dealt * 0.01);
+            Same("damage", hit.Dealt, Dealt(Usual, plain.Dealt), 0);
             if (Of("minion_critical_strike_chance_+%", "minion_critical_strike_multiplier_+", "allies_in_presence_critical_strike_chance_+%", "allies_in_presence_critical_strike_multiplier_+") != 0)
             {
                 double own = Field<Poe2Monster>(bare.Minion, "Monster").Variety!.Critical / 100.0, chance = own * (100 + Of("minion_critical_strike_chance_+%", "allies_in_presence_critical_strike_chance_+%")) / 100;
@@ -453,7 +458,7 @@ public partial class WholeItemsInPlayPoe2Tests
                     double roll = chance / 100 + (critical ? -0.0002 : 0.0002);
                     double least = MinionHits(Summoned(without, roll, Warriors, level), false).Dealt;
                     if (roll < own / 100) least /= 2;
-                    Same($"{(critical ? "critical" : "not critical")} (chance {chance:f2}, factor {bonus})", MinionHits(Summoned(worn, roll, Warriors, 10), false).Dealt, Dealt(roll, least) * (critical ? bonus : 1), 2.01 + least * 0.02);
+                    Same($"{(critical ? "critical" : "not critical")} (chance {chance:f2}, factor {bonus})", MinionHits(Summoned(worn, roll, Warriors, 10), false).Dealt, Dealt(roll, least, critical ? bonus : 1), 0);
                 }
             }
             if (Of("minion_attack_and_cast_speed_+%", "allies_in_presence_cast_speed_+%") is var casts and not 0)
@@ -479,6 +484,7 @@ public partial class WholeItemsInPlayPoe2Tests
         IReadOnlyList<Poe2Monster> foes = [.. ItemWorldPoe2.Dummies(null, (205, 200)).Select(m => m with { Rolled = new(MonsterRarity.Normal, [], [], new Dictionary<string, int> { ["base_resist_all_elements_%"] = resist }) })];
         var s = ItemWorldPoe2.World(worn, CharacterClass.Druid, monsters: foes, roll: roll, gems: [new SavedGem(PlayerStatBenchPoe2.GemOf(gem).Hash, (byte)level, 0)]);
         foreach (var (id, v) in besides) s.BonusPlayerStats[id] = v;
+        s.ChooseTalismanFormOf([PlayerStatBenchPoe2.GemOf(gem)]);
         WornStats.Set(s, "_playerMana", 100_000);
         int before = s.MonsterLife(0);
         s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(0), s.MonsterId(0), 205, 200), 1);

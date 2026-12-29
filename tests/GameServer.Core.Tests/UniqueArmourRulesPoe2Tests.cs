@@ -277,7 +277,7 @@ public class UniqueArmourRulesPoe2Tests
         // And they are dealt.
         double Hit(params (string, int)[] stats) => Bench.Strike(Hits.Scene("with a mace", ("critical_strike_chance_+%", -100)), Stats([("additional_intelligence", 120 - own), .. stats]), null).Hit;
         double plain = Hit();
-        Assert.Equal(plain + 600, Hit(("minimum_added_lightning_damage_to_attacks_per_20_intelligence", 100), ("maximum_added_lightning_damage_to_attacks_per_20_intelligence", 100)), 1.01);
+        Assert.Equal(plain + 600 * PlainAttackPoe2.Grown, Hit(("minimum_added_lightning_damage_to_attacks_per_20_intelligence", 100), ("maximum_added_lightning_damage_to_attacks_per_20_intelligence", 100)), 1.01);
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public class UniqueArmourRulesPoe2Tests
         int mana = SheetOf(("base_maximum_mana", 5000)).MaximumMana;
         foreach (int share in new[] { 6, 9 })
         {
-            Assert.Equal(Hit(0.999999, 0) + mana * share / 100, Hit(0.999999, share), 1.01);
+            Assert.Equal(Hit(0.999999, 0) + mana * share / 100 * PlainAttackPoe2.Grown, Hit(0.999999, share), 1.01);
             Assert.Equal(Hit(0, 0), Hit(0, share), 1.01);
         }
     }

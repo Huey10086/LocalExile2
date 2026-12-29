@@ -38,17 +38,16 @@ public class JewelSocketsPoe2Tests : SharedState
     }
 
     static byte[] Pick(uint inventory, uint id) => Convert.FromHexString($"002A00{inventory:X8}{id:X8}000000");
-    static byte[] Put(uint inventory, uint id, uint socket) => Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? $"003900{inventory:X8}{id:X8}{socket:X8}FF0000" : $"003800{inventory:X8}{id:X8}{socket:X8}00FF0000");
-    static byte[] Take(uint inventory, uint id, uint socket) => Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? $"003800{inventory:X8}{id:X8}{socket:X8}00FF0000" : $"003900{inventory:X8}{id:X8}{socket:X8}FF0000");
+    static byte[] Put(uint inventory, uint id, uint socket) => Convert.FromHexString($"003900{inventory:X8}{id:X8}{socket:X8}FF0000");
+    static byte[] Take(uint inventory, uint id, uint socket) => Convert.FromHexString($"003800{inventory:X8}{id:X8}{socket:X8}00FF0000");
 
     [Theory]
     [InlineData("003E00000000030000000100000000FF7978", true)]
     [InlineData("003D0000000003000000010000000000FF7F7F", false)]
     public void Live_one_point_zero_jewel_clicks_match_the_server_direction(string hex, bool place)
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var bytes = Convert.FromHexString(hex);
-        Assert.True(Poe2WireIds.Client100.TryFromWire(bytes[1], out var id));
+        Assert.True(Poe2WireIds.Client.TryFromWire(bytes[1], out var id));
         bytes[1] = checked((byte)id);
         Assert.Equal(new InstanceGemsPoe2.SocketClick(place, Hand, 1, 0), InstanceGemsPoe2.ReadSocketClick(bytes));
     }

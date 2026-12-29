@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatNamedPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready;
     static Dictionary<string, int> Of(params (string Stat, int Value)[] stats) => stats.ToDictionary(s => s.Stat, s => s.Value);
     static double P(string probe, string scene, params (string, int)[] stats) => Bench.Probes[probe](Bench.Scenes[scene], Of(stats));
     static void Near(double expected, double actual, double share = 0.002) => Assert.InRange(actual, expected - Math.Abs(expected) * share - 1e-6, expected + Math.Abs(expected) * share + 1e-6);

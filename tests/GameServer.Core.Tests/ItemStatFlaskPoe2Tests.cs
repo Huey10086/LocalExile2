@@ -67,9 +67,10 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
         Assert.True(Use(mana, [], stat) is var m && m.AtOnce < m.All / 2);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void Every_flask_prefix_and_charge_suffix_changes_a_use_by_its_amount()
+    public void Every_flask_prefix_and_charge_suffix_changes_a_use_by_its_amount(int part, int parts)
     {
         if (!ItemWorldPoe2.Ready) return;
         var faults = new List<string>();
@@ -78,8 +79,8 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
         {
             var flask = type.Flask!;
             bool mana = flask.Type == 2;
-            Parallel.ForEach(ItemWorldPoe2.Mods.Mods.Where(m => m.Domain == 2 && !m.Stats.Any(s => s.Id.StartsWith("charm_") || s.Id == "local_charm_duration_+%")
-                && m.SpawnWeights.First(w => w.Tag == "default" || w.Tag == (mana ? "mana_flask" : "life_flask")).Weight > 0).ToList(), new ParallelOptions { MaxDegreeOfParallelism = 8 }, mod =>
+            Parallel.ForEach(InPartsAttribute.Of(ItemWorldPoe2.Mods.Mods.Where(m => m.Domain == 2 && !m.Stats.Any(s => s.Id.StartsWith("charm_") || s.Id == "local_charm_duration_+%")
+                && m.SpawnWeights.First(w => w.Tag == "default" || w.Tag == (mana ? "mana_flask" : "life_flask")).Weight > 0), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 8 }, mod =>
             {
                 foreach (bool high in new[] { false, true })
                     foreach (bool low in new[] { false, true })
@@ -106,7 +107,7 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
         }
         output.WriteLine($"{n} measured");
         Assert.True(faults.Count == 0, $"{faults.Count} of {n}: {string.Join("\n", faults.Take(30))}");
-        Assert.True(n >= 150, $"only {n} measured");
+        if (InPartsAttribute.Together(nameof(Every_flask_prefix_and_charge_suffix_changes_a_use_by_its_amount), part, parts, n) is { } all) Assert.True(all[0] >= 150, $"only {all[0]} measured");
     }
 
     [Theory]
@@ -147,6 +148,7 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
     {
         bool mana = type.Flask!.Type == 2, charm = type.Flask.Type == 3;
         var s = World(type, mods, player, x: charm ? 2 : mana ? 1 : 0);
+        if (player.Any(p => p.Item1.Contains("any_flask"))) s.ChargeRandom = new Random(1);
         Empty(s, type, 1);
         for (double t = 1; t <= 61.01; t += 0.5) s.Tick(t);
         return s.Flasks.Single().Item.Charges;
@@ -165,6 +167,28 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
         Assert.InRange(s.Flasks.Single().Item.Charges, 0, type.Flask.PerCharge - 1);
     }
 
+    // The lab's record has each change of a flask's charges, and nothing while they stay.
+    [Fact]
+    public void The_record_tells_the_charges()
+    {
+        if (!ItemWorldPoe2.Ready) return;
+        var type = Type("Greater Mana Flask");
+        var s = World(type, [], [("generate_x_charges_for_any_flask_per_minute", 60)], x: 1);
+        var told = new List<string>();
+        s.MonsterTrace = l => { if (l.StartsWith("lab-flask ")) told.Add(l); };
+        s.Tick(0.5);
+        int full = s.Flasks.Single().Item.Charges;
+        s.Tick(0.9);
+        Assert.Equal([$"lab-flask 1 {full}"], told);
+        Empty(s, type, 1);
+        told.Clear();
+        for (double t = 1.1; t <= 11.15; t += 0.1) s.Tick(t);
+        int now = s.Flasks.Single().Item.Charges;
+        output.WriteLine($"{full}, then {now}: {string.Join(" ", told)}");
+        Assert.InRange(told.Count, 9, 12);      // one at the emptying, then one a second
+        Assert.Equal($"lab-flask 1 {now}", told[^1]);
+    }
+
     [Theory]
     [InlineData("generate_x_charges_for_life_flasks_per_minute", true, false, false)]
     [InlineData("generate_x_charges_for_mana_flasks_per_minute", false, true, false)]
@@ -177,7 +201,9 @@ public class ItemStatFlaskPoe2Tests(ITestOutputHelper output)
         foreach (var (name, gains) in new[] { ("Greater Life Flask", life), ("Greater Mana Flask", mana), ("Thawing Charm", charm) })
         {
             int none = AfterAMinute(Type(name), []), some = AfterAMinute(Type(name), [], (stat, 12));
-            Assert.True(some - none == (gains ? 12 : 0), $"{name}: {none} -> {some}");
+            // "Any Flask": by chance to one drawn from all, here the only one.
+            if (gains && stat.Contains("any")) Assert.InRange(some - none, 3, 25);
+            else Assert.True(some - none == (gains ? 12 : 0), $"{name}: {none} -> {some}");
         }
         if (stat.Contains("any"))
             Assert.InRange(AfterAMinute(Type("Greater Life Flask"), [ItemWorldPoe2.With(("local_flask_gain_X_charges_every_minute", 12))]) - AfterAMinute(Type("Greater Life Flask"), []), 12, 12);

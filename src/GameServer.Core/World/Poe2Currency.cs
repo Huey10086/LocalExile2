@@ -119,10 +119,11 @@ public static class Poe2Currency
     /// normal what is left; below <paramref name="minimum"/> moves up to it, above
     /// <paramref name="maximum"/> down to it.</summary>
     public static (double Normal, double Magic, double Rare) DropRarityChances(int rarity, ItemRarity minimum = ItemRarity.Normal,
-        ItemRarity maximum = ItemRarity.Rare)
+        ItemRarity maximum = ItemRarity.Rare, Poe2ItemFind.Chances? of = null)
     {
+        of ??= Poe2ItemFind.Base;
         double boost = Math.Max(0, 1 + rarity / 100.0);
-        double rare = Math.Min(100, Poe2ItemFind.Base.Rare * boost), magic = Math.Min(100 - rare, Poe2ItemFind.Base.Magic * boost), normal = 100 - rare - magic;
+        double rare = Math.Min(100, of.Rare * boost), magic = Math.Min(100 - rare, of.Magic * boost), normal = 100 - rare - magic;
         if (maximum < ItemRarity.Rare) (magic, rare) = (magic + rare, 0);
         if (maximum < ItemRarity.Magic) (normal, magic) = (normal + magic, 0);
         if (minimum >= ItemRarity.Rare) (rare, magic, normal) = (rare + magic + normal, 0, 0);
@@ -136,11 +137,11 @@ public static class Poe2Currency
     /// mod fits stays normal; one that gets fewer mods than drawn keeps the ones it got. A kind that is never rare
     /// (<see cref="Poe2ModTable.AllowsRarity"/>) is magic instead.</summary>
     public static Item RollDropRarity(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Random random, int itemRarity = 0,
-        ItemRarity minimum = ItemRarity.Normal, ItemRarity maximum = ItemRarity.Rare)
+        ItemRarity minimum = ItemRarity.Normal, ItemRarity maximum = ItemRarity.Rare, Poe2ItemFind.Chances? of = null)
     {
         if (!item.Components.Contains("Mods") || item.Rarity != ItemRarity.Normal || mods.Count == 0) return item;
         if (maximum == ItemRarity.Rare && !Poe2ModTable.AllowsRarity(type, ItemRarity.Rare)) maximum = ItemRarity.Magic;
-        var (_, magicChance, rareChance) = DropRarityChances(itemRarity, minimum, maximum);
+        var (_, magicChance, rareChance) = DropRarityChances(itemRarity, minimum, maximum, of);
         double roll = random.NextDouble() * 100;
         var (rarity, count) = roll < rareChance ? (ItemRarity.Rare, RareMods(random))
             : roll < rareChance + magicChance ? (ItemRarity.Magic, random.Next(1, 3)) : (ItemRarity.Normal, 0);

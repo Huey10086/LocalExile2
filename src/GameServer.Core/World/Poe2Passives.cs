@@ -143,7 +143,7 @@ public sealed class Poe2Passives
     {
         var (nodes, sets, ascendancy) = Split(saved);
         return Modifiers(nodes.Where(n => !sets.TryGetValue(n.Key, out byte s) || s == activeSet + 1)
-            .Select(n => (n.Key, n.Value)), tree, grantedBy: tree is null ? null : n => tree.EffectOf(n, characterRow, ascendancy));
+            .Select(n => tree?.Counting(n.Key, n.Value, characterRow, ascendancy) ?? (n.Key, n.Value)), tree);
     }
 
     /// <summary>Whether an allocated node is a Small Passive Skill (KeywordPopups SmallPassive: "Passives that are not Notables,
@@ -152,9 +152,8 @@ public sealed class Poe2Passives
         Find(node) is { Keystone: false, Notable: false, Attribute: false, JewelSocket: false } && tree.Find(node) is { Ascendancy: null };
 
     /// <summary>Hulking Form, "{0}% increased effect of Small Passive Skills", of these allocations.</summary>
-    /// <param name="grantedBy">As in <see cref="Modifiers"/>.</param>
-    public int SmallEffect(IEnumerable<(ushort Node, ushort Choice)> allocations, Func<ushort, ushort>? grantedBy = null) =>
-        allocations.Sum(a => a.Node < FirstGraphId ? 0 : Effective(grantedBy?.Invoke(a.Node) ?? a.Node, a.Choice)?.Stats.Where(s => s.Id == "small_passives_effect_+%").Sum(s => s.Value) ?? 0);
+    public int SmallEffect(IEnumerable<(ushort Node, ushort Choice)> allocations) =>
+        allocations.Sum(a => a.Node < FirstGraphId ? 0 : Effective(a.Node, a.Choice)?.Stats.Where(s => s.Id == "small_passives_effect_+%").Sum(s => s.Value) ?? 0);
 
     // What the node Hulking Form itself gives (50 %).
     int HulkingForm => _nodes.Values.SelectMany(n => n.Stats).FirstOrDefault(s => s.Id == "small_passives_effect_+%").Value;
@@ -167,14 +166,11 @@ public sealed class Poe2Passives
     /// <remarks>With <paramref name="tree"/> the small ones' values grow by <see cref="SmallEffect"/>. The client adds what
     /// <paramref name="jewels"/> do to a node to that same effect, and what they make it grant to its own stats first; then each stat
     /// that can be scaled grows, the part towards 0 (0x1422b9510, 0x1422bbba0).</remarks>
-    /// <param name="grantedBy">The node whose stats a node grants (<see cref="Poe2PassiveTree.EffectOf"/>), itself without. Whether a
-    /// node is small and what a jewel does to it go by the node itself, as a timeless jewel reads its kind (0x1422e2955); for Hulking
-    /// Form and the radius jewels that is inferred.</param>
     public IEnumerable<(string Id, uint Key, int Value)> Modifiers(IEnumerable<(ushort Node, ushort Choice)> allocations, Poe2PassiveTree? tree = null,
-        JewelEffects? jewels = null, Func<ushort, ushort>? grantedBy = null)
+        JewelEffects? jewels = null)
     {
         allocations = [.. allocations];
-        int effect = tree is null || !Poe2PassiveStats.Enabled ? 0 : SmallEffect(allocations, grantedBy);
+        int effect = tree is null || !Poe2PassiveStats.Enabled ? 0 : SmallEffect(allocations);
         if (tree is not null && Poe2PassiveStats.Enabled && jewels is not null)
         {
             // A Prospero's Coin's: a number of its own in 1.0.0. 1.0.1's coin says has_hulking_form: the node's own effect, which one who
@@ -186,8 +182,7 @@ public sealed class Poe2Passives
         foreach (var (node, choice) in allocations)
         {
             if (node < FirstGraphId || jewels?.Nothing.Contains(node) == true) continue;
-            IEnumerable<(string Id, uint Key, int Value)> stats = jewels?.Instead.GetValueOrDefault(node)
-                ?? Effective(grantedBy?.Invoke(node) ?? node, choice)?.Stats ?? [];
+            IEnumerable<(string Id, uint Key, int Value)> stats = jewels?.Instead.GetValueOrDefault(node) ?? Effective(node, choice)?.Stats ?? [];
             if (jewels?.Added.GetValueOrDefault(node) is { } added) stats = stats.Concat(added);
             if (jewels?.Transformed.GetValueOrDefault(node) is { } turned)
                 stats = stats.Select(s => turned.TryGetValue(s.Id, out var to) ? (to.Id, to.Key, s.Value) : s);

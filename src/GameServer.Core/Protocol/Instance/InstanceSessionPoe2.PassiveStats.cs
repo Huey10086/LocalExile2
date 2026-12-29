@@ -159,8 +159,21 @@ public sealed partial class InstanceSessionPoe2
         yield return SkillListUpdate(changed.Select(s => s.Id));
     }
 
+    // The character level the records of the hands' own attacks were made for (Poe2StartingSkills.PlainLevel).
+    private int _plainRecordsFor;
+
+    private IReadOnlyList<GrantedSkillPoe2> AtMyLevel(IReadOnlyList<GrantedSkillPoe2> skills)
+    {
+        if (_plainRecordsFor == _level || !Poe2StartingSkills.PlainAttackLevels || !_gemTable.Gems.Any()) return skills;
+        _plainRecordsFor = _level;
+        var fresh = Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable, _weaponSet, OffHand?.Wieldable ?? 0, TalismanForm, _level);
+        return [.. skills.Select(s => s.Id is Poe2StartingSkills.PunchId or Poe2StartingSkills.WeaponAttackId
+            && fresh.FirstOrDefault(f => f.Id == s.Id) is { } own && own.EffectsPerLevelRow != s.EffectsPerLevelRow ? WithUnarmed(own) : s)];
+    }
+
     private IReadOnlyList<GrantedSkillPoe2> RecordsOf(IReadOnlyList<GrantedSkillPoe2> skills)
     {
+        skills = AtMyLevel(skills);
         var hand = HandOf([.. skills.Select(WithPlainSpeed)]);
         return WithPanelDamage([.. skills.Select(s => InstanceGemsPoe2.IsGemSkill(s.Id) ? GemSkill(s.Id, hand) ?? s : s.Id == Poe2StartingSkills.WeaponGrantedSkillId && (ReflectionGrant(hand) ?? ThrowGrant(hand) ?? WeaponSkillRecord(hand)) is { } own ? WithPlainSpeed(own)
             : s.Id == Poe2StartingSkills.BlockingSkillId && BlockingGrant(hand) is { } block ? block

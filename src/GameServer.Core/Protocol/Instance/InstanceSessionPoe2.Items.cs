@@ -21,11 +21,13 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<SavedItem> SaveItems(IEnumerable<Poe2Inventory.Entry>? main = null) =>
     [
-        .. (main ?? _mainInventory.Items).Select(e => Saved(_mainInventory.InventoryId, e)),
+        .. (main?.Where(e => e.Id < FirstChestItem) ?? _mainInventory.OwnItems).Select(e => Saved(_mainInventory.InventoryId, e)),
+        .. (main is not null && ChestOpen ? main.Where(e => e.Id >= FirstChestItem) : _chest.Items).Select(e => Saved(_chest.InventoryId, e)),
         .. _cursor.Items.Select(e => Saved(_cursor.InventoryId, e)),
         .. _flasks.Items.Select(e => Saved(_flasks.InventoryId, e)),
         .. _treeJewels.Items.Select(e => Saved(_treeJewels.InventoryId, e)),
         .. _coins.Items.Select(e => Saved(_coins.InventoryId, e)),
+        .. _tattoos.Items.Select(e => Saved(_tattoos.InventoryId, e)),
         .. SaveEquipment(),
         .. SaveSquires(),
         .. SaveOffered(),
@@ -40,6 +42,7 @@ public sealed partial class InstanceSessionPoe2
         Action<byte>? onWeaponSet = null)
     {
         _onItems = onItems;
+        _mainInventory.Further = () => ChestOpen ? _chest : null;
         var oversized = new List<SavedItem>();
         foreach (var saved in items ?? [])
         {
@@ -47,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
                 || IsUnresolvedUnique(saved))
             {
                 bool splits = RestorableType(saved.TypeHash, saved) is { MaxStack: > 1 } && !IsUnresolvedUnique(saved)
-                    && (saved.InventoryId == _mainInventory.InventoryId || saved.InventoryId == _cursor.InventoryId);
+                    && (saved.InventoryId == _mainInventory.InventoryId || saved.InventoryId == _chest.InventoryId || saved.InventoryId == _cursor.InventoryId);
                 (splits ? oversized : _itemOverflow).Add(saved);
                 continue;
             }
@@ -70,6 +73,16 @@ public sealed partial class InstanceSessionPoe2
             if (saved.InventoryId == _coins.InventoryId && IsCoin(type) && _coins.Restore(item, 1, 1, saved.X, 0) is { } coin)
             {
                 _itemChanges.Add(coin);
+                continue;
+            }
+            if (saved.InventoryId == _tattoos.InventoryId && type.Socketable is not null && _tattoos.Restore(item, 1, 1, saved.X, 0) is { } tattoo)
+            {
+                _itemChanges.Add(tattoo);
+                continue;
+            }
+            if (saved.InventoryId == _chest.InventoryId && _chest.Restore(item, type.Width, type.Height, saved.X, saved.Y) is { } inChest)
+            {
+                _itemChanges.Add(inChest);
                 continue;
             }
             if (EquipmentRowOf(saved.InventoryId) is not null && RestoreWorn(item, type, saved.InventoryId)) continue;
@@ -128,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
     /// "Your Offer", the benches, the flask bar (wave 92, its cells checked by FlaskBarAccepts). The skill slots are not among them: their gems are
     /// moved by TakeGem and PlaceGem.</summary>
     private Poe2Inventory? InventoryOf(uint id) =>
-        id == _mainInventory.InventoryId ? _mainInventory : id == _cursor.InventoryId ? _cursor
+        IsBag(id) ? BagOf(id) : id == _cursor.InventoryId ? _cursor
         : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? SquireGearOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id) ?? BenchInventoryOf(id)
         ?? (id == _treeJewels.InventoryId ? _treeJewels : id == _coins.InventoryId ? _coins : null);
 
@@ -178,24 +191,24 @@ public sealed partial class InstanceSessionPoe2
     {
         if (InventoryOf(move.InventoryId) is not { } from || InventoryOf(move.TargetInventoryId) is not { } into) return [];
         if (from.Find(move.ItemId) is not { } entry) return [];
-        if (from == _mainInventory && EquipmentRowOf(into.InventoryId) is byte row)
+        if (IsBag(from.InventoryId) && EquipmentRowOf(into.InventoryId) is byte row)
         {
             if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(entry.Item, type, row)
                 || entry.Width > into.Width || entry.Height > into.Height) return [];
             var worn = into.Items.FirstOrDefault();
-            if (worn is not null && !from.CanHold(entry, (worn.Width, worn.Height))) return [];
+            if (worn is not null && !from.CanHold(entry, (worn.Width, worn.Height)) && !_mainInventory.CanHold(entry, (worn.Width, worn.Height))) return [];
             var messages = new List<byte[]> { from.Remove(entry.Id)! };
             if (worn is not null)
             {
                 messages.Add(into.Remove(worn.Id)!);
                 messages.Add(from.Restore(worn.Item, worn.Width, worn.Height, entry.X, entry.Y)
-                    ?? from.Add(worn.Item, worn.Width, worn.Height, 1)!);
+                    ?? from.Add(worn.Item, worn.Width, worn.Height, 1) ?? _mainInventory.Add(worn.Item, worn.Width, worn.Height, 1)!);
             }
             messages.Add(into.Restore(entry.Item, entry.Width, entry.Height, 0, 0)!);
             ItemsChanged();
             return [.. messages, .. EquipmentChanged()];
         }
-        if (into != _mainInventory || EquipmentRowOf(from.InventoryId) is null
+        if (!IsBag(into.InventoryId) || EquipmentRowOf(from.InventoryId) is null
             || into.Add(entry.Item, entry.Width, entry.Height, 1) is not { } added) return [];
         var removed = from.Remove(entry.Id)!;
         ItemsChanged();
@@ -225,6 +238,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> PlaceItem(InstanceItemsPoe2.Place place)
     {
         if (place.InventoryId == _skillSlots.InventoryId) return PlaceGem(place);
+        if (place.InventoryId == _tattoos.InventoryId) return Tattoo(place);
         if (_cursor.Items.FirstOrDefault() is not { } held || InventoryOf(place.InventoryId) is not { } into || into == _cursor) return [];
         // An equipment row holds one item, at its first cell whatever cell the click names, and only what may be worn
         // there (wave 40).

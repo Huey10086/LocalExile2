@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// Warbringer's totem that takes hits: each in play with the node and without it.</summary>
 public class AscendancyGemsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     sealed class Middle() : SteadyRandom(0)
     {

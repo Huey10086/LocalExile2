@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// the addresses are at each).</summary>
 public partial class SubStashesPoe2Tests
 {
-    static readonly Poe2WireIds Wire = Poe2WireIds.Client101;
+    static readonly Poe2WireIds Wire = Poe2WireIds.Client;
 
     static uint MainId(InstanceSessionPoe2 s, Poe2Items.ItemType t) => s.MainInventory.Single(e => e.Item.TypeHash == t.Hash).Id;
     static Accounts.SavedItem In(Poe2Items.ItemType t, byte x) => new(Main, x, 0, t.Hash, 1);

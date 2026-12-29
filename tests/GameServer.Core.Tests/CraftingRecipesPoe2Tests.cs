@@ -179,8 +179,10 @@ public class CraftingRecipesPoe2Tests : SharedState
             // "Gain {0}% of Damage as Extra Physical Damage" counts all of it; "increased Elemental Damage with Attacks" the elements alone, each
             // in whole points as the client's calculator rounds each type (Poe2OffenceCalc.Round).
             int with = 100 + Of("elemental_damage_with_attack_skills_+%");
-            int most = Nearest(physical + (physical + elemental + chaos) * Of("non_skill_base_all_damage_%_to_gain_as_physical") / 100
-                + new[] { "fire", "cold", "lightning" }.Sum(e => Nearest(High(e) * (double)with / 100)) + chaos);
+            // The attack deals its share of it, by the character's level.
+            double share = PlainAttackPoe2.Share(type, 100);
+            int most = Nearest((physical + (physical + elemental + chaos) * Of("non_skill_base_all_damage_%_to_gain_as_physical") / 100) * share)
+                + new[] { "fire", "cold", "lightning" }.Sum(e => Nearest(High(e) * share * with / 100)) + Nearest(chaos * share);
             Assert.Equal(most, ItemWorldPoe2.Attack(s, 1).Damage);
         }
 

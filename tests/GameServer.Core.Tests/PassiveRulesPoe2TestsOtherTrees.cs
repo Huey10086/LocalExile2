@@ -42,7 +42,7 @@ public class PassiveRulesPoe2TestsOtherTrees
         public List<byte[]> Receive(string wire)
         {
             byte[] sent = Convert.FromHexString(wire);
-            var messages = InstanceSessionPoe2.Split(sent, out int read, Poe2WireIds.Client100);
+            var messages = InstanceSessionPoe2.Split(sent, out int read, Poe2WireIds.Client);
             Assert.Equal(sent.Length, read);
             return [.. messages.SelectMany(m => Session.Handle(m, 0))];
         }
@@ -86,8 +86,8 @@ public class PassiveRulesPoe2TestsOtherTrees
                 {
                     (OtherTree.Atlas, true) => $"004B00{node:X4}{option:X4}",
                     (OtherTree.Atlas, false) => $"004C00{node:X4}",
-                    (_, true) => $"039100{node:X4}{option:X4}",
-                    (_, false) => $"039200{node:X4}",
+                    (_, true) => $"039200{node:X4}{option:X4}",
+                    (_, false) => $"039300{node:X4}",
                 };
             _pending.Clear();
             return this;
@@ -108,9 +108,9 @@ public class PassiveRulesPoe2TestsOtherTrees
         character.AssertUntouched();
     }
 
-    static string Allocate(OtherTree tree, ushort node, ushort option = 0) => $"{(tree == OtherTree.Atlas ? "004B" : "0391")}00{node:X4}{option:X4}";
+    static string Allocate(OtherTree tree, ushort node, ushort option = 0) => $"{(tree == OtherTree.Atlas ? "004B" : "0392")}00{node:X4}{option:X4}";
 
-    static string Refund(OtherTree tree, ushort node) => $"{(tree == OtherTree.Atlas ? "004C" : "0392")}00{node:X4}";
+    static string Refund(OtherTree tree, ushort node) => $"{(tree == OtherTree.Atlas ? "004C" : "0393")}00{node:X4}";
 
     [Theory, MemberData(nameof(Trees))]
     public void Selecting_sends_nothing_until_it_is_applied(OtherTree tree, bool rules) =>

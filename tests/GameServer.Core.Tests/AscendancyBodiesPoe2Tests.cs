@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// Each in play with the node and without it.</summary>
 public class AscendancyBodiesPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Bench.Scene Of(params (string Stat, int Value)[] stats) => new("made", stats.ToDictionary(s => s.Stat, s => s.Value));
 
@@ -133,12 +133,12 @@ public class AscendancyBodiesPoe2Tests
         Assert.Equal(bare + defences.Evasion / 20 + defences.EnergyShield / 8, Spirit([8143], items));
     }
 
-    // Leech of a tenth of a mace's hits, with these added damages.
+    // Leech of a tenth of a mace's hits, with these added damages: under the 40,000 of a hit that leech counts, by the attack's share.
     static double Leeched(int[] nodes, params string[] added)
     {
         List<(string, int)> stats = [("base_life_leech_from_physical_attack_damage_permyriad", 1000), ("base_mana_leech_from_physical_attack_damage_permyriad", 0), ("critical_strike_chance_+%", -1000)];
         foreach (string type in added.Distinct())
-            foreach (string end in new[] { "minimum", "maximum" }) stats.Add(($"attack_{end}_added_{type}_damage", 20_000 * added.Count(a => a == type)));
+            foreach (string end in new[] { "minimum", "maximum" }) stats.Add(($"attack_{end}_added_{type}_damage", (int)(20_000 / PlainAttackPoe2.Grown) * added.Count(a => a == type)));
         return Bench.Strike(Of([.. stats]) with { Weapon = Bench.BaseOf(5), Before = (s, t) => { s.SetPools(life: s.Sheet.MaximumLife / 2); return t; } }, null, null, after: 0.05, nodes: [.. nodes.Select(n => (ushort)n)]).Session.LeechLeft.Life;
     }
 

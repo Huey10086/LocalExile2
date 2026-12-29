@@ -631,10 +631,10 @@ public class StashTabsPoe2Tests
 
         // The client's bytes on the 1.0 wire: the request (0x301), a withdrawal (0x305), then the next message.
         byte[] wire = Convert.FromHexString("030100" + "0305005087FCAF0000000300FF" + "030100");
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         Assert.Equal(["02E0", "02E4", "02E0"], Ids(messages));
-        Assert.Empty(InstanceSessionPoe2.Split(wire.AsSpan(3, 12), out rest, Poe2WireIds.Client100));   // cut off: waits
+        Assert.Empty(InstanceSessionPoe2.Split(wire.AsSpan(3, 12), out rest, Poe2WireIds.Client));   // cut off: waits
         Assert.Equal(0, rest);
 
         foreach (var message in messages) session.Handle(message, 1);
@@ -828,10 +828,10 @@ public class StashTabsPoe2Tests
         var sword = Assert.Single(session.MainInventory, e => e.Item.TypeHash == Sword.Hash);
         var equip = new LoginWriter().U16(InstanceItemsPoe2.QuickEquipId).U8(0).U8(0).U32(Main)
             .U32(sword.Id).U32(Poe2Equipment.Weapon1Row + 1).ToArray();
-        Assert.Equal(Poe2Build.Is100, session.Handle(equip, 4).Count > 0);
+        Assert.True(session.Handle(equip, 4).Count > 0);
         Assert.Empty(session.Handle(equip, 5));
         var worn = Assert.Single(session.SavedItems, e => e.TypeHash == Sword.Hash);
-        Assert.Equal(Poe2Build.Is100 ? Poe2Equipment.Weapon1Row + 1u : Main, worn.InventoryId);
+        Assert.Equal(Poe2Equipment.Weapon1Row + 1u, worn.InventoryId);
         Assert.Null(worn.Note);
         Assert.DoesNotContain(session.SavedStash, e => e.TypeHash == Sword.Hash);
     }
@@ -1193,7 +1193,7 @@ public class StashTabsPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));

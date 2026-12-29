@@ -321,7 +321,9 @@ public class ItemStatPlayerPoe2Tests(ITestOutputHelper output)
                     double Part(string t) => most * Of($"local_weapon_implicit_hidden_%_base_damage_is_{t}") / 100 + Of($"local_weapon_implicit_hidden_added_{end}_{t}_damage");
                     double expected = most * (100 - hidden) / 100 + types.Sum(t => Part(t) * (t == resisted ? 0.5 : 1));
                     int actual = ItemWorldPoe2.Attack(s, 1).Damage;
-                    if (Math.Abs(actual - expected) > 1) faults.Add($"{type.Name} against {resisted}, {end}: {actual} instead of {expected}");
+                    expected *= PlainAttackPoe2.Share(type, 100);     // the attack's, by the character's level
+                    // Each type's end is rounded, the resisted one is rounded down.
+                    if (Math.Abs(actual - expected) > 0.5 * (1 + types.Count(t => Part(t) > 0)) + 1) faults.Add($"{type.Name} against {resisted}, {end}: {actual} instead of {expected}");
                 }
             }
         output.WriteLine($"{n} measured");

@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The named buffs of single unique weapons and shields (InstanceSessionPoe2.UniqueWeaponBuffs): each with the stat and without it.</summary>
 public class UniqueWeaponBuffsPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
 
     // Ancient Rune of Animosity, "Gain 2 Druidic Prowess when you Heavy Stun a Rare or Unique Enemy".

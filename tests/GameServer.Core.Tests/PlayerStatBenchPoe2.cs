@@ -26,7 +26,7 @@ static partial class PlayerStatBenchPoe2
     /// <param name="Nodes">Nodes of the tree the character has.</param>
     /// <param name="Foe">A monster beside the player that hits it once a swing.</param>
     public sealed record Scene(string Name, IReadOnlyDictionary<string, int>? Stats = null, string? Weapon = null, string? OffHand = null,
-        CharacterClass Class = CharacterClass.Warrior, IReadOnlyList<Target>? Targets = null, Func<InstanceSessionPoe2, double, double>? Before = null, Foe? Foe = null, bool FullLife = false, bool Grounds = true, string? Also = null, string? Inner = null, IReadOnlyCollection<ushort>? Nodes = null, double? Roll = null, double? CriticalRoll = null, string? Charm = null, int Foes = 1, IReadOnlyList<string>? Supports = null, int GemLevel = 20, IReadOnlyList<int>? Colours = null);
+        CharacterClass Class = CharacterClass.Warrior, IReadOnlyList<Target>? Targets = null, Func<InstanceSessionPoe2, double, double>? Before = null, Foe? Foe = null, bool FullLife = false, bool Grounds = true, string? Also = null, string? Inner = null, IReadOnlyCollection<ushort>? Nodes = null, double? Roll = null, double? CriticalRoll = null, string? Charm = null, int Foes = 1, IReadOnlyList<string>? Supports = null, int GemLevel = 20, IReadOnlyList<int>? Colours = null, bool Whole = false);     // Whole: the rolls of whole numbers too, damage among them
 
     /// <summary>A monster at (195, 200) whose attack takes <paramref name="SwingMs"/> and lands after half of it, with these damage types and ailment stats.</summary>
     public sealed record Foe(int Damage, Poe2DamageType Type = Poe2DamageType.Physical, IReadOnlyDictionary<string, int>? Stats = null, int SwingMs = 2000, int Armour = 0, int Critical = 0, int Accuracy = 0);
@@ -76,7 +76,7 @@ static partial class PlayerStatBenchPoe2
     {
         // Those no passive of the tree has (PlayerStateStatsPoe2Tests).
         var keys = new Dictionary<string, uint>(StringComparer.Ordinal) 
-            { ["current_removable_power_charges"] = Protocol.Poe2Build.Stat(0x1f02), ["cannot_shapeshift"] = Protocol.Poe2Build.Stat(0x5d2f), ["in_stealth"] = Protocol.Poe2Build.Stat(0x6d6e) };
+            { ["current_removable_power_charges"] = 0x1f03u, ["cannot_shapeshift"] = 0x5d30u, ["in_stealth"] = 0x6d72u };
         for (int id = Poe2Passives.FirstGraphId; id < ushort.MaxValue; id++)
             foreach (var (stat, key, _) in PresetWorldPoe2.Passives.Find((ushort)id)?.Stats ?? []) keys.TryAdd(stat, key);
         return keys;
@@ -306,12 +306,12 @@ static partial class PlayerStatBenchPoe2
             Stats: sheet.Stats, ClassRow: row.Index, Experience: starts[89],
             Skills: [.. Poe2StartingSkills.For(row, null), .. InstanceGemsPoe2.Skills(PresetWorldPoe2.Gems, Poe2SavedGems.ToRows(PresetWorldPoe2.Gems, gems, out _),
                 InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, null)))]);
-        var session = new InstanceSessionPoe2(player, objectType: row.ObjectType, monsters: [.. (scene.Targets ?? [new Target()]).Select(t => Made(t, scene.Weapon is { } held && (held == BaseOf(18) || held == BaseOf(6) || held == BaseOf(17)))), .. scene.Foe is { } foe ? Enumerable.Range(0, scene.Foes).Select(k => scene.Foes == 1 ? MadeFoe(foe) : MadeFoe(foe, 200 + (k % 5 - 2) * 9, 214 + k / 5 * 9)) : []], random: scene.Roll is { } roll ? new Fixed(roll) : new Random(1),
+        var session = new InstanceSessionPoe2(player, objectType: row.ObjectType, monsters: [.. (scene.Targets ?? [new Target()]).Select(t => Made(t, scene.Weapon is { } held && (held == BaseOf(18) || held == BaseOf(6) || held == BaseOf(17)))), .. scene.Foe is { } foe ? Enumerable.Range(0, scene.Foes).Select(k => scene.Foes == 1 ? MadeFoe(foe) : MadeFoe(foe, 200 + (k % 5 - 2) * 9, 214 + k / 5 * 9)) : []], random: scene.Roll is { } roll ? scene.Whole ? new Rolls(roll) : new Fixed(roll) : new Random(1),
             levelStarts: starts, itemTypes: PresetWorldPoe2.Items, passives: passives, passiveNodes: table, savedGems: gems, gemTable: PresetWorldPoe2.Gems, mods: PresetWorldPoe2.Mods,
             startingFlasks: true, items: scene.Charm is { } charm ? [new SavedItem(12, 0, 0, PresetWorldPoe2.Items.Values.Where(i => i.ClassName == "LifeFlask" && i.DropLevel > 0).OrderBy(i => i.DropLevel).ThenBy(i => i.Row).First().Hash, 1), new SavedItem(12, 2, 0, CharmWith(charm).Hash, 1)] : null)
         {
             MonsterTags = Tags.Value, Buffs = PresetWorldPoe2.BuffRows, MinionOf = PresetWorldPoe2.Minion, AilmentRandom = scene.Roll is { } ails ? new Rolls(ails) : new Random(1), ChargeRandom = new Random(1), MaimRandom = scene.Roll is { } maims ? new Rolls(maims) : new Random(1), StunRandom = new Random(1),
-            CombatRandom = scene.CriticalRoll is { } critical ? new Fixed(critical) : new Random(1), CombatRules = true, PlayerAilments = true, RollStats = true, BonusSpirit = 1000, StunMessages = true, StunBar = true, GroundEffectsEnabled = scene.Grounds,
+            CombatRandom = scene.CriticalRoll is { } critical ? scene.Whole ? new Rolls(critical) : new Fixed(critical) : new Random(1), CombatRules = true, PlayerAilments = true, RollStats = true, BonusSpirit = 1000, StunMessages = true, StunBar = true, GroundEffectsEnabled = scene.Grounds,
         };
         session.HitTypes = new(Thresholds.Value, scene.Foe is not { } hits ? new Dictionary<string, Poe2HitTypes.VarietyHits>() : new()
             { [Brute] = new(new Poe2HitTypes.Hit("bench", new Dictionary<Poe2DamageType, int> { [hits.Type] = 100 }, (hits.Stats ?? new Dictionary<string, int>()).ToDictionary()) { Attack = true }, null, Critical: hits.Critical) });
@@ -571,7 +571,7 @@ static partial class PlayerStatBenchPoe2
         new("deflecting, life flask used", new Dictionary<string, int> { ["base_deflection_rating_%_of_evasion_rating"] = 100 }, Before: (s, t) => { s.SetPools(life: s.Sheet.MaximumLife - 1); s.Handle(Drink(0), t); return Play(s, t, t + 0.1); }),
         new("with a shield, five enemies near", OffHand: BaseOf("TowerShield"), Targets: Around(5)),
         new("hit an enemy", Weapon: BaseOf(5), Before: (s, t) => { _ = Swing(s, t); return t + 1.3; }),
-    }.Concat(MoreScenes()).Concat(DebuffScenes()).Concat(GearScenes()).Concat(EnemyScenes()).Concat(HitScenes()).Concat(BuiltScenes()).ToDictionary(s => s.Name);
+    }.Concat(MoreScenes()).Concat(DebuffScenes()).Concat(GearScenes()).Concat(EnemyScenes()).Concat(HitScenes()).Concat(BuiltScenes()).Concat(NodeScenes()).ToDictionary(s => s.Name);
 
     static double KillsAnother(InstanceSessionPoe2 s, double t, double after, int i = 1)
     {
@@ -904,7 +904,7 @@ static partial class PlayerStatBenchPoe2
             return read(s, Play(s, t, t + seconds));
         };
 
-    static void UseGem(InstanceSessionPoe2 s, double t)
+    internal static void UseGem(InstanceSessionPoe2 s, double t)
     {
         s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(0), s.MonsterId(0), 205, 200), t);
         s.Handle(Release, t);
@@ -1019,7 +1019,7 @@ static partial class PlayerStatBenchPoe2
 
     /// <summary>What can be measured, by name: a number of the character with the given stats in the given scene.</summary>
     public static readonly IReadOnlyDictionary<string, Func<Scene, IReadOnlyDictionary<string, int>?, double>> Probes =
-        new Dictionary<string, Func<Scene, IReadOnlyDictionary<string, int>?, double>>(DebuffProbes().Concat(GearProbes()).Concat(EnemyProbes()).Concat(HitProbes()).Concat(BuiltProbes()))
+        new Dictionary<string, Func<Scene, IReadOnlyDictionary<string, int>?, double>>(DebuffProbes().Concat(GearProbes()).Concat(EnemyProbes()).Concat(HitProbes()).Concat(BuiltProbes()).Concat(NodeProbes()))
         {
             ["life"] = Still((s, _) => s.Sheet.MaximumLife), ["mana"] = Still((s, _) => s.Sheet.MaximumMana), ["energy shield"] = Still((s, _) => s.Sheet.MaximumEnergyShield),
             ["strength"] = Still((s, _) => s.Sheet.Strength), ["dexterity"] = Still((s, _) => s.Sheet.Dexterity), ["intelligence"] = Still((s, _) => s.Sheet.Intelligence),
@@ -1122,7 +1122,7 @@ static partial class PlayerStatBenchPoe2
             ["infusion seconds"] = Still((s, t) => { double from = t; s.GainInfusion(InfusionPoe2.Cold, 1, t).ToList(); while (s.Infusions(InfusionPoe2.Cold) > 0 && t < from + 90) t = Play(s, t, t + 0.05); return t - from; }),
             ["remnants from one"] = Still((s, t) => { s.LeaveInfusion(InfusionPoe2.Cold, (260, 200), InstanceGemsPoe2.GemSkillId(0), t); return s.Remnants.Count; }),
             ["remnant reach"] = (scene, stats) => Enumerable.Range(1, 40).TakeWhile(x => Enter(scene, stats) is var (s, t) && Then(() => s.LeaveInfusion(InfusionPoe2.Cold, (200 + x, 200), InstanceGemsPoe2.GemSkillId(0), t), () => { Play(s, t, t + 1.5); return s.Infusions(InfusionPoe2.Cold); }) > 0).Count(),
-            ["arrow stun build-up"] = Left("LightningArrowPlayer", (s, _) => s.MonsterStunShare(0), Bow, Heavy), ["staff freeze build-up"] = Left(null, (s, _) => s.MonsterBars(0).Freeze, 16, ("attack_minimum_added_cold_damage", 1000), ("attack_maximum_added_cold_damage", 1000)),
+            ["arrow stun build-up"] = Left("LightningArrowPlayer", (s, _) => s.MonsterStunShare(0), Bow, Heavy), ["staff freeze build-up"] = Left(null, (s, _) => s.MonsterBars(0).Freeze, 16, ("attack_minimum_added_cold_damage", 320), ("attack_maximum_added_cold_damage", 320)),     // 1,000 by the attack's share: more of it freezes
             ["life for a charge"] = Recovered(ChargeTypePoe2.Endurance, s => s.PlayerLife), ["mana for a charge"] = Recovered(ChargeTypePoe2.Power, s => s.PlayerMana),
             ["armour broken for"] = (scene, stats) =>
             {

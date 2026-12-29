@@ -67,7 +67,7 @@ public static class Poe2ItemProperties
         foreach (var socket in item.Sockets)
         {
             if (socket.Gem is not { } nested || !socketTypes.TryGetValue(nested.TypeHash, out var guest)) continue;
-            if (bejewelled && Poe2Items.IsJewel(guest))
+            if (Poe2Items.IsJewel(guest))      // a sword's, or the jewel socket of gloves with Cadigan's Epiphany
             {
                 foreach (var (id, value) in Stats(nested, guest, mods, uniques))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) yield return (id, value);

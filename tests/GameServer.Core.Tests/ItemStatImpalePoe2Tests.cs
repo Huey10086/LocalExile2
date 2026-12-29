@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatImpalePoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly (string, int) Never = ("critical_strike_chance_+%", -100), Always = ("critical_strike_chance_+%", 1_000_000);
 
     // What the Impales on the monster store after one swing of a mace with these mods; `on` stores 1000 each before it.
@@ -73,7 +73,7 @@ public class ItemStatImpalePoe2Tests : SharedState
         if (Off) return;
         (string, int)[] cold = [("attack_minimum_added_cold_damage", 90), ("attack_maximum_added_cold_damage", 90)];
         double plain = Swing([Impales], cold).Stored.Single(), all = Swing([Impales], [.. cold, ("base_cold_damage_can_impale", 1)]).Stored.Single();
-        Assert.Equal(27, all - plain, 0.01);
+        Assert.Equal(Math.Round(90 * PlainAttackPoe2.Grown) * 0.3, all - plain, 0.01);     // 30 % of the cold damage dealt
         Assert.Equal(1.5, Swing([Impales], [("impale_magnitude_+%", 50)]).Stored.Single() / plain, 0.001);
     }
 

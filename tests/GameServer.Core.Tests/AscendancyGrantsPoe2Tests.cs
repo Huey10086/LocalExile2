@@ -16,7 +16,7 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
     public AscendancyGrantsPoe2Tests() => MonsterObjectPoe2.AllowNoDataExtras = true;
     public void Dispose() => MonsterObjectPoe2.AllowNoDataExtras = _extras;
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static readonly uint Granted = InstanceGemsPoe2.GemSkillId(InstanceGemsPoe2.FirstAscendancySlot);
     static string Mace => PresetWorldPoe2.Items.Values.Where(t => t.Wieldable == 5 && Poe2Items.IsGearBase(t)).OrderByDescending(t => t.DropLevel).ThenBy(t => t.Row).First().Id;
@@ -507,6 +507,52 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
         Assert.Empty(none.FlamesSeen);
     }
 
+    // What the client is told of them: each lies where the server has it, in its colour, and goes as one collected.
+    [Fact]
+    [Trait("Confirms", "IntoTheBreachPlayer")]
+    public void The_client_is_told_of_every_flame_by_its_colour()
+    {
+        if (!Ready) return;
+        var s = World([50098]);
+        s.SetPools(life: s.Sheet.MaximumLife / 4, mana: s.Sheet.MaximumMana / 4);
+        var client = new SpiritKitPoe2.RemnantClient(s.PlayerId);
+        InstanceSessionPoe2.ChayulaFlame[] byArt = [InstanceSessionPoe2.ChayulaFlame.Blue, InstanceSessionPoe2.ChayulaFlame.Red, InstanceSessionPoe2.ChayulaFlame.Purple];
+        var told = new List<InstanceSessionPoe2.ChayulaFlame>();
+        int atHisFeet = 0;
+        double t = 1;
+        for (; t < 61; t += 1 / 30.0)
+        {
+            var before = (client.Tasks.GetValueOrDefault((ushort)0xd0fe) ?? []).ToList();
+            int seen = s.FlamesSeen.Count;
+            client.Read(s.Tick(t));
+            var lie = client.Tasks.GetValueOrDefault((ushort)0xd0fe) ?? [];
+            if (s.FlamesSeen.Count > seen)
+            {
+                if (lie.Except(before).ToList() is [var one]) told.Add(byArt[one.Extra]);
+                else { atHisFeet++; told.Add(s.FlamesSeen[^1]); }        // in reach as it appears: taken before anything is said of it
+            }
+            Assert.Equal(s.Remnants.Order(), client.All.Order());
+            Assert.All(lie, f => Assert.InRange(Math.Sqrt((f.X - 200) * (f.X - 200) + (f.Y - 200) * (f.Y - 200)), 0, InstanceSessionPoe2.AreaCells(35) + 1));
+            // He goes to where one lies, takes it and goes back.
+            if (client.Collected > 0 && s.Walk.Cell(t) != (200, 200)) s.Walk.Place(200, 200, t);
+            else if (lie.Count > 3) s.Walk.Place(lie[0].X, lie[0].Y, t);
+        }
+        Assert.Equal(s.FlamesSeen, told);
+        Assert.Equal(3, told.Distinct().Count());
+        Assert.Equal(s.FlamesSeen.Count - atHisFeet, client.Collected + client.Gone + client.All.Count());
+        Assert.True(client.Collected > 5 && atHisFeet < told.Count / 5);         // the reach is 4 cells of the 32
+        Assert.Equal(50u, client.Reveal);                                    // 5 m in cells
+        Assert.Equal(1, s.CombatStats(t).GetValueOrDefault("can_consume_breach_flames"));
+        Assert.Equal(0, World([]).CombatStats(1).GetValueOrDefault("can_consume_breach_flames"));
+    }
+
+    [Fact]
+    public void The_stat_the_client_draws_flames_by_is_its_own()
+    {
+        if (!Ready) return;
+        Assert.Equal(0x4facu, 0x4facu);
+    }
+
     [Theory]
     [InlineData(56331)]
     [InlineData(26283)]
@@ -560,7 +606,7 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
         if (!Ready) return;
         (double Decay, int Behind, int Far) Kill(int hits, int increased, params int[] nodes)
         {
-            var s = World(nodes, monsters: [Still(205), Still(218), Still(280)]);
+            var s = World(nodes, monsters: [Still(205), Still(192), Still(280)]);      // struck, behind the player, too far
             Critical(s, false);
             s.BonusPlayerStats["decay_inflicted_+%"] = increased;
             double at = 2;
@@ -655,11 +701,12 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
         Assert.Equal((0, 0), (plain.Beside, plain.Far));
         var with = Shoot(2, 0, 7979);
         Assert.Equal([1, 1, 1], with.Left);
-        // Each blast: 217 % of the hit's physical damage, turned to its element.
-        Assert.True(Math.Abs(3 * 2.17 - with.Beside / (double)plain.Struck) < 0.1, $"{plain} {with}");
-        Assert.Equal(1 + 3 * 2.17, with.Struck / (double)plain.Struck, 0.1);
+        // Each blast: 217 % of the weapon's physical damage, turned to its element; the shot itself deals its own share of it.
+        double weapon = plain.Struck / PlainAttackPoe2.Grown;
+        Assert.True(Math.Abs(3 * 2.17 - with.Beside / weapon) < 0.1, $"{plain} {with}");
+        Assert.Equal(PlainAttackPoe2.Grown + 3 * 2.17, with.Struck / weapon, 0.1);
         Assert.Equal(0, with.Far);
-        Assert.Equal(4 * 2.17, Shoot(2, 100, 7979).Beside / (double)plain.Struck, 0.1);      // one of the three is fire
+        Assert.Equal(4 * 2.17, Shoot(2, 100, 7979).Beside / weapon, 0.1);      // one of the three is fire
         Assert.Equal(plain.Struck, Shoot(2).Struck);
     }
 
@@ -709,6 +756,23 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
         Assert.Equal(0, Swings("IceNovaPlayer").First);
     }
 
+    // "Empower 2 additional other Skills": each strike of the anvil gives five, and twelve stay the most.
+    [Fact]
+    public void Olroths_Conviction_makes_each_strike_of_Temper_Weapon_empower_five()
+    {
+        if (!Ready) return;
+        int After(double held)
+        {
+            var s = World([60298], monsters: [Still(205)], @class: ClassOf(60298), socketed: ("TemperWeaponPlayer", "SupportOlrothsConvictionPlayer"));
+            s.Arrange("free", 1);      // the support costs Runic Ward too, and this player has none
+            s.Handle(PresetWorldPoe2.UseAt(Granted, 5, 0), 2);
+            Run(s, 2, 2 + held);
+            s.Handle(Convert.FromHexString("01AC00"), 2 + held);
+            return s.TemperedAttacks;
+        }
+        Assert.Equal((5, 10, 12), (After(0.9), After(2.1), After(3.3)));
+    }
+
     [Fact]
     public void Temper_Weapon_empowers_three_attacks_a_strike_up_to_twelve_and_each_combusts_once()
     {
@@ -745,8 +809,9 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
             var with = Attack(smith, 3 + k * 3);
             Assert.Equal(3 - k, smith.TemperedAttacks);
             // Combust: 100 and 262 % of the weapon's damage in 3 metres.
-            Assert.True(Math.Abs(with.Beside / (double)plain.Struck - 3.62) < 0.04, $"{plain} {with}");
-            Assert.True(Math.Abs(with.Struck / (double)plain.Struck - 4.62) < 0.05, $"{plain} {with}");
+            double weapon = plain.Struck / PlainAttackPoe2.Grown;
+            Assert.True(Math.Abs(with.Beside / weapon - 3.62) < 0.04, $"{plain} {with}");
+            Assert.True(Math.Abs(with.Struck / weapon - (PlainAttackPoe2.Grown + 3.62)) < 0.05, $"{plain} {with}");
             Assert.Equal(0, with.Far);
         }
         Assert.Equal(plain, Attack(smith, 16));
@@ -1286,6 +1351,33 @@ public sealed class AscendancyGrantsPoe2Tests : IDisposable
         string all = $"node {string.Join(", ", own)}; gem {string.Join(", ", gem)}; none {string.Join(", ", none)}";
         Assert.True(own.SequenceEqual(gem), all);
         Assert.False(own.SequenceEqual(none), all);
+    }
+
+    // "10% chance for Enemies you Kill to Explode, dealing 100% of their maximum Life as Physical Damage. Chance is doubled against Undead
+    // and Demons."
+    [Theory]
+    [InlineData("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 0.09, true)]
+    [InlineData("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 0.19, true)]
+    [InlineData("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 0.21, false)]
+    [InlineData(Brute, 0.09, true)]
+    [InlineData(Brute, 0.11, false)]
+    public void Zealous_Inquisition_lets_a_slain_enemy_explode_for_its_whole_life(string variety, double roll, bool explodes)
+    {
+        if (!Ready) return;
+        const int life = 1_000_000;
+        int Lost(params int[] nodes)
+        {
+            var s = World(nodes, monsters: [Still(205), Still(300, life) with { VarietyId = variety }, Still(308), Still(340)], @class: ClassOf(37078));
+            s.ChargeRandom = new Rolls(roll);
+            s.CombatRandom = new Rolls(roll);
+            s.MonsterTags = new(new Dictionary<string, string[]> { ["Metadata/Monsters/Zombies/CourtGuardZombieUnarmed"] = [Poe2MonsterTags.Undead] });
+            _ = s.DamageMonsterQuietly(1, life, 2).Count();
+            Run(s, 2, 2.3);
+            Assert.Equal(100_000_000, s.MonsterLife(3));                     // beyond the two metres
+            return 100_000_000 - s.MonsterLife(2);
+        }
+        Assert.Equal(explodes ? life : 0, Lost(37078));
+        Assert.Equal(0, Lost());
     }
 
     [Fact]

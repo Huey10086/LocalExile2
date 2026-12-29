@@ -227,7 +227,7 @@ public partial class SubStashesPoe2Tests : SharedState
         var session = InWorld(Layouts(), bought: [new SavedStashTab(type, "T")]);
         byte[] entry = Assert.Single(session.EnterWorld(), m => m[0] == 0 && m[1] == InstanceInventoriesPoe2.AddInventoryId);
 
-        byte[] wire = Poe2WireIds.Client100.ToWire(entry);
+        byte[] wire = Poe2WireIds.Client.ToWire(entry);
 
         Assert.Equal(entry.Length, wire.Length);
         var keys = new List<ulong>();

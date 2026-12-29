@@ -32,7 +32,7 @@ public sealed partial class InstanceSessionPoe2
             NoteHitSkill(i, 0);
             var parts = new DamagePoe2 { Chaos = damage };
             if (CombatRules) parts = MitigateAttack(i, 0, new AttackRoll((int)Math.Round(damage), 0, null), parts, now);
-            foreach (var m in DamageMonster(i, WholeHit(parts.Total), now, mitigated: CombatRules)) yield return m;
+            foreach (var m in WithParts(parts, () => DamageMonster(i, WholeHit(parts.Total), now, mitigated: CombatRules))) yield return m;
         }
     }
 

@@ -93,6 +93,24 @@ public class UniquesArmourPoe2Tests(ITestOutputHelper output) : SharedState
         Assert.Equal(0, Stat(again, strength.Wraps.Stats[0].Id));
     }
 
+    // "Ignore Attribute Requirements to equip Gloves": the strongest gloves of dexterity and intelligence on a warrior, and no other piece.
+    [Theory]
+    [InlineData("Gloves", Poe2Equipment.GlovesRow, true)]
+    [InlineData("Boots", Poe2Equipment.BootsRow, false)]
+    public void Way_of_the_Stonefist_needs_no_attributes_for_gloves(string className, byte row, bool worn)
+    {
+        if (Off) return;
+        Poe2Uniques.Current = ItemWorldPoe2.Uniques;
+        var type = ItemWorldPoe2.Types.Values.Where(t => t.ClassName == className && Poe2Items.IsGeneralGearBase(t)).OrderByDescending(t => (t.Requirements?.Dexterity ?? 0) + (t.Requirements?.Intelligence ?? 0)).ThenBy(t => t.Row).First();
+        bool Counts(ushort? node)
+        {
+            var s = ItemWorldPoe2.World([ItemWorldPoe2.Item(type) with { InventoryId = ItemWorldPoe2.Inventory(row) }], requirements: true, node: node);
+            return !((HashSet<byte>)WornStats.Call(s, "UnmetRows")!).Contains(row);
+        }
+        Assert.False(Counts(null));
+        Assert.Equal(worn, Counts(ItemWorldPoe2.WayOfTheStonefist));
+    }
+
     // "Has +{0} to Evasion Rating per 2 player levels", the energy shield and the runeforged ones' Runic Ward: level x value / 2, cut.
     [Theory]
     [InlineData(false, 1, 1, 0, 0)]

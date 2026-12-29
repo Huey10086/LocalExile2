@@ -20,7 +20,7 @@ public class ItemSightPoe2Tests
         var zombie = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(zombieX, 1000, 1, MonsterObjectPoe2.BaseComponents));
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1000, GridY: 1000, Life: 58), monsters: [zombie], random: new Random(seed),
-            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [type.Id] = type }) { DropFlight = true, ItemsInSight = on };
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [type.Id] = type }) { DropFlight = true, ItemsInSight = on, SightRange = false };
         s.LayGroundItems([.. (left ?? []).Select(x => new WorldItemObjectPoe2(x, 1000, Poe2Items.Create(type)))]);
         return (s, s.Handle(AreaGenerated, 0));
     }

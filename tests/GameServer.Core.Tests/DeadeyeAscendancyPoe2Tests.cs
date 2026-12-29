@@ -13,7 +13,7 @@ public class DeadeyeAscendancyPoe2Tests(ITestOutputHelper output)
     static readonly uint BowShot = InstanceGemsPoe2.GemSkillId(0), Second = InstanceGemsPoe2.GemSkillId(1);
     static readonly byte[] Release = Convert.FromHexString("01AC00");
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // A Deadeye with these nodes, a bow and Bow Shot, one still monster so many cells away. Every hit is 10000 added physical
     // damage and little else, and none is critical, so two worlds differ by the nodes alone.

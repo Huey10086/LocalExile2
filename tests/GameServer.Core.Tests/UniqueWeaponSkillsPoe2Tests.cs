@@ -16,7 +16,7 @@ public class UniqueWeaponSkillsPoe2Tests : SharedState
     // What the weapons trigger is off until a client has shown it.
     public UniqueWeaponSkillsPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(',', InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static void Set(InstanceSessionPoe2 s, string field, object value) =>
         typeof(InstanceSessionPoe2).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(s, value);
@@ -108,7 +108,7 @@ public class UniqueWeaponSkillsPoe2Tests : SharedState
         var fell = Of_(MonsterRarity.Rare, 1, out int hit, out bool crush);
         var (at, loss) = Assert.Single(fell);
         Assert.Equal(5.5, at, 0.03);
-        Assert.Equal(share, (double)loss / hit, share * 0.02);
+        Assert.Equal(share, loss / (hit / PlainAttackPoe2.Grown), share * 0.02);     // of the weapon, not of its own attack
         Assert.True(crush);
         Assert.Single(Of_(MonsterRarity.Unique, 1, out _, out _));
         Assert.Empty(Of_(MonsterRarity.Normal, 1, out _, out bool none));
@@ -137,7 +137,7 @@ public class UniqueWeaponSkillsPoe2Tests : SharedState
         double plain = Dealt(0, 100, 0.1);
         Assert.True(plain > 0);
         // 100 strength: 4 times 5 % = 20 %. All four land 5 units from the enemy, within their radius of 10.
-        Assert.Equal(1 + 4 * share, Dealt(5, 100, 0.19) / plain, 0.05);
+        Assert.Equal((1 + 4 * share / PlainAttackPoe2.Grown) * plain, Dealt(5, 100, 0.19), Math.Max(0.05 * plain, 8));     // each of the four has two types, physical and fire, each rounded down: less than a point
         Assert.Equal(1, Dealt(5, 100, 0.21) / plain, 0.001);
         Assert.Equal(1, Dealt(5, 99, 0.16) / plain, 0.001);        // 99: three whole 25s, 15 %
     }
@@ -382,7 +382,7 @@ public class UniqueWeaponSkillsPoe2Tests : SharedState
         double Hit(int gain, int attacks) => Bench.Strike(Bench.Scenes["with a bow"] with { Roll = 0.5 }, Stats((Gain, gain), ("archmage_affects_attacks", attacks), ("critical_strike_chance_+%", -100)), "LightningArrowPlayer").Hit;
         double plain = Hit(0, 1);
         Assert.True(plain > 0);
-        Assert.Equal(1.5 * plain, Hit(50, 1), 1.01);
+        Assert.InRange(Hit(50, 1), 1.5 * plain - 2, 1.5 * (plain + 2));     // each of its two types, physical and lightning, is rounded down
         Assert.Equal(1, Hit(50, 0) / plain, 0.001);
     }
 

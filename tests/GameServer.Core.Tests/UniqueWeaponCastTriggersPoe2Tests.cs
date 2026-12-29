@@ -14,7 +14,7 @@ public class UniqueWeaponCastTriggersPoe2Tests : SharedState
     // What the weapons trigger is off until a client has shown it.
     public UniqueWeaponCastTriggersPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(',', InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const int Full = 100_000_000;
 
     static SavedItem Of(string unique, int level, string stat, int value)

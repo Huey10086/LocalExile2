@@ -140,7 +140,9 @@ public class ItemStatParryPoe2Tests
         if (!Ready) return;
         (string, int) cold = ("parry_physical_damage_%_to_convert_to_cold", 100), instead = ("parry_modifiers_to_stun_buildup_instead_apply_to_freeze", 1),
             more = ("hit_damage_stun_multiplier_+%", 100), small = ("attack_minimum_added_physical_damage", 10), large = ("attack_maximum_added_physical_damage", 10);
-        (double Freeze, double Stun) Of(params (string, int)[] stats) => Fight([small, large, cold, .. stats]) is var f ? (f.S.MonsterBars(0).Freeze, f.S.MonsterStunShare(0)) : default;
+        // Cold builds up no heavy stun: the bar moves by the lightning part.
+        (string, int) weak = ("attack_minimum_added_lightning_damage", 10), strong = ("attack_maximum_added_lightning_damage", 10);
+        (double Freeze, double Stun) Of(params (string, int)[] stats) => Fight([small, large, weak, strong, cold, .. stats]) is var f ? (f.S.MonsterBars(0).Freeze, f.S.MonsterStunShare(0)) : default;
         var (plain, stunning, moved, both) = (Of(), Of(more), Of(instead), Of(instead, more));
         Assert.Equal(plain.Freeze, stunning.Freeze, 9);
         Assert.InRange(stunning.Stun / plain.Stun, 1.9, 2.1);

@@ -80,7 +80,7 @@ public static class InstancePassivesPoe2
     public const ushort AllocateId = 0x3c, RefundId = 0x3e, RefundAllId = 0x3f;
     /// <summary>The Atlas tree's requests (wire 0x4b, 0x4c and 0x4d on 1.0), see <see cref="ReadOtherTree"/>.</summary>
     public const ushort AtlasAllocateId = 0x46, AtlasRefundId = 0x47, AtlasRefundAllId = 0x48;
-    /// <summary>The Genesis Tree's requests (wire 0x364 and 0x365 on 0.5.5f, wave 93; 0x391 and 0x392 on 1.0), see
+    /// <summary>The Genesis Tree's requests (wire 0x392 and 0x393, wave 93), see
     /// <see cref="ReadOtherTree"/>.</summary>
     public const ushort GenesisAllocateId = 0x361, GenesisRefundId = 0x362;
     public const int AllocateLength = 9, RefundLength = 6, RefundAllLength = 3, OtherAllocateLength = 7, OtherRefundLength = 5;

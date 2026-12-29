@@ -113,7 +113,8 @@ public class MtxShopPoe2Tests
     public void Split_measures_a_purchase_and_a_chat_line_and_goes_on_past_them()
     {
         byte[] purchase = Purchase("BanditOtterPet", 50), chat = Chat("/points 1000"), balance = Convert.FromHexString("014400");
-        var messages = InstanceSessionPoe2.Split([.. purchase, .. chat, .. balance], out int rest, Poe2WireIds.Client055f);
+        var ids = Poe2WireIds.Client;
+        var messages = InstanceSessionPoe2.Split([.. ids.ToWire(purchase), .. ids.ToWire(chat), .. ids.ToWire(balance)], out int rest, Poe2WireIds.Client);
 
         Assert.Equal([purchase, chat, balance], messages);
         Assert.Equal(purchase.Length + chat.Length + balance.Length, rest);
@@ -655,7 +656,7 @@ public class MtxShopPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));

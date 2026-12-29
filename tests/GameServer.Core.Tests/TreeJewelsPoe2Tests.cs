@@ -158,6 +158,14 @@ public class TreeJewelsPoe2Tests : SharedState
         // A Sinister socket: no unique.
         Assert.True(Moved(World([Sinister], Held(Ruby)), SinisterCell));
         Assert.False(Moved(World([Sinister], Held(Ruby, ItemRarity.Unique, name: Word("Grand Spectrum"))), SinisterCell));
+        // Zarokh's Gift, "Sinister Jewel Socket": one more of them.
+        const ushort Gift = 11184;
+        byte gift = (byte)Enumerable.Range(0, PresetWorldPoe2.PassiveTree.Jewels.Slots.Count).First(c => PresetWorldPoe2.PassiveTree.Jewels.Slots[c].Node == Gift);
+        Assert.True(PresetWorldPoe2.PassiveTree.Jewels.Slots[gift].Sinister);
+        Assert.True(Moved(World([Gift], Held(Ruby)), gift));
+        Assert.False(Moved(World([], Held(Ruby)), gift));
+        Assert.False(Moved(World([Gift], Held(Ruby, ItemRarity.Unique, name: Word("Grand Spectrum"))), gift));
+        Assert.Equal(10, Stat(World([Gift], Jewel(Ruby, gift, mods: (AttackDamage, [10]))), Attack) - Stat(World([Gift]), Attack));
         // Three of Grand Spectrum, one of The Adorned (UniqueJewelLimits).
         var cells = new byte[] { 0, 1, 2 };
         ushort[] sockets = [.. cells.Select(c => PresetWorldPoe2.PassiveTree.Jewels.Slots[c].Node), Socket];

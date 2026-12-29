@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueJewelleryRulesPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static (InstanceSessionPoe2 S, double At) Fresh(params (string, int)[] stats) => Bench.Enter(Bench.Plain, Stats(stats));
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
@@ -97,7 +97,7 @@ public class UniqueJewelleryRulesPoe2Tests : SharedState
         DamageType? Element(double roll, params (string, int)[] stats)
         {
             var (s, _) = Bench.Enter(Bench.Plain with { Roll = roll }, Stats(stats));
-            return (DamageType?)Call(s, "CountedGround");
+            return ((IEnumerable<DamageType>)Call(s, "CountedGrounds")!).Select(t => (DamageType?)t).SingleOrDefault();
         }
         string stat = $"wind_skills_count_as_empowered_by_{ground}_ground";
         Assert.Equal(type, Element(0.99, (stat, 1)));
@@ -111,7 +111,7 @@ public class UniqueJewelleryRulesPoe2Tests : SharedState
         if (Off) return;
         bool Bleeds(int cold, params (string, int)[] stats)
         {
-            var (s, t, _) = ItemStatUniqueHitsPoe2Tests.Swing([], [("attack_minimum_added_cold_damage", cold), ("attack_maximum_added_cold_damage", cold), .. stats], chance: 0.999999);
+            var (s, t, _) = ItemStatUniqueHitsPoe2Tests.Swing([], [("attack_minimum_added_cold_damage", (int)Math.Ceiling(cold / PlainAttackPoe2.Grown)), ("attack_maximum_added_cold_damage", (int)Math.Ceiling(cold / PlainAttackPoe2.Grown)), .. stats], chance: 0.999999);
             Assert.Equal(cold > 1000, s.IsMonsterFrozen(0, t));
             return ((System.Collections.IEnumerable)East.Field(s, "_spellDots")!).Cast<object>().Any(d => (string)d.GetType().GetField("Key")!.GetValue(d)! == "bleeding");
         }
@@ -297,7 +297,7 @@ public class UniqueJewelleryRulesPoe2Tests : SharedState
         var (without, with) = (Of(), Of(("convert_100%_energy_shield_to_divinity", 0, 1)));
         Assert.Equal((0, (int)Math.Round(shield * (1 + increased / 100.0), MidpointRounding.AwayFromZero)), (without.MaximumDivinity, without.MaximumEnergyShield));
         Assert.Equal((expected, 0), (with.MaximumDivinity, with.MaximumEnergyShield));
-        Assert.Equal(expected != 0, with.Stats.Contains((Protocol.Poe2Build.Stat(26003), expected)));
+        Assert.Equal(expected != 0, with.Stats.Contains((26007u, expected)));
         Assert.Equal(without.MaximumMana, with.MaximumMana);
     }
 

@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Titan's slam nodes and the Warbringer's Anvil's Weight in play, each against the same uses without the node.</summary>
 public class AscendancySlamsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const uint Many = 100_000_000;
 
     // Every roll in the middle of its range, so that two slams deal the same.

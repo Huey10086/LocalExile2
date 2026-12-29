@@ -13,7 +13,7 @@ public class FlaskSkillsPoe2Tests : SharedState
     // What a belt triggers is off until a client has shown it.
     public FlaskSkillsPoe2Tests() => InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(string.Join(',', InstanceSessionPoe2.ItemSkillsUnseen));
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const string GeyserLine = "trigger_geyser_on_flask_use", NovaLine = "display_trigger_blood_nova_on_using_life_flask", None = "stun_threshold_+";
     const byte Life = 0, Mana = 1;
 

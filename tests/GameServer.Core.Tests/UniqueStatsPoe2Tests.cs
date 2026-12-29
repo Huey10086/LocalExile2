@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// of its text and of the client's calculator (Data/item-stat-marks-uniques.tsv names the test of each).</summary>
 public class UniqueStatsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181"), Release = Convert.FromHexString("01AC00");
 
@@ -285,7 +285,7 @@ public class UniqueStatsPoe2Tests
         int blocked = 0;
         for (int k = 0; k < 4000; k++) if ((InstanceSessionPoe2.DefenceOutcome)WornStats.Call(s, "AvoidHit", 0, t)! == InstanceSessionPoe2.DefenceOutcome.Blocked) blocked++;
         Assert.InRange(blocked / 40.0, percent - 2.5, percent + 2.5);
-        Assert.Contains((Protocol.Poe2Build.Stat(0x54ee), percent), (IEnumerable<(uint, int)>)WornStats.Call(s, "SheetDefencesLocked", t)!);
+        Assert.Contains((0x54f1u, percent), (IEnumerable<(uint, int)>)WornStats.Call(s, "SheetDefencesLocked", t)!);
         Assert.Contains((InstanceSessionPoe2.BlockKey, 30), (IEnumerable<(uint, int)>)WornStats.Call(s, "SheetDefencesLocked", t)!);
     }
 

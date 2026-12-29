@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private const int ChaoticSurge = 4, GeminiSurge = 5, ColdSurge = 1, FireSurge = 2;
-    private readonly (int Count, double Until)[] _weaponSurges = new (int, double)[3];
+    internal readonly (int Count, double Until)[] _weaponSurges = new (int, double)[3];
     private bool _fireSurgeNext;
 
     /// <summary>The Chaos, Cold and Fire Surges the weapon has.</summary>

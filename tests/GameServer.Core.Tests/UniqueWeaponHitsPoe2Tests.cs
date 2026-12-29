@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponHitsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static (string, int)[] Added(string type, int amount) => [($"attack_minimum_added_{type}_damage", amount), ($"attack_maximum_added_{type}_damage", amount)];
     static readonly (string, int) Critical = ("critical_strike_chance_+%", 1_000_000);
@@ -149,7 +149,7 @@ public class UniqueWeaponHitsPoe2Tests : SharedState
     public void All_damage_of_the_weapon_chills()
     {
         if (Off) return;
-        double Chill(params (string, int)[] local) => Swing(local, Added("physical", 50_000)) is var (s, t, _) ? s.MonsterChillSlow(0, t) : 0;
+        double Chill(params (string, int)[] local) => Swing(local, Added("physical", (int)(50_000 / PlainAttackPoe2.Grown))) is var (s, t, _) ? s.MonsterChillSlow(0, t) : 0;
         Assert.Equal(0, Chill());
         Assert.True(Chill(("local_all_damage_can_chill", 1)) > 0);
     }
@@ -242,8 +242,9 @@ public class UniqueWeaponHitsPoe2Tests : SharedState
             Swing(local, [("attack_minimum_added_fire_damage", least), ("attack_maximum_added_fire_damage", 1000)], before: s => s.CombatRandom = new ItemWorldPoe2.Always(roll)).Damage;
         (string, int) stat = ("local_damage_roll_always_min_or_max", 1);
         Assert.Equal(Of(0.6, 100), Of(0.6, 100, stat));
-        Assert.Equal(100, Of(0.4, 200, stat) - Of(0.4, 100, stat), 1.01);
-        Assert.InRange(Of(0.6, 100, stat) - Of(0.4, 100, stat), 900, 1000);
+        // Of the weapon and the added damage the attack deals its share.
+        Assert.Equal(100 * PlainAttackPoe2.Grown, Of(0.4, 200, stat) - Of(0.4, 100, stat), 1.01);
+        Assert.InRange((Of(0.6, 100, stat) - Of(0.4, 100, stat)) / PlainAttackPoe2.Grown, 900, 1000);
     }
 
     [Fact]
@@ -296,7 +297,7 @@ public class UniqueWeaponHitsPoe2Tests : SharedState
         double plain = Swing([strong], [], before: Middle).Damage;
         var (s, _, burnt) = Swing([strong], [("minimum_added_fire_damage_to_attacks_per_25_strength", 50), ("maximum_added_fire_damage_to_attacks_per_25_strength", 150)], before: Middle);
         Assert.True(s.Sheet.Strength >= 100);
-        Assert.Equal(100 * (s.Sheet.Strength / 25), burnt - plain, 1.01);
+        Assert.Equal(100 * (s.Sheet.Strength / 25) * PlainAttackPoe2.Grown, burnt - plain, 1.01);
         (int Damage, InstanceSessionPoe2 S) Of(params (string, int)[] local)
         {
             var type = ItemWorldPoe2.Plain("One Hand Mace");
@@ -307,9 +308,9 @@ public class UniqueWeaponHitsPoe2Tests : SharedState
         var none = Of();
         var spirit = Of(("local_hits_minimum_added_physical_damage_per_10_spirit", 20), ("local_hits_maximum_added_physical_damage_per_10_spirit", 40));
         Assert.True(spirit.S.Sheet.Spirit >= 100);
-        Assert.Equal(30 * (spirit.S.Sheet.Spirit / 10), spirit.Damage - none.Damage, 1.01);
+        Assert.Equal(30 * (spirit.S.Sheet.Spirit / 10) * PlainAttackPoe2.Grown, spirit.Damage - none.Damage, 1.01);
         var mana = Of(("local_attacks_have_added_min_cold_damage_equal_to_%_of_maximum_mana", 5), ("local_attacks_have_added_max_cold_damage_equal_to_%_of_maximum_mana", 15));
-        Assert.Equal(mana.S.Sheet.MaximumMana / 10, mana.Damage - none.Damage, 1.01);
+        Assert.Equal(mana.S.Sheet.MaximumMana / 10 * PlainAttackPoe2.Grown, mana.Damage - none.Damage, 2.01);     // the cold's ends and its roll in whole points, then the sum with the physical part's
     }
 
     [Theory]
@@ -378,7 +379,7 @@ public class UniqueWeaponHitsPoe2Tests : SharedState
         if (Off) return;
         int[] Of(params (string, int)[] player)
         {
-            var s = ItemWorldPoe2.World([Local("One Hand Mace")], monsters: Close);
+            var s = ItemWorldPoe2.World([Local("One Hand Mace")], monsters: ItemWorldPoe2.Dummies(Hits.Level, (205, 200), (194, 200), (225, 200)));   // struck, behind the player, too far
             s.CombatRandom = new ItemWorldPoe2.Always(0.5);
             foreach (var (id, v) in player) s.BonusPlayerStats[id] = v;
             double at = 1 + ItemWorldPoe2.Attack(s, 1).Seconds;

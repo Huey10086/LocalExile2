@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         double seconds = (main.DurationMs > 0 ? main.DurationMs : c.Def.First.DurationMs) / 1000.0;
         List<byte[]> sent = SpellAddGround(new(corpse.Cell, corpse.Cell, radius, [.. main.Dot.Select(d => (d.Type, d.PerSecond * SpellDotMore(c, d.Type, (int)(seconds * 1000))))],
             now + seconds, $"ground:{c.SkillId}")
-            { Ritual = (corpse, c.SkillId), Grown = GrowingRadius(c, main.Radius > 0 ? main.Radius : c.Def.First.Radius) }, limit, now);
+            { Ritual = (corpse, c.SkillId), Laid = (c, main), Grown = GrowingRadius(c, main.Radius > 0 ? main.Radius : c.Def.First.Radius) }, limit, now);
         IReadOnlyList<uint>? rune = GroundHeight(corpse.Cell) is int height ? [(uint)corpse.Cell.X, (uint)corpse.Cell.Y, (uint)height] : null;
         sent.AddRange(ApplyBuff(corpse.Id, RitualBuff, seconds, now, c.SkillId, data: rune));
         return sent;

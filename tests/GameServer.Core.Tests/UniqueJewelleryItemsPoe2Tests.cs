@@ -87,7 +87,7 @@ public class UniqueJewelleryItemsPoe2Tests(Xunit.Abstractions.ITestOutputHelper 
     [InlineData(3)]
     public void One_skill_has_more_levels(int levels)
     {
-        if (!PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
         var gems = new[] { "FireballPlayer", "ArcPlayer" }.Select(id => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == id)).ToArray();
         int Level(Poe2Gems.Gem gem, Poe2Gems.Gem? named) => PlayerStatBenchPoe2.World(PlayerStatBenchPoe2.Plain, named is null ? new Dictionary<string, int>() : new Dictionary<string, int>

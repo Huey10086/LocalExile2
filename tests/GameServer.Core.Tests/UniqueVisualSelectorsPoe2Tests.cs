@@ -9,26 +9,24 @@ namespace GameServer.Core.Tests;
 public class UniqueVisualSelectorsPoe2Tests : SharedState
 {
     [Theory]
-    [InlineData("Adonia's Ego", 0x56e4, 22245u, 1)]
-    [InlineData("Adonia's Ego", 0x56e5, 22246u, 1)]
-    [InlineData("Bluetongue", 0x69ab, 27055u, 1)]
-    [InlineData("Twisted Empyrean", 0x6405, 25609u, 1)]
-    [InlineData("Sylvan's Effigy", 0x620a, 25101u, 1)]
-    [InlineData("Ancestral Arbalest", 0x6bf6, 27642u, 10)]
-    [InlineData("Decree of Flight", 0x4ce2, 19684u, 1)]
-    [InlineData("Decree of Flight", 0x64f1, 25845u, 100)]
-    [InlineData("Fidelio", 0x7250, 29269u, 1)]
-    [InlineData("Blackflame", 0x301e, 12319u, 1)]
-    [InlineData("Nocturne", 0x55b5, 21944u, 2)]
-    [InlineData("Calgyra's Arc", 0x55b5, 21944u, 1)]
-    [InlineData("The Master's Reach", 0x6a48, 27212u, 1)]
-    [InlineData("Rathpith Globe", 0x5562, 21861u, 1)]
-    [InlineData("Vile Communion", 0x4cf3, 19701u, 1)]
-    public void A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it(string name, int key100, uint key101, int value)
+    [InlineData("Adonia's Ego", 22245u, 1)]
+    [InlineData("Adonia's Ego", 22246u, 1)]
+    [InlineData("Bluetongue", 27055u, 1)]
+    [InlineData("Twisted Empyrean", 25609u, 1)]
+    [InlineData("Sylvan's Effigy", 25101u, 1)]
+    [InlineData("Ancestral Arbalest", 27642u, 10)]
+    [InlineData("Decree of Flight", 19684u, 1)]
+    [InlineData("Decree of Flight", 25845u, 100)]
+    [InlineData("Fidelio", 29269u, 1)]
+    [InlineData("Blackflame", 12319u, 1)]
+    [InlineData("Nocturne", 21944u, 2)]
+    [InlineData("Calgyra's Arc", 21944u, 1)]
+    [InlineData("The Master's Reach", 27212u, 1)]
+    [InlineData("Rathpith Globe", 21861u, 1)]
+    [InlineData("Vile Communion", 19701u, 1)]
+    public void A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it(string name, uint key, int value)
     {
-        if (!Poe2Build.Is100 || !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready) return;
-        var key = Poe2Build.Stat((uint)key100);
-        if (Poe2Build.Is101) Assert.Equal(key101, key);
+        if (!PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready) return;
         (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
         var u = ItemWorldPoe2.Uniques.ByName(name)!;
         var type = ItemWorldPoe2.Types[u.Base];

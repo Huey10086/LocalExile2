@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ItemStatUniqueHitsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     internal static Bench.Scene Scene(string name, params (string, int)[] more)
     {
@@ -254,9 +254,9 @@ public class ItemStatUniqueHitsPoe2Tests : SharedState
         int physical = Swing([]).Damage;
         const string Poison = "base_chance_to_poison_on_hit_%", Bleed = "base_chance_to_inflict_bleeding_%";
         double perPoint = Dot(Poison) / physical;
-        Assert.Equal(perPoint * (physical + 1000), Dot(Poison, ("all_damage_can_poison", 1)), 0.5);
+        Assert.Equal(perPoint * (physical + Math.Round(1000 * PlainAttackPoe2.Grown)), Dot(Poison, ("all_damage_can_poison", 1)), 0.5);
         Assert.Equal(physical * 0.3, Dot(Bleed), 0.01);
-        Assert.Equal((physical + 1000) * 0.3, Dot(Bleed, ("fire_damage_can_inflict_bleeding", 1)), 0.5);
+        Assert.Equal((physical + Math.Round(1000 * PlainAttackPoe2.Grown)) * 0.3, Dot(Bleed, ("fire_damage_can_inflict_bleeding", 1)), 0.5);
     }
 
     [Fact]
@@ -286,13 +286,13 @@ public class ItemStatUniqueHitsPoe2Tests : SharedState
         (string, int)[] fire = [("attack_minimum_added_fire_damage", 90), ("attack_maximum_added_fire_damage", 90)];
         double physical = Swing([]).Damage;
         double Freeze(params (string, int)[] local) => Swing(local, [.. cold, .. fire]).S.MonsterBars(0).Freeze;
-        Assert.Equal((physical + 100) / 10, Freeze(("local_all_damage_can_freeze", 1)) / Freeze(), 0.01);
+        Assert.Equal((physical + Math.Round(90 * PlainAttackPoe2.Grown) + Math.Round(10 * PlainAttackPoe2.Grown)) / Math.Round(10 * PlainAttackPoe2.Grown), Freeze(("local_all_damage_can_freeze", 1)) / Freeze(), 0.01);
         double Electrocute(params (string, int)[] local) => Swing(local, [.. fire]).S.MonsterBars(0).Electrocute;
         Assert.Equal(0, Electrocute());
         Assert.Equal(Freeze(("local_all_damage_can_freeze", 1)) > 0, Electrocute(("local_all_damage_can_electrocute", 1)) > 0);
         double Pin((string, int)[] player, params (string, int)[] local) => Swing(local, player).S.MonsterPinShare(0);
         Assert.Equal(0, Pin(fire));
-        Assert.Equal((physical + 90) / physical, Pin(fire, ("local_all_damage_can_pin", 1)) / Pin([], ("local_all_damage_can_pin", 1)), 0.01);
+        Assert.Equal((physical + Math.Round(90 * PlainAttackPoe2.Grown)) / physical, Pin(fire, ("local_all_damage_can_pin", 1)) / Pin([], ("local_all_damage_can_pin", 1)), 0.01);
     }
 
     [Fact]

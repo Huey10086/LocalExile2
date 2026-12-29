@@ -198,7 +198,7 @@ static partial class PlayerStatBenchPoe2
             var (s, t) = Enter(scene with { Targets = [new Target(290)] }, stats, "TrailOfCaltropsPlayer");
             UseGem(s, t);
             t = Play(s, t, t + 1);
-            WornStats.Call(s, "DropCaltrop", (200, 200), t);
+            WornStats.Call(s, "DropCaltrop", (180, 200), t);     // beyond its 5 cells from the enemy
             double from = t;
             while (s.Caltrops.Count > 0 && t < from + 60) t = Play(s, t, t + 1 / 30.0);
             return t - from;

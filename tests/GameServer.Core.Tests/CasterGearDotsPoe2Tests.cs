@@ -17,7 +17,6 @@ public class CasterGearDotsPoe2Tests : SharedState
     public void More_spell_damage_of_one_type_needs_both_the_type_and_the_inheritance_flag(
         Poe2DamageType type, string stat, int value)
     {
-        if (!Protocol.Poe2Build.Is100) return;
         double Factor(Poe2DamageType hit, bool inherits) => InstanceSessionPoe2.SkillDotFactor(
             new(n => n == stat ? value : 0), hit, inherits, projectile: false, area: true);
         Assert.Equal(1 + value / 100.0, Factor(type, true), 8);
@@ -28,7 +27,6 @@ public class CasterGearDotsPoe2Tests : SharedState
     [Fact]
     public void Physical_spell_increases_add_to_other_increases_before_the_weapon_multiplier()
     {
-        if (!Protocol.Poe2Build.Is100) return;
         var stats = new Poe2OffenceStats(n => n switch
         {
             "spell_physical_damage_+%" => 100,
@@ -51,7 +49,7 @@ public class CasterGearDotsPoe2Tests : SharedState
     [InlineData(false)]
     public void Ervigs_Cane_scales_its_own_spore_cloud_and_a_socketed_Tornado(bool own)
     {
-        if (!ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!ItemWorldPoe2.Ready) return;
         (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
         var u = ItemWorldPoe2.Uniques.ByName("Ervig's Cane")!;
         var type = ItemWorldPoe2.Types[u.Base];

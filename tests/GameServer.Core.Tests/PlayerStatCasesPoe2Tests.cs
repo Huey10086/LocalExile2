@@ -13,7 +13,11 @@ public class PlayerStatCasesPoe2Tests
     static readonly string File = Path.Combine(PresetWorldPoe2.Folder, "tests", "GameServer.Core.Tests", "Data", "player-stat-cases.tsv");
 
     static IEnumerable<Case> Cases() => System.IO.File.ReadLines(File).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t'))
-        .Select(f => new Case(f[0], int.Parse(f[1], CultureInfo.InvariantCulture), f[2], f[3], f[4], f[5]));
+        .Select(f => new Case(f[0], int.Parse(f[1], CultureInfo.InvariantCulture), f[2], f[3], f[4], f[5]))
+        .Where(c => Only is null || System.Text.RegularExpressions.Regex.IsMatch(c.Stat, Only));
+
+    // Game_POE2_STAT_CASES: a regular expression for the stats to measure, while one of them is worked on.
+    static readonly string? Only = Environment.GetEnvironmentVariable("Game_POE2_STAT_CASES");
 
     static double Of(Case c) => double.Parse(c.Amount[(c.Amount.LastIndexOf(' ') + 1)..], CultureInfo.InvariantCulture);
 
@@ -43,6 +47,8 @@ public class PlayerStatCasesPoe2Tests
         "evasion" => plain + PlayerStatBenchPoe2.Probes["evasion"](PlayerStatBenchPoe2.Scenes[c.Scene], null) * c.Value / 100,
         "ofarmour" => plain + PlayerStatBenchPoe2.Probes["armour"](PlayerStatBenchPoe2.Scenes[c.Scene], null) * c.Value / 100,
         "each" => plain + Of(c) * c.Value,
+        // Added to the weapon, of which its own attack deals this much at the character's level.
+        "struck" => plain + Of(c) * c.Value * PlainAttackPoe2.Share("Melee1HMacePlayer", 100),
         "life_share" => plain + PlayerStatBenchPoe2.Probes["life"](PlayerStatBenchPoe2.Scenes[c.Scene], null) * c.Value / 100,
         "to" => Of(c), "permyriad_gear" => plain + Gear(c)[0] * c.Value / 10_000,
         "increasedbyone" => plain * (1 + Of(c) / 100),
@@ -70,8 +76,8 @@ public class PlayerStatCasesPoe2Tests
         "add_strength" => plain + PlayerStatBenchPoe2.World(PlayerStatBenchPoe2.Scenes[c.Scene]).Sheet.Strength,
         "per_ten_intelligence" => plain * (1 + PlayerStatBenchPoe2.World(PlayerStatBenchPoe2.Scenes[c.Scene]).Sheet.Intelligence / 10 * c.Value / 100.0),
         // Enfeeble's radius at the bench's gem level 20 is 31 units, x 1.41 (the root of 2, cut to whole percent) = 43.71, cut to 43; a unit is
-        // 10 / 10.87 of a cell: 39.56 cells, + 2 of slack = 41.56. The targets stand at 0, 1, 2 ... cells from the curse: 42 of them.
-        "enfeeble_radius" => Math.Floor(Math.Floor(31 * Math.Floor(100 * Math.Sqrt(1 + c.Value / 100.0) + 1e-9) / 100) * 10 / 10.87 + 2) + 1,
+        // a cell. The targets, of no size, stand at 0, 1, 2 ... cells from the curse: 44 of them.
+        "enfeeble_radius" => Math.Floor(Math.Floor(31 * Math.Floor(100 * Math.Sqrt(1 + c.Value / 100.0) + 1e-9) / 100)) + 1,
         "area" when AreaSkills.ContainsKey(c.Probe) => plain + Gained(c.Probe, c.Value),
         "area" => plain * Math.Sqrt(1 + c.Value / 100.0),
         "area2" => plain * Math.Sqrt(1 + 2 * c.Value / 100.0),
@@ -89,6 +95,15 @@ public class PlayerStatCasesPoe2Tests
         // As the stat it adds to does, by twice the value.
         "like_attack_area2" => PlayerStatBenchPoe2.Measure(c.Probe, PlayerStatBenchPoe2.Scenes[c.Scene], "attack_area_of_effect_+%", 2 * c.Value).With,
         "mana_share" => plain + PlayerStatBenchPoe2.Probes["mana"](PlayerStatBenchPoe2.Scenes[c.Scene] with { Stats = new Dictionary<string, int> { ["base_maximum_mana"] = 5000 } }, null) * c.Value / 100,
+        // The bench's bow at forty cells against 2,000 evasion.
+        "accuracy_at_forty_cells" => Math.Round(100 * Poe2OffenceCalc.HitChance(Poe2OffenceCalc.AccuracyAtDistance((int)PlayerStatBenchPoe2.Probes["accuracy"](PlayerStatBenchPoe2.Scenes[c.Scene], null),
+            Poe2OffenceCalc.DistanceScaled(-90, 0, c.Value), PlayerStatBenchPoe2.ArrowWay(PlayerStatBenchPoe2.Scenes[c.Scene])), 2000)),
+        // Both sides of an area together; the targets have no size.
+        "area_both_sides" => 2 * Math.Floor(plain / 2 * Math.Sqrt(1 + c.Value / 100.0)),
+        // Twenty Rage give 20 % more attack damage, with five blades that much more of it.
+        "rage_by_five_blades" => plain / 1.2 * (1 + (int)(20 * (1 + 5 * c.Value / 100.0)) / 100.0),
+        // Beside Spell Echo's own 40 %.
+        "echo_area" => plain * Math.Sqrt(1 + c.Value / 140.0),
         // For each whole 2 % of the scene's block chance.
         "per_two_block" => plain * (1 + (int)(PlayerStatBenchPoe2.Probes["block"](PlayerStatBenchPoe2.Scenes[c.Scene], null) / 2) * c.Value / 100.0),
         "per_block" => plain * (1 + PlayerStatBenchPoe2.Probes["block"](PlayerStatBenchPoe2.Scenes[c.Scene], null) * c.Value / 100),
@@ -119,27 +134,53 @@ public class PlayerStatCasesPoe2Tests
     // the end of a damage over time at its next half second.
     // A critical hit doubles the rounding of what it doubles.
     static readonly string[] ActionTimes = ["attack seconds", "mace seconds", "bow seconds", "spell seconds", "spark seconds", "ice nova seconds", "lightning arrow seconds", "flameblast seconds", "warcry seconds"];
-    static double Slack(Case c) => c.Probe is "hit of a trap armed five seconds" or "critical hit of a trap armed five seconds" or "hit of a trap armed forty seconds" ? 1.01   /* a small hit doubled: its rounding too */ : c.Probe is "fire spell critical chance" ? 0.011 : c.Probe is "ward" or "ailment threshold" ? 1.01 : c.Amount is "enfeeble_radius" ? 0 : c.Probe is "seconds of a light stun" ? 0.0021 : c.Probe is "the bell's hit after four Combo" or "lightning arrow hit after a rare one's heavy stun" ? 1.01 : c.Probe is "what Enfeeble gains with time" ? 1.8   /* half of one of its 29 percent */ : c.Probe is "seconds Combo lasts" ? 0.011 : c.Probe is "shield charge hit" ? 1.51   /* a small hit, whole numbers of each hand's part */ : c.Scene is "stunned just now" && c.Probe is "life in a second, bare" ? 10   /* the state ends a frame early */ : c.Probe.StartsWith("times stunned by") || c.Probe is "life left by a deadly hit" or "armour met by a hit" ? 0.021 : c.Probe is "mark use seconds" ? 0.051 : c.Probe is "slam reach" ? 1.01 : c.Amount.StartsWith("like_") ? 1e-6 : c.Probe is "melee reach" or "shock from a critical hit" or "a minion's walk after a critical hit" ? 1e-6 : c.Probe is "a bolt's flight" ? 0.0045 : c.Probe is "life on killing one hit before" or "Herald of Ice's burst" ? 0.51 : c.Probe is "life after a warcry" or "mana after a warcry" or "life from a banner" or "mana from a banner" ? 1.01 : c.Probe is "life a totem gets back in ten seconds" ? 13   /* looked at four times a second */ : c.Scene is "hit an enemy critically" && c.Probe.EndsWith(" hit") ? 2.01 : c.Probe is "minion attack seconds" or "totem attack seconds" ? 0.021 : c.Probe is "shield delay" ? 0.07 : c.Probe is "ignite seconds" or "poison seconds" or "bleeding seconds" ? 0.3 : ActionTimes.Contains(c.Probe) ? 0.0011 : c.Probe.EndsWith("seconds") ? 0.11 : c.Probe.EndsWith(" reach") ? 1.5 : c.Probe is "enfeebled" or "despaired" or "slowed by a curse" ? 0.00501 : c.Probe is "minion damage" or "totem damage" or "cold bow hit" ? 10
+    // An increase that goes by the target is the share between two ranges with whole ends, at the place of the roll: half a point of the one times the
+    // increase, half a point of the other, and the hit is rounded down once.
+    static double ByTheTarget(int increased) => 0.5 * (1 + increased / 100.0) + 0.5 + 1;
+
+    // Each type of a hit is rounded down, with the stat and without it: under a point for each type or hit, times what the stat makes of it.
+    static double? RoundedDown(Case c) => (c.Probe, c.Stat) switch
+    {
+        ("fire spell critical hit", "critical_strikes_ignore_positive_elemental_resistances") => 3.35,     // the ball and its burst, x 1 / 0.6
+        ("attack hit", "empowered_attack_damage_+%") => 4.01,                                              // physical, and Infernal Cry's fire, x 2
+        ("grenade hit", "grenade_skill_damage_+%") => 4.01,                                                // physical and fire, x 2
+        ("a hot grenade's fire", _) => 1.51,                                                               // x 1.5
+        ("flameblast hit", _) => 3.76,                                                                     // one point, x 1.5, and x 2.5 of its stages
+        ("the projectile after a parry", _) => 3.01,                                                       // two types, x 1.5
+        ("bear hit", _) when c.Stat.Contains("to_gain_as") => 2.01,                                        // the one it has and the one it gains
+        // 296 to 362, with the 30 % 385 to 470: 450.68, so 450. And 3139 to 3148, with the 50 % 4709.56, so 4709.
+        ("attack hit", "damage_+%_for_4_seconds_when_you_kill_a_bleeding_enemy") or ("the second one an arrow goes through", "projectile_damage_+%_per_pierced_enemy") => ByTheTarget(c.Value),
+        ("attack hit", "rage_effect_+%_per_blade_pillar_in_presence") => 1.67,                             // x 1.4 / 1.2, and half a point
+        ("cold of a hit that a resisting enemy takes", _) => 0.11,                                         // read to a tenth
+        _ => null,
+    };
+    // A weapon's own small hit is a whole number between two whole ends. With a stat that makes it k times as much the ends are k times as far
+    // apart, but not the one step more the roll has: under k + 1 points between k times the one roll and the other.
+    static double OfTheRoll(Case c, double plain, double expected) => c.Probe is "attack hit" or "bow hit" && plain is > 0 and < 100 && expected > plain ? expected / plain + 1 : 0;
+
+    static double Slack(Case c) => RoundedDown(c) is { } rounded ? rounded : c.Probe is "hit of a trap armed five seconds" or "critical hit of a trap armed five seconds" or "hit of a trap armed forty seconds" ? 1.01   /* a small hit doubled: its rounding too */ : c.Probe is "fire spell critical chance" ? 0.011 : c.Probe is "ward" or "ailment threshold" ? 1.01 : c.Amount is "enfeeble_radius" ? 0 : c.Probe is "seconds of a light stun" ? 0.0021 : c.Probe is "the bell's hit after four Combo" or "lightning arrow hit after a rare one's heavy stun" ? 1.01 : c.Probe is "what Enfeeble gains with time" ? 1.8   /* half of one of its 29 percent */ : c.Probe is "seconds Combo lasts" ? 0.011 : c.Probe is "shield charge hit" ? 1.51   /* a small hit, whole numbers of each hand's part */ : c.Scene is "stunned just now" && c.Probe is "life in a second, bare" ? 10   /* the state ends a frame early */ : c.Probe.StartsWith("times stunned by") || c.Probe is "life left by a deadly hit" or "armour met by a hit" ? 0.021 : c.Probe is "mark use seconds" ? 0.051 : c.Probe is "slam reach" ? 1.01 : c.Amount.StartsWith("like_") ? 1e-6 : c.Probe is "melee reach" or "shock from a critical hit" or "a minion's walk after a critical hit" ? 1e-6 : c.Probe is "a bolt's flight" ? 0.0045 : c.Probe is "life on killing one hit before" or "Herald of Ice's burst" ? 0.51 : c.Probe is "life after a warcry" or "mana after a warcry" or "life from a banner" or "mana from a banner" ? 1.01 : c.Probe is "life a totem gets back in ten seconds" ? 13   /* looked at four times a second */ : c.Scene is "hit an enemy critically" && c.Probe.EndsWith(" hit") ? 2.01 : c.Probe is "minion attack seconds" or "totem attack seconds" ? 0.021 : c.Probe is "shield delay" ? 0.07 : c.Probe is "ignite seconds" or "poison seconds" or "bleeding seconds" ? 0.3 : ActionTimes.Contains(c.Probe) ? 0.0011 : c.Probe.EndsWith("seconds") ? 0.11 : c.Probe.EndsWith(" reach") ? 1.5 : c.Probe is "enfeebled" or "despaired" or "slowed by a curse" ? 0.00501 : c.Probe is "minion damage" or "totem damage" or "cold bow hit" ? 10
         : c.Probe is "a minion's return" or "seconds a caltrop lies" or "thirty Rage hold" or "warcry lasts" or "charm lasts" or "seconds of Parried" or "frost bomb cooldown" or "curse delay" or "fireball's flight" ? 0.07 : c.Probe.Contains("in a second") ? 1.01 : c.Probe is "fire spell hit" or "heavy attack hit" ? 2.01   // the projectile's hit and its explosion's, each rounded
         : c.Probe is "how far a totem goes" or "a hot grenade's fire" or "fire resistance of a charm" ? 0.51 : c.Probe is "nova reach after a kill" ? 1.5 : c.Probe is "Guard's seconds" or "Onslaught's seconds" or "life for a charge" or "mana for a charge" or "evasion lost to Blind" ? 0.1 : c.Probe.StartsWith("seconds of ") || c.Probe.StartsWith("Archon ") || c.Probe.EndsWith(" on you, seconds") ? 0.11 : c.Probe is "life" or "minion life" or "totem life" or "mana" or "energy shield" or "accuracy" or "deflection" or "strength" or "dexterity" or "intelligence" or "fireball cost" or "volcano cost" || c.Probe.EndsWith(" hit") || c.Probe.EndsWith("taken") || c.Probe.Contains("on a kill")
             || c.Probe.Contains(" from a flask") || c.Probe.Contains(" flask in all") || c.Probe is "mana from a life flask" or "Guard from a life flask" or "life from a life flask at once" or "life paid for a fireball" or "mana paid for a fireball" || c.Amount.StartsWith("gear%") || c.Probe.Contains(" back in ") ? 1.01 : 1e-6;
 
-    [Fact]
+    [Theory]
+    [InParts(8)]
     [Trait("Speed", "Slow")]
-    public void Each_stat_does_what_its_text_says()
+    public void Each_stat_does_what_its_text_says(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var wrong = new System.Collections.Concurrent.ConcurrentBag<string>();
         var alone = new PlayerStatBenchPoe2.Alone();
-        Parallel.ForEach(Cases().ToList(), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Cases(), part, parts), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
         {
             try
             {
                 var (plain, with) = PlayerStatBenchPoe2.Measure(c.Probe, PlayerStatBenchPoe2.Scenes[c.Scene], c.Stat, c.Value, alone);
                 double expected = Expected(c, plain);
+                double slack = Math.Max(Slack(c), OfTheRoll(c, plain, expected));
                 // A tolerance of half the effect lets half the amount pass.
-                if (2 * Slack(c) >= Math.Abs(expected - plain)) wrong.Add($"{c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' expected {expected} from {plain}: too little for a tolerance of {Slack(c)}");
-                if (!(Math.Abs(with - expected) <= Slack(c)) || with == plain) wrong.Add($"{c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' {plain} -> {with}, expected {expected}");
+                if (2 * slack >= Math.Abs(expected - plain)) wrong.Add($"{c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' expected {expected} from {plain}: too little for a tolerance of {slack}");
+                if (!(Math.Abs(with - expected) <= slack) || with == plain) wrong.Add($"{c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' {plain} -> {with}, expected {expected}");
                 if (c.Without == "-") return;
                 var (off, still) = PlayerStatBenchPoe2.Measure(c.Probe, PlayerStatBenchPoe2.Scenes[c.Without], c.Stat, c.Value, alone);
                 if (!still.Equals(off)) wrong.Add($"{c.Stat} {c.Value}: {c.Probe} in '{c.Without}' {off} -> {still}, expected no change");
@@ -176,7 +217,7 @@ public class PlayerStatCasesPoe2Tests
     [Trait("Speed", "Slow")]
     public void Each_plain_ascendancy_node_does_what_its_text_says()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var cases = Cases().ToLookup(c => c.Stat);
         var nodes = Enumerable.Range(Poe2Passives.FirstGraphId, ushort.MaxValue - Poe2Passives.FirstGraphId).Select(id => PresetWorldPoe2.Passives.Find((ushort)id))
             .OfType<Poe2Passives.Node>().Where(n => n.Id.StartsWith("Ascendancy", StringComparison.Ordinal) && n.GrantedGem is null && n.Stats.Count > 0
@@ -205,7 +246,7 @@ public class PlayerStatCasesPoe2Tests
                 // Whole numbers a case's round value hides: half a point, for the armour broken by a hit one of the hit's and one of its own.
                 double slack = Math.Max(Slack(c), c.Probe switch { "block" or "Spirit reserved" or "bow hit" or "the enemy's critical bonus" => 0.5, "armour broken" => 2, _ => 0 });
                 double plain = Of(c.Scene, false), with = Of(c.Scene, true), expected = reach ? plain + area.Cells : Expected(c, plain);
-                if (!(Math.Abs(with - expected) <= slack) || with == plain) wrong.Add($"{n.GraphId} {n.Name}, {c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' {plain} -> {with}, expected {expected}");
+                if (!(Math.Abs(with - expected) <= Math.Max(slack, OfTheRoll(c, plain, expected))) || with == plain) wrong.Add($"{n.GraphId} {n.Name}, {c.Stat} {c.Value}: {c.Probe} in '{c.Scene}' {plain} -> {with}, expected {expected}");
                 if (c.Without != "-" && !Of(c.Without, true).Equals(Of(c.Without, false))) wrong.Add($"{n.GraphId} {n.Name}, {c.Stat}: {c.Probe} changes in '{c.Without}'");
             }
             catch (Exception e) { wrong.Add($"{n.GraphId} {n.Name}, {c.Stat}: {c.Probe} in '{c.Scene}': {e.Message} {e.StackTrace?.Split('\n')[0].Trim()}"); }

@@ -165,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
         // refusal says nothing about the result (ours, as below). From a stash tab with cells of its own the result may have to go
         // into the main inventory (KeepsPlace): then the room is asked for there, also for a waystone's or a tablet's other base.
         bool ownCells = SubStashOf(into) is not null || StashTypeOf(into) is byte tab && _stashLayouts.IsSlotted(tab) && _stashLayouts.SlotAt(tab, target.X, target.Y)?.Id != Poe2StashLayouts.CraftingSlot;
-        bool InBag((byte Width, byte Height) size) => _mainInventory.CanHold(from == _mainInventory && orb.Item.StackSize == 1 ? orb : null, size);
+        bool InBag((byte Width, byte Height) size) => _mainInventory.CanHold(IsBag(from.InventoryId) && orb.Item.StackSize == 1 ? orb : null, size);
         IEnumerable<(byte Width, byte Height)> sizes =
             orbType.Id == Poe2Crafting.VaalCultivationOrb || orbType.Id == Poe2Crafting.OrbOfChance && context.Has(Poe2Crafting.OmenAncients)
                 ? ClassUniqueBases?.Invoke(targetType).Select(b => (b.Width, b.Height)).Distinct() ?? []
@@ -182,8 +182,8 @@ public sealed partial class InstanceSessionPoe2
         var back = outcome.Returned ?? [];
         // The room is asked for all a random outcome could bring, so that a refusal says nothing about the one that was drawn: ours.
         if (outcome.MayReturn is { } any && any.FirstOrDefault(i => CellsFor([i]) > _mainInventory.FreeCells
-            + (into == _mainInventory && target.Item.StackSize == 1 && i.TypeHash != target.Item.TypeHash ? targetType.Width * targetType.Height : 0)) is not null) return Refused("no room for every outcome");
-        if (CellsFor(back) > _mainInventory.FreeCells + (into == _mainInventory && outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed ? targetType.Width * targetType.Height : 0)) return Refused("no room for what comes out of it");
+            + (IsBag(into.InventoryId) && target.Item.StackSize == 1 && i.TypeHash != target.Item.TypeHash ? targetType.Width * targetType.Height : 0)) is not null) return Refused("no room for every outcome");
+        if (CellsFor(back) > _mainInventory.FreeCells + (IsBag(into.InventoryId) && outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed ? targetType.Width * targetType.Height : 0)) return Refused("no room for what comes out of it");
         if (preview is ushort number)
             return [InstanceForesightPoe2.Result(number, outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed ? null : outcome.Item)];
         bool socketed = into == _treeJewels || into == _coins;
@@ -236,7 +236,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Data = CraftingData, Omens = [.. ActiveOmenEntries().Select(o => o.Type.Id)], TypeOf = id => _itemTypes.GetValueOrDefault(id), Unique = UniqueRoller,
             UniqueOfClass = ClassUniqueRoller, Uniques = Poe2Uniques.Current, Worn = worn, GemLevel = GemLevels, GemAtLevel = GemAtLevel, TypeByHash = hash => _itemTypesByHash.GetValueOrDefault(hash),
-            OtherWorn = worn ? OtherWorn(target) : [], Locks = HinekorasLock,
+            OtherWorn = worn ? OtherWorn(target) : [], Tattoos = worn ? Tattooed() : [], CharacterLevel = _level, Locks = HinekorasLock,
         };
 
     private IReadOnlyList<Item> OtherWorn(Item target) => [.. Poe2Equipment.Rows.Select(row => Equipment[row].Items.FirstOrDefault()?.Item).OfType<Item>()
@@ -258,11 +258,12 @@ public sealed partial class InstanceSessionPoe2
         if (outcome.Kind != Poe2Crafting.OutcomeKind.Changed || outcome.Item.TypeHash != target.Item.TypeHash || !_gems.ContainsKey(slot)
             || from.Take(orb.Id, 1) is not { } spent) return [];
         _gemItems[slot] = outcome.Item;
+        int had = _gems[slot].Level;
         // Its skill takes the new quality and level at once.
         if (_gemTable.FindHash(outcome.Item.TypeHash) is { } plain) _gems[slot] = (plain.As(outcome.Item, AddedGemQuality()),
             Poe2Crafting.FluxLevel(_itemTypesByHash.GetValueOrDefault(orb.Item.TypeHash)?.Id ?? "") ?? _gems[slot].Level);
         List<byte[]> replies = [.. RenewSlottedGem(target.Id, slot), spent];
-        if (outcome.Item.Quality != target.Item.Quality) GemChanged(slot);   // another socket alone changes no minion
+        if (outcome.Item.Quality != target.Item.Quality || _gems[slot].Level != had) GemChanged(slot);   // another socket alone changes no minion
         GemsAndItemsChanged();
         return replies;
     }
@@ -370,7 +371,9 @@ public sealed partial class InstanceSessionPoe2
         return new(item.Quality, item.Corrupted, fractured, item.Mirrored, enchants.Count > 0 ? enchants : null,
             sockets, item.DefenceBaseRoll, jewels, supports, item.Sanctified, item.DesecratedMinimumLevel, false, gemSockets,
             item.QualityType?.Hash ?? 0, item.GemLevelBonus, item.TwiceCorrupted, item.CorruptionResult, item.Foresight, experience, item.Hatching?.Left ?? 0,
-            item.Siphon is { } s ? new(s.Incubator, s.Kills, s.Level) : null, item.CatalystQuality);
+            item.Siphon is { } s ? new(s.Incubator, s.Kills, s.Level) : null, item.CatalystQuality,
+            _itemTypesByHash.TryGetValue(item.TypeHash, out var plain) && Poe2Items.IsBejewelled(plain) ? (byte)0
+                : (byte)item.Sockets.Select((k, i) => k.Colour == Poe2Items.JewelSocketColour ? 1 << i : 0).Sum());
     }
 
     // Restore only known types; a socket keeps the record of any other, of a jewel the data does not know as one and of an
@@ -454,7 +457,7 @@ public sealed partial class InstanceSessionPoe2
         if (colour == Poe2Items.JewelSocketColour && host is not null && !Poe2Items.IsBejewelled(host)
             && craft.Sockets?.Any(h => h != 0 && _itemTypesByHash.TryGetValue(h, out var guest) && guest.Socketable is not null) == true)
             colour = Poe2Crafting.AugmentSocketColour;
-        var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, colour)).ToList();
+        var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, (craft.JewelSockets >> i & 1) != 0 ? Poe2Items.JewelSocketColour : colour)).ToList();
         // Before the supports: a skill's level gives its sockets.
         if (craft.InherentExperience is { } experience)
             item = item with { InherentSkills = [.. item.InherentSkills.Select((s, n) => experience.TryGetValue(n, out int own)

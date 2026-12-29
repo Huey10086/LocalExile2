@@ -167,15 +167,15 @@ public class WholeItemsPoe2Tests(ITestOutputHelper output) : SharedState
 
     [Theory]
     [Trait("Speed", "Slow")]
-    [InlineData("armour")]
-    [InlineData("weapons")]
-    [InlineData("the rest")]
-    public void Every_modifier_of_a_rare_counts_once(string group)
+    [InParts(8)]
+    public void Every_modifier_of_a_rare_counts_once(int part, int parts)
     {
         if (Off) return;
         Poe2Uniques.Current = ItemWorldPoe2.Uniques;
-        var bases = WholeItemsPoe2.Bases(t => Worn(t) && group == (t.Weapon is not null || t.ClassName is "Wand" or "Staff" or "Sceptre" ? "weapons" : t.Armour is not null ? "armour" : "the rest"));
-        Assert.NotEmpty(bases);
+        var every = WholeItemsPoe2.Bases(Worn).ToList();
+        // Weapons, armour, and the rest are all there.
+        Assert.Equal(3, every.Select(t => t.Weapon is not null || t.ClassName is "Wand" or "Staff" or "Sceptre" ? "weapons" : t.Armour is not null ? "armour" : "the rest").Distinct().Count());
+        var bases = InPartsAttribute.Of(every, part, parts);
         var faults = new ConcurrentBag<string>();
         var table = new ConcurrentBag<string>();
         int n = 0, full = 0;

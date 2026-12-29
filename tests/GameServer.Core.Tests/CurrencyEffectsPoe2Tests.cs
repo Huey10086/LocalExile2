@@ -342,7 +342,7 @@ public class CurrencyEffectsPoe2Tests : SharedState
                 if (Poe2Crafting.Apply(core.Id, Item(type, ItemRarity.Rare) with { Sockets = [new(Poe2Crafting.AugmentSocketColour)] }, type, With(1)) is { } o)
                 {
                     held++;
-                    Assert.Equal(ItemWorldPoe2.Types[core.Id].Hash, Assert.Single(o.Item.Sockets).Gem!.TypeHash);
+                    Assert.Equal(ItemWorldPoe2.Types[core.Id].Hash, Assert.Single(o.Item.Sockets, s => s.Colour == Poe2Crafting.AugmentSocketColour).Gem!.TypeHash);
                 }
         Assert.True(held > 0);
     }

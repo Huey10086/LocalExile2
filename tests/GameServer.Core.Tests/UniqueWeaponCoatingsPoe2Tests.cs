@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 public class UniqueWeaponCoatingsPoe2Tests : SharedState
 {
     const string Blood = "coated_in_blood", Sand = "coated_in_sand";
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static uint Slot(int k) => InstanceGemsPoe2.GemSkillId(k);
 
     sealed class Fixed(double at = 0.5) : SteadyRandom(1)

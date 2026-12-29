@@ -147,10 +147,12 @@ public static class InstanceNpcsPoe2
     /// camp vendor.</para>
     /// </summary>
     public static byte[] ShopWindow(uint npcObjectId, ushort shopRow, IReadOnlyList<uint> tabInventories, IReadOnlyList<ShopTab> tabs,
-        bool asyncTrade = false)
+        bool asyncTrade = false, int unnamed = 0)
     {
+        // Unnamed: stock tabs without an element, which the client numbers "-1-", "-2-" ... (1.0.1 0x14074da50: the element only below both
+        // the count and the list's end; 0x14074dce7 the number). So the official windows of Una and Renly go: their length has no element.
         var w = new LoginWriter().U16(ShopWindowId).U8(0).U32(npcObjectId).U16(shopRow)
-            .U8((byte)Math.Min(tabs.Count, tabInventories.Count)).U8((byte)(asyncTrade ? 1 : 0));
+            .U8((byte)Math.Min(tabs.Count + unnamed, tabInventories.Count)).U8((byte)(asyncTrade ? 1 : 0));
         w.U16((ushort)tabInventories.Count);
         foreach (uint id in tabInventories) w.U32(id);
         w.U16((ushort)tabs.Count);

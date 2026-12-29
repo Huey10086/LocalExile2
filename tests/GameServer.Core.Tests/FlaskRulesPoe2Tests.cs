@@ -52,6 +52,15 @@ public class FlaskRulesPoe2Tests
     }
 
     [Fact]
+    public void A_monsters_own_stat_changes_the_charges_it_gives()
+    {
+        const string soldier = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryAxeAxe";
+        Assert.Equal(1, Poe2FlaskRules.FlaskChargesOfKill(MonsterRarity.Normal, soldier + "ExecutionerMinion"));
+        Assert.Equal(0.5, Poe2FlaskRules.FlaskChargesOfKill(MonsterRarity.Normal, soldier));
+        Assert.Equal(20, Poe2FlaskRules.FlaskChargesOfKill(MonsterRarity.Unique, "Metadata/Monsters/MastodonBoss/MastodonBoss"));   // one of a pair
+    }
+
+    [Fact]
     public void Charges_gained_add_up_and_the_killing_blow_support_multiplies()
     {
         var player = S(("flask_charges_gained_+%", 20), ("life_flask_charges_gained_+%", 10), ("charm_charges_gained_+%", 50));

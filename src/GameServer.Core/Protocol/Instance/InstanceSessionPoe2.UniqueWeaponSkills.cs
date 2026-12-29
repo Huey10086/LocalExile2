@@ -144,7 +144,9 @@ public sealed partial class InstanceSessionPoe2
             {
                 uint skill = InstanceGemsPoe2.GemSkillId(slot);
                 if (skill == _activeAmmo || GemOf(skill) is not { } g || !g.Gem.Effect.Is("CrossbowAmmoSkill") || GemCombat(skill)?.Shot is null) continue;
-                if (_bolts.GetValueOrDefault(skill) < Overloaded(ClipOf(skill, now))) _bolts[skill] = _bolts.GetValueOrDefault(skill) + 1;
+                if (_bolts.GetValueOrDefault(skill) >= Overloaded(ClipOf(skill, now))) continue;
+                _bolts[skill] = _bolts.GetValueOrDefault(skill) + 1;
+                TellBolts(skill);
             }
     }
 }

@@ -10,9 +10,10 @@ namespace GameServer.Core.Tests;
 public class UniqueArmourAttacksPoe2Tests : SharedState
 {
     const uint Punch = Poe2StartingSkills.PunchId;
+    static readonly Lazy<double> Fists = new(() => PlainAttackPoe2.Share("MeleeUnarmedPlayer", 100));     // of the fists' and the added damage
     static InstanceSessionPoe2 Bare(string? gem = null, string? weapon = null, params (string, int)[] stats) => UniqueArmourUnarmedPoe2Tests.World(null, gem, null, weapon, stats);
     static uint Gem => InstanceGemsPoe2.GemSkillId(0);
-    static bool Off => !PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready;
 
     sealed class Always(int value) : SteadyRandom(0) { public override int Next(int maxValue) => value; }
 
@@ -42,8 +43,10 @@ public class UniqueArmourAttacksPoe2Tests : SharedState
             Chill(s, slow);
             return Hit(s, Punch);
         }
-        Assert.Equal(108 + fire, Attack());            // the fists' 8 and 100 cold
-        Assert.Equal(108 + 2 * fire, Attack(100));     // the increases of fire damage count for it
+        // The fists' 8 and 100 cold, by Punch's share; each of the three types is rolled whole and rounded down.
+        void Deals(int parts, int dealt) => Assert.InRange(dealt, parts * Fists.Value - 1.5 * 3, parts * Fists.Value + 0.5 * 3);
+        Deals(108 + fire, Attack());
+        Deals(108 + 2 * fire, Attack(100));     // the increases of fire damage count for it
         int Spell(int percent)
         {
             var s = Bare(gem: "IceNovaPlayer", stats: [(FireOfCold, percent)]);
@@ -64,8 +67,8 @@ public class UniqueArmourAttacksPoe2Tests : SharedState
         foreach (int percent in new[] { 0, 10, 50 })
         {
             var s = Bare(stats: [.. physical, (stat, percent)]);
-            Assert.Equal(1100, Hit(s, Punch));
-            Assert.Equal(1000 * percent / 100.0, s.MonsterBloodLoss(0), 0.5);
+            Assert.Equal(1100 * Fists.Value, Hit(s, Punch), 1.0);
+            Assert.Equal(1000 * Fists.Value * percent / 100.0, s.MonsterBloodLoss(0), 0.5);
         }
         var spell = Bare(gem: "BoneBlastPlayer", stats: [(stat, 50)]);
         int lost = Hit(spell, Gem);
@@ -116,7 +119,7 @@ public class UniqueArmourAttacksPoe2Tests : SharedState
         {
             var s = Pusher(stats);
             s.MonsterBodiesEnabled = false;     // the player beside it would be in its way
-            Assert.Equal(1000, Hit(s, Punch));
+            Assert.Equal(1000 * Fists.Value, Hit(s, Punch), 1.0);
             for (double t = Now; t < Now + 0.3; t += 0.02) s.Tick(t);   // before the next strike pushes it back from the other side
             return s.MonsterCell(0, Now + 0.3).X;
         }
@@ -143,30 +146,35 @@ public class UniqueArmourAttacksPoe2Tests : SharedState
             for (double end = t + 4; t < end && s.MonsterLife(0) == life; t += 0.02) s.Tick(t);
             return (first, life - s.MonsterLife(0), until);
         }
-        Assert.Equal((1000, 1000), (Two(false, (Sunders, 1)).First, Two(false, (Sunders, 1)).Second));
-        Assert.Equal((1250, 1250), (Two(true).First, Two(true).Second));
+        // Times Punch's share: its hit is whole before the broken armour's part and rounded down after it.
+        void Deal(int first, int second, (int First, int Second, double Seconds) two)
+        {
+            Assert.Equal(first * Fists.Value, two.First, 2.01);
+            Assert.Equal(second * Fists.Value, two.Second, 2.01);
+        }
+        Deal(1000, 1000, Two(false, (Sunders, 1)));
+        Deal(1250, 1250, Two(true));
         var sundered = Two(true, (Sunders, 1));
-        Assert.Equal((1250, 1500), (sundered.First, sundered.Second));      // 25 % for the broken armour and 25 % more of the same sum
+        Deal(1250, 1500, sundered);      // 25 % for the broken armour and 25 % more of the same sum
         Assert.Equal(15, sundered.Seconds, 0.1);
         var longer = Two(true, (Sunders, 1), ("armour_break_and_sundered_armour_duration_+%", 100), ("broken_armour_and_sundered_armour_debuff_effect_+%", 100));
-        Assert.Equal((1500, 2000), (longer.First, longer.Second));
+        Deal(1500, 2000, longer);
         Assert.Equal(30, longer.Seconds, 0.1);
     }
 
     // What the client asks the player for on its own: it is told while the item is worn, and that it is gone after.
     [Theory]
-    [InlineData(Reversed, 0xa0f, 1)]
-    [InlineData("extra_gore", 0x422, 1)]
-    [InlineData("blood_price_extra_blood", 0x6a95, 1)]
-    [InlineData("footstep_effect_variation", 0x54a, 119)]
-    [InlineData("lightning_coil_replace_damage_hit_effect_index", 0x595e, 110)]
-    [InlineData("use_thunderfist_art_variation", 0x58b4, 1)]
-    [InlineData("cannon_ball_footsteps", 0x588c, 1)]
-    [InlineData("has_gloomform_visuals", 0x6af6, 1)]
-    [InlineData("banished_knight_armour_break_art_variation", 0x2276, 1)]
-    public void The_client_is_told_the_stats_it_shows_itself(string stat, int key100, int value)
+    [InlineData(Reversed, 0xa10, 1)]
+    [InlineData("extra_gore", 0x423, 1)]
+    [InlineData("blood_price_extra_blood", 0x6a99, 1)]
+    [InlineData("footstep_effect_variation", 0x54b, 119)]
+    [InlineData("lightning_coil_replace_damage_hit_effect_index", 0x595f, 110)]
+    [InlineData("use_thunderfist_art_variation", 0x58b5, 1)]
+    [InlineData("cannon_ball_footsteps", 0x588d, 1)]
+    [InlineData("has_gloomform_visuals", 0x6afa, 1)]
+    [InlineData("banished_knight_armour_break_art_variation", 0x2277, 1)]
+    public void The_client_is_told_the_stats_it_shows_itself(string stat, uint key, int value)
     {
-        uint key = Protocol.Poe2Build.Stat((uint)key100);
         if (Off) return;
         int Told(params (string, int)[] stats)
         {

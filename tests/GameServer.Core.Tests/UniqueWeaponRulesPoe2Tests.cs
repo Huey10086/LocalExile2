@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponRulesPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static (string, int)[] Added(string type, int amount) => [($"attack_minimum_added_{type}_damage", amount), ($"attack_maximum_added_{type}_damage", amount)];
     static readonly (string, int) NoCritical = ("critical_strike_chance_+%", -100);
@@ -231,9 +231,12 @@ public class UniqueWeaponRulesPoe2Tests : SharedState
 
     // ---- The roll, power ----
 
-    [Fact]
+    // The better of two rolls lies at two thirds of the range, one at half: 500 of 3000 more, times what the attack deals of it.
+    [Theory]
+    [InlineData("physical", 350, 650)]
+    [InlineData("fire", -150, 150)]
     [Trait("Speed", "Slow")]
-    public void The_physical_part_of_a_hit_is_rolled_twice()
+    public void The_physical_part_of_a_hit_is_rolled_twice(string part, double least, double most)
     {
         if (Off) return;
         double Mean(string type, bool lucky) => Enumerable.Range(1, 400).Average(seed =>
@@ -243,9 +246,7 @@ public class UniqueWeaponRulesPoe2Tests : SharedState
             foreach (var (id, v) in ((string, int)[])[NoCritical, ($"attack_minimum_added_{type}_damage", 1000), ($"attack_maximum_added_{type}_damage", 4000), .. lucky ? [("physical_damage_is_lucky", 1)] : Array.Empty<(string, int)>()]) s.BonusPlayerStats[id] = v;
             return (double)ItemWorldPoe2.Attack(s, 1).Damage;
         });
-        // The better of two rolls lies at two thirds of the range, one at half: 500 of 3000 more.
-        Assert.InRange(Mean("physical", true) - Mean("physical", false), 350, 650);
-        Assert.InRange(Mean("fire", true) - Mean("fire", false), -150, 150);
+        Assert.InRange((Mean(part, true) - Mean(part, false)) / PlainAttackPoe2.Grown, least, most);
     }
 
     [Fact]
@@ -286,7 +287,7 @@ public class UniqueWeaponRulesPoe2Tests : SharedState
     // ---- Ailments ----
 
     static double After(string type, (string, int)[] stats, Func<InstanceSessionPoe2, double, double> read, params (string, int)[] local) =>
-        Low.Swing(local, [NoCritical, .. Added(type, 50_000), .. stats], 0.0) is var (s, t, _) ? read(s, t) : 0;
+        Low.Swing(local, [NoCritical, .. Added(type, (int)(50_000 / PlainAttackPoe2.Grown)), .. stats], 0.0) is var (s, t, _) ? read(s, t) : 0;
 
     [Fact]
     public void Chaos_damage_electrocutes()

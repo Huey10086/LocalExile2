@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueJewelleryHitsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
     static T Of<T>(object of, string field) => (T)of.GetType().GetField(field)!.GetValue(of)!;
@@ -158,10 +158,11 @@ public class UniqueJewelleryHitsPoe2Tests : SharedState
         Assert.Equal(burnt, Burns("fire", ring).Lost, burnt * 0.03);   // the fire resistance is not its own
         Assert.Equal(("ignite", InstanceSessionPoe2.ChaosIgnite), (key, chaosKey));
         Assert.Equal(burnt / 2, chaos, burnt * 0.03);
-        // By hand: 1000 fire damage x 20 % a second x 2 seconds, and half of it against 50 % chaos resistance.
-        Assert.Equal(400, burnt, 20.0);
-        Assert.Equal(200, chaos, 10.0);
-        Assert.Equal(400, Burns("fire", ring).Lost, 20.0);
+        // By hand: 1000 fire damage x the attack's share x 20 % a second x 2 seconds, and half of it against 50 % chaos resistance.
+        double dealt = 400 * PlainAttackPoe2.Grown;
+        Assert.Equal(dealt, burnt, dealt * 0.05);
+        Assert.Equal(dealt / 2, chaos, dealt * 0.025);
+        Assert.Equal(dealt, Burns("fire", ring).Lost, dealt * 0.05);
     }
 
     [Theory]

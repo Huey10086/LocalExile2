@@ -43,7 +43,7 @@ public class ClassPassivesPoe2Tests : SharedState
     public void An_overridden_node_stays_small_and_keeps_what_a_jewel_does_to_it()
     {
         List<(string, int)> Of(int row, Poe2Passives.JewelEffects? jewels, params ushort[] nodes) =>
-            [.. Nodes.Modifiers(nodes.Select(n => (n, (ushort)0)), Tree, jewels, n => Tree.EffectOf(n, row, 0)).Where(s => s.Key != 4).Select(s => (s.Id, s.Value))];
+            [.. Nodes.Modifiers(nodes.Select(n => Tree.Counting(n, 0, row, 0)), Tree, jewels).Where(s => s.Key != 4).Select(s => (s.Id, s.Value))];
         Assert.Equal([("projectile_damage_+%", 10)], Of(Ranger, null, Own));
         Assert.Equal([("attack_damage_+%", 10)], Of(Duelist, null, Own));
         Assert.Equal([("attack_damage_+%", 15)], Of(Duelist, null, Own, Hulking));

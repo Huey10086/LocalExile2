@@ -349,7 +349,7 @@ public class CraftingRulesPoe2Tests : SharedState
         var turned = new HashSet<int>();
         for (int seed = 0; seed < 20; seed++)
         {
-            var blazing = Explicits(Poe2Crafting.Apply(Poe2Crafting.BlazingFlux, item, Ring, Ctx(seed) with { FluxTurnsAll = false })!.Item);
+            var blazing = Explicits(Poe2Crafting.Apply(Poe2Crafting.BlazingFlux, item, Ring, Ctx(seed))!.Item);
             int at = blazing.FindIndex(m => m.Hash == FireHigh.Hash || m.Hash == Fire.Hash);
             turned.Add(at);
             Assert.Equal(at == 1 ? [Life.Hash, FireHigh.Hash, Light.Hash, Chaos.Hash] : [Life.Hash, ColdHigh.Hash, Fire.Hash, Chaos.Hash], blazing.Select(m => m.Hash));
@@ -360,19 +360,6 @@ public class CraftingRulesPoe2Tests : SharedState
         Assert.Equal([Cold.Hash, Chaos.Hash], chilling.Select(m => m.Hash));          // chaos is never a source
         Assert.Null(Use(Poe2Crafting.BlazingFlux, Rare(70, Ex(Life), Ex(Fire)), Ring));
         Assert.Null(Use(Poe2Crafting.ChillingFlux, Rare(70, Ex(Fire)) with { FracturedCount = 1 }, Ring));
-    }
-
-    [Fact]
-    public void A_flux_of_0_5_5_turns_every_other_resistance_and_the_client_profile_picks_the_rule()
-    {
-        Assert.Equal(!GameServer.Core.Protocol.Poe2Build.Is100, Ctx(1).FluxTurnsAll);
-        var item = Rare(70, Ex(Life), Ex(ColdHigh, 33), Ex(Light), Ex(Chaos));
-        for (int seed = 0; seed < 20; seed++)
-        {
-            var blazing = Explicits(Poe2Crafting.Apply(Poe2Crafting.BlazingFlux, item, Ring, Ctx(seed) with { FluxTurnsAll = true })!.Item);
-            Assert.Equal([Life.Hash, FireHigh.Hash, Fire.Hash, Chaos.Hash], blazing.Select(m => m.Hash));   // chaos stays
-            Assert.InRange(blazing[1].Values[0], 30, 35);
-        }
     }
 
     [Fact]

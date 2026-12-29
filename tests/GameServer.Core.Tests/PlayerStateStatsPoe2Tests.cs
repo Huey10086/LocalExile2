@@ -9,13 +9,13 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class PlayerStateStatsPoe2Tests : SharedState
 {
-    // Stats rows + 1, build 27491293 (1.0.0); Client and the other readers turn them into the profile's (Poe2Build.Stat).
-    const uint RemovableEndurance = 0x1f00, RemovableFrenzy = 0x1f01, RemovablePower = 0x1f02, CannotShapeshift = 0x5d2f, NoShapeshiftAfterReverting = 0x5d2e,
-        InStealth = 0x6d6e, CanBeInStealth = 0x7083, UsedFromStealth = 0x6d70, Undetectable = 0x6d7a,
-        LifeForChildsCost = 0x6eba, NextSpellFree = 0x754c, NoTalismanNeeded = 0x6f23,
-        CannotBlock = 0x2adf, Immobilised = 0x4554, HeavyStunStays = 0x564c, HeavyStunStaysInSprint = 0x69b6, SlamsBoosted = 0x4756, StrikesBoosted = 0x5101;
+    // Stats rows + 1.
+    const uint RemovableEndurance = 0x1f01, RemovableFrenzy = 0x1f02, RemovablePower = 0x1f03, CannotShapeshift = 0x5d30, NoShapeshiftAfterReverting = 0x5d2f,
+        InStealth = 0x6d72, CanBeInStealth = 0x7087, UsedFromStealth = 0x6d74, Undetectable = 0x6d7e,
+        LifeForChildsCost = 0x6ebe, NextSpellFree = 0x7555, NoTalismanNeeded = 0x6f27,
+        CannotBlock = 0x2ae0, Immobilised = 0x4555, HeavyStunStays = 0x564f, HeavyStunStaysInSprint = 0x69ba, SlamsBoosted = 0x4757, StrikesBoosted = 0x5103;
 
-    static bool Off => !PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready;
 
     static InstanceSessionPoe2 World(IReadOnlyDictionary<string, int>? made = null, CharacterClass @class = CharacterClass.Mercenary, params string[] gems) =>
         PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, @class, [.. gems.Select((id, i) => new SavedGem(PresetWorldPoe2.Gems.Gems.Single(g => g.Effect.Id == id).Hash, 1, (byte)i))], [], made: made);
@@ -32,7 +32,7 @@ public class PlayerStateStatsPoe2Tests : SharedState
     {
         readonly Dictionary<uint, int> _has = (s.PlayerObject.Stats ?? []).GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Last().Value);
 
-        public int this[uint key100] => _has.GetValueOrDefault(Protocol.Poe2Build.Stat(key100));
+        public int this[uint key] => _has.GetValueOrDefault(key);
 
         public Client Gets(IEnumerable<byte[]> sent)
         {
@@ -192,7 +192,7 @@ public class PlayerStateStatsPoe2Tests : SharedState
     {
         if (Off) return;
         Assert.DoesNotContain(Ticks(World(), -3, 0.1), m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceCombatPoe2.StatsUpdateId
-            && GearSpiritPoe2Tests.StatsOf(m).Any(x => new[] { Undetectable, Immobilised, SlamsBoosted }.Any(k => x.Key == Protocol.Poe2Build.Stat(k))));
+            && GearSpiritPoe2Tests.StatsOf(m).Any(x => new[] { Undetectable, Immobilised, SlamsBoosted }.Any(k => x.Key == k)));
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public class PlayerStateStatsPoe2Tests : SharedState
         int[] Kept(params string[] supports)
         {
             var stats = InstanceGemsPoe2.Skill(Named("FireballPlayer"), 1, 0, supports: [.. supports.Select(x => (Named(x), 1))])!.SkillStats!;
-            return [.. new uint[] { 0x5606, 0x5607, 0x5608, 0x5609 }.Select(k => stats.Any(x => x.Key == Protocol.Poe2Build.Stat(k) && x.Value != 0) ? 1 : 0)];
+            return [.. new uint[] { 0x5609, 0x560a, 0x560b, 0x560c }.Select(k => stats.Any(x => x.Key == k && x.Value != 0) ? 1 : 0)];
         }
         Assert.Equal([0, 0, 0, 0], Kept());
         Assert.Equal([1, 0, 0, 0], Kept("SupportFireInhibitionPlayer"));

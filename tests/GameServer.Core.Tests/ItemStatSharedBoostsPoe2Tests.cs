@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 /// (Poe2ProjectileCount.RolledVolley, InstanceSessionPoe2.BaseImplicits.cs).</summary>
 public class ItemStatSharedBoostsPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static readonly (string, int)[] Large = [("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000)];
 
@@ -67,7 +67,7 @@ public class ItemStatSharedBoostsPoe2Tests
         Assert.Equal(plain * 150 / 100, Arrows("RainOfArrowsPlayer", 6, 0x8001, ("bow_rain_skills_number_of_arrows_+%", 50)));
         Assert.Equal(Arrows("LightningArrowPlayer", 6, 0x8001), Arrows("LightningArrowPlayer", 6, 0x8001, ("bow_rain_skills_number_of_arrows_+%", 50)));
         // The client counts them from the record.
-        Assert.Equal(50, Record("RainOfArrowsPlayer", 6, Protocol.Poe2Build.Stat(0x7582), ("bow_rain_skills_number_of_arrows_+%", 50)));
+        Assert.Equal(50, Record("RainOfArrowsPlayer", 6, 0x7588u, ("bow_rain_skills_number_of_arrows_+%", 50)));
     }
 
     // "Bow Attacks fire an additional Arrow".
@@ -94,11 +94,11 @@ public class ItemStatSharedBoostsPoe2Tests
     public void The_client_reads_the_chances_it_rolls_from_the_record()
     {
         if (Off) return;
-        Assert.Equal(20, Record("FragmentationRoundsAmmoPlayer", 18, Protocol.Poe2Build.Stat(0x758b), ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 20)));
-        Assert.Equal(0, Record("LightningArrowPlayer", 6, Protocol.Poe2Build.Stat(0x758b), ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 20)));
-        Assert.Equal(25, Record("LightningArrowPlayer", 6, Protocol.Poe2Build.Stat(0x757e), ("repeatable_attacks_repeat_chance_%", 25)));
-        Assert.Equal(8, Record("FireballPlayer", 6, Protocol.Poe2Build.Stat(0x5bf9), ("spell_skills_fire_2_additional_projectiles_final_chance_%", 8)));
-        Assert.Equal(0, Record("LightningArrowPlayer", 6, Protocol.Poe2Build.Stat(0x5bf9), ("spell_skills_fire_2_additional_projectiles_final_chance_%", 8)));
+        Assert.Equal(20, Record("FragmentationRoundsAmmoPlayer", 18, 0x7591u, ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 20)));
+        Assert.Equal(0, Record("LightningArrowPlayer", 6, 0x7591u, ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 20)));
+        Assert.Equal(25, Record("LightningArrowPlayer", 6, 0x7587u, ("repeatable_attacks_repeat_chance_%", 25)));
+        Assert.Equal(8, Record("FireballPlayer", 6, 0x5bfau, ("spell_skills_fire_2_additional_projectiles_final_chance_%", 8)));
+        Assert.Equal(0, Record("LightningArrowPlayer", 6, 0x5bfau, ("spell_skills_fire_2_additional_projectiles_final_chance_%", 8)));
     }
 
     [Fact]
@@ -106,10 +106,10 @@ public class ItemStatSharedBoostsPoe2Tests
     {
         if (Off) return;
         const string lightning = "lightning_skill_additional_chain_chance_%";
-        Assert.Equal(50, Record("LightningArrowPlayer", 6, Protocol.Poe2Build.Stat(0x1f6d), (lightning, 50)));
-        Assert.Equal(75, Record("LightningArrowPlayer", 6, Protocol.Poe2Build.Stat(0x1f6d), (lightning, 50), ("base_additional_chain_chance_%", 25)));
-        Assert.Equal(50, Record("SparkPlayer", 6, Protocol.Poe2Build.Stat(0x1f6d), (lightning, 50)));
-        Assert.Equal(0, Record("FireballPlayer", 6, Protocol.Poe2Build.Stat(0x1f6d), (lightning, 50)));
+        Assert.Equal(50, Record("LightningArrowPlayer", 6, 0x1f6eu, (lightning, 50)));
+        Assert.Equal(75, Record("LightningArrowPlayer", 6, 0x1f6eu, (lightning, 50), ("base_additional_chain_chance_%", 25)));
+        Assert.Equal(50, Record("SparkPlayer", 6, 0x1f6eu, (lightning, 50)));
+        Assert.Equal(0, Record("FireballPlayer", 6, 0x1f6eu, (lightning, 50)));
         Assert.InRange(Enumerable.Range(1, 4000).Count(n => Poe2ProjectileCount.ChainsOnceMore(50, (uint)n, 0x1000)) / 4000.0, 0.47, 0.53);
         int Chains(string gem, int chance)
         {
@@ -147,7 +147,7 @@ public class ItemStatSharedBoostsPoe2Tests
         Assert.Equal(2 * plain.Fragments, doubled.Fragments);
         Assert.InRange((double)doubled.Damage / plain.Damage, 1.99, 2.01);   // the weapon's own damage is rolled
         // The chance itself, and the roll it is taken against, are the record's.
-        Assert.Equal(30, Record("FragmentationRoundsAmmoPlayer", 14, Protocol.Poe2Build.Stat(0x758b), ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 30)));
+        Assert.Equal(30, Record("FragmentationRoundsAmmoPlayer", 14, 0x7591u, ("merging_skills_%_chance_to_fire_doubled_amount_of_projectiles", 30)));
     }
 
     [Fact]
@@ -383,7 +383,7 @@ public class ItemStatSharedBoostsPoe2Tests
         Assert.Equal(Enumerable.Range(0, 9).Select(k => k % (final + 1)), plain);
         int[] once = [.. Enumerable.Range(0, final + 1), final];
         Assert.Equal(Enumerable.Range(0, 9).Select(k => once[k % once.Length]), Parts(1));
-        Assert.Equal(1, Record("IceStrikePlayer", 16, Protocol.Poe2Build.Stat(0x48e0), ("repeat_last_step_of_combo_attack", 1)));
+        Assert.Equal(1, Record("IceStrikePlayer", 16, 0x48e1u, ("repeat_last_step_of_combo_attack", 1)));
     }
 
     [Fact]

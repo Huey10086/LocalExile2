@@ -148,7 +148,7 @@ public class ItemStatCasesPoe2Tests
     [Fact]
     public void A_critical_hits_poison_adds_its_increase_to_the_others()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         double Poison(int critical, params (string Id, int Value)[] stats) => ArrowDot(new("plain"), stats.ToDictionary(x => x.Id, x => x.Value), critical, "base_chance_to_poison_on_hit_%");
         var (own, of) = (("base_poison_effect_+%", 30), ("critical_hit_damaging_ailment_effect_+%", 50));
         double struck = Poison(1_000_000), plain = Poison(0);
@@ -190,7 +190,7 @@ public class ItemStatCasesPoe2Tests
         "increased ten times" => plain * (1 + c.Value / 10.0),
         "half more" => plain * 1.5,
         "half" => plain / 2,
-        "add ten times" => plain + 10 * c.Value,
+        "add ten times" => plain + 10 * c.Value, "struck ten times" => plain + 10 * c.Value * PlainAttackPoe2.Grown,     // a mace's own attack deals its share of it
         "per minute, twenty times" => plain + 20 * c.Value / 60.0,
         "unchanged" => plain,
         "a tenth of the life" => plain + Math.Round(PlayerStatBenchPoe2.Probes["life"](PlayerStatBenchPoe2.Scenes[c.Scene], null) / 10, MidpointRounding.AwayFromZero),
@@ -205,13 +205,14 @@ public class ItemStatCasesPoe2Tests
     // A hit is a whole number, rounded for each damage type; a gain over a second is rounded at both its ends.
     // Herald of Ice's explosion is about 2.9 times the weapon's damage, which is a whole number before that.
     // A curse is looked for every thirtieth of a second.
-    static double Slack(Case c) => c.Probe == "curse seconds" ? (1 + c.Value / 100.0) / 30 + 1e-6 : c.Probe == "Herald of Ice's explosion" ? 0.5 * 2.9 + 0.5 : c.Probe.Contains("in a second") || c.Probe.Contains("mace hit") || c.Probe.EndsWith("hit") || c.Probe.EndsWith("taken") ? 1.01 : c.Probe.EndsWith("seconds") ? 0.0015 : 1e-6;
+    // A hit's types are each rounded down: under a point for the one it has, and for the one it gains.
+    static double Slack(Case c) => c.Probe.EndsWith("hit") && c.Stat.Contains("to_gain_as") ? 2.01 : c.Probe == "curse seconds" ? (1 + c.Value / 100.0) / 30 + 1e-6 : c.Probe == "Herald of Ice's explosion" ? 0.5 * 2.9 + 0.5 : c.Probe.Contains("in a second") || c.Probe.Contains("mace hit") || c.Probe.EndsWith("hit") || c.Probe.EndsWith("taken") ? 1.01 : c.Probe.EndsWith("seconds") ? 0.0015 : 1e-6;
 
     [Fact]
     [Trait("Speed", "Slow")]
     public void Each_stat_does_what_its_text_says()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var wrong = new System.Collections.Concurrent.ConcurrentBag<string>();
         Parallel.ForEach(Cases().ToList(), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
         {
@@ -240,7 +241,7 @@ public class ItemStatCasesPoe2Tests
     [Trait("Speed", "Slow")]
     public void Plus_levels_raise_the_skills_with_every_tag_they_name_and_no_other()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         // GemTags rows by Id (build 27491293).
         var rows = new Dictionary<string, int> { ["fire"] = 0, ["cold"] = 1, ["lightning"] = 2, ["chaos"] = 3, ["spell"] = 4, ["projectile"] = 5, ["melee"] = 8, ["minion"] = 9, ["attack"] = 14,
             ["curse"] = 18, ["totem"] = 20, ["trap"] = 21, ["warcry"] = 26, ["herald"] = 29, ["physical"] = 30, ["strike"] = 32, ["nova"] = 33, ["slam"] = 35, ["mark"] = 36, ["grenade"] = 53,
@@ -275,7 +276,7 @@ public class ItemStatCasesPoe2Tests
     [InlineData("lightning")]
     public void Thorns_strike_back_at_the_monster_that_hit(string type)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         double Lost(int thorns)
         {
             var (s, _) = PlayerStatBenchPoe2.Enter(PlayerStatBenchPoe2.Scenes["just hit"], thorns == 0 ? null
@@ -307,7 +308,7 @@ public class ItemStatCasesPoe2Tests
     [InlineData("base_immune_to_chill", Poe2DamageType.Cold, "chilled", null)]
     public void The_player_cannot_have_the_ailment(string stat, Poe2DamageType type, string buff, string? chance)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         bool Has(Dictionary<string, int>? stats)
         {
             // Life enough to live through the hits that build a freeze up.

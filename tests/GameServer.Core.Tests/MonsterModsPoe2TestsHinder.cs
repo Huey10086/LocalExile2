@@ -76,7 +76,7 @@ public class MonsterModsPoe2TestsHinder
     // The debuff the player has, from this monster, and its end.
     static byte[] Debuff(InstanceSessionPoe2 session, uint from = FirstMonster) => InstanceBuffsPoe2.AddBuff(Player, Instance(session), HinderRow, from, values: [-30, 1], extra: 0);
     static ushort Instance(InstanceSessionPoe2 session) => Assert.Single(session.BuffInstancesShown, b => b.Object == Player).Instance;
-    static void Contains(byte[] message, IEnumerable<byte[]> sent) => Assert.Contains(sent, m => m.SequenceEqual(message));
+    static void Contains(byte[] message, IEnumerable<byte[]> sent) => Assert.Contains(sent, m => AtFramesEndPoe2.Same(m, message));
 
     // C→S 0x63 in lockstep: a direction, no cell.
     static byte[] Move(int dx)
@@ -130,11 +130,11 @@ public class MonsterModsPoe2TestsHinder
     // ---- Whom it reaches ----
 
     [Theory]
-    [InlineData(33, 0, true)]                                               // 36 units, 3.6 metres, are 33.1 cells
-    [InlineData(34, 0, false)]
-    [InlineData(0, -33, true)]
-    [InlineData(23, 23, true)]                                              // 32.5: a circle, not a square
-    [InlineData(24, 24, false)]                                             // 33.9
+    [InlineData(36, 0, true)]                                               // 3.6 metres are 36 cells
+    [InlineData(37, 0, false)]
+    [InlineData(0, -36, true)]
+    [InlineData(25, 25, true)]                                              // 35.4: a circle, not a square
+    [InlineData(26, 26, false)]                                             // 36.8
     public void It_reaches_3_6_metres(int dx, int dy, bool reached)
     {
         var session = InWorld([Rare(500 + dx, 500 + dy, Hinder)]);
@@ -170,7 +170,7 @@ public class MonsterModsPoe2TestsHinder
     [Fact]
     public void The_player_walks_at_seven_tenths_inside_and_at_its_own_speed_again_outside()
     {
-        var session = InWorld([Rare(480, 500, Hinder)]);                    // its edge at 513.1
+        var session = InWorld([Rare(480, 500, Hinder)]);                    // its edge at 516
         session.Tick(0.01);
         session.Handle(East, 0.01);
         session.Tick(0.41);
@@ -186,9 +186,9 @@ public class MonsterModsPoe2TestsHinder
         }
         Contains(InstanceBuffsPoe2.RemoveBuff(Player, instance), sent);
         Assert.Equal(0, Told(sent));
-        Assert.Equal((514, 500), session.Walk.Cell(left));
+        Assert.Equal((517, 500), session.Walk.Cell(left));
         Assert.Equal(DirectionWalk.DefaultSpeed, session.Walk.Speed);       // all of it, no rounding left behind
-        Assert.InRange(session.Walk.Cell(left + 1).X, 550, 551);
+        Assert.InRange(session.Walk.Cell(left + 1).X, 553, 554);
 
         session.Handle(West, left + 1);
         for (double t = left + 1; t < left + 2.2; t += 0.01) session.Tick(t);   // back in after 1.03 s
@@ -360,9 +360,11 @@ public class MonsterModsPoe2TestsHinder
             session.Tick(at = 1.2);                                         // the first roll is over
         }
         Assert.Equal((true, sprinting), (session.Hindered, session.Sprinting));
-        int from = session.Walk.Cell(at).X;
+        // From the exact place, which out of a walk lies up to a cell beyond the cell named (DirectionWalk.CellAtMiddle). The roll aims at a whole
+        // cell and reaches it although it can lie up to a cell further than the way (CarriedTrack; live, 16 of 16).
+        double from = session.Walk.PeekPosition(at).Position.X;
         session.Handle(RollEast(), at);
-        Assert.Equal(cells, session.RollEnd!.Value.X - from);
+        Assert.InRange(session.RollEnd!.Value.X + 0.5 - from, cells - 1, cells + 1);
         session.Handle(RollKeyUp, at);
     }
 

@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class UniqueWeaponRestPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static double Inflict(InstanceSessionPoe2 s, double amount) => (double)WornStats.Call(s, "InflictCorruptedBlood", 0, amount)!;
     static int Hurt(InstanceSessionPoe2 s, int damage, double at, bool hit = true)

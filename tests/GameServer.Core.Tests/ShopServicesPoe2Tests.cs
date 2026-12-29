@@ -48,9 +48,9 @@ public class ShopServicesPoe2Tests
     // Through the PoE2 codec both ways, as GameServer.Auth does it (minus encryption).
     static List<ILoginMessage> RoundTrip(LoginServerSession session, ILoginMessage request)
     {
-        var up = new LoginMessageStream(LoginDirection.ClientToServer, LoginDialect.Poe2).Push(LoginMessage.Encode(request));
+        var up = new LoginMessageStream(LoginDirection.ClientToServer).Push(LoginMessage.Encode(request));
         var replies = session.Handle(Assert.Single(up));
-        var down = new LoginMessageStream(LoginDirection.ServerToClient, LoginDialect.Poe2).Push([.. replies.SelectMany(LoginMessage.Encode)]);
+        var down = new LoginMessageStream(LoginDirection.ServerToClient).Push([.. replies.SelectMany(LoginMessage.Encode)]);
         Assert.Equal(replies.Count, down.Count);
         return down;
     }
@@ -167,7 +167,7 @@ public class ShopServicesPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
@@ -194,15 +194,15 @@ public class ShopServicesPoe2Tests
     {
         // Writer 0x1420f4a30: id, u16 length + UTF-8 old name, the same for the new name, u8 +0x50, u32 +0x54.
         byte[] wire = LoginMessage.Encode(new RenameCharacterPoe2("Old", "Néw", true, 7));
-        Assert.Equal("003D" + "0003" + "4F6C64" + "0004" + "4EC3A977" + "01" + "00000007", Convert.ToHexString(wire));
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, wire, out var m, out int n, LoginDialect.Poe2));
+        Assert.Equal("003F" + "0003" + "4F6C64" + "0004" + "4EC3A977" + "01" + "00000007", Convert.ToHexString(wire));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, wire, out var m, out int n));
         Assert.Equal(wire.Length, n);
         Assert.Equal(new RenameCharacterPoe2("Old", "Néw", true, 7), m);
 
         // Reader 0x14215efc0: u16 → +0x14 (result), u8 → +0x16 (play), u32 → +0x10 (record).
         byte[] result = LoginMessage.Encode(new RenameCharacterResultPoe2(21, true, 7));
-        Assert.Equal("003E" + "0015" + "01" + "00000007", Convert.ToHexString(result));
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, result, out var back, out _, LoginDialect.Poe2));
+        Assert.Equal("0040" + "0015" + "01" + "00000007", Convert.ToHexString(result));
+        Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, result, out var back, out _));
         Assert.Equal(new RenameCharacterResultPoe2(21, true, 7), back);
     }
 

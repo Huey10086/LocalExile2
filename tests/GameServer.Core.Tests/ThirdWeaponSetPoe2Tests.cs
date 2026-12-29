@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Manifold Master (node 50042): "Gain a Third Weapon Set / 20% reduced Attribute Requirements for Weapons".</summary>
 public class ThirdWeaponSetPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Manifold = 50042;
 
     static Poe2Items.ItemType Held(InstanceSessionPoe2 s) => (Poe2Items.ItemType)typeof(InstanceSessionPoe2)

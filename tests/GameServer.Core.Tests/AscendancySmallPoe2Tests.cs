@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Small ascendancy nodes no line of player-stat-cases.tsv can hold: each in play with the node and without it.</summary>
 public class AscendancySmallPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Bench.Scene Of(params (string Stat, int Value)[] stats) => new("made", stats.ToDictionary(s => s.Stat, s => s.Value));
 
