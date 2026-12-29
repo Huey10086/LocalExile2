@@ -111,6 +111,16 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoorBlocker",
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaExitDoor",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController",
+    # Sekhemas approach and trial rooms. The real altar and the introduction dummy share one cell.
+    "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumRelicDevice",
+    "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumRelicDeviceDummy",
+    "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumMapDevice",
+    "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumAscendancyDeviceFloor1",
+    "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumEncounterTimerLever",
+    "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumGenericLever",
+    "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumProxGoal",
+    "Metadata/Monsters/MarakethSanctumTrial/Hazards/HourglassLethal",
+    "Metadata/Monsters/MarakethSanctumTrial/Hazards/PortalRitual",
     # 2026-12-05: the Everburning Cinders by the Water Goddess (2_4_2 room line in G2_4_3, Keth's Buried Shrines):
     # Transitionable (create_untransitioned DisableTargetable, on_transition EnableTargetable), InteractionAction 32,
     # Render display_text G2WaterGoddessBurn. Served only with Game_POE2_LATER_ACTS=1 (its area) and the quest objects.

@@ -18,6 +18,7 @@ Everybody works on [client 1.0.1, Steam build 27643583](../ClientBuild.md). Use 
 - Boss facts the client does not hold: [thresholds and chained moves](poe2-boss-fights-web.md) and the [ability lists](poe2-boss-abilities-web.md) they come from; [from how far they start](poe2-boss-start-distance.md)
 - [Gem mechanics](poe2-gem-mechanics.md)
 - [Passive tree](poe2-passive-tree.md)
+- [Opt-in Sekhemas and Chaos trials](poe2-trials-local.md)
 - Generated and kept local, not in Git: which gem, passive node, keystone, currency, item stat and unique is proven by which test (`scripts/re/poe2/ledgers.py`)
 - [Offence formulas](poe2-offence-calc.md) read from the client's stat calculators
 - [The order of a hit's damage](poe2-damage-order.md): what adds, what multiplies, with a worked example

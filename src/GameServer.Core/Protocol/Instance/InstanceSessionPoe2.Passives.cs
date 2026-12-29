@@ -187,6 +187,15 @@ public sealed partial class InstanceSessionPoe2
 
     internal Poe2CharacterStats.Sheet CurrentSheet()
     {
+        var sheet = CurrentBaseSheet();
+        if (_sekhemas?.Relics is null) return sheet;
+        return sheet with { MaximumLife = SekhemasMaximumLife(sheet.MaximumLife),
+            MaximumEnergyShield = SekhemasMaximumShield(sheet.MaximumEnergyShield) };
+    }
+
+    // Keep the tick cache independent of changing room modifiers.
+    private Poe2CharacterStats.Sheet CurrentBaseSheet()
+    {
         if (!_keepSheet) return WithEvasionSpeed(MakeSheet());
         var of = (_level, _weaponSet, _questFlags.Count, _passives.Count, _flasks.Items.Count, _shieldMovementPercent, _tailwind, _bannerInside, _conditionalSpeed, _archonStats, _movementSlow, _shieldAfterPowerCharge);
         if (_sheet is not { } kept || _sheetOf != of || !WornAsKept()) {
@@ -575,6 +584,8 @@ public sealed partial class InstanceSessionPoe2
         if (argument.Length == 0)
             return [InstanceShopPoe2.ChatLine($"Ascendancy: {(_passiveTree.AscendancyOf(_player.ClassRow, _ascendancyClass)?.Name ?? "none")}; "
                 + $"{AscendancyPointsTotal()} points. /ascendancy <{string.Join(" | ", own.Select(a => a.Name))}>")];
+        if (TrialsEnabled)
+            return [InstanceShopPoe2.ChatLine("Use the Altar of Ascendancy or the paid change window.")];
         var pick = own.FirstOrDefault(a => a.Name.Equals(argument, StringComparison.OrdinalIgnoreCase) || a.Id.Equals(argument, StringComparison.OrdinalIgnoreCase)
             || (int.TryParse(argument, out int n) && a.ClassNo == n));
         string? kept = pick is null ? null : AscendancyKeptBy(pick);
@@ -589,10 +600,35 @@ public sealed partial class InstanceSessionPoe2
     // only for a variant of it (a Lich's Abyssal Lich). That such a one asks for the same flags is ours: no unlock is in the data.
     private IReadOnlyList<byte[]> AscendancyPicked(byte row, bool change)
     {
+        if (!TrialsEnabled) return AscendancyPickedCore(row, change);
+        lock (_lock)
+        {
+            bool pending = TrialRoutesOn && _trialChoicePending && NeedsTrialClass;
+            var response = SaveTrial(() => AscendancyPickedCore(row, change));
+            if (!pending || NeedsTrialClass) return response;
+            _trialChoicePending = false;
+            return TrialChallengesOn
+                ? [.. response, InstanceShopPoe2.ChatLine("Class confirmed. Touch the altar again to collect two points.")]
+                : response;
+        }
+    }
+
+    private IReadOnlyList<byte[]> AscendancyPickedCore(byte row, bool change)
+    {
         string what = $"row {row}";
         var pick = _passiveTree.AscendancyAt(row);
         if (!CanBecome(pick)) return ChooseAscendancy(pick, what);
         bool earned = _passiveTree.EarnedAscendancy(_questFlags);
+        if (NeedsFirstDevice && NeedsTrialClass)
+        {
+            if (change || !FirstDeviceReady || pick.Base is not null ||
+                _ascendancyClass != 0 && ClassNoOf(pick) != _ascendancyClass) return [PassivesMessage()];
+            if (_ascendancyClass != 0)
+            {
+                _trialChoicePending = false;
+                return [PassivesMessage(), .. SetQuestFlags([HaveAscendancyFlag])];
+            }
+        }
         // One from /ascendancy, or from before the flag was set, is earned by a trial too.
         if (ClassNoOf(pick) == _ascendancyClass) return [PassivesMessage(), .. earned ? SetQuestFlags([HaveAscendancyFlag]) : []];
         bool first = _ascendancyClass == 0;
@@ -619,7 +655,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private bool CanBecome([NotNullWhen(true)] Poe2PassiveTree.Ascendancy? pick) =>
-        _ascendancyOn && pick is not null && !pick.Disabled && pick.Character == _player.ClassRow;
+        _ascendancyOn && pick is { Disabled: false } && pick.Character == _player.ClassRow &&
+        !pick.Name.Contains("DNT-UNUSED", StringComparison.Ordinal);
 
     // The character becomes the ascendancy: one of its class's, enabled. Another one before it loses its nodes (PoE2
     // refunds them when the ascendancy changes, the CanRespecAscendancy / ChangedAscendancy flags); the tree goes again. While

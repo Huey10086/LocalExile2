@@ -376,8 +376,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The i-th monster's action speed now: its walk speed and attack times (its attack, cast and movement speed
     /// apart: <see cref="MonsterAttackSpeed"/>, <see cref="MonsterMoveSpeed"/>). A chill (the buff's
     /// action_speed_+%_final_from_chill) and the curses' slows (Temporal Chains: 0.6) multiply.</summary>
-    public double MonsterActionSpeed(int i, double now) => Math.Max(SlowestMonster, DebuffsOn(i, now)
-        .Aggregate((1 - MonsterChillSlow(i, now)) * MonsterReprieve(i, now) * PresenceSlowMore(i, now), (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))));
+    public double MonsterActionSpeed(int i, double now) => SekhemasActionSpeed(Math.Max(SlowestMonster, DebuffsOn(i, now)
+        .Aggregate((1 - MonsterChillSlow(i, now)) * MonsterReprieve(i, now) * PresenceSlowMore(i, now), (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i)))));
 
     /// <summary>The share of its walk speed a monster keeps: its action speed and Hinder, never under the slow's limit; times its stance's.</summary>
     public double MonsterMoveSpeed(int i, double now) => StanceWalk(i) * WanderPace(i) * Math.Max(SlowestMonster, MonsterActionSpeed(i, now) * DebilitatedMove(i, now) * MonsterHindered(i, now) * CurseHinder(i, now) * MonsterMaimed(i, now) * MonsterOnJagged(i, now) * MonsterInWhirlwind(i, now) * MadnessSlows(i, now) * MonsterOiled(i, now) * MoltenGoldSlows(i, now) * MonsterBlighted(i, now) * MonsterInVines(i, now) * MonsterVined(i, now) * MonsterInTornado(i, now)) * AuraMoveMore(i);

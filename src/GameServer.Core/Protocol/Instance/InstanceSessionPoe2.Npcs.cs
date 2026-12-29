@@ -48,7 +48,7 @@ public sealed partial class InstanceSessionPoe2
         (_objects[i].IsNpc && Poe2NpcTargets.Clickable(_objects[i]) != false
             || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
             || _objects[i].IsGuildStash && GuildStashUsable || IsBench(i) && BenchUnlocked(i)
-            || Poe2QuestObjects.IsUseObject(_objects[i].TypePath) || Poe2EssencePrisons.IsPrison(_objects[i].TypePath) || _objects[i].Shrine is { Used: false } || CanDetonate(i));
+            || IsTrialDevice(i) || Poe2QuestObjects.IsUseObject(_objects[i].TypePath) || Poe2EssencePrisons.IsPrison(_objects[i].TypePath) || _objects[i].Shrine is { Used: false } || CanDetonate(i));
 
     // The object's interaction_distance_override: the data's (15 where it says none), and for the Water Goddess on her altar at least the known one.
     private static int InteractionDistanceOf(ServerObjectPoe2 o) =>
@@ -82,6 +82,11 @@ public sealed partial class InstanceSessionPoe2
         if (now < t.Way.Arrive) yield break;
         (_talk, _shipPanelAt) = (null, null);
         var used = _objects[ServerObjectIndex(t.Npc)!.Value];
+        if (ServerObjectIndex(t.Npc) is int device && IsTrialDevice(device))
+        {
+            foreach (var m in UseTrialDevice(device, now)) yield return m;
+            yield break;
+        }
         if (!Poe2WoundedMan.Is(used) && !Reached(t.Way, (used.GridX, used.GridY), used.InteractionSize, InteractionDistanceOf(used))) yield break;
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsWaypoint)
         {

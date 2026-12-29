@@ -45,7 +45,8 @@ public sealed partial class InstanceSessionPoe2
         if (_exits[i].InAreaTarget is null && InstanceHeldPoe2.IsContinuation(use)) return null;
         if (LeavingTo is not null) return [];
         var goal = ExitTrigger(_exits[i]);
-        var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
+        bool trialExit = TrialRoutesOn && _exits[i].InAreaTarget is null && _area?.Id is (Foyer or World.Poe2ChaosTrial.Airlock);
+        var orders = FollowClick(goal.X, goal.Y, now, absoluteCell: true, trialExit: trialExit);
         _clickHeld = false;
         _clickedExit = i;
         return orders;

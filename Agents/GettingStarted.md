@@ -17,7 +17,7 @@ foreach ($suite in 'Core', 'Data', 'Gateway') {
 }
 ```
 
-The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, the Gateway suite reports 18 skips. The [data generation guide](docs/poe2-1.0.md#generate-a-private-trial-dataset) explains how to prepare a matching stage. Include [all optional inputs and the later-area audit](docs/poe2-1.0.md#run-the-complete-private-suite) to run every private check. A parameterized test can expand into several cases once its data is available.
+The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, the Gateway suite reports 21 skips, including three [trial route checks](docs/poe2-trials-local.md). The [data generation guide](docs/poe2-1.0.md#generate-a-private-trial-dataset) explains how to prepare a matching stage. Include [all optional inputs and the later-area audit](docs/poe2-1.0.md#run-the-complete-private-suite) to run every private check. A parameterized test can expand into several cases once its data is available.
 
 The client is frozen at [1.0.1, Steam build 27643583](ClientBuild.md). Test on that profile only. For private tests, use a stage generated from that build and the same profile for the tests, Auth and Gateway.
 
