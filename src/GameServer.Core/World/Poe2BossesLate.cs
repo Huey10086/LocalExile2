@@ -343,6 +343,15 @@ public static partial class Poe2BossesLate
             { BasicAction = "ChangeToStance3", LeavesAt = "attach_to_mech", Leaves = [("no_collision", 1)] },
     };
 
+    /// <summary>The bosses in whose arena the client hides a way of the area until their death (BossScriptPoe2.EndsArenaSector): Paulius
+    /// (5_13 bossman_arena), the three dreams' (6_2 exit, 6_3 boss_01, 6_4 boss_entrance) and the Beast's first form (6_6_2 boss), whose .ot leaves
+    /// am_final_boss_in_fight at BossBase's 1; the second form's sets it to 0.</summary>
+    public static readonly IReadOnlySet<string> EndArenaSector = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/Monsters/EssiePaulius/EssiePaulius_Paulius", "Metadata/Monsters/Asala/AsalaDreamBoss", "Metadata/Monsters/Doryani/DoryaniDreamVersion/DreamDoryani",
+        "Metadata/Monsters/KaruiJadePalaceBoss/TavakaiDreamBoss", "Metadata/Monsters/TheBeast/Phase1/TheBeastPhase1",
+    };
+
     /// <summary>The forms whose end gives flask charges: "Fixed a bug where the final Act 6 Boss fight was not granting Flask Charges
     /// between phases" (web, patch notes of 1.0.0c). How many is not said: full flasks are ours.</summary>
     public static readonly IReadOnlySet<string> RefillsFlasks = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

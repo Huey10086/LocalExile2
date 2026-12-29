@@ -175,7 +175,10 @@ public sealed partial class InstanceSessionPoe2
         // fly_away_right_01 (4000 ms, its own event hide_me at 3864). Left or right: the data does not say when; left is ours.
         CannotDie = true,
         BeatenStates = [("end_fight", 1)],
-        Flight = new("ChangeToStance4", 1.5, FromPhase: 1, 4.0, [("hide_me", 1)]),
+        // He does not die, so his .ot ends the arena's sector by retreat_caravan 1 (nothing else in it) or by dead 1, and with the sector
+        // the way into the canyon shows. That it is set as he goes is inferred.
+        FixedStates = BossScriptPoe2.EndsArenaSector(),
+        Flight = new("ChangeToStance4", 1.5, FromPhase: 1, 4.0, [("hide_me", 1), ("retreat_caravan", 1)]),
         Adds = [("Metadata/Monsters/PerennialKingTotem/PerennialKingCorruptionTotem", 1), (VolatileBeetle, 60)],
         Phases =
         [
@@ -736,6 +739,7 @@ public sealed partial class InstanceSessionPoe2
     /// Arena: stone pillars block most ranged attacks</summary>
     static BossScriptPoe2 Xyclucian() => new()
     {
+        FixedStates = BossScriptPoe2.EndsArenaSector(),   // the way to Jiquani's Machinarium
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1)
@@ -1021,6 +1025,7 @@ public sealed partial class InstanceSessionPoe2
     /// Arena: black hole suns slow the player the closer they are</summary>
     static BossScriptPoe2 Ketzuli() => new()
     {
+        FixedStates = BossScriptPoe2.EndsArenaSector(),   // the lift
         Adds = [("Metadata/Monsters/VaalSunWorshipper/SunWorshipperBossBlackhole", 1), ("Metadata/Monsters/VaalSunWorshipper/SunWorshipperBossSunWall", 1)],
         Phases =
         [

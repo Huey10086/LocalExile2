@@ -11795,8 +11795,19 @@ in `scripts/re/poe2` still carry the older addresses.
     (`BossScriptPoe2.FixedStates`), it had its name after the next kill and was clicked (live 2026-12-29). On a later
     visit to the instance the boss is not placed, so the server takes the exit when the player walks into the gate
     (`Poe2ScriptedWays.HiddenInArena`, `ArenaExitTick`; the 10 cells are ours). The official server probably places
-    the dead body there, which `on_spawned_dead` is for; not tried. Other bosses still send both states as 0; in a
-    fight of several bosses only the last may have `am_final_boss_in_fight` 1.
+    the dead body there, which `on_spawned_dead` is for; not tried.
+  - *Eight later arenas hide a way of the area in the same manner* (the levels of all 112 campaign areas, seeds 1 and 2, against
+    their rooms' `hide_teleports` lines, 2026-12-29): Jamanra's way into the canyon (G2_3, `boss_endcap.arm`), Xyclucian's to
+    Jiquani's Machinarium (G3_5, `exit_01.arm`), Ketzuli's lift (G3_12, `boss_01` to `_04.arm`), Paulius's way out (G5_13,
+    `bossman_arena`), the ways out of the three dreams (G6_2, G6_3, G6_4) and the one to the Beast's second arena (G6_6_2,
+    `boss.arm`). All lay the first kind of sector (`SectorDisableInstantTeleports`, `arena_sector_id` 1); Count Geonor's room the
+    second. Their bosses send the two states now (`BossScriptPoe2.EndsArenaSector`; tested on the real levels:
+    `RealWorldPoe2Tests.HiddenWays.cs`). Jamanra never dies: his .ot deletes the sector on `retreat_caravan` 1 too, and does
+    nothing else with it, so his flight sets it. Count Geonor's wolf form sends sector 2, by which the lift up should show after the
+    fight. None of these was seen live yet. A boss outside this list still sends both states as 0; in a fight of several bosses only
+    the last may have `am_final_boss_in_fight` 1. On a later visit the ways on of G2_3, G3_5, G3_12 and G6_6_2 are walked into as
+    the Manor's gate is, within 6 cells where the exit stands on open ground; Paulius's and the dreams' stay hidden then (the dreams
+    have a second way outside the sector), and so does Count Geonor's lift.
 
 **To check live.**
 1. `Game_POE2_CHECKPOINT_CURRENT=1`, Clearfell: activate two checkpoints; the log shows `0x2f9`, then `0x6b`; the

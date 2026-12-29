@@ -378,6 +378,11 @@ public sealed record BossScriptPoe2
     /// default (<see cref="MonsterObjectPoe2.ServerSet"/>).</summary>
     public IReadOnlyList<(string State, int Value)> FixedStates { get; init; } = [];
 
+    /// <summary>The <see cref="FixedStates"/> with which the client deletes the arena's <c>hide_teleports</c> sector at the boss's death
+    /// (BossBase.ot, Life on_death). Both are 1 by its .ot and went out as 0. Only for the boss that ends the fight.</summary>
+    /// <param name="sector">The sector its room lays: 1 SectorDisableInstantTeleports, 2 and 3 the ones named so.</param>
+    public static IReadOnlyList<(string State, int Value)> EndsArenaSector(int sector = 1) => [("arena_sector_id", sector), ("am_final_boss_in_fight", 1)];
+
     /// <summary>How one that cannot die leaves after <see cref="BeatenStates"/>, or null: he is gone at once.</summary>
     public BossFlightPoe2? Flight { get; init; }
     public BossArenaPoe2? Arena { get; init; }

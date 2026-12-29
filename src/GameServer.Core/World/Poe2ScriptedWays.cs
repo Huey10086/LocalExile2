@@ -30,13 +30,21 @@ public static class Poe2ScriptedWays
         [BeastArenaDoor] = "open", [SluiceLever] = "lever_pulled",
     };
 
-    /// <summary>The ways out, by area and destination, that lie wholly in a room's <c>hide_teleports</c> sector, each with the boss of
-    /// that arena. 1_13/Rooms/Unique/exit_manor_*.arm (three): the sector reaches past the exit, the ground ends before both. On the
-    /// boss's death the client deletes the sector (BossBase.ot, arena_sector_destruction).</summary>
-    public static readonly IReadOnlyDictionary<(string Area, string Destination), string> HiddenInArena = new Dictionary<(string, string), string>
+    /// <summary>The ways on that a room's <c>hide_teleports</c> sector hides from who stands before them, each with the boss of that arena, by area
+    /// and what opens the way (<see cref="Opener"/>'s flag or variety) or, for one always open, where it leads. The ground outside the sector is
+    /// 50 to 300 cells off. On the boss's death the client deletes the sector (BossBase.ot, arena_sector_destruction).</summary>
+    public static readonly IReadOnlyDictionary<(string Area, string Way), string> HiddenInArena = new Dictionary<(string, string), string>
     {
-        [("G1_13_2", "G1_14")] = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner",
+        [("G1_13_2", "G1_14")] = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner",       // 1_13 exit_manor_*.arm (three)
+        [("G2_3", "OpenTheDesertGatesKilledBoss")] = "Metadata/Monsters/PerennialKingHumanBoss",         // 2_3 boss_endcap.arm, into the canyon
+        [("G3_5", "G3_6_1")] = "Metadata/Monsters/ChimeraWetlandsBoss/ChimeraWetlandsBoss",              // 3_5 exit_01.arm
+        [("G3_12", LiftFlag)] = "Metadata/Monsters/VaalSunWorshipper/VaalSunWorshipperBoss",             // 3_12 boss_01 to 04.arm, the lift
+        [("G6_6_2", BeastPhase1)] = BeastPhase1,                                                         // 6_6_2 boss.arm, to the second arena
     };
+
+    /// <summary>The boss in whose arena the client hides this way on, or null.</summary>
+    public static string? ArenaBoss(string area, AreaTransitionObjectPoe2 exit) =>
+        (exit.OpenFlag ?? exit.OpenedBy ?? Poe2Areas.ByHash(exit.DestinationHash16)?.Id) is { } way ? HiddenInArena.GetValueOrDefault((area, way)) : null;
 
     /// <summary>What opens a way: a quest flag, or (<paramref name="By"/>) this object's use or this monster variety's death
     /// in the same instance.</summary>
