@@ -1800,8 +1800,8 @@
     "test": "AreaTransitionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · AreaTransitionPoe2Tests.Blocked_direction_beside_return_gate_produces_no_displacement_or_arming_and_deliberate_click_still_works passed (21/21 AreaTransitionPoe2Tests, waitForClient=false/true): waiting beside a return exit and issuing WalkWest into blocked terrain produces zero displacement and no gate arming, walking across the gate takes nothing, and a deliberate click transfers once identically to a stationary control."
   },
   {
     "id": "WORLD-19",

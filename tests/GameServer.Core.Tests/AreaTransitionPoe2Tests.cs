@@ -262,4 +262,59 @@ public class AreaTransitionPoe2Tests
         session.Handle(Click(session, 0, 220, 200), 1.6);
         Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), session.Tick(1.7));
     }
+
+    // WORLD-18: waiting beside a return gate and issuing a direction into blocked terrain produces zero displacement,
+    // does not arm or trigger the gate, and leaves one deliberate click working identically to a stationary control.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Blocked_direction_beside_return_gate_produces_no_displacement_or_arming_and_deliberate_click_still_works(bool waitForClient)
+    {
+        var exit = new AreaTransitionObjectPoe2(208, 200, Town);
+        var blocked = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            exits: [exit], walkable: (x, _) => x >= 200)
+        { WaitForClient = waitForClient };
+        blocked.Handle(AreaGenerated, 10);
+        if (waitForClient) blocked.Handle(Convert.FromHexString("022100"), 12);
+        Assert.Empty(blocked.Tick(13));
+
+        // Direction into blocked terrain west of (200, 200): zero displacement and no area change.
+        blocked.Handle(WalkWest, 13);
+        Assert.Empty(blocked.Tick(13.5));
+        Assert.Equal((200, 200), blocked.Walk.Cell(13.5));
+        Assert.Null(blocked.LeavingTo);
+
+        // Walking east across the return gate does not arm or trigger it.
+        blocked.Handle(WalkEast, 13.5);
+        for (double t = 13.6; t <= 14.5; t += 0.1) Assert.Empty(blocked.Tick(t));
+        Assert.True(blocked.Walk.Cell(14.5).X >= 208);
+        Assert.Null(blocked.LeavingTo);
+
+        // Deliberate click takes the return gate once.
+        blocked.Handle(Stop, 14.5);
+        blocked.Handle(Click(blocked, 0, 208, 200), 14.6);
+        var blockedChanges = blocked.Tick(15.0).Where(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1).ToList();
+        Assert.Single(blockedChanges);
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(Town), blockedChanges[0]);
+        Assert.Same(exit, blocked.LeavingBy);
+
+        // Stationary control: waits without blocked move, walks across, then clicks -> identical single transfer.
+        var controlExit = new AreaTransitionObjectPoe2(208, 200, Town);
+        var control = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            exits: [controlExit], walkable: (x, _) => x >= 200)
+        { WaitForClient = waitForClient };
+        control.Handle(AreaGenerated, 10);
+        if (waitForClient) control.Handle(Convert.FromHexString("022100"), 12);
+        Assert.Empty(control.Tick(13.5));
+        Assert.Equal((200, 200), control.Walk.Cell(13.5));
+        control.Handle(WalkEast, 13.5);
+        for (double t = 13.6; t <= 14.5; t += 0.1) Assert.Empty(control.Tick(t));
+        Assert.Null(control.LeavingTo);
+        control.Handle(Stop, 14.5);
+        control.Handle(Click(control, 0, 208, 200), 14.6);
+        var controlChanges = control.Tick(15.0).Where(m => m.Length >= 2 && m[0] == 0x02 && m[1] == 0xF1).ToList();
+        Assert.Single(controlChanges);
+        Assert.Equal(blockedChanges[0], controlChanges[0]);
+        Assert.Same(controlExit, control.LeavingBy);
+    }
 }
