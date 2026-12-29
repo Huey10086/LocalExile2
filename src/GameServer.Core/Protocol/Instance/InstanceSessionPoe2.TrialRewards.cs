@@ -153,12 +153,11 @@ public sealed partial class InstanceSessionPoe2
 
     // The older, choice-only mode accepts the kill flag. With campaign trials active the same flag cannot
     // substitute for a floor clear, including when an old character loads in another area.
-    private bool NeedsFirstDevice => TrialsEnabled && _questFlags.Contains(FirstDevice.Cleared) &&
-        !_questFlags.Contains(FirstDevice.Points);
+    private bool NeedsFirstDevice => TrialsEnabled && !_questFlags.Contains(FirstDevice.Points);
 
     // A partial legacy save may have kept HaveAscendancy without the encoded class.
     // Do not guess the class or discard any allocated ascendancy nodes during recovery.
-    private bool NeedsTrialClass => !_questFlags.Contains(HaveAscendancyFlag) || TrialRoutesOn && _ascendancyClass == 0;
+    private bool NeedsTrialClass => !_questFlags.Contains(HaveAscendancyFlag) || TrialsEnabled && _ascendancyClass == 0;
     private bool CanConfirmTrialClass => !_questFlags.Contains(HaveAscendancyFlag) ||
         TrialRoutesOn && _ascendancyClass == 0 && ClearedFirstFloor &&
         _questFlags.Contains(FirstDevice.ConsumeKey) && !_questFlags.Contains("SanctumIntroNewHaveQuestTexts") &&

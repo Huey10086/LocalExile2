@@ -72,6 +72,27 @@ public class TrialRewardsPoe2Tests
         Assert.Contains(Have, native.QuestFlags);
     }
 
+    [Theory]
+    [InlineData("MapWorldsGeode", First, false)]
+    [InlineData("MapWorldsGeode", First, true)]
+    [InlineData("G2_town", First, false)]
+    [InlineData("G2_town", First, true)]
+    [InlineData("G2_town", Two, false)]
+    [InlineData("G2_town", Two, true)]
+    public void Campaign_trials_require_the_first_altar_even_with_a_stale_class_flag(string area, string receipt, bool orphan)
+    {
+        var save = new Character(orphan ? [receipt, Have] : [receipt]);
+        var s = save.Enter(area, trialMode: TrialModePoe2.Campaign);
+        Pick(s, 1);
+        Pick(s, 1, paid: true);
+        Command(s, 1);
+        Assert.Equal(0, s.AscendancyClass);
+        Assert.Equal(orphan, s.QuestFlags.Contains(Have));
+        Assert.DoesNotContain(One, s.QuestFlags);
+        Assert.Empty(save.Passives);
+        Assert.Equal(0, save.Saves);
+    }
+
     [Fact]
     public void Choice_uses_a_live_altar_then_a_separate_claim_even_on_reentry()
     {
