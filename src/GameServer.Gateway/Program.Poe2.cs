@@ -377,6 +377,8 @@ partial class Program
                 layout = Poe2ClosedByPlaced(remote, Poe2AreaId(area), layout, serverObjects.Skip(levels), ServerLevelsPoe2.ClosingOf, Environment.GetEnvironmentVariable("Game_POE2_SENT_HULLS"));
                 // The last: opening a door writes into the grids the session reads. The packs were drawn on the open ground, behind the door too.
                 (layout, serverObjects, var doorGrounds) = Poe2ClosedByDoors(layout, serverObjects, ServerLevelsPoe2.HullOf, tour is null && Poe2QuestBlocking.Enabled);
+                // The arenas' fields come and go in the same grids: a second copy would leave the doors' ground in the first.
+                (layout, var arenaFields) = Poe2ArenaFields(layout, serverObjects, Poe2FieldHull, tour is null && Poe2QuestBlocking.Enabled, own: doorGrounds.Count > 0);
                 walkable = layout.Walkable ?? walkable;
                 serverObjects = Poe2ArenaTests.WithPassed([.. serverObjects], Poe2ArenaTests.In(Poe2AreaId(area), objects), questFlagSet);
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
@@ -461,6 +463,7 @@ partial class Program
                     OnNextItemsLost = inventorySaves.IfNextItemsLost,
                     // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
                     WalkArea = layout.Cells is { } walkCells ? Poe2Pathfinder.Area.FromGrid(walkCells, layout.Width, layout.Height) : null,
+                    FieldGrounds = arenaFields,
                     // What a leap or a charge may cross (InstanceSessionPoe2.MoveEnds.cs).
                     ProjectileLayer = layout.ShotCells is { } over ? Poe2Pathfinder.Area.FromGrid(over, layout.Width, layout.Height) : null,
                     GroundHeights = layout.Heights is { } heights ? (heights, layout.Width, layout.Height) : null,

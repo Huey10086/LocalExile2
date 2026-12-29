@@ -21,7 +21,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// type vtables have <c>ret 0</c> as the component builder), so no bytes and no component index. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
 /// <item>ControlZone, LimitedLifespan, Brackets: no data (each component's creation reader is <c>ret 0</c>, build 27491293).
-/// Buffs: u16 count 0. TriggerableBlockage: u8 0, or for a <see cref="Shut"/> door u8 1 and a u8 count 0 (reader 0x142236b30).</item>
+/// Buffs: u16 count 0. TriggerableBlockage: u8 0, or for a <see cref="Shut"/> door u8 1 and a u8 count 0 (reader 0x142236b30): all the
+/// sections of its model block.</item>
 /// <item>Life and Actor, of an NPC that is no monster (the interlude's Djinn order): as a monster's, with its .ot's
 /// base_maximum_life (<see cref="MaximumLife"/>); at life 0 the Actor's reader (0x14252fc30) would want a death's data.</item>
 /// </list>
@@ -337,7 +338,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public World.Poe2QuestBlocking.Keys? Blocking { get; init; }
 
     /// <summary>Its TriggerableBlockage closes the ground under it (as <see cref="ChestObjectPoe2.Blocking"/>): a door whose switch
-    /// was not used yet (<see cref="World.Poe2SwitchDoors"/>).</summary>
+    /// was not used yet (<see cref="World.Poe2SwitchDoors"/>), or the raised force field of a boss's arena (InstanceSessionPoe2.ArenaDoors.cs).</summary>
     public bool Shut { get; init; }
 
     /// <summary>The type's body from the data (server_objects.py's "body"); null in an older file.</summary>
