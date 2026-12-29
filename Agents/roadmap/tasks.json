@@ -7058,8 +7058,8 @@
     "needs": [
       "ATLAS-20"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · EndgamePoe2Tests.Atlas_status_reports_the_open_maps_modifiers_twice_without_quoting_an_unused_waystone_or_consuming_a_portal passed (159/159): requesting /atlas twice after returning to the hub with a different-tier waystone in slot (0, 0) reports the open map's exact node and modifiers both times, never quotes the unused stone, and leaves the open map and return portal untouched."
   },
   {
     "id": "ATLAS-24",

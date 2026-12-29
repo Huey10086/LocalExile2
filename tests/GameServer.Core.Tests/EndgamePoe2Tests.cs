@@ -1247,6 +1247,47 @@ public class EndgamePoe2Tests : SharedState
     }
 
     [Fact]
+    public void Atlas_status_reports_the_open_maps_modifiers_twice_without_quoting_an_unused_waystone_or_consuming_a_portal()
+    {
+        var node = Poe2Endgame.StateOf("Exile")!.Runnable.First(n => n.Area == Blooming.Id);
+        var modified = new Poe2Waystones.MapRun(5, 69, ItemQuantity: 24, ItemRarity: 45, PackSize: 12,
+            MagicPacks: 30, RarePacks: 20, WaystoneChance: 50, MonsterPotency: 15);
+        var activated = Poe2Endgame.Activate("Exile", node.Id, modified).Map!;
+        var open = Poe2Endgame.Entered("Exile", activated.Hash, activated.Seed, 42)!;
+
+        // Cast a return portal from the modified map back to the hub.
+        var field = Session(Blooming, run: open.Run, portalInstance: 42);
+        field.Handle(Convert.FromHexString("00D000"), 0);
+        field.Tick(2);
+        var returnPortal = Poe2TownPortals.Of("Exile")!;
+
+        // Return to the hub with a different-tier unused waystone in slot (0, 0).
+        var unusedTier15 = Waystone with { Id = Waystone.Id + "15", Hash = Waystone.Hash + 15, WaystoneTier = 15 };
+        var hub = Session(Hub, flags: ["DoryaniGoToZigguratEndgameSeen"], portalInstance: 1,
+            items: [new SavedItem(1, 0, 0, unusedTier15.Hash, 1)],
+            types: new Dictionary<string, Poe2Items.ItemType> { [Waystone.Id] = Waystone, [unusedTier15.Id] = unusedTier15 });
+        hub.Tick(0);
+
+        static string[] ReadChat(IReadOnlyList<byte[]> messages) => [.. messages.Select(m =>
+        {
+            var r = new LoginReader(m);
+            r.U16(); r.U8(); r.WStr();
+            return r.WStr();
+        })];
+
+        string expected = $"Open map: node {open.Node} {open.Area}, {open.Run.Describe()}";
+        foreach (double t in new[] { 1.0, 2.0 })
+        {
+            var lines = ReadChat(hub.Handle(Chat("/atlas"), t));
+            Assert.Contains(expected, lines);
+            Assert.DoesNotContain(lines, l => l.Contains("tier 15", StringComparison.OrdinalIgnoreCase));
+            Assert.Same(open, Poe2Endgame.OpenOf("Exile"));
+            Assert.Same(returnPortal, Poe2TownPortals.Of("Exile"));
+            Assert.Single(hub.MainInventory, e => e.Item.TypeHash == unusedTier15.Hash && e.X == 0 && e.Y == 0);
+        }
+    }
+
+    [Fact]
     public void Replaying_a_stale_hub_return_after_a_replacement_run_leaves_the_new_run_intact_and_its_current_portal_works()
     {
         var node = Poe2Endgame.StateOf("Exile")!.Runnable.First(n => n.Area == Blooming.Id);
