@@ -28,32 +28,32 @@ public sealed partial class InstanceSessionPoe2
         if (_area?.Id == "G2_13")
         {
             if (EligibleCheckpoint() is { } previous)
-                return [InstanceShopPoe2.ChatLine($"试炼进度 {previous.Cleared}/8，荣誉 {previous.Pools.Honour}/{previous.Pools.Maximum}。/试炼 继续 或 /试炼 放弃")];
+                return [InstanceShopPoe2.ChatLine($"Trial progress {previous.Cleared}/8, honour {previous.Pools.Honour}/{previous.Pools.Maximum}. /trial resume or /trial abandon")];
             if (AscendancyPointsTotal() == 8) return ReplayOptions();
-            return [InstanceShopPoe2.ChatLine("点击圣物祭坛开启试炼。断线后回到此处，输入 /试炼 继续 或点击祭坛。")];
+            return [InstanceShopPoe2.ChatLine("Click the relic altar to begin the trial. After a disconnect come back here and use /trial resume or click the altar.")];
         }
         if (_area?.Id != Floor && !Poe2HigherTrials.IsFloor(_area?.Id)) return [];
         var sent = new List<byte[]>();
-        if (_sekhemas is { } run) sent.Add(HonourLine(run, "/试炼 地图   /试炼 下一步   /试炼 离开"));
+        if (_sekhemas is { } run) sent.Add(HonourLine(run, "/trial route   /trial next   /trial leave"));
         if (TrialRoomResting)
         {
             sent.AddRange(TrialPathPreview());
-            sent.Add(InstanceShopPoe2.ChatLine(TrialPathOptions.Count > 1 ? "选房 /试炼 左 或 /试炼 右" : "继续 /试炼 下一步"));
+            sent.Add(InstanceShopPoe2.ChatLine(TrialPathOptions.Count > 1 ? "Choose a room: /trial left or /trial right" : "Go on: /trial next"));
         }
         else if (SekhemasApproaching) sent.Add(RoomHint(now));
         if (_market is { } market && HasMarket && MarketRoomOpen(market))
         {
             sent.Add(MarketStatus(market));
             if (market.Offer is RoomOffer.Merchant or RoomOffer.Reward)
-                sent.Add(InstanceShopPoe2.ChatLine("查看商品 /试炼 商店，购买示例 /试炼 购买 1"));
+                sent.Add(InstanceShopPoe2.ChatLine("See the goods: /trial shop. To buy: /trial buy 1"));
             if (market.Offer is RoomOffer.Cache or RoomOffer.Reward)
-                sent.Add(InstanceShopPoe2.ChatLine("查看宝箱 /试炼 宝箱，开启示例 /试炼 宝箱 铜 1"));
+                sent.Add(InstanceShopPoe2.ChatLine("See the chests: /trial chest. To open one: /trial chest bronze 1"));
         }
-        if (ZarokhRewardPending) sent.Add(InstanceShopPoe2.ChatLine("清理背包后 /试炼 领奖，再使用传送门。"));
+        if (ZarokhRewardPending) sent.Add(InstanceShopPoe2.ChatLine("Make room in the inventory, use /trial loot, then the portal."));
         if (_area?.Id == Floor && ClearedFirstFloor)
-            sent.Add(InstanceShopPoe2.ChatLine(_questFlags.Contains(FirstDevice.Points) ? "升华点数已领取。/试炼 离开"
-                : !NeedsTrialClass ? "职业已确认。再次点击升华祭坛领取两点升华点数。"
-                : "点击升华祭坛后输入 /试炼 职业编号，再点祭坛领取点数。取消选择 /试炼 取消"));
-        return sent.Count != 0 ? sent : [InstanceShopPoe2.ChatLine("试炼已结束。/试炼 离开")];
+            sent.Add(InstanceShopPoe2.ChatLine(_questFlags.Contains(FirstDevice.Points) ? "The ascendancy points are claimed. /trial leave"
+                : !NeedsTrialClass ? "The class is confirmed. Click the ascendancy altar again to claim two points."
+                : "Click the ascendancy altar, enter /trial and the number of the class, then click it again for the points. /trial cancel takes the choice back."));
+        return sent.Count != 0 ? sent : [InstanceShopPoe2.ChatLine("The trial is over. /trial leave")];
     }
 }

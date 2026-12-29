@@ -146,7 +146,7 @@ public class SekhemasRouteTests
         Click(s, 3);
         Assert.Equal(2, saved.Enter(reload: true).AscendancyPoints);
         var claimed = s.Handle(Chat("/试炼"), 4);
-        Assert.Contains(claimed, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("升华点数已领取。/试炼 离开")));
+        Assert.Contains(claimed, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("The ascendancy points are claimed. /trial leave")));
     }
 
     [Theory]

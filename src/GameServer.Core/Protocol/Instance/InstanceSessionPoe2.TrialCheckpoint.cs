@@ -93,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
-    private bool Unchanged(TrialSnapshot saved, SekhemasRun run, SekhemasMarket market)
+    private bool Unchanged(TrialSnapshot saved, SekhemasRun run, SekhemasMarket market, bool honourToo = true)
     {
         var pool = saved.Pools;
         var active = pool.Active;
@@ -101,8 +101,8 @@ public sealed partial class InstanceSessionPoe2
             saved.Drop == _zarokhDrop && saved.Replay == _replay &&
             saved.Won == (_higherRoomWon || run.Stage == SekhemasStage.Won) &&
             saved.Path?.Resting == _trialPath?.Resting && saved.Spent == run.Spent && saved.Ward == run.Ward &&
-            pool.Maximum == run.Maximum && pool.Honour == run.Honour && pool.Choice == run.Choice &&
-            pool.Avoided == run.Avoided && pool.Revived == run.Revived && pool.Fraction == run.Fraction &&
+            pool.Maximum == run.Maximum && (!honourToo || pool.Honour == run.Honour && pool.Fraction == run.Fraction) && pool.Choice == run.Choice &&
+            pool.Avoided == run.Avoided && pool.Revived == run.Revived &&
             pool.ProtectedHits == run.ProtectedHits && pool.BaseHonour == run.BaseHonour &&
             active.Scythe == run.Active.Scythe && active.Toll == run.Active.Toll &&
             active.Blade == run.Active.Blade && active.Gambled == run.Active.Gambled &&
@@ -110,6 +110,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private TrialSnapshot? _lastTrialSnapshot;
+
+    // Damage over time changes the honour in every frame, and each checkpoint is a write of the whole character by Auth: what
+    // changed only the honour is written once a second at most, anything else at once. A lost connection forgets that second.
+    private const double HonourCheckpointEvery = 1;
+    private double _trialCheckpointAt = double.NegativeInfinity;
 
     // A charged pass, merchant purchase, guardian clear or chest claim must be
     // committed together with the matching wallet, room and receipt.
@@ -137,6 +142,9 @@ public sealed partial class InstanceSessionPoe2
             return;
         }
         if (_lastTrialSnapshot is { } saved && Unchanged(saved, run, market)) return;
+        if (TrialCheckpoint.Persists && _lastTrialSnapshot is { } last && last.Area == _area.Id && observationTime - _trialCheckpointAt < HonourCheckpointEvery
+            && Unchanged(last, run, market, honourToo: false)) return;
+        _trialCheckpointAt = observationTime;
         var pools = SaveTrialPools(run, crossingFloor: false);
         _lastTrialSnapshot = new(_area.Id, pools, CopyRoute(_trialPath), TrialRoomsCleared, _roomIndex,
             CopyWallet(market), run.Spent, run.Ward, _higherRoomWon || run.Stage == SekhemasStage.Won, _replay, _zarokhDrop);
