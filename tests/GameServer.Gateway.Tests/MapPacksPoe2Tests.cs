@@ -10,11 +10,12 @@ namespace GameServer.Gateway.Tests;
 [Collection("Private campaign")]
 public sealed class MapPacksPoe2Tests(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>
 {
-    sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
     // Where the game lists no boss, the rares or all monsters complete the map: every pack member must stand where the player comes.
-    [LocalWorldFact]
-    public void The_packs_of_a_map_without_a_boss_stand_where_the_player_comes()
+    [LocalWorldTheory]
+    [InParts(3)]
+    public void The_packs_of_a_map_without_a_boss_stand_where_the_player_comes(int part, int parts)
     {
         Program.UsePoe2Endgame(bundles.Read);
         try
@@ -24,8 +25,7 @@ public sealed class MapPacksPoe2Tests(ITestOutputHelper output, LocalBundles bun
             var maps = rules.Maps.Select(m => m.Area).Where(a => rules.BossesOf(a).Count == 0 && packs.ContainsKey(a)).ToList();
             Assert.NotEmpty(maps);
             List<string> wrong = [], cutOff = [];
-            foreach (string id in maps)
-                for (uint seed = 1; seed <= 3; seed++)
+            foreach (var (id, seed) in InPartsAttribute.Of(maps.SelectMany(m => new uint[] { 1, 2, 3 }.Select(n => (Id: m, Seed: n))), part, parts))
                 {
                     ServerLevelsPoe2.AreaData layout;
                     try { layout = ServerLevelsPoe2.From(bundles.Generate(id, seed)); }
@@ -50,7 +50,7 @@ public sealed class MapPacksPoe2Tests(ITestOutputHelper output, LocalBundles bun
                     if (after.Outside > 0 || after.All == 0) wrong.Add(line);
                 }
             Assert.True(wrong.Count == 0, string.Join(" | ", wrong));
-            Assert.NotEmpty(cutOff);   // MapVaalVillage's seed 2 on build 27491293; none left: the fixed seeds no longer show the case
+            if (InPartsAttribute.Together(nameof(The_packs_of_a_map_without_a_boss_stand_where_the_player_comes), part, parts, cutOff.Count) is { } all) Assert.True(all[0] > 0);   // MapVaalVillage's seed 2 on build 27491293; none left: the fixed seeds no longer show the case
         }
         finally
         {

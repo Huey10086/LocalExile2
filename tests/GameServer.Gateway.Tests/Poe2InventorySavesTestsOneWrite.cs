@@ -80,7 +80,7 @@ public sealed partial class Poe2InventorySavesTestsOverlap
     static readonly Dictionary<string, (Action<InstanceSessionPoe2>? Before, Action<InstanceSessionPoe2> Act, int Gold)> Actions = new()
     {
         ["the reward window"] = (s => { Talk(s); s.Handle(Option(1), 4); }, s => s.Handle(Hex($"00A900{Assert.Single(s.RewardChoices):X8}{Bag:X8}0502000000"), 5), 50),
-        ["a reward given at once"] = (Talk, s => s.Handle(Option(2), 4), 50),
+        ["a reward of one quest item"] = (s => { Talk(s); s.Handle(Option(2), 4); }, s => s.Handle(Hex($"00A900{Assert.Single(s.RewardChoices):X8}{Bag:X8}0502000000"), 5), 50),
         ["a quest item used"] = (null, s => s.Handle(Hex($"007000{Bag:X8}{InBag(s, Book):X8}"), 1), 0),
         ["a quest item handed in"] = (Talk, s => s.Handle(Option(3), 4), 0),
         ["the bench's tools handed in"] = (Talk, s => s.Handle(Option(5), 4), 0),

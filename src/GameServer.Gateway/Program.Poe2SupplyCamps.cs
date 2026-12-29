@@ -58,7 +58,9 @@ partial class Program
                 var rarities = (rules is null ? Poe2MonsterRarity.PackRarities(upgrade, random) : Poe2MonsterRarity.PackRarities(upgrade, rules, random, minimums: false))
                     .Select((r, side) => made.Any(m => Of(m) is { Rare: true } rare && rare.Pack == side) ? MonsterRarity.Rare
                         : r == MonsterRarity.Rare ? MonsterRarity.Normal : r).ToArray();
-                made = Poe2MonsterRarity.Apply(mods, made, m => Of(m).Pack, rarities, random, rules, rareFirst: m => Of(m).Rare);
+                made = Poe2MonsterRarity.Apply(mods, made, m => Of(m).Pack, rarities, random, rules, rareFirst: m => Of(m).Rare,
+                    leads: m => (Of(m).Pack == 0 ? packs.Guards : packs.Natives)?.Leader?.Varieties.Contains(m.VarietyId) == true);
+                made = [.. Poe2SupplyCamps.WithCampLife(made, packs, m => Of(m).Rare)];
             }
             notes.Add($"{number} ({camp.Spawner.X}, {camp.Spawner.Y}): {made.Count} monsters, " +
                       string.Join(", ", made.GroupBy(m => (Kind: m.VarietyId.Split('/')[^1], Rarity: m.Rolled?.Rarity ?? MonsterRarity.Normal)).Select(g => $"{g.Count()} {g.Key.Rarity} {g.Key.Kind}")));
@@ -75,5 +77,6 @@ partial class Program
             .Select(c => Poe2ChestRarity ? c with { SendRarity = true } : c)]);
 
     internal static IReadOnlyList<ChestObjectPoe2> Poe2CampChests(ServerLevelsPoe2.AreaData layout, IReadOnlyList<Poe2Monster> monsters, Poe2Chests.Table table, Random random) =>
-        [.. layout.Camps.Select((camp, number) => monsters.Any(m => m.Camp == number) ? Poe2SupplyCamps.ChestOf(camp, number, table, random) : null).OfType<ChestObjectPoe2>()];
+        [.. layout.Camps.SelectMany((camp, number) => monsters.Any(m => m.Camp == number)
+            ? new[] { Poe2SupplyCamps.ChestOf(camp, number, table, random), Poe2SupplyCamps.SmallChestOf(camp, number, table, random) } : []).OfType<ChestObjectPoe2>()];
 }

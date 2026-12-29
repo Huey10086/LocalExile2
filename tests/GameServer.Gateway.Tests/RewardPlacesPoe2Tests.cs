@@ -167,6 +167,7 @@ public sealed class RewardPlacesPoe2Tests : IClassFixture<LocalBundles>, IDispos
     [RealDataTheory]
     [InlineData("G1_4")]
     [InlineData("G1_7")]
+    [InlineData("G1_12")]
     [InlineData("G1_13_2")]
     [InlineData("G2_3")]
     [InlineData("G2_4_1")]
@@ -180,7 +181,8 @@ public sealed class RewardPlacesPoe2Tests : IClassFixture<LocalBundles>, IDispos
     [InlineData("G3_5")]
     public void The_chest_or_the_rare_of_an_item_reward_is_in_the_level(string area)
     {
-        var rewards = Poe2GemRewards.Items.Where(r => r.Area == area).ToList();
+        // The supply chest is the league camp's, which this level has not (SupplyCampsPoe2Tests).
+        var rewards = Poe2GemRewards.Items.Where(r => r.Area == area && r.Source != Poe2SupplyCamps.ChestType).ToList();
         Assert.NotEmpty(rewards);
         var level = ServerLevelsPoe2.From(bundles.Generate(area, 1));
         // The chests as the Gateway makes them of the level, not only their places: a room's named point has to become one too.

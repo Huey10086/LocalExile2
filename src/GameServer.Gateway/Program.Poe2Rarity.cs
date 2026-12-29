@@ -36,12 +36,14 @@ partial class Program
         else
         {
             var upgrade = made.Select((m, p) => m && (rows is null || p >= rows.Count || rows[p].Upgrade)).ToList();
-            rarities = Poe2MonsterRarity.PackRarities(upgrade, rules, random);
+            rarities = Poe2MonsterRarity.PackRarities(upgrade, rules, random,
+                withAdditional: rows is null ? null : [.. Enumerable.Range(0, packs).Select(p => p < rows.Count && rows[p].Additional is { Count: > 0 })]);
             Console.WriteLine($"[gateway] {remote} {area}: rarity rules: at least {rules.MagicPacks} magic packs and " +
                               $"{rules.RareMonsters} rares, per pack {rules.MagicChance / 100.0}% magic, {rules.RareChance / 100.0}% rare; " +
                               $"{rarities.Count(r => r == MonsterRarity.Magic)} magic, {rarities.Count(r => r == MonsterRarity.Rare)} rare of {packs} packs");
         }
-        var result = Poe2MonsterRarity.Apply(table, Kept(rarities), PackOf, rarities, random, rules, rareFirst: companions is null ? null : Companion);
+        var result = Poe2MonsterRarity.Apply(table, Kept(rarities), PackOf, rarities, random, rules, rareFirst: companions is null ? null : Companion,
+            leads: m => PackOf(m) is int p && p < rows?.Count && rows[p].Leader?.Varieties.Contains(m.VarietyId) == true);
         foreach (var m in result.Where(m => m.Rolled is not null))
             Console.WriteLine($"[gateway] {remote} {area}: {m.VarietyId.Split('/')[^1]} ({m.Object.GridX}, {m.Object.GridY}) " +
                               $"{Poe2MonsterRarity.Describe(table, m.Rolled!)} life {m.Object.Life}");

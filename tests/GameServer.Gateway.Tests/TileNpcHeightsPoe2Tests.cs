@@ -9,7 +9,6 @@ namespace GameServer.Gateway.Tests;
 public sealed class TileNpcHeightsPoe2Tests(LocalBundles bundles) : IClassFixture<LocalBundles>
 {
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
-    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
     [LocalWorldFact]
     public void The_Water_Goddess_lies_on_her_altar()
@@ -28,32 +27,23 @@ public sealed class TileNpcHeightsPoe2Tests(LocalBundles bundles) : IClassFixtur
 
     // Every tile NPC of every served area whose record lies off the terrain, with how far it is over it (world units; below: less
     // than 0). Without the record's height each of these would stand inside, over or under what it belongs to. One more in this list: look at it.
-    [LocalWorldTheory]
-    [InlineData("Act1", "G1_15 GargoyleGlyph -94; G1_4 OldForestGlyph1 74; G1_town ClearfellPosting1 152")]
-    [InlineData("Later", "G2_10_1 JamanraQuarryGlyph 91; G2_4_3 KethHalaniGlyph 147; G2_4_3 WaterGoddessNamed 95; G2_4_3 WaterGoddessUnnamed 95; G4_1_1 IsleOfKinGlyph01 -117; G4_5_2 WardenGlyph 120")]
-    [InlineData("Endgame", "MapUberBoss_Monolith MonolithEntranceGlyph -63; MapUberBoss_Ritual LunarisGlyph -76; MapUberBoss_Ritual SolarisGlyph -79; MapUberBoss_Ritual ViridiGlyph -33")]
-    public void These_tile_npcs_are_off_the_terrain_and_get_their_height(string part, string expected)
-    {
-        List<string> areas = part switch
-        {
-            "Act1" => [.. Poe2Areas.Act1.Select(a => a.Id)],
-            "Later" => [.. Poe2Campaign.Load(bundles.File).Areas.Select(a => a.Id)],
-            _ => [.. Poe2EndgameData.Load(bundles.File)!.Areas.Select(a => a.Id)],
-        };
-        var off = new SortedSet<string>(StringComparer.Ordinal);
-        int levels = 0;
-        foreach (string area in areas)
-        {
-            Poe2Level level;
-            try { level = bundles.Generate(area, 1); }
-            catch (Exception e) when (e is not OutOfMemoryException) { continue; }   // the few seeds the generator cannot do
-            levels++;
-            foreach (var o in level.TileNpcs)
-                if (o.Height is float z) off.Add(FormattableString.Invariant($"{area} {o.Type.Split('/')[^1]} {level.Heights![o.Y * level.Width + o.X] * -7.8125f - z:0}"));
-        }
-        Assert.True(levels > areas.Count * 9 / 10, $"{levels} of {areas.Count} levels");
-        Assert.Equal(expected, string.Join("; ", off));
-    }
+    // (ServedModelsPoe2Tests makes the levels and compares.)
+    internal static readonly string[] OffTheGround =
+    [
+        "G1_15 GargoyleGlyph -94",
+        "G1_4 OldForestGlyph1 74",
+        "G1_town ClearfellPosting1 152",
+        "G2_10_1 JamanraQuarryGlyph 91",
+        "G2_4_3 KethHalaniGlyph 147",
+        "G2_4_3 WaterGoddessNamed 95",
+        "G2_4_3 WaterGoddessUnnamed 95",
+        "G4_1_1 IsleOfKinGlyph01 -117",
+        "G4_5_2 WardenGlyph 120",
+        "MapUberBoss_Monolith MonolithEntranceGlyph -63",
+        "MapUberBoss_Ritual LunarisGlyph -76",
+        "MapUberBoss_Ritual SolarisGlyph -79",
+        "MapUberBoss_Ritual ViridiGlyph -33",
+    ];
 }
 
 /// <summary>Game_POE2_TILE_HEIGHTS, which needs no game files.</summary>

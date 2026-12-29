@@ -35,11 +35,18 @@ public sealed class AugmentClassesPoe2Tests(ITestOutputHelper output)
             s.Handle(Convert.FromHexString("009A000000000000000000"), 0);
             return s;
         }
+        // Runes that need more than an empty socket. The Masterwork Rune raises the augment in the clicked socket a tier and is never in one
+        // itself (an empty one: SocketErrorNoAugmentToUpgrade, client 0x142b6f900); the runes of Aldur transform modifiers, which these items
+        // do not have (ItemErrorRuneConvertNoModToConvert, 0x142b706d0). Both are refused here; what they do: TattoosPoe2Tests, AldurRunesPoe2Tests.
+        static bool NeedsMore(string id) => id == Poe2Crafting.MasterworkRune || id.Contains("/RuneConvert", StringComparison.Ordinal);
+        // Cadigan's Epiphany takes every socket away for a jewel socket (0x142b70a60), so nothing of the old ones is kept.
+        cores.RemoveAll(c => c.Core.Id == Poe2Crafting.JewelSocketRune);
         foreach (var host in hosts)
         {
             // item-types.json (what a socketed augment gives) and crafting.json (what may go in) are two generators' files.
-            var fitting = cores.Where(c => Poe2ItemProperties.SocketedStats(c.Type!, host).Count > 0).Select(c => c.Type!).ToList();
-            var refused = cores.Where(c => Poe2ItemProperties.SocketedStats(c.Type!, host).Count == 0).Select(c => c.Type!).Take(1);
+            var fitting = cores.Where(c => Poe2ItemProperties.SocketedStats(c.Type!, host).Count > 0 && !NeedsMore(c.Core.Id)).Select(c => c.Type!).ToList();
+            var refused = cores.Where(c => Poe2ItemProperties.SocketedStats(c.Type!, host).Count == 0).Select(c => c.Type!).Take(1)
+                .Concat(cores.Where(c => NeedsMore(c.Core.Id)).Select(c => c.Type!));
             output.WriteLine($"{host.ClassName}: {fitting.Count} of {cores.Count} augments fit");
             Assert.True(fitting.Count >= 2, host.ClassName);
             var old = fitting[0];

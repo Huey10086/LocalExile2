@@ -28,7 +28,7 @@ public sealed class DataStagePoe2Tests : IDisposable
         Put("Bundles2/_.index.bin", "index");
         Put("data/poe2/gems.json", "[1]");
         Put("data/tables/ExperienceLevels.json", "[2]");
-        Put("data/poe2/stage.json", JsonSerializer.Serialize(new { profile = "1.0", steamBuild = "200", index = Hash("index"),
+        Put("data/poe2/stage.json", JsonSerializer.Serialize(new { profile = "1.0.1", steamBuild = "200", index = Hash("index"),
             files = new Dictionary<string, string> { ["poe2/gems.json"] = Hash("[1]"), ["tables/ExperienceLevels.json"] = Hash("[2]") } }));
     }
 
@@ -60,6 +60,61 @@ public sealed class DataStagePoe2Tests : IDisposable
         if (text is null) File.Delete(Path.Combine(Data, file));
         else Put($"data/{file}", text);
         Assert.Equal($"WARNING: made from these client files (Steam build 200), but 1 of 2 files are gone or were written again since: {file}", Line());
+    }
+
+    static readonly Dictionary<string, Program.Poe2DataFormat> Needed = new() { ["gems.json"] = new(3, "a skill is missing") };
+
+    void Stamp(object? formats, string gems = "[1]")
+    {
+        var files = new Dictionary<string, string> { ["poe2/gems.json"] = Hash(gems) };
+        Put("data/poe2/gems.json", "[1]");
+        Put("data/poe2/stage.json", formats is null ? JsonSerializer.Serialize(new { files }) : JsonSerializer.Serialize(new { files, formats }));
+    }
+
+    [Fact]
+    public void A_file_older_than_the_server_is_named_with_what_goes_wrong()
+    {
+        string[] lines = ["WARNING: 1 file of data/poe2 is older than this server. Run scripts/re/poe2/install_data.py and put its files in place. Until then:",
+            "  gems.json: a skill is missing"];
+        Stamp(null);        // from before numbers were kept
+        Assert.Equal(lines, Program.Poe2OlderData(Data, Needed));
+        Stamp(new Dictionary<string, int>());       // the file had no number yet
+        Assert.Equal(lines, Program.Poe2OlderData(Data, Needed));
+        Stamp(new Dictionary<string, int> { ["poe2/gems.json"] = 2 });
+        Assert.Equal(lines, Program.Poe2OlderData(Data, Needed));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void A_file_as_new_as_the_server_is_not_named(int format)
+    {
+        Stamp(new Dictionary<string, int> { ["poe2/gems.json"] = format });
+        Assert.Empty(Program.Poe2OlderData(Data, Needed));
+    }
+
+    [Fact]
+    public void Nothing_is_said_of_a_file_whose_format_is_not_known()
+    {
+        Assert.Empty(Program.Poe2OlderData(Data, Needed));      // no data at all
+        Stamp(null, gems: "what the stage wrote");              // written again since
+        Assert.Empty(Program.Poe2OlderData(Data, Needed));
+        Stamp(null);
+        File.Delete(Path.Combine(Data, "poe2", "gems.json"));
+        Assert.Empty(Program.Poe2OlderData(Data, Needed));
+        foreach (string broken in new[] { "{", "[]", "{}" })
+        {
+            Put("data/poe2/stage.json", broken);
+            Assert.Empty(Program.Poe2OlderData(Data, Needed));
+        }
+    }
+
+    [Fact]
+    public void The_server_has_the_list_the_stage_is_stamped_with()
+    {
+        var formats = Program.Poe2DataFormats.Value;
+        Assert.Contains("arrows start one cell too far out", formats["player-clips.json"].Older);
+        Assert.All(formats, f => Assert.True(f.Value.Format > 1 && f.Value.Older.Length > 0, f.Key));
     }
 
     [Fact]

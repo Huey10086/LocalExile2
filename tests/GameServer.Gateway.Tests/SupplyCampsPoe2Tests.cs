@@ -59,6 +59,7 @@ public sealed class SupplyCampsPoe2Tests(LocalBundles bundles, ITestOutputHelper
             var layout = ServerLevelsPoe2.From(bundles.GenerateConquerors(area, seed));
             int supply = Enumerable.Range(0, layout.Camps.Count).Single(i => layout.Camps[i].Spawner.Type == Poe2SupplyCamps.SupplySpawner);
             var (x, y) = (layout.Camps[supply].Spawner.X, layout.Camps[supply].Spawner.Y);
+            int rares = 0;
             for (int s = 0; s < 40; s++)
             {
                 var notes = new List<string>();
@@ -72,11 +73,16 @@ public sealed class SupplyCampsPoe2Tests(LocalBundles bundles, ITestOutputHelper
                 Assert.DoesNotContain(own, m => RarityOf(m) == MonsterRarity.Rare);
                 Assert.InRange(others.Count, least, most);
                 Assert.All(others, m => Assert.StartsWith(natives, Kind(m)));
-                Assert.Equal(rare is null ? [] : [rare], camp.Where(m => RarityOf(m) == MonsterRarity.Rare).Select(Kind));
+                var led = camp.Where(m => RarityOf(m) == MonsterRarity.Rare).ToList();
+                Assert.InRange(led.Count, 0, rare is null ? 0 : 1);
+                Assert.All(led, m => Assert.Equal(rare, Kind(m)));
+                rares += led.Count;
                 Assert.All(camp, m => Assert.True(layout.Walkable!(m.Object.GridX, m.Object.GridY)
                     && Math.Sqrt(Math.Pow(m.Object.GridX - x, 2) + Math.Pow(m.Object.GridY - y, 2)) <= Poe2SupplyCamps.Spread));
                 Assert.Equal(all.Count, all.Select(m => (m.Object.GridX, m.Object.GridY)).Distinct().Count());
             }
+            // Five of ten recorded camps had their rare: about half of 40 here.
+            if (rare is not null) Assert.InRange(rares, 10, 30);
             if (area != "G1_5") continue;
             var count = Camp(layout, area, level, 1, []).Where(m => m.Camp is { } c && c != supply).ToList();
             Assert.InRange(count.Count(m => Kind(m).StartsWith("RustedSoldier", StringComparison.Ordinal)), 4, 5);
@@ -93,7 +99,7 @@ public sealed class SupplyCampsPoe2Tests(LocalBundles bundles, ITestOutputHelper
         uint[] Lives(string area, uint seed, byte level, string kind)
         {
             var layout = ServerLevelsPoe2.From(bundles.GenerateConquerors(area, seed));
-            return [.. Enumerable.Range(0, 20).SelectMany(s => Camp(layout, area, level, s, [])).Where(m => Kind(m).StartsWith(kind, StringComparison.Ordinal)
+            return [.. Enumerable.Range(0, 20).Select(s => Camp(layout, area, level, s, [])).Where(c => !kind.StartsWith("Werewolf") || c.Any(m => m.Camp == 0 && RarityOf(m) == MonsterRarity.Rare)).SelectMany(c => c).Where(m => Kind(m).StartsWith(kind, StringComparison.Ordinal)
                 && RarityOf(m) == MonsterRarity.Normal && m.Camp == 0).Select(m => (uint)m.Object.Life).Distinct().Order()];
         }
         output.WriteLine($"wolves {string.Join(",", Lives("G1_4", Grelwood, 4, "WerewolfPack1"))}; skeletons {string.Join(",", Lives("G1_3", MudBurrow, 3, "Retch"))}; guards {string.Join(",", Lives("G1_5", RedVale, 5, "CourtGuards"))}; soldiers {string.Join(",", Lives("G1_5", RedVale, 5, "RustedSoldier"))}");
@@ -101,12 +107,44 @@ public sealed class SupplyCampsPoe2Tests(LocalBundles bundles, ITestOutputHelper
         Assert.Equal([24u], Lives("G1_3", MudBurrow, 3, "Retch"));
     }
 
+    // Recorded on the official server, 27 and 28 Dec, 1.0.1: 10.4 times a normal one's life beside guards, three of three.
+    [CampFact]
+    public void The_rare_beside_guards_has_a_third_more_life()
+    {
+        var layout = ServerLevelsPoe2.From(bundles.GenerateConquerors("G1_4", Grelwood));
+        uint[] Rares() => [.. Enumerable.Range(0, 20).SelectMany(s => Camp(layout, "G1_4", 4, s, [])).Where(m => RarityOf(m) == MonsterRarity.Rare).Select(m => (uint)m.Object.Life).Distinct().Order()];
+        var with = Rares();
+        try
+        {
+            Poe2SupplyCamps.Odds = false;
+            var without = Rares();
+            output.WriteLine($"{string.Join(",", without)} -> {string.Join(",", with)}");
+            Assert.NotEmpty(with);
+            Assert.All(with, life => Assert.Contains(without, w => (uint)Math.Floor(w * Poe2SupplyCamps.RareLifeBesideGuards) == life));
+        }
+        finally { Poe2SupplyCamps.Odds = true; }
+    }
+
+    // Recorded there, 28 Dec: the Red Vale's small chest at one of its room's two places, in four of twelve camps.
+    [CampFact]
+    public void A_third_of_the_camps_has_a_small_chest_at_one_of_the_rooms_two_places()
+    {
+        var layout = ServerLevelsPoe2.From(bundles.GenerateConquerors("G1_5", RedVale));
+        var table = Poe2Chests.Load(LocalStage.Of(Poe2Chests.DefaultPath));
+        if (!table.Types.ContainsKey(Poe2SupplyCamps.SmallChestType)) return;   // the stage is older than chests.py's small chest
+        var supply = layout.Camps.Single(c => c.Spawner.Type == Poe2SupplyCamps.SupplySpawner);
+        Assert.Equal(2, supply.Small.Count);
+        var made = Enumerable.Range(0, 300).Select(s => Poe2SupplyCamps.SmallChestOf(supply, 0, table, new Random(s))).OfType<ChestObjectPoe2>().ToList();
+        Assert.InRange(made.Count, 70, 130);
+        Assert.All(made, c => { Assert.Contains(supply.Small, p => (p.X, p.Y) == (c.GridX, c.GridY)); Assert.True(c.Locked); Assert.Equal(1, c.Rarity); Assert.NotEmpty(c.Blob()); });
+    }
+
     [CampFact]
     public void The_camps_chest_stands_locked_at_its_crate_and_the_other_camp_has_none()
     {
         var layout = ServerLevelsPoe2.From(bundles.GenerateConquerors("G1_5", RedVale));
         var table = Poe2Chests.Load(LocalStage.Of(Poe2Chests.DefaultPath));
-        var chest = Assert.Single(Program.Poe2CampChests(layout, Camp(layout, "G1_5", 5, 1, []), table, new Random(1)));
+        var chest = Assert.Single(Program.Poe2CampChests(layout, Camp(layout, "G1_5", 5, 1, []), table, new Random(1)), c => c.TypePath == Poe2SupplyCamps.ChestType);
         Assert.Equal((Poe2SupplyCamps.ChestType, 879, 1007), (chest.TypePath, chest.GridX, chest.GridY));
         Assert.True(chest.Locked);
         Assert.InRange(chest.Rarity, 1, 2);

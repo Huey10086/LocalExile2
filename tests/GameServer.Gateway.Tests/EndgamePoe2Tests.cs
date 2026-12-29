@@ -498,10 +498,51 @@ public class EndgamePoe2Tests : SharedState
             var placed = Poe2Monsters.InArea([new(king, null, null, 10, 10, 0)], Poe2Monsters.Load(), 11, Poe2Monsters.LoadLevels(), []);
             var made = Program.Poe2BossMonsters("test", "G1_12", placed, 11, new Random(1));
             Assert.Equal(MonsterRarity.Unique, made[0].Rolled?.Rarity);
+            Assert.True(made[0].Dormant);   // he comes out of the last altar's ritual
             Assert.True(made[0].Object.Life > 20 * placed[0].Object.Life, $"{placed[0].Object.Life} -> {made[0].Object.Life}");
             Assert.Equal(made.Single(m => m.VarietyId == treant).Object.Life, made[0].Object.Life);
             // Elsewhere he is no boss of the table's.
             Assert.Equal(placed[0].Object.Life, Program.Poe2BossMonsters("test", "G1_1", placed, 11, new Random(1))[0].Object.Life);
+        }
+        finally { Poe2Bosses.Enabled = on; }
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1: the ghost of Lachlann's wife, the surge and the children are unique; hers and the surge's 1305 life.
+    [Fact]
+    public void Lachlanns_family_is_kept_back_as_unique_monsters()
+    {
+        const string lachlann = "Metadata/Monsters/BitterGuy/BitterGuyBoss", surge = "Metadata/Monsters/BitterGuy/BitterGuyWifeSurge";
+        if (Poe2Bosses.Load().Find(lachlann) is null || !File.Exists(Poe2MonsterRarity.DefaultPath)) return;   // data/ not generated on this machine
+        bool on = Poe2Bosses.Enabled;
+        try
+        {
+            Poe2Bosses.Enabled = true;
+            var placed = Poe2Monsters.InArea([new(lachlann, null, null, 10, 10, 0)], Poe2Monsters.Load(), 7, Poe2Monsters.LoadLevels(), []);
+            var family = Program.Poe2BossMonsters("test", "G1_7", placed, 7, new Random(1)).Where(m => m.Dormant && !m.VarietyId.EndsWith("Daemon", StringComparison.Ordinal)).ToList();
+            Assert.Equal(4, family.Count);
+            Assert.All(family, m => Assert.Equal(MonsterRarity.Unique, m.Rolled?.Rarity));
+            Assert.Equal(1305u, family.Single(m => m.VarietyId == surge).Object.Life);
+        }
+        finally { Poe2Bosses.Enabled = on; }
+    }
+
+    // Recorded once on the official server, 28 Dec, 1.0.1: Lachlann is level 9 in his area of level 7, with 2813 life; what he calls is level 7.
+    [Fact]
+    public void Lachlann_is_two_levels_above_his_area()
+    {
+        const string lachlann = "Metadata/Monsters/BitterGuy/BitterGuyBoss", other = "Metadata/Monsters/Zombies/CourtGuardZombieUnarmed";
+        if (Poe2Bosses.Load().Find(lachlann) is null || !File.Exists(Poe2MonsterRarity.DefaultPath)) return;   // data/ not generated on this machine
+        bool on = Poe2Bosses.Enabled;
+        try
+        {
+            Poe2Bosses.Enabled = true;
+            var placed = Program.Poe2AtTheirLevels([new(lachlann, null, null, 10, 10, 0), new(other, null, null, 20, 10, 0)], Poe2Monsters.Load(), 7, Poe2Monsters.LoadLevels(), []);
+            Assert.Equal([(other, 7), (lachlann, 9)], placed.Select(m => (m.VarietyId, (int)m.Level)));
+            var him = Poe2MonsterRarity.With(placed[1], Poe2MonsterRarity.Roll(Poe2MonsterRarity.Load(), lachlann, 9, MonsterRarity.Unique, new Random(1)));
+            Assert.Equal(2813u, him.Object.Life);
+            var family = Program.Poe2BossMonsters("test", "G1_7", [him], 7, new Random(1)).Where(m => m.Dormant).ToList();
+            Assert.NotEmpty(family);
+            Assert.All(family, m => Assert.Equal(7, m.Level));
         }
         finally { Poe2Bosses.Enabled = on; }
     }

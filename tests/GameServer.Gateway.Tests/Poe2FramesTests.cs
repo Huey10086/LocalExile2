@@ -11,6 +11,19 @@ public class Poe2FramesTests
         Assert.IsType<IOException>(error.InnerException);
     }
 
+    // A frame sends the player away while her client is silent: the read loop comes round for it at once and again when the client's time to answer is over.
+    [Fact]
+    public async Task The_read_loop_wakes_when_a_frame_sends_the_player_away()
+    {
+        var leaves = new TaskCompletionSource();
+        var wait = Program.Poe2LeaveWait(leaves.Task, null, default);
+        Assert.False(wait.IsCompleted);
+        leaves.SetResult();
+        Assert.True(wait.IsCompleted);
+        Assert.False(Program.Poe2LeaveWait(leaves.Task, 0, default).IsCompleted);       // two seconds for the client's 0x355
+        await Program.Poe2LeaveWait(leaves.Task, 2.1, default);
+    }
+
     [Fact]
     public void Other_results_and_errors_pass_through()
     {

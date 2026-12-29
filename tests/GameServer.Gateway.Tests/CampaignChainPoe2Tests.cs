@@ -419,8 +419,9 @@ public sealed class CampaignChainPoe2Tests(ITestOutputHelper output, LocalBundle
                     yield return new($"{who} opened", [Poe2Travel.MapTableSeen]);
                     continue;
                 }
-                // A row without a line is no option to choose; the server runs some of them at the click.
-                foreach (var talk in o.Talks.Values.Where(t => t.Available(flags, p.Area.Id) && (t.Text != "" || t.RunsAtOnce)))
+                // A row without a line is no option to choose; the server runs some of them at the click, and starts an unheard talk
+                // by itself (the Hooded One before the cocoons: his row has a TalkDialogue).
+                foreach (var talk in o.Talks.Values.Where(t => t.Available(flags, p.Area.Id) && (t.Text != "" || t.RunsAtOnce || t.Voiced && t.Unheard(flags))))
                 {
                     var set = talk.StartFlags.Concat(talk.DelayedFlags.Select(d => d.Flag)).Concat(talk.FinishFlags).ToList();
                     if (Poe2ScriptedWays.ActivatesLift(talk.Script)) set.Add(Poe2ScriptedWays.LiftFlag);

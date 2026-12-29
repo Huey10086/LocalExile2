@@ -13,7 +13,7 @@ namespace GameServer.Gateway.Tests;
 [Collection("Private campaign")]
 public sealed class ArrivalCellsPoe2Tests(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>
 {
-    sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
     // The room points at which an arrival may stand on ground of its own without a way on. Only what lands within KnownReach of the point passes.
     // From each of them a town portal can be opened (Poe2TownPortals.TownFor); nothing else is served that leads on, unless told here.
@@ -30,9 +30,12 @@ public sealed class ArrivalCellsPoe2Tests(ITestOutputHelper output, LocalBundles
         ("G6_7", "telepad", "6_7/Rooms/Unique/ziggurat_entrance_01.arm", "no ground at all, but no area leads to this one (WorldAreas \"[DNT] Endgame Transition\")"),
     ];
 
-    [LocalWorldFact]
-    public async Task Every_arrival_is_on_ground_that_leads_on()
+    [LocalWorldTheory]
+    [InParts(9)]
+    public async Task Every_arrival_is_on_ground_that_leads_on(int part, int parts)
     {
+        string? file = Environment.GetEnvironmentVariable("LE2_ARRIVALS") is { Length: > 0 } named ? named : null;
+        if (file is not null && part > 0) return;        // the first part writes the whole
         string typesAt = LocalStage.Of(Poe2ServerObjects.DefaultPath);
         int seeds = int.TryParse(Environment.GetEnvironmentVariable("LE2_ARRIVAL_SEEDS"), out int n) ? n : 1;
         var types = Poe2ServerObjects.Load(typesAt);
@@ -44,7 +47,7 @@ public sealed class ArrivalCellsPoe2Tests(ITestOutputHelper output, LocalBundles
             output.WriteLine(Program.UsePoe2LaterActs(bundles.Read));
             var levels = new ServerLevelsPoe2(ServerLevelsPoe2.Mode.Prefer, typesAt + ".none", bundles.Generate, _ => { });
             uint ticket = 900_000;
-            foreach (var area in Poe2Areas.Act1.Concat(Poe2Areas.LaterActs))
+            foreach (var area in InPartsAttribute.Of(Poe2Areas.Act1.Concat(Poe2Areas.LaterActs), part, parts, whole: file is not null))
                 for (uint first = 1; first <= seeds; first++)
                 {
                     uint seed = await levels.PlayableSeed(area.Id, first);
@@ -93,7 +96,7 @@ public sealed class ArrivalCellsPoe2Tests(ITestOutputHelper output, LocalBundles
             Poe2Areas.ServeLaterActs([]);
             (Poe2Travel.Current, Poe2Travel.Enabled) = (null, false);
         }
-        if (Environment.GetEnvironmentVariable("LE2_ARRIVALS") is { Length: > 0 } file) File.WriteAllText(file, list.ToString());
+        if (file is not null) File.WriteAllText(file, list.ToString());
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 

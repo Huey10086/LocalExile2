@@ -125,7 +125,7 @@ partial class Program
     {
         var triggers = new List<Poe2QuestObjects.Trigger>();
         string id = Poe2AreaId(hash);
-        if (Poe2QuestObjectsOn) triggers.AddRange(Poe2QuestObjects.GateTriggers(objects));
+        if (Poe2QuestObjectsOn) triggers.AddRange([.. Poe2QuestObjects.GateTriggers(objects), .. Poe2QuestObjects.ToolsTriggers(objects.Concat(layout.Objects ?? []))]);
         // 2026-12-05: the rooms' server-only quest markers (Poe2QuestMarkers; on unless Game_POE2_QUEST_MARKERS=0): the
         // "seen" / "nearby" / "entrance" steps no client file sets.
         // A capture lacks the no_serialise markers: its generation's (layout.QuestMarkers) are added, each cell once.

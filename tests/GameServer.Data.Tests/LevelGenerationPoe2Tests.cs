@@ -57,7 +57,7 @@ public class LevelGenerationPoe2Tests
         Assert.Equal(["plain1.tgr", "plain2.tgr"], choices.Select(c => c.Graph));
         Assert.Equal(["league.tgr"], LevelGenerator.Choices(Poe2Area(tops: tops), 54).Select(c => c.Graph));
         // An unavailable variant falls back to the selected build's graphs before variant 1.
-        int expected = Poe2Build.Is100 ? 58 : 57;
+        int expected = 58;
         Assert.Equal(expected, Poe2Level.DefaultVariant);
         TopologyInfo[] mixed = [new("a.tgr", [0], 57), new("b.tgr", [0], 58), new("plain.tgr", [0], 1)];
         var area = Poe2Area(tops: mixed);

@@ -32,6 +32,7 @@ partial class Program
             bool boss = Poe2Bosses.Enabled && Poe2BossTable.Value.Find(m.VarietyId) is not null;
             if (boss || WithKit(m, table) is not { } made) { result.Add(boss ? m : Playable(m)); continue; }
             var helpers = Poe2ModHelper.Of(made.Rolled, made.Level, Poe2Varieties.Value, table);
+            if (made.EssenceMods.Count > 0) helpers = [.. helpers, .. Poe2ModHelper.OfEssences(made.EssenceMods, made.Level, Poe2Varieties.Value, table)];
             result.Add(made with { Helpers = helpers });
             kits++;
             if (made.Kit!.Immobile) immobile++;

@@ -6,6 +6,8 @@
     <!-- The game files and the level generator port (ServerLevelsPoe2.cs). -->
     <ProjectReference Include="..\GameServer.Data\GameServer.Data.csproj" />
     <Compile Include="..\..\scripts\re\ggdump\NodeOodleDecoder.cs" Link="NodeOodleDecoder.cs" />
+    <!-- The formats of data/poe2 this build reads (Program.Poe2Stage.cs); install_data.py stamps the data with the same list. -->
+    <EmbeddedResource Include="data-formats.json" LogicalName="data-formats.json" />
   </ItemGroup>
 
   <!-- The Gateway's types are internal (top-level program); its tests reach them. -->

@@ -142,12 +142,15 @@ public sealed class WoundedManPlacementPoe2Tests(LocalBundles bundles) : IClassF
         s.Tick(60);
         Assert.Equal(s.ServerObjectId(0), s.TalkingTo);
         s.Handle(Convert.FromHexString("00A10000"), 61);
+        s.Handle(Convert.FromHexString("00A400"), 61.1);   // the end of his talk
         Assert.Contains("SamuelZombieAttackSeen", s.QuestFlags);
-        Assert.Contains("SamuelDyingWords", s.QuestFlags);
+        Assert.DoesNotContain("SamuelDyingWords", s.QuestFlags);
         s.Tick(70);
         var (id, ground) = Assert.Single(s.GroundItems);
         Assert.Equal(weapon.Hash, ground.Item.TypeHash);
-        s.Handle(Click(id, ground.GridX, ground.GridY), 71);
+        s.Tick(71.3);
+        Assert.Contains("SamuelDyingWords", s.QuestFlags);
+        s.Handle(Click(id, ground.GridX, ground.GridY), 71.3);
         s.Tick(80);
         Assert.Equal(weapon.Hash, Assert.Single(s.MainInventory, e => e.Item.TypeHash == weapon.Hash).Item.TypeHash);
         Assert.DoesNotContain(Poe2WoundedMan.WeaponOwed, flags);

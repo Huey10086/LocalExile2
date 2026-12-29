@@ -17,7 +17,7 @@ public sealed class InstanceChestsPoe2Tests : SharedState
     static readonly ServerLevelsPoe2.AreaData Open = Level([.. Enumerable.Repeat((byte)1, 160_000)]);
 
     static List<ChestObjectPoe2> Roll(ServerLevelsPoe2.AreaData level, (int, int) arrival, IReadOnlyList<(int X, int Y)> monsters, bool scatter = true) =>
-        Program.Poe2RollChests("G1_2", [], level, Table, [arrival], new Random(5), null, monsters, null, scatter);
+        Program.Poe2RollChests("G1_7", [], level, Table, [arrival], new Random(5), null, monsters, null, scatter);
 
     [Fact]
     public void Chests_are_scattered_over_a_generated_level()

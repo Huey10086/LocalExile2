@@ -214,7 +214,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         // The pool's area unique rooms (0x142115390, master +0x92 taken to be off), the shrines (0x142115cc0) and the
         // pre-unique rooms (0x1421162d0), each tilised as a fill room (0x141fe89e0). The fill object's listener
         // (0x141fef240) is still idle: the levels are not stored yet (2_6_2 seed 1814151108's shrine keeps trims1).
-        var roomSet = new DungeonRoomSet(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
+        var roomSet = files.RoomSet(TerrainText.Resolve(masterPath, master["RoomSet"]));
         var placer = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store,
             gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes)
         { PoolHasTiles = PoolHasTiles, PoolCandidates = PoolCandidates };

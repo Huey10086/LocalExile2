@@ -742,7 +742,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The master's RoomSet; a master without one (MapOba's top master.tsi, whose graph holds only subgraph
     /// nodes) has no rooms.</summary>
     DungeonRoomSet RoomSetOf(Dictionary<string, string> master, string masterPath) =>
-        new(files, master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
+        files.RoomSet(master.TryGetValue("RoomSet", out var rs) ? TerrainText.Resolve(masterPath, rs) : null);
 
     /// <summary>A FileGroups file (.fgp, master +0x268, <c>0x141fe83e0</c>): after the version line, a quoted group name,
     /// then its files (relative to the .fgp) until the next name.</summary>

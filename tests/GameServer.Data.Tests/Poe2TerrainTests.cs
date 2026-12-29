@@ -92,7 +92,7 @@ public class Poe2TerrainTests
         Assert.True(town.IsTown);
         Assert.Equal(0x3f70, town.Hash16);
         Assert.Equal(1, town.AreaType);
-        Assert.Equal(Poe2Build.Is100 ? 58 : 57, town.DefaultVariant);
+        Assert.Equal(58, town.DefaultVariant);
         Assert.Equal("Metadata/town.tgr", Assert.Single(town.Topologies).Graph);
 
         var forest = Poe2Data.LoadArea(Read, "G1_4", 4);

@@ -4,17 +4,17 @@ using GameServer.Data.Terrain.Generation;
 
 partial class Program
 {
-    // This local encounter variant is opt-in. The stock client has not verified the server's
+    // This local encounter variant is on unless Game_POE2_TRIALS=0. Its rooms and numbers are partly local. The stock client has not verified the server's
     // room selection. Never replace campaign levels or expose every Sanctum area indiscriminately.
-    internal static bool TrialRoutesEnabled => Environment.GetEnvironmentVariable("Game_POE2_TRIALS") == "1"
+    internal static bool TrialRoutesEnabled => Environment.GetEnvironmentVariable("Game_POE2_TRIALS") != "0"
         && Environment.GetEnvironmentVariable("Game_POE2_CAMPAIGN_EXITS") != "0" && ServerLevelsPoe2.ModeOf(Environment.GetEnvironmentVariable("Game_POE2_SERVER_LEVELS")) != ServerLevelsPoe2.Mode.Off
         && Poe2LaterActsOn && Poe2QuestObjectsOn && Poe2AscendancyOn && Poe2PassiveRulesOn && Poe2Bosses.Enabled;
     internal static bool TrialChallengesEnabled => TrialRoutesEnabled &&
-        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_CHALLENGES") == "1";
+        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_CHALLENGES") != "0";
     internal static bool TrialExpeditionsEnabled => TrialChallengesEnabled &&
-        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_EXPEDITIONS") == "1";
+        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_EXPEDITIONS") != "0";
     internal static bool TrialPathsEnabled => TrialExpeditionsEnabled &&
-        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_PATHS") == "1";
+        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_PATHS") != "0";
 
     private const string TrialFoyer = "Sanctum_1_Foyer_1";
     private const string TrialFloor = "Sanctum_1";

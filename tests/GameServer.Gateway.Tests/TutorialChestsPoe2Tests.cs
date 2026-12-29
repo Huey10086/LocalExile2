@@ -12,6 +12,7 @@ namespace GameServer.Gateway.Tests;
 public sealed class TutorialChestsPoe2Tests(LocalBundles bundles) : IClassFixture<LocalBundles>
 {
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
     static string Stage(string path) => LocalStage.Of(path);
 
@@ -83,10 +84,11 @@ public sealed class TutorialChestsPoe2Tests(LocalBundles bundles) : IClassFixtur
 
     static byte[] Click(uint id, int x, int y) => Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{x:X8}{y:X8}");
 
-    [LocalWorldFact]
-    public void Every_class_walks_from_the_start_to_the_Miller_and_has_each_chests_item_once()
+    [LocalWorldTheory]
+    [InParts(4)]
+    public void Every_class_walks_from_the_start_to_the_Miller_and_has_each_chests_item_once(int part, int parts)
     {
-        for (uint seed = 1; seed <= 50; seed++)
+        foreach (uint seed in InPartsAttribute.Of(Enumerable.Range(1, 50).Select(n => (uint)n), part, parts))
         {
             var layout = ServerLevelsPoe2.From(bundles.Generate("G1_1", seed));
             var start = layout.Points.Single(p => p.Name == "default1" && p.Room.EndsWith("/entrance_intro.arm", StringComparison.OrdinalIgnoreCase));

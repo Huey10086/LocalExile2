@@ -72,6 +72,7 @@ partial class Program
         IReadOnlyList<(int X, int Y)> clear, Random random, IReadOnlyList<Poe2Chests.Room>? rooms, IReadOnlyList<(int X, int Y)> taken, List<string>? notes, bool scatter)
     {
         int cells = layout.Cells?.Count(c => c >= 1) ?? 0;
-        return Poe2Chests.InArea(id, objects, table, layout.Walkable, layout.Width, layout.Height, cells, clear, random, rooms, taken, notes, scatter && cells > 0);
+        return Poe2Chests.InArea(id, objects, table, layout.Walkable, layout.Width, layout.Height, cells, clear, random, rooms, taken, notes, scatter && cells > 0,
+            [.. layout.Points.Where(p => p.Name.Length == 0).Select(p => new Poe2Chests.Place(p.X, p.Y, p.Angle, p.Section, new(p.Ground.X, p.Ground.Y, p.Ground.Width, p.Ground.Height)))]);
     }
 }

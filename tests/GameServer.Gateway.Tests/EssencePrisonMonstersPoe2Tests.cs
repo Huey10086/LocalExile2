@@ -25,7 +25,11 @@ public sealed class EssencePrisonMonstersPoe2Tests
             Assert.True(made.Count > 0, $"{area}: {string.Join("; ", notes)}");
             Assert.All(made, m => Assert.True(m.Dormant && m.EssencePrison == 3, area));
             Assert.True(made.Count(m => m.Rolled?.Rarity == MonsterRarity.Rare) == 1, $"{area}: {string.Join(", ", made.Select(m => m.VarietyId + " " + m.Rolled?.Rarity))}");
-            Assert.All(made, m => Assert.InRange(Math.Max(Math.Abs(m.Object.GridX - 200), Math.Abs(m.Object.GridY - 200)), 6, 16));
+            // Each of the others in a small crystal of its own, 14 to 30 cells away (recorded 28 Dec, 1.0.1, once: six).
+            var small = Assert.Single(Program.Poe2PrisonsWith([prison], made)).Small;
+            Assert.Equal(made.Count - 1, small.Count);
+            Assert.InRange(small.Count, 0, 6);
+            Assert.All(small, c => Assert.InRange(Math.Sqrt(Math.Pow(c.X - 200, 2) + Math.Pow(c.Y - 200, 2)), 13, 31));
         }
         Assert.True(areas > 0);
         var none = new List<string>();
