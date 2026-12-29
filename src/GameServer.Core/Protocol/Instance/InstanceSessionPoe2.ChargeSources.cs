@@ -419,6 +419,7 @@ public sealed partial class InstanceSessionPoe2
         _bodach = null;
         _mistRaven = null;
         _spiritVessel = null;
+        _dismissedVesselLife = 0;
         if (OnHardcoreDeath is { } told && !_hardcoreDead)
         {
             _hardcoreDead = true;

@@ -321,6 +321,42 @@ public class CasterWeaponGrantPoe2Tests : SharedState
     }
 
     [Theory]
+    [InlineData(36, 10, 20)]
+    [InlineData(90, 20, 1)]
+    public void A_supported_offhand_sceptre_uses_the_item_level_even_if_the_nested_level_is_stale(int itemLevel, int level, int stale)
+    {
+        if (Off) return;
+        Use();
+        const byte row = Poe2Equipment.Offhand1Row;
+        uint id = Session.ModSkillId(row);
+        var support = PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Meat Shield I");
+        var sceptre = Held("Rattling Sceptre", row, itemLevel) with
+        {
+            Craft = new SavedCraft(InherentSupports: new Dictionary<int, SavedItem>
+                { [Poe2GrantedSkillItems.SupportSockets(level) - 1] = new(0, 0, 0, support.Hash, 1, GemExperience: support.ItemExperience(1)) }),
+        };
+        var s = World(Held("Withered Wand", Poe2Equipment.Weapon1Row, 1), sceptre);
+        // Keep the saved support but simulate a nested gem left at another item's level.
+        var entry = Assert.Single(s.Worn[row]);
+        var nested = Assert.Single(entry.Item.InherentSkills);
+        var gem = PresetWorldPoe2.Gems.FindHash(nested.TypeHash)!;
+        s.Equipment[row].Keep(entry.Id, entry.Item with { InherentSkill = nested with { GemExperience = gem.ItemExperience(stale) } });
+        Assert.Equal(level, s.GemOf(id)?.Level);
+        s.Handle([0, 0xfe, 0, 1], 3);
+        Assert.DoesNotContain(s.PlayerSkills, k => k.Id == id);
+        s.Handle([0, 0xfe, 0, 0], 6);
+        Check(s);
+        Check(World(s.SavedItems.ToArray()));
+
+        void Check(Session session)
+        {
+            var skill = Assert.Single(session.PlayerSkills, k => k.Id == id);
+            Assert.Equal(gem.At(level)!.EffectsPerLevelRow, skill.EffectsPerLevelRow);
+            Assert.Equal(support.At(1)!.EffectsPerLevelRow, Assert.Single(skill.Supports!).EffectsPerLevelRow);
+        }
+    }
+
+    [Theory]
     [InlineData("Withered Wand")]
     [InlineData("Ashen Staff")]
     public void A_fifth_support_stays_on_the_one_main_hand_skill_through_a_craft_swap_and_reload(string name)

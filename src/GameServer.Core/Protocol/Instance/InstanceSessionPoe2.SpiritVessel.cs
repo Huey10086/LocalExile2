@@ -21,6 +21,14 @@ public sealed partial class InstanceSessionPoe2
     }
     private VesselState? _spiritVessel;
     private double _vesselRevive;
+    private int _dismissedVesselLife;
+
+    private void DismissVessel()
+    {
+        if (_spiritVessel is not { } active) return;
+        _dismissedVesselLife = active.Ally.Life;
+        _spiritVessel = null;
+    }
 
     private VesselCopy? VesselCopyAt(byte slot, int tier)
     {
@@ -55,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
         static byte[][] Say(string text) => [InstanceShopPoe2.ChatLine(text)];
         if (arg.Equals("off", StringComparison.OrdinalIgnoreCase))
         {
-            _spiritVessel = null;
+            DismissVessel();
             return Say("Spirit Vessel dismissed.");
         }
         if (!VesselGrant(out int tier, out var combat)) return Say("Equip Forgotten Warden with a free companion slot.");
@@ -100,6 +108,9 @@ public sealed partial class InstanceSessionPoe2
             SkillId = ModSkillId(Poe2Equipment.BodyArmourRow), SummonedAt = now, FreeAt = now + MinionRiseSeconds,
             SupportDamageMore = 1 + more * selected.Count / 100.0, Expires = double.PositiveInfinity
         };
+        // A dead vessel still waits for _vesselRevive above and returns at full life.
+        if (_dismissedVesselLife > 0) ally.Life = Math.Min(_dismissedVesselLife, ally.MaximumLife);
+        _dismissedVesselLife = 0;
         _spiritVessel = new(Equipment[Poe2Equipment.BodyArmourRow].Items.First().Item, tier, ally, selected);
         return Say("Spirit Vessel linked to " + string.Join(", ", selected.Select(x => x.Gem.Name)) + " (server only).");
     }
@@ -110,7 +121,10 @@ public sealed partial class InstanceSessionPoe2
         if (!ReferenceEquals(v.Armour, Equipment[Poe2Equipment.BodyArmourRow].Items.FirstOrDefault()?.Item) ||
             !VesselGrant(out int tier, out _) || tier != v.Tier ||
             v.Skills.Any(x => VesselCopyAt(x.Slot, tier) is not { } copy || copy.Gem.Effect.Id != x.Gem.Effect.Id || copy.Level != x.Level))
-            return _spiritVessel = null;
+        {
+            DismissVessel();
+            return null;
+        }
         var m = v.Ally;
         if (m.Life <= 0)
         {

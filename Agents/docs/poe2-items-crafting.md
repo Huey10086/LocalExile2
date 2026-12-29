@@ -541,6 +541,9 @@ The server uses presence range and the gem's five-second grace period. Both inpu
 ### Server-only equipment effects in 1.0.1
 
 * [The Auspex](https://poe2db.tw/us/The_Auspex) uses the recorded Mist Raven attack with a free companion slot. Use `/raven` for status, `/raven dive` for Mirror Breaker, and `/raven off` or `/raven on` to pause or resume. A visible enemy in culling range takes priority. No unverified actor is created.
-* Forgotten Warden's [Spirit Vessel](https://poe2db.tw/us/Spirit_Vessel) lists eligible equipped skill slots with `/vessel`. Pass the displayed numbers, for example `/vessel 1 2`, to select different skills. Use `/vessel off` to dismiss it. This session-only substitute uses the first melee impact of supported bear, wolf and wyvern skills. It leaves saved gems alone and omits the socket panel, shape changes and further skill phases.
+* Forgotten Warden's [Spirit Vessel](https://poe2db.tw/us/Spirit_Vessel) lists eligible equipped skill slots with `/vessel`. Pass the displayed numbers, for example `/vessel 1 2`, to select different skills. Use `/vessel off` to dismiss it.
+  A recalled vessel keeps its remaining life, capped at its new maximum, even if you change the selected skills.
+  Dismissing a dead vessel leaves its revival timer running. It returns at full life once the timer ends.
+  This session-only substitute uses the first melee impact of supported bear, wolf and wyvern skills. It leaves saved gems alone and omits the socket panel, shape changes and further skill phases.
 * [Vestige of Darkness](https://www.poe2wiki.net/wiki/Vestige_of_Darkness) uses the equipped interval, per-power acceleration and delay variation. The server chooses among the six recorded physical attacks, applying their geometry and timing. The nearest visible target, uniform selection and symmetric random delay are local assumptions. The apparition has no client actor.
 * `UniqueVisualSelectorsPoe2Tests` checks equipment stat changes and removal. These checks establish the values sent to the client. They do not verify rendering.

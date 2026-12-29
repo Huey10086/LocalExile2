@@ -55,6 +55,47 @@ public class SpiritVesselPoe2Tests : SharedState
         Assert.Null(Ally(s, 5.2));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recalling_a_wounded_vessel_with_other_skills_keeps_its_life(bool removeGem)
+    {
+        if (Off) return;
+        var s = Fight();
+        Chat(s, "1", 0.1);
+        var m = Ally(s, 0.2)!;
+        WornStats.Set(s, "_hitDeflected", true);
+        WornStats.Call(s, "CompanionTakes", 100, 0.3);
+        int left = m.MaximumLife - 15;
+        Assert.Equal(left, m.Life);
+        if (removeGem) s.LeaveSlot(0);
+        else Chat(s, "off", 0.4);
+        Assert.Null(Ally(s, 0.5));
+        Chat(s, "off", 0.6);
+        Chat(s, "3", 0.7); // A refused choice must not discard the remaining life.
+        Assert.Null(Ally(s, 0.8));
+        Chat(s, "2", 0.9);
+        Assert.Equal(left, Ally(s, 1)!.Life);
+    }
+
+    [Fact]
+    public void Dismissing_a_dead_vessel_keeps_the_revival_delay()
+    {
+        if (Off) return;
+        var s = Fight();
+        Chat(s, "1", 0.1);
+        var m = Ally(s, 0.2)!;
+        m.Life = 1;
+        WornStats.Set(s, "_hitDeflected", true);
+        WornStats.Call(s, "CompanionTakes", 100, 0.3);
+        Assert.Equal(0, m.Life);
+        Chat(s, "off", 0.4);
+        Chat(s, "2", 0.5);
+        Assert.Null(Ally(s, 0.6));
+        Chat(s, "2", 30);
+        Assert.Equal(m.MaximumLife, Ally(s, 30.1)!.Life);
+    }
+
     [Fact]
     public void Requires_grant_and_distinct_valid_copies()
     {

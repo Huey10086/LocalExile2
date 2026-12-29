@@ -22,7 +22,7 @@ public sealed partial class InstanceSessionPoe2
         const byte row = Poe2Equipment.BodyArmourRow;
         var worn = Equipment[row].Items.FirstOrDefault()?.Item;
         if (_mistRaven is not null && (!ReferenceEquals(worn, _mistArmour) || !HasGrant(row, AuspexRaven))) _mistRaven = null;
-        if (_spiritVessel is { } v && (!ReferenceEquals(worn, v.Armour) || !HasGrant(row, VesselEffect))) _spiritVessel = null;
+        if (_spiritVessel is { } v && (!ReferenceEquals(worn, v.Armour) || !HasGrant(row, VesselEffect))) DismissVessel();
     }
 
     private Minion? MistRavenOf(double now)

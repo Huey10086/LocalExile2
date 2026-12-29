@@ -126,10 +126,10 @@ public sealed partial class InstanceSessionPoe2
     public const double UndamagedHealSeconds = 8;
 
     // The client supplies the delay, but not the rate. This is a local tuning value (percent of max life
-    // per second). A host can turn rapid recovery off without disabling regeneration or revival.
+    // per second). Leave it off unless the host supplies a valid rate.
     internal static double RevivingHealRate(string? text) =>
         double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-            out var rate) && rate is >= 0 and <= 100 ? rate : 10;
+            out var rate) && rate is >= 0 and <= 100 ? rate : 0;
 
     public double UndamagedHealPercent { get; set; } =
         RevivingHealRate(Environment.GetEnvironmentVariable("Game_POE2_REVIVING_HEAL_PERCENT"));

@@ -68,8 +68,12 @@ public sealed partial class InstanceSessionPoe2
         // Only the off-hand sceptre uses a modifier slot to host its base skill.
         if (fromBase)
         {
-            if (place != row || row != Poe2Equipment.OffRow(_weaponSet) || !Poe2Equipment.IsSceptre(WornType(row))) return null;
-            nested ??= Poe2GrantedSkillItems.Current?.For(item);
+            if (place != row || row != Poe2Equipment.OffRow(_weaponSet) || !Poe2Equipment.IsSceptre(WornType(row))
+                || Poe2GrantedSkillItems.Current?.For(item) is not { } granted) return null;
+            // The item level sets both the base skill level and which saved sockets are open.
+            if (nested is null) nested = granted;
+            else if (nested.GemExperience != granted.GemExperience)
+                nested = nested with { GemExperience = granted.GemExperience };
         }
         if (nested is null || UnmetRows().Contains(row) || _gemTable.FindHash(nested.TypeHash) is not { } gem) return null;
         if (fromBase && (!PlaysGranted(gem) || Poe2SkillKinds.Of(gem.Effect.Id)?.Kind is not

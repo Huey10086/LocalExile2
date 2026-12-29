@@ -282,13 +282,17 @@ public class MinionAilmentsPoe2Tests
     }
 
     [Theory]
-    [InlineData(null, 10)]
+    [InlineData(null, 0)]
+    [InlineData("", 0)]
+    [InlineData("invalid", 0)]
     [InlineData("5.5", 5.5)]
     [InlineData("0", 0)]
-    [InlineData("NaN", 10)]
-    [InlineData("-1", 10)]
-    [InlineData("101", 10)]
-    public void Offline_recovery_is_bounded_and_can_be_disabled(string? input, double expected) =>
+    [InlineData("100", 100)]
+    [InlineData("NaN", 0)]
+    [InlineData("Infinity", 0)]
+    [InlineData("-1", 0)]
+    [InlineData("101", 0)]
+    public void Rapid_recovery_requires_an_explicit_valid_rate(string? input, double expected) =>
         Assert.Equal(expected, InstanceSessionPoe2.RevivingHealRate(input));
 
     [Fact]

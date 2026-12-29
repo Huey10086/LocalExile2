@@ -458,9 +458,9 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
 - **Reviving** (KeywordPopups row 189): one timer for all persistent minions. The first death starts it at 8 s, the n-th
   since then adds 8/n s, never more than 8 s in all; when it ends every dead one is back. `minion_resummon_speed_+%`
   shortens it, as it is when one dies. Reviving minions "rapidly heal" when they
-  have taken no damage for 8 s: the rule is prepared (`UndamagedHealTick`) and off, since its rate is unknown. No table that refers to
+  have taken no damage for 8 s. The server leaves this recovery (`RevivingRecovery`) off by default because its rate is unknown. No table that refers to
   buffs names `minion_fast_regen_buff` (BuffDefinitions 2358, `life_regeneration_rate_per_minute_%`) or `passive_minion_healing` (2336),
-  and the client's program has neither name. A film of the official game would settle it: set `UndamagedHealPercent`.
+  and the client's program has neither name.
 - **A gem changed during play** (`GemChanged`, `RenewMinions` in `InstanceSessionPoe2.Buffs.cs`): a minion is what its gem was when it was
   summoned. A new level, quality or support makes the living ones go and as many rise again at the next check, after the skill's new
   cost was weighed; the dead ones come back changed. Inferred: that the official game replaces them, and at once; neither the client nor
@@ -538,8 +538,9 @@ The rules below are the 1.0 client's (27491293), in `InstanceSessionPoe2.Minions
   `toxic_cloud.ao`) with its radius, time and growth. Inferred: art variation 0, which no stat names. Not seen in the client yet.
 - **Last Gasp**. A delayed killing blow grants on-death effects once at the end of the delay.
   Dismissal and an earlier expiry grant none. A hit fully blocked by Bone Offering does not interrupt rapid recovery.
-- **Recovery**. Reviving minions begin rapid recovery after eight seconds without damage. The rate is a local default of
-  10% maximum life per second. Set `Game_POE2_REVIVING_HEAL_PERCENT` from 0 to 100 to tune it. Zero turns off only this recovery.
+- **Recovery**. To enable rapid recovery after eight seconds without damage, set `Game_POE2_REVIVING_HEAL_PERCENT` to
+  a positive number up to 100. A value of `5.5` restores 5.5% of maximum life per second. Missing, zero, invalid and
+  out-of-range values leave rapid recovery off.
   Local rule for Skeletal Reavers: rapid recovery pauses during Enrage to preserve its escalating life cost.
   Ordinary regeneration, recoup and leech still work.
 - **Offerings**. An offering without a skeleton has no effect here. The original behaviour is uncertain.
@@ -3426,8 +3427,10 @@ Not seen live.
   levels 1 to 20 is from the patch note of 1.0.0 (poe2db.tw/us/Parry) and gems.json; that the item level sets them is inferred.
 - `OwnSkillGems(item, type)` lists the gems an item has by itself, with their levels, for whoever nests them.
 - Chaos Bolt (Withered, Torture and Critical Wand) inflicts Withered with each hit: 1 stack at levels 1 to 9, 2 from 10, 3 from 19, for 4 seconds.
-- Not sent yet: the gem in the item, so the card shows no level and the skill has no support sockets.
-- Only the main hand's. The three amulets with a skill of their own (Lament, Portent, Absent Amulet) have no server code for it.
+- With `Game_POE2_GRANTED_SKILL_ITEMS` enabled (the default), the item carries its own skill gem and support sockets.
+  An off-hand sceptre uses the item level for its base skill and open sockets even when a saved support is present.
+  The wearer's requirements and added levels still apply to the skill in use. The saved supports stay on their item.
+- The three amulets with a skill of their own (Lament, Portent, Absent Amulet) have no server code for it.
 - No fixed level of a single unique is known. The notes of 0.5.4 say of uniques what the client does for every item: the lowest level
   one meets the requirements of, up to the item's.
 

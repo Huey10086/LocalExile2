@@ -72,7 +72,7 @@ public sealed partial class InstanceSessionPoe2
     {
         OwnKept(slot);
         if (!_gems.Remove(slot)) return [];
-        if (_spiritVessel?.Skills.Any(copy => copy.Slot == slot) == true) _spiritVessel = null;
+        if (_spiritVessel?.Skills.Any(copy => copy.Slot == slot) == true) DismissVessel();
         _supports.Remove(slot);
         _gemItems.Remove(slot);
         uint skillId = InstanceGemsPoe2.GemSkillId(slot);
