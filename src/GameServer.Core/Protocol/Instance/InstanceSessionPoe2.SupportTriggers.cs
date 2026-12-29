@@ -58,6 +58,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public required Poe2Gems.Gem Gem { get; init; }
         public required uint SkillId { get; init; }
+        public ushort Sequence { get; init; }
         public required double Radius { get; init; }     // its area, in cells
         public required Func<string, int> Stat { get; init; }
         public required SkillModifiers Modifiers { get; init; }
@@ -82,7 +83,7 @@ public sealed partial class InstanceSessionPoe2
             return new()
             {
                 Gem = gem, SkillId = skillId, Radius = SetRadius(use, set) + AreaSlack, Stat = id => use.Value(set, id), Modifiers = use.Modifiers,
-                Combat = use.Combat, Use = use,
+                Combat = use.Combat, Use = use, Sequence = use.Sequence,
                 Hit = (i, from, t) =>
                 {
                     var with = more == 1 ? use : Weaker(use, more);   // against a unique one: FindOnMonster
@@ -97,7 +98,7 @@ public sealed partial class InstanceSessionPoe2
         return new()
         {
             Gem = gem, SkillId = skillId, Radius = SpellRadius(spell.Def.First.Radius, spell), Stat = id => part.Stat(id, spell.Def.First.Stat(id)),
-            Modifiers = ModifiersOf(spell.Cast), Combat = spell.Cast.Combat,
+            Modifiers = ModifiersOf(spell.Cast), Combat = spell.Cast.Combat, Sequence = spell.Cast.Sequence,
             Hit = (i, from, t) => SpellHit(more * AgainstUnique(part.Stat(Unique), i) is var factor && factor == 1 ? spell : spell with { More = spell.More * factor },
                 part, i, from, t),
         };
@@ -120,7 +121,7 @@ public sealed partial class InstanceSessionPoe2
     // ---- fragments ----
 
     // A fragment on the ground until it detonates; the ice ones are what Freezing Salvo looks for.
-    private sealed record Piece(string Effect, (int X, int Y) Cell, bool Ice, TriggeredSkill Skill, bool Each);
+    private sealed record Piece(string Effect, (int X, int Y) Cell, bool Ice, TriggeredSkill Skill, bool Each, double Down);
 
     private readonly List<Piece> _pieces = [];
 
@@ -131,17 +132,14 @@ public sealed partial class InstanceSessionPoe2
     // enemy, unless the skill says projectiles_can_shotgun. `cone`: the direction and half angle they fly in.
     private void ScatterFragments(TriggeredSkill s, (int X, int Y) from, int count, double now, (double Facing, double Half)? cone = null)
     {
-        int least = s.Stat("skill_fragment_min_firing_distance"), most = Math.Max(least, s.Stat("skill_fragment_max_firing_distance"));
+        var (least, most) = FragmentRange(s.Modifiers, s.Stat("skill_fragment_min_firing_distance"), s.Stat("skill_fragment_max_firing_distance"));
         double wait = FuseMs(s.Modifiers, s.Stat("base_skill_detonation_time"),
             Poe2PassiveStats.Enabled ? S(PassiveStatBag(), "fragment_skill_detonation_time_+%") : 0) / 1000.0;
         var pieces = new List<Piece>();
         bool each = s.Gem.Effect.Sets?.Any(x => x.Flags.Contains("projectiles_can_shotgun")) == true;
-        for (int k = 0; k < count; k++)
-        {
-            double angle = cone is { } c ? c.Facing + (TriggerRandom.NextDouble() * 2 - 1) * c.Half : (k + TriggerRandom.NextDouble()) * Math.Tau / count;
-            double far = least + TriggerRandom.NextDouble() * (most - least);
-            pieces.Add(new(s.Gem.Effect.Id, ((int)Math.Round(from.X + far * Math.Cos(angle)), (int)Math.Round(from.Y + far * Math.Sin(angle))), s.Gem.Is("IceFragment"), s, each));
-        }
+        foreach (var flight in FragmentFlights(s.Gem.Effect.Id, s.Sequence, s.Stat("active_skill_projectile_speed_+%_final"),
+            s.Modifiers, from, count, least, most, TriggerRandom, now, cone))
+            pieces.Add(new(s.Gem.Effect.Id, flight.Cell, s.Gem.Is("IceFragment"), s, each, flight.Down));
         _pieces.AddRange(pieces);
         if (s.Stat("active_skill_global_maximum_fragments_limit") is > 0 and var limit)
             while (_pieces.Count(p => p.Effect == s.Gem.Effect.Id) > limit) _pieces.Remove(_pieces.First(p => p.Effect == s.Gem.Effect.Id));

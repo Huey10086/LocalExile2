@@ -1767,7 +1767,7 @@ element only (0x141fad280). **Elemental Sundering** (`.ElementalSundering.cs`) h
 **Bloodhound's Mark** (`.BloodhoundsMark.cs`) shows the buff `hunters_mark`; its explosion is the triggered
 `BloodhoundsMarkExplosionPlayer`, with a weapon of its own. **Blood Rage** (`.BloodRage.cs`) turns Rage into Frenzy Charges by a Surpassing
 Chance. **Toxic Domain** (`.ToxicDomain.cs`): what is planted in its bloom is Overgrown, which only the pustules have a stat for.
-**Ice-Tipped Arrows** (`.IceTippedArrows.cs`) empowers what Barrage may repeat, except Sustained skills. **Spear of Solaris**
+**Ice-Tipped Arrows** (`.IceTippedArrows.cs`) empowers what Barrage may repeat, except Sustained skills. Olroth's Conviction adds two uses without extending the original expiry. **Spear of Solaris**
 (`.SpearOfSolaris.cs`) has one set each for the impact, the pulses and the ignited ground.
 
 
@@ -2274,6 +2274,15 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
 - Cloud of Vipers (`InstanceSessionPoe2.CloudOfVipers.cs`): each 330 ms a viper of the gas cloud bites the enemy with the fewest of them, two at the
   most on one, 15 % slower for a second by each. Read as Entangle's vines, whose stats and buff class it shares; one per bite and one enemy per
   bite are inferred. The buff is sent with `Game_POE2_CLOUD_OF_VIPERS` (on): not seen in the real client.
+- [Scattered Fragments](https://poe2db.tw/us/Scattered_Fragments) uses its 1–90 distance limits and a normally distributed angle
+  within the cone or each radial sector. A warcry or Freezing Salvo can target scattered ice after its estimated landing.
+  The estimate uses the fragment's projectile speed, its own modifier, 30 % more speed and the variation stat of 90.
+  The width of the distribution, per-clone speed roll and horizontal flight time are inferred. The fuse is unchanged.
+  Ordinary fragments still count as grounded immediately. Native trajectories are unverified.
+- Adhesive Grenades II (`InstanceSessionPoe2.FuseAndGround.cs`) adds 10 % more hit damage per whole second at rest, capped at 40 %,
+  following the [1.0.0 notes](https://pathofexile2.com/community/post/683/comment/1831) and [gem text](https://poe2db.tw/us/Adhesive_Grenades_II)
+  despite `500_ms` in the stat names. Both ordinary and planned grenades count from the estimated first landing to each actual burst.
+  Ordinary grenades do not yet bounce on this server, so neither tier's change to the flight path has been established.
 - Planned Fuse (`InstanceSessionPoe2.GasClouds.cs`): the grenade does not go off by its fuse, by an impact or by Explosive Shot, only by a
   Detonator's area or projectile, with 40 % more damage. It lies without an end (the data gives none). Four at the most for the skill; the
   oldest goes without a blast (inferred). A Cluster Grenade's small ones keep their own fuse (ours). Not seen in the real client.

@@ -254,6 +254,33 @@ public class RunicSupportsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(null, 4, 2000)]
+    [InlineData("Olroth's Conviction", 6, 1500)]
+    public void Ice_tipped_arrows_spend_one_empowerment_per_eligible_attack(string? support, int attacks, int ward)
+    {
+        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        var s = Equipped("Ice-Tipped Arrows", support, ["Lightning Arrow", "Lightning Rod"], Still(230, 200, Many));
+        s.Arrange("wear", 0.2, BestFor(GemNamed("Lightning Arrow"))!);
+        Warded(s, 2000);
+        void Use(int slot, double at)
+        {
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(slot), 30, 0), at);
+            s.Handle(Release, at + 0.02);
+            To(s, at + 0.03, at + 1.45);
+        }
+        Use(0, 0.5);
+        Assert.Equal((attacks, ward), (s.IceTippedAttacks(2), s.PlayerWard));
+        Use(2, 2);   // sustained, so it cannot consume a use
+        Assert.Equal(attacks, s.IceTippedAttacks(3.5));
+        for (int k = 0; k < attacks; k++)
+        {
+            Use(1, 3.5 + k * 1.5);
+            Assert.Equal(attacks - k - 1, s.IceTippedAttacks(5 + k * 1.5));
+        }
+        Assert.Equal(ward, s.PlayerWard);
+    }
+
+    [Theory]
     [InlineData(null, 1)]
     [InlineData("Olroth's Conviction", 3)]
     public void Barrage_readies_two_more_attacks_with_Olroths_Conviction(string? support, int attacks)

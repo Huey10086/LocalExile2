@@ -140,43 +140,82 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Ice Fragments ----
 
-    // The fragments of one use that lie on the ground until they detonate.
-    private sealed class FragmentGroup(AttackUse use, List<(int X, int Y)> cells, double until)
+    // Each fragment has its own landing time, even when two land in the same cell.
+    private readonly record struct FragmentFlight((int X, int Y) Cell, double Down);
+
+    private sealed class FragmentGroup(AttackUse use, List<FragmentFlight> flights, double until)
     {
         public AttackUse Use { get; } = use;
-        public List<(int X, int Y)> Cells { get; } = cells;
+        public List<FragmentFlight> Flights { get; } = flights;
+        public List<(int X, int Y)> Cells => [.. Flights.Select(f => f.Cell)];
         public double Until { get; } = until;
     }
 
     private readonly List<FragmentGroup> _fragments = [];
 
     /// <summary>The Ice Fragments that wait to detonate.</summary>
-    public int WaitingFragments => _fragments.Sum(f => f.Cells.Count);
+    public int WaitingFragments => _fragments.Sum(f => f.Flights.Count);
 
     // "This arrow will Trigger Ice Fragments on impact": the fragments fly skill_fragment_min_ to max_firing_distance any way,
     // lie there and detonate after base_skill_detonation_time; "if multiple Fragments are fired at the same time, only one of
     // them can damage a single enemy" (KeywordPopups Fragment). The level's base_number_of_projectiles adds to the skill's (its
-    // first level's is 0). Their flight takes no time here.
+    // first level's is 0).
     private void TriggerFragments(AttackUse by, (int X, int Y) centre, double now)
     {
         if (!HitDebuffs || by.Gem.Effect.Id != "EscapeShotPlayer" || _gemTable.Triggered("EscapeShotIceFragmentPlayer") is not { } gem
             || GemOf(by.SkillId) is not { } own || gem.At(own.Level)?.Combat is not { } level) return;
-        var use = WithPlayerDamage(new AttackUse(by.SkillId, gem, InstanceGemsPoe2.Supported(level, by.Modifiers), by.Weapon, by.Modifiers, false) { Hand = by.Hand }, now);
+        var modifiers = by.Modifiers;
+        if (modifiers.Stat("skill_fragment_max_firing_distance_override") == 0 && SupportsOf(own.Slot).Any(x => x.Gem.Effect.Id == "SupportScatteredFragmentsPlayer"))
+        {
+            var child = SupportsPoe2.Modifiers(gem, SupportsOf(own.Slot), SkillPlayerStats());
+            modifiers = modifiers.Copy();
+            modifiers.ProjectileSpeedMore = child.ProjectileSpeedMore;
+            foreach (var (key, value) in child.Stats)
+                if (key.StartsWith("skill_fragment_", StringComparison.Ordinal) || key.StartsWith("support_scattered_fragments_", StringComparison.Ordinal)
+                    || key == "skill_fragments_use_normal_distribution") modifiers.Stats[key] = value;
+        }
+        var use = WithPlayerDamage(new AttackUse(by.SkillId, gem, InstanceGemsPoe2.Supported(level, modifiers), by.Weapon, modifiers, false) { Hand = by.Hand, Sequence = by.Sequence }, now);
         var stats = gem.Effect.Sets![0].Stats;
         int count = stats["base_number_of_projectiles"] + (level.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_number_of_projectiles") ?? 0);
         ScatterFragments(use, count, centre, now);
     }
 
-    private void ScatterFragments(AttackUse use, int count, (int X, int Y) centre, double now)
+    // Scattered Fragments overrides the distance on the fragment, not the arrow which created it.
+    internal static (int Least, int Most) FragmentRange(SkillModifiers mods, int least, int most)
     {
-        int least = use.Value(0, "skill_fragment_min_firing_distance"), most = Math.Max(least, use.Value(0, "skill_fragment_max_firing_distance"));
-        var cells = new List<(int X, int Y)>();
+        if (mods.Stat("skill_fragment_min_firing_distance_override") is > 0 and var lo) least = lo;
+        if (mods.Stat("skill_fragment_max_firing_distance_override") is > 0 and var hi) most = hi;
+        return (least, Math.Max(least, most));
+    }
+
+    // Scattered Fragments. The stat set asks for normal spread, and gives a speed variation in addition to
+    // the projectile speed multiplier. The angular deviation (two deviations to a sector edge), use of the
+    // projectile clone roll and horizontal flight time are inferred. The original fuse still limits the wait.
+    private IEnumerable<FragmentFlight> FragmentFlights(string effect, ushort sequence, int speedMore, SkillModifiers mods,
+        (int X, int Y) centre, int count, int least, int most, Random random, double now, (double Facing, double Half)? cone = null)
+    {
+        int variation = mods.Stat("support_scattered_fragments_projectile_speed_+%_variation_final");
+        if (sequence == NoActionSequence) sequence = _clientSequence;
+        double speed = variation != 0 && Poe2Spells.ProjectileSpeeds.TryGetValue(effect, out var units)
+            ? units / UnitsPerCell * (1 + speedMore / 100.0) * SpeedFactor(mods) : 0;
+        var normal = mods.Stat("skill_fragments_use_normal_distribution") == 0 ? null
+            : new Poe2Projectiles.NormalDraw(new Poe2TinyMt(sequence, 0, 0, 0, PlayerId, 0, 1, 0), 0.5f, 0.25f);
         for (int k = 0; k < count; k++)
         {
-            double angle = (k + DebuffRandom.NextDouble()) * Math.Tau / count, far = least + DebuffRandom.NextDouble() * (most - least);
-            cells.Add(((int)Math.Round(centre.X + far * Math.Cos(angle)), (int)Math.Round(centre.Y + far * Math.Sin(angle))));
+            double turn = normal is null ? random.NextDouble() : Math.Clamp(normal.Within(), 0, 1);
+            double angle = cone is { } c ? c.Facing + (turn * 2 - 1) * c.Half : (k + turn) * Math.Tau / count;
+            double far = least + random.NextDouble() * (most - least);
+            double seconds = speed > 0 ? far / (speed * SpeedVariation(variation, sequence, (byte)(k + 2), PlayerId)) : 0;
+            yield return new(((int)Math.Round(centre.X + far * Math.Cos(angle)), (int)Math.Round(centre.Y + far * Math.Sin(angle))), now + seconds);
         }
-        var group = new FragmentGroup(use, cells, now + FuseMs(use.Modifiers, use.Value(0, "base_skill_detonation_time"),
+    }
+
+    private void ScatterFragments(AttackUse use, int count, (int X, int Y) centre, double now)
+    {
+        var (least, most) = FragmentRange(use.Modifiers, use.Value(0, "skill_fragment_min_firing_distance"), use.Value(0, "skill_fragment_max_firing_distance"));
+        var flights = FragmentFlights(use.Gem.Effect.Id, use.Sequence, use.Value(0, "active_skill_projectile_speed_+%_final"),
+            use.Modifiers, centre, count, least, most, DebuffRandom, now);
+        var group = new FragmentGroup(use, [.. flights], now + FuseMs(use.Modifiers, use.Value(0, "base_skill_detonation_time"),
             Poe2PassiveStats.Enabled ? S(PassiveStatBag(), "fragment_skill_detonation_time_+%") : 0) / 1000.0);   // combined_skill_detonation_time_+% of a Fragment skill
         _fragments.Add(group);
         Schedule(group.Until, t => DetonateFragments(group, t));
@@ -191,7 +230,9 @@ public sealed partial class InstanceSessionPoe2
         Schedule(at, now =>
         {
             double reach = AreaCells(use.Value(0, "active_skill_base_secondary_area_of_effect_radius"), use.Modifiers.RadiusMultiplier);
-            var near = _fragments.SelectMany(f => f.Cells).Concat(_pieces.Where(p => p.Ice).Select(p => p.Cell)).Where(c => Distance(c, centre) <= reach && !sought.Contains(c)).ToList();
+            var near = _fragments.SelectMany(f => f.Flights).Where(f => f.Down <= now).Select(f => f.Cell)
+                .Concat(_pieces.Where(p => p.Ice && p.Down <= now).Select(p => p.Cell))
+                .Where(c => Distance(c, centre) <= reach && !sought.Contains(c)).ToList();
             if (near.Count == 0) return [];
             var cell = near.MinBy(c => Distance(c, centre));
             sought.Add(cell);
@@ -213,11 +254,12 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_fragments.Remove(group)) yield break;
         double radius = SetRadius(group.Use, 0) + AreaSlack;
+        var cells = group.Cells;
         var (min, max) = group.Use.Damage(0);
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (_monsterLife[i] <= 0) continue;
-            if (group.Cells.Where(c => InArea(i, c, radius, now)).Select(c => ((int X, int Y)?)c).FirstOrDefault() is not { } from) continue;
+            if (cells.Where(c => InArea(i, c, radius, now)).Select(c => ((int X, int Y)?)c).FirstOrDefault() is not { } from) continue;
             foreach (var m in HitMonster(i, min, max, 0, from, melee: false, now, group.Use, 0)) yield return m;
         }
     }

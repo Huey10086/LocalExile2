@@ -1046,6 +1046,9 @@ public sealed partial class InstanceSessionPoe2
         foreach (var due in landed)
         {
             var hit = WhereItLands(due);
+            // An early detonator can move At after the grenade was queued. Use the actual burst time, not the fuse or tick time.
+            if (hit is { Down: double down, Use: { } grenade })
+                hit = hit with { Use = StationaryGrenade(grenade, down, hit.At) };
             if (hit.Carry is { } carry) CarryPlayer(hit.Use?.Way, carry, now);
             foreach (var msg in Enrage(hit, now)) yield return msg;
             var player = Walk.Cell(now);

@@ -72,6 +72,7 @@ public class RemnantSupportsPoe2Tests : SkillSurveyKitPoe2
         Assert.Equal((0, 0), (with.Player, with.Infusions));
         Assert.Equal(gain, with.Minion);
         Assert.Equal((0, 0, 0), Of("Selfless Remnants", -100));     // no minion in the Presence: nobody has it
+        SupportProof.Of("Selfless Remnants", "remnants_affect_allies_in_presence_instead");
     }
 
     [Theory]
