@@ -1247,6 +1247,79 @@ public class EndgamePoe2Tests : SharedState
     }
 
     [Fact]
+    public void Map_activation_and_kill_credit_match_the_live_named_boss_count()
+    {
+        const string twinBoss = "Metadata/Monsters/CrowBell/TwinBossMap_";
+        Poe2Endgame.Rules = new("G_Endgame_Town", ["Grass", "Forest"],
+            Rules.Maps,
+            new Dictionary<string, IReadOnlyList<string>> { ["MapBloomingField"] = [CrowBell, twinBoss] });
+
+        // 1) Two live named bosses + one live rare: only the two bosses count, and the second boss completes once.
+        Poe2Endgame.Reset();
+        var state1 = Poe2Endgame.StateOf("Exile")!;
+        var node1 = state1.Runnable.First(n => n.Area == Blooming.Id);
+        var map1 = Poe2Endgame.Activate("Exile", node1.Id, new(1, 65)).Map!;
+        Poe2Monster[] twoBosses =
+        [
+            new(CrowBell, 1, 65, new MonsterObjectPoe2(210, 200, 10, MonsterObjectPoe2.BaseComponents)),
+            new(twinBoss, 2, 65, new MonsterObjectPoe2(220, 200, 10, MonsterObjectPoe2.BaseComponents)),
+            new("NonBossRare", 3, 65, new MonsterObjectPoe2(230, 200, 10, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Rare }),
+        ];
+        var (kind1, targets1) = Poe2MapEncounter.ObjectiveFor(Blooming.Id, twoBosses);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.MapBoss, kind1);
+        Assert.Equal(new HashSet<int> { 0, 1 }, targets1);
+        var saved1 = new List<SavedAtlasPoe2>();
+        var s1 = Session(Blooming, monsters: twoBosses, map: map1, onAtlas: saved1.Add);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.MapBoss, s1.Objective);
+        s1.KillMonster(0, 1);
+        Assert.Empty(saved1);
+        Assert.False(state1.IsCompleted(node1.Id));
+        s1.KillMonster(2, 2);   // rare does not complete a bossed map
+        Assert.Empty(saved1);
+        Assert.False(state1.IsCompleted(node1.Id));
+        s1.KillMonster(1, 3);   // last live named boss completes once
+        Assert.True(state1.IsCompleted(node1.Id));
+        Assert.Contains(node1.Id, Assert.Single(saved1).Completed);
+
+        // 2) One live named boss + one zero-life boss + one live rare: only the live boss counts.
+        Poe2Endgame.Reset();
+        var state2 = Poe2Endgame.StateOf("Exile")!;
+        var node2 = state2.Runnable.First(n => n.Area == Blooming.Id);
+        var map2 = Poe2Endgame.Activate("Exile", node2.Id, new(1, 65)).Map!;
+        Poe2Monster[] oneLiveBoss =
+        [
+            new(CrowBell, 1, 65, new MonsterObjectPoe2(210, 200, 10, MonsterObjectPoe2.BaseComponents)),
+            new(twinBoss, 2, 65, new MonsterObjectPoe2(220, 200, 0, MonsterObjectPoe2.BaseComponents)),
+            new("NonBossRare", 3, 65, new MonsterObjectPoe2(230, 200, 10, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Rare }),
+        ];
+        var (kind2, targets2) = Poe2MapEncounter.ObjectiveFor(Blooming.Id, oneLiveBoss);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.MapBoss, kind2);
+        Assert.Equal(new HashSet<int> { 0 }, targets2);
+        var saved2 = new List<SavedAtlasPoe2>();
+        var s2 = Session(Blooming, monsters: oneLiveBoss, map: map2, onAtlas: saved2.Add);
+        s2.KillMonster(2, 1);
+        Assert.Empty(saved2);
+        s2.KillMonster(0, 2);
+        Assert.True(state2.IsCompleted(node2.Id));
+        Assert.Single(saved2);
+
+        // 3) Both named bosses inactive (zero life / killed): bossed area has no objective; bossless area uses the live rare.
+        Poe2Monster[] noLiveBoss =
+        [
+            new(CrowBell, 1, 65, new MonsterObjectPoe2(210, 200, 0, MonsterObjectPoe2.BaseComponents)),
+            new(twinBoss, 2, 65, new MonsterObjectPoe2(220, 200, 10, MonsterObjectPoe2.BaseComponents)) { Killed = true },
+            new("NonBossRare", 3, 65, new MonsterObjectPoe2(230, 200, 10, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Rare }),
+        ];
+        var (kindBossed, targetsBossed) = Poe2MapEncounter.ObjectiveFor(Blooming.Id, noLiveBoss);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.None, kindBossed);
+        Assert.Empty(targetsBossed);
+
+        var (kindBossless, targetsBossless) = Poe2MapEncounter.ObjectiveFor(Savanna.Id, noLiveBoss);
+        Assert.Equal(InstanceSessionPoe2.MapObjective.RareMonsters, kindBossless);
+        Assert.Equal(new HashSet<int> { 2 }, targetsBossless);
+    }
+
+    [Fact]
     public void Two_characters_with_equal_atlas_seeds_and_waystones_keep_independent_runs_and_portals()
     {
         var saved = new SavedAtlasPoe2(42, []);
