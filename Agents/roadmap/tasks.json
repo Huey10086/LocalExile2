@@ -8366,8 +8366,8 @@
     "test": "BossEndsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · BossEndsPoe2Tests passed in the offline suite: The_field_closes_walk_and_shots_for_the_fight_and_the_client_hears_of_it, A_reset_opens_the_field_and_the_next_fight_closes_it, The_player_cannot_walk_out_of_the_fight, A_monster_outside_does_not_come_through, Who_stands_in_the_doorway_is_put_inside_and_walks_on and A_player_held_at_the_field_is_not_out_of_the_arena. With the private stage, ArenaFieldsPoe2Tests found no way past the shut fields in 21 generated areas; G5_13's arena is an island already. Live on Steam build 27643583, G1_8 seed 1, Draven: walking, dodge rolls and Explosive Spear stop at the field, it is down after death and checkpoint and after the kill, and comes up again behind the player. That it waits for a player who is still outside is our choice. Not checked live: a player in the doorway as it closes, other bosses."
   },
   {
     "id": "BOSS-52",

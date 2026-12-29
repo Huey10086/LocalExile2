@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -7,9 +9,15 @@ namespace GameServer.Core.Protocol.Instance;
 /// on_transition), one back to 1 lowers it (the reader 0x14256ad10 steps both ways).
 /// <para>Which bosses use it is in their .ots, which the client lacks: a door belongs to the boss of the area that stands
 /// nearest to it. A later form of a fight (Tavakai, the Fallen) closes none: the player follows it out of the arena.</para>
-/// <para>The field is a picture only: the client's TriggerableBlockage takes no component update (vtable 0x143a96730 +0xb0
-/// is a bare ret); the message that blocks the terrain under it is 0x1f1 (<see cref="ChestObjectPoe2.BlockageMessage"/>), not sent here
-/// yet, for the server's walk map has to close the same cells.</para>
+/// <para>That is the picture. The ground under it is the TriggerableBlockage's, which takes no component update (its +0xb0 is a bare ret):
+/// 0x1f1 (<see cref="ChestObjectPoe2.BlockageMessage"/>) closes the cells of the model's Hull and gives them back, and the session does the
+/// same with its own grids (<see cref="FieldGrounds"/>), so that nobody walks or shoots through on either side. A door whose Hull is not
+/// known here stays a picture on both.</para>
+/// <para>Who stands in the doorway is put beside the field (BossForceFieldDoor.ot: shunt_objects_away). The client does it itself only where it
+/// runs the world alone, not in lockstep (<c>0x142245470</c>, build 27643583: world +0x68c), so the server says where (0x1dd).</para>
+/// <para>OURS: the field waits for a player who is not in the arena yet, and goes down for one who has left it without his feet (a checkpoint's
+/// travel). Many bosses notice him here from outside their door (MaxAgroRange 135, the door 86 cells away: the Goblin Giant), and what
+/// the real server does there is not in the client. Without it he would stand before a closed arena for good.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -18,6 +26,12 @@ public sealed partial class InstanceSessionPoe2
 
     // The arena doors (indices of _objects) of each boss that waits in the area.
     private readonly Dictionary<int, List<int>> _arenaDoors = [];
+
+    // The fights whose doors are to be shut, and the cells on the boss's side of them and on the other.
+    private readonly Dictionary<int, (bool[] In, bool[] Out)?> _arenaFights = [];
+
+    /// <summary>The ground of the area's force fields, in the grids this session walks and shoots on (the Gateway lays them out).</summary>
+    public IReadOnlyList<Poe2FieldGround> FieldGrounds { get; init; } = [];
 
     private void FindArenaDoors()
     {
@@ -32,9 +46,117 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private List<byte[]> CloseArenaDoors(int boss, BossContextPoe2 ctx) => SetArenaDoors(boss, ctx, DoorClosed);
+    private Poe2FieldGround? FieldOf(int o) => FieldGrounds.FirstOrDefault(f => f.At == (_objects[o].GridX, _objects[o].GridY));
 
-    internal List<byte[]> OpenArenaDoors(int boss, BossContextPoe2 ctx) => SetArenaDoors(boss, ctx, DoorOpen);
+    private List<byte[]> CloseArenaDoors(int boss, BossContextPoe2 ctx)
+    {
+        if (!_arenaDoors.TryGetValue(boss, out var doors)) return [];
+        _arenaFights[boss] = SidesOf(boss, [.. doors.Select(FieldOf).OfType<Poe2FieldGround>()]);
+        return RaiseArenaDoors(boss, ctx, observationTime);
+    }
+
+    internal List<byte[]> OpenArenaDoors(int boss, BossContextPoe2 ctx)
+    {
+        _arenaFights.Remove(boss);
+        return SetArenaDoors(boss, ctx, DoorOpen);
+    }
+
+    // The doors of the fights that go on: shut once the player is in, open again when he has come out.
+    private List<byte[]> ArenaDoorsTick(double now)
+    {
+        var sent = new List<byte[]>();
+        foreach (var (boss, sides) in _arenaFights.ToList())
+        {
+            if (sides is not { } known || _playerLife <= 0) continue;
+            if (!FieldUp(boss)) sent.AddRange(RaiseArenaDoors(boss, Context(boss), now));
+            else if (On(known.Out, Walk.Cell(now))) sent.AddRange(SetArenaDoors(boss, Context(boss), DoorOpen));
+        }
+        return sent;
+    }
+
+    private bool FieldUp(int boss) => _objects[_arenaDoors[boss][0]].TransitionState == DoorClosed;
+
+    // Whether the raised field of a boss's fight holds a player at this cell in with him: then no distance is out of the arena (Draven's door is
+    // 105 cells from him, BossArenaPoe2's radius 75). Not with a field that is down, or that is a picture only.
+    private bool HeldInArena(int boss, (int X, int Y) player) =>
+        _arenaFights.GetValueOrDefault(boss) is { } sides && FieldUp(boss) && On(sides.In, player);
+
+    private bool On(bool[] cells, (int X, int Y) at)
+    {
+        int width = FieldGrounds[0].Width, i = at.Y * width + at.X;
+        return at.X >= 0 && at.X < width && i >= 0 && i < cells.Length && cells[i];
+    }
+
+    // The two sides of a boss's fields: his own (from the open cell nearest to him: some wait in a pool or a pit), and what only the
+    // fields part from it. Null without fields that close anything.
+    private (bool[] In, bool[] Out)? SidesOf(int boss, List<Poe2FieldGround> fields)
+    {
+        if (fields.Count == 0) return null;
+        var spawn = BossSpawnOf(boss);
+        var ground = fields[0];
+        bool Open(int x, int y) => x >= 0 && y >= 0 && x < ground.Width && y < ground.Walk.Length / ground.Width && ground.Walk[y * ground.Width + x] != 0;
+        if ((Open(spawn.X, spawn.Y) ? spawn : NearestOpen(spawn, Open)) is not { } from) return null;
+        var whole = ground.Joined(from);
+        foreach (var f in fields) f.Set(true, FieldGrounds);
+        var inside = ground.Joined(from);
+        for (int i = 0; i < whole.Length; i++) whole[i] &= !inside[i] && ground.Walk[i] != 0;
+        foreach (var f in fields) f.Set(false, FieldGrounds);
+        return (inside, whole);
+    }
+
+    private List<byte[]> RaiseArenaDoors(int boss, BossContextPoe2 ctx, double now)
+    {
+        var fields = _arenaDoors[boss].Select(FieldOf).OfType<Poe2FieldGround>().ToList();
+        if (_arenaFights[boss] is not { } sides) return SetArenaDoors(boss, ctx, DoorClosed);   // nothing known of the ground: a picture
+        var player = Walk.Cell(now);
+        if (!On(sides.In, player) && !fields.Any(f => f.Covers(player.X, player.Y))) return [];     // still outside
+        foreach (var f in fields) f.Set(true, FieldGrounds);
+        var aside = Aside(fields, player, Poe2ClientReach.Player.ObjectSize);
+        if (!On(sides.In, aside ?? player))
+        {
+            foreach (var f in fields) f.Set(false, FieldGrounds);
+            return [];
+        }
+        var sent = SetArenaDoors(boss, ctx, DoorClosed);
+        if (aside is { } beside)
+        {
+            EndPlayerActions(now);
+            PlaceFar(beside.X, beside.Y, now);
+            sent.Add(InstanceMovementPoe2.Teleport(PlayerId, beside.X, beside.Y));
+        }
+        else if (_roll is { Motion: null, Stands: false } roll && now < roll.End)
+        {
+            // A roll under way meets the field as it meets a wall.
+            var at = RollPlace(roll, now);
+            RollTravelled(roll, now);
+            _roll = Tracked(roll, at, now);
+        }
+        for (int i = 0; i < _monsters.Count; i++)
+            if (_monsterLife[i] > 0 && !_dormant[i] && !IsDaemon(i) && Aside(fields, MonsterCell(i, now), MonsterBody(i).ObjectSize) is { } to)
+                sent.AddRange(PutWalkerAt(MonsterId(i), _monsterStates[i].Walk, to, now));
+        foreach (var m in _minions)
+            if (m.Life > 0 && !m.Ridden && Aside(fields, MinionCell(m, now), BodyOf(m.Monster.Variety).ObjectSize) is { } to)
+                sent.AddRange(PutWalkerAt(m.Id, m.Walk, to, now));
+        // His minions that did not make it are brought to him: no way leads there any more.
+        _minionsLeftBehind |= _minions.Any(m => m.Life > 0 && On(sides.Out, MinionCell(m, now)));
+        return sent;
+    }
+
+    // Where a body on ground that a field has taken is put (0x142245270 → 0x142245470): on the line across the field, towards its nearer end first, the
+    // first cell with room for it. Null when it stands well, or when there is none either way.
+    private static (int X, int Y)? Aside(List<Poe2FieldGround> fields, (int X, int Y) at, int objectSize)
+    {
+        bool Room((int X, int Y) c, Poe2FieldGround f) => c.X >= 0 && c.Y >= 0 && c.X < f.Width && c.Y < f.Walk.Length / f.Width
+            && f.Walk[c.Y * f.Width + c.X] is var v && (v >= 5 || v > objectSize);
+        foreach (var f in fields)
+        {
+            if (!f.Covers(at.X, at.Y) || Room(at, f)) continue;
+            foreach (int way in Distance(at, (f.At.X + f.Across.X, f.At.Y + f.Across.Y)) <= Distance(at, (f.At.X - f.Across.X, f.At.Y - f.Across.Y)) ? (int[])[1, -1] : [-1, 1])
+                foreach (var cell in LineCells(at, (at.X + way * f.Across.X, at.Y + way * f.Across.Y)))
+                    if (Room(cell, f)) return cell;
+        }
+        return null;
+    }
 
     private List<byte[]> SetArenaDoors(int boss, BossContextPoe2 ctx, byte state)
     {
@@ -43,8 +165,11 @@ public sealed partial class InstanceSessionPoe2
         if (state == DoorClosed) sent.AddRange(ctx.SetState("door_type", 1));
         foreach (int o in doors)
         {
-            var after = _objects[o] with { TransitionState = state };
+            var field = _arenaFights.GetValueOrDefault(boss) is null && state == DoorClosed ? null : FieldOf(o);
+            var after = _objects[o] with { TransitionState = state, Shut = field is not null && state == DoorClosed };
             sent.AddRange(InPlaceUpdates(o, _objects[o], after));
+            if (after.Shut != _objects[o].Shut) sent.Add(ChestObjectPoe2.BlockageMessage(ServerObjectId(o), after.Shut));
+            field?.Set(after.Shut, FieldGrounds);
             _objects[o] = after;
         }
         return sent;

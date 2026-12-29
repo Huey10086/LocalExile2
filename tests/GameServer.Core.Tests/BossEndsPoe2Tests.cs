@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>What the bosses past Act 1 do beside their moves: where they stand, their quest items, the boss that cannot die,
 /// the groups a GeometryTrigger summons one by one, and the force field of an arena.</summary>
-public class BossEndsPoe2Tests
+public partial class BossEndsPoe2Tests
 {
     const string M = "Metadata/Monsters/", RisenKing = M + "PerennialKingHumanBoss", Rootdredge = M + "TwigMonsters/DredgeFiendShamanBoss",
         TorGul = M + "GiantSnakeSkeletonBoss/GiantSkeletonSnakeBoss_", Beetle = M + "EtchedBeetles/MediumEtchedBeetleSummon",
