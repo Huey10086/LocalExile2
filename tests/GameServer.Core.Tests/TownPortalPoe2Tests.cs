@@ -581,4 +581,41 @@ public class TownPortalPoe2Tests
         }
         Assert.True(deaths > 0);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Competing_hud_and_inventory_portal_inputs_in_one_cast_window_spend_at_most_one_scroll_and_keep_one_portal(bool hudFirst)
+    {
+        string who = "PortalRace" + Guid.NewGuid();
+        var session = Session(who, items: [new SavedItem(Main, 0, 0, Scroll.Hash, 1)]);
+        uint scrollId = session.MainInventory.Single().Id;
+        byte[] useScroll = Convert.FromHexString($"007000{Main:X8}{scrollId:X8}");
+
+        var first = session.Handle(hudFirst ? Create : useScroll, 1.0);
+        Assert.Contains(first, m => Is(m, InstanceSkillsPoe2.ActionStartedId));
+        Assert.Equal(hudFirst ? 1 : 0, session.MainInventory.Sum(e => (int)e.Item.StackSize));
+
+        // Competing route inside the same cast window is refused, spends nothing, and starts no second cast.
+        var second = session.Handle(hudFirst ? useScroll : Create, 1.1);
+        Assert.Empty(second);
+        Assert.Equal(hudFirst ? 1 : 0, session.MainInventory.Sum(e => (int)e.Item.StackSize));
+
+        var sent = Run(session, 1.1, 3.0);
+        Assert.Equal(1, sent.Count(m => Is(m, InstanceProtocolPoe2.CreateObjectId)));
+        var portal = session.TownPortal;
+        Assert.NotNull(portal);
+
+        // A stale/refused inventory use (when already spent) must not replace the active portal.
+        if (!hudFirst)
+        {
+            Assert.Empty(session.Handle(useScroll, 4.0));
+            Assert.Equal(portal, session.TownPortal);
+            Assert.Empty(session.MainInventory);
+        }
+        else
+        {
+            Assert.Equal(1, session.MainInventory.Sum(e => (int)e.Item.StackSize));
+        }
+    }
 }

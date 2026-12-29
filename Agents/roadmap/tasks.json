@@ -1821,8 +1821,8 @@
     "needs": [
       "WORLD-03"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · TownPortalPoe2Tests.Competing_hud_and_inventory_portal_inputs_in_one_cast_window_spend_at_most_one_scroll_and_keep_one_portal (both HUD-first and inventory-first orders) passed (35/35): competing inputs inside one cast window are refused, at most one scroll is spent, only one portal opens, and a refused stale scroll input leaves the active portal intact."
   },
   {
     "id": "WORLD-20",
