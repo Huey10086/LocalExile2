@@ -1246,6 +1246,43 @@ public class EndgamePoe2Tests : SharedState
         Assert.Same(active, Poe2Endgame.OpenOf("Exile"));   // the map stays open: entries are not counted
     }
 
+    [Fact]
+    public void Two_characters_with_equal_atlas_seeds_and_waystones_keep_independent_runs_and_portals()
+    {
+        var saved = new SavedAtlasPoe2(42, []);
+        var stateA = Poe2Endgame.Load("ExileA", saved)!;
+        var stateB = Poe2Endgame.Load("ExileB", saved)!;
+        Assert.Equal(stateA.Seed, stateB.Seed);
+        var node = stateA.Runnable.First(n => n.Area == Blooming.Id);
+        var stone = new Poe2Waystones.MapRun(4, 68, ItemQuantity: 15, ItemRarity: 30, PackSize: 10);
+
+        var actA = Poe2Endgame.Activate("ExileA", node.Id, stone).Map!;
+        var actB = Poe2Endgame.Activate("ExileB", node.Id, stone).Map!;
+        var openA = Poe2Endgame.Entered("ExileA", actA.Hash, actA.Seed, 101)!;
+        var openB = Poe2Endgame.Entered("ExileB", actB.Hash, actB.Seed, 202)!;
+        Assert.NotSame(openA, openB);
+        Assert.Equal((101ul, 202ul), (openA.Instance, openB.Instance));
+
+        var portalA = new Poe2TownPortals.Open(openA.Hash, 101, 200, 200, Hub.Hash);
+        var portalB = new Poe2TownPortals.Open(openB.Hash, 202, 200, 200, Hub.Hash);
+        Poe2TownPortals.Set("ExileA", portalA);
+        Poe2TownPortals.Set("ExileB", portalB);
+        Assert.NotSame(portalA, portalB);
+
+        // Close ExileA's run and portal.
+        Poe2Endgame.Close("ExileA");
+        Poe2TownPortals.Close("ExileA");
+        Assert.Null(Poe2Endgame.OpenOf("ExileA"));
+        Assert.Null(Poe2TownPortals.Of("ExileA"));
+
+        // ExileB's run, assigned instance, and return portal remain completely untouched.
+        Assert.Same(openB, Poe2Endgame.OpenOf("ExileB"));
+        Assert.False(Poe2Endgame.OpenOf("ExileB")!.Completed);
+        Assert.Equal(202ul, Poe2Endgame.OpenOf("ExileB")!.Instance);
+        Assert.Same(portalB, Poe2TownPortals.Of("ExileB"));
+        Poe2TownPortals.Close("ExileB");
+    }
+
     static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
 
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));

@@ -7076,8 +7076,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · EndgamePoe2Tests.Two_characters_with_equal_atlas_seeds_and_waystones_keep_independent_runs_and_portals passed (159/159): activating matching nodes for two characters with equal Atlas seeds and identical waystone stats assigns independent runs, instances, and return portals; completing and closing one character's map and portal leaves the other character's run and portal untouched."
   },
   {
     "id": "ATLAS-25",
