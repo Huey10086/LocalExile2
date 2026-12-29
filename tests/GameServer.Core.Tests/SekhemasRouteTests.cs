@@ -141,7 +141,7 @@ public class SekhemasRouteTests
         Assert.Single(confirmed, packet => packet.SequenceEqual(hint));
         Assert.DoesNotContain(s.Handle(choice, 1.6), packet => packet.SequenceEqual(hint));
         var pending = s.Handle(Chat("/试炼"), 1.7);
-        Assert.Contains(pending, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("职业已确认。再次点击升华祭坛领取两点升华点数。")));
+        Assert.Contains(pending, packet => packet.SequenceEqual(InstanceShopPoe2.ChatLine("The class is confirmed. Click the ascendancy altar again to claim two points.")));
         Click(s, 2);
         Click(s, 3);
         Assert.Equal(2, saved.Enter(reload: true).AscendancyPoints);
