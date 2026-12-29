@@ -106,7 +106,7 @@ public class WarriorStampedePoe2Tests
         {
             var s = Fight(Stampede, 1, 0, [Still(400, 400)]);
             var record = s.PlayerSkills.First(k => k.Id == Slot()).RecordStats!;
-            Assert.Equal(45, Assert.Single(record, r => r.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys["attack_maximum_action_distance_+"])).Value);
+            Assert.Equal(45, Assert.Single(record, r => r.Key == Poe2ActionStatReads100.Keys["attack_maximum_action_distance_+"]).Value);
             Assert.Equal(270, Assert.Single(record, r => r.Key == Poe2AttackTime.MainHandTotalBaseAttackDurationStat).Value);
             Hits(s, 1, 6, 1, aim: (away, 0));
             return s.Walk.Cell(6).X;

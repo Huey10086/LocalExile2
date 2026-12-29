@@ -75,12 +75,15 @@ public class SecondHitsPoe2Tests(ITestOutputHelper output) : SkillSurveyKitPoe2
         }).DistinctBy(r => (r.By, r.Judged))];
     }
 
-    [Fact]
+    [Theory]
+    [InParts(4)]
     [Trait("Speed", "Slow")]
-    public void No_part_of_a_skill_hits_before_what_causes_it()
+    public void No_part_of_a_skill_hits_before_what_causes_it(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
-        var cases = Player().SelectMany(g => new[] { 5, 30 }.Select(cells => (Gem: g, Cells: cells))).ToList();
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        string? file = Environment.GetEnvironmentVariable("Game_POE2_SECOND_HITS") is { Length: > 0 } named ? named : null;
+        if (file is not null && part > 0) return;        // the first part writes the whole
+        var cases = InPartsAttribute.Of(Player().SelectMany(g => new[] { 5, 30 }.Select(cells => (Gem: g, Cells: cells))), part, parts, whole: file is not null);
         var rows = new List<Row>[cases.Count];
         Parallel.For(0, cases.Count, i =>
         {
@@ -91,9 +94,10 @@ public class SecondHitsPoe2Tests(ITestOutputHelper output) : SkillSurveyKitPoe2
         static string Ms(double? s) => s is { } x ? (x * 1000).ToString("0", CultureInfo.InvariantCulture) : "";
         var text = new StringBuilder("skill\teffect\tcells\tby\thit_ms\tcontact_ms\tshot_ms\tarrival_ms\tjudged\n");
         foreach (var r in all) text.Append($"{r.Skill}\t{r.Effect}\t{r.Cells}\t{r.By}\t{Ms(r.Hit)}\t{Ms(r.Contact)}\t{Ms(r.Shot)}\t{Ms(r.Arrival)}\t{r.Judged}\n");
-        if (Environment.GetEnvironmentVariable("Game_POE2_SECOND_HITS") is { Length: > 0 } file) File.WriteAllText(file, text.ToString());
+        if (file is not null) File.WriteAllText(file, text.ToString());
         foreach (var g in all.GroupBy(r => r.Judged.Split(':')[0])) output.WriteLine($"{g.Count()} {g.Key}, {g.Select(r => r.Effect).Distinct().Count()} skills");
-        Assert.True(all.Count(r => r.Judged == "ok") > 100, "too few hits were measured");
+        double ok = all.Count(r => r.Judged == "ok");
+        if ((file is not null ? [ok] : InPartsAttribute.Together(nameof(No_part_of_a_skill_hits_before_what_causes_it), part, parts, ok)) is { } together) Assert.True(together[0] > 100, "too few hits were measured");
         // Rending Dash cuts whom it passes, from its clip's dash_start on, before the contact (0x141c8b270; BlowTimesPoe2Tests).
         // Flicker Strike's action holds all its strikes, each a clip of its own: its first blow is measured in SkillsMonkStrikesPoe2Tests.
         // Stampede's footsteps strike by themselves while she runs, before the slam's contact (0x141e80f50); the slam itself stays judged.

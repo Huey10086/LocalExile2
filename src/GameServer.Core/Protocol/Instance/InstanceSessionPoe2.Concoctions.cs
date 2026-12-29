@@ -27,7 +27,7 @@ public sealed partial class InstanceSessionPoe2
     // The regular poisons of a monster that was hit become necrotic ones: at the same rate, for their whole time again.
     private IEnumerable<byte[]> TransformPoisons(AttackUse use, int i, double now)
     {
-        if (!TakesPoisons(use)) return [];
+        if (!TakesPoisons(use) && use.Gem.Effect.Id != VipersBite) return [];
         var poisons = _spellDots.Where(d => d.Monster == i && d.Until > now && d.Key.StartsWith("poison:", StringComparison.Ordinal)).ToList();
         if (poisons.Count == 0) return [];
         use.Once.PoisonsTaken += poisons.Count;

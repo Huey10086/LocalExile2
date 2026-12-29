@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
         return past < 0 ? _heat : Math.Max(0, _heat - (int)Math.Floor(past / (HeatDecaySeconds * slower)) - 1);
     }
 
-    private void HeatUp(Poe2Gems.Gem bolt, Poe2Gems.Combat? combat, double now)
+    internal void HeatUp(Poe2Gems.Gem bolt, Poe2Gems.Combat? combat, double now)
     {
         const string Most = "maximum_number_of_crossbow_heat_stacks";
         int most = combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault(Most) ?? 0;
@@ -46,15 +46,16 @@ public sealed partial class InstanceSessionPoe2
 
     // The bolt an ammunition gem fires, with its level's values; null when the table has it not.
     private (Poe2Gems.Gem Gem, Poe2Gems.Combat Combat)? BoltOf(uint skillId, Poe2Gems.Shot shot) =>
-        HitDebuffs && GemOf(skillId) is { } own && BoltGem(shot.Id, own.Gem.Quality) is { } bolt && bolt.At(own.Level)?.Combat is { } combat ? (bolt, combat) : null;
+        HitDebuffs && GemOf(skillId) is { } own && BoltGem(shot.Id, own.Gem) is { } bolt && bolt.At(own.Level)?.Combat is { } combat ? (bolt, combat) : null;
 
-    private readonly Dictionary<(string Id, int Quality), Poe2Gems.Gem?> _boltGems = [];
+    private readonly Dictionary<(string Id, int Quality, bool Further), Poe2Gems.Gem?> _boltGems = [];
 
     // The bolt's effect with its ammunition's quality: most of these gems have their quality's stats on it.
-    private Poe2Gems.Gem? BoltGem(string id, int quality)
+    private Poe2Gems.Gem? BoltGem(string id, Poe2Gems.Gem ammunition)
     {
-        if (_boltGems.TryGetValue((id, quality), out var made)) return made;
-        return _boltGems[(id, quality)] = _gemTable.Triggered(id)?.WithQuality(quality);
+        var key = (id, ammunition.Quality, TriggeredQuality && ammunition.FurtherQuality);
+        if (_boltGems.TryGetValue(key, out var made)) return made;
+        return _boltGems[key] = _gemTable.Triggered(id)?.WithQuality(key.Item2, key.Item3);
     }
 
     // The pellets of a burst bolt as the client's (Poe2Projectiles.Burst); null for a bolt without the distribution's stats. Its

@@ -32,7 +32,7 @@ public sealed partial class InstanceSessionPoe2
         registry.Add(MountainFuryPoe2.Effect, new SkillBehaviourPoe2((s, cast) => s.PoundOn(cast)) { Echo = false, WhileMoving = false, Release = (s, cast) => s.StopPounding(cast) });
 
     // The channels that go on in the one action the client has.
-    private static bool IsOneAction(string? key) => key is "CyclonePlayer" or HollowFormEffect or BladeVortexEffect or MountainFuryPoe2.Effect or DuplicityEffect or RampageEffect;
+    private static bool IsOneAction(string? key) => IsCyclone(key) || key is HollowFormEffect or BladeVortexEffect or MountainFuryPoe2.Effect or DuplicityEffect or RampageEffect or ChariotEffect;
 
     private static double UseShare(SkillCastPoe2 cast, string stat) => (cast.Effect?.Sets is [var main, ..] ? main.Stats.GetValueOrDefault(stat) : 0) / 100.0;
 

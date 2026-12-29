@@ -13,7 +13,6 @@ public sealed partial class InstanceSessionPoe2
 {
     private static Poe2Inventory BenchInventory(int row)
     {
-        // The rows of the league's bench and of gem reshaping are 1.0's only; the older client never opens them.
         var slot = InstanceInventoriesPoe2.PlayerDefaults.FirstOrDefault(s => s.Row == row);
         return new(InstanceInventoriesPoe2.InventoryId((byte)row), Math.Max((byte)1, slot.Width), Math.Max((byte)1, slot.Height));
     }

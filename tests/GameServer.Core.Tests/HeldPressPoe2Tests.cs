@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// 2026-12-26 (a key down for 0.1 s).</summary>
 public class HeldPressPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static readonly uint Slot0 = InstanceGemsPoe2.GemSkillId(0);
     static readonly byte[] Release = Convert.FromHexString("01AC00");
 

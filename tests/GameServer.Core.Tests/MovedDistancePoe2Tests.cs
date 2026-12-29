@@ -44,6 +44,45 @@ public class MovedDistancePoe2Tests : SkillSurveyKitPoe2
         SupportProof.Of("Momentum", "support_momentum_distance_travelled_to_gain_momentum", "support_momnetum_damage_+%_final_with_momentum");
     }
 
+    // Shield Charge runs up to the monster and strikes it at the end of that one use, from 40 cells (4 m) and from 15. It is a channel, which
+    // begins before its attack is made.
+    [Fact]
+    public void Momentum_counts_the_run_of_a_shield_charge()
+    {
+        if (!HitSupports) return;
+        int Charge(int cells, string? support)
+        {
+            var s = Armed("Shield Charge", support);
+            double at = WalkBy(s, 5 - cells, 0.5);
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), cells, 0), at);
+            s.Handle(Release, at + 0.02);
+            for (double t = at + 0.03; t < at + 4; t += Frame) s.Tick(t);
+            Assert.True(s.MonsterLife(0) < Many, $"no hit from {cells}");
+            return Many - s.MonsterLife(0);
+        }
+        Assert.Equal(1.4, Charge(40, "Momentum") / (double)Charge(40, null), 2);
+        Assert.Equal(1.0, Charge(15, "Momentum") / (double)Charge(15, null), 2);
+    }
+
+    // "Teleportation does not count towards the distance travelled" (the gem's text): Flicker Strike "teleports to an enemy", here over 40 cells.
+    [Fact]
+    public void Momentum_does_not_count_a_teleport()
+    {
+        if (!HitSupports) return;
+        int Flicker(string? support)
+        {
+            var s = Armed("Flicker Strike", support);
+            double at = WalkBy(s, 5 - 40, 0.5);
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 40, 0), at);
+            s.Handle(Release, at + 0.02);
+            for (double t = at + 0.03; t < at + 4; t += Frame) s.Tick(t);
+            Assert.InRange(s.PlayerCellAt(at + 4).X, 185, 205);   // it was there
+            Assert.True(s.MonsterLife(0) < Many);
+            return Many - s.MonsterLife(0);
+        }
+        Assert.Equal(1.0, Flicker("Momentum") / (double)Flicker(null), 2);
+    }
+
     // Cyclone past the monster: one use, of which the hits after 20 cells deal more.
     [Fact]
     public void Momentum_gives_the_rest_of_a_channel_more_damage()

@@ -30,7 +30,7 @@ public class TrialPathTests
         new Dictionary<ushort, IReadOnlyList<int>>(), [new(12, "A", "A", 1, 1), new(3, "B", "B", 6, 1)],
         new Dictionary<string, int> { [Points] = 2 });
 
-    private static Session Enter(uint? seed = 0, bool relics = false)
+    private static Session Enter(uint? seed = 0, bool relics = false, (int X, int Y)? shut = null, List<string>? log = null)
     {
         var inv = InstanceInventoriesPoe2.InventoryId(0);
         List<SavedItem> items = [new(inv, 0, 0, 18300, 1)];
@@ -55,9 +55,10 @@ public class TrialPathTests
         }
         var s = new Session(new PlayerObjectPoe2(200, 200, Life: 1000, Mana: 100, ClassRow: 1),
             area: new Poe2Areas.Area("Sanctum_1", 110, 22, [], Act: 2), monsters: monsters, quests: Quests, itemTypes: Types,
-            items: items, questFlags: [Held, Running, "SanctumFirstAreaEntered", "SanctumInProgress"], random: new Random(42), trialMode: TrialModePoe2.Encounter)
+            items: items, questFlags: [Held, Running, "SanctumFirstAreaEntered", "SanctumInProgress"], random: new Random(42), trialMode: TrialModePoe2.Encounter,
+            walkable: shut is null ? null : (x, y) => (x, y) != shut)
             { LaterActsTravel = true, TrialChallengesOn = true, SekhemasRewardLanding = (204, 194),
-                TrialExpeditionsOn = true, TrialRooms = rooms, TrialBossEntry = (200, 100) };
+                TrialExpeditionsOn = true, TrialRooms = rooms, TrialBossEntry = (200, 100), TrialLog = log is null ? null : log.Add };
         s.SetUpPassiveRules(Tree, rules: true, ascendancy: true);
         s.Handle(Convert.FromHexString("009A000000000000000000"), 0);
         return s;
@@ -91,6 +92,20 @@ public class TrialPathTests
         }
         else foreach (var p in r.Objectives) Stand(p);
         return now;
+    }
+
+    // The first floor ended without a word when the ground of a goal was closed.
+    [Theory]
+    [InlineData(220, 400, "Sanctum_1 REFUSED, the run ends: room 2 (reach), closed ground at (220, 400); entry (200, 400)")]
+    [InlineData(200, 100, "Sanctum_1 REFUSED, the run ends: the guardian's room, its entry (200, 100) is closed ground")]
+    public void A_floor_that_cannot_be_played_says_which_place_is_closed(int x, int y, string said)
+    {
+        var log = new List<string>();
+        Assert.Equal(-1, Enter(shut: (x, y), log: log).CurrentTrialRoomIndex);
+        Assert.Equal(said, Assert.Single(log));
+        log.Clear();
+        Assert.Equal(0, Enter(shut: (210, 777), log: log).CurrentTrialRoomIndex);
+        Assert.Empty(log);
     }
 
     [Theory]

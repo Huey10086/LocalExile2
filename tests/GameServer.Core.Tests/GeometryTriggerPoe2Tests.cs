@@ -104,15 +104,15 @@ public class GeometryTriggerPoe2Tests : SharedState
     {
         var m = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 0x8004, 150, -3, flags: 0x0408);
         Assert.Equal(
-            "01F9" + "00001075" + "00000000" + "00" + "0000" + "0000010B" + "8004" + "0408" + (Poe2Build.Is100 ? "00000000" : "") + "8096" + "7D",
+            "01F9" + "00001075" + "00000000" + "00" + "0000" + "0000010B" + "8004" + "0408" + "00000000" + "8096" + "7D",
             Convert.ToHexString(m));
         // A target object sets flag 0x20 and puts its id before the location.
         var aimed = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 1, 0, 0, targetObjectId: 0x1000);
         Assert.Equal("0020", Convert.ToHexString(aimed, 19, 2));
-        Assert.Equal("00001000", Convert.ToHexString(aimed, Poe2Build.Is100 ? 25 : 21, 4));
+        Assert.Equal("00001000", Convert.ToHexString(aimed, 25, 4));
         // Where it starts: flag 0x2000, two compact ints before the list (0x14246bd11).
-        var from = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 1, 150, -3, data: Poe2Build.Is100 ? [7] : null, start: (-3, 150));
-        Assert.Equal(Poe2Build.Is100 ? "2200" + "00000000" + "7D8096" + "800001" + "07000000" + "80967D" : "2000" + "7D8096" + "80967D", Convert.ToHexString(from, 19, from.Length - 19));
+        var from = InstanceSkillsPoe2.TriggeredAction(0x1075, 0x10b, 1, 150, -3, data: [7], start: (-3, 150));
+        Assert.Equal("2200" + "00000000" + "7D8096" + "800001" + "07000000" + "80967D", Convert.ToHexString(from, 19, from.Length - 19));
     }
 
     // ---- Beira's targeted spikes on the boss framework ----------------------------------------------------------------
@@ -187,15 +187,14 @@ public class GeometryTriggerPoe2Tests : SharedState
             Assert.All(spikes, m => Assert.Contains("08" + "03000000" + "00000000" + "00000000", Convert.ToHexString(m)));
             Assert.DoesNotContain(sent, m => m[0] == 0x01 && m[1] == 0xcd);
             sent.AddRange(Run(session, 2.05, 7));
-            Assert.Equal(18, sent.Count(CreatesSpike));              // the sign, the spike, its withering
-            Assert.Equal(6, sent.Count(m => CreatesSpike(m) && Convert.ToHexString(m).Contains("08" + "01000000" + "00000000" + "0000803F")));
+            Assert.Equal(6, sent.Count(CreatesSpike));               // one object each, from the sign to its withering (BossesRecordedPoe2Tests)
             // The first spike stands on the player's cell: Positioned's x, y follow the type and the blob's length.
             var first = spikes[0];
             int blob = 17 + 1;                                       // after the type: the compact blob length
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 2)));   // the blob is little-endian
             Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(first.AsSpan(blob + 6)));
             Assert.Contains(sent, m => m[0] == 0x01 && m[1] == 0xcd);  // its hit at the clip's contact
-            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // each stage goes
+            Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // each goes at its end
         }
         finally { Act1BossScripts.SpawnedObjects = previous; }
     }

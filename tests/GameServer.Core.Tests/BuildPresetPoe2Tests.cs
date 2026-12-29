@@ -31,19 +31,6 @@ public class BuildPresetPoe2Tests
         Assert.Equal(5, arrow.GetProperty("supports").GetArrayLength());
     }
 
-    static bool InBag(GameServer.Core.Accounts.SavedItem i) => i.InventoryId == InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
-    static string Worn(PresetWorldPoe2.Saved s) => string.Join(" ", s.Items.Where(i => !InBag(i)).Select(i => $"{i.InventoryId}:{i.X}:{i.TypeHash}").Order());
-    static string BotPreset(string name) => File.ReadAllText(Path.Combine(PresetWorldPoe2.Folder, "tests", "GameServer.Core.Tests", "Data", "Presets", name + ".json"));
-
-    static void WithUniques(Action test)
-    {
-        if (!PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
-        var before = (Poe2Uniques.Current, Poe2ModSkills.Current, Poe2UniqueJewels.Current);
-        (Poe2Uniques.Current, Poe2ModSkills.Current, Poe2UniqueJewels.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills, Poe2UniqueJewels.Load(PresetWorldPoe2.Table("unique-jewels.json")));
-        try { test(); }
-        finally { (Poe2Uniques.Current, Poe2ModSkills.Current, Poe2UniqueJewels.Current) = before; }
-    }
-
     [Fact]
     public void A_preset_with_a_wrong_part_names_it()
     {
@@ -61,7 +48,6 @@ public class BuildPresetPoe2Tests
     [InlineData(new[] { 12, 4, 5 }, 6)]         // a projectile spell
     public void Gear_adds_levels_to_the_gems_whose_tags_it_names(int[] tags, int levels)
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var stats = new Dictionary<string, int> { ["attack_skill_gem_level_+"] = 2, ["projectile_skill_gem_level_+"] = 6, ["minion_skill_gem_level_+"] = 4 };
         Assert.Equal(levels, Poe2SkillKinds.GemLevelsAdded(stats, tags));
     }
@@ -103,7 +89,7 @@ public class BuildPresetPoe2Tests
     [Fact]
     public void A_gems_supports_count_from_the_moment_the_character_enters()
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         string Damage(string supports)
         {
             var session = PresetWorldPoe2.Made(DamageOrderPoe2Tests.Archer(27, DamageOrderPoe2Tests.Mod(49237, 11, 15), supports: supports), 88).Session;

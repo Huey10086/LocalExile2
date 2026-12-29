@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 /// and by the amount it says; Data/item-stat-marks-jewellery.tsv names the test of each.</summary>
 public class SocketableRulesPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);
     static (InstanceSessionPoe2 S, double At) World(params (string, int)[] stats) => Bench.Enter(Bench.Plain with { Weapon = Bench.BaseOf(5) }, Stats(stats));

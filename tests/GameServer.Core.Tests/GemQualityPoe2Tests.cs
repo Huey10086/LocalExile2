@@ -24,6 +24,19 @@ public class GemQualityPoe2Tests
         Assert.Same(plain, plain.WithQuality(0));
     }
 
+    // 20 % more area by the second quality: 9 % more radius, the root cut to a whole percent as the client cuts it.
+    [Theory]
+    [InlineData("Enfeeble")]
+    [InlineData("Thunderstorm")]
+    [InlineData("Snap")]
+    [InlineData("Leap Slam")]
+    public void A_skills_own_area_from_quality_widens_it(string name)
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        double Wide(Poe2Gems.Gem gem) => SupportsPoe2.Modifiers(gem, []).RadiusMultiplier;
+        Assert.Equal((1, 1, 1.09), (Wide(Gem(name)), Wide(Gem(name).WithQuality(20)), Wide(Gem(name).WithQuality(20, further: true))));
+    }
+
     [Fact]
     public void The_quality_of_the_builds_gems_is_saved_and_comes_back()
     {

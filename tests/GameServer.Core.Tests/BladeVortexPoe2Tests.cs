@@ -73,20 +73,19 @@ public class BladeVortexPoe2Tests
         Assert.Equal(0, Lost(s, 1));
     }
 
-    // One blade, the channel let go: it goes on until its hits are used up, 5 of them at the first level and 8 at the last; a hit on a
+    // One blade, the channel let go: it goes on until its hits are used up, 6 of them at the first level and 9 at the last; a hit on a
     // normal or magic monster takes 0.35 of one.
     [Theory]
     [Trait("Confirms", Vortex)]
-    [InlineData(1, MonsterRarity.Unique, 5, 6)]
-    [InlineData(20, MonsterRarity.Unique, 8, 9)]
-    [InlineData(1, MonsterRarity.Normal, 15, 40)]
-    [InlineData(20, MonsterRarity.Normal, 23, 45)]
-    [InlineData(20, MonsterRarity.Magic, 23, 45)]
-    [InlineData(20, MonsterRarity.Rare, 8, 9)]
-    public void A_blade_lasts_for_its_hits(int level, MonsterRarity rarity, int on100, int on101)
+    [InlineData(1, MonsterRarity.Unique, 6)]
+    [InlineData(20, MonsterRarity.Unique, 9)]
+    [InlineData(1, MonsterRarity.Normal, 40)]
+    [InlineData(20, MonsterRarity.Normal, 45)]
+    [InlineData(20, MonsterRarity.Magic, 45)]
+    [InlineData(20, MonsterRarity.Rare, 9)]
+    public void A_blade_lasts_for_its_hits(int level, MonsterRarity rarity, int hits)
     {
         if (!Ready) return;
-        int hits = ClientNumbers.By(on100, on101);
         var s = World(level, 1, Still(245, 200), Still(214, 200, rarity: rarity));
         double until = Began + Period * 1.2;
         Use(s, 1, until, 5, hold: Began - 1 + Period * 1.1);

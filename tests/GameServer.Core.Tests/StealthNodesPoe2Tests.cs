@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 public class StealthNodesPoe2Tests
 {
     const string Shades = "ShadowAssaultPlayer", Tool = "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1";
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);
 
     static Bench.Scene Of(double? roll, IReadOnlyList<Bench.Target> targets, params (string Stat, int Value)[] stats) =>

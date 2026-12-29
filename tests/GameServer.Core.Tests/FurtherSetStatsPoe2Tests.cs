@@ -13,7 +13,7 @@ public class FurtherSetStatsPoe2Tests(ITestOutputHelper output)
 {
     static bool Ready => PresetWorldPoe2.Ready;
     static IEnumerable<Poe2Gems.Gem> Further => PresetWorldPoe2.Gems.Gems.Where(g => g.Kind != Poe2Gems.SupportKind && g.Effect.Sets is { Count: > 1 });
-    static readonly Dictionary<uint, string> Names = Poe2StatSetKeys100.ByName.ToDictionary(k => Poe2Build.Stat(k.Value), k => k.Key);
+    static readonly Dictionary<uint, string> Names = Poe2StatSetKeys100.ByName.ToDictionary(k => k.Value, k => k.Key);
 
     static GrantedSkillPoe2? Record(Poe2Gems.Gem gem, int level) => gem.At(level) is null ? null : InstanceGemsPoe2.Skill(gem, level, 0);
 
@@ -128,6 +128,32 @@ public class FurtherSetStatsPoe2Tests(ITestOutputHelper output)
             && SupportsPoe2.Modifiers(gem, [(g, 1)], null).Stat("support_fast_forward_detonation_time_+%_final") < 0);
         int less = SupportsPoe2.Modifiers(gem, [(support, 1)], null).Stat("support_fast_forward_detonation_time_+%_final");
         Assert.Equal(ms * (100 + less) / 100, Read(InstanceGemsPoe2.Skill(gem, 1, 0, supports: [(support, 1)])!, 0, "grenade_fuse_duration"));
+    }
+
+    // What the client's projectile asks at each touch (0x141d13d80, 0x141d162c0), by the keys of 1.0.1's stat table.
+    [Theory]
+    [InlineData("ExplosiveGrenadePlayer")]
+    [InlineData("FlashGrenadePlayer")]
+    [InlineData("OilGrenadePlayer")]
+    [InlineData("ToxicGrenadePlayer")]
+    [InlineData("ShockGrenadePlayer")]
+    [InlineData("SulphiteGrenadePlayer")]
+    public void A_grenades_record_says_that_it_bounces_and_Adhesive_Grenades_that_it_does_not_off_the_ground(string id)
+    {
+        if (!Ready) return;
+        const uint grenade = 0x4c11, bounces = 0x4550, sticks = 0x5018;
+        var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == id);
+        var alone = InstanceGemsPoe2.Skill(gem, 1, 0)!;
+        Assert.Equal((1, 1, 0), (Read(alone, 0, grenade), Read(alone, 0, bounces), Read(alone, 0, sticks)));
+        var adhesive = PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Adhesive Grenades I");
+        Assert.Equal(1, Read(InstanceGemsPoe2.Skill(gem, 1, 0, supports: [(adhesive, 1)])!, 0, sticks));
+        Assert.Equal(0, Read(InstanceGemsPoe2.Skill(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "LightningArrowPlayer"), 1, 0)!, 0, grenade));
+        try
+        {
+            Poe2SkillRecordStats.GrenadeBounce = false;
+            Assert.Equal(0, Read(InstanceGemsPoe2.Skill(gem, 1, 0)!, 0, bounces));
+        }
+        finally { Poe2SkillRecordStats.GrenadeBounce = true; }
     }
 
     [Fact]

@@ -36,7 +36,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!HitDebuffs || gem.Effect.Id is not (SpiralVolley or RainOfArrows or WindSerpents) || ConsumesNoCharges(skillId)) return 0;
         _stormMessages.AddRange(ConsumeCharges(ChargeTypePoe2.Frenzy, gem.Effect.Id == RainOfArrows ? 1 : int.MaxValue, now, out int taken, GemModifiers(skillId).Stat(KeepsCharges)));
-        return taken;
+        return ChargeBenefit(ChargeTypePoe2.Frenzy, taken, skillId);
     }
 
     private static double SpiralMore(AttackUse use) => use.SpiralCharges <= 0 ? 1

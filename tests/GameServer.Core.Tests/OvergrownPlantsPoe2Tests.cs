@@ -102,6 +102,28 @@ public class OvergrownPlantsPoe2Tests
         Assert.Equal((true, false), (reaches, not));
     }
 
+    // "{0}% chance for Plants to Overgrow when entering your Presence": a plant out of it turns when the player comes near, and is asked once.
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(1, false)]
+    public void A_plant_overgrows_as_it_enters_the_presence(int chance, bool grows)
+    {
+        if (!East.Ready) return;
+        var s = East.InFight(Vine, 20, 1);
+        s.BonusPlayerStats["presence_area_+%"] = -100;    // of its own it is wider than the arrow flies
+        East.Use(s, 1, 3, x: 30, monsters: 0);
+        Assert.Single(s.VinePlants);
+        s.BonusPlayerStats["chance_%_for_plants_to_overgrow_when_entering_your_presence"] = chance;
+        for (double t = 3; t < 3.5; t += 0.05) s.Tick(t);
+        Assert.Equal(0, s.OvergrownVinePlants);
+        s.BonusPlayerStats.Remove("presence_area_+%");
+        for (double t = 3.5; t < 4; t += 0.05) s.Tick(t);
+        Assert.Equal(grows ? 1 : 0, s.OvergrownVinePlants);
+        s.BonusPlayerStats["chance_%_for_plants_to_overgrow_when_entering_your_presence"] = 100;
+        for (double t = 4; t < 4.5; t += 0.05) s.Tick(t);
+        Assert.Equal(grows ? 1 : 0, s.OvergrownVinePlants);          // met already
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]

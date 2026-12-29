@@ -143,20 +143,21 @@ public class SpiritTriggersPoe2Tests : SpiritKitPoe2
     // Power: 5), each of a unique one's (20).
     [Theory]
     [Trait("Confirms", "SiphonElementsPlayer")]
-    [InlineData(MonsterRarity.Rare, 0.25)]
-    [InlineData(MonsterRarity.Unique, 1)]
-    public void Siphon_Elements_counts_the_Power_of_a_frozen_enemy(MonsterRarity rarity, double chance)
+    [InlineData(MonsterRarity.Rare, "Cold", 0.25)]
+    [InlineData(MonsterRarity.Rare, "Lightning", 0.05)]
+    [InlineData(MonsterRarity.Rare, "Fire", 0.05)]
+    [InlineData(MonsterRarity.Unique, "Cold", 1)]
+    [InlineData(MonsterRarity.Unique, "Lightning", 0.05)]
+    [InlineData(MonsterRarity.Unique, "Fire", 0.05)]
+    public void Siphon_Elements_counts_the_Power_of_a_frozen_enemy(MonsterRarity rarity, string element, double expected)
     {
         if (!Ready) return;
         const int Hits = 2000;
-        foreach (var (type, expected) in new[] { (Poe2DamageType.Cold, chance), (Poe2DamageType.Lightning, 0.05), (Poe2DamageType.Fire, 0.05) })
-        {
-            var s = Fight("SparkPlayer", 1, "SiphonElementsPlayer", 1, null, null, Still(300, 1_000_000, rarity));
-            s.CombatRandom = new Random(27491293);
-            for (int n = 0; n < Hits; n++) Afflict(s, type, 200, 100.0 * (n + 1));
-            double spread = 4 * Math.Sqrt(expected * (1 - expected) / Hits);
-            Assert.InRange(s.Remnants.Count / (double)Hits, expected - spread, expected + spread);
-        }
+        var s = Fight("SparkPlayer", 1, "SiphonElementsPlayer", 1, null, null, Still(300, 1_000_000, rarity));
+        s.CombatRandom = new Random(27491293);
+        for (int n = 0; n < Hits; n++) Afflict(s, Enum.Parse<Poe2DamageType>(element), 200, 100.0 * (n + 1));
+        double spread = 4 * Math.Sqrt(expected * (1 - expected) / Hits);
+        Assert.InRange(s.Remnants.Count / (double)Hits, expected - spread, expected + spread);
     }
 
     // "... on Igniting a non-Ignited target", "... on Shocking a non-Shocked target": hits that follow while it still has the ailment leave nothing.
@@ -211,7 +212,7 @@ public class SpiritTriggersPoe2Tests : SpiritKitPoe2
             Assert.Equal(0, s.MonsterLife(0));
             if (s.MonsterSpellDot(1) > 0) { Assert.Equal(far - 1, Math.Max(reach, 7)); reach = far; }
         }
-        Assert.InRange(reach - radius * 10 / 10.87, -1, 1);                     // the enemies stand on whole cells
+        Assert.InRange(reach - radius, -1, 1);                     // the enemies stand on whole cells
     }
 
     [Theory]

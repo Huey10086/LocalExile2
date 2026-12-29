@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (use.Count <= StagSet || set >= StagSet || use.Id(0) != StagStrikes) return [];
         if (use.Id(set) == StagFinal)
-            return MonsterTargetable(i, now) ? ExposeMonster(i, ExposureSeconds, now, use.Value(set, "all_exposure_on_hit_magnitude")) : [];
+            return MonsterTargetable(i, now) ? ExposeMonster(i, ExposureSeconds, now, use.Value(set, "all_exposure_on_hit_magnitude"), skillId: use.SkillId) : [];
         var a = SpellAilmentOf(i);
         if (now >= a.ShockUntil) return [];
         RunStags(use, i, use.Value(0, "primal_strikes_number_of_stags"), stampede: false, now);

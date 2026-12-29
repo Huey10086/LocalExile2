@@ -21,7 +21,11 @@ public sealed partial class InstanceSessionPoe2
 {
     // Neither variety has GrantedEffects: they do nothing but what their gem holds. This only says from where they do it.
     private static Poe2Monsters.Attack? AttackOf(Minion m) => m.Monster.Attack
-        ?? (m.Magus ? new Poe2Monsters.Attack(0, 0, 1000, Math.Max(1, m.Monster.Variety?.MaximumAttackDistance ?? 1), 0, 0) : null);
+        ?? (m.Magus ? new Poe2Monsters.Attack(0, 0, 1000, Math.Max(1, m.Monster.Variety?.MaximumAttackDistance ?? 1), 0, 0)
+        : IsCasterSpectre(m) ? new Poe2Monsters.Attack(0, 0, 1000, (int)m.Monster.Kit!.Moves.Where(x => x.SkillId == m.Monster.Kit.RangedSkillId || Poe2MonsterSkills.SpectreSpell(x)).Min(x => x.MaxCells), 0, 0) : null);
+
+    // A spectre without an attack of its own: its spells are all it does (SpectreActs), its everyday bolt among them.
+    private static bool IsCasterSpectre(Minion m) => m is { Companion: false, Monster: { Attack: null, Variety.Spectre: not 0, Kit: { } kit } } && kit.Moves.Any(Poe2MonsterSkills.SpectreSpell);
 
     // SupportDemonMagusPlayer's ActiveSkillTypes, allowed and excluded.
     private static bool FitsMagus(Poe2Gems.Effect e) => e.Is("Spell") && !e.Is("InbuiltTrigger") && !e.Is("CreatesMinion") && !e.Is("Meta") && !e.Is("HasUsageCondition")
@@ -166,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
         var rolled = part.Hit.Select(h => (h.Type, Amount: (double)Roll((h.Minimum, h.Maximum)))).Where(h => h.Amount > 0).ToList();
         if (rolled.Count == 0) return [];
         var parts = DamagePoe2.From(t => rolled.Where(r => TypeOf(r.Type) == t).Sum(r => r.Amount));
-        if (c.Cast.Gem is { } gem) parts = SupportsPoe2.Modifiers(gem, c.Cast.Supports).Apply(parts, conditions: MinionHitConditions(m, i, now), pierced: _hitPierced);
+        if (c.Cast.Gem is { } gem) parts = SupportsPoe2.Modifiers(gem, c.Cast.Supports).Apply(parts, conditions: MinionHitConditions(m, i, now), pierced: _hitPierced, area: part.Flags.Contains("is_area_damage"));
         return CompanionDeals(m, parts, i, ((int)from.X, (int)from.Y), SpellHitFlags(rolled.Select(r => r.Type).Distinct()), now);
     }
 

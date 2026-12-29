@@ -6,7 +6,7 @@ namespace GameServer.Core.Tests;
 /// IgnoredStats, and its own on top.</summary>
 public class FurtherStatSetsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && PresetWorldPoe2.Gems.Gems.Any(g => g.Effect.Sets?.Any(s => s.Ignores.Count > 0) == true);
+    static bool Ready => PresetWorldPoe2.Ready && PresetWorldPoe2.Gems.Gems.Any(g => g.Effect.Sets?.Any(s => s.Ignores.Count > 0) == true);
 
     static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect && g.Kind == Poe2Gems.SkillKind);
 

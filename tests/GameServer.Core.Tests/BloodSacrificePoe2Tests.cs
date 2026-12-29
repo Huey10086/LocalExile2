@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class BloodSacrificePoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const uint OnDagger = 0x80C00000;
 
     static InstanceSessionPoe2 Pledge(int itemLevel, bool grants, params (int X, int Y)[] at)

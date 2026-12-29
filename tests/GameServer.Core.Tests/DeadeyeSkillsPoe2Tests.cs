@@ -200,8 +200,8 @@ public class DeadeyeSkillsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         var sent = new List<byte[]>();
         Shoot(s, "Lightning Rod", 0, (230, 200), 1);
         for (double t = 1; t <= 3; t += 0.02) sent.AddRange(s.Tick(t));
-        // One task: 0xac4e, no name, ProjectileOverrides row 27 (FourQuiver11Arrow, the preset's Visceral Quiver), 1.
-        byte[] arrow = [1, .. BitConverter.GetBytes(SkillObjectPoe2.ArrowTask), .. BitConverter.GetBytes(SkillObjectPoe2.NoName), .. BitConverter.GetBytes(27), 1];
+        // One task: 0xac4e, the name the beams of chaining lightning look for, ProjectileOverrides row 27 (FourQuiver11Arrow, the preset's Visceral Quiver), 1.
+        byte[] arrow = [1, .. BitConverter.GetBytes(SkillObjectPoe2.ArrowTask), .. BitConverter.GetBytes(SkillObjectPoe2.RodName), .. BitConverter.GetBytes(27), 1];
         Assert.Equal(s.LightningRods.Count, sent.Count(m => m[0] == 2 && m[1] == 0xf7 && Has(m, arrow)));
 
         sent.Clear();
@@ -545,7 +545,7 @@ public class DeadeyeSkillsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Lightning_arrows_record_tells_the_client_how_many_beams_and_how_far()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var s = PresetWorldPoe2.InWorld(Life, (225, 200));
         var stats = s.PlayerSkills.Single(k => k.Id == PresetWorldPoe2.Skill("Lightning Arrow")).SkillStats!;
         Assert.True(stats.Single(x => x.Key == InstanceGemsPoe2.BeamTargetsStat).Value > 0);
@@ -621,8 +621,8 @@ public class DeadeyeSkillsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         if (!PresetWorldPoe2.Ready) return;
         // The preset's Lightning Arrow has the support, its Bow Shot has not: the record the client walks by says so.
         var s = PresetWorldPoe2.InWorld(Life, (230, 200));
-        Assert.Equal(30, s.RecordStat(PresetWorldPoe2.Skill("Lightning Arrow"), Protocol.Poe2Build.Stat(0x5495)));
-        Assert.Equal(0, s.RecordStat(PresetWorldPoe2.Skill("Bow Shot"), Protocol.Poe2Build.Stat(0x5495)));
+        Assert.Equal(30, s.RecordStat(PresetWorldPoe2.Skill("Lightning Arrow"), 0x5498u));
+        Assert.Equal(0, s.RecordStat(PresetWorldPoe2.Skill("Bow Shot"), 0x5498u));
         SupportProof.Of("Deliberation", final);
     }
 
@@ -773,11 +773,11 @@ public class DeadeyeSkillsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public void Every_skills_record_has_what_the_client_reads_without_a_check()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         // Without the art's stats the client's Tornado Shot, Toxic Growth, Explosive Spear and Storm Lance read through a
         // null; without the divisors Temper Weapon and Thrashing Vines divide by 0. Either ends the client.
-        uint Modular = Protocol.Poe2Build.Stat(0x4523), Arrows = 0x35b, Spears = Protocol.Poe2Build.Stat(0x4522), Spread = Protocol.Poe2Build.Stat(0x42b9);
-        var divisors = new Dictionary<string, uint> { ["imbue_weapon_max_exerts"] = Protocol.Poe2Build.Stat(0x53f2), ["awakened_forest_spawn_vines_per_X%_cast_time"] = Protocol.Poe2Build.Stat(0x570b) };
+        uint Modular = 0x4524u, Arrows = 0x35b, Spears = 0x4523u, Spread = 0x42bau;
+        var divisors = new Dictionary<string, uint> { ["imbue_weapon_max_exerts"] = 0x53f5u, ["awakened_forest_spawn_vines_per_X%_cast_time"] = 0x570cu };
         Assert.Equal(divisors.Keys, Poe2SkillRecordStats.DivisorStats);
         int arrows = 0, spears = 0;
         var divided = new HashSet<string>();

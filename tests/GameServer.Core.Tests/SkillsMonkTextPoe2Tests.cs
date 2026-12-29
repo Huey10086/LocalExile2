@@ -94,16 +94,16 @@ public class SkillsMonkTextPoe2Tests
     {
         if (!Ready) return;
         const string id = "FallingThunderPlayer";
-        // Past the cone, one behind the other.
+        // Past the cone, one behind the other; aimed within its own distance, or she would go up to them (the moving clip).
         InstanceSessionPoe2 Charged(int seed, params Poe2Monster[] monsters)
         {
             var s = Fight([id], level, seed, 0, monsters);
             Charge(s, 1, 0.9);
             return s;
         }
-        Assert.Equal([0, 1, 2], Use(Charged(1, Still(250, 200), Still(256, 200), Still(262, 200)), 1, 4, x: 30, monsters: 3).Select(l => l.Monster).Distinct().Order());
+        Assert.Equal([0, 1, 2], Use(Charged(1, Still(250, 200), Still(256, 200), Still(262, 200)), 1, 4, x: 12, monsters: 3).Select(l => l.Monster).Distinct().Order());
         IsOfType("lightning", Data(id, level, 1, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
-            (seed, at) => Use(Charged(seed, at(250, 200)), 1, 4, x: 30, monsters: 1)[0].Life);
+            (seed, at) => Use(Charged(seed, at(250, 200)), 1, 4, x: 12, monsters: 1)[0].Life);
     }
 
     [Theory]
@@ -249,12 +249,13 @@ public class SkillsMonkTextPoe2Tests
 
     [Theory]
     [Trait("Speed", "Slow")]
-    [InlineData("IceStrikePlayer", "cold", 2)]
-    [InlineData("TempestFlurryPlayer", "lightning", 3)]
-    public void The_final_strike_converts_its_own_share_and_takes_its_own_time(string id, string type, int last)
+    [InlineData("IceStrikePlayer", "cold", 2, 1)]
+    [InlineData("IceStrikePlayer", "cold", 2, 20)]
+    [InlineData("TempestFlurryPlayer", "lightning", 3, 1)]
+    [InlineData("TempestFlurryPlayer", "lightning", 3, 20)]
+    public void The_final_strike_converts_its_own_share_and_takes_its_own_time(string id, string type, int last, int level)
     {
         if (!Ready) return;
-        foreach (int level in new[] { 1, 20 })
         {
             int final = Data(id, level, 0, "statset_index_for_final_animation_combo_index");
             IsOfType(type, Data(id, level, final, $"active_skill_base_physical_damage_%_to_convert_to_{type}"), (seed, at) => Part(Fight([id], level, seed, 0, at(206, 200)), last).Life);
@@ -422,8 +423,10 @@ public class SkillsMonkTextPoe2Tests
         // A threshold against which the hits' own chance is about a sixth, so that twice that is far from certain.
         int threshold = (int)(Mean(k => Hit(k, 1_000_000).Lightning, 20) * Poe2CombatRules.ShockChanceMultiplier / 100 * 6);
         const int Hits = 600;
-        double expected = Mean(k => Hit(k, threshold).Lightning, Hits) / threshold * Poe2CombatRules.ShockChanceMultiplier / 100 * more;
-        double found = Mean(k => Hit(k, threshold).Shocks ? 1 : 0, Hits);
+        var hits = new (bool Shocks, double Lightning)[Hits + 1];                 // both are asked of the same hits
+        Parallel.For(1, Hits + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, k => hits[k] = Hit(k, threshold));
+        double expected = Mean(k => hits[k].Lightning, Hits) / threshold * Poe2CombatRules.ShockChanceMultiplier / 100 * more;
+        double found = Mean(k => hits[k].Shocks ? 1 : 0, Hits);
         Assert.InRange(expected, 0.15, 0.6);
         Assert.InRange(found / expected, 0.8, 1.2);
     }
@@ -452,9 +455,10 @@ public class SkillsMonkTextPoe2Tests
         Assert.True(pushed > 0);
         Assert.Equal(0, still);
         Assert.Equal((false, true), (shocked, control));
-        // Only the physical part of a hit takes the physical damage's more of stun, and the two convert differently.
+        // Only the physical part of a hit takes the physical damage's more of stun, its cold part builds up none, and the two convert differently.
         const string Convert = "active_skill_base_physical_damage_%_to_convert_to_";
-        double Physical(string gem) => 1 + (StunPoe2.PlayerPhysicalMore - 1) * (1 - Gem(gem).Effect.Sets![0].Stats.Where(x => x.Key.StartsWith(Convert)).Sum(x => x.Value) / 100.0);
+        double Physical(string gem) => 1 + (StunPoe2.PlayerPhysicalMore - 1) * (1 - Gem(gem).Effect.Sets![0].Stats.Where(x => x.Key.StartsWith(Convert)).Sum(x => x.Value) / 100.0)
+            - Gem(gem).Effect.Sets![0].Stats.GetValueOrDefault(Convert + "cold") / 100.0;
         double more = (1 + Data(id, level, 0, "active_skill_hit_damage_stun_multiplier_+%_final") / 100.0) * Physical(id) / Physical(other);
         Assert.InRange(Mean(k => Of(id, k).Stun) / Mean(k => Of(other, k).Stun), more * 0.93, more * 1.07);
     }

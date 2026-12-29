@@ -109,7 +109,7 @@ public static class TrapsPoe2
         seconds >= waveSeconds ? 1 : 1 - Math.Pow(1 - Math.Max(0, seconds) / waveSeconds, 3);
 
     // The first of the client's 250 points in a unit circle (0x1433d5110).
-    private static readonly (float X, float Y)[] Points =
+    internal static readonly (float X, float Y)[] Points =
     [
         (-0.0305888f, 0.0104133f), (0.0210114f, -0.0792466f), (0.0309257f, 0.0779581f), (0.104163f, -0.0326371f),
         (-0.0926745f, -0.0728442f), (0.138432f, 0.0563446f), (-0.143894f, 0.102051f), (0.0931148f, 0.152736f),
@@ -153,11 +153,12 @@ public static class TrapsPoe2
 public sealed partial class InstanceSessionPoe2
 {
     // Planned: Calculated Traps, which no enemy sets off. EndsAfter: Delayed Reaction, the seconds after it is armed at which it goes off by
-    // itself; an enemy sets such a one off only the moment it is armed. ArmDelay includes Controlled Hazard. Rearm: the chance left, in percent.
-    private sealed record Trap(uint SkillId, TrapsPoe2.Detonation Detonation, (int X, int Y) Cell, double ArmedAt, bool Planned)
+    // itself; an enemy sets such a one off only the moment it is armed. TrapArming includes Controlled Hazard. Rearm: the chance left, in percent.
+    internal sealed record Trap(uint SkillId, TrapsPoe2.Detonation Detonation, (int X, int Y) Cell, double ArmedAt, bool Planned)
     {
         public double EndsAfter { get; init; }
-        public double ArmDelay { get; init; }
+        public double Waits { get; init; }
+        public double Arming { get; init; } = TrapsPoe2.ArmingSeconds;
         public int Rearm { get; init; }
         public double RearmSeconds { get; init; }
         public uint Rearmed { get; init; }
@@ -182,7 +183,7 @@ public sealed partial class InstanceSessionPoe2
         public (uint Skill, ushort Action, ushort Sequence)? Shown;      // the client's action, for its own messages (0x30e)
     }
 
-    private readonly List<Trap> _traps = [];
+    internal readonly List<Trap> _traps = [];
     private readonly List<TrapWave> _trapWaves = [];
 
     private sealed record TrapBomb(AttackUse Use, (int X, int Y) Cell, double Burst, double DetonatedFrom);
@@ -218,14 +219,11 @@ public sealed partial class InstanceSessionPoe2
         {
             var m = skill == use.SkillId ? use.Modifiers : GemModifiers(skill);   // Weaver's Trap throws others with their own supports
             // "Hazards cannot be triggered for {0} seconds after being created": on top of the arming (0x141ed1980).
-            const string arming = "trap_arming_duration_+%";
-            int change = m.Stat(arming) + (Poe2PassiveStats.Enabled ? PassiveStatBag().GetValueOrDefault(arming) : 0);
-            double delay = TrapsPoe2.ArmingSeconds * Math.Max(0, 1 + change / 100.0)
-                + m.Stat("hazards_cant_trigger_x_seconds_after_creation");
-            _traps.Add(new(skill, detonation, cell, t + TrapsPoe2.FlightSeconds(Distance(from, cell)) + delay,
+            double waits = m.Stat("hazards_cant_trigger_x_seconds_after_creation");
+            _traps.Add(new(skill, detonation, cell, t + TrapsPoe2.FlightSeconds(Distance(from, cell)) + TrapArming(m) + waits,
                 m.Stat("support_planned_trap_cannot_be_triggered_by_enemies") != 0)
             {
-                ArmDelay = delay, Sequence = use.Sequence,
+                Arming = TrapArming(m), Waits = waits, Sequence = use.Sequence,
                 Detection = TrapsPoe2.DetectionOf(m.Stat("trap_detonation_radius_+%") + PassiveStatBag().GetValueOrDefault("trap_detonation_radius_+%")),
                 LandsAt = t + TrapsPoe2.FlightSeconds(Distance(from, cell)), Legs = m.Stat("traps_have_legs") != 0 ? (cell.X, cell.Y) : null,
                 EndsAfter = m.Stat("hazards_trigger_at_end_of_duration_instead") != 0
@@ -237,6 +235,14 @@ public sealed partial class InstanceSessionPoe2
             });
             if (_traps.Count > TrapsAllowed(t)) _traps.RemoveAt(0);
         }
+    }
+
+    // virtual_trap_arming_duration_ms (0x142843156): the base times one sum, "{0}% increased Trap Detonation Time" and the skill's detonation time.
+    private double TrapArming(SkillModifiers m)
+    {
+        int more = m.Stat("skill_detonation_time_+%");
+        if (Poe2PassiveStats.Enabled) more += BagStat("trap_arming_duration_+%") + BagStat("skill_detonation_time_+%");
+        return Math.Floor(TrapsPoe2.ArmingSeconds * 10 * Math.Max(0, 100 + more) + 0.5) / 1000;
     }
 
     private bool _trapHolderSent;
@@ -351,7 +357,7 @@ public sealed partial class InstanceSessionPoe2
         if (at < 0) return;
         _hazardsTriggered.Add(now);
         if (trap.Rearm <= 0 || trap.Rearm < 100 && new Poe2TinyMt(trap.Sequence, 0, PlayerId, trap.Rearmed, 0, 0, 0, 0).Range(0, 99) >= trap.Rearm) _traps.RemoveAt(at);
-        else _traps[at] = trap with { ArmedAt = now + trap.RearmSeconds + trap.ArmDelay, Rearm = trap.Rearm - 100, Rearmed = trap.Rearmed + 1, Checked = false };
+        else _traps[at] = trap with { ArmedAt = now + trap.RearmSeconds + trap.Arming + trap.Waits, Rearm = trap.Rearm - 100, Rearmed = trap.Rearmed + 1, Checked = false };
     }
 
     private IEnumerable<byte[]> BurstBomb(TrapBomb bomb, double now) => AttackArea(bomb.Use, 1, bomb.Cell, SetRadius(bomb.Use, 1), now);
@@ -368,7 +374,7 @@ public sealed partial class InstanceSessionPoe2
     // Grasp of Darkness: blind as long as engulfed; an explosion when the monster dies or is immobilised.
     internal IEnumerable<byte[]> Engulf(uint skillId, int i, double now)
     {
-        if ((IsItemSkill(skillId) ? GemOf(skillId)?.Gem : _gemTable?.Triggered("EngulfedInDarknessPlayer")) is not { } gem || TriggeredUse(skillId, gem, now) is not { } use) return [];
+        if ((IsItemSkill(skillId) ? GemOf(skillId)?.Gem : SecondEffect(skillId, "EngulfedInDarknessPlayer")) is not { } gem || TriggeredUse(skillId, gem, now) is not { } use) return [];
         _engulfedConsumed.Remove(i);
         double seconds = use.Value(0, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier;
         bool again = _engulfed.TryGetValue(i, out var on);
@@ -473,9 +479,10 @@ public sealed partial class InstanceSessionPoe2
         double middle = radius / (1 + Math.Sin(half * Math.PI / 180)), round = radius - middle;
         (int X, int Y) centre = (cell.X + (int)Math.Round(way.X / length * middle), cell.Y + (int)Math.Round(way.Y / length * middle));
         double fire = (min + max) / 2.0;
-        foreach (var m in AddGround(new("IgnitedGround", 0, centre, round, use.Value(2, "base_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
+        foreach (var m in AddGround(new("IgnitedGround", 0, centre, round, use.Value(2, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers),
             Hostile: false, Dot: [], Key: $"trap:{use.SkillId}:{i}")
             {
+                Grows = GroundGrowth(use.Modifiers, 0, 0),
                 Stand = (k, t) => ApplyHitAilments(use.SkillId, s => use.Value(2, s), f => f == OnIgnitedGround || use.Has(2, f), use.Modifiers, k,
                     [(Poe2DamageType.Fire, Math.Max(1, (int)Math.Round(fire)))], t, attack: true),
             }, now)) yield return m;

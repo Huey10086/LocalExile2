@@ -410,7 +410,7 @@ public class EquipmentPoe2Tests
         // The player is made for what is worn: the hammer's attack, the armour and the circlet's energy shield.
         Assert.Equal(new AttackPoe2(11, 18, 690, 13), AttackPoe2.Of(session.PlayerSkills.First(s => s.Id == Poe2StartingSkills.PunchId)));
         Assert.Equal(20, session.PlayerEnergyShield);
-        var blob = Convert.ToHexString(session.EnterWorld()[1]);
+        var blob = Convert.ToHexString(session.EnterWorld().First(m => m[0] == 0x02 && m[1] == 0xf7));
         Assert.Contains("06" + "19" + "6EB1", blob);   // the cuirass on the model
         Assert.Contains("00" + "0D" + "701E", blob);   // the hammer in the main hand
         Assert.Equal(4, Ids(session.EnterWorld()).Count(id => id == "00DE"));   // three worn, one in the inventory
@@ -517,9 +517,9 @@ public class EquipmentPoe2Tests
 
         // Held it starts once and ends with the button, not before its shortest time.
         var raised = session.Handle(Convert.FromHexString("01A500" + Poe2StartingSkills.BlockingSkillId.ToString("X8") + "0400FF00" + "00000005" + "00000000"), 1);
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 205, 200, Poe2StartingSkills.BlockingSkillId, 0x0400, sequence: 0x8001), raised[0]);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 205, 200, Poe2StartingSkills.BlockingSkillId, 0x8400, sequence: 0x8001), raised[0]);
         // On client 1.0.1 the shield's way goes with it (InstanceSessionPoe2.RaiseShield.cs).
-        Assert.Equal(Protocol.Poe2Build.Is101 ? ["01C8", "01DF"] : ["01C8"], Ids(raised));
+        Assert.Equal(["01C8", "01DF"], Ids(raised));
         Assert.DoesNotContain("01C8", Ids(session.Tick(1.6)));
         Assert.Contains(session.Handle([0x01, 0xac, 0x00], 2), m => m.SequenceEqual(InstanceSkillsPoe2.FinishChannel(session.PlayerId, 0x8001)));
 
@@ -642,13 +642,7 @@ public class EquipmentPoe2Tests
     // item on that profile while the meaning of its longer request is unknown.
     static bool QuickEquipSupported(InstanceSessionPoe2 session, byte[] request)
     {
-        if (Poe2Build.Is100) return true;
-        var before = session.SavedItems;
-        Assert.Equal(20, InstanceItemsPoe2.QuickEquipLength);
-        Assert.Empty(session.Handle(request, 1));
-        Assert.Empty(session.Handle([.. request, 0, 0, 0, 0], 1));
-        Assert.Equal(before, session.SavedItems);
-        return false;
+        return true;
     }
 
     [Fact]

@@ -596,7 +596,7 @@ public class EndgamePoe2Tests : SharedState
         }
     }
 
-    // The client's own Atlas panel and map device (Poe2ClientLayouts100.g.cs, code ids): nothing maps their places to our nodes yet, so
+    // The client's own Atlas panel and map device (Poe2ClientLayouts.g.cs, code ids): nothing maps their places to our nodes yet, so
     // none of them may spend a waystone. The bodies are zeros of the layouts' lengths.
     [Fact]
     public void The_atlas_panels_messages_are_dropped_and_keep_the_waystone()

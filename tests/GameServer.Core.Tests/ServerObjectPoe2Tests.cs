@@ -30,7 +30,7 @@ public class ServerObjectPoe2Tests
         at += 5 + 2 * model.Length;
         // BaseEvents nothing; InteractionAction flag; NPC 01 FF; MinimapIcon 02; Transitionable 1; StateMachine: 2 states, 0
         // timers, compact 1 + 02, compact 0 + 02; tasks 0.
-        Assert.Equal((Poe2Build.Is101 ? "01" : "00") + "01FF" + "02" + "01" + "0200" + "0102" + "0002" + "00", Convert.ToHexString(b[at..]));
+        Assert.Equal("01" + "01FF" + "02" + "01" + "0200" + "0102" + "0002" + "00", Convert.ToHexString(b[at..]));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class ServerObjectPoe2Tests
 
         // Positioned, Animated (1 + 4 + 2 × 4), MinimapIcon 02, InteractionAction flag, tasks 0.
         Assert.Equal(2 + 17 + 13 + 3, b.Length);
-        Assert.Equal(Poe2Build.Is101 ? "020100" : "020000", Convert.ToHexString(b[^3..]));
+        Assert.Equal("020100", Convert.ToHexString(b[^3..]));
     }
 
     // The interlude's DjinnOrder: Stats, Life and Actor without a Monster. At life 0 the client's Actor reader wants a

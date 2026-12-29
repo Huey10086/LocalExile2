@@ -27,6 +27,15 @@ public class Poe2ClipMove(Poe2AnimationClips.Clip clip, (int X, int Y) at, (int 
     /// <summary>The same for this move alone.</summary>
     public bool Passes { get; init; } = PassesAfterPause;
 
+    /// <summary>
+    /// Whether a target update whose third word is 0 leaves the object's facing alone (env <c>Game_POE2_CLIP_TURN_FOLLOW</c>, on unless "0"). *Read* in the
+    /// client 1.0.1: the event's start keeps that word (+0x70) as the action's "follows its target" (+0x294, 0x141c2c700); without it the
+    /// tick (0x141c25de0) is given no cell to aim at (+0x2a0) and turns nobody. Seven clip windows have it, one is the King in the Mists' shot (spellcast_01).
+    /// </summary>
+    public static bool FollowsOnlyWhenTold { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CLIP_TURN_FOLLOW") != "0";
+
+    private static bool Follows(Poe2AnimationClips.Turn turn) => !FollowsOnlyWhenTold || turn.Kind != "update" || turn.Data.Length < 3 || turn.Data[2] != 0;
+
     // How long a curve that had moved must stand for a part that comes to no cell of its own. (Ours: the records' stand 400 ms; a curve's turning
     // point can stand a frame or two by its rounding.)
     private const double PauseMs = 50;
@@ -283,7 +292,7 @@ public class Poe2ClipMove(Poe2AnimationClips.Clip clip, (int X, int Y) at, (int 
             }
             double dx = target.X - cell.X, dy = target.Y - cell.Y;
             bool given = Steered && turn.Kind == "update";
-            if (given ? _wanted is null : dx == 0 && dy == 0) continue;
+            if (given ? _wanted is null : dx == 0 && dy == 0 || !Follows(turn)) continue;
             if (!given && Passes && _went && dx * dx + dy * dy < Touch * Touch) continue;
             double rest = Math.IEEERemainder((given ? _wanted!.Value : Math.Atan2(dy, dx) + (turn.Kind == "update" && _time >= _awayFrom ? Math.PI : 0)) - Facing, 2 * Math.PI);
             if (turn.Kind == "face")

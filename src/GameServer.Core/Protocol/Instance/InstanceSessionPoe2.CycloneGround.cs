@@ -31,7 +31,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var g in _grounds)
         {
             if (now >= g.Ends || Math.Sqrt(Math.Pow(g.Spec.Centre.X - at.X, 2) + Math.Pow(g.Spec.Centre.Y - at.Y, 2)) >= g.Radius(now) + radius) continue;
-            if (g.Spec.Type is "Blood" or "LivingBlood") BleedCyclone(cast, now, Math.Atan2(cast.AimCell.Y - cast.From.Y, cast.AimCell.X - cast.From.X));
+            if (IsBlood(g)) BleedCyclone(cast, now, Math.Atan2(cast.AimCell.Y - cast.From.Y, cast.AimCell.X - cast.From.X));
             else if (ElementOf(g.Spec.Type) is { } element && !(_spinGround.TryGetValue(element, out var had) && now < had.Until))
                 _spinGround[element] = (g, now + UseShare(cast, "cyclone_empower_duration_ms") * 100 / 1000);
         }

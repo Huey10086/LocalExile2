@@ -79,7 +79,7 @@ public class ActionsHaveAnimationsPoe2Tests : IDisposable
                 foreach (var m in script.Phases[n].Moves)
                 {
                     var skill = b.Skills.FirstOrDefault(s => s.Id == m.Effect) ?? b.Skills[0];
-                    bool? found = InAct(b.Id, skill.Effect, Poe2ActionStart.StanceIn(Clips.Value, b, whole, n));
+                    bool? found = InAct(b.Id, skill.Effect, m.InStance ?? Poe2ActionStart.StanceIn(Clips.Value, b, whole, n));
                     // The client ends on a projectile skill that reads the contacts of a clip that is not there.
                     if (found == false || found is null && Clips.Value.HasVariety(b.Id) && skill.Flags?.Contains(Poe2ActionStart.ReadsContacts) == true) wrong.Add($"{b.Id} {skill.Id}");
                     else if (Clips.Value.HasVariety(b.Id) && Clips.Value.AskedKey(b.Id, skill.Effect) is null) lines.Add($"unknown\t{b.Id}\t{skill.Id}\t{skill.Active}");
@@ -96,7 +96,8 @@ public class ActionsHaveAnimationsPoe2Tests : IDisposable
             var (m, dropped) = Poe2ActionStart.Of(Clips.Value, before);
             int left = (m.Kit?.Moves.Count(x => !x.Generic) ?? 0) + (m.Attack is not null && !m.NoSwing && m.Kit?.BasicShot != true ? 1 : 0) + (m.Kit is null && m.Ranged is not null ? 1 : 0);
             if (dropped.Count > 0) { monstersLess++; lines.Add($"monster\t{v.Id}\t\tleft {left}\t{string.Join("; ", dropped.Select(d => $"{d.Effect} [{d.Why}]"))}"); }
-            const string? stance = null;
+            // A manifested weapon stands as the weapon it copies; which of these attacks it has is in CompanionStatsPoe2Tests.
+            string? stance = v.Id == Poe2SkillKinds.ManifestedWeapon ? Poe2ActionStart.AnyStance : null;
             foreach (var move in m.Kit?.Moves ?? [])
             {
                 if (InAct(v.Id, move.Row, stance) == false) wrong.Add($"{v.Id} {move.Effect}");

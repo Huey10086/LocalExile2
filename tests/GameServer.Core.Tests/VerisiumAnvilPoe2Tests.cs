@@ -60,7 +60,7 @@ public class VerisiumAnvilPoe2Tests : SharedState
     public void The_1_0_wire_ids_reach_their_codes()
     {
         byte[] wire = [.. Hex($"0117 00 00000007 80"), .. Hex($"0117 00 00000007 00"), .. Hex($"0190 00")];
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         Assert.Equal(new(InstanceBenchesPoe2.AnvilMoveId, 7, true, false), InstanceBenchesPoe2.ReadMove(messages[0]));
         Assert.Equal(new(InstanceBenchesPoe2.AnvilMoveId, 7, false, false), InstanceBenchesPoe2.ReadMove(messages[1]));
@@ -76,6 +76,8 @@ public class VerisiumAnvilPoe2Tests : SharedState
         var her = Poe2ServerObjects.Of(type, 210, 200);
         var session = Session(her, [], null, Collected);
         session.Handle(Hex($"00A1 00 {43:X2}"), 2);
+        // Her line is said first, as recorded of ten talks with a TalkDialogue alone (official server, 28 Dec, 1.0.1); Continue raises the anvil.
+        session.Handle(Hex($"00A4 00"), 3);
         Assert.Contains(Poe2Benches.AnvilUnlocked, session.QuestFlags);
         Assert.Equal([4418], Poe2Benches.LeagueBits(session.QuestFlags));
         Assert.Equal([4418, 4428], Poe2Benches.LeagueBits([.. session.QuestFlags, Poe2Benches.Act3Runeseeker]));

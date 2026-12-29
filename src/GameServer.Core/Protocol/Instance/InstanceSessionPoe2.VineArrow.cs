@@ -15,14 +15,15 @@ public sealed partial class InstanceSessionPoe2
     private const string VineArrow = "VineArrowPlayer", VineObject = "Metadata/MiscellaneousObjects/PoisonbloomArrow/VineArrowBloom", VineBuff = "vine_arrow_vine_debuff";
     private const int Vines = 1;
 
-    private sealed class VinePlant(AttackUse use, (int X, int Y) cell, double until) : Poisonable(use, cell)
+    internal sealed class VinePlant(AttackUse use, (int X, int Y) cell, double until) : Poisonable(use, cell)
     {
         public double Until = until;
+        public override bool PoisonsStack => true;
         public bool Overgrown;
         public HashSet<int> Holds { get; } = [];
     }
 
-    private readonly List<VinePlant> _vinePlants = [];
+    internal readonly List<VinePlant> _vinePlants = [];
     private readonly Dictionary<int, (int PerMinute, int Slow)> _vined = [];
 
     /// <summary>Vine Arrow's plants, with the enemies their vines hold.</summary>

@@ -38,6 +38,17 @@ public class DevourPoe2Tests
         Assert.Equal(Poe2ShapeShiftForm.Human, s.Form);
     }
 
+    // Clicked on a healthy enemy beside a corpse the action names the corpse: on the enemy the client does not start it (live 2026-12-28).
+    [Fact]
+    public void Beside_a_healthy_monster_its_action_is_on_the_corpse()
+    {
+        if (!Ready) return;
+        var s = World(1, (212, 200, Life), (213, 201, 0));
+        var action = Convert.ToHexString(Use(s, 1, 1.1, 12, target: 0).Single(m => m.Message[0] == 0x01 && m.Message[1] == 0xc8).Message);
+        Assert.Contains(s.MonsterId(1).ToString("X8"), action);
+        Assert.DoesNotContain(s.MonsterId(0).ToString("X8"), action);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -53,6 +64,20 @@ public class DevourPoe2Tests
         Assert.Equal(1, s.Charges(ChargeTypePoe2.Power, 4));
         Assert.Equal(Poe2ShapeShiftForm.Wyvern, s.Form);
         Assert.InRange(s.PlayerLife - 1, Restores(level) - 1, Restores(level));
+    }
+
+    // Its slam is an area of a melee skill: a melee hit (Rage I: "Gain 3 Rage on Melee Hit").
+    [Theory]
+    [InlineData("SupportRagePlayer", 3)]
+    [InlineData(null, 0)]
+    public void The_slam_of_its_leap_gains_the_Rage_of_a_melee_hit(string? support, int rage)
+    {
+        if (!Ready) return;
+        var s = SkillsEastWorldPoe2.Supported([Effect], support, 1, 1, Still(236, 200));
+        ((IList<int>)Field(s, "_monsterLife"))[0] = Hurt;
+        Assert.True(Acts(Use(s, 1, 2.5, 36, target: 0)));
+        Assert.Equal(0, s.MonsterLife(0));
+        Assert.Equal(rage, s.CurrentRage);
     }
 
     [Theory]

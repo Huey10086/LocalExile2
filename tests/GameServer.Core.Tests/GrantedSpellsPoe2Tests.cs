@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class GrantedSpellsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const int Full = 100_000_000;
     const string Incinerate = "CandlemakersIncineratePlayer", Untether = "AbyssalLivingBomb";
     static readonly uint Skill = InstanceSessionPoe2.ModSkillId(Poe2Equipment.GlovesRow);

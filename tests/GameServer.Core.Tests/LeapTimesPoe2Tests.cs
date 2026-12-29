@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// weapon's time, the gem's added time (both in the record's base) and the way's share of skill_added_attack_time_by_distance_ms over the speed, then what comes after the speed.</summary>
 public class LeapTimesPoe2Tests
 {
-    static uint WayStat => Protocol.Poe2Build.Stat(0x3ea8);
+    static uint WayStat => 0x3ea9u;
 
     static (double Server, double Client) Times(InstanceSessionPoe2 s, string effect, int level, double cells, double range, double variant = 1)
     {

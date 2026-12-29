@@ -37,7 +37,7 @@ public class GridPathTests
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(40, 40, 20, MonsterObjectPoe2.BaseComponents),
             variety, null, new Poe2Monsters.Attack(1, 1, 2000, 7, 21391, 26777));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 60, GridY: 40, Life: 58), walkable: Walled,
-            monsters: [zombie], random: new Random(1));
+            monsters: [zombie], random: new Random(1)) { ChaseByOrder = false };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
 
         var order = Assert.Single(session.Tick(0));

@@ -18,8 +18,15 @@ public sealed partial class InstanceSessionPoe2
         for (; at < fuseSeconds; at += step, step *= 1.1) yield return at;
     }
 
-    /// <summary>Puts the i-th monster on a cell (tests).</summary>
-    internal void PlaceMonster(int i, (int X, int Y) cell, double now) { lock (_lock) _monsterStates[i].Walk.Place(cell, now); }
+    /// <summary>Puts the i-th monster on a cell (tests). One that was out of sight and is put into it is there at once, not only with the player's next tile.</summary>
+    public void PlaceMonster(int i, (int X, int Y) cell, double now)
+    {
+        lock (_lock)
+        {
+            _monsterStates[i].Walk.Place(cell, now);
+            if (IsAway(i) && (!ComesAndGoes(i) || SeesMonster(i, Walk.Cell(now), now))) foreach (var _ in ComesBack(i, now)) { }
+        }
+    }
 
     private sealed class FrostBomb { public bool Gone; }
 

@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// each beside a monster just out of reach.</summary>
 public class CasterSpellsPoe2Tests
 {
-    const double Cells = 0.92;            // cells per unit of a radius stat
+    const double Cells = 1;               // cells per unit of a radius stat
     const int Big = 100_000_000;
 
     static InstanceSessionPoe2 With(string[] others, string effect, int level, params Poe2Monster[] monsters)
@@ -65,7 +65,7 @@ public class CasterSpellsPoe2Tests
     {
         if (!Ready) return;
         int near = (int)(24 * Cells) - 1, far = (int)(24 * Cells) + 8;
-        var s = Cast("FrostboltPlayer", level, Dummy(215), Dummy(225), Dummy(249, 200 + near), Dummy(249, 200 - far));
+        var s = Cast("FrostboltPlayer", level, Dummy(212), Dummy(219), Dummy(249, 200 + near), Dummy(249, 200 - far));
         WornStats.Set(s, "_walkable", (Func<int, int, bool>)((x, _) => x < 250));
         Use(s, 1, 1.1, 40);
         var seen = Watch(s, 4, 1.1, 8);
@@ -516,7 +516,7 @@ public class CasterSpellsPoe2Tests
     public void The_client_is_told_the_decay_on_a_monster(int level)
     {
         if (!Ready) return;
-        static byte[] Told(uint id, int value) => InstanceCombatPoe2.StatsUpdate(id, [(Protocol.Poe2Build.Stat(0x6b47), value)]);
+        static byte[] Told(uint id, int value) => InstanceCombatPoe2.StatsUpdate(id, [(0x6b4bu, value)]);
         var s = Cast("SoulExtractionPlayer", level, Dummy(220), Dummy(180));
         double takes = Gem("SoulExtractionPlayer").At(level)!.Combat!.Sets![0].Stats["base_decay_to_consume_per_minute"] / 60.0;
         ((Dictionary<int, double>)Field(s, "_decay").GetValue(s)!)[0] = takes * 1.5;

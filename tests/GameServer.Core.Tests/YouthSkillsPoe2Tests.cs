@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What the Master at Arms' youths trigger (InstanceSessionPoe2.SandDisks.cs), each in play with the node and without it.</summary>
 public class YouthSkillsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Styles = 30726, Blackguard = 19496, Slumborn = 52303, Maraketh = 37, Many = 100_000_000;
 
     sealed class Middle() : SteadyRandom(0)
@@ -111,7 +111,7 @@ public class YouthSkillsPoe2Tests
         s.Walk.Place(206, 200, 4);
         s.Handle(PresetWorldPoe2.UseOn(Poe2StartingSkills.WeaponAttackId, s.MonsterId(0), 212, 200), 4);
         s.Handle(Convert.FromHexString("01AC00"), 4.01);
-        var blow = Watch(s, 4.02, 7)[0].Damage;
+        var blow = PlainAttackPoe2.Weapon(s, Watch(s, 4.02, 7)[0].Damage);
         Assert.Equal(blow * multiplier, hits[0].Damage, blow * 0.02 + 1);
     }
 

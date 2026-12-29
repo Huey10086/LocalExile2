@@ -19,6 +19,25 @@ public class SkillsEastSolarisPoe2Tests
     static bool Burns(InstanceSessionPoe2 s, int i) => ((System.Collections.IList)Field(s, "_spellDots")!).Cast<object>()
         .Any(d => (int)d.GetType().GetField("Monster")!.GetValue(d)! == i && ((string)d.GetType().GetField("Key")!.GetValue(d)!).StartsWith("ignite", StringComparison.Ordinal));
 
+    // "Jumping backwards": the root of its clip goes 431.16 units back (player-clips.json).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void The_throw_carries_the_player_back_as_far_as_its_clip_goes(int level)
+    {
+        if (!Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        int Ends(bool clip)
+        {
+            var s = Fight(level, 1, (240, 200));
+            s.ClipMoves = clip;
+            Assert.NotEmpty(Use(s, 1, 6, x: 40, monsters: 1));
+            Assert.Equal(200, s.Walk.Cell(6).Y);
+            return s.Walk.Cell(6).X;
+        }
+        Assert.Equal(200, Ends(false));
+        Assert.InRange(200 - Ends(true), (int)(431.16 / 10.87) - 1, (int)(431.16 / 10.87) + 1);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]

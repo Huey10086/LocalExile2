@@ -12,7 +12,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private static readonly (int X, int Y)[] AlignmentWays = [(0, 1), (1, 0), (0, -1), (-1, 0)];     // 0x143bd9680, 0x143bd9f30
+    internal static readonly (int X, int Y)[] AlignmentWays = [(0, 1), (1, 0), (0, -1), (-1, 0)];     // 0x143bd9680, 0x143bd9f30
 
     private sealed class Aligned(uint seed, double turns)
     {

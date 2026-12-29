@@ -10,9 +10,9 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class WornBlinksPoe2Tests : SharedState
 {
-    const uint Blink = 0x481c, Sand = 0x55f2, Shadow = 0x6f19;
+    const uint Blink = 0x481d, Sand = 0x55f5, Shadow = 0x6f1d;
 
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
 
     static InstanceSessionPoe2 World(bool passiveRules, params SavedGem[] gems)
     {
@@ -32,7 +32,7 @@ public class WornBlinksPoe2Tests : SharedState
 
     // What the client's stat is after these messages, null when none has it.
     static int? Told(IEnumerable<byte[]> sent, uint key) => sent.Where(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceCombatPoe2.StatsUpdateId)
-        .Select(GearSpiritPoe2Tests.StatsOf).Where(x => x.ContainsKey(Protocol.Poe2Build.Stat(key))).Select(x => (int?)x[Protocol.Poe2Build.Stat(key)]).LastOrDefault();
+        .Select(GearSpiritPoe2Tests.StatsOf).Where(x => x.ContainsKey(key)).Select(x => (int?)x[key]).LastOrDefault();
 
     static void Wear(InstanceSessionPoe2 s, string what, double at)
     {
@@ -76,7 +76,7 @@ public class WornBlinksPoe2Tests : SharedState
         Wear(s, "restore", 2);
         var off = Ticks(s, 2, 3);
         Assert.Equal(0, Told(off, Shadow));
-        Assert.Equal(1, s.PlayerObject.Stats!.Where(x => x.Key == Protocol.Poe2Build.Stat(Blink)).Select(x => x.Value).SingleOrDefault());
+        Assert.Equal(1, s.PlayerObject.Stats!.Where(x => x.Key == Blink).Select(x => x.Value).SingleOrDefault());
     }
 
     [Theory]
@@ -90,7 +90,7 @@ public class WornBlinksPoe2Tests : SharedState
         Wear(s, "unique:" + item, 1);
         Ticks(s, 1, 2);
         uint skill = InstanceSessionPoe2.ModSkillId(row);
-        int way = s.PlayerSkills.Single(k => k.Id == skill).SkillStats!.Single(x => x.Key == Protocol.Poe2Build.Stat(0x481d)).Value;
+        int way = s.PlayerSkills.Single(k => k.Id == skill).SkillStats!.Single(x => x.Key == 0x481eu).Value;
         Assert.InRange(way, 35, 60);
         s.Handle(PresetWorldPoe2.UseAt(skill, 30, 0), 2);
         s.Handle(Convert.FromHexString("01AC00"), 2.02);

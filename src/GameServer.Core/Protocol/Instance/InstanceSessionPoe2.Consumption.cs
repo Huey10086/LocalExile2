@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
     private double FrozenEnd(int i, double now) => IsMonsterFrozen(i, now) ? SpellAilmentOf(i).FrozenUntil : _electrocutedUntil.GetValueOrDefault(i);
 
     /// <summary>How often the monster's freeze can still be consumed.</summary>
-    internal int FreezeConsumptionsLeft(int i, double now) => !FrozenForSkills(i, now) ? 0 : ConsumptionsOf(_monsters[i].Object.Rarity) + FreezeConsumptions + (_spareFreezes.Contains(i) ? 1 : 0)
+    internal int FreezeConsumptionsLeft(int i, double now) => !FrozenForSkills(i, now) ? 0 : ConsumptionsOf(_monsters[i].Object.Rarity) + FreezeConsumptions + (IsMonsterFrozen(i, now) ? _spareFreezes : _spareElectrocutions).GetValueOrDefault(i)
         - (_freezeConsumed.TryGetValue(i, out var last) && last.Until == FrozenEnd(i, now) ? last.Times : 0);
 
     /// <summary>One consumption of the monster's freeze: the last one ends it.</summary>

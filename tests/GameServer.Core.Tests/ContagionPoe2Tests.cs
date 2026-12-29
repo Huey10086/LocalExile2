@@ -117,9 +117,12 @@ public class ContagionPoe2Tests
         Assert.Equal("02FF" + "00010203" + "00000000" + "00" + "0000" + "2D87" + "0005" + "01" + "10030000",
             Convert.ToHexString(InstanceContagionPoe2.Apply(0x10203)));
         Assert.Equal(InstanceCombatPoe2.PlayerStatsUpdate(0x1000, [(0x4bb7u, -1)]), InstanceContagionPoe2.NoClientPick(0x1000));
-        Assert.Equal((0x322, 0x323), (Poe2WireIds.Client101.ToWire(InstanceContagionPoe2.ObjectVariablesId),
-            Poe2WireIds.Client101.ToWire(InstanceContagionPoe2.StartTaskId)));
+        Assert.Equal((0x322, 0x323), (Poe2WireIds.Client.ToWire(InstanceContagionPoe2.ObjectVariablesId),
+            Poe2WireIds.Client.ToWire(InstanceContagionPoe2.StartTaskId)));
     }
+
+    // The task every monster gets once with its first loss of life goes by the same message.
+    static bool FightTask(InstanceSessionPoe2 s, byte[] m) => Enumerable.Range(0, 4).Any(i => m.AsSpan().SequenceEqual(InstanceTasksPoe2.AddRequirementIcon(s.MonsterId(i))));
 
     [Fact]
     public void Wisps_fly_from_the_dead_monster_to_each_one_it_spreads_to()
@@ -130,8 +133,8 @@ public class ContagionPoe2Tests
         var sent = Run(s, 0.033, 4);
         Assert.Equal(0, s.MonsterLife(0));
         Assert.Equal([80, 80, 0], new[] { 1, 2, 3 }.Select(s.MonsterSpellDot));
-        var wisps = sent.Where(m => Id(m) is InstanceContagionPoe2.ObjectVariablesId or InstanceContagionPoe2.StartTaskId).ToList();
-        byte[][] expected = !Poe2Build.Is101 ? [] : [InstanceContagionPoe2.Apply(s.MonsterId(0)), .. new[] { 2, 1 }.SelectMany(i => new[]
+        var wisps = sent.Where(m => Id(m) is InstanceContagionPoe2.ObjectVariablesId or InstanceContagionPoe2.StartTaskId && !FightTask(s, m)).ToList();
+        byte[][] expected = [InstanceContagionPoe2.Apply(s.MonsterId(0)), .. new[] { 2, 1 }.SelectMany(i => new[]
             { InstanceContagionPoe2.Source(s.MonsterId(i), s.MonsterId(0)), InstanceContagionPoe2.Play(s.MonsterId(i)) })];
         Assert.Equal(expected, wisps);
     }
@@ -144,14 +147,14 @@ public class ContagionPoe2Tests
         // Three enemies in reach of the client's own pick (20 cells): it is turned off before the client's contact event, and the
         // server plays the burst on the one afflicted, with its debuff.
         var s = SpellsPoe2Tests.InWorld(Contagion(117), 1000, (240, 200), (243, 200), (246, 200));
-        bool on = Poe2Build.Is101;
+        bool on = true;
         for (int cast = 0; cast < 2; cast++)
         {
             double at = cast * 2;
             var start = Click(s, clicked ? CastOn(s.MonsterId(2), 246, 200) : CastAt(47, 0), at);
             Assert.Equal(on ? 1 : 0, start.Count(m => m.AsSpan().SequenceEqual(InstanceCombatPoe2.StatsUpdate(s.PlayerId, [(0x4bb7u, -1)]))));
             var sent = Run(s, at + 0.033, at + 1.5);
-            Assert.Equal(on ? [InstanceContagionPoe2.Apply(s.MonsterId(2))] : [], sent.Where(m => Id(m) == InstanceContagionPoe2.StartTaskId));
+            Assert.Equal(on ? [InstanceContagionPoe2.Apply(s.MonsterId(2))] : [], sent.Where(m => Id(m) == InstanceContagionPoe2.StartTaskId && !FightTask(s, m)));
             Assert.Equal([0, 0, 1.95], Enumerable.Range(0, 3).Select(s.MonsterSpellDot));
         }
     }

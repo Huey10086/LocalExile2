@@ -15,6 +15,16 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether they notice her from MinAgroRange (env <c>Game_POE2_NOTICE_MIN</c>, on unless "0": from MaxAgroRange, as before).</summary>
     public static bool NoticeFromMin { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_NOTICE_MIN") != "0";
 
+    /// <summary>Whether only those walk whose way is long enough and which are not kinds that keep their place (env <c>Game_POE2_WANDER_RECORDED</c>, on unless "0": all,
+    /// however short the way). Recorded on the official server, 28 Dec, 1.0.1: of 1,341 such walks none is under 4 cells, and the 20 kinds whose Pathfinding is immobile
+    /// began none in 1,098 s, the bloom serpents in the ground none in 746 s (134 of them). The client does not carry out most of those under 3 cells, nor any of a
+    /// buried burrower's: ours then stood elsewhere on the server.</summary>
+    public static bool WandersAsRecorded { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_WANDER_RECORDED") != "0";
+
+    // The shortest recorded walk, in cells. BloomSerpentEmerge1 bears no mark of its own in the data: named as recorded.
+    private const double ShortestWander = 4;
+    private const string WaitsInTheGround = "Metadata/Monsters/SnakeFlowerMan/BloomSerpentEmerge1";
+
     /// <summary>The share of its speed a monster that wanders walks at (recorded).</summary>
     public const double WanderSpeed = 0.7;
 
@@ -36,6 +46,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!Wanders || _walkable is not { } walkable || s.Walk.Walking || now < s.FreeAt || toPlayer > WanderFrom
             || _monsters[i] is not { Variety: { MovementSpeed: > 0 } variety } monster || monster.Object.Held is not null
+            || WandersAsRecorded && (monster.Kit is { Immobile: true } || monster.VarietyId == WaitsInTheGround)
             || _wanderRandom.NextDouble() >= 1 - Math.Exp(-WandersPerSecond * DecisionSeconds)) yield break;
         for (int k = 0; k < WanderTries; k++)
         {
@@ -43,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
             var goal = (X: (int)Math.Round(monster.Object.GridX + far * Math.Cos(turn)), Y: (int)Math.Round(monster.Object.GridY + far * Math.Sin(turn)));
             if (goal == at || !WayOpen(walkable, i, at, goal)) continue;
             goal = FreeLeg(i, at, goal, now);
-            if (goal == at) continue;
+            if (goal == at || WandersAsRecorded && Distance(at, goal) < ShortestWander) continue;
             if (_wandered.Add(i)) foreach (var m in TellMonsterSpeed(i, now)) yield return m;
             s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * s.SpeedRoll * MonsterMoveSpeed(i, now);
             if (s.Walk.Go(goal, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);

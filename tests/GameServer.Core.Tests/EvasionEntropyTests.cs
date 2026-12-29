@@ -42,6 +42,17 @@ public class EvasionEntropyTests
         Assert.Equal(calls, random.Calls);
     }
 
+    // Recorded on the official server, 28 Dec, 1.0.1: monsters' attacks on a player more than 3.4 s after the one before (object id of the player, sequence of
+    // the action, chance by the client's formula). 134 of all 147 come out as recorded, 14 of the 21 evaded ones among them; with starts drawn at random
+    // 101 to 112 and 3 to 6. The others, not explained: 6 evaded ones far above 100, 6 landed ones and 1 evaded one near it.
+    [Theory]
+    [InlineData(548, 33129, 81, false)] [InlineData(1036, 33370, 72, false)] [InlineData(452, 33235, 76, false)] [InlineData(803, 33064, 76, false)]
+    [InlineData(457, 32914, 76, false)] [InlineData(1280, 34619, 63, false)] [InlineData(2156, 33305, 63, false)]
+    [InlineData(220, 32903, 86, true)] [InlineData(687, 33099, 78, true)] [InlineData(879, 33695, 72, true)] [InlineData(752, 33446, 71, true)]
+    [InlineData(337, 34335, 78, true)] [InlineData(1280, 33338, 63, true)] [InlineData(1135, 33544, 65, true)]
+    public void A_new_count_starts_with_the_client_s_number(int target, int sequence, int chance, bool lands) =>
+        Assert.Equal(lands, new EvasionEntropy().Hits(chance, 0, new Draws(), EvasionEntropy.ClientStart((uint)target, (ushort)sequence)));
+
     [Fact]
     public void Critical_confirmation_uses_an_independent_draw_and_never_advances_entropy()
     {

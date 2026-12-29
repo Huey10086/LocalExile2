@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>KeywordPopups LunarisBoost.</summary>
     public const int LunarisFreezeIncrease = 100;
 
-    private readonly HashSet<int> _spareFreezes = [];    // the monsters whose freeze can be consumed once more
+    private readonly Dictionary<int, int> _spareFreezes = [];    // how often more a monster's freeze can be consumed
 
     private static bool AmbushingHit(AttackUse? use) => Poe2PassiveStats.Enabled && use is { Ambushing: true, Actor: null };
 
@@ -34,7 +34,8 @@ public sealed partial class InstanceSessionPoe2
     // The i-th monster froze by a hit of the skill.
     private void NoteFreeze(int i, uint skillId)
     {
-        if (LunarisHits(skillId)) _spareFreezes.Add(i);
+        int spare = (LunarisHits(skillId) ? 1 : 0) + SpareFreezes(i);
+        if (spare > 0) _spareFreezes[i] = spare;
         else _spareFreezes.Remove(i);
     }
 

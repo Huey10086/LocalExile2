@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// the lowest and the highest value a coin can have.</summary>
 public class AssassinCoinStatsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);
     static readonly (string, int)[] Heavy = [("attack_minimum_added_physical_damage", 5000), ("attack_maximum_added_physical_damage", 5000)];
@@ -150,7 +150,7 @@ public class AssassinCoinStatsPoe2Tests
             },
         }, With("enemy_cold_damage_taken_+%_per_freeze_consumed_in_past_8_seconds", value), gem).Hit;
         double cold = Hit("IceNovaPlayer", 2, 0.1, 0);
-        Assert.Equal(1 + 2 * percent / 100.0, Hit("IceNovaPlayer", 2, 0.1, percent) / cold, 0.005);
+        Assert.Equal(1 + 2 * percent / 100.0, Hit("IceNovaPlayer", 2, 0.1, percent) / cold, (1 + 2 * percent / 100.0) / cold);     // both hits are rounded down: less than a point each
         Assert.Equal(1, Hit("IceNovaPlayer", 0, 0.1, percent) / cold, 0.005);
         Assert.Equal(1, Hit("IceNovaPlayer", 2, 8, percent) / Hit("IceNovaPlayer", 2, 8, 0), 0.001);
         Assert.Equal(1, Hit("FireballPlayer", 2, 0.1, percent) / Hit("FireballPlayer", 2, 0.1, 0), 0.001);

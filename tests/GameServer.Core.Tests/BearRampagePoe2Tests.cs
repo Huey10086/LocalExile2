@@ -66,7 +66,7 @@ public class BearRampagePoe2Tests
     [Fact]
     public void Stomping_Ground_follows_the_bears_four_footsteps_apart_from_the_two_paw_hits()
     {
-        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        if (!Ready) return;
         double runs = 1 + StartClip();
         Seen Run(string? support)
         {
@@ -127,7 +127,7 @@ public class BearRampagePoe2Tests
     [Fact]
     public void Stomping_Ground_stops_with_the_running_clip_even_mid_round()
     {
-        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        if (!Ready) return;
         Seen Run(bool release)
         {
             var s = WarriorWorldPoe2.Fight(Rampage, 20, 0, [Still(312, 200)], wear: [Base(26)], support: "Stomping Ground");

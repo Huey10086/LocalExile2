@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// lifetime, up to 100 % more at the end". The Glory is every such gem's (InstanceSessionPoe2.GemGlory.cs).
 /// <para>Inferred: the spear's lifetime is that of its pulses, the first comes one delay after the impact, and the ground grows evenly. Ours: the
 /// spear falls for as long as every other rain of an attack (<see cref="RainFallSeconds"/>).
-/// Not here: the jump backwards, whose length is in no stat. The client's ground object keeps its first size.</para>
+/// The jump backwards is its clip's (431.16 units, player-clips.json). The client's ground object keeps its first size.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -28,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
             return
             [
                 .. AttackArea(use, 0, centre, SetRadius(use, 0), t),
-                .. AddGround(new("IgnitedGround", 0, centre, radius, pulses * each, Hostile: false, Dot: [], Key: key) { Stand = (i, now) => StandInFire(use, Burning, i, now) }, t),
+                .. AddGround(new("IgnitedGround", 0, centre, radius, pulses * each, Hostile: false, Dot: [], Key: key) { Grows = GroundGrowth(use.Modifiers, 0, 0), Stand = (i, now) => StandInFire(use, Burning, i, now) }, t),
             ];
         });
         for (int k = 1; k <= pulses; k++)

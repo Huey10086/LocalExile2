@@ -12,8 +12,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Skills that empower others. Without the count in their record the client ends the empowerment as it makes it; Echoing
     /// Strikes then ended the client (0x141cab309, seen). The record has the count now
     /// (<c>virtual_base_number_of_empowers_given_by_this_skill</c>); of these skills the real client has been sent it for Barrage only, which
-    /// therefore left the list (2026-12-26: 7 uses, no crash, right repeats of Lightning Arrow and Lightning Rod). Echoing Strikes has no server
-    /// code beyond the plain action. Emergency Reload and Mechanical Limits hand over a 1 of their own and were never refused.</summary>
+    /// therefore left the list (2026-12-26: 7 uses, no crash, right repeats of Lightning Arrow and Lightning Rod). Emergency Reload and Mechanical Limits hand over a 1 of their own and were never refused.</summary>
     internal static readonly string[] UntriedSkills = [EchoingStrikesEffect, "UnleashPlayer", "MantraOfDestructionPlayer",
         "TriskelionCascadePlayer", "PrimalBountyPlayer"];
 
@@ -89,12 +88,13 @@ public sealed partial class InstanceSessionPoe2
     /// message's class reads (slots +0x498 for 0x1fb and +0x500 for 0x30e of its action, which throw when they are too few) are those the server
     /// writes, in their order; a buff has the length of list its Implementation reads (scripts/re/poe2/buff_impls.py) or none; a skill's action
     /// class was started in the real client before by another skill, or the skill sends a buff alone.
-    /// Closed as before: what plays an action class no client has started, corrupted_blood (an unchecked pointer), a Shade's strike, the class
+    /// corrupted_blood since 2026-12-28: its object reads three numbers of the list (buff_impls.py, build 27643583), and three are sent; the
+    /// unchecked pointer is that of an empty list. Closed as before: what plays an action class no client has started, a Shade's strike, the class
     /// byte of the ascendancy, and the skills that empower others.
     /// </summary>
     internal static readonly string[] ReadAgainstTheClient =
     [
-        .. UntriedBuffs.Where(b => b != CorruptedBloodBuff),
+        .. UntriedBuffs,
         BoneshatterWaveShown, AncestralTotemShown, SwordWaveShown, DarknessPoolShown, VortexBladesShown, TrapEventsShown, PreyKilledShown, ForgedShown,
         HollowImagesShown, WardImpactShown, PastShown, WeaknessesShown, CatalystBesideShown,
         .. ArmourAttacks,
@@ -140,9 +140,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The names of <see cref="UntriedNames"/> this session plays and sends.</summary>
     public IReadOnlySet<string> Untried { get; set; } = UntriedDefault;
 
-    // Echoing Strikes stays refused in the tests of the server's code too: there is none of its own to test.
     private bool UntriedSkillRefused(string effect) =>
-        UntriedSkills.Contains(effect) && (RefusesClientEnders || effect == EchoingStrikesEffect) && !Untried.Contains(effect);
+        UntriedSkills.Contains(effect) && RefusesClientEnders && !Untried.Contains(effect);
 
     private bool UntriedBuffWithheld(string buff) => UntriedBuffs.Contains(buff) && !Untried.Contains(buff);
 

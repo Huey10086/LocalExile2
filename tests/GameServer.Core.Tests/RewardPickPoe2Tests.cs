@@ -11,7 +11,7 @@ public class RewardPickPoe2Tests
     {
         uint inventory = InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
         var wire = Convert.FromHexString($"00{wireId:X2}00{itemId:X8}{inventory:X8}0302000000");
-        var messages = InstanceSessionPoe2.Split(wire, out int consumed, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split(wire, out int consumed, Poe2WireIds.Client);
         Assert.Equal(wire.Length, consumed);
         return Assert.Single(messages);
     }
@@ -60,7 +60,8 @@ public class RewardPickPoe2Tests
         Assert.Equal(100u, session.Gold);
         Assert.Contains("MillerRewardTaken", session.QuestFlags);
         Assert.Empty(session.RewardChoices);
-        Assert.Contains(InstanceNpcsPoe2.Talk(0), claimed);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0), claimed);      // the dialogue goes on (TalkGoesOn)
+        Assert.Contains(InstanceNpcsPoe2.Talk(session.TalkingTo), claimed);
 
         // Replaying the reward pick must be harmless both before and after the vendor window opens.
         Assert.Empty(session.Handle(pick, 6));

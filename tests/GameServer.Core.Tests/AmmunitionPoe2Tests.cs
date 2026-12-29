@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static GameServer.Core.Tests.SkillsEastWorldPoe2;
@@ -59,7 +60,11 @@ public class AmmunitionPoe2Tests
         Assert.Empty(Press(s, Id(0), 1.4));
         Assert.Contains($"{clip}/{clip} bolts: the active ammunition is full", Assert.Single(log));
         Assert.Equal(clip, s.LoadedBolts(Id(0)));
-        Assert.Equal([Id(0) | Shot], Press(s, Id(0) | Shot, 1.5));
+        // The client hears of its key by the number it sent, behind the shot.
+        var shot = s.Answer(PresetWorldPoe2.UseAt(Id(0) | Shot, 20, 0), 1.5);
+        Assert.Equal([Id(0) | Shot], Started(shot));
+        Assert.Equal(InstanceInputAnswersPoe2.Used(s.PlayerId, InstanceSkillsPoe2.ReadUseSkill(PresetWorldPoe2.UseAt(Id(0) | Shot, 20, 0), out _)!, 220, 200), shot[^1]);
+        Assert.Equal(InstanceInputAnswersPoe2.LetGo(s.PlayerId), s.Answer(LetGo, 1.505)[^1]);
         Assert.Single(log);
         Assert.Equal(clip - 1, s.LoadedBolts(Id(0)));
         // The crossbow's own attack is the shot while the ammunition is active.
@@ -79,6 +84,45 @@ public class AmmunitionPoe2Tests
         Assert.Equal([Id(1)], Press(s, Id(1) | Shot, 10));
         To(s, 10.01, 13);
         Assert.Equal(1, s.LoadedBolts(Id(1)));
+    }
+
+    // WeaponTypes gives the Makeshift Crossbow no reload time (FourCrossbow1); others have one.
+    [Theory]
+    [InlineData("FourCrossbow1")]
+    [InlineData("FourCrossbow2")]
+    public void Every_crossbows_attack_is_the_shot_of_the_active_ammunition(string crossbow)
+    {
+        if (!Ready || !HasBolts) return;
+        var s = SkillsWestWorldPoe2.Fight("ArmourPiercingBoltsAmmoPlayer", 1, [Still(230, 200)], CharacterClass.Mercenary, ["Metadata/Items/Weapons/TwoHandWeapons/Crossbows/" + crossbow]);
+        Assert.Equal([Id(0)], Press(s, Id(0), 1));
+        To(s, 1.01, 2);
+        Assert.Equal((12, Id(0)), (s.LoadedBolts(Id(0)), s.ActiveAmmo));
+        Assert.Equal([Id(0) | Shot], Press(s, Poe2StartingSkills.WeaponAttackId, 2));
+        Assert.Equal(11, s.LoadedBolts(Id(0)));
+    }
+
+    // The bolts are kept by skill id, the slot's: Fragmentation Rounds put in Armour Piercing Rounds' place come unloaded.
+    [Fact]
+    public void Another_ammunition_in_the_slot_is_not_loaded_with_the_last_ones_bolts()
+    {
+        if (!Ready || !HasBolts) return;
+        var s = SkillsWestWorldPoe2.Fight("ArmourPiercingBoltsAmmoPlayer", 1, [Still(230, 200)], CharacterClass.Mercenary, ["Metadata/Items/Weapons/TwoHandWeapons/Crossbows/FourCrossbow2"]);
+        Assert.Equal([Id(0)], Press(s, Id(0), 1));
+        To(s, 1.01, 2);
+        Assert.Equal(Id(0), s.ActiveAmmo);
+        var put = s.Arrange("gems", 2, SkillsWestWorldPoe2.Gem("FragmentationRoundsAmmoPlayer").Id, "1").Result;
+        Assert.True(put.Ok, put.Text);
+        Assert.Equal((0, 0u), (s.LoadedBolts(Id(0)), s.ActiveAmmo));
+        // The client's clip goes too: its shot has the same id.
+        uint[] shots = InstanceSessionPoe2.AmmoPerSet ? [Id(0) | Shot | 0x40, Id(0) | Shot | 0x41, Id(0) | Shot | 0x42] : [Id(0) | Shot];
+        byte[] dropped = InstanceTasksPoe2.DropBolts(s.PlayerId, shots);
+        List<byte[]> sent = [];
+        for (double t = 2.01; t < 3; t += 0.01) sent.AddRange(s.Tick(t));
+        int records = sent.FindIndex(m => BinaryPrimitives.ReadUInt16BigEndian(m) == 0x2f9), drop = sent.FindIndex(m => m.AsSpan().SequenceEqual(dropped));
+        Assert.True(drop > records, $"{records} {drop}");                // after the new shot's record, which would make an empty clip
+        Assert.Equal([Id(0)], Press(s, Id(0), 3));                       // it loads
+        To(s, 3.01, 4);
+        Assert.Equal([Id(0) | Shot], Press(s, Id(0) | Shot, 4));
     }
 
     [Fact]
@@ -178,7 +222,7 @@ public class AmmunitionPoe2Tests
         }
         var (plain, with) = (Paid(null), Paid("SupportStreamlinedRoundsPlayer"));
         Assert.Equal((0, 0), (plain.Load, with.Load));
-        double times = ClientNumbers.By(1.2, 1.0);                                            // its cost multiplier: 120 %, none in 1.0.1
+        double times = 1.0;                                            // its cost multiplier: 120 %, none in 1.0.1
         Assert.Equal(times > 1, with.Shot > plain.Shot);
         Assert.InRange(with.Shot, times * plain.Shot - 1, times * plain.Shot + 1);
     }
@@ -249,6 +293,76 @@ public class AmmunitionPoe2Tests
         Assert.True(Shoots(null, ("all_projectile_damage_can_pin", 1)).MonsterPinShare(0) > 0);
     }
 
+    // Without its CrossbowManager the client drops every shot (code 7, 0x141cf23a0). It makes none itself, and counts by itself once it has one.
+    [Fact]
+    public void The_client_gets_its_crossbow_manager_once_and_only_with_ammunition()
+    {
+        if (!Ready || !HasBolts) return;
+        List<byte[]> Managers(string gem)
+        {
+            var s = InFight([gem], 1, 1, Still(230, 200));
+            var sent = new List<byte[]>();
+            for (double t = 0.1; t < 1; t += 0.05) sent.AddRange(s.Tick(t));
+            sent.AddRange(s.Handle(PresetWorldPoe2.UseAt(Id(0), 20, 0), 1));
+            for (double t = 1.05; t < 3; t += 0.05) sent.AddRange(s.Tick(t));
+            byte[] own = InstanceTasksPoe2.AddCrossbow(s.PlayerId);
+            return [.. sent.Where(m => m.AsSpan().SequenceEqual(own))];
+        }
+        Assert.EndsWith("0873" + "001C" + "0000000000000000" + "0300000000000000" + "000000000000000000000000", Convert.ToHexString(Assert.Single(Managers("ArmourPiercingBoltsAmmoPlayer"))));
+        Assert.Empty(Managers("EmergencyReloadPlayer"));
+    }
+
+    // No reload fills the clip of the client itself (0x141c8f1c9, 0x142287320): it dropped every shot after the first clip.
+    [Fact]
+    public void The_client_is_told_the_bolts_of_each_load_and_takes_only_those_of_its_shots()
+    {
+        if (!Ready || !HasBolts) return;
+        var s = InFight(["HighVelocityRoundsAmmoPlayer"], 1, 1, Still(230, 200));
+        var got = new List<(double At, byte[] M)>();
+        void Go(double from, double until) { for (double t = from; t < until; t += 0.01) got.AddRange(s.Tick(t).Select(m => (t, m))); }
+        byte[] Told(int bolts) => InstanceTasksPoe2.SetBolts(s.PlayerId, Id(0) | Shot | (InstanceSessionPoe2.AmmoPerSet ? 0x40u : 0), bolts);
+        double[] When(byte[] message) => [.. got.Where(g => g.M.AsSpan().SequenceEqual(message)).Select(g => g.At)];
+        Assert.EndsWith("0873" + "000C" + "0A000000" + Convert.ToHexString(BitConverter.GetBytes(Id(0) | Shot | 0x40u)) + "01000000",
+            Convert.ToHexString(InstanceTasksPoe2.SetBolts(s.PlayerId, Id(0) | Shot | 0x40u, 1)));
+        Go(0.1, 1);
+        Press(s, Id(0), 1);
+        Assert.Empty(When(Told(1)));
+        Go(1.01, 1.5);
+        Assert.Single(When(Told(1)));                                // the switch
+        Assert.Equal([Id(0) | Shot], Press(s, Id(0) | Shot, 1.5));
+        Go(1.51, 4);
+        Assert.Equal(0, s.LoadedBolts(Id(0)));
+        Assert.Single(When(Told(1)));                                // the client takes a shot's bolt itself
+        Assert.Empty(When(Told(0)));
+        Assert.Equal([Id(0)], Press(s, Id(0), 4));                   // the reload
+        Go(4.01, 7);
+        Assert.Equal(1, s.LoadedBolts(Id(0)));
+        Assert.Equal(2, When(Told(1)).Length);
+    }
+
+    // The client takes a shot's bolt at the contact: a number that came before it would lose that bolt twice. Graven Stakes' is the only shot whose
+    // contact is not its start.
+    [Fact]
+    public void A_bolt_gained_between_a_shots_start_and_its_contact_is_told_after_the_contact()
+    {
+        if (!Ready || !HasBolts) return;
+        var s = InFight(["GravenStakesAmmoPlayer"], 1, 1, Still(230, 200));
+        byte[] start = InstanceTasksPoe2.SetBolts(s.PlayerId, Id(0) | Shot | (InstanceSessionPoe2.AmmoPerSet ? 0x40u : 0), 0)[..^4];
+        Press(s, Id(0), 1);
+        To(s, 1.01, 2);
+        int full = s.LoadedBolts(Id(0));
+        Assert.Equal([Id(0) | Shot], Press(s, Id(0) | Shot, 2));
+        Assert.InRange(s._boltTakenAt, 2.1, 2.5);
+        Assert.Equal(full - 1, s.LoadedBolts(Id(0)));
+        Call(s, "LoadBolts", Id(0), 1, 2.01);
+        var told = new List<(double At, int Bolts)>();
+        for (double t = 2.01; t < 3; t += 0.01)
+            told.AddRange(s.Tick(t).Where(m => m.AsSpan().StartsWith(start)).Select(m => (t, BinaryPrimitives.ReadInt32LittleEndian(m.AsSpan(m.Length - 4)))));
+        var (at, bolts) = Assert.Single(told);
+        Assert.InRange(at, s._boltTakenAt, s._boltTakenAt + 0.011);
+        Assert.Equal(full, bolts);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -261,10 +375,10 @@ public class AmmunitionPoe2Tests
         int Stat(uint id, uint key) => skills.Single(k => k.Id == id).SkillStats?.FirstOrDefault(x => x.Key == key).Value ?? 0;
         var shot = PresetWorldPoe2.Gems.Triggered("ArmourPiercingBoltsPlayer")!.At(level)!;
         Assert.Equal((shot.EffectsPerLevelRow, shot.StatSetRows[0]), (skills.Single(k => k.Id == (Id(0) | Shot)).EffectsPerLevelRow, skills.Single(k => k.Id == (Id(0) | Shot)).StatSetsPerLevelRow));
-        Assert.Equal((300, level == 1 ? 12 : 21), (Stat(Id(0), Protocol.Poe2Build.Stat(0x48f2)), Stat(Id(0), Protocol.Poe2Build.Stat(0x48d2))));
-        Assert.Equal((int)Math.Round((double)Call(s, "AmmoReloadSeconds", Id(0))! * 1000), Stat(Id(0), Protocol.Poe2Build.Stat(0x4bd6)));
-        Assert.Equal((0, 1, 0), (Stat(Id(0), Protocol.Poe2Build.Stat(0x56db)), Stat(Id(0), Protocol.Poe2Build.Stat(0x4da9)), Stat(Id(0), Protocol.Poe2Build.Stat(0x4c45))));
-        Assert.Equal((1, 0), (Stat(Id(1), Protocol.Poe2Build.Stat(0x56db)), Stat(Id(1), Protocol.Poe2Build.Stat(0x4da9))));
-        Assert.True(Stat(Id(1), Protocol.Poe2Build.Stat(0x4c45)) > 0);
+        Assert.Equal((300, level == 1 ? 12 : 21), (Stat(Id(0), 0x48f3u), Stat(Id(0), 0x48d3u)));
+        Assert.Equal((int)Math.Round((double)Call(s, "AmmoReloadSeconds", Id(0))! * 1000), Stat(Id(0), 0x4bd7u));
+        Assert.Equal((0, 1, 0), (Stat(Id(0), 0x56dcu), Stat(Id(0), 0x4dabu), Stat(Id(0), 0x4c47u)));
+        Assert.Equal((1, 0), (Stat(Id(1), 0x56dcu), Stat(Id(1), 0x4dabu)));
+        Assert.True(Stat(Id(1), 0x4c47u) > 0);
     }
 }

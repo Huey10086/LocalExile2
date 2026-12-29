@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Play and the character screen's requests name a character by its index in the list the client was sent. The list
 /// may have changed since: the request then enters no character, and the client gets the list as it is now. Through both login
-/// codecs' own build (Poe2Build.Login) and Auth's instance directory, with a save database of its own.</summary>
+/// codecs' own build (Poe2Build.LoginToWire) and Auth's instance directory, with a save database of its own.</summary>
 public sealed class LocalSessionPoe2TestsSelection : IDisposable
 {
     const uint Record = LoginServerSession.Poe2LoginRecordId;
@@ -53,14 +53,14 @@ public sealed class LocalSessionPoe2TestsSelection : IDisposable
     /// <summary>One login connection at the character screen.</summary>
     sealed class Client
     {
-        readonly LoginMessageStream _up = new(LoginDirection.ClientToServer, Poe2Build.Login), _down = new(LoginDirection.ServerToClient, Poe2Build.Login);
+        readonly LoginMessageStream _up = new(LoginDirection.ClientToServer), _down = new(LoginDirection.ServerToClient);
         public required LoginServerSession Session;
         public int Assigned;
 
         public List<ILoginMessage> Send(ILoginMessage request)
         {
-            var replies = Session.Handle(Assert.Single(_up.Push(LoginMessage.Encode(request, Poe2Build.Login))));
-            var messages = _down.Push([.. replies.SelectMany(m => LoginMessage.Encode(m, Poe2Build.Login))]);
+            var replies = Session.Handle(Assert.Single(_up.Push(LoginMessage.Encode(request))));
+            var messages = _down.Push([.. replies.SelectMany(m => LoginMessage.Encode(m))]);
             Assert.Empty(_down.Undecoded);
             Assert.Equal(replies.Count, messages.Count);
             return messages;
@@ -95,7 +95,7 @@ public sealed class LocalSessionPoe2TestsSelection : IDisposable
             Assign = s => { client!.Assigned++; return _directory.AssignStart(s, link!); },
             Poe2Preview = c => [.. (c.Items ?? []).Select(i => new VisibleItem(CharacterPreviewPoe2.Weapon1, (ushort)i.TypeHash))],
         };
-        link = new(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", Poe2Build.Login);
+        link = new(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
         client = new Client { Session = session };
         session.Handle(new AccountLogin(2, "SelectAccount", new byte[32], AccountService.ClientPasswordDigest("pw1234"), new byte[32], false, false, 0x40, 0));
         Assert.Equal(["Alder", "Birch"], client.List().Entries.Select(e => e.Name));

@@ -169,7 +169,7 @@ public class BeiraFullSkillsPoe2Tests : SharedState
             // Run inside her current action (0x10: no "can start" check), at the player as its target object (0x20).
             Assert.Equal(0x10, TriggeredFlags(m) & 0x10);
             Assert.Equal(0x20, TriggeredFlags(m) & 0x20);
-            Assert.Equal(session.PlayerId, BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(Poe2Build.Is100 ? 25 : 21)));
+            Assert.Equal(session.PlayerId, BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(25)));
             Assert.NotEqual(SequenceOf(barrage), TriggeredSequence(m));
         }
         Assert.Equal(5, spears.Select(x => TriggeredSequence(x.M)).Distinct().Count());

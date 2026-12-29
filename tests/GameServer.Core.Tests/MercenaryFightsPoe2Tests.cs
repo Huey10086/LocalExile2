@@ -19,12 +19,13 @@ public class MercenaryFightsPoe2Tests
 
     static int[] Struck(IEnumerable<Loss> hits) => [.. hits.Select(h => h.Monster).Distinct().Order()];
 
-    // In a row, so far apart that the cone behind a final target (27 units, 25 cells) reaches no other.
+    // In a row, so far apart that the cone behind a final target (27 units, 25 cells) reaches no other, also when a faster fragment has pushed
+    // that target a few cells on before a slower one comes.
     [Theory]
     [InlineData("HighVelocityRoundsAmmoPlayer", 1, 6, 8)]
     [InlineData("HighVelocityRoundsAmmoPlayer", 20, 6, 8)]
-    [InlineData("PermafrostBoltsAmmoPlayer", 1, 2, 30)]
-    [InlineData("PermafrostBoltsAmmoPlayer", 20, 4, 30)]
+    [InlineData("PermafrostBoltsAmmoPlayer", 1, 2, 36)]
+    [InlineData("PermafrostBoltsAmmoPlayer", 20, 4, 36)]
     public void A_bolt_pierces_as_many_enemies_as_the_text_says(string gem, int level, int pierced, int apart)
     {
         if (!Ready || !HasBolts) return;
@@ -49,7 +50,7 @@ public class MercenaryFightsPoe2Tests
         Assert.InRange(all / middle, 10 * share * 0.92, 10 * share * 1.08);
     }
 
-    // The cone starts at the final enemy; its length is the text's radius (ten units a metre, a cell is 0.92 of a unit wide).
+    // The cone starts at the final enemy; its length is the text's radius in cells.
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -284,7 +285,7 @@ public class MercenaryFightsPoe2Tests
     // ---- what only the client's record has ----
 
     static int Recorded(string gem, int level, string stat) =>
-        Totem(gem, level, Still(390, 390)).PlayerSkills.First(k => k.Id == Skill).RecordStats!.Where(s => s.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[stat])).Select(s => s.Value).SingleOrDefault(-1);
+        Totem(gem, level, Still(390, 390)).PlayerSkills.First(k => k.Id == Skill).RecordStats!.Where(s => s.Key == Poe2ActionStatReads100.Keys[stat]).Select(s => s.Value).SingleOrDefault(-1);
 
     [Theory]
     [InlineData("ArtilleryBallistaPlayer", "number_of_totems_allowed", 1)]

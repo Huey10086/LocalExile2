@@ -7,8 +7,13 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Several bolts of one shot leave a crossbow one after another and cost one loaded bolt (InstanceSessionPoe2.GrenadeSeries.cs).</summary>
 [Collection(SharedState.Name)]
-public class BoltSeriesPoe2Tests
+public sealed class BoltSeriesPoe2Tests : IDisposable
 {
+    // Its shots leave and land at their own times here, not at the beats after them (ArrowArrivalPoe2Tests).
+    readonly bool _onBeats = InstanceSessionPoe2.ArrowsOnBeats;
+    public BoltSeriesPoe2Tests() => InstanceSessionPoe2.ArrowsOnBeats = false;
+    public void Dispose() => InstanceSessionPoe2.ArrowsOnBeats = _onBeats;
+
     const string Support = "SupportMultishotPlayer";   // two more projectiles
 
     static T With<T>(bool series, Func<T> run)
@@ -210,7 +215,7 @@ public class BoltSeriesPoe2Tests
             Use(s, 1, 2);
             Use(s, 2, 2.8, x: 30);
             var crystal = ((System.Collections.IList)Field(s, "_standing")!)[0];
-            Call(s, "PlaceMonster", 0, s.StandingObjects[0].Cell, 2.8);
+            s.PlaceMonster(0, s.StandingObjects[0].Cell, 2.8);
             int life = (int)s.MonsterLife(0);
             Call(s, "BreakCrystal", crystal, false, 2.8);
             return (double)(life - (int)s.MonsterLife(0));
@@ -286,7 +291,7 @@ public class BoltSeriesPoe2Tests
                 s.Tick(t);
                 List<double> leaves = [.. ((System.Collections.IEnumerable)Field(s, "_skillProjectiles")!).Cast<object>().Where(p => Of(p, "Use") is { } use && use.GetType().GetProperty("Actor")!.GetValue(use) is uint).Select(p => (double)Of(p, "Release") - t)];
                 if (leaves.Count > 0 && Field(s, "_mirage") is { } mirage)
-                    return (leaves, (double)Of(mirage, "Next") - t, ((GrantedSkillPoe2)Of(mirage, "Skill")).SkillStats!.Any(x => x == (Protocol.Poe2Build.Stat(0x4521), 1)));
+                    return (leaves, (double)Of(mirage, "Next") - t, ((GrantedSkillPoe2)Of(mirage, "Skill")).SkillStats!.Any(x => x == (0x4522u, 1)));
             }
             return ([], 0, false);
         });

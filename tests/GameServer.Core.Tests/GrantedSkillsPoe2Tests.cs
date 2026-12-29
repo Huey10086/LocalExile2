@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class GrantedSkillsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const uint Own = Poe2StartingSkills.WeaponGrantedSkillId, OnMainHand = 0x80C00000;
 
     static SavedItem Worn(string name, int itemLevel)
@@ -42,9 +42,12 @@ public class GrantedSkillsPoe2Tests : SharedState
         int level = skill == Own ? s.WeaponSkillLevel : InstanceSessionPoe2.GrantedGemLevel(itemLevel);
         var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect);
         Assert.Contains(s.PlayerSkills, k => k.Id == skill);
+        var socketed = World(item, new SavedGem(gem.Hash, level, 0));
+        // An animal's skill needs its form of the talisman, the item's own too: the client's check has no exception for it.
+        foreach (var each in new[] { s, socketed }) each.ChooseTalismanFormOf([gem]);
         var own = Loss(s, skill);
         Assert.True(own.First > 0);
-        Assert.Equal(Loss(World(item, new SavedGem(gem.Hash, level, 0)), InstanceGemsPoe2.GemSkillId(0)), own);
+        Assert.Equal(Loss(socketed, InstanceGemsPoe2.GemSkillId(0)), own);
     }
 
     [Theory]

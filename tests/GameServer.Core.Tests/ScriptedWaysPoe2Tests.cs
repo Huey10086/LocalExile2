@@ -170,6 +170,19 @@ public class ScriptedWaysPoe2Tests
     }
 
     [Fact]
+    public void The_way_behind_the_Executioner_waits_for_his_captive()
+    {
+        var village = Poe2Areas.ById("G1_13_2")!;
+        Poe2Areas.PlacedObject Way(string way, int x) => new(Misc + "AreaTransition_Animate", null, $"Rooms/{way}.arm", x, 200, 0, Way: way);
+        var exits = Poe2Areas.Exits(village, [Way("entrance1", 100), Way("entrance2disabled", 200)], []);
+        var on = Assert.Single(exits, e => e.DestinationHash16 == Poe2Areas.ById("G1_14")!.Hash);
+        Assert.False(on.Open(new HashSet<string> { "ExecutionerSlain" }));
+        Assert.True(on.Open(new HashSet<string> { "ExecutionerSlain", "ExecutionerFemaleNPCFreed" }));
+        Assert.NotNull(Poe2ScriptedWays.Of("G1_13_2", on));
+        Assert.True(Assert.Single(exits, e => e.DestinationHash16 == Poe2Areas.ById("G1_13_1")!.Hash).Open(new HashSet<string>()));
+    }
+
+    [Fact]
     public void The_canyon_behind_Jamanras_arena_opens_with_his_death_and_stays_open()
     {
         const string Arena = "2_3/Rooms/Unique/boss_endcap.arm", Killed = "OpenTheDesertGatesKilledBoss";

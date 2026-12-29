@@ -16,5 +16,5 @@ public sealed partial class InstanceSessionPoe2
 
     private void LeaveConduitGround(AttackUse use, (int X, int Y) middle, double contact) =>
         Schedule(contact, t => AddGround(new("ShockedGround", 0, (middle.X, middle.Y), SetRadius(use, 0),
-            use.Value(0, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [], Key: $"conduit:{use.SkillId}"), t), cancellable: true);
+            use.Value(0, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [], Key: $"conduit:{use.SkillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0) }, t), cancellable: true);
 }

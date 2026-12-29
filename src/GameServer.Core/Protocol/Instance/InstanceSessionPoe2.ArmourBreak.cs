@@ -106,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
     static int ArmourBreakOf(MonsterRarity rarity) => rarity switch { MonsterRarity.Normal => 3, MonsterRarity.Magic => 2, _ => 1 };
 
     // A landed hit of the skill on the live monster.
-    private IEnumerable<byte[]> BreakArmour(uint skillId, int i, double now, int weapon = 0) =>
+    internal IEnumerable<byte[]> BreakArmour(uint skillId, int i, double now, int weapon = 0) =>
         BreakArmour(skillId, i, SkillStatBag(skillId).GetValueOrDefault("apply_X_armour_break_on_hit") + weapon, now);
 
     // The player's increases of what a hit breaks; "Critical Hits Break" and "on targets with Ailments" in the one sum (inferred: read by no calculator).
@@ -147,7 +147,7 @@ public sealed partial class InstanceSessionPoe2
             ? BreakArmour(skillId, i, (int)(physical * share / 100), now) : [];
 
     // `x` armour of the skill's broken off the monster; all of it with `fully`. A minion's hit has none of the player's own increases.
-    private IEnumerable<byte[]> BreakArmour(uint skillId, int i, int x, double now, bool fully = false) => BreakArmourBy(skillId, i, x, now, fully, minion: false);
+    internal IEnumerable<byte[]> BreakArmour(uint skillId, int i, int x, double now, bool fully = false) => BreakArmourBy(skillId, i, x, now, fully, minion: false);
 
     private IEnumerable<byte[]> BreakArmourBy(uint skillId, int i, int x, double now, bool fully, bool minion)
     {

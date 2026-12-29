@@ -64,6 +64,7 @@ public sealed partial class InstanceSessionPoe2
             + (use is { Ambushing: true, Actor: null } ? AmbushBuildup(use.SkillId) : 0)
             + (projectile ? S(CombatStatsLocked(now), "projectile_hit_damage_stun_multiplier_+%") : 0)
             + (_stunHitMelee ? S(CombatStatsLocked(now), "melee_hit_damage_stun_multiplier_+%") : 0)      // virtual_main_hand_hit_damage_stun_multiplier_+%
+            + (use?.ByTotem == true ? TotemStunIncrease(now) : 0)
             + (use?.Has(0, "base_skill_applies_parry") == true ? S(CombatStatsLocked(now), "parry_hit_damage_stun_multiplier_+%") : 0)      // by its text
             + (use is null ? 0 : use.Value(set, "hit_damage_stun_multiplier_+%") + use.Modifiers.Stat("hit_damage_stun_multiplier_+%") + use.Modifiers.Stat("hit_damage_immobilisation_multiplier_+%"));
 
@@ -163,10 +164,11 @@ public sealed partial class InstanceSessionPoe2
         _ignoresArmour = bag is not null && Poe2PassiveStats.Enabled && Roll(S(bag, "thorns_damage_has_%_chance_to_ignore_armour"));
         if (CombatRules) parts = MitigateAttack(i, 0, new AttackRoll((int)Math.Round(parts.Total), 0, null), parts, now);
         _ignoresArmour = false;
-        foreach (var m in WithChaosShare(parts.Chaos, parts.Total, () => DamageMonster(i, WholeHit(parts.Total), now, mitigated: CombatRules), parts.Physical)) yield return m;
+        foreach (var m in WithChaosShare(parts.Chaos, parts.Total, () => WithParts(parts, () => DamageMonster(i, WholeHit(parts.Total), now, mitigated: CombatRules)), parts.Physical, parts.Cold)) yield return m;
+        if (MonsterTrace is not null) { TraceParts(i, parts, false); TraceHit(i, "thorns", PlayerCellAt(now), had, now); }
         // "{0}% of Thorns Damage Leeched as Life" (base_life_leech_from_all_thorns_damage_permyriad).
         if (bag is not null && Poe2PassiveStats.Enabled && S(bag, "base_life_leech_from_all_thorns_damage_permyriad") is > 0 and var leech && S(bag, "base_cannot_leech") == 0 && S(bag, "base_cannot_leech_life") == 0)
-            foreach (var m in Leech(InstanceCombatPoe2.LifePool, Math.Round((double)Poe2CombatRules.LeechDamage(DealtTo(i, had))) * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * leech / 10_000.0)) yield return m;
+            foreach (var m in Leech(InstanceCombatPoe2.LifePool, Math.Round((double)Poe2CombatRules.LeechDamage(DealtTo(i, had))) * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * RavenousLeech(i, now) * leech / 10_000.0)) yield return m;
         if (_monsterLife[i] <= 0) yield break;
         var rolled = DamagePoe2.Types.Where(t => dealt[t] >= 0.5).Select(t => (SpellType(t), (int)Math.Round(dealt[t]))).ToList();
         foreach (var m in ApplyHitAilments(0, _ => 0, _ => false, new SkillModifiers(), i, rolled, now, attack: false)) yield return m;

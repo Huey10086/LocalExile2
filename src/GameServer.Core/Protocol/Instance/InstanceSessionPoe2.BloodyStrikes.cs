@@ -78,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
         (double X, double Y) way = (aim.X / far, aim.Y / far);
         // The clip's contact position (model units, x across, -y ahead), turned the way it strikes.
         var at = PlayerClips.Contact(ClassRow.ObjectType, ReadiedClip(use.Gem.Effect.Id)!, MainHand?.Stance, OffHand?.Stance, seconds, partIndex: part).Timing?.ContactAt;
-        var start = at is { } p && Poe2Projectiles.Facing(from, (from.X + aim.X, from.Y + aim.Y)) is { } facing
+        var start = at is { } own && Scaled((own.X, own.Y), use.Gem.Effect.Id) is var p && Poe2Projectiles.Facing(from, (from.X + aim.X, from.Y + aim.Y)) is { } facing
             ? (X: from.X + (p.X * Math.Cos(facing) - p.Y * Math.Sin(facing)) / UnitsPerCell, Y: from.Y + (p.X * Math.Sin(facing) + p.Y * Math.Cos(facing)) / UnitsPerCell)
             : (X: (double)from.X, Y: (double)from.Y);
         bool two = Poe2PassiveStats.TwoHandedMeleeWeapon(MainHandBase?.Wieldable ?? 0);

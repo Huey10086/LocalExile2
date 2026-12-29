@@ -202,6 +202,7 @@ public sealed record SavedVeil(string Bone, bool OwnOdds = false) : SavedPart;
 /// Jewels retain the full item by socket index, including any rolls and name. Older saves only have hashes. A nested item
 /// the loaded data does not know stays here as it is (UnresolvedSocket).
 /// Foresight: the seed of Hinekora's Lock (Item.Foresight), 0 without one. Hatching: the kills Serpent's Egg still needs (0: it does not hatch, as the ones saved before).
+/// JewelSockets: the sockets that take jewels on an item whose base has none (Cadigan's Epiphany), bit n for socket n.
 /// GemSockets is a skill gem's number of support sockets (0: the two it is cut with, as in older saves).</summary>
 public sealed record SavedCraft(byte Quality = 0, bool Corrupted = false, byte Fractured = 0, bool Mirrored = false,
     IReadOnlyList<SavedMod>? Enchants = null, IReadOnlyList<uint>? Sockets = null, byte DefenceRoll = 0,
@@ -209,7 +210,8 @@ public sealed record SavedCraft(byte Quality = 0, bool Corrupted = false, byte F
     bool Sanctified = false, byte DesecratedMinimumLevel = 0, bool Toggled = false, byte GemSockets = 0,
     ushort QualityType = 0, sbyte GemLevelBonus = 0, bool TwiceCorrupted = false, byte CorruptionResult = 0,
     uint Foresight = 0, IReadOnlyDictionary<int, int>? InherentExperience = null, int Hatching = 0, SavedSiphon? Siphon = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] byte CatalystQuality = 0) : SavedPart;
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] byte CatalystQuality = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] byte JewelSockets = 0) : SavedPart;
 
 /// <summary>A Vaal Siphoner on an item: its Incubators row (HASH32), the kills so far and its level.</summary>
 public sealed record SavedSiphon(ushort Incubator, ushort Kills, byte Level) : SavedPart;

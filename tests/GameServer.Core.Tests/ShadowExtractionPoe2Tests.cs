@@ -94,13 +94,13 @@ public class ShadowExtractionPoe2Tests
         Assert.Empty(s.Remnants);
     }
 
-    // Shares of the weapon's damage: a hit 60 % and 187 %, the explosion of the darkness 25 % and 102 %, the backstab 90 % and 281 %.
+    // Shares of the weapon's damage: a hit 60 % and 187 %, the explosion of the darkness 25 % and 102 %, the backstab 120 % and 374 %.
     [Theory]
     [Trait("Speed", "Slow")]
     [Trait("Confirms", "ShadowExtractionPlayer")]
-    [InlineData(1, 0.60, 0.25, 0.90, 1.20)]
-    [InlineData(20, 1.87, 1.02, 2.81, 3.74)]
-    public void The_hits_the_explosion_and_the_backstab_deal_their_shares(int level, double hit, double explosion, double on100, double on101)
+    [InlineData(1, 0.60, 0.25, 1.20)]
+    [InlineData(20, 1.87, 1.02, 3.74)]
+    public void The_hits_the_explosion_and_the_backstab_deal_their_shares(int level, double hit, double explosion, double backstab)
     {
         if (!Ready) return;
         const int Runs = 60;
@@ -116,7 +116,7 @@ public class ShadowExtractionPoe2Tests
         finally { Seed = 0; }
         double weapon = WeaponMean(Base(1));
         Assert.InRange(plain / weapon, 2 * hit * 0.9, 2 * hit * 1.1);
-        double more = explosion + ClientNumbers.By(on100, on101);
+        double more = explosion + backstab;
         Assert.InRange((consumed - plain) / weapon, more * 0.85, more * 1.15);
     }
 }

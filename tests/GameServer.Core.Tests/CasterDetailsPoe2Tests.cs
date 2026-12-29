@@ -61,7 +61,7 @@ public class CasterDetailsPoe2Tests
         {
             var s = Cast("CometPlayer", 20, 0.5, Still(240, 200, level: 1));   // from 30 cells on the caster does not jump back
             if (quality > 0) Quality(s, quality);
-            Assert.Equal(quality / 2, InstanceGemsPoe2.Skill(Gem("CometPlayer").WithQuality(quality), 20, 0)!.RecordStats?.FirstOrDefault(x => x.Key == Protocol.Poe2Build.Stat(0x4bb3)).Value ?? 0);
+            Assert.Equal(quality / 2, InstanceGemsPoe2.Skill(Gem("CometPlayer").WithQuality(quality), 20, 0)!.RecordStats?.FirstOrDefault(x => x.Key == 0x4bb4u).Value ?? 0);
             int twice = 0;
             for (int k = 0; k < 80; k++)
             {

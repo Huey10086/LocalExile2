@@ -27,6 +27,28 @@ public class DodgeRollPoe2Tests
     static byte[] Use(uint skill, int x, int y) =>
         new LoginWriter().U16(InstanceSkillsPoe2.UseSkillId).U8(0).U32(skill).U16(0x0400).U8(0xff).U8(0).U32((uint)x).U32((uint)y).ToArray();
 
+    // A roll's length does not depend on where it begins: its end tells the place of its start.
+    [Fact]
+    public void A_roll_out_of_a_walk_begins_at_the_exact_place()
+    {
+        var middle = InWorld(); var beside = InWorld();
+        foreach (var (s, walked) in new[] { (middle, 4 / 37.0), (beside, 4.9 / 37) })
+        {
+            s.Handle(Move(180, 0), 0);
+            Assert.Equal((204, 200), s.Walk.Cell(walked));     // both name the fourth cell, 0.9 of a cell apart
+            s.Handle(Roll(20, 0), walked);
+            s.Tick(walked + 0.3);
+        }
+        Assert.Equal(0.95, Place(beside, 4.9 / 37 + 0.3) - Place(middle, 4 / 37.0 + 0.3), 0.06);
+
+        static double Place(InstanceSessionPoe2 s, double now)
+        {
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            object roll = typeof(InstanceSessionPoe2).GetField("_roll", hidden)!.GetValue(s)!;
+            return ((double X, double Y))typeof(InstanceSessionPoe2).GetMethod("RollPlace", hidden)!.Invoke(null, [roll, now])! is var at ? at.X : 0;
+        }
+    }
+
     static byte[] Roll(int x, int y) => Use(Poe2StartingSkills.DodgeRollId, x, y);
 
     // C→S 0x63 in lockstep: a direction, no cell.
@@ -45,7 +67,7 @@ public class DodgeRollPoe2Tests
 
         var sent = session.Handle(LiveRoll, 1);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400, sequence: 0x8001), sent.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x8400, sequence: 0x8001), sent.Single());
     }
 
     [Fact]
@@ -71,7 +93,7 @@ public class DodgeRollPoe2Tests
         var session = InWorld();
         session.Handle(Move(180, 0), 0);                     // east
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x0400, sequence: 0x8001), session.Handle(LiveRoll, 0).Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 216, 207, 0x103, 0x8400, sequence: 0x8001), session.Handle(LiveRoll, 0).Single());
         session.Handle(RollKeyUp, 0.15);                     // a tap: no sprint
         Assert.Equal((246, 200), session.RollEnd);           // east, not towards the cursor
         session.Tick(0.5);
@@ -120,6 +142,31 @@ public class DodgeRollPoe2Tests
         var session = InWorld();
         session.Handle(Roll(aimX, aimY), 0);
         Assert.Equal((200 + endX, 200 + endY), session.RollEnd);
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1: 35 rolls out of a walk that no key bent, along an axis or a diagonal, from where the client stood. They go
+    // the walk's way, not the cursor's; the medians of the way gone after a quarter, a half and three quarters of a second and at the end.
+    [Theory]
+    [InlineData(127, 0)]
+    [InlineData(0, -127)]
+    [InlineData(90, 90)]
+    [InlineData(-90, 90)]
+    public void A_roll_out_of_a_walk_goes_as_the_official_ones_did(int dx, int dy)
+    {
+        var session = InWorld();
+        session.Handle(Move(dx, dy), 0);
+        session.Handle(LiveRoll, 0);
+        session.Handle(RollKeyUp, 0.15);
+        session.Handle(Move(0, 0), 0.16);
+        double long_ = Math.Sqrt(dx * dx + dy * dy), t = 0;
+        foreach (var (until, gone) in new[] { (0.25, 24.8), (0.5, 36.0), (0.75, 43.4), (1.1, 46.2) })
+        {
+            for (; t < until; t += 0.01) session.Tick(t);
+            var at = session.Walk.Cell(until);
+            double off = Math.Sqrt(Math.Pow(at.X - 200 - gone * dx / long_, 2) + Math.Pow(at.Y - 200 - gone * dy / long_, 2));
+            // It goes some 70 cells a second in the first quarter: a tick of the server's 33 ms is 2.3 cells.
+            Assert.True(off < (until < 0.3 ? 2.5 : 2), $"after {until} s at {at.X - 200},{at.Y - 200}, {off:0.0} cells from the official one's");
+        }
     }
 
     [Fact]
@@ -218,7 +265,7 @@ public class DodgeRollPoe2Tests
         // The client cuts the first roll at the 0x1c8 and puts the player on its from-cell.
         session.Tick(0.95);
         Assert.Equal((246, 200), session.Walk.Cell(0.95));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, 0x103, 0x0400, sequence: 0x8002), session.Handle(Roll(1, 0), 0.95).Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, 0x103, 0x8400, sequence: 0x8002), session.Handle(Roll(1, 0), 0.95).Single());
         session.Tick(1.45);
         Assert.Equal((281, 200), session.Walk.Cell(1.45));
         session.Tick(1.95);
@@ -245,6 +292,6 @@ public class DodgeRollPoe2Tests
 
         var punch = session.Handle(Use(Poe2StartingSkills.PunchId, 1, 0), 1.0);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, Poe2StartingSkills.PunchId, 0x0400, sequence: 0x8002), punch.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, Poe2StartingSkills.PunchId, 0x8400, sequence: 0x8002), punch.Single());
     }
 }

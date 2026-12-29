@@ -12,7 +12,7 @@ public class SkillsWestReachPoe2Tests
     const string Perforate = "PerforatePlayer", Cyclone = "CyclonePlayer", Prowess = "GladiatorsProwessPlayer", Scour = "ChannelledSandScourPlayer",
         Blood = "ChannelledBloodiedBladePlayer", Vortex = "BladeVortexPlayer";
 
-    static double Cells(double tenths) => tenths * 10 / 10.87;
+    static double Cells(double tenths) => tenths;     // a unit of radius is a cell, a metre 10
     static double Weapon(string effect) => WeaponMean(Blade(effect));
 
     // How much of an enemy counts beside its middle.
@@ -138,7 +138,7 @@ public class SkillsWestReachPoe2Tests
             Assert.Equal(count, disk.Count);
             Assert.InRange(until - disk.At, seconds - 0.05, seconds + 0.001);
             Assert.InRange(disk.First, Cells(from) - 0.01, Cells(from + 1) + 0.01);
-            Assert.Equal(Cells(to), disk.Last, 0.5);      // the next tenth is 0.92 cells on
+            Assert.Equal(Cells(to), disk.Last, 0.5);      // the next tenth is a cell on
             Assert.True(disk.Last > disk.First);
         }
     }

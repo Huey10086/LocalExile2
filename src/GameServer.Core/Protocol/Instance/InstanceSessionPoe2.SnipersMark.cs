@@ -17,7 +17,7 @@ public sealed partial class InstanceSessionPoe2
     private void ActivateSnipersMark(int i, double now)
     {
         if (!MarkedBy(i, SnipersMark, now) || SocketedSkill(SnipersMark) is not uint skill) return;
-        _stormMessages.AddRange(GainChargesNow(ChargeTypePoe2.Frenzy, 1, now));
+        _stormMessages.AddRange(GainSkillCharges(skill, ChargeTypePoe2.Frenzy, 1, now));
         _stormMessages.AddRange(MarkActivated(skill, i, now));
         if (SkillStatBag(skill).GetValueOrDefault("marks_avoid_consumption_when_first_activated") == 0 || !_markSpared.Add(i)) _stormMessages.AddRange(DropMark(i, now, SnipersMark));
     }

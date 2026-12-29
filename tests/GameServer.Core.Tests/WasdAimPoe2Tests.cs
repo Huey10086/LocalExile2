@@ -51,7 +51,6 @@ public class WasdAimPoe2Tests
     [Fact]
     public void A_gamepad_keeps_its_mode_whatever_the_input_mode_says_and_WASD_comes_back_after_it()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(Wasd);
         Assert.Equal(4, ModeOf(session.Tick(0.1)));
         session.Handle(Device(2), 0.2);
@@ -134,7 +133,7 @@ public class WasdAimPoe2Tests
         for (int i = 1; i <= 30; i++) session.Tick(i * 0.05);
 
         // At the ground towards it: with the monster as the action's target the client walks up to it.
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x0400, sequence: 0x8001), Assert.Single(use));
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x8400, sequence: 0x8001), Assert.Single(use));
         Assert.Equal((200, 200), session.Walk.Cell(1.5));
         Assert.Equal(100, session.MonsterLife(0));
     }
@@ -147,7 +146,6 @@ public class WasdAimPoe2Tests
     [InlineData(true)]
     public void A_gamepad_swings_towards_a_targeted_monster_out_of_reach_without_walking_to_it(bool held)
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(Wasd, x: 240);
         session.Handle(Device(2), 0);
         var sent = session.Handle(Pad(PunchMonster(240, 200)), 0).ToList();
@@ -156,7 +154,7 @@ public class WasdAimPoe2Tests
 
         var swings = sent.Where(m => m[0] == 0x01 && m[1] == 0xc8).ToList();
         Assert.Equal(held ? 3 : 1, swings.Count);
-        Assert.All(swings, m => Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x0440, sequence: 0x8001)[..^3], m[..^3]));
+        Assert.All(swings, m => Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 240, 200, 0x102, 0x8440, sequence: 0x8001)[..^3], m[..^3]));
         Assert.Equal((200, 200), session.Walk.Cell(1.5));
         Assert.Equal(100, session.MonsterLife(0));
     }
@@ -170,7 +168,6 @@ public class WasdAimPoe2Tests
     [InlineData(0, 0, 200, 230)]        // the way it faces
     public void A_gamepad_swing_at_nothing_is_aimed_beyond_the_weapons_reach(int x, int y, int toX, int toY)
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(Wasd, x: 400);
         session.Handle(Device(2), 0);
         session.Handle(Pad(PunchAt(0, 50)), 0);         // it faces +y
@@ -178,16 +175,15 @@ public class WasdAimPoe2Tests
         for (int i = 1; i <= 30; i++) session.Tick(i * 0.05);
 
         var swing = Assert.Single(session.Handle(Pad(PunchAt(x, y)), 2), m => m[0] == 0x01 && m[1] == 0xc8);
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, toX, toY, 0x102, 0x0440, sequence: 0x8001)[..^3], swing[..^3]);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, toX, toY, 0x102, 0x8440, sequence: 0x8001)[..^3], swing[..^3]);
         // The mouse and WASD aim where they aim.
         var wasd = InWorld(Wasd, x: 400);
-        if ((x, y) != (0, 0)) Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 200 + x, 200 + y, 0x102, 0x0400, sequence: 0x8001), Assert.Single(wasd.Handle(PunchAt(x, y), 0), m => m[0] == 0x01 && m[1] == 0xc8));
+        if ((x, y) != (0, 0)) Assert.Equal(InstanceSkillsPoe2.ActionStarted(session.PlayerId, 200, 200, 200 + x, 200 + y, 0x102, 0x8400, sequence: 0x8001), Assert.Single(wasd.Handle(PunchAt(x, y), 0), m => m[0] == 0x01 && m[1] == 0xc8));
     }
 
     [Fact]
     public void A_gamepad_hits_a_targeted_monster_in_reach()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(Wasd);
         session.Handle(Device(2), 0);
         session.Handle(Pad(PunchMonster(206, 200)), 0);

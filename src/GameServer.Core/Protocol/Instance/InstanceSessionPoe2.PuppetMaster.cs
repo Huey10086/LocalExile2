@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The stacks of Puppet Master at a time.</summary>
     public int PuppetStacks(double now) { lock (_lock) return PuppetsNow(now); }
 
-    private int PuppetsNow(double now) => _puppets.Count(until => now < until);
+    internal int PuppetsNow(double now) => _puppets.Count(until => now < until);
 
     private int PassiveStat(string stat) => Poe2PassiveStats.Enabled ? PassiveStatBag().GetValueOrDefault(stat) : 0;
 
@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
     private double Puppet(int each, double now) => _puppets.Count == 0 ? 0 : PuppetsNow(now) * each * Math.Max(0, 1 + PassiveStat("puppet_master_effect_+%") / 100.0);
 
     // "{0}% Surpassing Chance": each whole hundred is a stack for certain, the rest is the chance of one more.
-    private IEnumerable<byte[]> GainPuppets(int chance, double now)
+    internal IEnumerable<byte[]> GainPuppets(int chance, double now)
     {
         if (chance <= 0) return [];
         int gained = chance / 100 + (_random.Next(100) < chance % 100 ? 1 : 0);

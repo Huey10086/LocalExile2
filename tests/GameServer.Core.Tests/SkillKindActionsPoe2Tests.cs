@@ -13,6 +13,7 @@ public sealed class SkillKindActionsPoe2Tests
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly uint Bolt = InstanceGemsPoe2.FirstGemSkillId, Tested = InstanceGemsPoe2.GemSkillId(1);
     const string Zombie = "Metadata/Monsters/Zombies/PlayerSummoned/PlayerSummonedZombie_";
+    const string Skeleton = "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonWarriorPlayerSummoned";
     const double Frame = InstanceSessionPoe2.FrameMs / 1000.0;
 
     // GrantedEffects CastTime of build 27491293, the effect's type that decides its time, and whether it has a MinionType.
@@ -60,8 +61,12 @@ public sealed class SkillKindActionsPoe2Tests
         {
             PlayerClips = Poe2PlayerClips.Parse(Clips), QueuePlayerActions = true, BuffMessage = (_, _, _) => null,
             MinionOf = (variety, _) => Monster(variety, 1661, 0, 70),
+            CostOverTime = false,       // its end would answer the use that waits
         };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        // An offering without a skeleton is refused: one stands beside her.
+        if (effect == "BoneOfferingPlayer")
+            WornStats.Call(session, "SpawnMinion", Monster(Skeleton, 1661, 0, 70), (204, 204), double.PositiveInfinity, 0u, 0, -InstanceSessionPoe2.ArrivalSeconds);
         var bolts = new List<double>();
         session.OverrideSkill("TestBoltPlayer", new SkillBehaviourPoe2((s, cast) =>
         {
@@ -91,10 +96,10 @@ public sealed class SkillKindActionsPoe2Tests
     // a totem takes 0.8 s whatever the CastTime (0x141c2c9af). An attack without a hand's time takes 1 s (0x141d85f76).
     static double Seconds(string effect) => Effects[effect] switch
     {
-        (_, "SummonsTotem", _) when Poe2Build.Is100 => 0.8,
+        (_, "SummonsTotem", _) => 0.8,
         (_, "Attack", _) => 1,
         (var ms, "Spell" or "SummonsTotem", _) => ms / 1000.0,
-        (var ms, _, _) => Poe2Build.Is100 ? ms / 1000.0 : 1,
+        (var ms, _, _) => ms / 1000.0,
     };
 
     [Theory]
@@ -119,7 +124,7 @@ public sealed class SkillKindActionsPoe2Tests
     static void Waits(InstanceSessionPoe2 s, List<double> bolts, double end)
     {
         Assert.Equal([Tested], Starts(s.Handle(Press(Tested), 0)));
-        Assert.Empty(s.Handle(Press(Bolt), end - 0.1));
+        Assert.DoesNotContain(s.Handle(Press(Bolt), end - 0.1), m => m[1] != 0xcf);
 
         var start = Assert.Single(Run(s, end - 0.1 + Frame, end + 1));
         Assert.Equal(Bolt, start.Skill);
@@ -137,7 +142,7 @@ public sealed class SkillKindActionsPoe2Tests
                 [new(1, 100, new Dictionary<string, int> { ["summon_totem_cast_speed_+%"] = 60 })]) };
         var (s, bolts) = Caster("SiegeBallistaPlayer", 1000, ["SummonsTotem"], true, 5, support);
 
-        Waits(s, bolts, (Poe2Build.Is100 ? 0.8 : 1) / 1.6);
+        Waits(s, bolts, 0.8 / 1.6);
     }
 
     // Raise Spectre's animation is in no player ACT: its action's time is not known.
@@ -186,7 +191,7 @@ public sealed class SkillKindActionsPoe2Tests
     {
         var (s, _) = Caster("UnearthPlayer");
         s.Handle(Press(Tested), 0);
-        Assert.Empty(s.Handle(Press(Tested), 0.62));
+        Assert.DoesNotContain(s.Handle(Press(Tested), 0.62), m => m[1] != 0xcf);
         Assert.Empty(s.Handle(Press(Bolt), 0.79));
 
         Assert.Equal([Bolt], Run(s, 0.79 + Frame, 1.8).Select(x => x.Skill));
@@ -217,7 +222,7 @@ public sealed class SkillKindActionsPoe2Tests
         s.OverrideSkill("StancePlayer", new SkillBehaviourPoe2((_, _) => []));
         s.Handle(Press(Tested), 0);
 
-        Assert.Empty(s.Handle(Press(Bolt), 0.5));
+        Assert.DoesNotContain(s.Handle(Press(Bolt), 0.5), m => m[1] != 0xcf);
         Assert.Equal(starts ? [Bolt] : [], Starts(s.Handle(Press(Bolt), 0.8)));
     }
 

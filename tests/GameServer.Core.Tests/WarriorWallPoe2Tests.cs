@@ -213,11 +213,11 @@ public class WarriorWallPoe2Tests
     // (StepBack), so that no blow reaches him past it.
     static void StepBack(InstanceSessionPoe2 s, double at) => s.Walk.Place(180, 200, at);
 
-    static InstanceSessionPoe2 Attacked(int level, int pushiness, int damage)
+    static InstanceSessionPoe2 Attacked(int level, int pushiness, int damage, int x = 225, int speed = 14)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents],
-            AttackSpeed: 1000, MaximumAttackDistance: 7, MovementSpeed: 14, MaxAgroRange: 200, ObjectSize: 3) { Pushiness = pushiness };
-        var s = Raise(level, 0, [new(variety.Id, 1736, 1, new MonsterObjectPoe2(225, 200, 100_000_000, MonsterObjectPoe2.BaseComponents), variety, null,
+            AttackSpeed: 1000, MaximumAttackDistance: 7, MovementSpeed: speed, MaxAgroRange: 200, ObjectSize: 3) { Pushiness = pushiness };
+        var s = Raise(level, 0, [new(variety.Id, 1736, 1, new MonsterObjectPoe2(x, 200, 100_000_000, MonsterObjectPoe2.BaseComponents), variety, null,
             new Poe2Monsters.Attack(damage, damage, 1000, 7, 21391, 26777))]);
         const int w = 20 * 23;
         var cells = new byte[w * w];
@@ -246,6 +246,35 @@ public class WarriorWallPoe2Tests
         Assert.Equal(through, nearest < line);
         Assert.Equal(through, s.ShieldWallSegments.Count < 11);
     }
+
+    // The wall comes up under one that walks so slowly that it is on one cell for longer than a tenth of a second: it walks all the same.
+    [Fact]
+    public void A_large_monster_that_walks_slowly_breaks_a_segment_as_it_comes_up()
+    {
+        if (!Ready) return;
+        int met = 0;
+        foreach (int x in Enumerable.Range(204, 10))
+        {
+            var s = Attacked(20, 60, 1, x, speed: 1);
+            var walk = WalkOf(s);
+            Func<double, IEnumerable<(double, double)>> inIt = t => s.ShieldWallSegments.Where(o => t >= o.From && walk.Walking
+                && Poe2Bodies.Blocks(walk.KnownCell(t), 3, new(o.Cell.X, o.Cell.Y, (int)InstanceSessionPoe2.ShieldWallSize))).Select(o => (o.From, t));
+            Use(s, 1, 1.9, 20);
+            StepBack(s, 1.9);
+            int whole = s.ShieldWallSegments.Count;
+            for (double t = 1.9; t < 6; t += 1 / 30.0)
+            {
+                bool walked = walk.Walking;     // it may set out in this tick
+                s.Tick(t);
+                if (walked) Assert.Empty(inIt(t));
+            }
+            if (s.ShieldWallSegments.Count < whole) met++;
+        }
+        Assert.True(met > 0);
+    }
+
+    static MonsterWalk WalkOf(InstanceSessionPoe2 s) =>
+        (MonsterWalk)((System.Collections.IList)WornStats.Get(s, "_monsterStates")!)[0]!.GetType().GetField("Walk")!.GetValue(((System.Collections.IList)WornStats.Get(s, "_monsterStates")!)[0])!;
 
     // "Wall segments have {0} maximum Life", "Enemies can attack your wall segments": four blows of a little more than a quarter each.
     [Theory]

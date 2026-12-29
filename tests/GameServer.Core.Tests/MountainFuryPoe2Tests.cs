@@ -76,7 +76,7 @@ public class MountainFuryPoe2Tests
         Seed = 0;
         Assert.True(first.Count >= 10, $"{first.Count}");
         Assert.InRange(first.Average() / (WeaponMean(Base(26)) * share), 0.88, 1.12);
-        Assert.InRange(again.Average() / first.Average(), ClientNumbers.By(0.27, 0.57), ClientNumbers.By(0.33, 0.63));
+        Assert.InRange(again.Average() / first.Average(), 0.57, 0.63);
     }
 
     // 80 % of it is fire: as much increased fire damage again adds 80 %.
@@ -151,6 +151,7 @@ public class MountainFuryPoe2Tests
         Hold(s);
         Losses(s, 1.01, Pound(5) + 0.05, 1);
         Assert.Equal(6, s.MoltenFissures(Pound(5) + 0.05));
+        Assert.Equal(6, ((System.Collections.IEnumerable)s.Arrange("effects", Pound(5) + 0.05).Result.Data!).Cast<object>().Count(e => e.GetType().GetProperty("kind")!.GetValue(e) is "fissure"));
         Losses(s, Pound(5) + 0.05, Pound(13) + 0.05, 1);
         double last = Pound(13) + 0.05;
         Assert.Equal(12, s.MoltenFissures(last));
@@ -171,7 +172,7 @@ public class MountainFuryPoe2Tests
         var paw = MountainFuryPoe2.Strike((200, 200), 0, -40);
         Assert.Equal((206, 204), (paw.X, 200 + Math.Abs(paw.Y - 200)));
         object body = WornStats.Call(World(level, At(0, 45)), "MonsterBody", 0)!;
-        double reach = 10 * 10 / 10.87 + InstanceSessionPoe2.AreaSlack + (int)body.GetType().GetProperty("TargetingSize")!.GetValue(body)!;
+        double reach = 10 + InstanceSessionPoe2.AreaSlack + (int)body.GetType().GetProperty("TargetingSize")!.GetValue(body)!;
         double Loss(int away)
         {
             var s = World(level, Still(paw.X - away, paw.Y, Much));

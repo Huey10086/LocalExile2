@@ -4,85 +4,43 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Tests;
 
 /// <summary>
-/// Regression tests for login-key layout detection. The bug this pins: the 2026-11-13 client kept the 0.5.5f
-/// key order, but its image also satisfies the PoE1 layout (a full-size, valid subgroup element happens to sit
-/// where PoE1 keeps the server static public, and the value at PoE1's client-private offset is non-zero).
-/// A first-match scan over [PoE1, PoE2...] therefore returned PoE1 and <c>patch</c> wrote the wrong offsets
-/// into the client without complaining. Detection must prefer the more specific (size-constrained) layout.
+/// Where the login keys lie in the client's executable. Only the supported client's layout is known: a file with the keys anywhere
+/// else is refused, never patched.
 /// </summary>
 public class ClientLayoutDetectionTests
 {
     private const int SpkiLength = 0x346;
-    private const int SpkiOffset = 16 + 384 + 384;   // both static keys precede the SPKI, as in 0.5.5f
+    private const int SpkiOffset = 16 + 384 + 384;
 
-    /// <summary>A 0.5.5f-shaped image with the extra full-size blobs the 2026-11-13 build has at +0x350 and
-    /// +0x4d0 — the two positions PoE1's layout reads.</summary>
-    private static byte[] ModernPoe2Image(byte[] serverStaticPublic, BigInteger clientStaticPrivate,
-        out byte[] poe1PrivateDecoy, out byte[] poe1PublicDecoy)
-    {
-        poe1PrivateDecoy = RandomStaticPublic();     // what PoE1 reads as the client static private
-        poe1PublicDecoy = RandomStaticPublic();      // what PoE1 reads as the server static public
-        byte[] spki = SyntheticVerifyKey();
-        Assert.Equal(SpkiLength, spki.Length);
-        byte[] image =
-        [
-            .. new byte[16],
-            .. serverStaticPublic,
-            .. Fixed(clientStaticPrivate, 384),
-            .. spki,
-            .. new byte[0x350 - SpkiLength],
-            .. poe1PrivateDecoy,
-            .. poe1PublicDecoy,
-            .. new byte[0x100],
-        ];
-        // the decoys must land exactly where the PoE1 layout looks
-        Assert.Equal(SpkiOffset + 0x350, 16 + 384 + 384 + SpkiLength + (0x350 - SpkiLength));
-        Assert.Equal(16 + 384 + 384 + SpkiLength + (0x350 - SpkiLength) + 384, SpkiOffset + 0x4d0);
-        return image;
-    }
+    /// <summary>Both static keys before the verify key, as an older client had them (0.5.5f).</summary>
+    private static byte[] OlderImage() =>
+    [
+        .. new byte[16],
+        .. RandomStaticPublic(),
+        .. Fixed(BigInteger.Pow(2, 267) + 12345, 384),   // a short exponent, 268 bits
+        .. SyntheticVerifyKey(),
+        .. new byte[0x350 - SpkiLength],
+        .. RandomStaticPublic(),
+        .. RandomStaticPublic(),
+        .. new byte[0x100],
+    ];
+
+    /// <summary>Client static private at +0x350 and server static public at +0x4d0.</summary>
+    private static byte[] Image(BigInteger clientStaticPrivate, byte[] serverStaticPublic) =>
+    [
+        .. new byte[SpkiOffset],
+        .. SyntheticVerifyKey(),
+        .. new byte[0x350 - SpkiLength],
+        .. Fixed(clientStaticPrivate, 384),
+        .. serverStaticPublic,
+        .. new byte[0x100],
+    ];
 
     [Fact]
-    public void Only_the_matching_PoE2_layout_is_available()
+    public void An_older_clients_layout_is_refused()
     {
-        BigInteger clientStaticPrivate = BigInteger.Pow(2, 267) + 12345;   // short exponent, 268 bits
-        byte[] serverStaticPublic = RandomStaticPublic();
-        byte[] image = ModernPoe2Image(serverStaticPublic, clientStaticPrivate, out _, out _);
-
-        Assert.True(ClientLayout.Poe2_055f.Fits(image, SpkiOffset));
-
-        var fits = ClientImage.DetectAll(image);
-        Assert.Equal([ClientLayout.Poe2_055f], fits);
-        Assert.Same(ClientLayout.Poe2_055f, fits[0]);
-        Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image).Layout);
-
-        var client = ClientImage.Load(image);
-        Assert.Equal(clientStaticPrivate, client.ReadClientStaticPrivate());
-        Assert.Equal(new BigInteger(serverStaticPublic, isUnsigned: true, isBigEndian: true), client.ReadServerStaticPublic());
-    }
-
-    [Fact]
-    public void Patching_the_modern_image_writes_only_the_PoE2_blobs_and_verifies()
-    {
-        BigInteger clientStaticPrivate = BigInteger.Pow(2, 267) + 12345;
-        byte[] original = ModernPoe2Image(RandomStaticPublic(), clientStaticPrivate, out _, out _);
-        var image = ClientImage.Load([.. original]);
-        var signing = image.ReadVerifyKey() with { X = 11, Y = BigInteger.Pow(2, 2046) + 7 };
-        var keys = new LoginServerKeys(signing, LoginGroups.Static.RandomExponent(),
-            LoginGroups.Static.PublicFor(clientStaticPrivate));
-
-        image.Patch(keys);
-        image.VerifyPatched(keys);   // the integrity gate that would have caught the PoE1 mis-detection
-
-        int spki = image.Offset;
-        var changed = Enumerable.Range(0, original.Length).Where(i => original[i] != image.Bytes[i]).ToList();
-        Assert.NotEmpty(changed);
-        Assert.All(changed, i => Assert.True(
-            (i >= spki - 0x300 && i < spki - 0x180) || (i >= spki && i < spki + SpkiLength),
-            $"byte 0x{i:x} changed outside the server-static-public and verify-key blobs"));
-        // the PoE1 decoy blobs must be untouched: that is what the old code would have overwritten
-        Assert.All(changed, i => Assert.False(
-            (i >= spki + 0x350 && i < spki + 0x350 + 384) || (i >= spki + 0x4d0 && i < spki + 0x4d0 + 384),
-            $"byte 0x{i:x} changed inside a PoE1-layout blob"));
+        var ex = Assert.Throws<FormatException>(() => ClientImage.Load(OlderImage()));
+        Assert.Contains("PoE2 1.0.1", ex.Message);
     }
 
     [Fact]
@@ -90,15 +48,7 @@ public class ClientLayoutDetectionTests
     {
         BigInteger clientStaticPrivate = BigInteger.Pow(2, 267) + 12345;
         byte[] serverStaticPublic = RandomStaticPublic();
-        byte[] original =
-        [
-            .. new byte[SpkiOffset],
-            .. SyntheticVerifyKey(),
-            .. new byte[0x350 - SpkiLength],
-            .. Fixed(clientStaticPrivate, 384),
-            .. serverStaticPublic,
-            .. new byte[0x100],
-        ];
+        byte[] original = Image(clientStaticPrivate, serverStaticPublic);
 
         Assert.Equal([ClientLayout.Poe2_101], ClientImage.DetectAll(original));
         var image = ClientImage.Load([.. original]);
@@ -120,30 +70,26 @@ public class ClientLayoutDetectionTests
     }
 
     [Fact]
-    public void Operator_can_force_a_layout_by_name()
+    public void Operator_can_name_the_layout()
     {
-        byte[] image = ModernPoe2Image(RandomStaticPublic(), BigInteger.Pow(2, 267) + 1, out _, out _);
+        byte[] image = Image(BigInteger.Pow(2, 267) + 1, RandomStaticPublic());
 
-        Assert.Throws<FormatException>(() => ClientImage.Load(image, "PoE1 3.29.3b"));
-        Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image, "poe2 0.5.5f").Layout);
-        Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image, "PoE2055f").Layout);
-        var ex = Assert.Throws<FormatException>(() => ClientImage.Load(image, "PoE2 0.5.9z"));
-        Assert.Contains("unknown layout", ex.Message);
+        Assert.Same(ClientLayout.Poe2_101, ClientImage.Load(image, "poe2 1.0.1").Layout);
+        Assert.Same(ClientLayout.Poe2_101, ClientImage.Load(image, "PoE2101").Layout);
+        foreach (string other in (string[])["PoE1 3.29.3b", "PoE2 0.5.5f", "PoE2 0.5.9z"])
+            Assert.Contains("unknown layout", Assert.Throws<FormatException>(() => ClientImage.Load(image, other)).Message);
     }
 
     [Fact]
-    public void A_known_build_is_named_and_an_unknown_one_is_reported_as_such()
+    public void The_supported_build_is_named_and_an_unknown_one_is_reported_as_such()
     {
-        var known = ClientImage.Fingerprint.Known.Single(f => f.Build == "PoE2 0.5.5f");
-        Assert.Equal(78_440_792, known.Size);
-        Assert.StartsWith("7e0d3665", known.Sha256);
+        var known = Assert.Single(ClientImage.Fingerprint.Known);
+        Assert.Equal((86_056_792, "PoE2 1.0.1 (Steam build 27643583)"), (known.Size, known.Build));
+        Assert.StartsWith("23fcca71", known.Sha256);
 
-        var unknown = ClientImage.Fingerprint.Of(ModernPoe2Image(RandomStaticPublic(), BigInteger.Pow(2, 267) + 1, out _, out _));
+        var unknown = ClientImage.Fingerprint.Of(OlderImage());
         Assert.Null(unknown.Build);
         Assert.Contains("unrecognised build", unknown.ToString());
-
-        byte[] real = [.. new byte[16], .. SyntheticVerifyKey(), .. new byte[0x100]];
-        Assert.Null(ClientImage.Fingerprint.Of(real).Build);
     }
 
     /// <summary>A DER SPKI with the client's exact header and length; the values only need the right sizes,

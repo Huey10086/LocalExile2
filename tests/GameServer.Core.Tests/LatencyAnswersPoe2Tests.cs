@@ -127,10 +127,10 @@ public class LatencyAnswersPoe2Tests
     [Fact]
     public void The_ids_are_0x21_and_0x22_on_the_1_0_1_wire()
     {
-        Assert.Equal(0x21, Poe2WireIds.Client101.ToWire(Poe2LatencyAnswers.TickId));
-        Assert.Equal(0x22, Poe2WireIds.Client101.ToWire(Poe2LatencyAnswers.PongId));
+        Assert.Equal(0x21, Poe2WireIds.Client.ToWire(Poe2LatencyAnswers.TickId));
+        Assert.Equal(0x22, Poe2WireIds.Client.ToWire(Poe2LatencyAnswers.PongId));
         byte[] tick = [0x00, 0x21, 0x00, 1, 2, 3, 4];
-        Assert.True(Poe2LatencyAnswers.IsTick(Assert.Single(InstanceSessionPoe2.Split(tick, out int rest, Poe2WireIds.Client101))));
+        Assert.True(Poe2LatencyAnswers.IsTick(Assert.Single(InstanceSessionPoe2.Split(tick, out int rest, Poe2WireIds.Client))));
         Assert.Equal(tick.Length, rest);
     }
 

@@ -8,16 +8,16 @@ namespace GameServer.Core.Tests;
 /// and "Allies in your Presence" modifiers add. Each aura against the same fight with another one.</summary>
 public class AlliesPoe2Tests
 {
-    const string Sceptres = "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre", Fire = "6a", Ice = "6b", Lightning = "6c",
+    internal const string Sceptres = "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre", Fire = "6a", Ice = "6b", Lightning = "6c",
         Impurity = "Unique1", Discipline = "2", Transience = "12", Malice = "4", Zombie = "Metadata/Monsters/Zombies/CourtGuardZombieUnarmed";
-    const string Warrior = "Skeletal Warrior", Frost = "Skeletal Frost Mage";
+    internal const string Warrior = "Skeletal Warrior", Frost = "Skeletal Frost Mage";
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static uint Id(int slot = 0) => InstanceGemsPoe2.GemSkillId((byte)slot);
     static void Run(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 1 / 30.0) s.Tick(t); }
 
     // One unique monster far away that hits with `accuracy` (0: nothing evades it) and has `evasion`.
-    static InstanceSessionPoe2 World(string minion, string? sceptre = null, string? spirit = null, int level = 1, int accuracy = 0, int evasion = 0, params (string, int)[] stats)
+    internal static InstanceSessionPoe2 World(string minion, string? sceptre = null, string? spirit = null, int level = 1, int accuracy = 0, int evasion = 0, params (string, int)[] stats)
     {
         List<SavedGem> gems = [new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == minion).Hash, 20, 0)];
         if (spirit is not null) gems.Add(new(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == spirit).Hash, level, 1));
@@ -35,7 +35,7 @@ public class AlliesPoe2Tests
     static int Amount(InstanceSessionPoe2 s, string effect, string stat) => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect)
         .At(s.WeaponSkillLevel)!.Combat!.Sets![0].Stats[stat];
 
-    static object Minion(InstanceSessionPoe2 s) => WornStats.Call(s, "FindMinion", s.MinionsOf(Id())[0])!;
+    internal static object Minion(InstanceSessionPoe2 s) => WornStats.Call(s, "FindMinion", s.MinionsOf(Id())[0])!;
     static object Of(object minion, string field) => minion.GetType().GetField(field)!.GetValue(minion)!;
     static void Put(object minion, string field, object value) => minion.GetType().GetField(field)!.SetValue(minion, value);
 
@@ -318,7 +318,7 @@ public class AlliesPoe2Tests
 
     // ---- The banners ----
 
-    static InstanceSessionPoe2 Planted(string minion, string banner, int level, bool plant, params (string, int)[] stats)
+    internal static InstanceSessionPoe2 Planted(string minion, string banner, int level, bool plant, params (string, int)[] stats)
     {
         var s = World(minion, spirit: banner, level: level, stats: stats);
         double at = 2;
@@ -404,9 +404,9 @@ public class AlliesPoe2Tests
         var s = World(Warrior, Transience);
         uint id = s.MinionsOf(Id())[0];
         var told = ((uint Key, int Value)[])Of(Minion(s), "Told");
-        Assert.Contains((Protocol.Poe2Build.Stat(0x4ca8), Amount(s, "TransiencePlayer", "base_skill_aura_buff_skill_speed_+%_to_apply")), told);
+        Assert.Contains((0x4caau, Amount(s, "TransiencePlayer", "base_skill_aura_buff_skill_speed_+%_to_apply")), told);
         s.Arrange("wear", 2, Sceptres + Malice);
         var sent = Enumerable.Range(0, 30).SelectMany(k => s.Tick(2 + k / 30.0)).ToList();
-        Assert.Contains(sent, m => m.AsSpan().SequenceEqual(InstanceCombatPoe2.StatsUpdate(id, [(Protocol.Poe2Build.Stat(0xc7b), 0), (Protocol.Poe2Build.Stat(0x4ca8), 0)])));
+        Assert.Contains(sent, m => m.AsSpan().SequenceEqual(InstanceCombatPoe2.StatsUpdate(id, [(0xc7cu, 0), (0x4caau, 0)])));
     }
 }

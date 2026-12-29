@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Assassin's nodes, each in play with the node and without it.</summary>
 public class AssassinPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static (InstanceSessionPoe2 Session, double At) Enter(int count, params int[] nodes)
     {

@@ -117,13 +117,65 @@ public class HitBuildupPoe2Tests
         WornStats.Call(s, "TrackHit", hit, 0, 1.0);
         WornStats.Call(s, "BarColdLightning", 0, 40, 24, 1.0, true, 1.0, 0u, 1.0);
 
-        Assert.Equal(40 * 2.1 / 142 / times, s.MonsterBars(0).Freeze, 6);
-        Assert.Equal(24 * 1.7 / 142 / times, s.MonsterBars(0).Electrocute, 6);
+        double threshold = Math.Floor(142 * times);     // whole points (recorded for eleven bosses, 28 Dec, 1.0.1)
+        Assert.Equal(40 * 2.1 / threshold, s.MonsterBars(0).Freeze, 6);
+        Assert.Equal(24 * 1.7 / threshold, s.MonsterBars(0).Electrocute, 6);
         // The client multiplies the byte by the threshold with the rarity in it.
         double sent = HitBuildupPoe2.Decode(HitBuildupPoe2.Of(hit)[HitBuildupPoe2.Freeze]);
-        Assert.InRange(sent, 40 / 142.0 / times * 0.96, 40 / 142.0 / times * 1.04);
-        Assert.Equal(142 * times, (double)WornStats.Call(s, "PinThreshold", 0)!, 6);
-        Assert.Equal(142 * times, (double)WornStats.Call(s, "MonsterStunThreshold", 0)!, 6);   // once, as before
+        Assert.InRange(sent, 40 / threshold * 0.96, 40 / threshold * 1.04);
+        Assert.Equal(threshold, (double)WornStats.Call(s, "PinThreshold", 0)!, 6);
+        Assert.Equal(threshold, (double)WornStats.Call(s, "MonsterStunThreshold", 0)!, 6);   // once, as before
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1 (1,420 hits): cold builds up no heavy stun, fire and lightning what they deal, physical 1.5 times.
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, 0.25, 75)]
+    [InlineData(0, 0, 100)]
+    [InlineData(0.5, 0.5, 75)]
+    [InlineData(1, 0, 150)]
+    public void Cold_damage_builds_up_no_heavy_stun(double physical, double cold, double builds)
+    {
+        var s = Warrior(Heavy, 100_000, bar: true, Levels(1000));
+        byte[] hit = InstanceSkillsPoe2.ActionHit(Player, s.MonsterId(0), InstanceSkillsPoe2.MeleeHitFlags, 0x80, sequence: null);
+        WornStats.Call(s, "TrackHit", hit, 0, 1.0);
+        (double? physicalShare, double? coldShare) = (physical, cold);
+        WornStats.Set(s, "_hitPhysicalShare", physicalShare);
+        WornStats.Set(s, "_hitColdShare", coldShare);
+        _ = ((IEnumerable<byte[]>)WornStats.Call(s, "StunMonster", 0, 100, 0, 1.0, 1.0)!).Count();
+        Assert.Equal(builds * 0.58 / 1000, s.MonsterStunShare(0), 6);
+        double sent = HitBuildupPoe2.Decode(HitBuildupPoe2.Of(hit)[HitBuildupPoe2.HeavyStun]);
+        Assert.InRange(sent, builds / 1000 * 0.95, builds / 1000 * 1.05);
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1: shield skeletons blocked 64 of 313 hits, a tenth of the damage passed; Skeletal Knights 56 of 74, and nothing passed.
+    [Theory]
+    [InlineData(20, 10, 0, 0.20, 10)]
+    [InlineData(100, 0, 25, 0.75, 0)]
+    public void A_monster_blocks_by_its_own_modifiers_and_still_takes_the_stun(int block, int taken, int more, double share, int passes)
+    {
+        const int Life = 1_000_000, Hits = 2000;
+        var s = Warrior(Heavy, Life, bar: true, Levels(1_000_000_000));
+        s.CombatRandom = new Random(7);
+        var monster = ((IReadOnlyList<Poe2Monster>)WornStats.Get(s, "_monsters")!)[0];
+        WornStats.Set(s, "_monsters", new List<Poe2Monster> { monster with { Rolled = new Poe2MonsterRarity.Rolled(MonsterRarity.Normal, [], [], new Dictionary<string, int>
+            { ["monster_base_block_%"] = block, ["base_block_%_damage_taken"] = taken, ["additional_maximum_block_%"] = more }) } });
+        int blocked = 0;
+        double bar = 0;
+        for (int k = 1; k <= Hits; k++)
+        {
+            byte[] hit = InstanceSkillsPoe2.ActionHit(Player, s.MonsterId(0), InstanceSkillsPoe2.MeleeHitFlags, 0x80, sequence: null);
+            WornStats.Call(s, "TrackHit", hit, 0, k * 1.0);
+            int before = s.MonsterLife(0);
+            _ = s.DamageMonster(0, 100, k).Count();
+            bool stopped = (hit[StunPoe2.ActionHitFlagsAt + 1] & 0x40) != 0;
+            if (stopped) blocked++;
+            Assert.Equal(stopped ? passes : 100, before - s.MonsterLife(0));
+            double now = ((StunPoe2.Poise)WornStats.Call(s, "PoiseOf", 0)!).Buildup;
+            Assert.True(now > bar);
+            bar = now;
+        }
+        Assert.InRange(blocked / (double)Hits, share - 0.03, share + 0.03);
     }
 
     [Fact]

@@ -59,14 +59,38 @@ public class SkillCooldownsPoe2Tests
         Assert.Equal((2500, 2), (added.BaseMs, added.Uses));
     }
 
+    // The client counts the uses itself, so it must hear of one given back (1.0.1: 0x142224210).
+    [Fact]
+    public void A_use_given_back_is_told_to_the_client()
+    {
+        if (!SkillsWestWorldPoe2.Ready || !SkillCooldownPoe2.TellsTheTime) return;
+        var s = SkillsWestWorldPoe2.Fight("FrostBombPlayer", 1, [SkillsWestWorldPoe2.Still(400, 400)]);
+        uint skill = SkillsWestWorldPoe2.Slot();
+        var c = new SkillCooldownPoe2(3000, 2, 0);
+        List<string> Told(double from) => [.. SkillsWestWorldPoe2.Run(s, from, from + 0.2).Select(m => Convert.ToHexString(m.Message)).Where(m => m.StartsWith("F342"))];
+        string Back(int uses) => "F342" + s.PlayerId.ToString("X8") + "00000000" + "00" + "0000" + "00" + uses.ToString("X8") + string.Concat(Enumerable.Repeat(skill.ToString("X8"), uses));
+        s._skillCooldowns.Refund(skill, 1);
+        Assert.Empty(Told(1));                                                // none was spent
+        s._skillCooldowns.TrySpend(skill, c, 1.3);
+        s._skillCooldowns.TrySpend(skill, c, 1.3);
+        Assert.Empty(Told(1.3));
+        s._skillCooldowns.Refund(skill, 1.6);
+        Assert.Equal([Back(1)], Told(1.6));
+        s._skillCooldowns.TrySpend(skill, c, 1.9);
+        s._skillCooldowns.Clear(skill);
+        Assert.Equal([Back(2)], Told(1.9));
+        Assert.Equal(0x342, Poe2WireIds.Client.ToWire((ushort)(Poe2WireIds.OwnIds + 0x342)));
+    }
+
     [Fact]
     public void The_record_stats_are_the_uses_and_the_recovery_the_client_reads()
     {
         var c = new SkillCooldownPoe2(3000, 2, 25);
-        (uint uses, uint total, uint speed) = Poe2Build.Is101 ? (0x4252u, 0x4253u, 0xc7du)
-            : Poe2Build.Is100 ? (0x4251u, 0x4252u, 0xc7cu) : (0x437du, 0x437eu, 0xc9au);
-        Assert.Equal([(uses, 2), (total, 2), (speed, 25)], c.RecordStats());
-        Assert.Equal([(uses, 1), (total, 1)], new SkillCooldownPoe2(3000, 1, 0).RecordStats());
+        (uint uses, uint total, uint speed) = (0x4252u, 0x4253u, 0xc7du);
+        // The 1.0.1 client keeps a cooldown only with virtual_skill_has_cooldown and skill_cooldown_time_ms (0x1422bb1f0, 0x1422bc82d).
+        (uint, int)[] time = SkillCooldownPoe2.TellsTheTime ? [(0x75e6u, 1), (0x25fcu, 3000)] : [];
+        Assert.Equal([(uses, 2), (total, 2), (speed, 25), .. time], c.RecordStats());
+        Assert.Equal([(uses, 1), (total, 1), .. time], new SkillCooldownPoe2(3000, 1, 0).RecordStats());
         Assert.Empty(SkillCooldownPoe2.None.RecordStats());
     }
 
@@ -106,6 +130,7 @@ public class SkillCooldownsPoe2Tests
         Assert.True(t.TrySpend(1, c, 0.2));
         Assert.False(t.TrySpend(1, c, 0.5));
         Assert.Equal(1.0, t.NextReady(1, 0.5));
+        Assert.Equal([0, 1, 1, 2], new[] { 0.5, 1.1, 1.9, 2.0 }.Select(at => t.PeekUsesLeft(1, c, at)));   // a look ahead changes nothing
         Assert.Equal(1, t.UsesLeft(1, c, 1.1));
         Assert.Equal(0, t.UsesLeft(1, c, 1.1) - 1);
         Assert.Equal(2, t.UsesLeft(1, c, 2.0));                              // the second from 1 s to 2 s
@@ -208,6 +233,7 @@ public class SkillCooldownsPoe2Tests
         Assert.Equal(2, s.SkillUsesLeft(GemId, 2.2));
         Assert.Equal(0, s.SkillUsesLeft(InstanceGemsPoe2.GemSkillId(1), 2.2));
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 2.3));
+        s.Handle(InstanceCombatPoe2Tests.Release, 3.1);       // the cost of the use before
         Assert.Empty(s.Handle(UseAt(InstanceGemsPoe2.GemSkillId(1), 10, 0), 3.1));
         Assert.Equal(1, s.SkillUsesLeft(GemId, 3.1));
         Assert.Equal(1, s.SkillUsesLeft(InstanceGemsPoe2.GemSkillId(1), 42));
@@ -218,6 +244,7 @@ public class SkillCooldownsPoe2Tests
     {
         var s = WithTimeSnap(24);
         Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0));
+        s.Handle(InstanceCombatPoe2Tests.Release, 1);       // the cost of the use before
         Assert.Empty(s.Handle(UseAt(InstanceGemsPoe2.GemSkillId(1), 10, 0), 1));
         Assert.Equal(19, s.PlayerMana);
         s.Tick(2);
@@ -231,6 +258,7 @@ public class SkillCooldownsPoe2Tests
         var session = InWorld(Gem(cooldownMs: 4000));
         Assert.NotEmpty(session.Handle(UseAt(GemId, 10, 0), 0));
         int mana = session.PlayerMana;
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);       // the cost of the use before
         Assert.Empty(session.Handle(UseAt(GemId, 10, 0), 2));
         Assert.Equal(mana, session.PlayerMana);
         Assert.Equal(0, session.SkillUsesLeft(GemId, 3));
@@ -243,6 +271,7 @@ public class SkillCooldownsPoe2Tests
         var session = InWorld(Gem(cooldownMs: 4000), Recovery(100));
         Assert.NotEmpty(session.Handle(UseAt(GemId, 10, 0), 0));
         Assert.Equal(2.0, session.CooldownEnds(GemId));
+        session.Handle(InstanceCombatPoe2Tests.Release, 1.5);       // the cost of the use before
         Assert.Empty(session.Handle(UseAt(GemId, 10, 0), 1.5));
         Assert.NotEmpty(session.Handle(UseAt(GemId, 10, 0), 2.0));
     }

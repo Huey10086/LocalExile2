@@ -344,7 +344,7 @@ public sealed partial class InstanceSessionPoe2
             var (was, here) = (f.Last, f.Place(t));
             f.Last = here;
             if (f.Path.Own is { } own) return StrikesByItself(f, own, was, here, t);
-            if (struck || damage is not { } blow || !MonsterAlive(i) || ToSegment(b.PlayerCell(t), was, here) > f.Path.Band + AreaSlack) return [];
+            if (struck || damage is not { } blow || !MonsterAlive(i) || ToSegment(b.PlayerCell(t), was, here) > f.Path.Band + AreaToPlayer) return [];
             struck = true;
             return BossHitPlayer(i, _ => true, blow, t);
         }

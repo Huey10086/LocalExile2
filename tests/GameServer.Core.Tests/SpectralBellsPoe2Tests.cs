@@ -10,7 +10,7 @@ public class SpectralBellsPoe2Tests
 {
     const string Palm = "KillingPalmPlayer", Focus = "HollowFocusPlayer", Bell = "TempestBellPlayer", Thunder = "FallingThunderPlayer";
     const string AnyHit = "can_gain_combo_from_any_attack_hit";
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // Bells of the skill at these cells and nowhere else.
     static void PutBells(InstanceSessionPoe2 s, double now, params (int X, int Y)[] cells)

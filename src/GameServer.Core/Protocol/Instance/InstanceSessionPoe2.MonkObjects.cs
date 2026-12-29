@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
         BellPerAilment = "tempest_bell_physical_damage_%_as_elemental_per_ailment", CrystalFromEnemies = "frost_wall_damage_taken_+%_final_from_enemies";
 
     // The ailments a bell has.
-    private sealed class BellAilments
+    internal sealed class BellAilments
     {
         public double IgnitedUntil = double.NegativeInfinity, FrozenUntil = double.NegativeInfinity, ShockedUntil = double.NegativeInfinity;
         public TimedModifiersPoe2 Flammability { get; } = new();

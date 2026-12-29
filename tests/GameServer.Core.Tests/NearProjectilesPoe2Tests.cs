@@ -67,12 +67,16 @@ public class NearProjectilesPoe2Tests(ITestOutputHelper output) : SkillSurveyKit
         return (start, left, hit);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void The_table_of_the_players_skills_that_start_far_ahead()
+    public void The_table_of_the_players_skills_that_start_far_ahead(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
-        var gems = Player().ToList();
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        bool whole = Environment.GetEnvironmentVariable("Game_POE2_NEAR_SHOTS") is { Length: > 0 };
+        if (whole && part > 0) return;                   // the first part writes the whole
+        var every = Player().ToList();
+        var gems = InPartsAttribute.Of(every, part, parts, whole);
         var rows = new string?[gems.Count];
         Parallel.For(0, gems.Count, i =>
         {
@@ -91,7 +95,11 @@ public class NearProjectilesPoe2Tests(ITestOutputHelper output) : SkillSurveyKit
         Append("whose\tname\teffect\tstart_cells\tflag\tat_2\tat_4\tat_5\tat_6\tat_8", found);
         // Fireball and Frostbolt start 8 cells ahead and do not look back: a body of size 3 is struck from 5 cells on, as the client's code has it (PORTING-POE2.md).
         foreach (string id in new[] { "FireballPlayer", "FrostboltPlayer" })
+        {
+            Assert.Contains(every, g => g.Effect.Id == id);
+            if (!gems.Any(g => g.Effect.Id == id)) continue;             // another part has it
             Assert.EndsWith("miss\tmiss\thit\thit\thit", Assert.Single(found, r => r.Contains($"\t{id}\t")));
+        }
     }
 
     static void Append(string head, IEnumerable<string> rows)
@@ -197,7 +205,7 @@ public class NearProjectilesPoe2Tests(ITestOutputHelper output) : SkillSurveyKit
     [InlineData("FrostboltPlayer")]
     public void A_spell_strikes_who_stands_where_it_starts_as_it_leaves(string skill)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         if (Player().FirstOrDefault(g => g.Effect.Id == skill) is not { } gem) return;
         // Seven cells away: the start is walked to the cell before the aim's, one cell from the body's middle.
         var (_, left, hit) = Play(gem, 7, 0.0002);

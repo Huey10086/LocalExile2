@@ -72,7 +72,7 @@ public class SpellsPoe2Tests
         var list = monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(m.X, m.Y, (uint)life, MonsterObjectPoe2.BaseComponents),
             new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [], ObjectSize: 3))).ToList();
-        var session = new InstanceSessionPoe2(player, monsters: list, random: new Random(1), gems: gems, gemTable: table);
+        var session = new InstanceSessionPoe2(player, monsters: list, random: new Random(1), gems: gems, gemTable: table) { CostOverTime = false };   // its own tests: InputAnswersPoe2Tests
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -141,9 +141,10 @@ public class SpellsPoe2Tests
         {
             var s = InWorld(Spark, 100, (230, 200), (200, 260));
 
-            var echo = Cast(s, CastAt(30, 0), 0);
+            var echo = s.Handle(CastAt(30, 0), 0);
             Assert.Equal("01C8", Ids(echo).First());
-            Assert.Contains("01CF", Ids(echo));                              // the mana spent
+            Assert.DoesNotContain("01CF", Ids(echo));                        // the mana spent is told in the frame after
+            Assert.Contains("01CF", Ids(s.Handle(InstanceCombatPoe2Tests.Release, 0)));
 
             // Released at 2/3 of 700 ms, then 30 cells at 92 cells/s: about 0.79 s.
             var early = Run(s, 0.033, 0.7);
@@ -202,12 +203,13 @@ public class SpellsPoe2Tests
             var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
 
             // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the cast's own sequence and the
-            // first clone, 2; then the target.
+            // spark's own clone, from 2 on; then the target.
             Assert.Equal(0x31, hit[KindAt]);
             Assert.Equal(0x8001, hit[KindAt + 1] << 8 | hit[KindAt + 2]);
-            Assert.Equal(InstanceSkillsPoe2.FirstDetachedClone, hit[KindAt + 3]);
-            Assert.Equal(2, InstanceSkillsPoe2.FirstDetachedClone);
-            Assert.Equal(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5], sequence: 0x8001), hit);
+            byte spark = hit[KindAt + 3];
+            Assert.InRange(spark, InstanceSkillsPoe2.FirstDetachedClone, InstanceSkillsPoe2.FirstDetachedClone + 30);
+            Assert.Equal(HitPlacesPoe2.Placed(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5], sequence: 0x8001, clone: spark),
+                0x8001, InstanceSessionPoe2.DefaultPlayerId, spark), hit);
         }
 
         [Fact]
@@ -222,8 +224,9 @@ public class SpellsPoe2Tests
 
             // Apply now and a sequence (0x11), no detach index: matched to the current action by its sequence.
             Assert.Equal(0x11, hit[KindAt]);
-            Assert.Equal(InstanceSkillsPoe2.ActionHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5],
-                0x8001), hit);
+            // Its place is still the spark's that strikes.
+            var plain = InstanceSkillsPoe2.ActionHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5], 0x8001);
+            Assert.Contains(Enumerable.Range(2, 30), k => HitPlacesPoe2.Placed(plain, 0x8001, InstanceSessionPoe2.DefaultPlayerId, (byte)k).SequenceEqual(hit));
         }
 
         [Fact]
@@ -457,7 +460,7 @@ public class SpellsPoe2Tests
             Run(s, 4.433, 4.7);
 
             Assert.InRange(s.MonsterLife(0), 89, 93);
-            Assert.InRange(s.MonsterLife(1), 89, 93);                        // 15 cells off: inside 24 × 0.92 + slack
+            Assert.InRange(s.MonsterLife(1), 89, 93);                        // 15 cells off: inside 24
             Assert.Equal(100, s.MonsterLife(2));
         }
 
@@ -465,6 +468,7 @@ public class SpellsPoe2Tests
         public void A_spell_on_cooldown_is_refused_until_its_use_comes_back()
         {
             var s = InWorld(FrostBomb, 100, (240, 200));
+            s.CostOverTime = false;     // its end would answer the refused use
 
             Assert.NotEmpty(Cast(s, CastAt(40, 0), 0));
             Assert.Empty(Cast(s, CastAt(40, 0), 1));
@@ -485,7 +489,7 @@ public class SpellsPoe2Tests
             Run(s, 0.033, 0.6);
 
             Assert.InRange(s.MonsterLife(0), 87, 97);
-            Assert.Equal(100, s.MonsterLife(1));                             // its body included outside 8 × 0.92 + slack
+            Assert.Equal(100, s.MonsterLife(1));                             // its body included outside 8
         }
 
         // Ice Nova: 6-8 cold round the player, radius 32, +100 % freeze multiplier and chill effect.
@@ -495,6 +499,21 @@ public class SpellsPoe2Tests
                 S(("active_skill_hit_damage_freeze_multiplier_+%_final", 100), ("active_skill_chill_effect_+%_final", 100))),
              new("IceNovaColdInfusedPlayer", [], S(("active_skill_base_area_of_effect_radius", 16)),
                 S(("spell_minimum_base_cold_damage", 15), ("spell_maximum_base_cold_damage", 22)))]);
+
+        // The client's rule (0x14170b160): on whole cells dx² + dy² <= (radius + the target's size)².
+        [Theory]
+        [InlineData(35, 0, true)]
+        [InlineData(28, 21, true)]       // 35 on the slant
+        [InlineData(36, 0, false)]
+        [InlineData(35, 1, false)]
+        public void An_area_reaches_its_radius_and_the_targets_size_in_whole_cells(int dx, int dy, bool within)
+        {
+            Assert.False(InstanceSessionPoe2.AreaSlackOn);
+            var s = InWorld(IceNova, 100, (200 + dx, 200 + dy));   // radius 32, size 3
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 2);
+            Assert.Equal(within, s.MonsterLife(0) < 100);
+        }
 
         [Fact]
         public void A_nova_hits_round_the_player_and_chills()
@@ -636,14 +655,9 @@ public class SpellsPoe2Tests
             var record = InstanceGemsPoe2.Skill(OrbOfStorms, 1, 0)!;
 
             // 1.0's from the same class of build 27491293 (0x141cd4db0 to 0x141cd6b51).
-            Assert.Equal(Poe2Build.Is100 ?
-            [
-                (0x160u, 12000), (Protocol.Poe2Build.Stat(0x1cbc), 4000), (Protocol.Poe2Build.Stat(0x1ff7), 35), (Protocol.Poe2Build.Stat(0x38d4), 6), (Protocol.Poe2Build.Stat(0x42b5), 56), (Protocol.Poe2Build.Stat(0x42b6), 56), (Protocol.Poe2Build.Stat(0x42b8), 36),
-                (Protocol.Poe2Build.Stat(0x42b9), 36), (Protocol.Poe2Build.Stat(0x46f6), 1), (Protocol.Poe2Build.Stat(0x472c), 75), (Protocol.Poe2Build.Stat(0x476d), 25), (Protocol.Poe2Build.Stat(0x4ebd), 3),
-            ] :
-            [
-                (0x160u, 12000), (0x1d1bu, 4000), (0x2061u, 35), (0x39c8u, 6), (0x43e4u, 56), (0x43e5u, 56), (0x43e7u, 36),
-                (0x43e8u, 36), (0x4821u, 1), (0x4856u, 75), (0x4895u, 25), (0x4fd7u, 3),
+            Assert.Equal([
+                (0x160u, 12000), (0x1cbdu, 4000), (0x1ff8u, 35), (0x38d5u, 6), (0x42b6u, 56), (0x42b7u, 56), (0x42b9u, 36),
+                (0x42bau, 36), (0x46f7u, 1), (0x472du, 75), (0x476eu, 25), (0x4ebfu, 3),
             ], record.SkillStats);
             Assert.All(record.SkillStats!, s => Assert.Contains(s, record.RecordStats!));
         }
@@ -654,7 +668,7 @@ public class SpellsPoe2Tests
         [Fact]
         public void The_record_of_Solar_Orb_carries_its_duration_pulse_and_limit()
         {
-            Assert.Equal(Poe2Build.Is100 ? [(0x160u, 10000), (Protocol.Poe2Build.Stat(0x462du), 1400), (Protocol.Poe2Build.Stat(0x46f4u), 1), (Protocol.Poe2Build.Stat(0x42b6u), 25), (Protocol.Poe2Build.Stat(0x42b5u), 25), (0x25fu, 1)] : [(0x160u, 10000), (0x4757u, 1400), (0x481fu, 1)], InstanceGemsPoe2.Skill(SolarOrb, 1, 0)!.SkillStats);
+            Assert.Equal([(0x160u, 10000), (0x462eu, 1400), (0x46f5u, 1), (0x42b7u, 25), (0x42b6u, 25), (0x25fu, 1)], InstanceGemsPoe2.Skill(SolarOrb, 1, 0)!.SkillStats);
         }
 
         // The client's calculators of the virtual stats: cast_speed_+%_for_scaling_and_display 0x1422c8160,
@@ -933,7 +947,6 @@ public class SpellsPoe2Tests
         [Fact]
         public void A_wall_is_made_of_seven_burning_pieces_that_end_with_it()
         {
-            if (!Protocol.Poe2Build.Is100) return;
             var s = InWorld(FlameWall, 1000, (250, 200));
             uint type = InstanceEntities.ObjectTypeHash(FlameWallPiecePoe2.TypePath);
             bool Made(byte[] m) => m.Length > 17 && (m[0] << 8 | m[1]) == InstanceProtocolPoe2.CreateObjectId && (uint)(m[13] << 24 | m[14] << 16 | m[15] << 8 | m[16]) == type;

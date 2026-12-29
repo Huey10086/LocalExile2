@@ -230,18 +230,24 @@ public class SkillsEastStabsAndPalmsPoe2Tests
     {
         if (!Ready) return;
         double each = Data(Palm, level, 0, "base_skill_effect_duration") / 1000.0;
-        var plain = InFight(Palm, level, 1, Still(206, 200), Still(212, 204));
+        var plain = InFight(Palm, level, 1, Still(206, 200), Still(212, 222));
         Assert.Equal([0], Use(plain, 1, 4, target: 0, monsters: 2).Select(l => l.Monster));
         Assert.False(plain.MonsterHeavyStunned(0, 2.5));
         Assert.Equal(0, plain.StaggeringForceUntil);
 
-        var one = InFight(Palm, level, 1, Still(206, 200), Still(212, 204));
+        var one = InFight(Palm, level, 1, Still(206, 200), Still(212, 222));
         Prime(one, 0, 1);
         var hit = Assert.Single(Use(one, 1, 4, target: 0, monsters: 2));
         Assert.True(one.MonsterHeavyStunned(0, hit.At + 0.1));
         Assert.InRange(one.StaggeringForceUntil - hit.At, each - 0.02, each + 0.02);
 
-        var two = InFight(Palm, level, 1, Still(206, 200), Still(212, 204), Still(220, 190));
+        // The other one in the same swing as the first: both are stunned by it, and nobody is left to dash to.
+        var beside = InFight(Palm, level, 1, Still(206, 200), Still(207, 201));
+        Prime(beside, 0, 1);
+        Prime(beside, 1, 1);
+        Assert.Equal([0, 1], Use(beside, 1, 4, target: 0, monsters: 2).Select(l => l.Monster));
+
+        var two = InFight(Palm, level, 1, Still(206, 200), Still(212, 222), Still(220, 190));
         Prime(two, 0, 1);
         Prime(two, 1, 1);
         var both = Use(two, 1, 4, target: 0, monsters: 3);

@@ -82,7 +82,7 @@ public sealed partial class InstanceSessionPoe2
         bool mortar = own.Gem.Effect.Id == BallistasPoe2.MortarCannon;
         List<(Poe2Gems.Gem Gem, int Level)> supports = [.. sockets.Where(s => s.Gem.Kind == Poe2Gems.SupportKind)];
         IEnumerable<(Poe2Gems.Gem? Gem, int Level)> shots = mortar ? sockets.Where(s => BallistasPoe2.IsMortarGrenade(s.Gem)).Select(g => ((Poe2Gems.Gem?)g.Gem, EquippedLevel(g.Gem, g.Level)))
-            : [(BoltGem(info.Shot!, own.Gem.Quality), own.Level)];   // GemOf has the added levels in it
+            : [(BoltGem(info.Shot!, own.Gem), own.Level)];   // GemOf has the added levels in it
         foreach (var (shot, level) in shots)
         {
             if (shot is null || InstanceGemsPoe2.SupportedCombat(shot, level, supports, TotemPlayerStats()) is not { } combat) continue;

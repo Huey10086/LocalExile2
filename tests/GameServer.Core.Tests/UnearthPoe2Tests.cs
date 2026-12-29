@@ -53,7 +53,7 @@ public class UnearthPoe2Tests
     public void Unearths_action_starts_where_the_player_stands()
     {
         var s = SpellsPoe2Tests.InWorld(Unearth(), 1000, (215, 200));
-        Assert.Contains(InstanceSkillsPoe2.ActionStarted(s.PlayerId, 200, 200, 260, 200, First, 0x0400 | InstanceSkillsPoe2.InPlaceFlag, sequence: 0x8001),
+        Assert.Contains(InstanceSkillsPoe2.ActionStarted(s.PlayerId, 200, 200, 260, 200, First, 0x8400 | InstanceSkillsPoe2.InPlaceFlag, sequence: 0x8001),
             Click(s, 60, 0, 0));
     }
 
@@ -62,8 +62,7 @@ public class UnearthPoe2Tests
     {
         var stats = InstanceGemsPoe2.Skill(Unearth(), 1, 0)!.RecordStats ?? [];
         (uint, int)[] cone = [(0x42b6, 60), (0x42b7, 60), (0x461f, 40), (0x471b, 50)];
-        if (Poe2Build.Is101) Assert.All(cone, c => Assert.Contains(c, stats));
-        else Assert.All(cone[1..], c => Assert.DoesNotContain(c, stats));     // the keys are 1.0.1's; in 1.0.0 the first is the radius itself
+        Assert.All(cone, c => Assert.Contains(c, stats));
     }
 
     [Fact]

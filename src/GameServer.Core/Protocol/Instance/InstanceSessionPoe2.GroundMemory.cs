@@ -10,6 +10,10 @@ public sealed partial class InstanceSessionPoe2
     // The bosses killed whose drops have not fallen yet (DropDelayMs).
     private readonly Dictionary<int, Poe2DropContext> _dropsToCome = [];
 
+    /// <summary>A one-time item left on the ground still sets its flag when it is picked up at a later entry, and its source gives no second one
+    /// meanwhile (env <c>Game_POE2_ONCE_ITEMS_KEPT</c>, on unless "0"; ours, not recorded).</summary>
+    public static bool OnceItemsKept { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ONCE_ITEMS_KEPT") != "0";
+
     /// <summary>Takes everything off the ground for the instance's next entry, a killed boss's drops still to fall included:
     /// nothing is left here. Without what its source gives again then (<see cref="GivenAgain"/>).</summary>
     public IReadOnlyList<WorldItemObjectPoe2> TakeGroundItems()
@@ -18,9 +22,12 @@ public sealed partial class InstanceSessionPoe2
         {
             foreach (var (monster, context) in _dropsToCome) _ = DropLootNow(monster, context, observationTime).Count();
             _dropsToCome.Clear();
-            List<WorldItemObjectPoe2> left = [.. _groundItems.OrderBy(g => g.Key).Where(g => !GivenAgain(g.Key, g.Value.Item)).Select(g => g.Value)];
+            List<WorldItemObjectPoe2> left = [.. _groundItems.OrderBy(g => g.Key).Where(g => !GivenAgain(g.Key, g.Value.Item))
+                .Select(g => OnceItemsKept && _gemRewards.TryGetValue(g.Key, out var flag) ? g.Value with { Once = flag } : g.Value)];
             _groundItems.Clear();
+            _gemRewards.Clear();
             _unseenItems.Clear();
+            _falling.Clear();
             return left;
         }
     }
@@ -31,7 +38,8 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
             foreach (var item in items)
             {
-                _groundItems[_nextItemId++] = item;
+                if (item.Once is { } flag && !_questFlags.Contains(flag)) _gemRewards[_nextItemId] = flag;
+                _groundItems[_nextItemId++] = item.Once is null ? item : item with { Once = null };
                 // A drop that fell as its session ended: its "dropped" flag may not have been saved. The entry sends the flags.
                 if (_itemTypesByHash.GetValueOrDefault(item.Item.TypeHash) is { } type) _ = QuestItemDropped(type.Id).Count();
             }

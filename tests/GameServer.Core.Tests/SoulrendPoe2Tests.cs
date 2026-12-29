@@ -72,9 +72,9 @@ public class SoulrendPoe2Tests
     [Fact]
     public void Its_record_has_its_repeats()
     {
-        if (!Ready || !Poe2Build.Is100) return;
+        if (!Ready) return;
         var record = InstanceGemsPoe2.Skill(Gem("SoulrendPlayer"), 20, 0)!;
-        Assert.Contains((Protocol.Poe2Build.Stat(0x463d), 2), record.RecordStats!);
+        Assert.Contains((0x463eu, 2), record.RecordStats!);
     }
 
     [Theory]
@@ -98,28 +98,45 @@ public class SoulrendPoe2Tests
         Assert.Equal(y < 200, told[0][6] < 64);
     }
 
-    // The client drops the direction of a projectile it has not made yet: the first comes a little after the release, the next at its time.
-    [Fact]
-    public void The_first_direction_waits_for_the_clients_projectile()
+    // The client drops the direction of a projectile it has not made yet: the first goes into the first of its frames that begins after the release.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]         // no work between the beats
+    public void The_first_direction_waits_for_the_clients_projectile(bool dueWork)
     {
         if (!Ready) return;
         var s = World(20, true, (226, 214));
-        s.Handle(PresetWorldPoe2.UseAt(Slot(0), 25, 0), 1);
-        s.Handle(Release, 1.02);
-        var told = new List<(byte Clone, double At)>();
-        for (double t = 1.03; t < 4; t += 0.005)
-            told.AddRange(s.Tick(t).Where(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceSkillsPoe2.DetachedActionEventId).Select(m => (m[29], t)));
-        var each = told.GroupBy(x => x.Clone).Select(g => g.Select(x => x.At).ToList()).ToList();
-        Assert.Equal(3, each.Count);
-        Assert.All(each, at => Assert.InRange(at[1] - at[0], InstanceSessionPoe2.SeekDirectionSeconds - InstanceSessionPoe2.FirstDirectionSeconds - 0.011, InstanceSessionPoe2.SeekDirectionSeconds - InstanceSessionPoe2.FirstDirectionSeconds + 0.011));
+        var clock = new Poe2FrameClock(1);
+        s.FramesReach = () => clock.WorldEnd;
+        var told = new List<(byte Clone, double Begins)>();
+        var releases = new List<double>();
+        void Take(IReadOnlyList<byte[]> sent, double begins) =>
+            told.AddRange(sent.Where(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceSkillsPoe2.DetachedActionEventId).Select(m => (m[29], begins)));
+        clock.Flush(1, s.Handle(PresetWorldPoe2.UseAt(Slot(0), 25, 0), 1));
+        clock.Flush(1.02, s.Handle(Release, 1.02));
+        double beat = 1.033;
+        for (double t = 1.021; t < 4;)
+        {
+            double next = dueWork && s.PlayerDueAt(t) is { } due && due < beat ? Math.Max(due, t + 1e-6) : beat;
+            bool tick = next == beat;
+            if (s.ReleasesBy(next)) releases.Add(next);
+            var sent = tick ? s.Tick(next) : s.DueTick(next);
+            if (!tick && clock.WorldEnd < next - 0.002) Take(sent, next - 0.002); else Take(sent, clock.WorldEnd);
+            if (tick) { clock.End(next); beat += 0.033; } else clock.Flush(next, sent);
+            t = next;
+        }
+        var each = told.GroupBy(x => x.Clone).Select(g => g.First().Begins).Order().ToList();
+        Assert.Equal((3, 3), (each.Count, releases.Count));
+        // The release's own time is at most a tick before the call that runs it.
+        for (int k = 0; k < 3; k++) Assert.InRange(each[k] - releases[k], dueWork ? -1e-6 : -0.033, dueWork ? 0.034 : 0.033 + 1e-6);
     }
 
-    // It has pierced the first and goes on to the next.
+    // It has pierced the first and goes on to the next, far enough on that each of the three, at its own speed, has turned by then.
     [Fact]
     public void It_seeks_the_next_after_the_one_it_pierced()
     {
         if (!Ready) return;
-        (int, int)[] two = [(218, 200), (236, 209)];
+        (int, int)[] two = [(218, 200), (240, 210)];
         double least = Chaos(20).Min * 0.8;
         Assert.Empty(Hits(World(20, false, two), 1, 4, least));
         Assert.Equal(3, Hits(World(20, true, two), 1, 4, least).Count);

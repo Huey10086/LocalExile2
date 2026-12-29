@@ -64,13 +64,17 @@ public class ChargeNeedsPoe2Tests
         Assert.Equal(!lifted, WornStats.Call(s, "ChargesRefused", id, 4.0));
     }
 
-    // The plain action ended the client; refused until the skill is built.
+    // It once ended the client: refused until the lab has cast it, whatever charges there are.
     [Fact]
     public void Echoing_Strikes_is_refused_even_with_a_charge()
     {
         if (!Ready) return;
+        var s = Fight("EchoingStrikesPlayer", 1, [Still(203, 200)]);
+        (s.RefusesClientEnders, s.Untried) = (true, InstanceSessionPoe2.UntriedFrom(""));
+        Fill(s);
+        Assert.DoesNotContain(Use(s, 4, 4.5, 3, target: 0), m => m.Message is [0x01, 0xc8, ..]);
         Assert.False(Starts("EchoingStrikesPlayer", false));
-        Assert.False(Starts("EchoingStrikesPlayer", true, (Frenzy, 3)));
+        Assert.True(Starts("EchoingStrikesPlayer", true, (Frenzy, 3)));
     }
 
     // Game_POE2_UNTRIED opens single skills for the lab; those that hung the client only by their own name, not with "all".

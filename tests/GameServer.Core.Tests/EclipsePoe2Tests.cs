@@ -34,6 +34,18 @@ public class EclipsePoe2Tests
 
     static double Glory(InstanceSessionPoe2 s) => Private(s)[Eclipse] is { } held ? (double)held.GetType().GetField("Amount")!.GetValue(held)! : 0;
 
+    // The client uses it on herself, and its action does not start without a target that lives (1.0.1: 0x141d99db0).
+    [Fact]
+    public void Its_action_has_her_as_its_target()
+    {
+        if (!Ready) return;
+        var s = World(1, glory: false);
+        s.FillGlory(3);
+        var (x, y) = s.PlayerCellAt(3);
+        var action = s.Handle(PresetWorldPoe2.UseOn(Slot(0), s.PlayerId, x, y), 3).Select(Convert.ToHexString).Single(m => m.StartsWith("01C8"));
+        Assert.Contains(s.PlayerId.ToString("X8"), action[12..]);
+    }
+
     [Theory]
     [Trait("Confirms", Eclipse)]
     [InlineData(1, 17)]

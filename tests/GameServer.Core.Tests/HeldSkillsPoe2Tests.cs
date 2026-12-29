@@ -92,7 +92,7 @@ public class HeldSkillsPoe2Tests
 
         // The next swing, when the first ends, is on the zombie (0x1c8 with its id: flags bit 0x80).
         var next = Starts(session.Tick(0.62)).Single();
-        Assert.Equal("0480", Convert.ToHexString(next, 13, 2));            // 0x0400 | 0x80
+        Assert.Equal("8480", Convert.ToHexString(next, 13, 2));            // 0x0400 | 0x80 | StartAtOnce
         Assert.Equal("00001001", Convert.ToHexString(next, 15, 4));
     }
 
@@ -537,7 +537,7 @@ public class HeldSkillsPoe2Tests
         session.Handle(PressAt(spark, 10, 0), 0);
         int mana = session.PlayerMana;
 
-        Assert.Empty(session.Handle(HeldAt(spark, 0, 10), 0.3));
+        Assert.DoesNotContain(session.Handle(HeldAt(spark, 0, 10), 0.3), m => m[1] != 0xcf);      // 0x1cf: the first cast's cost, told after it began
         Assert.Equal((1, mana), (uses(), session.PlayerMana));
 
         var next = Starts(session.Tick(0.7)).Single();                     // the next cast, south (0, +10)

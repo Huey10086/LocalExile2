@@ -78,6 +78,21 @@ public class VolcanoPoe2Tests
         Assert.Equal(all, Sum());
     }
 
+    // The slam's own set has 3 projectiles at level 1 and 5 at 20, the volcano itself one at a time.
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(20, 5)]
+    public void A_slams_spray_has_the_projectiles_of_its_own_set(int level, int count)
+    {
+        if (!Ready) return;
+        var s = Raised(level, 0.6, 1.7);
+        object volcano = ((System.Collections.IEnumerable)WornStats.Get(s, "_volcanoes")!).Cast<object>().Single();
+        int Thrown() => Convert.ToInt32(volcano.GetType().GetProperty("Thrown")?.GetValue(volcano) ?? volcano.GetType().GetField("Thrown")!.GetValue(volcano));
+        int before = Thrown();
+        WornStats.Call(s, "SlamVolcanoes", (240, 200), 10.0, 1.7);
+        Assert.Equal(count, Thrown() - before);
+    }
+
     // "Slamming it will cause another Projectile spray", ten times at most.
     [Fact]
     public void A_slam_makes_it_throw_more_and_the_tenth_ends_it()

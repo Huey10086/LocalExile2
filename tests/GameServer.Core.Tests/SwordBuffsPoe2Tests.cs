@@ -69,7 +69,7 @@ public class SwordBuffsPoe2Tests
         Assert.Equal((0, 0), ((int, int))WornStats.Call(s, "SwordPhysical", 2.0)!);
     }
 
-    // A band 36.8 cells long (its radius of 40, 10 / 10.87 a cell; these enemies have no size) and 39 wide (|sin 75| x 275 / 10.87, and 15) towards
+    // A band 40 cells long (its radius; these enemies have no size) and 39 wide (|sin 75| x 275 / 10.87, and 15) towards
     // the aim, a quarter to two thirds of the weapon's damage.
     [Theory]
     [Trait("Confirms", Winds)]
@@ -79,7 +79,7 @@ public class SwordBuffsPoe2Tests
     public void Slicing_Winds_sends_a_wave_with_each_sword_attack(int level, double share)
     {
         if (!Ready) return;
-        Poe2Monster[] field = [Still(203, 200), Still(236, 200), Still(238, 200), Still(220, 217), Still(220, 228), Still(182, 200)];
+        Poe2Monster[] field = [Still(203, 200), Still(239, 200), Still(242, 200), Still(220, 217), Still(220, 228), Still(182, 200)];
         var s = Winded(level, 1, field);
         s.BonusPlayerStats["accuracy_rating"] = 1_000_000;      // no attack misses, whatever the distance
         Assert.All(field.Select((_, i) => Lost(s, i)), x => Assert.Equal(0, x));

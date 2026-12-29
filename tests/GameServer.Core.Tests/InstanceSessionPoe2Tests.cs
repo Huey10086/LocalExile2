@@ -8,9 +8,10 @@ public class InstanceSessionPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
-    internal static string[] EntryMessages => Poe2Build.Is101
-        ? ["0024", "02F7", "00DF", "003A", "0023", "02F5", "0066", "006A", "02DB"]
-        : ["0024", "02F7", "00DF", "003A", "0023", "02F5", "0066", "02DB"];
+    internal static string[] EntryMessages => ["0024", "00DF", "0066", "006A", "003A", "02DB", "02F7", "0023", "02F5"];
+
+    /// <summary>The entry with what the player has besides (<paramref name="own"/>: waypoints, items) and, after the player's object, the objects near.</summary>
+    internal static string[] EntryWith(string[] own, params string[] near) => [.. EntryMessages[..^3], .. own, "02F7", .. near, "0023", "02F5"];
 
     static InstanceSessionPoe2 NewSession(double speed = 37) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: speed);
@@ -25,8 +26,8 @@ public class InstanceSessionPoe2Tests
         Assert.True(session.InWorld);
         Assert.Equal(EntryMessages, sent.Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.Equal(InstanceProtocolPoe2.SetLocalPlayer(InstanceSessionPoe2.DefaultPlayerId), sent[0]);
-        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceStashPoe2.Tabs(), InstanceSessionPoe2.DefaultPlayerId), sent[4]);
-        Assert.Equal(InstanceProtocolPoe2.FrameLength(InstanceSessionPoe2.FrameMs), sent[5]);
+        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceStashPoe2.Tabs(), InstanceSessionPoe2.DefaultPlayerId), sent[^2]);
+        Assert.Equal(InstanceProtocolPoe2.FrameLength(InstanceSessionPoe2.FrameMs), sent[^1]);
         Assert.Empty(session.Handle(AreaGenerated, 1));
     }
 
@@ -38,7 +39,7 @@ public class InstanceSessionPoe2Tests
         // Every row's inventory, then the stash tabs' (wave 47).
         int expected = InstanceInventoriesPoe2.PlayerDefaults.Sum(s => InstanceInventoriesPoe2.AddInventory(InstanceInventoriesPoe2.InventoryId(s.Row), s).Length)
             + InstanceStashPoe2.TabCount * InstanceInventoriesPoe2.AddInventoryLength;
-        Assert.Equal(expected, sent[2].Length);
+        Assert.Equal(expected, sent[1].Length);
     }
 
     [Fact]

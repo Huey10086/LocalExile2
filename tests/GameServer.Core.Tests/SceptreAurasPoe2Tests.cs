@@ -11,7 +11,7 @@ public class SceptreAurasPoe2Tests
     const string Sceptres = "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre", Fire = "6a", Ice = "6b", Lightning = "6c",
         Impurity = "Unique1", Discipline = "2", Transience = "12", Malice = "4", HeartOfIce = "8", Fulmination = "10";
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static uint Slot(int slot) => InstanceGemsPoe2.GemSkillId((byte)slot);
     static void Run(InstanceSessionPoe2 s, double from, double to) { for (double t = from; t < to; t += 1 / 30.0) s.Tick(t); }
 
@@ -300,7 +300,8 @@ public class SceptreAurasPoe2Tests
         Assert.Equal(8, with.Skip(1).Count(d => d > 0));
         Assert.Equal(0, with[12]);
         double shared = 1 + Amount(With(Fulmination), "FulminationPlayer", "skill_wrath_aura_shared_damage_+%_to_other_shocked_enemies_in_presence") / 100.0;
-        Assert.All(with.Skip(1).Where(d => d > 0), d => Assert.InRange(d / (with[0] / 2), shared - 0.01, shared + 0.01));      // at level 1 90 % less of one of its two hits, the ball's and the burst's
+        Assert.All(with.Skip(1).Where(d => d > 0), d => Assert.InRange(d / (with[0] / 2), shared - 0.01 - 1 / (with[0] / 2), shared + 0.01));     // a hit is rounded down: less than a point
+                 // at level 1 90 % less of one of its two hits, the ball's and the burst's
         Assert.Equal(0, Mean(Malice, true).Skip(1).Sum());
         Assert.Equal(0, Mean(Fulmination, false).Skip(1).Sum());
     }

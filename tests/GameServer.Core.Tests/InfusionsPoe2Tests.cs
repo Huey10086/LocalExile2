@@ -59,7 +59,7 @@ public class InfusionsPoe2Tests
         var sent = Run(s, 30.9, 31.2);
         Assert.Equal(0, s.Infusions(InfusionPoe2.Fire));
         // The client learns it from the stat: base_current_fire_infusion_stacks.
-        byte[] none = InstanceCombatPoe2.PlayerStatsUpdate(s.PlayerId, [(Protocol.Poe2Build.Stat(0x50d8), 0)]).First();
+        byte[] none = InstanceCombatPoe2.PlayerStatsUpdate(s.PlayerId, [(0x50dau, 0)]).First();
         Assert.Contains(sent, m => m.Message.SequenceEqual(none));
     }
 
@@ -272,7 +272,7 @@ public class InfusionsPoe2Tests
     public void Comet_blasts_wider_with_fire_too(int level)
     {
         if (!Ready) return;
-        Poe2Monster[] two = [Still(260, 200, level: 1), Still(260, 229, level: 1)];   // 29 cells away: past 28 × 0.92, within 34 × 0.92
+        Poe2Monster[] two = [Still(260, 200, level: 1), Still(260, 232, level: 1)];   // 32 cells away: past 28, within 34
         var plain = Dealt("CometPlayer", level, two, null, 60, 6);
         var infused = Dealt("CometPlayer", level, two, InfusionPoe2.Fire, 60, 6);
         Assert.True(plain[0] > 0);
@@ -377,7 +377,7 @@ public class InfusionsPoe2Tests
     {
         if (!Ready) return;
         var stats = InstanceGemsPoe2.Skill(Gem("FrostBombPlayer"), level, 0)!.RecordStats!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal((4000, 1, radius), (stats[Protocol.Poe2Build.Stat(0x54a3)], stats[Protocol.Poe2Build.Stat(0x5c6e)], stats[Protocol.Poe2Build.Stat(0x42b6)]));
+        Assert.Equal((4000, 1, radius), (stats[0x54a6u], stats[0x5c6fu], stats[0x42b7u]));
     }
 
     // What the skill's action class reads (Poe2SkillRecordStats.ActionStats): Flame Wall drew no wall without its duration
@@ -387,7 +387,7 @@ public class InfusionsPoe2Tests
     {
         if (!Ready) return;
         var stats = InstanceGemsPoe2.Skill(Gem("FlameWallPlayer"), 1, 0)!.RecordStats!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal((4500, 50, 3), (stats.GetValueOrDefault(0x160u), stats.GetValueOrDefault(Protocol.Poe2Build.Stat(0x46ec)), stats.GetValueOrDefault(Protocol.Poe2Build.Stat(0x2cb0))));
+        Assert.Equal((4500, 50, 3), (stats.GetValueOrDefault(0x160u), stats.GetValueOrDefault(0x46edu), stats.GetValueOrDefault(0x2cb1u)));
     }
 
     // The finals of the other actions: the most stages, a cascade's length, a totem's limit and range.
@@ -410,7 +410,7 @@ public class InfusionsPoe2Tests
         if (!Ready) return;
         int own = SkillCooldownPoe2.SkillStats(Gem(effect), 1)[from];
         Assert.True(own > 0);
-        Assert.Equal([own], InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats!.Where(s => s.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[final])).Select(s => s.Value));
+        Assert.Equal([own], InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats!.Where(s => s.Key == Poe2ActionStatReads100.Keys[final]).Select(s => s.Value));
     }
 
     // The count of stages is made by the client's calculators, which do not run for a skill record: one that lacks it has none. Supercharged Slam then
@@ -433,7 +433,7 @@ public class InfusionsPoe2Tests
             var read = (Poe2ActionStatReads100.ByEffect.GetValueOrDefault(gem.Effect.Id) ?? []).Where(Most).ToList();
             Assert.True(read.Count > 0, $"{gem.Effect.Id}: {string.Join(", ", names)} is in no list of what its class reads");
             var sent = InstanceGemsPoe2.Skill(gem, 1, 0)!.RecordStats!.ToDictionary(s => s.Key, s => s.Value);
-            Assert.All(read, name => Assert.True(sent.GetValueOrDefault(GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[name])) > 0, $"{gem.Effect.Id}: its record lacks {name}"));
+            Assert.All(read, name => Assert.True(sent.GetValueOrDefault(Poe2ActionStatReads100.Keys[name]) > 0, $"{gem.Effect.Id}: its record lacks {name}"));
         }
         Assert.InRange(seen, 9, 40);
     }
@@ -455,14 +455,14 @@ public class InfusionsPoe2Tests
         var gem = Gem(effect);
         int most = SkillCooldownPoe2.SkillStats(gem, 1).GetValueOrDefault(own);
         Assert.True(most > 0);
-        Assert.Equal(most, InstanceGemsPoe2.Skill(gem, 1, 0)!.RecordStats!.Single(s => s.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[final])).Value);
+        Assert.Equal(most, InstanceGemsPoe2.Skill(gem, 1, 0)!.RecordStats!.Single(s => s.Key == Poe2ActionStatReads100.Keys[final]).Value);
     }
 
     [Fact]
     public void Supercharged_slams_quality_is_one_more_stage_in_its_record()
     {
         if (!Ready) return;
-        uint key = GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys["virtual_channelled_slam_max_stages"]);
+        uint key = Poe2ActionStatReads100.Keys["virtual_channelled_slam_max_stages"];
         int Of(int quality) => InstanceGemsPoe2.Skill(Gem("SuperchargedSlamPlayer").WithQuality(quality), 1, 0)!.RecordStats!.Single(s => s.Key == key).Value;
         Assert.Equal((3, 4), (Of(0), Of(20)));
     }
@@ -482,7 +482,7 @@ public class InfusionsPoe2Tests
     {
         if (!Ready) return;
         var stats = InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal((1, lasts), (stats.GetValueOrDefault(Protocol.Poe2Build.Stat(0x66bc)), stats.GetValueOrDefault(Protocol.Poe2Build.Stat(0x6f26))));
+        Assert.Equal((1, lasts), (stats.GetValueOrDefault(0x66c0u), stats.GetValueOrDefault(0x6f2au)));
     }
 
     // Every gem whose action asks for that count has it, and no other skill does.
@@ -493,7 +493,7 @@ public class InfusionsPoe2Tests
         Assert.Equal(1, Count("BarragePlayer"));
         Assert.Equal(0, Count("FireballPlayer"));
         Assert.Equal(0, Count("LightningArrowPlayer"));
-        static int Count(string effect) => (InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats ?? []).Where(s => s.Key == Protocol.Poe2Build.Stat(0x66bc)).Sum(s => s.Value);
+        static int Count(string effect) => (InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats ?? []).Where(s => s.Key == 0x66c0u).Sum(s => s.Value);
     }
 
     // Every skill, first and last level: no stat twice, and each one its action reads is there when the gem has it.
@@ -512,7 +512,7 @@ public class InfusionsPoe2Tests
                 foreach (var twice in keys.GroupBy(k => k).Where(g => g.Count() > 1)) faults.Add($"{gem.Effect.Id} {level}: 0x{twice.Key:x} twice");
                 var own = SkillCooldownPoe2.SkillStats(gem, level);
                 foreach (string name in Poe2ActionStatReads100.ByEffect[gem.Effect.Id].Where(n => own.GetValueOrDefault(n) != 0))
-                    if (!keys.Contains(GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[name]))) faults.Add($"{gem.Effect.Id} {level}: lacks {name}");
+                    if (!keys.Contains(Poe2ActionStatReads100.Keys[name])) faults.Add($"{gem.Effect.Id} {level}: lacks {name}");
             }
         Assert.True(seen > 200, $"{seen} records");
         Assert.Empty(faults);
@@ -530,7 +530,7 @@ public class InfusionsPoe2Tests
     {
         if (!Ready) return;
         var record = (InstanceGemsPoe2.Skill(Gem(effect), 1, 0)!.RecordStats ?? []).ToLookup(x => x.Key, x => x.Value);
-        Assert.Equal((behaviour, art, hitEffect), (record[Protocol.Poe2Build.Stat(0x16e7)].SingleOrDefault(), record[0x152].SingleOrDefault(), record[Protocol.Poe2Build.Stat(0x2b0d)].SingleOrDefault()));
+        Assert.Equal((behaviour, art, hitEffect), (record[0x16e8u].SingleOrDefault(), record[0x152].SingleOrDefault(), record[0x2b0eu].SingleOrDefault()));
     }
 
     [Fact]

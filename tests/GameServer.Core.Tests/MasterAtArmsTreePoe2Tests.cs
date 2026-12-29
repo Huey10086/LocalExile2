@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What the Master at Arms' choices open: the skills, the passives of a warband, the cultures' artefacts and the Weapon Masteries.</summary>
 public class MasterAtArmsTreePoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2PassiveTree Tree => PresetWorldPoe2.PassiveTree;
     static Poe2Passives Nodes => PresetWorldPoe2.PassiveNodes;
     const int Row = 19;

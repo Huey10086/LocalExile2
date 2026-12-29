@@ -13,7 +13,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ClientLayoutsPoe2Tests : SharedState
 {
-    static Poe2WireIds Ids => Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+    static Poe2WireIds Ids => Poe2WireIds.Client;
 
     static byte[] Message(ushort id, params byte[] body)
     {
@@ -23,25 +23,21 @@ public class ClientLayoutsPoe2Tests : SharedState
         return m;
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Every_layout_parses_and_ids_are_unique(bool build100)
+    [Fact]
+    public void Every_layout_parses_and_ids_are_unique()
     {
-        var all = build100 ? Poe2ClientLayouts.All100 : Poe2ClientLayouts.All;
+        var all = Poe2ClientLayouts.All;
         foreach (var m in all)
             if (m.Layout is not null) Poe2ClientLayouts.Validate(m.Layout);
         Assert.Equal(all.Count, all.Select(m => m.Id).Distinct().Count());
         Assert.Equal(all.Count, all.Select(m => m.WireId).Distinct().Count());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Code_ids_follow_the_wire_shift(bool build100)
+    [Fact]
+    public void Code_ids_follow_the_wire_shift()
     {
-        var ids = build100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
-        foreach (var m in build100 ? Poe2ClientLayouts.All100 : Poe2ClientLayouts.All)
+        var ids = Ids;
+        foreach (var m in Poe2ClientLayouts.All)
         {
             if ((m.Id & Poe2ClientLayouts.InsertedFlag) != 0)
             {
@@ -56,11 +52,9 @@ public class ClientLayoutsPoe2Tests : SharedState
     public void The_client_has_more_than_three_hundred_messages()
     {
         // 317 classes found by their writers on build 26744644, and the heartbeat built outside the send helper.
-        foreach (var all in new[] { Poe2ClientLayouts.All, Poe2ClientLayouts.All100 })
-        {
-            Assert.True(all.Count >= 300, $"{all.Count} messages");
-            Assert.All(all.Where(m => m.Layout is null), m => Assert.Contains(m.Id, new ushort[] { 0x16, 0x1a5 }));
-        }
+        var all = Poe2ClientLayouts.All;
+        Assert.True(all.Count >= 300, $"{all.Count} messages");
+        Assert.All(all.Where(m => m.Layout is null), m => Assert.Contains(m.Id, new ushort[] { 0x16, 0x1a5 }));
     }
 
     [Fact]
@@ -96,7 +90,7 @@ public class ClientLayoutsPoe2Tests : SharedState
     {
         // A zero body: counts 0, strings empty, kinds 0. The session's own handlers must agree with the writers' layouts.
         var disagree = new List<string>();
-        foreach (var m in Poe2ClientLayouts.Current)
+        foreach (var m in Poe2ClientLayouts.All)
         {
             if (m.Layout is null) continue;
             var body = Message(m.Id, new byte[96]);
@@ -116,30 +110,17 @@ public class ClientLayoutsPoe2Tests : SharedState
     }
 
     [Fact]
-    public void An_id_the_update_inserted_is_framed_and_named()
-    {
-        if (Poe2Build.Is100) return;     // the next test
-        // Wire 0x2f1 has no code id (0.5.5f put three ids below 0x2f1's old place); the client sends it (u8 route, u32).
-        Assert.True(InstanceSessionPoe2.TryCodeId(Poe2WireIds.Client055f, 0x2f1, out ushort id));
-        Assert.Equal(Poe2ClientLayouts.InsertedFlag | 0x2f1, id);
-        var messages = InstanceSessionPoe2.Split([0x02, 0xf1, 0, 0, 0, 0, 1, 0x01, 0xac, 0], out int rest, Poe2WireIds.Client055f);
-        Assert.Equal(2, messages.Count);
-        Assert.Equal(10, rest);
-        Assert.Equal(0x1ac, BinaryPrimitives.ReadUInt16BigEndian(messages[1]));
-    }
-
-    [Fact]
     public void The_1_0_client_is_framed_by_its_own_catalogue_only()
     {
-        var ids = Poe2WireIds.Client100;
+        var ids = Poe2WireIds.Client;
         // Wire 0x2f1 is code id 0x2d0 there, not the message 0.5.5f inserted at that number.
         Assert.True(InstanceSessionPoe2.TryCodeId(ids, 0x2f1, out ushort id));
         Assert.Equal(0x2d0, id);
         for (int wire = 0; wire <= 0x3ff; wire++)
             if (InstanceSessionPoe2.TryCodeId(ids, (ushort)wire, out ushort code) && (code & Poe2ClientLayouts.InsertedFlag) != 0)
-                Assert.Contains(Poe2ClientLayouts.All100, m => m.Id == code && m.WireId == wire);
+                Assert.Contains(Poe2ClientLayouts.All, m => m.Id == code && m.WireId == wire);
         // One 1.0 inserted: wire 0x25a, u8 route, u8.
-        Assert.Equal(Poe2Build.Is100, InstanceSessionPoe2.TryCodeId(ids, 0x25a, out _));
+        Assert.True(InstanceSessionPoe2.TryCodeId(ids, 0x25a, out _));
         // An id whose place is not known (0x34a-0x350) stops the split instead of being read as a guess.
         Assert.False(InstanceSessionPoe2.TryCodeId(ids, ids.ToWire(0x34c), out _));
         Assert.Empty(InstanceSessionPoe2.Split([0x03, 0x79, .. new byte[40]], out int rest, ids));
@@ -149,9 +130,8 @@ public class ClientLayoutsPoe2Tests : SharedState
     [Fact]
     public void The_messages_1_0_made_longer_are_framed_whole()
     {
-        if (!Poe2Build.Is100) return;
         byte[] cut = [0x00, 0x6a, .. new byte[27]], other = [0x02, 0x64, .. new byte[7]], end = [0x01, 0xbe, 0];
-        var messages = InstanceSessionPoe2.Split([.. cut, .. other, .. end], out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split([.. cut, .. other, .. end], out int rest, Poe2WireIds.Client);
         Assert.Equal([29, 9, 3], messages.Select(m => m.Length));
         Assert.Equal(41, rest);
         // The gem, the uncut gem's inventory and its item come first, as before.

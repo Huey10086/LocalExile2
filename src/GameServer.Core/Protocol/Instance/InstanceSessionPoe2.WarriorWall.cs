@@ -39,7 +39,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The length of wall per step of its growth, and the angle its explosion covers (degrees).</summary>
     public const int ShieldWallStep = 14, ShieldWallAngle = 160;
 
-    private sealed class WallSegment(AttackUse use, int wall, (int X, int Y) cell, (double X, double Y) ahead, double from, double until, double life)
+    internal sealed class WallSegment(AttackUse use, int wall, (int X, int Y) cell, (double X, double Y) ahead, double from, double until, double life)
     {
         public AttackUse Use => use;
         public int Wall => wall;
@@ -51,7 +51,7 @@ public sealed partial class InstanceSessionPoe2
         public uint Id { get; set; }
     }
 
-    private readonly List<WallSegment> _shieldWall = [];
+    internal readonly List<WallSegment> _shieldWall = [];
     private int _shieldWalls;
 
     /// <summary>The segments of the player's Shield Walls: which wall, where, and from when until when.</summary>
@@ -148,7 +148,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- The enemies' side of it ----
 
-    private static bool Stands(WallSegment o, double t) => t >= o.From && t < o.Until;
+    internal static bool Stands(WallSegment o, double t) => t >= o.From && t < o.Until;
 
     // What an enemy takes from a segment.
     private IEnumerable<byte[]> EnemyStrikesWall(WallSegment o, double damage, double now)
@@ -203,7 +203,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (_monsterLife[i] <= 0 || !BreaksIce(i)) continue;
                 var cell = _monsterStates[i].Walk.KnownCell(now);
-                if (cell == _monsterStates[i].Walk.KnownCell(now - 0.1) || !Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)ShieldWallSize))) continue;
+                if (!_monsterStates[i].Walk.UnderWay(now) || !Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)ShieldWallSize))) continue;
                 sent.AddRange(EnemyStrikesWall(o, double.MaxValue, now));
                 break;
             }

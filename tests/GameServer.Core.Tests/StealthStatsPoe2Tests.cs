@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Stats of nodes that the server had for Stealth, Ambushing, Darkness and Shades, each measured by the amount its text says.</summary>
 public class StealthStatsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Dictionary<string, int> Stats(params (string Stat, int Value)[] stats) => stats.ToDictionary(s => s.Stat, s => s.Value);
 
@@ -42,7 +42,7 @@ public class StealthStatsPoe2Tests
         Assert.Equal(1, Of(false, true, 40) / Of(false, true, 0), 0.0001);
     }
 
-    // Stun, freeze, electrocution and pin.
+    // Stun, freeze, electrocution and pin; a thousand of each by the attack's share, as more of it would immobilise at once.
     [Fact]
     public void An_ambush_immobilises_more()
     {
@@ -50,8 +50,8 @@ public class StealthStatsPoe2Tests
         double[] Of(bool hidden, int v)
         {
             var s = Bench.Strike(new Bench.Scene("made", Stats(("critical_strike_chance_+%", -1000), ("stealth_undetectable", 1), ("base_physical_damage_can_pin", 1), ("base_lightning_damage_can_electrocute", 1),
-                ("attack_minimum_added_physical_damage", 1000), ("attack_maximum_added_physical_damage", 1000), ("attack_minimum_added_cold_damage", 1000), ("attack_maximum_added_cold_damage", 1000),
-                ("attack_minimum_added_lightning_damage", 1000), ("attack_maximum_added_lightning_damage", 1000)), Weapon: Bench.BaseOf(5), Roll: 0.5, Before: hidden ? Hide : null),
+                ("attack_minimum_added_physical_damage", 320), ("attack_maximum_added_physical_damage", 320), ("attack_minimum_added_cold_damage", 320), ("attack_maximum_added_cold_damage", 320),
+                ("attack_minimum_added_lightning_damage", 320), ("attack_maximum_added_lightning_damage", 320)), Weapon: Bench.BaseOf(5), Roll: 0.5, Before: hidden ? Hide : null),
                 Stats(("ambushing_skill_immobilisation_buildup_+%", v)), null).Session;
             return [s.MonsterStunShare(0), s.MonsterBars(0).Freeze, s.MonsterBars(0).Electrocute, s.MonsterPinShare(0)];
         }

@@ -234,7 +234,7 @@ public class ChannelCostPoe2Tests
             s.Arrange("mana", 0.02, "off");
             Assert.Equal(expected, s.SkillCostPerMinute(Skill).Mana);
             var gem = quality == 0 ? Gem(effect) : Gem(effect).WithQuality(quality);
-            Assert.Contains((Protocol.Poe2Build.Stat(0x34d3), expected), InstanceGemsPoe2.Skill(gem, level, 0)!.Stats!);
+            Assert.Contains((0x34d4u, expected), InstanceGemsPoe2.Skill(gem, level, 0)!.Stats!);
         }
     }
 
@@ -244,7 +244,7 @@ public class ChannelCostPoe2Tests
     {
         if (!Ready || !HasCosts) return;
         var stats = InstanceGemsPoe2.Skill(Gem("SnipePlayer"), 20, 0)!.Stats!;
-        Assert.Contains((Protocol.Poe2Build.Stat(0x34d3), Rate("SnipePlayer", 20)), stats);
-        Assert.Contains((Protocol.Poe2Build.Stat(0x34cd), Rate("SnipePlayer", 20)), stats);
+        Assert.Contains((0x34d4u, Rate("SnipePlayer", 20)), stats);
+        Assert.Contains((0x34ceu, Rate("SnipePlayer", 20)), stats);
     }
 }

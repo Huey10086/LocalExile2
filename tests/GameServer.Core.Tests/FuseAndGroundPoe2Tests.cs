@@ -41,7 +41,7 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
     [Fact]
     public void Adhesive_Grenades_II_count_whole_stationary_seconds_at_the_actual_burst_and_cap_at_forty_percent()
     {
-        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        if (!HitSupports) return;
         const string support = "Adhesive Grenades II";
         double Blast(string? with, int fuse = 0, double? early = null)
         {
@@ -69,7 +69,7 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
     [Fact]
     public void Adhesive_Grenades_II_also_counts_the_time_a_planned_grenade_waits_on_the_ground()
     {
-        if (!HitSupports || !Protocol.Poe2Build.Is101) return;
+        if (!HitSupports) return;
         double Blast(int fire, params string[] supports)
         {
             var scene = new PlayerStatBenchPoe2.Scene("planned grenade",
@@ -90,7 +90,8 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
             return before - s.MonsterLife(0);
         }
         // Small hits lose a whole point to integer damage. Also check the multiplier with a large, fixed roll.
-        Assert.Equal(Math.Floor(Blast(0, "Planned Fuse") * 1.4), Blast(0, "Planned Fuse", "Adhesive Grenades II"));
+        double small = Blast(0, "Planned Fuse");
+        Assert.InRange(Blast(0, "Planned Fuse", "Adhesive Grenades II"), Math.Floor(small * 1.4), Math.Floor((small + 1) * 1.4));
         Assert.Equal(1.4, Blast(5000, "Planned Fuse", "Adhesive Grenades II") / Blast(5000, "Planned Fuse"), 3);
     }
 
@@ -198,6 +199,75 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
         SupportProof.Of(support, "ground_effect_duration_+%");
     }
 
+    // The first ground of a kind that a use leaves: its seconds, its radius as it is laid and `after` seconds later.
+    static (double Seconds, double First, double Later) GroundOf(string skill, string type, string? support, double after)
+    {
+        var s = Armed(skill, support);
+        s.GroundEffectsEnabled = true;
+        foreach (string what in new[] { "frenzy", "glory", "infusion_fire" }) s.Arrange("fill", 0.45, what);
+        s.Arrange("afflict", 0.45, "parried", "1");      // what Fangs of Frost consumes
+        double laid = double.NaN;
+        GroundEffectInfoPoe2? Lies() => s.GroundEffectsNow.FirstOrDefault(g => g.Type == type);
+        Strike(s, 0.5, 8, t => { if (Lies() is not null) laid = t; return Lies() is not null; });
+        Assert.False(double.IsNaN(laid), $"{skill}: no {type}");
+        var first = Lies()!;
+        for (double t = laid; t < laid + after; t += Frame) s.Tick(t);
+        s.Tick(laid + after);
+        if (type == "Oil") Assert.Equal(Lies()!.RadiusCells, Assert.Single(s.OilOnGround(laid + after)).Radius, 1);     // what the fire asks for
+        return (first.Ends - laid, first.RadiusCells, Lies()!.RadiusCells);
+    }
+
+    // Every ground of a skill's takes both supports: skill_ground_effect_duration and secondary_skill_ground_effect_duration are made of
+    // virtual_skill_ground_effect_duration_+%, and the growth is the ground object's own.
+    [Theory]
+    [InlineData("Oil Grenade", "Oil", 6)]
+    [InlineData("Blade Conduit", "ShockedGround", 4)]
+    [InlineData("Explosive Spear", "IgnitedGround", 8)]
+    [InlineData("Fangs of Frost", "ChilledGround", 8)]
+    [InlineData("Storm Lance", "ShockedGround", 8)]
+    [InlineData("Ball Lightning", "IgnitedGround", 4)]
+    [InlineData("Spear of Solaris", "IgnitedGround", 0)]     // its own time is its pulses', and it grows by itself
+    public void The_ground_of_every_skill_grows_and_lasts(string skill, string type, double seconds)
+    {
+        if (!HitSupports) return;
+        const double After = 2;
+        var plain = GroundOf(skill, type, null, After);
+        var grown = GroundOf(skill, type, "Encroaching Ground", After);
+        Assert.Equal(plain.First, grown.First, 0.2);
+        Assert.Equal(1 + 0.1 * After, grown.Later / plain.Later, 0.01);
+        Assert.Equal(plain.Seconds, grown.Seconds, 0.05);
+        if (seconds == 0) return;
+        Assert.Equal(seconds, plain.Seconds, 0.05);
+        Assert.Equal(seconds * 1.5, GroundOf(skill, type, "Persistent Ground I", After).Seconds, 0.05);
+    }
+
+    // The skill's own duration counts for its ground once, a spell's too, whose data has it from the use on.
+    [Theory]
+    [InlineData("Oil Grenade", "Oil", 6)]
+    [InlineData("Ball Lightning", "IgnitedGround", 4)]
+    public void A_longer_duration_counts_once_for_the_ground(string skill, string type, double seconds)
+    {
+        if (!HitSupports) return;
+        Assert.Equal(seconds * 1.3, GroundOf(skill, type, "Prolonged Duration I", 1).Seconds, 0.05);
+    }
+
+    // One that stands beyond the oil's first edge is covered once the oil has grown to it.
+    [Fact]
+    public void Growing_oil_covers_who_it_reaches()
+    {
+        if (!HitSupports) return;
+        double Covered(string? support)
+        {
+            var s = Equipped("Oil Grenade", support, [], Still(225, 200, Many), Still(225, 232, Many));
+            s.GroundEffectsEnabled = true;
+            double first = double.NaN;
+            Strike(s, 0.5, 9, t => { if (double.IsNaN(first) && s.MonsterOiled(1, t) < 1) first = t; return false; });
+            return first;
+        }
+        Assert.True(double.IsNaN(Covered(null)));
+        Assert.False(double.IsNaN(Covered("Encroaching Ground")));
+    }
+
     // Whether a gas cloud is still there after an explosive grenade in it, and when it is gone.
     static (bool Lit, double Ends) CloudUnderFire(string? support)
     {
@@ -211,6 +281,8 @@ public class FuseAndGroundPoe2Tests : SkillSurveyKitPoe2
         }
         Throw(0, 3.5);
         Assert.Single(s.GasClouds(t));
+        // It is among the scene's effects.
+        Assert.Single(System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", t).Result.Data).EnumerateArray(), e => e.GetProperty("kind").GetString() == "toxic_cloud");
         int before = s.MonsterLife(0);
         Throw(1, 7);
         Assert.True(s.MonsterLife(0) < before - 1);

@@ -128,7 +128,7 @@ public sealed partial class InstanceSessionPoe2
             if (blocked) return sent;
             if (k + 1 < leaps) StagLeapsOn(use, next, way, k + 1, start, t);
             else sent.AddRange(AddGround(new("ShockedGround", 0, (cell.Item1, cell.Item2), radius, use.Value(0, "base_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers),
-                Hostile: false, Dot: [], Key: $"stag:{use.SkillId}"), t));
+                Hostile: false, Dot: [], Key: $"stag:{use.SkillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0) }, t));
             return sent;
         });
     }

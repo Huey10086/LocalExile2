@@ -281,6 +281,8 @@ public class PlantBuildPoe2Tests : SharedState
                 if (e.GetProperty("kind").GetString() is Entangle) length = Math.Max(length, Math.Abs(e.GetProperty("endX").GetInt32() - e.GetProperty("x").GetInt32()));
                 else on.Add(e.GetProperty("kind").GetString()!);
         }
+        on.Remove(InstanceSessionPoe2.CostOverTimeBuff);           // what the use costs her, no ailment
+        on.Remove(InstanceSessionPoe2.EntangleVineBuff);           // the vines that cling to it: the skill itself, no ailment
         output.WriteLine($"{length} cells; {string.Join(", ", on)}; {Many - s.MonsterLife(0)}");
         Assert.True(length >= 25 && s.MonsterLife(0) < Many);
         Assert.Empty(on);

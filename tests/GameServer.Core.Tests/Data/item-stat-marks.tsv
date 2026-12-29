@@ -634,7 +634,7 @@ reforged_from_mod_database_hash	server	ReforgingPoe2Tests.A_forgemark_holds_the_
 /maps_with_powerful_bosses_.*/	open	content we do not have: the tablets' powerful map bosses are not placed
 local_tablet_make_maps_in_radius_available	open	content we do not have: Precursor Towers that open the maps around them
 /ground_(fire|ice|lightning)_art_variation/	open	content we do not have: a waystone's patches of ground are not laid in the map (the art itself is read from skills, GroundEffectsPoe2Tests)
-chance_%_for_plants_to_overgrow_when_entering_your_presence	open	content we do not have: the server has only the pustules as plants that overgrow, and how a plant that already stands turns overgrown is not found
+chance_%_for_plants_to_overgrow_when_entering_your_presence	server	OvergrownPlantsPoe2Tests.A_plant_overgrows_as_it_enters_the_presence
 soul_core_cannot_roll_no_outcome_with_corruption	server	ItemStatOpenRulesPoe2Tests.A_Vaal_Orb_always_changes_an_item_with_Atziris_Soul_Core
 ignite_proliferation_radius_15	server	MasterAtArmsPoe2Tests.From_the_Ashes_spreads_ignites_to_enemies_within_a_metre_and_a_half_for_half_a_second
 skills_used_by_totem_cost_efficiency_+%	server	WarriorTotemsPoe2Tests.The_player_pays_for_each_slam
@@ -706,10 +706,10 @@ local_jewel_variable_ring_radius_value	open	not in our data: the client's own fu
 display_trigger_bone_shrapnel_on_pin	open	cannot be got: no item has a spawn weight for its modifier
 display_trigger_skittering_stone_on_slam	server	GemsKnownStonePoe2Tests.The_conquerors_modifier_brings_one_for_a_slam
 unique_jewel_grants_x_voices_jewel_sockets	open	can be built: its two sockets are cells of their own (nodes 62152 and others); how the client is told of them has to be seen in the lab
-dummy_display_stat_rune_fire_convert	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
-dummy_display_stat_rune_cold_convert	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
-dummy_display_stat_rune_lightning_convert	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
-dummy_display_stat_rune_chaos_convert	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
-dummy_display_stat_rune_create_jewel_socket	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
+dummy_display_stat_rune_fire_convert	server	AldurRunesPoe2Tests.Every_row_of_the_table_is_transformed_as_it_says	the new values are rolled anew
+dummy_display_stat_rune_cold_convert	server	AldurRunesPoe2Tests.Every_row_of_the_table_is_transformed_as_it_says	the new values are rolled anew
+dummy_display_stat_rune_lightning_convert	server	AldurRunesPoe2Tests.Every_row_of_the_table_is_transformed_as_it_says	the new values are rolled anew
+dummy_display_stat_rune_chaos_convert	server	AldurRunesPoe2Tests.Every_row_of_the_table_is_transformed_as_it_says	the new values are rolled anew
+dummy_display_stat_rune_create_jewel_socket	server	AldurRunesPoe2Tests.Cadigans_Epiphany_makes_a_jewel_socket_whose_jewel_counts	the rune keeps a socket of its own
 dummy_display_stat_rune_olroths_legacy	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
-dummy_display_stat_rune_upgrade	open	can be built: an augment that changes its item for good when it is put in, which no currency does yet; no monster drops it
+dummy_display_stat_rune_upgrade	server	AugmentSocketsPoe2Tests.A_masterwork_rune_makes_the_next_tier_of_the_rune_in_the_clicked_socket

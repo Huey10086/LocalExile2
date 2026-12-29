@@ -25,7 +25,8 @@ public class UntriedNamesPoe2Tests
     {
         var open = InstanceSessionPoe2.UntriedFrom(null);
         Assert.Subset(InstanceSessionPoe2.UntriedNames.ToHashSet(), open.ToHashSet());
-        Assert.DoesNotContain("corrupted_blood", open);
+        Assert.Contains("corrupted_blood", open);        // its danger is an empty list, which is never sent (BuffMessagesPoe2Tests)
+        Assert.DoesNotContain("corrupted_blood", InstanceSessionPoe2.UntriedFrom("-corrupted_blood"));
         Assert.DoesNotContain("EchoingStrikesPlayer", open);
         Assert.Null(InstanceSessionPoe2.UntriedUnknown("all,-RadiancePlayer, GeyserPlayer"));
         Assert.Equal("NoSuch", InstanceSessionPoe2.UntriedUnknown("GeyserPlayer,-NoSuch"));

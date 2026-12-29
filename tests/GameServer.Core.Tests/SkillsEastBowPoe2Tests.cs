@@ -63,9 +63,35 @@ public class SkillsEastBowPoe2Tests
             if (double.IsNaN(charged) && s.LightningRods.Any(r => r.ChainsLeft == 7)) charged = t;   // the arrow or a beam reached a rod
         });
         Assert.False(double.IsNaN(charged));
-        Assert.Contains(lost, l => l.At - charged is > 0.085 and < 0.115);
+        Assert.Contains(lost, l => l.At - charged is > 0.115 and < 0.150);   // four frames of 33 ms
         for (double at = 5; at < 15; at += 1.2) Use(s, at, at + 1.2, target: 0);
         Assert.Equal(Data(Rod, level, 0, "number_of_lightning_rods_allowed"), s.LightningRods.Count);
+    }
+
+    [Fact]
+    public void A_struck_rod_is_hit_leaves_the_beams_list_and_is_back_on_it_with_its_burst_four_frames_later()
+    {
+        if (!Ready || !SkillObjectPoe2.Enabled) return;
+        Assert.Equal(SkillObjectPoe2.RodName, InstanceGealPoe2.NameHash("lightning_rod"));
+        var s = InFight([Rod, Arrow], 1, 1, Still(208, 200));
+        Use(s, 1, 3, target: 0, monsters: 1);
+        var sent = new List<(double At, byte[] Message)>();
+        void Take(double t, IEnumerable<byte[]> messages) => sent.AddRange(messages.Select(m => (t, m)));
+        Take(3, s.Handle(PresetWorldPoe2.UseOn(InstanceGemsPoe2.GemSkillId(1), s.MonsterId(0), 208, 200), 3));
+        Take(3.01, s.Handle(Convert.FromHexString("01AC00"), 3.01));
+        for (double t = 3.01; t < 5; t += 0.005) Take(t, s.Tick(t));
+
+        var ids = s._rods.Select(r => r.Id).Where(id => id != 0).ToList();
+        double Of(uint rod, bool listed) => sent.Where(m => m.Message.SequenceEqual(InstanceTasksPoe2.ListRod(rod, listed))).Select(m => m.At).DefaultIfEmpty(double.NaN).First();
+        uint struck = ids.First(id => !double.IsNaN(Of(id, false)));
+        double off = Of(struck, false), on = Of(struck, true);
+        Assert.InRange(on - off, 0.126, 0.139);
+        Assert.Contains(sent, m => m.At == off && m.Message.SequenceEqual(StunPoe2.ActorAnimation(struck, 0.1f, 10)));
+        byte[] model = System.Text.Encoding.Unicode.GetBytes(InstanceSessionPoe2.RodBurstModel);
+        Assert.Contains(sent, m => m.At == on && m.Message.AsSpan().IndexOf(model) >= 0);
+        // Charging, it is struck by nothing: one strike, one burst.
+        foreach (uint id in ids)
+            Assert.InRange(sent.Count(m => m.Message.SequenceEqual(InstanceTasksPoe2.ListRod(id, false))) - sent.Count(m => m.Message.SequenceEqual(InstanceTasksPoe2.ListRod(id, true))), 0, 1);
     }
 
     [Theory]
@@ -75,9 +101,8 @@ public class SkillsEastBowPoe2Tests
     {
         if (!Ready) return;
         double radius = Data(Poison, level, 1, "active_skill_base_area_of_effect_radius");
-        // Well inside and well outside; radius units are 10 world units, a cell 250 / 23 of them.
-        double cells = radius * 10 * 23 / 250;
-        var s = InFight(Poison, level, 1, Still(208, 200), At(90, Math.Max(2, cells - 2)), At(270, cells + 8));
+        // Well inside and well outside.
+        var s = InFight(Poison, level, 1, Still(208, 200), At(90, Math.Max(2, radius - 2)), At(270, radius + 8));
         var lost = Use(s, 1, 2, target: 0, monsters: 3);
         double hit = lost.First(l => l.Monster == 0).At;
         Assert.True(s.MonsterSpellDot(0) > 0);
@@ -103,6 +128,21 @@ public class SkillsEastBowPoe2Tests
         Assert.DoesNotContain(6, hit);                                      // 120 and 180 degrees: nothing
         Assert.DoesNotContain(7, hit);
         Assert.DoesNotContain(12, hit);
+    }
+
+    [Fact]
+    [Trait("Speed", "Slow")]
+    [Trait("Confirms", Ice)]
+    public void Ice_Shots_arrow_and_a_shard_have_their_levels_share()
+    {
+        if (!Ready) return;
+        // The one behind is struck by the middle shard alone.
+        List<Loss> Shot(int level, int k) => Use(InFight(Ice, level, k, Still(208, 200), At(0, 12)), 1, 3, target: 0, monsters: 2);
+        DealsItsShare(Ice, 0, (level, k) => Shot(level, k).First(l => l.Monster == 0).Life);
+        // The shards' set has no multiplier of its own at any level (BaseMultiplier 0): the arrow's holds for them.
+        Assert.All(new[] { 1, 20 }, level => Assert.Equal(1, Share(Ice, level, 1)));
+        foreach (int level in new[] { 1, 20 })
+            Assert.InRange(Mean(k => Shot(level, k).Single(l => l.Monster == 1).Life) / Mean(k => Shot(level, k).First(l => l.Monster == 0).Life), 0.92, 1.08);
     }
 
     [Theory]
@@ -158,9 +198,10 @@ public class SkillsEastBowPoe2Tests
         var one = Fight(1);
         double arrow = one.First(l => l.Monster == 0).At, bolt = one.First(l => l.Monster == 1).At;
         Assert.InRange(bolt - arrow, 1.48, 1.54);
-        double ratio = Mean(k => Fight(k).Where(l => l.Monster == 1).Sum(l => (double)l.Life)) / Mean(k => Fight(k).First(l => l.Monster == 0).Life);
+        double struck = Mean(k => Fight(k).Where(l => l.Monster == 1).Sum(l => (double)l.Life)), hit = Mean(k => Fight(k).First(l => l.Monster == 0).Life);
         double share = Share(id, level, 1) / Share(id, level, 0);
-        Assert.InRange(ratio, share * 0.93, share * 1.07);
+        // Each of a hit's two types is rounded down: under two points a hit. The arrow's 1.4 at level 1 is 1.12 lightning and 0.28 physical: 1.
+        Assert.InRange(struck, hit * share * 0.93 - 2, (hit + 2) * share * 1.07);
     }
 
     [Theory]

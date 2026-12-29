@@ -31,11 +31,12 @@ public sealed partial class InstanceSessionPoe2
         ArcticArmourStage => StatsWhileOn(ArcticArmourEffect) is { } stats
             ? [0, (uint)Math.Max(1, stats.GetValueOrDefault("maximum_number_of_arctic_armour_stationary_stacks")), uint.MaxValue] : null,
         // [0] what is stored, [1] the most: their percent is the icon's number (0x141abe710), [2] the art variation, -1 for no effect.
-        IronWardBuff => IronWardMost is > 0 and var most ? [(uint)_ironWard, (uint)most, 0] : null,
-        // [0], [1] and [2] the same, [3] not read, [4] 1 or 2: the further effects of Serpent Bearer and Blood Reservoir (inferred from
+        // [3] the gem's skill: the nova's action looks for the buff by it and starts only with [0] above 0 (1.0.1: 0x141dd2560, 0x141dd2bec).
+        IronWardBuff => IronWardMost is > 0 and var most ? [(uint)_ironWard, (uint)most, 0, SocketedSkill(IronWardEffect) ?? 0] : null,
+        // [0] to [3] the same (Plague Bearer's nova: 0x141c95640, 0x141c96170), [4] 1 or 2: the further effects of Serpent Bearer and Blood Reservoir (inferred from
         // their art's effect packs and 0x143955450 "LeechBearerChargedPercent"), so 0; [5] the skill's SkillArtVariations row + 1.
         // [6] not read; [7] only with [4] 2 (0x1424754f8 on 1.0.1), so 0.
-        PlagueBuff => PlagueMost is > 0 and var most ? [(uint)_plague, (uint)most, 0, 0, 0, PlagueBearerArt + 1, 0, 0] : null,
+        PlagueBuff => PlagueMost is > 0 and var most ? [(uint)_plague, (uint)most, 0, SocketedSkill(PlagueBearerEffect) ?? 0, 0, PlagueBearerArt + 1, 0, 0] : null,
         // [0] the art variation; the effect on an enemy plays when [2] grows, with [1] and [3] (0x141b01c09). Never here: all 0.
         "shard_despoiler_reservation" => [0, 0, 0, 0],
         // [0] and [1] not read or not used at rest, [2] the art variation, -1 for none.

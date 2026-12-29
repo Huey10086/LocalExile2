@@ -13,11 +13,11 @@ public class PlayerAttackTimePoe2Tests
     [Fact]
     public void Attack_timing_uses_the_clients_stat_rows()
     {
-        Assert.Equal(Poe2Build.Is100 ? 0x11du : 0x11cu, Poe2AttackTime.MainHandAttackSpeedStat);
-        Assert.Equal(Poe2Build.Is100 ? 0x11eu : 0x11du, Poe2AttackTime.OffHandAttackSpeedStat);
-        Assert.Equal(Poe2Build.Is101 ? 0x1f16u : Poe2Build.Is100 ? 0x1f15u : 0x1f7bu, Poe2AttackTime.MainHandTotalBaseAttackDurationStat);
-        Assert.Equal(Poe2Build.Is101 ? 0x1f17u : Poe2Build.Is100 ? 0x1f16u : 0x1f7cu, Poe2AttackTime.OffHandTotalBaseAttackDurationStat);
-        Assert.Equal(Poe2Build.Is101 ? 0x4c3u : Poe2Build.Is100 ? 0x4c2u : 0x4ceu, Poe2AttackTime.OffHandMaximumAttackDistanceStat);
+        Assert.Equal(0x11du, Poe2AttackTime.MainHandAttackSpeedStat);
+        Assert.Equal(0x11eu, Poe2AttackTime.OffHandAttackSpeedStat);
+        Assert.Equal(0x1f16u, Poe2AttackTime.MainHandTotalBaseAttackDurationStat);
+        Assert.Equal(0x1f17u, Poe2AttackTime.OffHandTotalBaseAttackDurationStat);
+        Assert.Equal(0x4c3u, Poe2AttackTime.OffHandMaximumAttackDistanceStat);
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public class PlayerAttackTimePoe2Tests
     {
         Assert.True(Poe2AnimationClock.AlwaysClamped(5));
         // The two 1.0 ranges overlap. Check the union and both boundaries for each profile.
-        int first = Poe2Build.Is101 ? 0xa6 : Poe2Build.Is100 ? 0xa5 : 0x92;
+        int first = 0xa6;
         for (int row = 0x91; row <= 0xaa; row++)
             Assert.Equal(row >= first && row < first + 4, Poe2AnimationClock.AlwaysClamped(row));
     }
@@ -93,7 +93,6 @@ public class PlayerAttackTimePoe2Tests
     [Fact]
     public void The_added_attack_time_is_sped_up_with_the_weapons()
     {
-        if (!Poe2Build.Is100) return;
         Assert.Equal(1.0, AttacksPoe2.AttackSeconds(800, new(700, 0, [], AttackSpeed: 50)), 6);        // not 0.8 / 1.5 + 0.7 = 1.233
         Assert.Equal(0.725, AttacksPoe2.AttackSeconds(1000, new(450, 0, [], AttackSpeed: 100)), 6);    // not 0.95
         Assert.Equal(1.5, AttacksPoe2.AttackSeconds(800, new(700, 0, [])), 6);                         // without speed as before
@@ -111,7 +110,6 @@ public class PlayerAttackTimePoe2Tests
     [Fact]
     public void The_panels_average_is_of_both_hands()
     {
-        if (!Poe2Build.Is100) return;
         var row = Poe2Classes.Of(CharacterClass.Warrior);
         var off = Weapon(801, 11) with { Weapon = new Poe2Items.WeaponValues(21, 30, 801, 11, 500) };
         int[] Panel(Poe2Items.ItemType? other, SkillModifiers? m = null)

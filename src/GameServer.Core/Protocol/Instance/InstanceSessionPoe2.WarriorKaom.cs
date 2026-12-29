@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> EmbodyKaom(uint skillId, Func<string, int> of, SkillModifiers m, ref double lasts, double now)
     {
         const string Longer = "ancestral_cry_duration_+%_final_per_removable_endurance_charge";
-        List<byte[]> sent = [.. ConsumeCharges(ChargeTypePoe2.Endurance, int.MaxValue, now, out int charges, m.Stat(KeepsCharges))];
+        List<byte[]> sent = [.. ConsumeCharges(ChargeTypePoe2.Endurance, MayTake(skillId, int.MaxValue), now, out int charges, m.Stat(KeepsCharges))];
         lasts *= m.DurationMultiplier * (1 + charges * (of(Longer) + m.Stat(Longer)) / 100.0);
         double step = AreaCells(of("ancestral_cry_triggers_shockwave_every_X_units_travelled"));
         _kaom = new(skillId, now + lasts, MovedBy(now) + step, step, of("ancestral_cry_empowered_attacks_strike_X_additional_enemies"), of("ancestral_cry_non_skill_physical_to_fire_convert_%"));
@@ -111,7 +111,7 @@ public sealed partial class InstanceSessionPoe2
     // The strike's hits, those from the first'th on, once more by each spirit.
     private void EchoStrike(AttackUse use, int first)
     {
-        if (!use.Gem.Effect.Is("Melee")) return;
+        if (!use.Gem.Effect.Is("Melee") || use.Gem.Effect.Is(NoSpirits)) return;
         foreach (var hit in _skillHits.Skip(first).ToList())
             for (int n = 0; n < _kaom!.Spirits; n++)
                 _skillHits.Add(hit with { Minimum = (int)(hit.Minimum * KaomEchoShare), Maximum = (int)(hit.Maximum * KaomEchoShare), Carry = null, Use = Weaker(hit.Use ?? use, KaomEchoShare) with { More = use.More * KaomEchoShare } });

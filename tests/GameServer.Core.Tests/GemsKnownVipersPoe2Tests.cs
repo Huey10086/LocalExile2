@@ -45,4 +45,21 @@ public class GemsKnownVipersPoe2Tests : SkillSurveyKitPoe2
         Assert.Equal(2, Extra(0.7) / bite, 0.05);
         SupportProof.Of("Cloud Of Vipers", "poison_clouds_trigger_cloud_of_vipers");
     }
+
+    // The gas of a minion's command is a cloud of the supported skill as well.
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("Cloud Of Vipers", 2)]
+    public void A_minions_gas_cloud_bites_too(string? support, int vipers)
+    {
+        if (!HitSupports) return;
+        var s = Equipped("Skeletal Sniper", support, [], Still(225, 200, Many));
+        s.BonusSpirit = 2000;
+        To(s, 0.5, 2.5);
+        var minion = ((System.Collections.IEnumerable)Hidden(s, "_minions")!).Cast<object>().First();
+        var kind = typeof(InstanceSessionPoe2).GetNestedType("MinionGas", System.Reflection.BindingFlags.NonPublic)!;
+        WornStats.Call(s, "LayMinionGas", Activator.CreateInstance(kind, minion, (225, 200), 20.0, 0.0, 0.0, 2.5, 8.5)!, 2.5);
+        To(s, 2.51, 3.5);
+        Assert.Equal(vipers, s.VipersOn(0));
+    }
 }

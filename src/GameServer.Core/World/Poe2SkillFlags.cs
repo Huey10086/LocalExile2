@@ -35,7 +35,8 @@ public static class Poe2SkillFlags
     public static void Apply(IDictionary<string, int> stats, IEnumerable<string>? types, IEnumerable<string> flags, int weapon)
     {
         foreach (string type in types ?? []) if (OfType.TryGetValue(type, out string? stat)) stats[stat] = 1;
-        foreach (string flag in flags) if (!stats.TryGetValue(flag, out int v) || v == 0) stats[flag] = 1;
+        // A flag counts one in its stat's sum: a further set's -1 takes the main set's away (Falling Thunder's bolts, is_area_damage).
+        foreach (string flag in flags) if (stats.TryGetValue(flag, out int v) ? v <= 0 : true) stats[flag] = v + 1;
         bool Has(string stat) => stats.TryGetValue(stat, out int v) && v != 0;
         bool projectile = !Has("is_not_projectile_override") && (Has("base_is_projectile") || Has("skill_can_fire_arrows") && weapon == Poe2Items.BowWieldable);
         stats["is_projectile"] = projectile ? 1 : 0;

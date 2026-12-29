@@ -12,7 +12,7 @@ public class KeystonesPoe2Tests
     static readonly uint First = InstanceGemsPoe2.GemSkillId(0), Second = InstanceGemsPoe2.GemSkillId(1);
     static readonly byte[] Release = Convert.FromHexString("01AC00");
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // The node, two gems and one still monster 10 cells away. Same seeds: two worlds differ by the node alone.
     static InstanceSessionPoe2 World(int? node, string[] gems, bool bow = false, int level = 10, MonsterRarity rarity = MonsterRarity.Normal, SavedItem[]? items = null, int[]? also = null, params (string Stat, int Value)[] stats)
@@ -674,6 +674,18 @@ public class KeystonesPoe2Tests
         Assert.Equal(plain.PlayerArmour(1) + plain.PlayerEvasion(1), iron.PlayerArmour(1), 0.01);
         Assert.Equal(0, iron.PlayerEvasion(1));
         Assert.True(Taken(iron, 1) < Taken(plain, 1) * 0.95);
+    }
+
+    // The client turns the base evasion into base armour (0x1427dbff0, 0x14272bfa0): the armour's increases raise it, the evasion's do not.
+    [Fact]
+    public void Iron_Reflexes_converts_before_the_increases()
+    {
+        if (!Ready) return;
+        double Armour(params (string, int)[] stats) => Clad(28492, Vest, [("base_evasion_rating", 2_000), .. stats]).PlayerArmour(1);
+        double plain = Armour();
+        Assert.True(plain > 2_000);
+        Assert.Equal(plain, Armour(("evasion_rating_+%", 100)), 0.01);
+        Assert.Equal(plain * 2, Armour(("physical_damage_reduction_rating_+%", 100)), 0.01);
     }
 
     [Fact]

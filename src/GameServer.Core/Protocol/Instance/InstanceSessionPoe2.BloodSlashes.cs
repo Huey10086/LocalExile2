@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>blood_wave_duration_ms and blood_wave_angle_per_wave.</summary>
     public const double BloodWaveSeconds = 0.5, CycloneBloodTurn = 72;
     private const double BloodWaveStep = 1 / 30.0;
-    private const string PerforateNova = "PerforateFinalStrikeBloodSlashPlayer", PerforateDisks = "PerforateFinalStrikeMiniSandPlayer", CycloneBlood = "CycloneBloodPlayer";
+    private const string PerforateNova = "PerforateFinalStrikeBloodSlashPlayer", PerforateDisks = "PerforateFinalStrikeMiniSandPlayer", CycloneBlood = "CycloneBloodPlayer", ArcticBlood = "ArcticCycloneBloodPlayer";
 
     /// <summary>The share of its way a wave has run after so many seconds.</summary>
     public static double BloodWaveWay(double seconds) => 1 - Math.Pow(1 - Math.Clamp(seconds / BloodWaveSeconds, 0, 1), 3);
@@ -93,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
     private void BleedCyclone(SkillCastPoe2 cast, double start, double angle)
     {
         if (start < _cycloneBloodUntil || cast.Gem is not { } gem || _spin is not { } spin || TriggeredUse(cast.SkillId, gem, start) is not { } first) return;
-        int set = SetNamed(first, CycloneBlood);
+        int set = Math.Max(SetNamed(first, CycloneBlood), SetNamed(first, ArcticBlood));
         double plain = (MainHandBase?.Weapon?.AttackMs ?? 0) / 10.0 / (100 + (cast.Combat?.AttackSpeed ?? 0)), every = first.Value(set, "cyclone_blood_coating_wave_frequency_ms") / 1000.0;
         if (set <= 0 || every <= 0) return;
         if (plain > 0 && cast.Seconds > 0) every *= cast.Seconds / plain;

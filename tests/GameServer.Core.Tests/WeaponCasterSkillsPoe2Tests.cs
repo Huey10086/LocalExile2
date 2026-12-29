@@ -239,7 +239,7 @@ public class WeaponCasterSkillsPoe2Tests
         }
         Assert.Equal(0, Hurts(false));
         // The minion of level 2; the monster of level 1 has no resistance.
-        double perMinute = (1.6 + 0.4) * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", 7.2, 0.0415), 2) / Poe2BossesLate.DotDivisor * 60;
+        double perMinute = (1.6 + 0.4) * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", 7.2, 0.0415, Growth: 0.25), 2) / Poe2BossesLate.DotDivisor * 60;
         Assert.InRange(Hurts(true), perMinute / 6 * (1 + 0.05 * ravens) * 0.95 - 2, perMinute / 6 * (1 + 0.05 * ravens) * 1.05 + 2);
     }
 

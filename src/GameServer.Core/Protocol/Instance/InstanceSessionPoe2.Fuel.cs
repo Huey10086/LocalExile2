@@ -19,14 +19,14 @@ public sealed partial class InstanceSessionPoe2
 
     private const double FuelPerSecond = 1000;
 
-    private readonly Dictionary<uint, double> _fuel = [];
+    internal readonly Dictionary<uint, double> _fuel = [];
     private (uint SkillId, double From)? _fuelBurn;   // the channel that burns, and since when
     private uint? _fuelCut;                           // the skill whose burn an interruption ended, its amount not sent yet
-    private bool _fuelHolderSent;
+    internal bool _fuelHolderSent;
     private object? _fuelSkillsSeen;                  // the skill list the client's entries are for
 
     // The fuel a skill's gem may hold, needs for a use, and gains per point of mana; null: a skill without fuel.
-    private (int Maximum, int Minimum, int PerMana)? FuelOf(uint skillId)
+    internal (int Maximum, int Minimum, int PerMana)? FuelOf(uint skillId)
     {
         if (!FuelEnabled || GemOf(skillId) is not { } g) return null;
         if (g.Gem.Effect.Sets?.FirstOrDefault()?.Stats.GetValueOrDefault("incinerate_maximum_fuel") is not > 0) return null;
@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
             : null;
     }
 
-    private IEnumerable<uint> FuelSkills() => (_player.Skills ?? []).Select(s => s.Id).Where(id => FuelOf(id) is not null);
+    internal IEnumerable<uint> FuelSkills() => (_player.Skills ?? []).Select(s => s.Id).Where(id => FuelOf(id) is not null);
 
     /// <summary>The fuel a skill holds (tests).</summary>
     public int SkillFuel(uint skillId) { lock (_lock) return (int)_fuel.GetValueOrDefault(skillId); }
@@ -64,7 +64,7 @@ public sealed partial class InstanceSessionPoe2
         return _fuelHolderSent ? [FuelMessage(skills)] : [];
     }
 
-    private byte[] FuelMessage(IEnumerable<uint> skills) =>
+    internal byte[] FuelMessage(IEnumerable<uint> skills) =>
         InstanceTasksPoe2.SetFuel(PlayerId, [.. skills.Select(id => (id, (int)_fuel.GetValueOrDefault(id)))]);
 
     // The holder once the player has such a skill, the amounts again when its skills change (the client's new entries are

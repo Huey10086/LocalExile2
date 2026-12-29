@@ -69,9 +69,15 @@ public sealed partial class InstanceSessionPoe2
         // A map boss's own experience is the same stat as its rarity's, which the multiplier already holds: the two add up.
         if (MapBossRewards(monster) is { ExperiencePercent: > 0 and var bosses })
             multiplier = (int)Math.Round(multiplier * (1 + bosses / (100.0 + (m.Rolled?["monster_slain_experience_+%"] ?? 0))));
-        uint gain = Progression.MonsterExperience(stats.Experience, multiplier,
-            MonsterRarity.Normal, _level, m.Level);
-        gain = WithEffectiveness(gain, monster);
+        uint gain;
+        if (Progression.RecordedRule)
+            gain = Progression.RecordedExperience(stats.Experience, m.Variety?.OwnExperience ?? m.Variety?.ExperienceMultiplier ?? 100,
+                Poe2MonsterRarity.ExperienceFactor(m.Rolled, MapBossRewards(monster)?.ExperiencePercent ?? 0), MonsterEffectiveness(monster), _level, m.Level);
+        else
+            gain = WithEffectiveness(Progression.MonsterExperience(stats.Experience, multiplier, MonsterRarity.Normal, _level, m.Level), monster);
+        if (m.PackExperience != 1) gain = Progression.CutExperience(gain, m.PackExperience);   // 217 x 1.5 gave 325
+        // Cut like the other steps, after the level rule: 577 × 0.4 gave 230 (68 gains at four altars; recorded on the official server, 28 Dec, 1.0.1).
+        if (RitualExperienceOf(monster) is < 1 and var again) gain = Progression.CutExperience(gain, again);
         if (ProgressionRules) gain = Poe2ProgressionRules.WithHighLevelFactor(gain, _level);   // wave 107
         // virtual_experience_gain_+%: "{0}% increased Experience gain" and, of the level, "per 5 Player levels" with its parts.
         var own = PlayerStatBag();

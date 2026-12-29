@@ -66,6 +66,57 @@ public class SkillsEastAct1Poe2Tests
         Assert.InRange(ratio, share * 0.85, share * 1.15);
     }
 
+    // "Or if Detonated": Thunderous Leap is a Detonator and lands beside the spear; its own shockwave does not reach the enemy.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void A_waiting_Explosive_Spear_is_set_off_by_a_detonator_and_only_once(int level)
+    {
+        if (!Ready) return;
+        var s = InFight(["ExplosiveSpearPlayer", "ThunderousLeapPlayer"], level, 1, Still(251, 200));
+        Assert.Empty(Use(s, 1, 2, x: 30, monsters: 1));
+        var lost = Use(s, 2, 8, x: 10, monsters: 1, skill: InstanceGemsPoe2.GemSkillId(1));
+        Assert.InRange(Assert.Single(lost).At, 2.1, 3.2);     // its fuse of 2.5 s would end after 3.5
+    }
+
+    // "Limit 1 lodged Spear" (3 at level 20); "the oldest effect will disappear" (KeywordPopups Limit).
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void One_Explosive_Spear_over_the_limit_takes_the_oldest_away_without_a_blast(int level)
+    {
+        if (!Ready) return;
+        List<Loss> Fight(bool second)
+        {
+            var s = InFight("ExplosiveSpearPlayer", level, 1, Still(250, 200), Still(200, 250));
+            var lost = Use(s, 1, 2.4, x: 30, monsters: 2);
+            if (second) lost.AddRange(Use(s, 2.4, 8, x: 0, y: 30, monsters: 2));
+            else for (double t = 2.4; t < 8; t += 0.01) { s.Tick(t); if (s.MonsterLife(0) < Many && lost.Count == 0) lost.Add(new(t, 0, 1)); }
+            return lost;
+        }
+        Assert.Equal(0, Assert.Single(Fight(false)).Monster);
+        int limit = Data("ExplosiveSpearPlayer", level, 0, "base_number_of_remote_spear_mines_allowed");
+        Assert.Equal(level == 1 ? 1 : 3, limit);
+        Assert.Equal(limit == 1 ? [1] : [0, 1], Fight(true).Select(l => l.Monster));
+    }
+
+    // "Ignited Ground repeatedly inflicts Flammability on enemies as long as they are standing on it, Igniting them when it reaches 50%".
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void The_ground_of_a_charged_Explosive_Spear_ignites_who_comes_onto_it(int level)
+    {
+        if (!Ready) return;
+        var s = InFight("ExplosiveSpearPlayer", level, 1, Still(300, 300));
+        AilmentThreshold(s, 1);
+        s.GainCharges(ChargeTypePoe2.Frenzy, 1, 0.9);
+        Assert.Empty(Use(s, 1, 3, x: 30, monsters: 1));
+        s.PlaceMonster(0, (230, 200), 3);
+        double before = s.MonsterLife(0);
+        for (double t = 3; t < 6; t += 0.05) s.Tick(t);
+        Assert.True(s.MonsterLife(0) < before, "the ground did not ignite it");
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -284,7 +335,7 @@ public class SkillsEastAct1Poe2Tests
         Assert.False(double.IsNaN(parried));
         Assert.Equal(0, taken);
         Assert.True(back > 0);
-        Assert.InRange(parried - world.LastParry, 0, 0.0101);      // the blow back is the next tick's
+        Assert.InRange(parried - world.LastParry, 0, 0.1551);      // the blow back lands at the contact of its clip, 145 ms (0 without the clips), and a tick
         world.Handle(Convert.FromHexString("01AC00"), parried + 0.1);
         Use(world, parried + 0.5, parried + 1.6, target: 0);
         Assert.Equal((1, false), (world.Charges(ChargeTypePoe2.Frenzy, parried + 1.6), world.MonsterParried(0, parried + 1.6)));

@@ -62,7 +62,7 @@ public class SkillsMonkValuesPoe2Tests
         foreach (int level in new[] { 1, 20 })
         {
             var record = Fight([id], level, 1, 0).PlayerSkills.First(k => k.Id == Skill).RecordStats!;
-            Assert.Equal(Data(id, level, 0, stat), Assert.Single(record, x => x.Key == GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[stat])).Value);
+            Assert.Equal(Data(id, level, 0, stat), Assert.Single(record, x => x.Key == Poe2ActionStatReads100.Keys[stat]).Value);
         }
     }
 
@@ -245,9 +245,12 @@ public class SkillsMonkValuesPoe2Tests
 
     // ---- shock ----
 
-    // The next use is the series' final strike.
-    static void Final(InstanceSessionPoe2 s, int part) =>
-        typeof(InstanceSessionPoe2).GetField("_comboStrike", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(s, ((uint, int, double)?)(Skill, part - 1, 1.0));
+    // The next use is the series' final strike (part `part` of part + 1).
+    static void Final(InstanceSessionPoe2 s, int part)
+    {
+        var chain = typeof(InstanceSessionPoe2).GetField("_clipChain", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        chain.SetValue(s, Activator.CreateInstance(chain.FieldType, part + 1, part, 0.0, 1.6));
+    }
 
     [Theory]
     [Trait("Speed", "Slow")]
@@ -269,8 +272,10 @@ public class SkillsMonkValuesPoe2Tests
             return ((double)a.GetType().GetField("Shock")!.GetValue(a)!, life * lightning);
         }
         int threshold = (int)(Mean(k => Hit(k, 1_000_000_000).Lightning, 20) * Poe2CombatRules.ShockChanceMultiplier / 100 * 6);
-        double expected = Mean(k => Hit(k, threshold).Lightning, Hits) / threshold * Poe2CombatRules.ShockChanceMultiplier / 100 * more;
-        double found = Mean(k => Hit(k, threshold).Shock > 0 ? 1 : 0, Hits);
+        var hits = new (double Shock, double Lightning)[Hits + 1];                // both are asked of the same hits
+        Parallel.For(1, Hits + 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, k => hits[k] = Hit(k, threshold));
+        double expected = Mean(k => hits[k].Lightning, Hits) / threshold * Poe2CombatRules.ShockChanceMultiplier / 100 * more;
+        double found = Mean(k => hits[k].Shock > 0 ? 1 : 0, Hits);
         Assert.InRange(expected, 0.2, 0.5);
         Assert.InRange(found / expected, 0.8, 1.2);
         // How strong it is, where every hit shocks.

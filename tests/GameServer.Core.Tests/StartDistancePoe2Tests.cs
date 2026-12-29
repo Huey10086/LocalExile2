@@ -48,17 +48,17 @@ public partial class StartDistancePoe2Tests
     static IEnumerable<Attack> All(string data, bool shaped = true, bool special = false)
     {
         string In(string file) => Path.Combine(data, file);
-        var (skills, clips, bosses) = (Poe2MonsterSkills.Load(In("monster-skills.json")), Poe2AnimationClips.Load(In("animation-clips.json")), Poe2Bosses.Load(In("bosses.json")));
+        var (skills, clips, bosses) = (TablesPoe2.Skills(In("monster-skills.json")), TablesPoe2.Clips(In("animation-clips.json")), TablesPoe2.Bosses(In("bosses.json")));
         InstanceSessionPoe2 Session(Poe2Monster m, int d) => new(Player with { GridX = X - d }, monsters: [m], random: new Zero())
             { AreaPushes = false, AnimationClips = clips, MonsterSkillsEnabled = true, BossTable = bosses, IntroClipMoves = false };     // (he stays where the test measures from)
         // (The scripts of bosses-late.json for whose action fires a part that strikes at every contact: the Vermin Lord's roll.)
-        var late = Poe2BossesLate.Load(In("bosses-late.json"));
+        var late = TablesPoe2.Late(In("bosses-late.json"));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
         BossScriptPoe2? Late(string id) => late.TryGetValue(id, out var record) && InstanceSessionPoe2.LateScript(record, levels) is var made
             && made.Phases.SelectMany(p => p.Moves).Any(FiresBlows) ? made : null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (var (id, known) in File.Exists(In(file)) ? Poe2Monsters.Load(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+            foreach (var (id, known) in File.Exists(In(file)) ? TablesPoe2.Varieties(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
             {
                 if (!seen.Add(id)) continue;
                 var v = known with { MovementSpeed = 0, MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null };
@@ -112,7 +112,7 @@ public partial class StartDistancePoe2Tests
     }
 
     // (Where the two bodies touch at most 3 cells outside of its distance it starts from there, one cell for the rounding, and aims short.)
-    static double Touching(double most, int touch) => most <= touch && touch - most <= 3 ? touch + 1 : most;
+    static double Touching(double most, int touch) => most < touch + 1 && touch - most <= 3 ? touch + 1 : most;
 
     static bool FiresBlows(BossMovePoe2 move) => move.Shape == BossShape.Circle && move.HitEffect is { } part && part != move.Effect && Poe2GeometryAttack.StrikesEach(part);
 
@@ -128,7 +128,9 @@ public partial class StartDistancePoe2Tests
         Span<int> cell = stackalloc int[4];
         for (double t = 0; t < (starts ? 12 : a.Boss ? 6 : 0.2); t += 0.05)       // (its first decision: a walk into its distance is not a start; a boss, which cannot walk here, comes on first)
         {
-            if (s.Tick(t).FirstOrDefault(m => Starts(m, a.SkillId)) is { } action && !starts)
+            var sent = s.Tick(t);
+            // (An attack order it still walks for is no start: it begins with its 0x1ca.)
+            if (sent.FirstOrDefault(m => Starts(m, a.SkillId) && ((m[14] & 0x80) == 0 || m[^1] != InstanceSessionPoe2.OrderLast || sent.Any(b => b[0] == 1 && b[1] == InstanceSkillsPoe2.ActionBeginsId - 0x100))) is { } action && !starts)
             {
                 int at = 15 + ((action[14] & 0x80) != 0 ? 4 : 0);       // id, u32, u32, u8, u16, u16 flags, the target's id with bit 0x80
                 foreach (ref int part in cell) Assert.True(InstanceMovementPoe2.TryReadCompactInt(action, ref at, out part));
@@ -189,10 +191,10 @@ public partial class StartDistancePoe2Tests
     static (Poe2Monster Monster, uint Slam)? Slammer(string id, string effect, (int X, int Y) at)
     {
         if (Root() is not { } data) return null;
-        var v = Poe2Monsters.Load(Path.Combine(data, "monster-varieties.json"))[id];
+        var v = TablesPoe2.Varieties(Path.Combine(data, "monster-varieties.json"))[id];
         var bare = new Poe2Monster(id, 1, 10, new MonsterObjectPoe2(at.X, at.Y, 100_000, MonsterObjectPoe2.BaseComponents), v,
             new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10), new Poe2Monsters.Attack(1000, 1000, 1000, v.MaximumAttackDistance, 1, 1));
-        var kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Load(Path.Combine(data, "monster-skills.json")).Find(id)!, bare)!;
+        var kit = Poe2MonsterSkills.Build(TablesPoe2.Skills(Path.Combine(data, "monster-skills.json")).Find(id)!, bare)!;
         var slam = kit.Moves.First(m => m.Effect == effect);
         return (bare with { Kit = kit with { Moves = [slam] } }, slam.SkillId);
     }
@@ -200,7 +202,7 @@ public partial class StartDistancePoe2Tests
     static InstanceSessionPoe2 Slams(IReadOnlyList<Poe2Monster> monsters, (int X, int Y) player, Func<int, int, bool>? walkable = null)
     {
         var s = new InstanceSessionPoe2(Player with { GridX = player.X, GridY = player.Y }, monsters: monsters, random: new Zero(), walkable: walkable)
-            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
+            { AreaPushes = false, AnimationClips = TablesPoe2.Clips(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return s;
     }
@@ -239,7 +241,7 @@ public partial class StartDistancePoe2Tests
     {
         if (Slammer(id, effect, (100, 100)) is not var (monster, slam)) return;
         const int W = 200;
-        var clips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json"));
+        var clips = TablesPoe2.Clips(Path.Combine(Root()!, "animation-clips.json"));
         int open = 0;
         for (int d = 6; d <= 18; d++)
             foreach (bool wall in new[] { false, true })
@@ -255,7 +257,14 @@ public partial class StartDistancePoe2Tests
                 };
                 s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
                 bool started = false;
-                for (double t = 0; t < 3; t += 0.05) started |= s.Tick(t).Any(m => Starts(m, slam));
+                // (An order names its target, flag 0x80, and starts nothing by itself; what was ordered begins with 0x1ca.)
+                bool ordered = false;
+                for (double t = 0; t < 3; t += 0.05)
+                    foreach (var m in s.Tick(t))
+                    {
+                        if (IsAction(m)) ordered = Starts(m, slam) && (m[14] & 0x80) != 0;
+                        started |= Starts(m, slam) && !ordered || ordered && BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceSkillsPoe2.ActionBeginsId;
+                    }
                 if (wall) Assert.False(started, $"through the wall from {d} cells");
                 else if (started) open++;
             }
@@ -299,8 +308,8 @@ public partial class StartDistancePoe2Tests
     static void MillerSlams(bool way, bool told)
     {
         if (Root() is not { } data) return;
-        var table = Poe2Bosses.Load(Path.Combine(data, "bosses.json"));
-        var varieties = Poe2Monsters.Load(Path.Combine(data, "monster-varieties.json"));
+        var table = TablesPoe2.Bosses(Path.Combine(data, "bosses.json"));
+        var varieties = TablesPoe2.Varieties(Path.Combine(data, "monster-varieties.json"));
         string id = varieties.Keys.First(k => k.EndsWith("/SwollenMillerBoss", StringComparison.Ordinal));
         var (v, boss) = (varieties[id], table.Find(id)!);
         Assert.Equal(14, v.MaximumAttackDistance);
@@ -309,7 +318,7 @@ public partial class StartDistancePoe2Tests
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 10, attack)), v, new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10), attack);
         var slam = InstanceSessionPoe2.BossScripts.Find(id)!.Phases.SelectMany(p => p.Moves).First(m => m.Effect == "SwollenMillerSlam");
         var s = new InstanceSessionPoe2(Player with { GridX = X - 35 }, monsters: [miller], random: new Zero(), walkable: way ? null : (x, _) => x >= X - 3 || x <= X - 32)
-            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(data, "animation-clips.json")), MonsterSkillsEnabled = true, BossTable = table };
+            { AreaPushes = false, AnimationClips = TablesPoe2.Clips(Path.Combine(data, "animation-clips.json")), MonsterSkillsEnabled = true, BossTable = table };
         s.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [slam with { CooldownSeconds = 1000 }] }] });
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         int life = s.PlayerLife;
@@ -364,16 +373,16 @@ public partial class StartDistancePoe2Tests
     static Dictionary<string, int> FiveMinutes(string id, string effect, int cells, bool follows)
     {
         var monster = Slammer(id, effect, (X, Y))!.Value.Monster;
-        var kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Load(Path.Combine(Root()!, "monster-skills.json")).Find(id)!, monster with { Kit = null })!;
+        var kit = Poe2MonsterSkills.Build(TablesPoe2.Skills(Path.Combine(Root()!, "monster-skills.json")).Find(id)!, monster with { Kit = null })!;
         var s = new InstanceSessionPoe2(Player with { GridX = X - cells, Life = 500_000_000 }, monsters: [monster with { Kit = kit }], random: new Random(1))
-            { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
+            { AreaPushes = false, AnimationClips = TablesPoe2.Clips(Path.Combine(Root()!, "animation-clips.json")), MonsterSkillsEnabled = true };
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int step = 0; step < 6000; step++)
         {
             double t = step * 0.05;
             if (follows && step % 60 == 0 && step > 0) { var (x, y) = s.MonsterCell(0, t); s.Walk.Place(x - 4, y, t); }
-            foreach (var m in s.Tick(t).Where(IsAction))
+            foreach (var m in s.Tick(t).Where(m => IsAction(m) && !Starts(m, InstanceSessionPoe2.MoveSkillId)))
             {
                 string name = kit.Moves.FirstOrDefault(k => !k.Generic && Starts(m, k.SkillId))?.Effect ?? "swing";
                 counts[name] = counts.GetValueOrDefault(name) + 1;
@@ -389,7 +398,7 @@ public partial class StartDistancePoe2Tests
     public void The_slam_of_a_leaps_landing_is_not_picked()
     {
         if (Slammer(Hulk, "BrambleHulkSlam", (X, Y)) is not var (hulk, _)) return;
-        MonsterKit Kit() => Poe2MonsterSkills.Build(Poe2MonsterSkills.Load(Path.Combine(Root()!, "monster-skills.json")).Find(Hulk)!, hulk with { Kit = null })!;
+        MonsterKit Kit() => Poe2MonsterSkills.Build(TablesPoe2.Skills(Path.Combine(Root()!, "monster-skills.json")).Find(Hulk)!, hulk with { Kit = null })!;
         Assert.DoesNotContain(Kit().Moves, m => m.Effect == "BrambleHulkSlamTriggered");
         Assert.Contains(Kit().Moves, m => m.Effect == "BrambleHulkSlam");
         Assert.Contains(Kit().Records, r => r.Id == 0x106);
@@ -439,20 +448,21 @@ public partial class StartDistancePoe2Tests
 
     /// <summary>The same promise for the moves without a shape (swings, shots, leaps, summons): the start-distance rule takes none of them out of a
     /// fight. What starts without it at one of four distances starts with it too.</summary>
-    [Fact]
-    public void Every_other_move_that_starts_without_the_rule_starts_with_it()
+    [Theory]
+    [InParts(9)]
+    public void Every_other_move_that_starts_without_the_rule_starts_with_it(int part, int parts)
     {
         if (Root() is not { } data) return;
         var lost = new SortedSet<string>(StringComparer.Ordinal);
         int measured = 0, start = 0;
-        foreach (var a in All(data, shaped: false))
+        foreach (var a in InPartsAttribute.Of(All(data, shaped: false), part, parts))
         {
             measured++;
             var tried = new[] { a.Least, (a.Least + a.Most) / 2, a.Most, a.Most + 1 }.Where(d => d >= a.Least).Distinct().ToList();
             if (tried.Any(d => Try(a, d, false).Starts)) { start++; continue; }
             if (StartsWithoutTheRule(a, tried)) lost.Add($"{a.Name}[{a.Least}-{a.Most}]");
         }
-        Assert.True(start > 1000, $"{measured} measured, {start} start");
+        if (InPartsAttribute.Together(nameof(Every_other_move_that_starts_without_the_rule_starts_with_it), part, parts, start) is { } all) Assert.True(all[0] > 1000, $"{all[0]} start");
         Assert.True(lost.Count == 0, "no longer started at all: " + string.Join(' ', lost));
     }
 
@@ -695,12 +705,12 @@ public partial class StartDistancePoe2Tests
     public void No_boss_starts_a_part_that_begins_past_who_stays()
     {
         if (Root() is not { } data) return;
-        var late = Poe2BossesLate.Load(Path.Combine(data, "bosses-late.json"));
+        var late = TablesPoe2.Late(Path.Combine(data, "bosses-late.json"));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
-        var bosses = Poe2Bosses.Load(Path.Combine(data, "bosses.json"));
+        var bosses = TablesPoe2.Bosses(Path.Combine(data, "bosses.json"));
         var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (string file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (string id in File.Exists(Path.Combine(data, file)) ? Poe2Monsters.Load(Path.Combine(data, file)).Keys : [])
+            foreach (string id in File.Exists(Path.Combine(data, file)) ? TablesPoe2.Varieties(Path.Combine(data, file)).Keys : [])
             {
                 if (bosses.Find(id) is not { } boss || !boss.Skills.Any(s => PartsPastWhoStays.Contains(s.Id))) continue;
                 found.UnionWith(boss.Skills.Select(s => s.Id).Intersect(PartsPastWhoStays));
@@ -712,21 +722,25 @@ public partial class StartDistancePoe2Tests
         Assert.Equal(PartsPastWhoStays.Order(StringComparer.Ordinal), found.Order(StringComparer.Ordinal));
     }
 
-    [Fact]
-    public void Every_shaped_attack_starts_where_it_reaches_and_one_step_farther_does_not()
+    [Theory]
+    [InParts(26)]
+    public void Every_shaped_attack_starts_where_it_reaches_and_one_step_farther_does_not(int part, int parts)
     {
         if (Root() is not { } data) return;
         var (never, misses, hole, stuck) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal),
             new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         var (far, lost, nobody) = (new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         int measured = 0;
-        foreach (var a in All(data))
+        string? file = Environment.GetEnvironmentVariable("LE2_START_REPORT") is { Length: > 0 } named ? named : null;
+        if (file is not null && part > 0) return;        // the first part writes the whole
+        foreach (var a in InPartsAttribute.Of(All(data), part, parts, whole: file is not null))
         {
             measured++;
             var tried = !a.Boss ? Enumerable.Range(a.Least, Math.Max(1, a.Most - a.Least + 4)) : new[] { a.Least, (a.Least + a.Most) / 2, a.Most, a.Most + 1 }.Where(d => d >= a.Least).Distinct();
             var starts = tried.Select(d => (At: d, Try: Try(a, d, false))).Where(x => x.Try.Starts).ToList();
             // (A boss that starts it from none of the four may do so from between them: a ring reaches a few cells only.)
-            if (a.Boss && starts.Count == 0 && StartsWithoutTheRule(a, tried))
+            bool? without = null;                        // both ask for it below, and the fight has no dice: played once
+            if (a.Boss && starts.Count == 0 && (without = StartsWithoutTheRule(a, tried)) == true)
                 starts = [.. Enumerable.Range(a.Least, Math.Max(1, a.Most - a.Least + 1)).Except(tried).Select(d => (At: d, Try: Try(a, d, false))).Where(x => x.Try.Starts)];
             var from = starts.Select(x => x.At).ToList();
             if (a.Bounded) far.UnionWith(starts.Where(x => x.Try.Aimed > a.Client).Select(x => FormattableString.Invariant($"{a.Name}@{x.At}:aimed {x.Try.Aimed:0.0}>{a.Client}")));
@@ -735,13 +749,15 @@ public partial class StartDistancePoe2Tests
             {
                 never.Add($"{a.Name}[{a.Least}-{a.Most}]");
                 // A part that another action sets off, or a boss still in its intro: then it does not start without the rule either.
-                if (StartsWithoutTheRule(a, tried)) lost.Add($"{a.Name}[{a.Least}-{a.Most}]");
+                if (without ?? StartsWithoutTheRule(a, tried)) lost.Add($"{a.Name}[{a.Least}-{a.Most}]");
                 continue;
             }
             // (A shape that takes nobody who stays, from no distance at all: a ring with the player in its safe middle.)
-            if (from.All(d => !Try(a, d, true).Hits)) nobody.Add(a.Name);
+            var hits = new Dictionary<int, bool>();
+            bool Hits(int d) => hits.TryGetValue(d, out bool known) ? known : hits[d] = Try(a, d, true).Hits;
+            if (from.All(d => !Hits(d))) nobody.Add(a.Name);
             else foreach (int d in new[] { from[0], from[^1] }.Distinct())
-                if (!Try(a, d, true).Hits) misses.Add($"{a.Name}@{d}");
+                if (!Hits(d)) misses.Add($"{a.Name}@{d}");
             if (from[0] > a.Least) hole.Add($"{a.Name}[{a.Least}<{from[0]}-{from[^1]}/{a.Most}]");
             if (from[^1] < (int)a.Within) stuck.Add($"{a.Name}[{from[^1]}<{(int)a.Within}/{a.Most}]");
         }
@@ -750,9 +766,10 @@ public partial class StartDistancePoe2Tests
         // The head bomb's beam ends at 6 cells and the bodies touch at 8: it never started; where they touch its shape takes nobody.
         lost.RemoveWhere(x => x.StartsWith("HeadBombDoryanisDream:EASHeadBombBeam", StringComparison.Ordinal));
         string report = ($"{measured} measured\nNOBODY {nobody.Count}: {string.Join(' ', nobody)}\nNEVER {never.Count}: {string.Join(' ', never)}\nMISSES {misses.Count}: {string.Join(' ', misses)}\nLOST {lost.Count}: {string.Join(' ', lost)}\nFAR {far.Count}: {string.Join(' ', far)}\nHOLE {hole.Count}: {string.Join(' ', hole)}\nSHORT {stuck.Count}: {string.Join(' ', stuck)}");
-        if (Environment.GetEnvironmentVariable("LE2_START_REPORT") is { Length: > 0 } file) File.WriteAllText(file, report);
+        if (file is not null) File.WriteAllText(file, report);
         // (Without the attacks the client has no animation for, which nobody starts: Poe2ActionStart.)
-        Assert.True(measured > 900, $"{measured} measured");
+        if ((file is not null ? [measured] : InPartsAttribute.Together(nameof(Every_shaped_attack_starts_where_it_reaches_and_one_step_farther_does_not), part, parts, measured)) is { } all)
+            Assert.True(all[0] > 900, $"{all[0]} measured");
         Assert.True(misses.Count == 0, "started, and does not hit who stays: " + string.Join(' ', misses));
         Assert.True(far.Count == 0, "started from farther than the client does: " + string.Join(' ', far));
         Assert.All(nobody, x => Assert.Contains(x.Split(':')[^1], HitsNobodyWhoStays));

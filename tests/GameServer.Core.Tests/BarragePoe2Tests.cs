@@ -11,7 +11,7 @@ public class BarragePoe2Tests
     const string Bow = "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow1", Spear = "Metadata/Items/Weapons/OneHandWeapons/OneHandSpears/FourSpear1";
     static readonly uint Barrage = InstanceGemsPoe2.GemSkillId(0), Attack = InstanceGemsPoe2.GemSkillId(1);
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100
+    static bool Ready => PresetWorldPoe2.Ready
         && PresetWorldPoe2.Clips.HasRepeatZones;
 
     // Barrage and an attack, the weapon in hand, one monster 30 cells away.

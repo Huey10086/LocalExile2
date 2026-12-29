@@ -11,7 +11,7 @@ public class ChainReactionPoe2Tests : SkillSurveyKitPoe2
     static double[] ThreeTraps(string trap, string? support, bool hidden, int near, bool detonate)
     {
         (int X, int Y)[] sides = [(1, 0), (0, 1), (-1, 0)];
-        var s = Equipped(trap, support, detonate ? ["Detonate"] : [], [.. sides.Select(d => Still(200 + d.X * (55 + near), 200 + d.Y * (55 + near), Many))]);
+        var s = Equipped(trap, support, detonate ? ["Detonate"] : [], [.. sides.Select(d => Still(200 + d.X * (62 + near), 200 + d.Y * (62 + near), Many))]);
         s.Arrange("wear", 0.01, "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap13Endgame");
         // No cooldown recovers in Stealth, and entering it gives each trap one use back: Fire Trap, of two uses, is thrown twice before.
         int before = detonate ? 2 : 0;
@@ -30,7 +30,7 @@ public class ChainReactionPoe2Tests : SkillSurveyKitPoe2
         {
             var (x, y) = sides[k];
             if (hidden && k == before) s.EnterStealth(t - 0.01).Count();
-            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), x * 55, y * 55), t);
+            s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), x * 62, y * 62), t);
             s.Handle(Release, t + 0.02);
             t += 0.03;
             Run(t + 4);     // Fire Trap has two uses, one back after 6 s

@@ -12,8 +12,7 @@ using Microsoft.Data.Sqlite;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Run in separate test processes with Game_POE2_BUILD unset and set to 0.5.5.
-/// The instance layouts are selected at process start. Sessions run in memory. Saves are in memory or in a temporary database.</summary>
+/// <summary>Login and play through the real session handlers. Sessions run in memory. Saves are in memory or in a temporary database.</summary>
 public class LocalSessionPoe2Tests
 {
     static ushort Id(byte[] bytes) => BinaryPrimitives.ReadUInt16BigEndian(bytes);
@@ -21,9 +20,7 @@ public class LocalSessionPoe2Tests
     [Fact]
     public void Login_play_walk_and_move_an_item_then_rejoin_the_same_character()
     {
-        bool current = Poe2Build.Is100;
-        var dialect = Poe2Build.Login;
-        var ids = Poe2Build.Is101 ? Poe2WireIds.Client101 : current ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+        var ids = Poe2WireIds.Client;
         var accounts = new AccountService(new JsonAccountStore());
         var scroll = new Poe2Items.ItemType("Metadata/Items/Currency/CurrencyIdentification", 2, "Scroll of Wisdom",
             1351093167, 1, 1, 1, 2083, ["Base", "Usable", "Stack"], 40);
@@ -37,13 +34,13 @@ public class LocalSessionPoe2Tests
             {
                 SteamAccount = "localtest", SteamCharacter = name, Assign = _ => (0x3f70, ticket),
             };
-            var up = new LoginMessageStream(LoginDirection.ClientToServer, dialect);
-            var down = new LoginMessageStream(LoginDirection.ServerToClient, dialect);
+            var up = new LoginMessageStream(LoginDirection.ClientToServer);
+            var down = new LoginMessageStream(LoginDirection.ServerToClient);
             List<ILoginMessage> Exchange(ILoginMessage request, int sentId, params int[] replyIds)
             {
-                var wire = LoginMessage.Encode(request, dialect);
+                var wire = LoginMessage.Encode(request);
                 Assert.Equal(sentId, (int)Id(wire));
-                var replies = auth.Handle(Assert.Single(up.Push(wire))).Select(m => LoginMessage.Encode(m, dialect)).ToArray();
+                var replies = auth.Handle(Assert.Single(up.Push(wire))).Select(m => LoginMessage.Encode(m)).ToArray();
                 Assert.Equal(replyIds, replies.Select(m => (int)Id(m)));
                 var messages = down.Push([.. replies.SelectMany(m => m)]);
                 Assert.Equal(replyIds.Length, messages.Count);
@@ -51,16 +48,16 @@ public class LocalSessionPoe2Tests
                 return messages;
             }
 
-            var login = Exchange(new TokenLoginPoe2(0, new byte[32], new byte[32], 0, []), 5, 4, current ? 0x1d : 0x1b);
+            var login = Exchange(new TokenLoginPoe2(0, new byte[32], new byte[32], 0, []), 5, 4, 0x1d);
             var result = Assert.IsType<LoginResultPoe2>(login[0]);
             Assert.Equal(LoginServerSession.ResultOk, result.Result);
             Assert.NotEmpty(Assert.IsType<LeagueListPoe2>(login[1]).Leagues);
             if (first) Assert.True(accounts.SetItems(name, [new SavedItem(1, 0, 0, scroll.Hash, 7)]).Ok);
             var list = Assert.IsType<CharacterListPoe2>(Assert.Single(Exchange(new U32Message(0x18, result.U32_10),
-                current ? 0x1a : 0x18, current ? 0x17 : 0x15)));
+                0x1a, 0x17)));
             Assert.Equal(name, Assert.Single(list.Entries).Name);
             var play = new PlayPoe2(0, [new U32Pair(0, list.U32_70)]);
-            var assignment = Assert.IsType<InstanceInfoPoe2>(Assert.Single(Exchange(play, current ? 0x10 : 0x0e, current ? 0x16 : 0x14)));
+            var assignment = Assert.IsType<InstanceInfoPoe2>(Assert.Single(Exchange(play, 0x10, 0x16)));
             Assert.Equal(ticket, assignment.U32_38);
             Assert.Equal(0x3f70, assignment.AreaHash);
             Assert.Equal(name, auth.CharacterName);
@@ -68,7 +65,7 @@ public class LocalSessionPoe2Tests
             Assert.Equal(character.Id, auth.CharacterId);
             return new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30),
                 walkSpeed: 10, itemTypes: items, items: character.Items,
-                onItems: saved => Assert.True(accounts.SetItems(character.Name, saved).Ok)) { WaitForClient = current };
+                onItems: saved => Assert.True(accounts.SetItems(character.Name, saved).Ok)) { WaitForClient = true };
         }
 
         IReadOnlyList<byte[]> Send(InstanceSessionPoe2 session, string hex, double now)
@@ -81,39 +78,35 @@ public class LocalSessionPoe2Tests
 
         void Enter(InstanceSessionPoe2 session)
         {
-            var entry = Send(session, (current ? "00A6" : "009A") + "003533F5D53A64F181", 0);
+            var entry = Send(session, "00A6" + "003533F5D53A64F181", 0);
             Assert.True(session.InWorld);
-            int[] expected = Poe2Build.Is101
-                ? [0x29, 0x31b, 0xec, 0xeb, 0x3f, 0x28, 0x319, 0x71, 0x75, 0x2fc]
-                : current
-                ? [0x29, 0x31b, 0xec, 0xeb, 0x3f, 0x28, 0x319, 0x71, 0x2fc]
-                : [0x24, 0x2fa, 0xdf, 0xde, 0x3a, 0x23, 0x2f8, 0x66, 0x2db];
+            int[] expected = [0x29, 0xec, 0x71, 0x75, 0x3f, 0x2fc, 0xeb, 0x31b, 0x28, 0x319];
             Assert.Equal(expected, entry.Select(m => (int)Id(ids.ToWire(m))));
             const int width = InstanceInventoriesPoe2.AddInventoryLength;
-            var grids = ids.ToWire(entry[2]);
-            Assert.Equal(((Poe2Build.Is101 ? 138 : current ? 134 : 121) + 4) * width, grids.Length);
+            var grids = ids.ToWire(entry[1]);
+            Assert.Equal((138 + 4) * width, grids.Length);
             for (int i = 0; i < grids.Length; i += width)
-                Assert.Equal(expected[2], (int)BinaryPrimitives.ReadUInt16BigEndian(grids.AsSpan(i)));
-            Assert.Equal(33, entry[6][2]);
-            Send(session, current ? "023C00" : "022100", 0.01);
+                Assert.Equal(expected[1], (int)BinaryPrimitives.ReadUInt16BigEndian(grids.AsSpan(i)));
+            Assert.Equal(33, entry[^1][2]);
+            Send(session, "023C00", 0.01);
             var frame = ids.ToWire(Assert.Single(new Poe2FrameClock(0).End(0.033)));
-            Assert.Equal(current ? 0x318 : 0x2f7, (int)Id(frame));
-            Assert.Equal(current ? 3 : 2, frame.Length);
+            Assert.Equal(0x318, (int)Id(frame));
+            Assert.Equal(3, frame.Length);
         }
 
         var world = Join(123, true);
         Enter(world);
-        string move = current ? "006E" : "0063";
+        string move = "006E";
         var start = Assert.Single(Send(world, move + "0080B400000000", 1));
-        Assert.Equal(current ? 0x6f : 0x64, (int)Id(ids.ToWire(start)));
+        Assert.Equal(0x6f, (int)Id(ids.ToWire(start)));
         var stop = Assert.Single(Send(world, move + "000000000000", 2));
         Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(world.PlayerId, 0, 0, 210, 200), stop);
 
         var stack = Assert.Single(world.MainInventory);
         Assert.Equal(0, stack.X);
-        Send(world, (current ? "002F" : "002A") + $"0000000001{stack.Id:X8}000000", 3);
+        Send(world, "002F" + $"0000000001{stack.Id:X8}000000", 3);
         Assert.NotNull(world.Held);
-        Send(world, (current ? "0031" : "002C") + "00000000010000000300000002000000", 4);
+        Send(world, "0031" + "00000000010000000300000002000000", 4);
         Assert.Null(world.Held);
         var rejoined = Join(456, false);
         Enter(rejoined);
@@ -241,7 +234,7 @@ public class LocalSessionPoe2Tests
             var market = new Market();
             InstanceDirectory.LoginLink? link = null;
             var login = new LoginServerSession(market.Accounts) { Assign = s => market._directory.AssignStart(s, link!) };
-            link = new(peer.GetStream(), login.Keyring.Ciphers(1), login, "test", LoginDialect.Poe2V100);
+            link = new(peer.GetStream(), login.Keyring.Ciphers(1), login, "test");
             login.Handle(new AccountLogin(2, "TradeAccount", new byte[32], AccountService.ClientPasswordDigest("pw1234"), new byte[32], false, false, 0x40, 0));
             market._ticket = Assert.IsType<InstanceInfoPoe2>(Assert.Single(login.Handle(new PlayPoe2(0, [new(0, 0)])))).U32_38;
             return market;

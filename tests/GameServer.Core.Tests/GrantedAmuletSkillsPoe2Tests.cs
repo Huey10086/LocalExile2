@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class GrantedAmuletSkillsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static readonly uint OnAmulet = InstanceSessionPoe2.ModSkillId(Poe2Equipment.AmuletRow);
 
     static SavedItem Unique(string name, int itemLevel, params SavedMod[] mods)
@@ -86,6 +86,8 @@ public class GrantedAmuletSkillsPoe2Tests : SharedState
         var hand = ItemWorldPoe2.Types.Values.Where(t => t.Wieldable == 26 && Poe2Items.IsGeneralGearBase(t)).MinBy(t => t.Row)!;
         var talisman = ItemWorldPoe2.Item(hand, []) with { InventoryId = ItemWorldPoe2.Inventory(ItemWorldPoe2.RowOf(hand)) };
         var s = World(Unique(name, 60, Grants(mod)), talisman);
+        // Neither the mod nor the skill has ignore_talisman_inherent_form_restriction: the talisman has to be of the form.
+        s.Handle([0x03, 0x23, 0x00, 0, (byte)(form == Poe2ShapeShiftForm.Bear ? 0 : form == Poe2ShapeShiftForm.Wolf ? 1 : 2)], 0.9);
         Assert.Equal(Poe2ShapeShiftForm.Human, s.Form);
         int life = s.MonsterLife(0);
         Cast(s, 1);

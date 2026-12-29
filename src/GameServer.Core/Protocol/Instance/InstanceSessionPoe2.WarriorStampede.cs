@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
             if (use.Modifiers.Stat("support_stomping_ground") != 0) Stomp(use, falls, step);
             Schedule(falls, t =>
             {
-                Walk.Place(step.X, step.Y, t);
+                SetDown(step, t);
                 double radius = SetRadius(use, 0);
                 return [.. AttackArea(use, 0, step, radius, t),
                     .. LayJagged(use, step, radius, use.Value(0, "skill_jagged_ground_base_duration_ms") / 1000.0 * GroundDuration(use.Modifiers), t)];
@@ -54,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
         double leaps = swing + lasts, slams = leaps + LeapSlams;
         Schedule(leaps, t =>
         {
-            Walk.Place(end.X, end.Y, t);
+            SetDown(end, t);
             var at = end;
             if (length > 0)
             {

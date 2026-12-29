@@ -703,7 +703,7 @@ public sealed class SquireFightsPoe2Tests : SharedState
         Assert.False(s.MonsterIntimidated(0, 1.05));
         Call(s, "SquireCries", him, cry, 1.05);
         Assert.True(s.MonsterIntimidated(0, 9.0) && !s.MonsterIntimidated(0, 9.1));
-        Assert.Equal((1, Protocol.Poe2Build.Is101 && level == 20 ? 7 : 5), (Field(s, "_squireEmpowered"), Gives(s, "Shockwaves")));     // by level in 1.0.1
+        Assert.Equal((1, level == 20 ? 7 : 5), (Field(s, "_squireEmpowered"), Gives(s, "Shockwaves")));     // by level in 1.0.1
         // The basic attack hits one enemy; the shockwave round it reaches the others.
         int Struck(bool cried)
         {

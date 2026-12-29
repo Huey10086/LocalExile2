@@ -12,7 +12,7 @@ public abstract class SpiritKitPoe2
 {
     // ---- SpiritConfirmPoe2Tests ----
 
-    internal static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    internal static bool Ready => PresetWorldPoe2.Ready;
     internal static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.Single(g => g.Effect.Id == effect);
     internal static uint Slot(int slot) => InstanceGemsPoe2.GemSkillId((byte)slot);
 
@@ -229,6 +229,7 @@ public abstract class SpiritKitPoe2
     {
         public readonly Dictionary<ushort, List<(int X, int Y, uint Extra)>> Tasks = [];
         public int Collected, Gone;
+        public uint Reveal;
 
         public IEnumerable<(int X, int Y)> All => Tasks.Values.SelectMany(l => l).Select(r => (r.X, r.Y));
 
@@ -249,6 +250,7 @@ public abstract class SpiritKitPoe2
                     Assert.True(Tasks.TryAdd(kind, []), "the task is there already: the client would throw its list away");
                     // 0x14193cef0, 0x14193d660, 0x141acd840
                     for (uint left = data.U32(); left > 0; left--) Tasks[kind].Add(Entry(data, kind));
+                    if (kind == 0xd0fe) Reveal = data.U32();     // 0x1419553ef
                     data.End();
                     continue;
                 }
@@ -272,7 +274,9 @@ public abstract class SpiritKitPoe2
         {
             int x = (int)data.U32(), y = (int)data.U32();
             Assert.Equal(0, data.U16());
-            return (x, y, kind switch { 0x643b or 0x279f => data.U8(), 0x2467 => data.U32(), _ => 0 });
+            uint extra = kind switch { 0x643b or 0x279f => data.U8(), 0x2467 or 0xd0fe => data.U32(), _ => 0 };
+            if (kind == 0xd0fe) Assert.Equal(0u, data.U32());      // the collector: the player
+            return (x, y, extra);
         }
 
         static void Take(List<(int X, int Y, uint Extra)> list, int at)
@@ -324,7 +328,7 @@ public abstract class SpiritKitPoe2
 
     // ---- SpiritAmountsPoe2Tests ----
 
-    internal const double Unit = 10 * 23 / 250.0;                                     // cells (a tile of 250 has 23)
+    internal const double Unit = 1;                                                     // cells
 
     // ---- SpiritGapsPoe2Tests ----
 

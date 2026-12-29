@@ -173,6 +173,29 @@ public class WardSkillsPoe2Tests : SharedState
         Assert.Empty(s.MinionIds);
     }
 
+    // Its last strike falls at the very end of its action: it strikes, and with the next tick it is gone, no time of ours between.
+    [Fact]
+    public void A_wardbound_minion_strikes_a_last_time_before_it_goes()
+    {
+        if (!Ready || PresetWorldPoe2.Minion(InstanceSessionPoe2.WardboundCaster, 60) is null) return;
+        var (s, t) = World("WardboundMinionsPlayer", 20);
+        t = Use(s, t, 59);
+        var minion = Minion(s);
+        double strikes = t + 0.2;
+        foreach (var (field, value) in new (string, object)[] { ("CastsLeft", 1), ("Hit", strikes), ("HitTarget", 0), ("FreeAt", strikes) })
+            minion.GetType().GetField(field)!.SetValue(minion, value);
+        typeof(InstanceSessionPoe2).GetMethod("CountCast", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [minion]);
+        double? struck = null, gone = null;
+        for (; t < strikes + 1 && gone is null; t += 1 / 30.0)
+        {
+            s.Tick(t);
+            if (Of<double?>(minion, "Hit") is null) struck ??= t;
+            if (s.MinionIds.Count == 0) gone = t;
+        }
+        Assert.InRange((struck ?? 0) - strikes, 0, 1 / 30.0 + 1e-6);
+        Assert.Equal(struck!.Value + 1 / 30.0, gone ?? 0, 6);
+    }
+
     // ---- Eternal March ----
 
     [Theory]

@@ -128,7 +128,8 @@ public static class Poe2ActionStart
             {
                 // (A move without a known effect starts the boss's first skill.)
                 var skill = data.Skills.FirstOrDefault(s => s.Id == move.Effect) ?? data.Skills.FirstOrDefault();
-                if (skill is not null && (known ? Refusal(clips, id, skill, stance)
+                string? told = move.InStance is { } own && InstanceSessionPoe2.StanceMessages ? own : null;
+                if (skill is not null && (known ? Refusal(clips, told is null || !InstanceSessionPoe2.StanceClips ? id : clips.InStance(data.Id, told), skill, told ?? stance)
                     : NoContact(clips, id, skill.Active, skill.Effect, skill.Animation)) is { } why) dropped.Add((phase.Name, skill.Id, why));
                 else kept.Add(move);
             }
@@ -142,7 +143,8 @@ public static class Poe2ActionStart
     public static (Poe2Monster Monster, IReadOnlyList<(string Effect, string Why)> Dropped) Of(Poe2AnimationClips clips, Poe2Monster m)
     {
         if (!Enabled || m.Variety is not { } v) return (m, []);
-        const string? stance = null;
+        // A manifested weapon is in the stance of the weapon it copies, which is not known here (InstanceSessionPoe2.ManifestWeapon.cs).
+        string? stance = v.Id == Poe2SkillKinds.ManifestedWeapon ? AnyStance : null;
         var dropped = new List<(string, string)>();
         if (m.Kit is { } kit)
         {

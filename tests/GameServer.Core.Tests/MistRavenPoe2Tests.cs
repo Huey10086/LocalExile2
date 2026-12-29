@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class MistRavenPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is101;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const string Effect = "SummonMistRavenPlayer";
 
     static Session Fight(bool worn = true, bool native = false, bool wolf = false)

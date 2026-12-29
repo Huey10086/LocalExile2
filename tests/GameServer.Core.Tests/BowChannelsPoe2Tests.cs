@@ -43,7 +43,7 @@ public class BowChannelsPoe2Tests
     {
         if (!Ready) return;
         var stats = InstanceGemsPoe2.Skill(Gem("DetonatingArrowPlayer"), 1, 0)!.SkillStats!;
-        Assert.Contains((Protocol.Poe2Build.Stat(0x5682), 4), stats);
+        Assert.Contains((0x5685u, 4), stats);
     }
 
     // The client lets go of no arrow without a stage: let go at once, it flies when the first is gained.

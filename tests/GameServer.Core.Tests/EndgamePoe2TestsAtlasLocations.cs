@@ -113,7 +113,7 @@ public sealed class EndgamePoe2TestsAtlasLocations : SharedState
         Assert.Empty(_log);
         // 1.0 sends it as 0x106; what follows it in the same packet is still read.
         byte[] wire = [.. Convert.FromHexString("010600" + "FFFFFFCA" + "0000001A"), 0x01, 0x06, 0x00, 0, 0, 0, 8, 0, 0, 0, 7];
-        var split = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        var split = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         Assert.Equal([new InstanceAtlasPoe2.Location(-54, 26), new(8, 7)], split.Select(m => InstanceAtlasPoe2.ReadTraverse(m)!.Value));
         Assert.Null(InstanceAtlasPoe2.ReadTraverse(split[0].AsSpan(..^1)));

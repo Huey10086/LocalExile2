@@ -109,14 +109,14 @@ public class ManaTempestPoe2Tests
         Assert.Equal(20 + 2 + 9, sent[storm].Length - 2);   // header 11, id 2, skill 4, sequence 2, clone 1, length 2, data 9
         List<byte> Events(double from, double until) => [.. Run(s, from, until).Where(m => Id(m.Message) == InstanceSkillsPoe2.ActionDataId).Select(m => m.Message[^1])];
 
-        s.Arrange("tp", 3, "225", "200");     // 25 cells: outside 26 units, 23.9 cells
+        s.Arrange("tp", 3, "227", "200");     // 27 cells: outside 26
         Assert.Equal([0], Events(3, 4.5));
         s.Arrange("tp", 4.5, "221", "200");
         Assert.Equal([1], Events(4.5, 8));
         Assert.NotNull(s.ManaTempestDrain);
         Use(s, 8, 9, 20);                        // no second one while it stands
         Assert.NotNull(s.ManaTempestDrain);
-        s.Arrange("tp", 9, "225", "200");
+        s.Arrange("tp", 9, "227", "200");
         Run(s, 9, 10.9);
         Assert.NotNull(s.ManaTempestDrain);
         Run(s, 10.9, 11.1);

@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Killstreak (the Assassin's Soul Collector, 29307), Reaper's Touch (12799) and Haunted.</summary>
 public class KillstreakPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int SoulCollector = 29307, ReapersTouch = 12799;
 
     static (InstanceSessionPoe2 Session, double At) Enter(int[] nodes, IReadOnlyList<Bench.Target> targets, params (string Stat, int Value)[] stats)

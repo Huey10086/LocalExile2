@@ -12,7 +12,7 @@ public class RavenousSwarmPoe2Tests
     const string Variety = "Metadata/Monsters/Daemon/RavenousSwarmPlayer/RavenousSwarmPlayerSummoned";
     static Poe2Gems.Gem Gem => PresetWorldPoe2.Gems.Gems.Single(g => g.Effect.Id == "RavenousSwarmPlayer");
     static readonly Lazy<Poe2HitTypes> HitTypes = new(() => Poe2HitTypes.Load(PresetWorldPoe2.Table("monster-hit-types.json")));   // the session's own come from the working directory
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && PresetWorldPoe2.Minion(Variety, 40) is not null;
+    static bool Ready => PresetWorldPoe2.Ready && PresetWorldPoe2.Minion(Variety, 40) is not null;
 
     static Poe2Monster Still(int x, int armour = 0) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
         new MonsterObjectPoe2(x, 200, 100_000_000, MonsterObjectPoe2.BaseComponents)) { LevelStats = new(60, 1000, 0, 0, 0, 0, armour) };
@@ -52,6 +52,24 @@ public class RavenousSwarmPoe2Tests
         Assert.Equal(Enumerable.Range(1, most), steps.Select(x => x.Count));
         for (int k = 1; k < steps.Count; k++) Assert.InRange(steps[k].At - steps[k - 1].At, 0.5 - 2 * Frame, 0.5 + 2 * Frame);
         Assert.All(s.MinionIds, id => Assert.Equal(Variety, s.MinionVariety(id)));
+    }
+
+    // virtual_ravenous_swarm_maximum_swarm_count (1.0.1: 0x14280fa90): the gem's number, the supports' limit and the temporary minions', twice with
+    // skill_has_double_limit.
+    [Theory]
+    [InlineData(20, "Overabundance I", 0, 6)]
+    [InlineData(1, "Overabundance II", 0, 4)]
+    [InlineData(20, null, 2, 7)]
+    [InlineData(20, "Overabundance I", 1, 7)]
+    public void Its_limit_grows_with_a_support_and_the_temporary_minions(int level, string? support, int temporary, int most)
+    {
+        if (!Ready) return;
+        List<SavedGem> gems = [new(Gem.Hash, level, 0)];
+        if (support is not null) gems.Add(new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == support).Hash, 1, 0, 0));
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Witch, gems, [Still(220)]);
+        (s.CombatRules, s.RavenousSwarm, s.HitTypes) = (true, true, HitTypes.Value);
+        if (temporary > 0) s.BonusPlayerStats["temporary_minion_limit_+"] = temporary;
+        Assert.Equal(Enumerable.Range(1, most), Watch(s, 0.1, 12).Select(x => x.Count));
     }
 
     // The client's manager of the swarms (0x141afb770), fed with what the server sends: an entry whose object was not looked up before

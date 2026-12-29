@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The skills whose weapon is a shield (gems.json "weapon", "attackTimeMs").</summary>
 public class ShieldSkillsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name && g.Kind == Poe2Gems.SkillKind);
 
     static List<Poe2Items.ItemType> Bases(params int[] wieldables) => [.. PresetWorldPoe2.Items.Values

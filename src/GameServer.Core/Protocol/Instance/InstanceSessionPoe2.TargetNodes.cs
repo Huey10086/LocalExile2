@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private static readonly (string Stat, string Adds, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetAdds =
+    internal static readonly (string Stat, string Adds, Func<InstanceSessionPoe2, int, double, bool> When)[] TargetAdds =
     [
         ("physical_damage_%_to_gain_as_lightning_vs_electrocuted", "non_skill_base_physical_damage_%_to_gain_as_lightning", (s, i, now) => s.MonsterElectrocuted(i, now)),
         ("physical_damage_%_to_gain_as_fire_vs_heavy_stunned", "non_skill_base_physical_damage_%_to_gain_as_fire", (s, i, now) => s.MonsterHeavyStunned(i, now)),
@@ -174,7 +174,7 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    private IEnumerable<byte[]> MaimFor(int i, uint skillId, double seconds, double now)
+    internal IEnumerable<byte[]> MaimFor(int i, uint skillId, double seconds, double now)
     {
         double slow = MaimMovePercent * SlowMagnitude(GemModifiers(skillId));
         _maimSlow[i] = Maimed(i, now) ? Math.Max(slow, _maimSlow.GetValueOrDefault(i)) : slow;

@@ -111,6 +111,25 @@ public class MetaTotemsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : 
         Assert.InRange(got.Mana, each * got.Hits.Count, each * (got.Hits.Count + 1));
     }
 
+    // "+1 to maximum number of Summoned Totems".
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 2)]
+    public void One_more_spell_totem_stands_with_the_passive(int more, int stand)
+    {
+        if (!Ready) return;
+        var s = Totem(SpellTotem, 1, "ArcPlayer", Mace);
+        s.BonusPlayerStats["number_of_additional_totems_allowed"] = more;
+        foreach (var (at, x) in new[] { (1.1, 10), (4.0, -10) })
+        {
+            _ = s.GainCharges(ChargeTypePoe2.Power, 3, at).Count();
+            s.Handle(PresetWorldPoe2.UseAt(Slot(1), x, 0), at);
+            s.Handle(Convert.FromHexString("01AC00"), at + 0.05);
+            for (double t = at + 0.05; t < at + 2.5; t += 1 / 60.0) s.Tick(t);
+        }
+        Assert.Equal(stand, s.MinionIds.Count);
+    }
+
     [Fact]
     [Trait("Confirms", SpellTotem)]
     public void Spell_Totem_waits_when_the_player_cannot_pay_its_spell()

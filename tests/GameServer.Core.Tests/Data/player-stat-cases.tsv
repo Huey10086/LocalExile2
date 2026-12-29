@@ -753,8 +753,8 @@ damage_+%_while_blade_pillar_in_presence	50	attack hit	a buried blade stands	no 
 gain_x_rage_on_melee_hit_while_buried_blade_in_presence	3	rage from a hit	a buried blade stands	no buried blade	add
 damage_+%_with_invocated_spells	50	invoked hit	plain	-	increased
 mark_effect_+%	50	electrocution a Voltaic Mark adds	plain	-	increased
-attack_minimum_added_lightning_damage	1000	attack hit	lightning on attacks	-	each 0.5
-attack_maximum_added_lightning_damage	1000	attack hit	lightning on attacks	-	each 0.5
+attack_minimum_added_lightning_damage	1000	attack hit	lightning on attacks	-	struck 0.5
+attack_maximum_added_lightning_damage	1000	attack hit	lightning on attacks	-	struck 0.5
 hit_damage_stun_multiplier_+%_vs_enemies_at_close_range	50	mace stun build-up	plain	-	increased
 charm_charges_used_+%	-50	charm charges spent	plain	-	increased
 charms_%_chance_to_not_consume_charges	100	charm charges spent	plain	-	less
@@ -1218,6 +1218,7 @@ plant_skill_effect_duration_+%	50	length of a plant skill	plain	-	increased
 regenerate_%_life_over_1_second_when_stunned	10	life in a second, bare	stunned just now	stunned five seconds ago	life per second
 movement_speed_penalty_+%_while_performing_fire_skills	50	walk lost to a fireball	plain	-	increased
 movement_speed_penalty_+%_while_performing_cold_skills	50	walk lost to a frostbolt	plain	-	increased
+movement_speed_penalty_+%_while_performing_lightning_skills	50	walk lost to an arc	plain	-	increased
 remove_all_damaging_ailments_when_you_place_a_banner	1	ignited after a banner	ignited	-	of -10000
 while_curse_is_50%_expired_curse_effect_+%	50	what Enfeeble gains with time	plain	-	add
 next_attack_is_ancestrally_boosted_for_x_seconds_on_heavy_stunning_unique_or_rare_enemy	4	lightning arrow hit after a rare one's heavy stun	plain	-	increasedbyone 30
@@ -1226,3 +1227,32 @@ hazard_damage_+%_per_second_while_armed_up_to_100%	5	hit of a trap armed forty s
 hazard_critical_damage_bonus_+_per_second_while_armed_up_to_100%	10	critical hit of a trap armed five seconds	plain	-	increasedby 2.5
 fragment_skills_fire_X_additional_projectiles	2	ice fragments at once	plain	-	add
 mana_regeneration_rate_+%_per_hazard_triggered_last_8_seconds_up_to_30%	10	mana in a second	two hazards triggered just now	two hazards triggered nine seconds ago	increasedby 2
+totem_skill_cast_speed_+%	50	effigy cast seconds	a rotting target	-	faster
+totem_skill_cast_speed_+%	50	spell totem cast seconds	plain	-	faster
+spell_skills_fire_2_additional_projectiles_final_chance_%	100	sparks at once	plain	-	each 0.02
+damage_removed_from_your_nearest_totem_before_life_or_es_%	10	physical damage taken, struck	with a totem	with a mace	less
+trap_critical_strike_multiplier_+	50	trap critical hit	plain	-	increasedby 0.5
+projectile_damage_+%_with_spears_while_there_no_enemies_surrounding_you	100	lightning spear hit	a target far away, with a spear	a target near, with a spear	increased
+sword_notable_area_of_effect_+%_per_enemy_killed_recently_cap	50	earthrend reach	two kills with a sword, uncapped area	no kill, with a sword, uncapped area	like_attack_area2
+arcane_surge_mana_regen_modifier_on_you_applies_to_life_regen_instead	1	life in a second	with Arcane Surge and life regeneration	with life regeneration	increasedbyone 20
+extra_damage_taken_from_crit_+%_while_totem_active	-50	critical bonus against you, struck	with a totem	with a mace	increased
+witch_passive_maximum_lightning_damage_+%_final	100	lightning spell, highest hit	plain	-	increased
+additional_maximum_all_elemental_resistances_%	2	most fire resistance	plain	-	add
+additional_maximum_all_elemental_resistances_%	2	most cold resistance	plain	-	add
+additional_maximum_all_elemental_resistances_%	2	most lightning resistance	plain	-	add
+additive_modifiers_to_mana_regeneration_also_apply_to_mana_flask_recovery_amount	1	mana from a flask	half as much mana regeneration again	-	of 2500
+non_skill_base_all_damage_%_to_gain_as_fire_with_skills_that_have_consumed_frenzy_charges	50	lightning spear hit	a Frenzy Charge held	plain	increased
+non_skill_base_all_damage_%_to_gain_as_lightning_with_skills_that_have_consumed_frenzy_charges	50	lightning spear hit	a Frenzy Charge held	plain	increased
+chaos_damage_over_time_+%_per_x_capped_chaos_damage_resistance_for_growing_peril	1	essence drain a second	plain	-	increasedbyone 60
+fire_skill_gem_level_+	1	fireball level	plain	-	add
+slam_aftershock_chance_%	100	aftershocks	plain	-	of 1
+distance_scaled_accuracy_rating_penalty_+%	30	chance to hit forty cells away	with a bow	-	accuracy_at_forty_cells
+echoed_spell_area_of_effect_+%	140	echo reach	with Spell Echo	-	echo_area
+cast_speed_+%_per_spell_echoed_recently_up_to_30%	10	seconds of a third ice nova	with Spell Echo	plain	fasterby 2
+cast_speed_+%_per_spell_echoed_recently_up_to_30%	20	seconds of a third ice nova	with Spell Echo	plain	fasterby 1.5
+your_aftershock_area_of_effect_+%	100	aftershock reach	plain	-	area_both_sides
+chance_to_fork_extra_projectile_%	100	monsters a forked projectile hits	plain	-	each 0.01
+trap_arming_duration_+%	-50	seconds until a trap goes off	plain	-	of 0.4
+lightning_damage_+%_while_5_blade_pillar_in_presence	50	lightning spell hit	five buried blades	no blade is buried	increased
+shock_effect_+%_per_blade_pillar_in_presence	10	shock	five buried blades	no blade is buried	increasedby 5
+rage_effect_+%_per_blade_pillar_in_presence	20	attack hit	five buried blades and twenty Rage	twenty Rage and no blade	rage_by_five_blades

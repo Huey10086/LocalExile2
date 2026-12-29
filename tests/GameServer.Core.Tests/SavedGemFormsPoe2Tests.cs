@@ -467,8 +467,7 @@ public class SavedGemFormsPoe2Tests
 
         s.Handle(Take(Main, s.MainInventory.Single(e => e.Item.TypeHash == Support.Hash).Id), 1);
         uint inventory = InstanceGemsPoe2.AscendancySkillsInventoryId;
-        Assert.NotEmpty(s.Handle(Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100
-            ? $"003900{inventory:X8}{granted.Id:X8}00000000FF0000" : $"003800{inventory:X8}{granted.Id:X8}0000000000FF0000"), 1));
+        Assert.NotEmpty(s.Handle(Convert.FromHexString($"003900{inventory:X8}{granted.Id:X8}00000000FF0000"), 1));
         s.Handle(Take(Slots, Assert.Single(s.SkillSlots).Id), 1);
         Assert.NotEmpty(s.Handle(Put(Main, 0), 1));   // full again
         Assert.Equal(60, s.MainInventory.Count);

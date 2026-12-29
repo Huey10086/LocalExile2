@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
 
     private const string StoneOnShatter = "support_hatching_elementals_triggered_on_shatter";
 
-    private static readonly (string Support, string Effect)[] StoneSkills =
+    internal static readonly (string Support, string Effect)[] StoneSkills =
         [("SupportSkitteringStonePlayer", "TriggeredSkitteringStonePlayer"), ("SupportSkitteringStonePlayerTwo", "TriggeredSkitteringStonePlayerTwo")];
 
     // The skill's Skittering Stone support: what it triggers, at the supported gem's level.

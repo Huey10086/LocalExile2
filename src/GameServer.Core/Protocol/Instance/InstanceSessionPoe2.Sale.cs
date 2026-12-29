@@ -82,7 +82,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> OfferForSale(uint fromInventory, uint itemId, byte x, byte y)
     {
         if (_saleMine is not { } mine) return [];
-        Poe2Inventory? from = fromInventory == _mainInventory.InventoryId ? _mainInventory : fromInventory == _cursor.InventoryId ? _cursor : null;
+        Poe2Inventory? from = IsBag(fromInventory) ? _mainInventory : fromInventory == _cursor.InventoryId ? _cursor : null;
         if (from?.Find(itemId) is not { } entry || mine.FreeCell(entry.Width, entry.Height) is null) return [];
         var type = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash);
         if (type is null || !CanSell(entry.Item, type)) return [];
@@ -96,7 +96,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> MoveForSale(uint itemId, uint inventory)
     {
         if (_saleMine is not { } mine) return [];
-        if (inventory != _mainInventory.InventoryId && inventory != _cursor.InventoryId && mine.Find(itemId) is { } offered)
+        if (!IsBag(inventory) && inventory != _cursor.InventoryId && mine.Find(itemId) is { } offered)
         {
             // The offer's entry counts as a single item: a stack goes back by its type's limit, onto a stack with room too.
             if (_mainInventory.Add(offered.Item, offered.Width, offered.Height, ItemStack(offered)) is not { } back) return [];

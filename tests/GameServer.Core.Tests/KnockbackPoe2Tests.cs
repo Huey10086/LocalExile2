@@ -116,6 +116,21 @@ public class KnockbackPoe2Tests
         Assert.Equal((short)50, Percent(500, 20));
     }
 
+    // Engage: 200 % more, and with a sword in each hand half of that (its data's -50).
+    [Theory]
+    [InlineData(1, 3.0)]
+    [InlineData(2, 1.5)]
+    public void Engage_knocks_back_half_as_far_with_two_weapons(int swords, double factor)
+    {
+        if (!PresetWorldPoe2.Ready) return;
+        string sword = SkillsWestWorldPoe2.Base(3);
+        var s = SkillsWestWorldPoe2.Fight("EngagePlayer", 1, [SkillsWestWorldPoe2.Still(205, 200, 1000, level: 1)], wear: [.. Enumerable.Repeat(sword, swords)]);
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+        var stats = SkillsWestWorldPoe2.Gem("EngagePlayer").Effect.Sets![0].Stats;
+        Assert.Equal(factor, (double)typeof(InstanceSessionPoe2).GetMethod("KnockbackFactor", Any)!.Invoke(s, [(Func<string, int>)(n => stats.GetValueOrDefault(n)), true,
+            typeof(InstanceSessionPoe2).GetField("NoSupports", Any)!.GetValue(null), (205, 200), (200.0, 200.0), 1.0, null, true, false])!, 6);
+    }
+
     // One of the lab's enemies at its place there, pushed by a hit of the player, who stands inside it.
     static InstanceSessionPoe2 Inside(int pushiness, Func<int, int, int> walk)
     {

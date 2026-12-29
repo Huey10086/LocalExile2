@@ -88,6 +88,7 @@ public class PauseTimersPoe2Tests
             if (made is IDictionary pairs && entry[0] is not null && entry[1] is not null) pairs[entry[0]!] = entry[1];
             return made;
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>)) return type.GetField("Empty")!.GetValue(null);
         if (!Ours(type)) return null;
         object one = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
         foreach (var f in FieldsOf(type)) if (MadeUp(f.FieldType, depth - 1) is { } value) f.SetValue(one, value);

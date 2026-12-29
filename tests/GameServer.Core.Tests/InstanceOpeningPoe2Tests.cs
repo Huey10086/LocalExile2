@@ -10,7 +10,7 @@ public class InstanceOpeningPoe2Tests
     private static readonly byte[] RealOpening = Convert.FromHexString("000F00000001000E12BEA056029C953E6AE9B7C87F0000010000000004");
     // Replay the same synthetic ticket with the two 1.0 message IDs.
     private static readonly byte[] Opening100 = Convert.FromHexString("001400000001001312BEA056029C953E6AE9B7C87F0000010000000004");
-    private static byte[] SelectedOpening => Poe2Build.Is100 ? Opening100 : RealOpening;
+    private static byte[] SelectedOpening => Opening100;
 
     [Fact]
     public void Opening_for_the_selected_build_parses_as_ticket_then_hello()
@@ -39,7 +39,7 @@ public class InstanceOpeningPoe2Tests
     {
         Assert.Equal(29, InstanceOpeningPoe2.Length);
         Assert.Null(InstanceOpeningPoe2.TryRead(SelectedOpening.AsSpan(0, 28)));
-        Assert.Throws<InvalidDataException>(() => InstanceOpeningPoe2.TryRead(Poe2Build.Is100 ? RealOpening : Opening100));
+        Assert.Throws<InvalidDataException>(() => InstanceOpeningPoe2.TryRead(RealOpening));
         byte[] bad = [.. SelectedOpening];
         bad[1] = 0x0e;
         Assert.Throws<InvalidDataException>(() => InstanceOpeningPoe2.TryRead(bad));
@@ -87,6 +87,6 @@ public class InstanceOpeningPoe2Tests
     {
         // Live 2026-11-03: after a bare 00 11 the client took our first encrypted byte as a 0x11 field and decrypted from
         // the second ("Unable to deserialise packet with pid 6628/40109. Last PID was 17" both match that offset exactly).
-        Assert.Equal(Poe2Build.Is100 ? new byte[] { 0, 0x16, 0 } : [0, 0x11, 0], InstanceProtocolPoe2.StartEncryption());
+        Assert.Equal(new byte[] { 0, 0x16, 0 }, InstanceProtocolPoe2.StartEncryption());
     }
 }

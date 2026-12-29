@@ -5,7 +5,7 @@
    "shows": [
     [
      "life_recovery_per_minute",
-     1401
+     1402
     ]
    ]
   },
@@ -14,7 +14,7 @@
    "shows": [
     [
      "mana_recovery_per_minute",
-     1402
+     1403
     ]
    ]
   },
@@ -32,7 +32,7 @@
    "shows": [
     [
      "virtual_total_energy_shield_recharge_delay_ms",
-     21645
+     21648
     ]
    ]
   },
@@ -41,7 +41,7 @@
    "shows": [
     [
      "display_armour_applying_to_physical",
-     23570
+     23571
     ]
    ]
   },
@@ -50,7 +50,7 @@
    "shows": [
     [
      "display_armour_applying_to_fire",
-     23571
+     23572
     ]
    ]
   },
@@ -59,7 +59,7 @@
    "shows": [
     [
      "display_armour_applying_to_fire",
-     23571
+     23572
     ]
    ]
   },
@@ -68,7 +68,7 @@
    "shows": [
     [
      "display_armour_applying_to_cold",
-     23572
+     23573
     ]
    ]
   },
@@ -77,7 +77,7 @@
    "shows": [
     [
      "display_armour_applying_to_lightning",
-     23573
+     23574
     ]
    ]
   },
@@ -86,7 +86,7 @@
    "shows": [
     [
      "display_armour_applying_to_chaos",
-     23574
+     23575
     ]
    ]
   },
@@ -95,7 +95,7 @@
    "shows": [
     [
      "virtual_maximum_block_%",
-     13655
+     13656
     ]
    ]
   },
@@ -104,7 +104,7 @@
    "shows": [
     [
      "life_recovery_per_minute",
-     1401
+     1402
     ]
    ]
   },
@@ -122,7 +122,7 @@
    "shows": [
     [
      "damage_taken_goes_to_life_over_4_seconds_%",
-     8818
+     8819
     ]
    ]
   },
@@ -131,7 +131,7 @@
    "shows": [
     [
      "mana_recovery_per_minute",
-     1402
+     1403
     ]
    ]
   },
@@ -149,7 +149,7 @@
    "shows": [
     [
      "damage_taken_goes_to_mana_%",
-     1066
+     1067
     ]
    ]
   },
@@ -167,7 +167,7 @@
    "shows": [
     [
      "virtual_total_energy_shield_recharge_delay_ms",
-     21645
+     21648
     ]
    ]
   },
@@ -176,7 +176,7 @@
    "shows": [
     [
      "display_armour_applying_to_physical",
-     23570
+     23571
     ]
    ]
   },
@@ -185,7 +185,7 @@
    "shows": [
     [
      "display_armour_applying_to_fire",
-     23571
+     23572
     ]
    ]
   },
@@ -194,7 +194,7 @@
    "shows": [
     [
      "display_armour_applying_to_fire",
-     23571
+     23572
     ]
    ]
   },
@@ -203,7 +203,7 @@
    "shows": [
     [
      "display_armour_applying_to_cold",
-     23572
+     23573
     ]
    ]
   },
@@ -212,7 +212,7 @@
    "shows": [
     [
      "display_armour_applying_to_lightning",
-     23573
+     23574
     ]
    ]
   },
@@ -221,7 +221,7 @@
    "shows": [
     [
      "display_armour_applying_to_chaos",
-     23574
+     23575
     ]
    ]
   },
@@ -234,7 +234,7 @@
     ],
     [
      "virtual_maximum_block_%",
-     13655
+     13656
     ]
    ]
   },
@@ -243,11 +243,11 @@
    "shows": [
     [
      "projectile_block_%",
-     1065
+     1066
     ],
     [
      "virtual_maximum_block_%",
-     13655
+     13656
     ]
    ]
   },
@@ -256,7 +256,7 @@
    "shows": [
     [
      "ailment_threshold",
-     9685
+     9686
     ]
    ]
   },
@@ -265,7 +265,7 @@
    "shows": [
     [
      "virtual_immune_to_bleeding",
-     4443
+     4444
     ]
    ]
   },
@@ -274,7 +274,7 @@
    "shows": [
     [
      "combined_bleeding_duration_on_self_+%",
-     15641
+     15642
     ]
    ]
   },
@@ -283,7 +283,7 @@
    "shows": [
     [
      "immune_to_ignite",
-     4656
+     4657
     ]
    ]
   },
@@ -292,7 +292,7 @@
    "shows": [
     [
      "display_self_ignite_duration",
-     21022
+     21025
     ]
    ]
   },
@@ -301,7 +301,7 @@
    "shows": [
     [
      "immune_to_chill",
-     4657
+     4658
     ]
    ]
   },
@@ -319,7 +319,7 @@
    "shows": [
     [
      "immune_to_freeze",
-     4655
+     4656
     ]
    ]
   },
@@ -328,7 +328,7 @@
    "shows": [
     [
      "display_self_freeze_duration",
-     21023
+     21026
     ]
    ]
   },
@@ -337,7 +337,7 @@
    "shows": [
     [
      "immune_to_shock",
-     4519
+     4520
     ]
    ]
   },
@@ -346,7 +346,7 @@
    "shows": [
     [
      "display_self_shock_duration",
-     21024
+     21027
     ]
    ]
   },
@@ -355,7 +355,7 @@
    "shows": [
     [
      "virtual_immune_to_poison",
-     8084
+     8085
     ]
    ]
   },
@@ -364,7 +364,7 @@
    "shows": [
     [
      "combined_poison_duration_on_self_+%",
-     15642
+     15643
     ]
    ]
   },
@@ -373,7 +373,7 @@
    "shows": [
     [
      "virtual_maximum_rage",
-     10951
+     10952
     ]
    ]
   },
@@ -382,7 +382,7 @@
    "shows": [
     [
      "virtual_rage_loss_delay_ms",
-     18910
+     18911
     ]
    ]
   },
@@ -391,7 +391,7 @@
    "shows": [
     [
      "virtual_inherent_rage_loss_per_minute",
-     11020
+     11021
     ]
    ]
   },
@@ -400,11 +400,11 @@
    "shows": [
     [
      "thorns_minimum_total_damage",
-     19760
+     19762
     ],
     [
      "thorns_maximum_total_damage",
-     19761
+     19763
     ]
    ]
   },
@@ -413,11 +413,11 @@
    "shows": [
     [
      "thorns_minimum_physical_damage",
-     19731
+     19733
     ],
     [
      "thorns_maximum_physical_damage",
-     19732
+     19734
     ]
    ]
   },
@@ -426,11 +426,11 @@
    "shows": [
     [
      "thorns_minimum_fire_damage",
-     19735
+     19737
     ],
     [
      "thorns_maximum_fire_damage",
-     19736
+     19738
     ]
    ]
   },
@@ -439,11 +439,11 @@
    "shows": [
     [
      "thorns_minimum_cold_damage",
-     19733
+     19735
     ],
     [
      "thorns_maximum_cold_damage",
-     19734
+     19736
     ]
    ]
   },
@@ -452,15 +452,15 @@
    "shows": [
     [
      "thorns_minimum_lightning_damage",
-     19737
+     19739
     ],
     [
      "thorns_maximum_lightning_damage",
-     19738
+     19740
     ],
     [
      "thorns_lightning_damage_only_min_or_max",
-     26419
+     26423
     ]
    ]
   },
@@ -469,11 +469,11 @@
    "shows": [
     [
      "thorns_minimum_chaos_damage",
-     19739
+     19741
     ],
     [
      "thorns_maximum_chaos_damage",
-     19740
+     19742
     ]
    ]
   },
@@ -518,7 +518,7 @@
    "shows": [
     [
      "charm_duration_+%",
-     19617
+     19619
     ]
    ]
   },
@@ -527,7 +527,7 @@
    "shows": [
     [
      "generate_x_charges_for_charms_per_minute",
-     19129
+     19130
     ]
    ]
   },
@@ -536,7 +536,7 @@
    "shows": [
     [
      "virtual_maximum_power_charges",
-     2566
+     2567
     ]
    ]
   },
@@ -545,7 +545,7 @@
    "shows": [
     [
      "virtual_maximum_frenzy_charges",
-     2565
+     2566
     ]
    ]
   },
@@ -554,7 +554,7 @@
    "shows": [
     [
      "virtual_maximum_endurance_charges",
-     2564
+     2565
     ]
    ]
   },
@@ -563,11 +563,11 @@
    "shows": [
     [
      "thorns_minimum_total_damage",
-     19760
+     19762
     ],
     [
      "thorns_maximum_total_damage",
-     19761
+     19763
     ]
    ]
   },
@@ -576,11 +576,11 @@
    "shows": [
     [
      "thorns_minimum_physical_damage",
-     19731
+     19733
     ],
     [
      "thorns_maximum_physical_damage",
-     19732
+     19734
     ]
    ]
   },
@@ -589,11 +589,11 @@
    "shows": [
     [
      "thorns_minimum_fire_damage",
-     19735
+     19737
     ],
     [
      "thorns_maximum_fire_damage",
-     19736
+     19738
     ]
    ]
   },
@@ -602,11 +602,11 @@
    "shows": [
     [
      "thorns_minimum_cold_damage",
-     19733
+     19735
     ],
     [
      "thorns_maximum_cold_damage",
-     19734
+     19736
     ]
    ]
   },
@@ -615,15 +615,15 @@
    "shows": [
     [
      "thorns_minimum_lightning_damage",
-     19737
+     19739
     ],
     [
      "thorns_maximum_lightning_damage",
-     19738
+     19740
     ],
     [
      "thorns_lightning_damage_only_min_or_max",
-     26419
+     26423
     ]
    ]
   },
@@ -632,11 +632,11 @@
    "shows": [
     [
      "thorns_minimum_chaos_damage",
-     19739
+     19741
     ],
     [
      "thorns_maximum_chaos_damage",
-     19740
+     19742
     ]
    ]
   }
@@ -871,27 +871,27 @@
  "notSent": [
   {
    "stat": "energy_shield_recovery_per_minute",
-   "key": 1403
+   "key": 1404
   },
   {
    "stat": "total_energy_shield_recovery_per_minute_from_recharge",
-   "key": 12278
+   "key": 12279
   },
   {
    "stat": "total_life_recovery_per_minute_from_flasks",
-   "key": 12273
+   "key": 12274
   },
   {
    "stat": "total_life_recovery_per_minute_from_leech",
-   "key": 12275
-  },
-  {
-   "stat": "total_mana_recovery_per_minute_from_flasks",
    "key": 12276
   },
   {
+   "stat": "total_mana_recovery_per_minute_from_flasks",
+   "key": 12277
+  },
+  {
    "stat": "total_mana_recovery_per_minute_from_leech",
-   "key": 8525
+   "key": 8526
   },
   {
    "stat": "stun_recovery_+%",
@@ -899,15 +899,15 @@
   },
   {
    "stat": "virtual_block_recovery_+%",
-   "key": 16499
+   "key": 16500
   },
   {
    "stat": "cannot_be_stunned",
-   "key": 1174
+   "key": 1175
   },
   {
    "stat": "cannot_be_frozen",
-   "key": 6329
+   "key": 6330
   },
   {
    "stat": "flask_charges_used_+%",
@@ -915,7 +915,7 @@
   },
   {
    "stat": "charm_charges_used_+%",
-   "key": 19613
+   "key": 19615
   }
  ]
 }

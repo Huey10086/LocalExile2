@@ -58,7 +58,7 @@ public class ObjectClickPoe2Tests
     public static TheoryData<string> Kinds => ["stash", "npc", "small npc", "waypoint", "chest", "portal"];
 
     // The larger of object_size + 13 and the distance override, the size again less one, and in 1.0 the player's 4.
-    static int Range(string kind) => (Protocol.Poe2Build.Is100 ? 4 : 0) + kind switch
+    static int Range(string kind) => 4 + kind switch
     {
         "stash" => 16 + 3 - 1, "npc" => 17 + 4 - 1, "small npc" => 15 + 2 - 1, "waypoint" => 18 + 5 - 1, "chest" => 14 + 1 - 1, _ => 20 + 1 - 1,
     };
@@ -67,7 +67,7 @@ public class ObjectClickPoe2Tests
     public void The_walk_ends_at_the_clients_range(string kind)
     {
         var (s, id) = Session(kind);
-        Assert.Equal([InstanceSkillsPoe2.ActionStarted(s.PlayerId, Player.X, Player.Y, At.X, At.Y, InstanceNpcsPoe2.InteractSkillId, 0x0400, id, sequence: 0x8001)], s.Handle(Click(id), 0));
+        Assert.Equal([InstanceSkillsPoe2.ActionStarted(s.PlayerId, Player.X, Player.Y, At.X, At.Y, InstanceNpcsPoe2.InteractSkillId, 0x8400, id, sequence: 0x8001)], s.Handle(Click(id), 0));
 
         var (used, cells) = Run(s, 12);
 

@@ -8,12 +8,13 @@ using static GameServer.Core.Tests.SkillsWestWorldPoe2;
 namespace GameServer.Core.Tests;
 
 /// <summary>The quality of the Sorceress' gems, each spell at 20 % against the same without, by the amount its quality stat says.</summary>
-public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
+[Collection(SharedState.Name)]
+public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : SharedState
 {
     const int Big = 100_000_000;
     const double Cells = InstanceSessionPoe2.CellsPerRadiusUnit;
 
-    static InstanceSessionPoe2 Cast(string effect, int level, int quality, params Poe2Monster[] monsters)
+    internal static InstanceSessionPoe2 Cast(string effect, int level, int quality, params Poe2Monster[] monsters)
     {
         var s = Fight(effect, level, monsters, CharacterClass.Sorceress, []);
         s.CombatRules = true;
@@ -474,6 +475,26 @@ public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal((1, 2, 1), (Left(0, 0.05), Left(20, 0.05), Left(20, 0.15)));
     }
 
+    // The second quality: 20 % more area at 20 %, 9 % more radius: 17 for 16, both cut to whole numbers as the client cuts them.
+    [Fact]
+    public void The_second_quality_of_Snap_widens_its_blast()
+    {
+        if (!Ready) return;
+        double Reach(int q)
+        {
+            var s = Cast("SnapPlayer", 20, 0, Still(250, 200, Big, level: 1));
+            var gems = (SortedDictionary<byte, (Poe2Gems.Gem Gem, int Level)>)typeof(InstanceSessionPoe2)
+                .GetField("_gems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(s)!;
+            if (q > 0) gems[0] = (gems[0].Gem.WithQuality(q, further: true), gems[0].Level);
+            var lines = new List<string>();
+            s.MonsterTrace = lines.Add;
+            InfusionsPoe2Tests.Afflict(s, 0, "ShockUntil", 9);
+            Use(s, 1, 3, 50, target: 0);
+            return double.Parse(lines.First(l => l.StartsWith("lab-area")).Split(' ')[^1], System.Globalization.CultureInfo.InvariantCulture);
+        }
+        Assert.Equal(1, Reach(20) - Reach(0), 3);
+    }
+
     // "{0}% increased Magnitude of Shock": 10 % at 20 %. The warp's own explosion shocks a second enemy.
     [Theory]
     [InlineData(1)]
@@ -507,7 +528,7 @@ public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     {
         if (!Ready) return;
         // On 1.0.1 Living Bomb's quality is active_skill_ignite_effect_+%_final: not a greater chance, a stronger ignite.
-        bool stronger = GameServer.Core.Protocol.Poe2Build.Is101 && effect == "LivingBombPlayer";
+        bool stronger = effect == "LivingBombPlayer";
         double strength = 0;
         static T Field<T>(object of, string name) => (T)of.GetType().GetField(name)!.GetValue(of)!;
         double Chance(int q)
@@ -560,5 +581,45 @@ public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         output.WriteLine($"{level}: {plain} -> {more}");
         Assert.True(plain > 0);
         Assert.InRange(more - plain * 1.2, -0.03, 0.03);
+    }
+
+    // Shadow Assault: "Shades have 20% increased Duration" at 20 %.
+    [Fact]
+    public void Shadow_Assaults_quality_keeps_its_shade_longer()
+    {
+        if (!Ready) return;
+        double Seconds(int q)
+        {
+            var s = Cast("ShadowAssaultPlayer", 20, q, Still(212, 200, Big, level: 1));
+            foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(s, "CreateShade", Slot(), (205, 200), 1.0, null)!) { }
+            return s.Shades(1)[0].Until - 1;
+        }
+        Assert.Equal(1.2, Seconds(20) / Seconds(0), 0.001);
+    }
+}
+
+/// <summary>The shortest time of a spell's channel, with its switch on and off.</summary>
+[Collection(SharedState.Name)]
+public class ShortestSpellChannelPoe2Tests : SharedState
+{
+    // base_minimum_channel_time_ms: let go at once, Incinerate burns for 0.6 s all the same.
+    // Both ways the client says it: the button's (0x1ac) and the key's (0x1ad).
+    [Theory]
+    [InlineData(true, false, 0.6)]
+    [InlineData(true, true, 0.6)]
+    [InlineData(false, false, 0.06)]
+    [InlineData(false, true, 0.06)]
+    public void Incinerate_let_go_at_once_burns_its_shortest_time(bool rule, bool key, double seconds)
+    {
+        if (!Ready) return;
+        InstanceSessionPoe2.ShortestSpellChannel = rule;
+        var s = CasterQualityPoe2Tests.Cast("IncineratePlayer", 20, 0, Still(212, 200, 100_000_000, level: 1));
+        typeof(InstanceSessionPoe2).GetMethod("GainFuel", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(s, [1_000]);
+        int fuel = s.SkillFuel(Slot());
+        s.Handle(PresetWorldPoe2.UseAt(Slot(), 12, 0), 1);
+        Run(s, 1, 1.05);
+        s.Handle(Convert.FromHexString(key ? "01AD00" + Slot().ToString("X8") + "00" : "01AC00"), 1.06);
+        Run(s, 1.06, 4);
+        Assert.Equal(seconds, (fuel - s.SkillFuel(Slot())) / 1000.0, 0.03);
     }
 }

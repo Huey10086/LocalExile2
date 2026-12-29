@@ -114,13 +114,13 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
         }
     }
 
-    static List<Row> Table()
+    static List<Row> Table(int part, int parts, bool whole)
     {
         var melee = Player().Where(g => g.Is("Attack") && g.Is("Melee") && WeaponFor(g) is not null).ToList();
-        var cases = melee.SelectMany(g => g.Is("RequiresBothHands") || g.Is("DualWieldOnly") ? [(Gem: (Poe2Gems.Gem?)g, Weapon: WeaponFor(g)!)]
+        var cases = InPartsAttribute.Of(melee.SelectMany(g => g.Is("RequiresBothHands") || g.Is("DualWieldOnly") ? [(Gem: (Poe2Gems.Gem?)g, Weapon: WeaponFor(g)!)]
                 : (g.Weapons ?? []).Select(BaseOf).OfType<string>().Distinct().Select(w => (Gem: (Poe2Gems.Gem?)g, Weapon: w)))
             .Concat(new[] { "" }.Concat(melee.SelectMany(g => g.Weapons ?? []).Distinct().Select(BaseOf).OfType<string>().Where(w => !w.Contains("/Shields/"))).Select(w => (Gem: (Poe2Gems.Gem?)null, Weapon: w)))
-            .SelectMany(c => new[] { 4, 30 }.SelectMany(cells => new[] { 0, 60 }.Select(speed => (c.Gem, c.Weapon, Cells: cells, Speed: speed)))).ToList();
+            .SelectMany(c => new[] { 4, 30 }.SelectMany(cells => new[] { 0, 60 }.Select(speed => (c.Gem, c.Weapon, Cells: cells, Speed: speed)))), part, parts, whole);
         var rows = new List<Row>[cases.Count];
         Parallel.For(0, cases.Count, i =>
         {
@@ -131,20 +131,25 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
         return [.. rows.SelectMany(r => r)];
     }
 
-    [Fact]
+    [Theory]
+    [InParts(9)]
     [Trait("Speed", "Slow")]
-    public void No_melee_skill_takes_life_before_the_contact_of_its_clip()
+    public void No_melee_skill_takes_life_before_the_contact_of_its_clip(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
-        var rows = Table();
-        if (Environment.GetEnvironmentVariable("Game_POE2_BLOW_TIMES") is { Length: > 0 } file)
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        string? file = Environment.GetEnvironmentVariable("Game_POE2_BLOW_TIMES") is { Length: > 0 } named ? named : null;
+        if (file is not null && part > 0) return;        // the first part writes the whole
+        var rows = Table(part, parts, whole: file is not null);
+        if (file is not null)
         {
             var text = new StringBuilder("skill\teffect\tweapon\tcells\tspeed\tuse\taction_ms\thit_ms\tcontacts_ms\tgap\tnote\n");
             foreach (var r in rows)
                 text.Append(CultureInfo.InvariantCulture, $"{r.Skill}\t{r.Effect}\t{r.Weapon}\t{r.Cells}\t{r.Speed}\t{r.Use}\t{r.Seconds * 1000:0}\t{r.Hit * 1000:0}\t{string.Join(' ', r.Contacts.Select(c => (c * 1000).ToString("0", CultureInfo.InvariantCulture)))}\t{r.Gap}\t{r.Note}\n");
             File.WriteAllText(file, text.ToString());
         }
-        Assert.True(rows.Count(r => r.Hit is not null && r.Contacts.Length > 0) > 300, "too few blows were measured");
+        double measured = rows.Count(r => r.Hit is not null && r.Contacts.Length > 0);
+        if ((file is not null ? [measured] : InPartsAttribute.Together(nameof(No_melee_skill_takes_life_before_the_contact_of_its_clip), part, parts, measured)) is { } all)
+            Assert.True(all[0] > 300, "too few blows were measured");
         // Rending Dash cuts whom it passes, from its clip's dash_start on, before the contact (0x141c8b270). Stampede hits with its footsteps, the
         // first within its start clip (0x141e80f50; WarriorStampedePoe2Tests), before the slam's contact. Flicker Strike's action holds all its strikes,
         // each a clip of its own: its first blow is measured in SkillsMonkStrikesPoe2Tests.
@@ -161,7 +166,7 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
     [InlineData("walking")]
     public void Every_weapons_own_strike_from_afar_walks_up_and_hits(string how)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         var weapons = Player().Where(g => g.Is("Attack") && g.Is("Melee")).SelectMany(g => g.Weapons ?? []).Distinct().Select(BaseOf).OfType<string>()
             .Where(w => !w.Contains("/Shields/")).Prepend("").ToList();
         Assert.True(weapons.Count >= 9, string.Join(' ', weapons));
@@ -216,7 +221,7 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
     [InlineData("")]
     public void An_attack_hits_at_the_contact_of_the_part_of_its_clip(string effect)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         var gem = effect.Length > 0 ? Player().Single(g => g.Effect.Id == effect) : null;
         string weapon = gem is null ? BaseOf(5)! : (gem.Weapons ?? []).Select(BaseOf).OfType<string>().Last();
         var (s, skill, _) = World(gem, weapon, 4, 0);
@@ -251,7 +256,7 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
     [InlineData(60)]
     public void Blade_Plunge_hits_when_the_sword_goes_into_the_ground(int speed)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         var gem = Player().Single(g => g.Effect.Id == BladePlungePoe2.Effect);
         var row = Play(gem, gem.Weapons!.Select(BaseOf).OfType<string>().First(), 4, speed).First();
         Assert.InRange(row.Hit!.Value, row.Seconds * BladePlungePoe2.PlungeShare - 0.003, row.Seconds * BladePlungePoe2.PlungeShare + 0.006);
@@ -266,7 +271,7 @@ public class BlowTimesPoe2Tests : SkillSurveyKitPoe2
     [InlineData("ChannelledBloodiedBladePlayer", 3, 60, 2)]
     public void Both_blows_of_two_fall_at_their_contacts(string effect, int wield, int speed, int count)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         var gem = Player().Single(g => g.Effect.Id == effect);
         var (s, skill, _) = World(gem, BaseOf(wield)!, 10, speed);
         double t = 0.01;

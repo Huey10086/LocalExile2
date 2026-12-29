@@ -15,7 +15,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The settings of triggered_fan_the_flames.geal.</summary>
     public const double FanDegrees = 60, FanSeconds = 0.15, FanDelaySeconds = 0.1, FanDelayCells = 40;
 
-    private static readonly (string Support, string Effect)[]
+    internal static readonly (string Support, string Effect)[]
         FanAttacks = [("SupportFanTheFlamesPlayer", "TriggeredFanTheFlamesPlayer"), ("SupportFanTheFlamesPlayerTwo", "TriggeredFanTheFlamesPlayerTwo")],
         FanSpells = [("SupportFanTheFlamesPlayer", "TriggeredFanTheFlamesSpellPlayer"), ("SupportFanTheFlamesPlayerTwo", "TriggeredFanTheFlamesSpellPlayerTwo")];
 

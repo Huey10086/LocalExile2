@@ -87,7 +87,12 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> DetonateSpearheads(Poe2Gems.Gem? by, int i, double now)
     {
         if (IsDetonator(by)) foreach (var m in DetonateBrands(i, now)) yield return m;
-        if (!_spearheads.ContainsKey(i) || !IsDetonator(by) || !_spearheads.Remove(i, out var stuck)) yield break;
+        if (IsDetonator(by)) foreach (var m in ExplodeSpearheads(i, now)) yield return m;
+    }
+
+    private IEnumerable<byte[]> ExplodeSpearheads(int i, double now)
+    {
+        if (!_spearheads.Remove(i, out var stuck)) yield break;
         var cell = MonsterCell(i, now);
         foreach (var m in RemoveBuff(MonsterId(i), SpearheadBuff)) yield return m;
         foreach (var (use, until) in stuck)
@@ -120,14 +125,14 @@ public sealed partial class InstanceSessionPoe2
         if (!use.Has(0, "skill_can_flicker")) return ApplyBuff(PlayerId, StaggeringForceBuff, left, now, use.SkillId);
         var from = Walk.Cell(now);
         int range = DashRange(use.Gem);
-        int next = Enumerable.Range(0, _monsters.Count).Where(k => k != i && MonsterAlive(k) && MonsterPrimedForStun(k) && Distance(from, MonsterCell(k, now)) <= range)
+        int next = Enumerable.Range(0, _monsters.Count).Where(k => k != i && !_swingMeets.Contains(k) && MonsterAlive(k) && MonsterPrimedForStun(k) && Distance(from, MonsterCell(k, now)) <= range)
             .OrderBy(k => Distance(from, MonsterCell(k, now))).DefaultIfEmpty(-1).First();
         if (next >= 0)
         {
             var (min, max) = use.Damage(0);
             var cell = MonsterCell(next, now);
             double at = now + Math.Max(0.05, use.Seconds);
-            _skillHits.Add(new(at, cell, next, StrikeRadius + AreaSlack, true, min, max, 0, DashEnd(from, cell, use), range, Use: use, Set: 0));
+            _skillHits.Add(new(at, cell, next, StrikeRadius + StrikeSlack, true, min, max, 0, DashEnd(from, cell, use), range, Use: use, Set: 0));
             _attackFreeAt = Math.Max(_attackFreeAt, at);
         }
         return ApplyBuff(PlayerId, StaggeringForceBuff, left, now, use.SkillId);

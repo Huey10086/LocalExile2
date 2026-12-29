@@ -23,7 +23,7 @@ public sealed partial class InstanceSessionPoe2
 
     // rampage.atl: the run's clip and its contacts with where they are (x to the side, y ahead), its footsteps; the end's stop_rampage and the end of its lock.
     private const double RampageRound = 0.666, RampageStops = 0.5115, RampageFreeAfter = 0.35, RampageEnds = 0.6;
-    private static readonly (double At, double Side, double Ahead)[] RampagePaws = [(0.0339, -73.86, 25.21), (0.1006, 36.86, 32.76)];
+    internal static readonly (double At, double Side, double Ahead)[] RampagePaws = [(0.0339, -73.86, 25.21), (0.1006, 36.86, 32.76)];
     private static readonly double[] RampageSteps = [0, 0.049, 0.44, 0.5125];
 
     // Between two searches of her path (0x143bd5784), the place she looks for (seconds of 60 cells at most: 0x143bd6340, 0x141f2658b), how she turns (radians a second, the cosine it stops at).

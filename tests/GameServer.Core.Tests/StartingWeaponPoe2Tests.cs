@@ -71,7 +71,7 @@ public class StartingWeaponPoe2Tests
         Assert.Equal(PlayerObjectPoe2.BlobLength, bare.Length);
         Assert.Equal(bare.Length + record.Length / 2, armed.Length);
         // In 1.0 the Life and Player components grow by 14 and 9 bytes, respectively.
-        int inventories = Poe2Build.Is100 ? 226 : 203;
+        int inventories = 226;
         Assert.Equal("0000", Convert.ToHexString(bare, inventories, 2));
         Assert.Equal("01" + record + "00", Convert.ToHexString(armed, inventories, record.Length / 2 + 2));
     }
@@ -98,7 +98,7 @@ public class StartingWeaponPoe2Tests
         var entry = session.Weapon1.Single();
         var change = InstanceInventoriesPoe2.InventoryChange(InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.Weapon1Row), 1, [],
             [new InventoryItem(entry.Id, 0, 0, Poe2Items.Create(WoodenClub))]);
-        Assert.Equal(3, enter.ToList().FindIndex(m => m.SequenceEqual(change)));
+        Assert.Equal(6, enter.ToList().FindIndex(m => m.SequenceEqual(change)));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class StartingWeaponPoe2Tests
     }
 
     [Fact]
-    public void Entering_with_a_weapon_sends_the_actors_weapon_records_after_the_skill_list()
+    public void Entering_with_a_weapon_sends_the_actors_weapon_records_after_enter_area()
     {
         var armed = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58, Visible: [Poe2Items.Visible(WoodenClub)]), weapon: WoodenClub);
         var bare = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58));
@@ -154,8 +154,8 @@ public class StartingWeaponPoe2Tests
 
         int skills = enter.FindIndex(m => m[0] == 0 && m[1] == InstanceProtocolPoe2.SkillListId);
         Assert.True(skills >= 0);
-        if (Poe2Build.Is101) Assert.Equal([0x00, 0x6a, 0, 7], enter[skills + 1]);
-        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, (13, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType)), enter[skills + (Poe2Build.Is101 ? 2 : 1)]);
+        Assert.Equal([0x00, 0x6a, 0, 7], enter[skills + 1]);
+        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, (13, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType)), enter[enter.FindIndex(m => m[0] == 0 && m[1] == 0x23) + 2]);
         Assert.DoesNotContain(bare.EnterWorld(), m => m[0] == 0x03 && m[1] == 0x24);
     }
 }

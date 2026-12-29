@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// and without it.</summary>
 public class WarbandSkillsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Bands = 635, Redblade = 19007, Mutewind = 19993, Brinerot = 20051, Many = 100_000_000;
     const string Forge = "RedbladeForgePlayer", Tempest = "MutewindTempestPlayer", Conduit = "BrinerotConduitPlayer";
 
@@ -134,7 +134,8 @@ public class WarbandSkillsPoe2Tests
         int stacks = s.RedbladeForged;
         Assert.InRange(stacks, 3, 5);     // one every 0.6 s of the time since the throw
         var with = Use(s, MaceStrike(s, 0, 5, 0), t, t + 1.2);
-        int strike = plain.Sum(h => h.Damage), blow = Use(far, Strike(far, 0, 5, 0), a + 2, a + 3.2).Sum(h => h.Damage);
+        int strike = plain.Sum(h => h.Damage);
+        double blow = PlainAttackPoe2.Weapon(far, Use(far, Strike(far, 0, 5, 0), a + 2, a + 3.2).Sum(h => h.Damage));
         Assert.Equal(strike + blow * multiplier, with.Sum(h => h.Damage), blow * 0.02);   // the flare comes with the blow
         for (double x = t + 1.2; x < 10; x += 0.05) s.Tick(x);
         Assert.Equal(10, s.RedbladeForged);
@@ -152,7 +153,7 @@ public class WarbandSkillsPoe2Tests
         var (off, _, b) = Thrown(Forge, level, [], (290, 200), Mace, (214, 200));
         int slam = Use(off, Slam(12, 0), b, b + 2.5).Sum(h => h.Damage);
         var (far, _, a) = Thrown(Forge, level, [], (290, 200), Mace, (205, 200));
-        int blow = Use(far, Strike(far, 0, 5, 0), a, a + 1.2)[0].Damage;
+        double blow = PlainAttackPoe2.Weapon(far, Use(far, Strike(far, 0, 5, 0), a, a + 1.2)[0].Damage);
         Assert.Equal(slam + blow * multiplier, hits.Sum(h => h.Damage), blow * 0.03);
     }
 
@@ -224,7 +225,7 @@ public class WarbandSkillsPoe2Tests
         var with = Use(s, Strike(s, 0, 50, 0), t, t + 2);
         Assert.Single(plain);
         var (far, _, b) = Thrown(Tempest, 90, [], (290, 200), Mace, (205, 200));
-        int blow = Use(far, Strike(far, 0, 5, 0), b, b + 1.2).Sum(h => h.Damage);
+        double blow = PlainAttackPoe2.Weapon(far, Use(far, Strike(far, 0, 5, 0), b, b + 1.2).Sum(h => h.Damage));
         // The copy deals what the arrow does, and the burst comes where it ends: at the enemy it hits.
         Assert.Equal(plain[0].Damage + blow * 3.26, with.Sum(h => h.Damage), blow * 0.03);
         Assert.Equal(9, s.ThrownWeapons[0].Left);
@@ -244,7 +245,7 @@ public class WarbandSkillsPoe2Tests
         var burst = Assert.Single(hits);
         Assert.Equal(8, s.ThrownWeapons[0].Left);           // "Slamming the Tempest counts as 2 Hits"
         var (far, _, a) = Thrown(Tempest, level, [], (290, 200), Mace, (205, 200));
-        int blow = Use(far, Strike(far, 0, 5, 0), a, a + 1.2)[0].Damage;
+        double blow = PlainAttackPoe2.Weapon(far, Use(far, Strike(far, 0, 5, 0), a, a + 1.2)[0].Damage);
         Assert.Equal(blow * multiplier, burst.Damage, blow * 0.03 + 1);
     }
 

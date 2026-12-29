@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Armour break with the real gem data (InstanceSessionPoe2.ArmourBreak.cs).</summary>
 public class ArmourBreakPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     [Theory]
     [InlineData(100, 0, 0, 0, 100)]

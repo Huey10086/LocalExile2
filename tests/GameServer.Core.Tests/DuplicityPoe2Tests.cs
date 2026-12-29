@@ -27,6 +27,18 @@ public class DuplicityPoe2Tests
         return before - s.PlayerLife - s.PlayerEnergyShield;
     }
 
+    // The scene's blow is baited as a monster's is.
+    [Fact]
+    public void A_blow_takes_the_bait()
+    {
+        if (!Ready) return;
+        var s = Channelled(20, Still(212, 200));
+        int life = s.PlayerLife;
+        Assert.True(s.Arrange("hurt", 2, "10").Result.Ok);
+        Assert.Equal(life, s.PlayerLife);
+        Assert.True(s.InStealth);
+    }
+
     [Theory]
     [Trait("Confirms", Duplicity)]
     [InlineData(1, 20, 0.65)]
@@ -125,6 +137,54 @@ public class DuplicityPoe2Tests
         Struck(s, 2, damage: 60);
         object poise = Field(s, "_playerPoise");
         Assert.Equal(8, (double)poise.GetType().GetField("NoDecayUntil")!.GetValue(poise)!, 0.05);
+    }
+
+    // movement_speed_+%_final_while_performing_action -50, 160 a second there and back: a use takes half a second, the key is held for one.
+    [Fact]
+    public void The_walk_is_slow_until_the_key_is_let_go()
+    {
+        if (!Ready) return;
+        var s = Channelled(20, Still(240, 200));
+        Assert.Equal(0.5, s.Walk.Pace!.At(2), 3);
+        s.Handle(Release, 2.1);
+        Run(s, 2.1, 2.6);
+        Assert.Equal(1, s.Walk.Pace?.At(2.6) ?? 1, 3);
+    }
+
+    // always_light_stun, as the trainer's effects tell it.
+    [Fact]
+    public void The_Shades_strike_stuns_lightly()
+    {
+        if (!Ready) return;
+        var s = Channelled(20, Still(212, 200));
+        s.StunMessages = true;
+        Struck(s, 2, damage: 60);
+        string Told(double now) => System.Text.Json.JsonSerializer.Serialize(s.Arrange("effects", now).Result.Data);
+        Assert.DoesNotContain("light_stunned", Told(2.01));
+        // The Shade stands in the same list with the life it has, and the blow it took for her is in her own stun bar.
+        Assert.Contains($"\"kind\":\"shade\",\"on\":{s.Shades(2.01)[0].Id},", Told(2.01));
+        Assert.Contains($"\"left\":{s.Shades(2.01)[0].Life},", Told(2.01));
+        double bar = (double)WornStats.Call(s, "OwnStunBuildup", 2.01)!;
+        Assert.True(bar > 0);
+        Run(s, 2.02, 2.2);
+        Assert.Contains("light_stunned", Told(2.2));
+        Assert.DoesNotContain("heavy_stunned", Told(2.2));
+    }
+
+    // GrantedEffectQualityStats: shade_maximum_life_+% 3 for each percent; the blow of 5 is the Shade's.
+    [Theory]
+    [InlineData(0, 1533)]
+    [InlineData(20, 1533 * 1.6)]
+    public void The_gems_quality_gives_the_Shade_life(int quality, double life)
+    {
+        if (!Ready) return;
+        string dagger = Base(Gem(Duplicity).Weapons![0]);
+        var s = Fight(Duplicity, 20, [Still(212, 200)], CharacterClass.Shadow, [dagger, dagger]);
+        Assert.True(s.Arrange("quality", 0.5, "0", quality.ToString()).Result.Ok);
+        s.Handle(PresetWorldPoe2.UseAt(Slot(), 10, 0), 1);
+        Run(s, 1.02, 2);
+        Assert.Equal(0, Struck(s, 2));
+        Assert.InRange(Assert.Single(s.Shades(2)).Life, (int)life - 5, (int)life - 1);
     }
 
     // The Shade that the hit ends does not strike.

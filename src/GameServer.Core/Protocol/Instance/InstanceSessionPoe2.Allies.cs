@@ -44,7 +44,7 @@ public sealed partial class InstanceSessionPoe2
 
     private bool InPresence(Minion m, double now) => Distance(MinionCell(m, now), Walk.Look(now)) <= PresenceCells();
 
-    private bool InBanner(Minion m, double now) => _banner is { } b && now < b.Until && Distance(MinionCell(m, now), b.Cell) <= b.Radius;
+    private bool InBanner(Minion m, double now) => _banner is { } b && now < b.Until && !AurasSpareAllies && Distance(MinionCell(m, now), b.Cell) <= b.Radius;
 
     /// <summary>What the player's auras, banner and modifiers for allies add to a stat of this one.</summary>
     private int AllyStat(Minion m, string stat, double now)
@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         int sum = PresenceNames.GetValueOrDefault(stat) is { } name ? PresenceStat(m, name, now) : 0;
         sum += (m.Tamed?[stat] ?? 0) + TamedAuraOn(m, stat, now);
         if (stat == "critical_strike_chance_+%") sum += HolyRareStat(m, now, stat);
-        if (_presenceAuras.Length > 0 && InPresence(m, now)) sum += _presenceAuras.Where(a => a.Id == stat).Sum(a => a.Value);
+        if (_presenceAuras.Length > 0 && !AurasSpareAllies && InPresence(m, now)) sum += _presenceAuras.Where(a => a.Id == stat).Sum(a => a.Value);
         if (_banner is { } banner && InBanner(m, now)) sum += banner.Stats.Where(s => s.Id == stat).Sum(s => s.Value);
         if (_carried.Count > 0) sum += CarriedOver(m, now).SelectMany(b => b.Stats).Where(s => s.Id == stat).Sum(s => s.Value);
         return sum;
@@ -66,7 +66,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- A hit on an ally ----
 
-    private static readonly (Poe2DamageType Type, string Stat, string Minion)[] AllyResistances =
+    internal static readonly (Poe2DamageType Type, string Stat, string Minion)[] AllyResistances =
     [
         (Poe2DamageType.Fire, "base_fire_damage_resistance_%", "minion_fire_damage_resistance_%"),
         (Poe2DamageType.Cold, "base_cold_damage_resistance_%", "minion_cold_damage_resistance_%"),
@@ -120,9 +120,16 @@ public sealed partial class InstanceSessionPoe2
     // The life a monster's hit takes from an ally; null: it evades or blocks it. Its energy shield is already less.
     private int? AllyTakes(Minion m, int monster, Poe2Monsters.Attack attack, int damage, double now)
     {
+        m.Evaded = false;
         if (!CombatRules) return damage;
-        if (AllyEvasion(m, now) is > 0 and var evasion && _monsters[monster].LevelStats?.Accuracy is > 0 and var accuracy
-            && CombatRandom.NextDouble() >= Poe2OffenceCalc.HitChance(accuracy, (int)Math.Round(evasion, MidpointRounding.AwayFromZero), againstPlayer: true)) return null;
+        if (AllyEvasion(m, now) is > 0 and var evasion && _monsters[monster].LevelStats?.Accuracy is > 0 and var accuracy)
+        {
+            double chance = Poe2OffenceCalc.HitChance(accuracy, (int)Math.Round(evasion, MidpointRounding.AwayFromZero), againstPlayer: true);
+            // The client counts it for a minion as for the player, by the minion's own object id (0x14232ede0; the chance of is_player_minion is the player's, 0x142bac350).
+            bool landed = EvasionAsClient && attack.Sequence is { } action && action != NoActionSequence
+                ? m.Evasion.Hits((int)(chance * 100), now, CombatRandom, World.EvasionEntropy.ClientStart(m.Id, action)) : CombatRandom.NextDouble() < chance;
+            if (m.Evaded = !landed) return null;
+        }
         if (SquireBlock(m) is > 0 and var block && CombatRandom.Next(100) < block) return null;
         if (MonsterCriticals && HitTypes.CriticalChance(_monsters[monster].VarietyId, attack.Projectile is not null, attack.Effect) is > 0 and var critical
             && CombatRandom.NextDouble() * Poe2OffenceCalc.MaxCriticalChance < Poe2OffenceCalc.CriticalChance(critical, 0, ModAndAuraStat(monster, "critical_strike_chance_+%"), 0))
@@ -135,7 +142,7 @@ public sealed partial class InstanceSessionPoe2
         damage = (int)Math.Round(damage * (1 + MinionShock(m, now)), MidpointRounding.AwayFromZero);
         double other = 0, chaos = 0;
         (m.HitRaw, m.HitLanded) = (default, default);
-        foreach (var part in HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null, attack.Effect).Split(damage))
+        foreach (var part in (attack.HitProfile ?? HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null, attack.Effect)).Split(damage))
         {
             // "Minions take {0}% of Physical Damage as Lightning Damage".
             double shifted = part.Type == Poe2DamageType.Physical && m.TotemRadius <= 0 ? part.Amount * Math.Min(100, PassiveStat("minion_physical_hit_and_dot_damage_%_taken_as_lightning")) / 100.0 : 0;
@@ -226,7 +233,7 @@ public sealed partial class InstanceSessionPoe2
     // The auras' and the banner's stats on this one that the client has a key for.
     private (uint Key, int Value)[] AllyStatsTold(Minion m, double now)
     {
-        var all = InPresence(m, now) ? _presenceAuras.AsEnumerable() : [];
+        var all = InPresence(m, now) && !AurasSpareAllies ? _presenceAuras.AsEnumerable() : [];
         if (_banner is { } banner && InBanner(m, now)) all = all.Concat(banner.Stats);
         if (_carried.Count > 0) all = all.Concat(CarriedOver(m, now).SelectMany(b => b.Stats));
         var told = all.Select(s => (s.Key, s.Value));
@@ -264,7 +271,8 @@ public sealed partial class InstanceSessionPoe2
             * (supports?.CriticalChanceMore ?? 1) * blindside.Chance
             + MonsterCriticalWeakness(i, now);
         int bonus = Poe2OffenceCalc.CriticalBonus(Poe2CombatRules.PlayerMinionCriticalBonus, 0,
-            OwnStat(m, "minion_critical_strike_multiplier_+") + AllyStat(m, "base_critical_strike_multiplier_+", now) + SquireStat(m, "base_critical_strike_multiplier_+") + (supports?.Stat("base_critical_strike_multiplier_+") ?? 0) + ownBonus + hard, 0);
+            OwnStat(m, "minion_critical_strike_multiplier_+") + AllyStat(m, "base_critical_strike_multiplier_+", now) + SquireStat(m, "base_critical_strike_multiplier_+") + (supports?.Stat("base_critical_strike_multiplier_+") ?? 0) + ownBonus + hard,
+            supports is null ? 0 : (int)Math.Round(((1 + supports.Stat(SkillModifiers.PinpointBonus) / 100.0) * (1 + supports.Stat(SkillModifiers.OverextendBonus) / 100.0) - 1) * 100));
         bonus = CriticalBonusOn(i, (int)Math.Round(bonus * blindside.Bonus, MidpointRounding.AwayFromZero));
         bool critical = CombatRandom.NextDouble() * 100 < chance;
         measure?.Emit("monster_critical", now, m.Id, MonsterId(i), new { chance_percent = chance, bonus, critical }, m.SkillId);

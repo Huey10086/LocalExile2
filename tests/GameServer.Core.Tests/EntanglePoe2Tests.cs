@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 public class EntanglePoe2Tests
 {
     const string Gem = "EntanglePlayer";
-    const double Cell = 10 / 10.87;     // cells in a unit of radius
+    const double Cell = 1;     // cells in a unit of radius
     const int Much = 1_000_000_000;
 
     static InstanceSessionPoe2 World(int level, params Poe2Monster[] monsters)

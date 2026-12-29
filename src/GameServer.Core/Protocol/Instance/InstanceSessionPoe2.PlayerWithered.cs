@@ -12,7 +12,7 @@ public sealed partial class InstanceSessionPoe2
 {
     public const double MonsterWitherSeconds = 2;
     private const string WitheredBuff = "withered";
-    private static readonly (Poe2DamageType Type, string Buff, string Stat)[] PlayerExposure =
+    internal static readonly (Poe2DamageType Type, string Buff, string Stat)[] PlayerExposure =
     [
         (Poe2DamageType.Fire, "exposure_fire", "exposure_-_to_total_fire_resistance"), (Poe2DamageType.Cold, "exposure_cold", "exposure_-_to_total_cold_resistance"),
         (Poe2DamageType.Lightning, "exposure_lightning", "exposure_-_to_total_lightning_resistance"),

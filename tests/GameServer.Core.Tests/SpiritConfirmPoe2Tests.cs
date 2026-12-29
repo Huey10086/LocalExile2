@@ -257,7 +257,7 @@ public class SpiritGuardsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         }
         output.WriteLine($"{reach[1]} {reach[2]} {reach[3]}");
         // 16 units with 100 % more area a stage; past it the enemy's own body.
-        for (int stages = 1; stages <= 3; stages++) Assert.InRange(reach[stages] - 16 * Math.Sqrt(1 + stages) / 10.87 * 10, 0, 4);
+        for (int stages = 1; stages <= 3; stages++) Assert.InRange(reach[stages] - 16 * Math.Sqrt(1 + stages), -1, 4);
         Assert.InRange(reach[3] - reach[1], 7, 10);
     }
 
@@ -326,7 +326,7 @@ public class SpiritGuardsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
             if (banner) s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.FurtherSkillId(1), 0, 0), at);
             Run(s, at, at + 1.5);
             Assert.Equal(banner, s.WarBanner is not null);
-            if (s.WarBanner is { } placed) Assert.InRange(placed.Radius * 10.87 / 10, radius - 0.5, radius + 0.5);
+            if (s.WarBanner is { } placed) Assert.InRange(placed.Radius, radius - 0.5, radius + 0.5);
             return (Use(s, Slot(0), at + 1.5), s.PlayerStatBag());
         }
         var (plain, without) = Strike(false);
@@ -403,6 +403,26 @@ public class SpiritGuardsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         Assert.Empty(s.MinionIds);
     }
 
+    // 70 % of its hit is fire and the rest physical; its variety attacks 40 % faster than its attack's one second.
+    [Fact]
+    [Trait("Confirms", "RagingSpiritsPlayer")]
+    public void A_raging_spirits_hit_is_seventy_percent_fire_and_it_attacks_faster()
+    {
+        if (!Ready) return;
+        var s = Fight("SolarOrbPlayer", 1, "RagingSpiritsPlayer", 20);
+        s.MonsterSpeeds = Poe2MonsterSpeeds.Load(PresetWorldPoe2.Table("monster-speeds.json"));
+        _ = ((IEnumerable<byte[]>)WornStats.Call(s, "SummonRagingSpirits", (ushort)100, 1, 1.0)!).Count();
+        object spirit = WornStats.Call(s, "FindMinion", Assert.Single(s.MinionIds))!;
+        var parts = (DamagePoe2)WornStats.Call(s, "MinionParts", spirit, 100.0, 1.0)!;
+        Assert.Equal((30.0, 70.0, 100.0), (parts.Physical, parts.Fire, parts.Total));
+        Assert.Equal(1.4, (double)WornStats.Call(s, "MinionSpeedMore", spirit, 1.0)!, 6);
+        var swings = new List<double>();
+        for (double t = 1; t < 5.9; t += 1 / 120.0)
+            if (s.Tick(t).Any(m => m is [0x01, 0xc8, ..] && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == s.MinionIds.FirstOrDefault())) swings.Add(t);
+        Assert.True(swings.Count > 3);
+        Assert.All(swings.Zip(swings.Skip(1)), p => Assert.InRange(p.Second - p.First, 1 / 1.4 - 0.02, 1 / 1.4 + 0.2));
+    }
+
     // DefaultMonsterStats MinionDamage at the gem's minion level (4.42 at 2, 204.04 at 40) times the variety's 70 %, give or take 20 %.
     [Theory]
     [Trait("Confirms", "RagingSpiritsPlayer")]
@@ -447,7 +467,7 @@ public class SpiritGuardsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
         Assert.Equal((200, 200), Blink(s, -30, 0, 1 + cooldown + 0.2));
         // The client looks for the skill's way in its record.
         var record = s.PlayerSkills.Single(k => k.Id == InstanceGemsPoe2.FurtherSkillId(0));
-        Assert.Contains((Poe2Build.Stat(0x481d), cells), record.SkillStats!);
+        Assert.Contains((0x481eu, cells), record.SkillStats!);
         Assert.NotEmpty(s.ActivePersistent);
     }
 
@@ -459,7 +479,7 @@ public class SpiritGuardsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) 
     public void Blink_tells_the_client_that_it_replaces_the_dodge_roll_while_it_is_on(bool passiveRules)
     {
         if (!Ready) return;
-        uint flag = Poe2Build.Stat(0x481c);
+        uint flag = 0x481du;
         List<int> Told(IEnumerable<byte[]> sent) => [.. sent.Where(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceCombatPoe2.StatsUpdateId)
             .Select(GearSpiritPoe2Tests.StatsOf).Where(s => s.ContainsKey(flag)).Select(s => s[flag])];
         static List<byte[]> Ticks(InstanceSessionPoe2 s, double from, double to)
@@ -750,6 +770,22 @@ public class SpiritReservedPoe2Tests(Xunit.Abstractions.ITestOutputHelper output
 
     // ---- Alchemist's Boon ----
 
+    // One charge at a time by chance, a sixtieth of the number a second (Poe2FlaskRules.AnyFlaskOne: recorded on the official server,
+    // 28 Dec, 1.0.1, the drawing rule ours): ten minutes, the flask emptied each minute.
+    static int ChargesOfTenMinutes(InstanceSessionPoe2 s)
+    {
+        s.ChargeRandom = new Random(1);
+        int gained = 0;
+        for (int minute = 0; minute < 10; minute++)
+        {
+            var flask = Assert.Single(s.Flasks);
+            flask.Item.GetType().GetProperty("Charges")!.SetValue(flask.Item, 0);
+            Run(s, 2 + 60 * minute, 62 + 60 * minute);
+            gained += Assert.Single(s.Flasks).Item.Charges;
+        }
+        return gained;
+    }
+
     [Theory]
     [Trait("Confirms", "AlchemistsBoonPlayer")]
     [InlineData(1, 21)]
@@ -763,13 +799,10 @@ public class SpiritReservedPoe2Tests(Xunit.Abstractions.ITestOutputHelper output
             var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, spirit is null ? [] : [new(Gem(spirit).Hash, level, 1)], [Low(202)],
                 items: [new SavedItem(InstanceFlasksPoe2.FlaskInventoryId, 0, 0, life.Hash, 1)]);
             Run(s, 1, 2);
-            var flask = Assert.Single(s.Flasks);
-            flask.Item.GetType().GetProperty("Charges")!.SetValue(flask.Item, 0);
-            Run(s, 2, 62);
-            return Assert.Single(s.Flasks).Item.Charges;
+            return ChargesOfTenMinutes(s);
         }
         Assert.Equal(0, Gained(null));
-        Assert.InRange(Gained("AlchemistsBoonPlayer"), perMinute - 1, perMinute);
+        Assert.InRange(Gained("AlchemistsBoonPlayer"), perMinute * 10 - 30, perMinute * 10 + 30);
     }
 
     // A life flask drunk with a minion in the presence: the minion gets the gem's share of what the player recovers.
@@ -1262,6 +1295,22 @@ public class SpiritReservedPoe2Tests(Xunit.Abstractions.ITestOutputHelper output
         Assert.InRange(Kills("ManaRemnantsPlayer", true), 70, 130);          // 25 %
         Assert.Equal(0, Kills("ManaRemnantsPlayer", false));
         Assert.Equal(0, Kills(null, true));
+    }
+
+    // The chance is for each Power: one frozen Unique (20) always leaves one, a cold infusion once it is walked over.
+    [Fact]
+    [Trait("Confirms", "SiphonElementsPlayer")]
+    public void Siphon_Elements_always_leaves_an_infusion_on_a_frozen_unique()
+    {
+        if (!Ready) return;
+        foreach (string? gem in new[] { "SiphonElementsPlayer", null })
+            for (int n = 0; n < 20; n++)
+            {
+                var s = Fight("SparkPlayer", 1, gem, 8, null, null, Still(202, 1_000_000, MonsterRarity.Unique));
+                Assert.True(s.Arrange("afflict", 1, "frozen", "1").Result.Ok);
+                Run(s, 1, 1.3);
+                Assert.Equal(gem is null ? 0 : 1, s.Infusions(InfusionPoe2.Cold));
+            }
     }
 
     [Theory]

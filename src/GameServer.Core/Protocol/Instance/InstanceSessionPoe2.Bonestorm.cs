@@ -59,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
         double now = release.Now;
         var first = channel.Def.First;
         var explosion = channel.Def.Explosion!;
-        List<byte[]> sent = [.. ConsumeCharges(ChargeTypePoe2.Power, int.MaxValue, now, out int charges, GemModifiers(channel.SkillId).Stat(KeepsCharges))];
+        List<byte[]> sent = [.. ConsumeCharges(ChargeTypePoe2.Power, MayTake(channel.SkillId, int.MaxValue), now, out int charges, GemModifiers(channel.SkillId).Stat(KeepsCharges))];
         int units = explosion.Radius + (charges > 0 ? explosion.Stat("bone_spear_power_charged_aoe_+") : 0);
         double wider = 1 + Math.Max(0, charges - 1) * explosion.Stat("bone_spear_power_charged_aoe_+%_final_per_additional_power_charge") / 100.0;
         var from = Walk.Cell(now);

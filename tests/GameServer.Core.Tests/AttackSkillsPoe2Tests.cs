@@ -7,8 +7,14 @@ namespace GameServer.Core.Tests;
 /// <summary>Player attack skills from their gems' data (K2, InstanceSessionPoe2.Attacks.cs): the shape each attack takes,
 /// its attack speed and damage, projectiles with pierce and splash, a jump, the crossbow's ammo, the weapon requirement
 /// and the stun the hits build up.</summary>
-public class AttackSkillsPoe2Tests
+[Collection(SharedState.Name)]
+public sealed class AttackSkillsPoe2Tests : IDisposable
 {
+    // Its shots leave and land at their own times here, not at the beats after them (ArrowArrivalPoe2Tests).
+    readonly bool _onBeats = InstanceSessionPoe2.ArrowsOnBeats;
+    public AttackSkillsPoe2Tests() => InstanceSessionPoe2.ArrowsOnBeats = false;
+    public void Dispose() => InstanceSessionPoe2.ArrowsOnBeats = _onBeats;
+
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
     static readonly uint GemId = InstanceGemsPoe2.FirstGemSkillId;
@@ -131,7 +137,7 @@ public class AttackSkillsPoe2Tests
         Assert.Equal(["01C8"], Ids(session.Handle(UseOn(GemId, session.MonsterId(0), 201, 200), 0)));
         // 690 ms at 60 % speed: 1150 ms, the hit at half.
         Assert.DoesNotContain("01CF", Ids(session.Tick(0.5)));
-        var hit = Ids(session.Tick(0.6)).ToList();
+        var hit = Ids(session.Tick(0.6)).Where(id => id != "02FF").ToList();     // (02FF: the task a monster gets once with its first loss of life)
         Assert.Equal(["01CD", "01CF"], hit);
         Assert.InRange(session.MonsterLife(0), 90, 94);
         Assert.Equal(100, session.MonsterLife(1));
@@ -152,7 +158,7 @@ public class AttackSkillsPoe2Tests
     public void Lightning_arrow_strikes_the_first_monster_on_its_line_and_the_ones_round_it()
     {
         // In line at 10 cells, beside it at 12 (2 cells off), and one far off the line.
-        var session = InWorld(Bow, LightningArrow, 100, (210, 200), (212, 202), (200, 230));
+        var session = InWorld(Bow, LightningArrow, 100, (210, 200), (212, 202), (200, 232));
 
         Assert.Equal(["01C8"], Ids(session.Handle(UseAt(GemId, 20, 0), 0)));
         session.Tick(1.5);
@@ -247,7 +253,7 @@ public class AttackSkillsPoe2Tests
             Effect = new Poe2Gems.Effect(5000, "ExplosiveGrenadePlayer", 5000, "explosive_grenade", "Explosive Grenade",
                 Sets: [new Poe2Gems.StatSet("ExplosiveGrenadePlayer", ["base_is_projectile"], new Dictionary<string, int> { ["base_skill_detonation_time"] = 3000 })]),
         };
-        // One monster on the way (beyond the 2 m burst, 18.4 cells), one at the aim.
+        // One monster on the way (beyond the 2 m burst, 20 cells), one at the aim.
         var session = InWorld(Bow, grenade, 100, (210, 200), (240, 200));
         Assert.Equal(["01C8"], Ids(session.Handle(UseAt(GemId, 40, 0), 0)));
         session.Handle(Release, 0);

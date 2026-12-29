@@ -16,7 +16,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Heavy stuns: the stunning skill's supports (Enduring Impact: <c>chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%</c>,
 /// <c>gain_x_endurance_charges_on_heavy_stunning_unique_enemy</c>) and the passive
 /// <c>gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy</c>; a stun by Wing Blast
-/// (<c>wing_blast_chance_to_gain_power_charge_on_stun_%</c>).</item>
+/// (<c>wing_blast_chance_to_gain_power_charge_on_stun_%</c>: "Surpassing chance to grant a Power Charge on Heavy Stun, modified by
+/// Monster Power").</item>
 /// <item>On 1.0 both supports' chances are "Surpassing" and per monster power (<see cref="PerMonsterPower"/>): Enduring
 /// Impact's <c>surpassing_chance_x%_to_gain_endurance_charge_per_monster_power_on_heavy_stun</c>, Break Endurance's and
 /// Armour Break's <c>surpassing_chance_%_to_gain_endurance_charge_per_monster_power_on_full_armour_break</c>.</item>
@@ -102,7 +103,7 @@ public sealed partial class InstanceSessionPoe2
             if (c.Shot is { } shot && BoltOf(skillId, shot) is { } bolt) Shoots(bolt.Gem, bolt.Combat);
         }
         // So has a ballista's (InstanceSessionPoe2.Ballistas.cs): Artillery Ballista's pins.
-        if (HitDebuffs && SkillKind(skillId)?.Info.Shot is { } ballista && BoltGem(ballista, g.Gem.Quality) is { } fired) Shoots(fired, fired.At(g.Level)?.Combat);
+        if (HitDebuffs && SkillKind(skillId)?.Info.Shot is { } ballista && BoltGem(ballista, g.Gem) is { } fired) Shoots(fired, fired.At(g.Level)?.Combat);
         foreach (var (k, v) in GemModifiers(skillId).Stats) d[k] = d.GetValueOrDefault(k) + v;
         d[BagSkill] = (int)skillId;
         return d;
@@ -149,6 +150,7 @@ public sealed partial class InstanceSessionPoe2
         if (skill is not null)
         {
             if (Roll(skill.GetValueOrDefault("chance_to_gain_1_more_charge_%"))) amount++;
+            if (Roll(skill.GetValueOrDefault($"chance_to_gain_1_more_{Short(type)}_charge_%"))) amount++;   // Blood Rage's further quality
             if (Roll(skill.GetValueOrDefault("chance_to_gain_1_more_random_charge_%")))
                 return [.. GainChargesWithStats(type, amount, now, stats, OnlySkill(skill)), .. GainChargesWithStats((ChargeTypePoe2)ChargeRandom.Next(3), 1, now, stats, OnlySkill(skill))];
         }
@@ -199,7 +201,7 @@ public sealed partial class InstanceSessionPoe2
         if (_hitBy is null && GemOf(skill) is { } killer && IsMelee(killer.Gem)) GainEnergy(EnergyOnMeleeKill, PowerOf(i), skill, i, now);
         if (blow) LoadOnKillingBlow(skill, now);
         sent.AddRange(SiphonsOnKill(i));
-        sent.AddRange(FlaskChargesOnKill(rarity, stats, skillStats));
+        sent.AddRange(FlaskChargesOnKill(rarity, stats, skillStats, _monsters[i].VarietyId));
         // Tear: "On-Kill Effects caused by killing blows on Bleeding Enemies with Supported Skills occur twice" (a chance by its stat).
         // The flasks' charges of every kill are no effect of the player's.
         bool twice = blow && _hitBy is null && HasBuff(MonsterId(i), "bleeding", now) && Roll(GemModifiers(skill).Stat("on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies"));
@@ -232,6 +234,8 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(GrantOnslaught(stats.GetValueOrDefault("onslaught_buff_duration_on_kill_ms") / 1000.0, now));
             if (Roll(stats.GetValueOrDefault("chance_to_gain_onslaught_on_kill_%"))) sent.AddRange(GrantOnslaught(OnslaughtSeconds, now));   // "for 4 seconds"
             sent.AddRange(NodesOnKill(i, stats, skill, now));
+            sent.AddRange(ManaOfNecroticKill(i, stats, now));
+            TrapUsesOnKill(i, stats, now);
             sent.AddRange(ItemSkillsOnKill(i, skill, now));
             if (Roll(stats.GetValueOrDefault("chance_to_load_a_bolt_on_killing_an_enemy_%"))) LoadABolt(now);
             var (lifeOnKill, manaOnKill) = Poe2PassiveStats.OnKill(stats, _maximumLife, _maximumMana, _level, _charges.Count(ChargeTypePoe2.Frenzy, now));
@@ -267,7 +271,7 @@ public sealed partial class InstanceSessionPoe2
     // "Used when you kill a Rare or Unique enemy": before the kill's drops are worked out, so that a Golden Charm (1 s of
     // item rarity) counts for the enemy that set it off (inferred: it would do next to nothing otherwise).
     private List<byte[]> KillCharms(int i, double now) => _monsters[i].Object.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
-        ? TriggerCharms(Poe2FlaskRules.CharmTrigger.KilledRareOrUnique, now, null) : [];
+        ? TriggerCharms(Poe2FlaskRules.CharmTrigger.KilledRareOrUnique, now, null, cause: i) : [];
 
     private static int TimesOnKill(Dictionary<string, int> stats) => Poe2PassiveStats.Enabled && S(stats, "on_kill_effects_occur_twice") != 0 ? 2 : 1;
 
@@ -326,6 +330,8 @@ public sealed partial class InstanceSessionPoe2
         if (by.Shockwave is { } hit) ImpactShockwave(i, hit, now);
         sent.AddRange(RunicShockwave(i, now));
         var skill = SkillStatBag(by.Skill);
+        if (!CannotGenerate(skill, ChargeTypePoe2.Power) && PerMonsterPower(skill.GetValueOrDefault("wing_blast_chance_to_gain_power_charge_on_stun_%"), i) is > 0 and var power)
+            sent.AddRange(GainChargesWithStats(ChargeTypePoe2.Power, power, now, null, skill));
         if (CannotGenerate(skill, ChargeTypePoe2.Endurance)) return sent;
         var stats = PlayerStatBag();
         var rarity = _monsters[i].Object.Rarity;
@@ -350,16 +356,14 @@ public sealed partial class InstanceSessionPoe2
         return whole + (chance % 100 > 0 && ChargeRandom.NextDouble() * 100 < chance % 100 ? 1 : 0);
     }
 
-    // A monster newly stunned (light or heavy) by the player's skill: Wing Blast's power charge.
+    // A monster newly stunned (light or heavy) by the player's skill.
     private List<byte[]> OnMonsterStunned(int i, double now)
     {
         var by = _stunnedBy.GetValueOrDefault(i) ?? HitSource(i);
         if (by.Ally) return [];
         _stunnedEnemyAt = now;
         if (Poe2PassiveStats.TwoHandedMeleeWeapon(MainHandBase?.Wieldable ?? 0)) _stunnedTwoHandedAt = now;
-        var skill = SkillStatBag(by.Skill);
-        return !CannotGenerate(skill, ChargeTypePoe2.Power) && Roll(skill.GetValueOrDefault("wing_blast_chance_to_gain_power_charge_on_stun_%"))
-            ? [.. GainChargesWithStats(ChargeTypePoe2.Power, 1, now, null, skill)] : [];
+        return [];
     }
 
     /// <summary>The i-th monster's armour was fully broken by the player's last hit on it: the endurance charge of Break
@@ -394,7 +398,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in LowLifeOmensTick()) yield return m;
         bool stunned = _playerPoise.Stunned(now);
         if (stunned && !_playerStunSeen)
-            foreach (var m in PlayerAilmentNow(_playerPoise.HeavyStunned(now) ? PlayerAilmentPoe2.HeavyStun : PlayerAilmentPoe2.Stun, now))
+            foreach (var m in PlayerAilmentNow(_playerPoise.HeavyStunned(now) ? PlayerAilmentPoe2.HeavyStun : PlayerAilmentPoe2.Stun, now, _lastHitBy))
                 yield return m;
         _playerStunSeen = stunned;
         PlayerBloodTick(now);

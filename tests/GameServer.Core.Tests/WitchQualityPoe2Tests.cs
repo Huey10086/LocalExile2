@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 public class WitchQualityPoe2Tests
 {
     const int Big = 10_000_000;
-    const double Cells = 10 / 10.869565217391305;
+    const double Cells = 1;     // to a unit of radius
     static readonly Lazy<Poe2HitTypes> Types = new(() => Poe2HitTypes.Load(PresetWorldPoe2.Table("monster-hit-types.json")));
 
     static InstanceSessionPoe2 World(string effect, int level, int quality, IReadOnlyList<Poe2Monster> monsters, params string[] others)

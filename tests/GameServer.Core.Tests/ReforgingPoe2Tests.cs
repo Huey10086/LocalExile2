@@ -130,7 +130,7 @@ public class ReforgingPoe2Tests : SharedState
         if (!Ready) return;
         byte[] wire = [.. Hex($"0125 00 00000007 01"), .. Hex($"0118 00 00 01 00000007"), .. Hex($"0121 00 00000007 00 01"),
             .. Hex($"009D 00 00000001 00000002 00000003 00000004 00000005")];
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         Assert.Equal([new(InstanceBenchesPoe2.WellMoveId, 7, true, false), new(InstanceBenchesPoe2.ThreeToOneMoveId, 7, true, false), new(InstanceBenchesPoe2.LeagueMoveId, 7, false, false)],
             messages.Take(3).Select(m => InstanceBenchesPoe2.ReadMove(m)!.Value));
@@ -559,7 +559,7 @@ public class ReforgingPoe2Tests : SharedState
                 made++;
             }
         Assert.True(made > 0);
-        Assert.Equal(!Protocol.Poe2Build.Is101, refused > 0);      // 1.0.1 has a modifier of each bloodline for every class it names
+        Assert.False(refused > 0);      // 1.0.1 has a modifier of each bloodline for every class it names
     }
 
     [Theory]
@@ -705,12 +705,13 @@ public class ReforgingPoe2Tests : SharedState
         Assert.Empty(alone);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void A_support_gem_becomes_the_uncut_support_gem_of_its_tier_and_a_spirit_gem_one_of_at_least_4()
+    public void A_support_gem_becomes_the_uncut_support_gem_of_its_tier_and_a_spirit_gem_one_of_at_least_4(int part, int parts)
     {
         if (!Ready || CraftingData.UncutGold.Count == 0) return;
-        foreach (var gem in PresetWorldPoe2.Gems.Gems.Where(g => g.Kind != Poe2Gems.SkillKind && ItemWorldPoe2.Types.Values.Any(t => t.Hash == g.Hash)))
+        foreach (var gem in InPartsAttribute.Of(PresetWorldPoe2.Gems.Gems.Where(g => g.Kind != Poe2Gems.SkillKind && ItemWorldPoe2.Types.Values.Any(t => t.Hash == g.Hash)), part, parts))
         {
             int lowest = gem.CraftingLevel >= 0 ? gem.CraftingLevel : gem.SupportData?.CraftingLevel ?? 0;
             if (Reshaper(1_000_000, null, LooseGem(gem, 1)) is not { } session) return;

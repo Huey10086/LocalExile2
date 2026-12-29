@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// play with the node and without it.</summary>
 public class InfiltratorPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Forge = 15622, Leylines = 53147, Remnants = 51605, Runes = 9043, Fragments = 53928, Heist = 42151, Prototype = 42117,
         Labyrinth = 38263, Workshop = 29322, NoTrace = 52001, Many = 100_000_000;
     const string Zombie = "Metadata/Monsters/Zombies/CourtGuardZombieUnarmed";
@@ -140,7 +140,7 @@ public class InfiltratorPoe2Tests
         Assert.Empty(World(level, [Poe2Passives.Encode(Forge, Leylines)], []).Leylines);       // none without ward
         Ward(s, 50_000, 100_000);
         SeeLeylines(s, 10.1);
-        Assert.All(s.Leylines, a => Assert.All(s.Leylines, b => Assert.True(a == b || Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2)) >= 20 * 0.92 - 1)));
+        Assert.All(s.Leylines, a => Assert.All(s.Leylines, b => Assert.True(a == b || Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2)) >= 20 - 1)));
         var on = s.Leylines[0];
         s.Walk.Place(on.X, on.Y, 11);
         s.Tick(11);
@@ -249,7 +249,7 @@ public class InfiltratorPoe2Tests
         if (!Ready) return;
         var s = Warded(level, [Poe2Passives.Encode(Forge, Fragments)], [], (212, 200));
         Ward(s, 500);
-        int blow = Blow(s, 0.5);
+        double blow = PlainAttackPoe2.Weapon(s, Blow(s, 0.5));
         uint skill = Skill(s, "AscendancyFragmentsOfThePastPlayer");
         s.Tick(5);
         WornStats.Set(s, "_playerWard", 500);
@@ -286,7 +286,7 @@ public class InfiltratorPoe2Tests
         double t = 1.02;
         while (s.Hazards.Count == 0 && t < 4) s.Tick(t += 0.01);
         Assert.Equal(10, s.Hazards.Count);
-        Assert.All(s.Hazards, h => Assert.True(Math.Sqrt(Math.Pow(h.X - 200, 2) + Math.Pow(h.Y - 200, 2)) <= 85 * 0.92 + 2 && Math.Abs(Math.Atan2(h.Y - 200, h.X - 200)) <= 41 * Math.PI / 180));
+        Assert.All(s.Hazards, h => Assert.True(Math.Sqrt(Math.Pow(h.X - 200, 2) + Math.Pow(h.Y - 200, 2)) <= 85 + 1 && Math.Abs(Math.Atan2(h.Y - 200, h.X - 200)) <= 41 * Math.PI / 180));
         double laid = t;
         var hits = Play(s, t + 0.01, t + 3);
         Assert.NotEmpty(hits);
@@ -306,10 +306,10 @@ public class InfiltratorPoe2Tests
     public void A_hazard_that_goes_off_releases_a_cross_of_darts(int level, double multiplier)
     {
         if (!Ready) return;
-        (int Darts, int Damage, bool Maimed, bool Poisoned, int Blow, InstanceSessionPoe2 S) With(params int[] nodes)
+        (int Darts, int Damage, bool Maimed, bool Poisoned, double Blow, InstanceSessionPoe2 S) With(params int[] nodes)
         {
             var s = World(level, nodes, [], (212, 200));
-            int blow = Blow(s, 0.5);
+            double blow = PlainAttackPoe2.Weapon(s, Blow(s, 0.5));
             int life = s.MonsterLife(0), darts = Projectiles(s);
             WornStats.Call(s, "ReleaseDarts", (195, 200), 5.0);
             darts = Projectiles(s) - darts;
@@ -604,9 +604,9 @@ public class InfiltratorPoe2Tests
         int own = InstanceSessionPoe2.GrantedGemLevel(level);
         double Share(int set) => 1 + gem.At(own)!.Combat!.Sets!.First(x => x.Set == set).Multiplier / 10000.0;
         var alone = World(level, [Perfection], [], (212, 200));
-        int blow = Blow(alone, 0.5);
+        double blow = PlainAttackPoe2.Weapon(alone, Blow(alone, 0.5));
         var one = Fire();
-        Assert.Equal(Share(1), one.Hit / (double)blow, 0.01);
+        Assert.Equal(Share(1), one.Hit / blow, 0.01);
         Assert.Equal((2.0, 3.0), (Math.Round(Fire(2).Hit / (double)one.Hit, 2), Math.Round(Fire(3).Hit / (double)one.Hit, 2)));
         Assert.Equal(1.5, Fire(spectral: true).Hit / (double)one.Hit, 0.01);
         var electrified = Fire(electrified: true);

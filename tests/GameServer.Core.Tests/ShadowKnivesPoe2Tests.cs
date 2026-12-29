@@ -161,7 +161,7 @@ public class ShadowKnivesPoe2Tests
         if (!Ready) return;
         var s = World(effect, 1, dual);
         s.Tick(0.1);
-        Assert.Equal(permyriad, s.PlayerSkills.First(k => k.Id == Slot()).SkillStats?.FirstOrDefault(k => k.Key == Protocol.Poe2Build.Stat(0x60cc)).Value ?? 0);
+        Assert.Equal(permyriad, s.PlayerSkills.First(k => k.Id == Slot()).SkillStats?.FirstOrDefault(k => k.Key == 0x60cfu).Value ?? 0);
     }
 
     // "When Ambushing, throws additional knives based on the amount of Darkness expended": one for each.

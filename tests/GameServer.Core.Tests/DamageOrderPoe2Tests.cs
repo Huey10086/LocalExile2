@@ -51,7 +51,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void An_increase_with_a_condition_is_in_the_one_sum_when_the_hit_meets_it()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         // As above without increases: 59.67 to 84.24; physical 20 % = 11.934 to 16.848, lightning 80 % = 47.736 to 67.392.
         string archer = Archer(27, Mod(49237, 11, 15));
         // 50 % increased Projectile Damage: x 1.5 = 17.90 to 25.27 and 71.60 to 101.09.
@@ -71,7 +71,7 @@ public class DamageOrderPoe2Tests
     public void An_increase_with_two_handed_weapons_counts_by_the_held_weapon()
     {
         int Of(string name, params (string Stat, int Value)[] stats) =>
-            new Poe2OffenceStats(n => stats.FirstOrDefault(s => s.Stat == n).Value, build100: true)[name];
+            new Poe2OffenceStats(n => stats.FirstOrDefault(s => s.Stat == n).Value)[name];
         foreach (var (total, input) in new[] { ("virtual_main_hand_accuracy_rating_+%", "two_handed_melee_accuracy_rating_+%"),
             ("combined_main_hand_attack_cold_damage_+%", "two_handed_melee_cold_damage_+%"), ("combined_main_hand_attack_all_damage_+%", "damage_+%_with_two_handed_melee_weapons") })
         {
@@ -94,7 +94,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void The_level_88_Deadeyes_arrow_is_what_its_items_gems_and_passives_come_to()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var (session, _) = PresetWorldPoe2.Made(PresetWorldPoe2.Preset, 88);
         string Hit() => BuildPresetPoe2Tests.Sheet(session).GetProperty("skills").EnumerateArray().First(k => k.GetProperty("name").GetString() == "Lightning Arrow")
             .GetProperty("damage").GetProperty("LightningArrowPlayer").GetString()!;
@@ -121,7 +121,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Damage_gained_by_a_support_adds_to_the_players_and_takes_its_own_types_increases()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         // As above: 59.67 to 84.24, physical 11.934 to 16.848, lightning 47.736 to 67.392. Fire Attunement: 25 % gained as fire =
         // 14.92 to 21.06, and 50 % less lightning = 23.87 to 33.70.
         string archer = Archer(27, Mod(49237, 11, 15), supports: FireAttunement);
@@ -167,7 +167,7 @@ public class DamageOrderPoe2Tests
     [InlineData(1470, true, 183, 184)]
     public void A_physical_spell_meets_the_monsters_armour(int armour, bool broken, int low, int high)
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         List<Poe2Monster> monsters = [new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
             new MonsterObjectPoe2(206, 200, 1_000_000, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Normal }) { LevelStats = new(60, 1000, 0, 0, 0, 0, armour) }];
         var unearth = PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Unearth");
@@ -185,7 +185,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_supports_critical_damage_bonus_and_chance_both_count()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var support = PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Supercritical");
         uint arrow = InstanceGemsPoe2.GemSkillId(0);
         InstanceSessionPoe2 With(string supports) => PresetWorldPoe2.Made(Archer(27, "", supports: supports), 88).Session;
@@ -207,7 +207,7 @@ public class DamageOrderPoe2Tests
     [InlineData("Shield Wall", 5)]
     public void An_attack_with_its_own_weapon_values_has_their_critical_chance(string name, double chance)
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
         var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Ranger, [new SavedGem(gem.Hash, 20, 0)], []);
         Assert.Equal(chance, s.PlayerAttackCriticalChance(InstanceGemsPoe2.GemSkillId(0), 1), 6);
@@ -285,20 +285,20 @@ public class DamageOrderPoe2Tests
         return 100000 - (int)s.MonsterLife(0);
     }
 
-    // A weapon's own attack is an attack skill like a gem's (Mace Strike, 100 % of the weapon): the same sums apply.
+    // A weapon's own attack is an attack skill like a gem's (Mace Strike, of the weapon what its level gives): the same sums apply.
     [Fact]
     public void A_weapons_own_attack_takes_the_increases_and_the_added_damage()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         int low = PresetWorldPoe2.Items["Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1"].Weapon!.MinimumDamage;
-        Assert.Equal(low, Club());
+        Assert.Equal(PlainAttackPoe2.Of(low), Club());
         // Attack, melee and physical damage are one sum: 1 + 0.5 + 0.3 + 0.2 = 2 (1.5 x 1.3 x 1.2 would be 2.34).
-        Assert.Equal(2 * low, Club(("attack_damage_+%", 50), ("melee_damage_+%", 30), ("physical_damage_+%", 20)));
+        Assert.Equal(PlainAttackPoe2.Of(2 * low), Club(("attack_damage_+%", 50), ("melee_damage_+%", 30), ("physical_damage_+%", 20)));
         // "Adds 10 Physical and 5 Fire Damage to Attacks" with 100 % increased Fire Damage: low + 10 + 5 x 2.
-        Assert.Equal(low + 10 + 10, Club(("attack_minimum_added_physical_damage", 10), ("attack_maximum_added_physical_damage", 10),
+        Assert.Equal(PlainAttackPoe2.Of(low + 10) + PlainAttackPoe2.Of(5 * 2), Club(("attack_minimum_added_physical_damage", 10), ("attack_maximum_added_physical_damage", 10),
             ("attack_minimum_added_fire_damage", 5), ("attack_maximum_added_fire_damage", 5), ("fire_damage_+%", 100)));
         // A projectile's increase is not this hit's.
-        Assert.Equal(low, Club(("projectile_damage_+%", 100)));
+        Assert.Equal(PlainAttackPoe2.Of(low), Club(("projectile_damage_+%", 100)));
     }
 
     // What the club's swing takes after Infernal Cry of level 1 (30 % as extra Fire), lowest roll, no defences.
@@ -326,20 +326,20 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Infernal_crys_extra_fire_takes_the_increases_of_fire()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
-        // The club's least damage brought to 100: 100 and 30 of it as fire.
+        if (!PresetWorldPoe2.Ready) return;
+        // The club's least damage brought to 100: 100 and 30 of it as fire, each times what the attack deals of it.
         int low = PresetWorldPoe2.Items["Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1"].Weapon!.MinimumDamage;
         (string, int)[] hundred = [("attack_minimum_added_physical_damage", 100 - low), ("attack_maximum_added_physical_damage", 100 - low)];
-        Assert.Equal(130, CryAndClub(hundred));
+        Assert.Equal(PlainAttackPoe2.Of(100) + PlainAttackPoe2.Of(30), CryAndClub(hundred));
         // 100 % increased Fire Damage: 100 + 30 x 2 = 160 (30 % more would be 130).
-        Assert.Equal(160, CryAndClub([.. hundred, ("fire_damage_+%", 100)]));
+        Assert.Equal(PlainAttackPoe2.Of(100) + PlainAttackPoe2.Of(30 * 2), CryAndClub([.. hundred, ("fire_damage_+%", 100)]));
         // 100 % increased Physical Damage is none of the fire's: 100 x 2 + 30 = 230 (30 % more would be 260).
-        Assert.Equal(230, CryAndClub([.. hundred, ("physical_damage_+%", 100)]));
+        Assert.Equal(PlainAttackPoe2.Of(200) + PlainAttackPoe2.Of(30), CryAndClub([.. hundred, ("physical_damage_+%", 100)]));
         // The player's own 20 % as extra Fire adds up with it: 100 + 100 x 50 % = 150 (1.2 x 1.3 would be 156).
-        Assert.Equal(150, CryAndClub([.. hundred, ("non_skill_base_all_damage_%_to_gain_as_fire", 20)]));
+        Assert.Equal(PlainAttackPoe2.Of(100) + PlainAttackPoe2.Of(50), CryAndClub([.. hundred, ("non_skill_base_all_damage_%_to_gain_as_fire", 20)]));
         // "50% increased Damage with Empowered Attacks" is in the one sum of both parts: 130 x 1.5 = 195; without a warcry it counts nothing.
-        Assert.Equal(195, CryAndClub([.. hundred, ("empowered_attack_damage_+%", 50)]));
-        Assert.Equal(100, Club([.. hundred, ("empowered_attack_damage_+%", 50)]));
+        Assert.Equal(PlainAttackPoe2.Of(150) + PlainAttackPoe2.Of(45), CryAndClub([.. hundred, ("empowered_attack_damage_+%", 50)]));
+        Assert.Equal(PlainAttackPoe2.Of(100), Club([.. hundred, ("empowered_attack_damage_+%", 50)]));
     }
 
     // What one Lightning Arrow of level 1 takes from a monster, with an Electrocuting Arrow's rod in it or without; the lowest roll.
@@ -372,7 +372,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Every_attack_gains_lightning_on_a_monster_with_a_rod_before_the_increases()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         // Crude Bow 6, 94 added: 100. Lightning Arrow of level 1 deals 80 % of it: 16 physical and 64 lightning.
         (string, int)[] hundred = [("attack_minimum_added_physical_damage", 94), ("attack_maximum_added_physical_damage", 94)];
         Assert.Equal(80, ArrowAtRod(false, hundred));
@@ -390,7 +390,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_bonus_for_no_critical_hit_recently_ends_with_the_first_one()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         int plain = IceNova(0.999);
         double[] hits = Novas([1, 2.5, 8], ("critical_strike_multiplier_+_if_have_not_dealt_critical_strike_recently", 50));
         // 100 % x (1 + 50 %) = 150 %: 2.5 times the hit. 1.5 s later it is 100 %, twice the hit; 5.5 s after that 150 % again.
@@ -403,7 +403,6 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Gains_that_become_cold_are_not_counted_twice()
     {
-        if (!Poe2Build.Is100) return;
         int Of(string type, params (string Id, int Value)[] more)
         {
             // 100 physical, 30 % of the damage as extra fire.
@@ -421,10 +420,9 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_bonus_at_maximum_charges_needs_the_maximum()
     {
-        if (!Poe2Build.Is100) return;
         int Critical(int charges, int maximum) => Poe2OffenceStats.Single("non_skill_physical_damage_%_to_gain_as_chaos",
             n => n switch { "non_skill_base_physical_damage_%_to_gain_as_chaos_while_at_maximum_power_charges" => 25, "current_power_charges" => charges,
-                "virtual_maximum_power_charges" => maximum, _ => 0 }, true);
+                "virtual_maximum_power_charges" => maximum, _ => 0 });
         Assert.Equal(25, Critical(3, 3));
         Assert.Equal(0, Critical(2, 3));
     }
@@ -480,29 +478,29 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Two_weapons_take_turns_with_their_own_damage()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
-        // 11 to 18 in the main hand and 19 to 25 in the off hand, each with 100 added: 111 and 119.
+        if (!PresetWorldPoe2.Ready) return;
+        // 11 to 18 in the main hand and 19 to 25 in the off hand, each with 100 added: 111 and 119, times what the attack deals of it.
         var (session, lost) = Blows(OakenClub + " + " + Warpick, Poe2StartingSkills.WeaponAttackId, 6);
-        Assert.Equal([111, 119], lost.Distinct().Order());
+        Assert.Equal([PlainAttackPoe2.Of(111), PlainAttackPoe2.Of(119)], lost.Distinct().Order());
         // The critical chance is the hand's too: 5 % and 7 %.
         Assert.Equal(5, session.PlayerAttackCriticalChance(0, 20), 3);
         Assert.Equal(7, session.PlayerAttackCriticalChance(0, 20, offHand: true), 3);
-        Assert.Equal([111], Blows(OakenClub, Poe2StartingSkills.WeaponAttackId, 3).Lost.Distinct());
+        Assert.Equal([PlainAttackPoe2.Of(111)], Blows(OakenClub, Poe2StartingSkills.WeaponAttackId, 3).Lost.Distinct());
     }
 
     // A two-handed mace build, lowest roll, no defences. The mace's 11 + 100 physical and 20 fire added = 111 and 20. "Gain 20% of Damage as
     // Extra Fire": 0.2 x 131 = 26.2, fire 46.2. Physical 1 + 0.2 (attacks) + 0.4 (two-handed) + 0.3 (melee) + 0.5 (physical) = 2.4: 266.4;
-    // fire 1 + 0.2 + 0.4 + 0.3 = 1.9: 87.78. 266 + 88 = 354. (Path of Building has the same order: added, gained, one sum for each type.)
-    // The lowest roll also ignites: 20 % of 87.78 = 17.56 a second for the rest of the use's 3 seconds, which is not the hit's.
+    // fire 1 + 0.2 + 0.4 + 0.3 = 1.9: 87.78. Each times what the attack deals of it. (Path of Building has the same order: added, gained, one sum for each type.)
+    // The lowest roll also ignites: 20 % of the fire, 17.56 times that, a second for the rest of the use's 3 seconds, which is not the hit's.
     [Fact]
     public void A_two_handed_mace_build_by_hand()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var (_, lost, hits) = BlowsAndHits("Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/FourTwoHandMace1", Poe2StartingSkills.WeaponAttackId, 1, 3, [],
             ("attack_minimum_added_fire_damage", 20), ("attack_maximum_added_fire_damage", 20), ("non_skill_base_all_damage_%_to_gain_as_fire", 20),
             ("attack_damage_+%", 20), ("damage_+%_with_two_handed_melee_weapons", 40), ("melee_damage_+%", 30), ("physical_damage_+%", 50));
-        Assert.Equal([354], hits);
-        Assert.InRange(lost[0] - hits[0], 17.56, 17.56 * 2.9);
+        Assert.Equal([PlainAttackPoe2.Of(266.4) + PlainAttackPoe2.Of(87.78)], hits);
+        Assert.InRange((lost[0] - hits[0]) / PlainAttackPoe2.Grown, 17.56, 17.56 * 2.9);
     }
 
     // A dual wielder: 11 + 100 in the main and 19 + 100 in the off hand, 1 + 0.4 (attacks) + 0.3 (while dual wielding) = 1.7: 188.7 and
@@ -510,10 +508,10 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_dual_wielder_by_hand()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         (string, int)[] build = [("attack_damage_+%", 40), ("damage_while_dual_wielding_+%", 30), ("damage_+%_with_two_handed_melee_weapons", 90)];
-        Assert.Equal([189, 202], Blows(OakenClub + " + " + Warpick, Poe2StartingSkills.WeaponAttackId, 4, 3, [], build).Lost.Distinct().Order());
-        Assert.Equal([155], Blows(OakenClub, Poe2StartingSkills.WeaponAttackId, 1, 3, [], build).Lost);
+        Assert.Equal([PlainAttackPoe2.Of(188.7), PlainAttackPoe2.Of(202.3)], Blows(OakenClub + " + " + Warpick, Poe2StartingSkills.WeaponAttackId, 4, 3, [], build).Lost.Distinct().Order());
+        Assert.Equal([PlainAttackPoe2.Of(155.4)], Blows(OakenClub, Poe2StartingSkills.WeaponAttackId, 1, 3, [], build).Lost);
     }
 
     // Boneshatter (100 % at level 1) with a club of 11, `added` physical and `fire` fire added, and one support: its hit, then what its
@@ -551,7 +549,6 @@ public class DamageOrderPoe2Tests
     public void Bleeding_poison_and_ignite_by_hand()
     {
         Assert.True(PresetWorldPoe2.Ready);
-        if (!Poe2Build.Is100) return;
         void Is((int Hit, double All, double Seconds) got, int hit, double perSecond, double seconds)
         {
             Assert.Equal(hit, got.Hit);
@@ -602,12 +599,21 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_skill_of_both_weapons_hits_with_each()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         SavedGem gem = new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Boneshatter" && g.Kind == Poe2Gems.SkillKind).Hash, 1, 0);
         uint skill = InstanceGemsPoe2.GemSkillId(0);
         // Level 1 deals 100 %. One mace: 111. Two: 111 x 0.7 = 77.7, 78, and 119 x 0.7 = 83.3, 83: together 161.
         Assert.Equal([111], Blows(OakenClub, skill, 1, gem).Lost);
-        Assert.Equal([161], Blows(OakenClub + " + " + Warpick, skill, 1, gem).Lost);
+        var (s, lost) = Blows(OakenClub + " + " + Warpick, skill, 1, gem);
+        Assert.Equal([161], lost);
+        // The lab's trace has a line for each of the two.
+        List<string> hits = [];
+        s.MonsterTrace = l => { if (l.StartsWith("lab-hit ", StringComparison.Ordinal)) hits.Add(l.Split(' ')[^1]); };
+        s.Handle(PresetWorldPoe2.UseAt(skill, 3, 0), 5);
+        s.Handle(Convert.FromHexString("01AC00"), 5.05);
+        for (double t = 5.05; t < 8; t += 1 / 30.0) s.Tick(t).ToList();
+        int[] each = [.. hits.Select(l => l.Split("->")).Select(l => int.Parse(l[0]) - int.Parse(l[1]))];
+        Assert.Equal([78, 83], each);
     }
 
     // Withered (degen_effect_+%) and a shock are one sum of increased damage taken (virtual_physical_damage_taken_over_time_+%
@@ -641,7 +647,7 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Only_the_named_attacks_of_a_sequence_hit_with_both_weapons()
     {
-        if (!PresetWorldPoe2.Ready || !Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         SavedGem gem = new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Haemorrhage" && g.Kind == Poe2Gems.SkillKind).Hash, 1, 0);
         uint skill = InstanceGemsPoe2.GemSkillId(0);
         const string Sword = "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1";
@@ -668,7 +674,7 @@ public class DamageOrderPoe2Tests
     }
 
     // Every radius of a skill is cut, a spell's cast too (0x142738930 and the same for the secondary and the tertiary one): 18 units
-    // with 50 % more area are 21, not 21.96, and a unit is 10 / 10.87 of a cell.
+    // with 50 % more area are 21, not 21.96, and a unit is a cell.
     [Fact]
     public void Every_radius_is_cut_to_a_whole_unit()
     {
@@ -695,7 +701,6 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void A_skills_own_damage_over_time_has_the_players_increases()
     {
-        if (!Poe2Build.Is100) return;
         double Factor(Poe2DamageType type, bool spell, bool area, params (string Stat, int Value)[] stats) =>
             InstanceSessionPoe2.SkillDotFactor(new(n => stats.Where(s => s.Stat == n).Sum(s => s.Value)), type, spell, projectile: false, area, chaosResistance: 60);
         (string, int)[] caster = [("spell_damage_+%", 80), ("chaos_damage_+%", 40), ("damage_over_time_+%", 25), ("hit_damage_+%", 50), ("fire_damage_+%", 30)];
@@ -715,7 +720,6 @@ public class DamageOrderPoe2Tests
     [Fact]
     public void Rage_speed_for_less_than_maximum_rage_ends_at_the_maximum()
     {
-        if (!Poe2Build.Is100) return;
         int Speed(int atMaximum) => new Poe2OffenceStats(n => n switch
         {
             "attack_speed_+%" => 10, "support_rage_attack_speed_+%_while_not_at_maximum_rage" => 12, "is_at_maximum_rage" => atMaximum, _ => 0,

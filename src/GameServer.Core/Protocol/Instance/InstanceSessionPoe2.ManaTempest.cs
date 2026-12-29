@@ -55,7 +55,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_tempest is not null || _playerLife <= 0) return [];
         var stats = SkillStatBag(cast.SkillId);
-        var centre = Walk.Cell(now);
+        // Morgana's Tempest: a storm used on oneself is aimed (0x1427cb530 of build 27491293). Its action reads neither the support's speed nor
+        // where a storm begins, so it stands there at once.
+        var centre = GemModifiers(cast.SkillId).Stat("self_targeted_storm_skills_target_a_location_instead") != 0 ? cast.AimCell : Walk.Cell(now);
         _tempest = new(cast, centre, stats.GetValueOrDefault("active_skill_base_area_of_effect_radius") * CellsPerRadiusUnit,
             _maximumMana * (cast.Combat?.PerMinute.GetValueOrDefault("ManaPercent") ?? 0) / 100.0 / 60,
             stats.GetValueOrDefault("mana_tempest_effects_linger_X_ms") / 1000.0, now);

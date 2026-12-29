@@ -91,7 +91,7 @@ public sealed partial class InstanceSessionPoe2
 
     // An ammunition gem's shot; any other gem as it is.
     private Poe2Gems.Gem ShotGem(Poe2Gems.Gem gem, int level) =>
-        gem.Effect.Is("CrossbowAmmoSkill") && gem.At(level)?.Combat?.Shot is { } shot && BoltGem(shot.Id, gem.Quality) is { } bolt ? bolt : gem;
+        gem.Effect.Is("CrossbowAmmoSkill") && gem.At(level)?.Combat?.Shot is { } shot && BoltGem(shot.Id, gem) is { } bolt ? bolt : gem;
 
     // What hits with a skill: the bolt's gem for an ammunition gem, whose own skill only loads; any other gem itself.
     private Poe2Gems.Gem? HittingGem(uint skillId) => GemOf(skillId) is { } g ? ShotGem(g.Gem, g.Level) : null;
@@ -99,7 +99,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MirageTick(double now)
     {
         if (_mirage is not { } mirage) return [];
-        if (now >= mirage.Until || _playerLife <= 0 || AttackPoe2.Of(mirage.Skill) is not { Projectile: true } weapon)
+        // Its attack is a RangedAttack (SpawnMirage), whatever the weapon: a spear's own strike is no projectile, its throw is.
+        if (now >= mirage.Until || _playerLife <= 0 || AttackPoe2.Of(mirage.Skill) is not { } weapon)
         {
             _mirage = null;
             return [RemoveWorldObject(mirage.Id)];

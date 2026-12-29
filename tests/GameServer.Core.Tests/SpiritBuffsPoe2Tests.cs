@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Spirit gems that change the player's hits and defences, with the real gem data (InstanceSessionPoe2.SpiritBuffs.cs).</summary>
 public class SpiritBuffsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     // A mace's Armour Breaker in slot 0 and the Spirit gem at its level in slot 1, against one monster beside the player.
     static InstanceSessionPoe2 Fight(string? spirit, int level, MonsterRarity rarity, uint life = 1_000_000, int armour = 0, string strike = "Armour Breaker", int bite = 0, int x = 205)
@@ -152,8 +152,8 @@ public class SpiritBuffsPoe2Tests
     public void Two_gems_that_change_the_stats_in_one_tick_are_both_sent()
     {
         if (!Ready) return;
-        uint boonCharges = Poe2Build.Stat(0x4adc);
-        uint[] conflux = [Poe2Build.Stat(0x4c37), Poe2Build.Stat(0x4c38), Poe2Build.Stat(0x4c39)];
+        uint boonCharges = 0x4addu;
+        uint[] conflux = [0x4c39u, 0x4c3au, 0x4c3bu];
         string[] effects = ["AlchemistsBoonPlayer", "ElementalConfluxPlayer"];
         var strike = PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Armour Breaker" && g.Kind == Poe2Gems.SkillKind);
         var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new(strike.Hash, 20, 0),
@@ -274,6 +274,58 @@ public class SpiritBuffsPoe2Tests
         Assert.InRange(Share("OverwhelmingPresencePlayer") / Share(null) * stun, 0.99, 1.01);
     }
 
+    // The client fills a monster's stun, freeze and electrocute bars itself: each gain is the hit's byte, a share of the plain threshold, over the
+    // threshold's modifiers it knows of (0x142229170; its virtual_stun_ and virtual_ailment_threshold_+%_final have this skill's stats in them).
+    [Theory]
+    [Trait("Confirms", "OverwhelmingPresencePlayer")]
+    [InlineData(1, 15, 15)]
+    [InlineData(20, 25, 24)]
+    public void Overwhelming_Presence_tells_the_client_the_enemies_thresholds(int level, int stun, int ailment)
+    {
+        if (!Ready) return;
+        uint stunKey = 0x71c6u, ailmentKey = 0x71c7u;
+        (InstanceSessionPoe2 Session, List<byte[]> Sent) Begin(string? gem)
+        {
+            var f = Fight(gem, level, MonsterRarity.Unique);
+            f.StunBar = true;
+            List<byte[]> all = [];
+            for (double t = 0.1; t < 2; t += 1 / 30.0) all.AddRange(f.Tick(t));
+            return (f, all);
+        }
+        var (s, sent) = Begin("OverwhelmingPresencePlayer");
+        byte[] told = InstanceCombatPoe2.StatsUpdate(s.MonsterId(0), [(stunKey, -stun), (ailmentKey, -ailment)]);
+        Assert.Single(sent, m => m.AsSpan().SequenceEqual(told));
+        // Equal hits until the frost or the shock is full: fewer by the threshold, and the client's own reckoning (each byte x the scale, over the
+        // threshold it was told) is full at the same hit.
+        (int Hits, double Client) Until(string buff, InstanceSessionPoe2 f, double threshold)
+        {
+            bool frost = buff == "frozen";
+            double client = 0;
+            for (int n = 1; n < 1000; n++)
+            {
+                byte[] hit = InstanceSkillsPoe2.ActionHit(f.PlayerId, f.MonsterId(0), 0, 0);
+                WornStats.Call(f, "TrackHit", hit, 0, 2.0);
+                foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(f, "BarColdLightning", 0, frost ? 10_000.0 : 0, frost ? 0 : 10_000.0, 1.0, true, 1.0, 0u, 2.0)!) { }
+                byte sent = hit[HitBuildupPoe2.At(hit) + (frost ? HitBuildupPoe2.Freeze : HitBuildupPoe2.Electrocute)];
+                client += HitBuildupPoe2.Decode(sent) * (frost ? Poe2AilmentConstants.FreezeDamageScale : Poe2AilmentConstants.ElectrocuteDamageScale) / threshold;
+                if (frost ? f.BuffsOn(f.MonsterId(0)).Contains(buff) : f.MonsterElectrocuted(0, 2.0)) return (n, client);
+            }
+            return (0, 0);
+        }
+        foreach (string buff in new[] { "electrocuted", "frozen" })
+        {
+            var with = Until(buff, Begin("OverwhelmingPresencePlayer").Session, 1 - ailment / 100.0);
+            var without = Until(buff, Begin(null).Session, 1);
+            Assert.InRange(with.Hits, without.Hits * (1 - ailment / 100.0) - 1, without.Hits * (1 - ailment / 100.0) + 1);
+            Assert.InRange(with.Client, 0.96, 1.06);        // whole hits, and a byte is right to one part in 32
+            Assert.InRange(without.Client, 0.96, 1.06);
+        }
+        // Off, as at the player's death: they have their own again.
+        WornStats.Set(s, "_playerLife", 0);
+        byte[] ended = InstanceCombatPoe2.StatsUpdate(s.MonsterId(0), [(stunKey, 0), (ailmentKey, 0)]);
+        Assert.Contains(s.Tick(2.1), m => m.AsSpan().SequenceEqual(ended));
+    }
+
     [Theory]
     [Trait("Confirms", "CombatFrenzyPlayer")]
     [InlineData(1, 8.0, "frozen")]
@@ -300,6 +352,23 @@ public class SpiritBuffsPoe2Tests
         Assert.Equal(1, Charges("CombatFrenzyPlayer", 2));
         Assert.Equal(1, Charges("CombatFrenzyPlayer", 2, 1.8 + cooldown));
         Assert.Equal(2, Charges("CombatFrenzyPlayer", 2, 2.4 + cooldown));
+    }
+
+    // A freeze that comes at once, without a build-up (Arctic Howl, an Opening Blow that freezes), is a freeze like any other.
+    [Fact]
+    [Trait("Confirms", "CombatFrenzyPlayer")]
+    [Trait("Confirms", "MetaElementalInvocationPlayer")]
+    public void A_freeze_at_once_gives_a_frenzy_charge_and_energy()
+    {
+        if (!Ready) return;
+        var s = Fight("CombatFrenzyPlayer", 1, MonsterRarity.Unique);
+        Run(s, 0.1, 2);
+        foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(s, "FreezeNow", 0, 0u, 2.0)!) { }
+        Assert.Equal(1, s.Charges(ChargeTypePoe2.Frenzy, 2));
+        s = Fight("MetaElementalInvocationPlayer", 1, MonsterRarity.Unique);
+        Run(s, 0.1, 2);
+        foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(s, "FreezeNow", 0, 0u, 2.0)!) { }
+        Assert.Equal(200, s.EnergyOf(InstanceGemsPoe2.GemSkillId(1)), 3);       // 10 for each Power, a unique's is 20
     }
 
     [Theory]
@@ -509,7 +578,7 @@ public class SpiritBuffsPoe2Tests
         Assert.Equal((100, 0), (s.GloryOf(gem), s.Glory));
         s.Handle(PresetWorldPoe2.UseAt(HandSkill, 0, 0), at);
         Assert.Equal(0, s.GloryOf(gem));
-        Assert.InRange(s.BannerOf(gem)!.Value.Radius * 10.87 / 10, radius - 0.5, radius + 0.5);
+        Assert.InRange(s.BannerOf(gem)!.Value.Radius, radius - 0.5, radius + 0.5);
         Assert.Contains(buff, s.BuffsOn(s.PlayerId));
         var bag = s.PlayerStatBag();
         Assert.Equal(value, bag[stat]);
@@ -563,9 +632,9 @@ public class SpiritBuffsPoe2Tests
             WornStats.Call(far, "StoreInIronWard", prevented);
             return Use(far, 1);
         }
-        Assert.Equal(0, At(280, 10));                        // a radius of 60 units, 55 cells
+        Assert.Equal(0, At(280, 10));                        // a radius of 60 cells
         Assert.Equal(most, At(280, 100_000));                // full: three times the area
-        Assert.Equal(0, At(300, 100_000));
+        Assert.Equal(0, At(304, 100_000));                // 60 x 1.73, cut: 103
 
         var hit = Fight("IronWardPlayer", level, MonsterRarity.Normal, bite: 5);
         hit.CombatRules = true;

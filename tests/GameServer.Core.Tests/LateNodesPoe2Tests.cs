@@ -16,7 +16,7 @@ public class LateNodesPoe2Tests : SharedState
     // ---- Molten Fissures ----
 
     // Volcanic Fissure's aftershocks: 70 % less damage, 40 % less in client 1.0.1.
-    static double Aftershock => Protocol.Poe2Build.Is101 ? 0.6 : 0.3;
+    static double Aftershock => 0.6;
 
     [Theory]
     [InlineData(1)]

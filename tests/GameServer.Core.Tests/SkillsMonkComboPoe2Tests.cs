@@ -117,7 +117,7 @@ public class SkillsMonkComboPoe2Tests
             Assert.DoesNotContain(InstanceSessionPoe2.ComboStackingStat, Record(s, 1).Keys);
             return 0;
         });
-        if (Has(Practiced)) Assert.Equal(50, Counted(() => Record(Supported([Strike, Bell], Practiced, level, 1, Still(203, 200)), 0)[GameServer.Core.Protocol.Poe2Build.Stat(0x4e49)]));
+        if (Has(Practiced)) Assert.Equal(50, Counted(() => Record(Supported([Strike, Bell], Practiced, level, 1, Still(203, 200)), 0)[0x4e4bu]));
         // Off, the client is given nothing to count by.
         Assert.DoesNotContain(Counted(() => Record(InFight([Bell, Strike], level, 1, Still(203, 200)), 0), on: false).Keys, k => k == InstanceSessionPoe2.ComboNeededStat || k == InstanceSessionPoe2.ComboStackingStat);
     }
@@ -128,7 +128,7 @@ public class SkillsMonkComboPoe2Tests
     [InlineData(true)]
     public void A_skill_with_Combo_gets_its_new_record_when_the_Combo_is_gone(bool counted)
     {
-        if (!Ready || !Protocol.Poe2Build.Is100) return;
+        if (!Ready) return;
         int Strikes()
         {
             var s = InFight([Bell, Strike], 20, 1, Still(203, 200));

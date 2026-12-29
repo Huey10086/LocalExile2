@@ -28,7 +28,7 @@ public class WarriorGloryPoe2Tests
         s.FillGlory(1);
         var hits = Hits(s, 1, 7, 40, aim: (40, 0));
         Assert.Single(hits.Select(h => Math.Round(h.At, 3)).Distinct());
-        Assert.InRange(hits.Max(h => h.Monster) - InstanceSessionPoe2.AreaCells(24 + quality * 0.2), 1, 7);         // the enemy's own size and the slack
+        Assert.Equal((int)InstanceSessionPoe2.AreaCells(24 + quality * 0.2), hits.Max(h => h.Monster));     // whole cells; these enemies have no size
         double wider = hits.Max(h => h.Monster) - Far(level);
         Assert.InRange(wider, quality == 0 ? 0 : InstanceSessionPoe2.AreaCells(4) - 1, quality == 0 ? 0 : InstanceSessionPoe2.AreaCells(4) + 1);
         // Dealt by the weapon, times the gem's share.

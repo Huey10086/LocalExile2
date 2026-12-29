@@ -182,7 +182,7 @@ public static class Poe2ServerObjects
             {
                 StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
                 SharedTimers = type.SharedTimers, MaximumLife = type.MaximumLife,
-                AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? Poe2QuestObjects.Windows.GetValueOrDefault(type.Id).From
+                AppearFlag = Poe2QuestObjects.AppearFlagOf(type.Id) ?? Poe2QuestObjects.Windows.GetValueOrDefault(type.Id).From
                     ?? type.BaseEvents?.SerialisationStartFlag,
                 InPlaceParts = Poe2QuestTriggers.PlayedInPlace.GetValueOrDefault(type.Id) ?? (readFlag is null ? [] : [Poe2QuestTriggers.Transition]),
                 DirtyFlags = Poe2QuestObjects.WalkOff.Contains(type.Id) ? new HashSet<string>() : DirtyFlagsOf(type.Talk),
@@ -243,12 +243,19 @@ public static class Poe2ServerObjects
         return placed;
     }
 
+    // MonsterVarieties 2610, Metadata/Monsters/NPC/Torment/TormentNPC (1.0.1): his one skill MeleeAtAnimationSpeed (GrantedEffects 1589: its only rows 34256 and
+    // 42328), DamageMultiplier 100, AttackSpeed 1500, MaximumAttackDistance 14. (Recorded: 14 to 25 damage at level 10.)
+    private const ushort DelwynRow = 2610;
+
+    private static Poe2Monsters.Attack? DelwynBlow(byte level, Poe2Monsters.LevelStats? stats) =>
+        Poe2Monsters.AttackOf(new("", DelwynRow, [], AttackSpeed: 1500, MaximumAttackDistance: 14, AttackEffect: 1589, AttackLevels: [[1, 34256, 42328]]), stats);
+
     /// <summary>A monster-shaped NPC's monster part at a level (1..100).</summary>
     public static NpcMonsterPoe2 MonsterPart(MonsterVariety variety, byte level, IReadOnlyList<Poe2Monsters.LevelStats>? levels)
     {
         level = Math.Clamp(level, (byte)1, (byte)100);
         var stats = levels is not null && level <= levels.Count ? levels[level - 1] : null;
         var life = Poe2Monsters.Life(new Poe2Monsters.Variety("", variety.Row, [], LifeMultiplier: variety.LifeMultiplier), stats);
-        return new(variety.Row, level, life);
+        return new(variety.Row, level, life) { Attack = variety.Row == DelwynRow && InstanceSessionPoe2.DelwynFights ? DelwynBlow(level, stats) : null };
     }
 }

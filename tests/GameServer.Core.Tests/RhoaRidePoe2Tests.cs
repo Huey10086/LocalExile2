@@ -17,8 +17,8 @@ public sealed class RhoaRidePoe2Tests : IDisposable
 
     const string Rhoa = "RhoaMountPlayer", Bow = "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow1",
         Spear = "Metadata/Items/Weapons/OneHandWeapons/OneHandSpears/FourSpear1", Mace = "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1";
-    static uint IsMounted => Protocol.Poe2Build.Stat(0x51c5);
-    static uint FromRhoa => Protocol.Poe2Build.Stat(0x56e7);
+    static uint IsMounted => 0x51c7u;
+    static uint FromRhoa => 0x56e8u;
 
     static bool Ready => SkillsWestWorldPoe2.Ready;
 

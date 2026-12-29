@@ -119,7 +119,7 @@ public class LaterActsPopulatePoe2Tests : SharedState
 
     [Fact]
     public void The_town_scene_is_wire_0x146_on_1_0() =>
-        Assert.Equal("0146000000000000" + "0D", Convert.ToHexString(Poe2WireIds.Client100.ToWire(InstanceProtocolPoe2.TownScene(Poe2Travel.RevealScene))));
+        Assert.Equal("0146000000000000" + "0D", Convert.ToHexString(Poe2WireIds.Client.ToWire(InstanceProtocolPoe2.TownScene(Poe2Travel.RevealScene))));
 
     static NpcTalk Buy => new(7, "BuyItems");
 

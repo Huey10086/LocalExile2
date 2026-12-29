@@ -122,6 +122,7 @@ public sealed partial class InstanceSessionPoe2
         if (now - _presenceFrom < PresenceStepSeconds) yield break;
         double seconds = now - _presenceFrom;
         _presenceFrom = now;
+        foreach (var m in TotemsGiveOnslaught(now)) yield return m;
         double own = BaseLifeRegeneration(now);
         foreach (var m in _minions.Where(m => m.Life > 0 && m.Life < m.MaximumLife).ToList())
             // "... equal to {0}% of your maximum Life per second": its mana part has nobody to go to, the server's allies have none.

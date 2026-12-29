@@ -11,15 +11,15 @@ namespace GameServer.Core.Tests;
 public class ProjectileSkillStatsPoe2Tests : SharedState
 {
     // Client stat keys (Stats.datc64 row + 1) for 1.0.1, 1.0.0 and 0.5.5.
-    static uint MonsterProjectileVariation => Poe2Build.Is100 ? 0x328u : 0x329u;
-    static uint SkillBehaviourVariation => Poe2Build.Is101 ? 0x16e8u : Poe2Build.Is100 ? 0x16e7u : 0x1733u;
-    static uint BaseIsProjectile => Poe2Build.Is100 ? 0x1e9u : 0x1eau;
-    static uint ShowNumberOfProjectiles => Poe2Build.Is100 ? 0x32du : 0x32eu;
-    static uint SkillFiresProjectiles => Poe2Build.Is101 ? 0x322au : Poe2Build.Is100 ? 0x3229u : 0x3312u;
-    static uint BaseNumberOfProjectiles => Poe2Build.Is101 ? 0x454au : Poe2Build.Is100 ? 0x4549u : 0x467bu;
-    static uint VirtualBaseNumberOfProjectiles => Poe2Build.Is101 ? 0x4c31u : Poe2Build.Is100 ? 0x4c2fu : 0x4d4eu;
-    static uint ProjectileUsesContactPosition => Poe2Build.Is101 ? 0x10f3u : Poe2Build.Is100 ? 0x10f2u : 0x1132u;
-    static uint ProjectileUsesContactDirection => Poe2Build.Is101 ? 0x18dfu : Poe2Build.Is100 ? 0x18deu : 0x192cu;
+    static uint MonsterProjectileVariation => 0x328u;
+    static uint SkillBehaviourVariation => 0x16e8u;
+    static uint BaseIsProjectile => 0x1e9u;
+    static uint ShowNumberOfProjectiles => 0x32du;
+    static uint SkillFiresProjectiles => 0x322au;
+    static uint BaseNumberOfProjectiles => 0x454au;
+    static uint VirtualBaseNumberOfProjectiles => 0x4c31u;
+    static uint ProjectileUsesContactPosition => 0x10f3u;
+    static uint ProjectileUsesContactDirection => 0x18dfu;
 
     // data/poe2/monster-skills.json and bosses.json excerpts (build 26744644).
     const string KitJson = """

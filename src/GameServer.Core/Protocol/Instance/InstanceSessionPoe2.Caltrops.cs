@@ -13,7 +13,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    private const string CaltropsEffect = "TrailOfCaltropsPlayer", CaltropEffect = "TriggeredTrailOfCaltropsPlayer";
+    internal const string CaltropsEffect = "TrailOfCaltropsPlayer", CaltropEffect = "TriggeredTrailOfCaltropsPlayer";
 
     /// <summary>Whether the client is told to run the caltrops' skill, which draws them (not seen in a real client yet): env
     /// <c>Game_POE2_CALTROPS_ACTION</c>, on unless "0".</summary>
@@ -70,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
     private double HazardLonger() => Poe2PassiveStats.Enabled && S(PassiveStatBag(), "hazard_duration_+%") is var longer and not 0
         ? Math.Max(0, 1 + longer / 100.0 / Math.Max(0.01, 1 + S(PassiveStatBag(), "skill_effect_duration_+%") / 100.0)) : 1;
 
-    private const string SupportCaltropEffect = "TriggeredCaltropsPlayer";
+    internal const string SupportCaltropEffect = "TriggeredCaltropsPlayer";
 
     /// <summary>"A maximum of 20 Caltrops can be active at once" (the skill's text; no stat has it).</summary>
     public const int SupportCaltropsMost = 20;
@@ -87,7 +87,7 @@ public sealed partial class InstanceSessionPoe2
         if (CaltropsAction) _hazardMessages.AddRange(ShowTriggered(flown.SkillId, caltrop, at));
     }
 
-    private const string BrambleEffect = "TriggeredBrambleslamPlayer", BrambleWeak = "hazard_damage_+%_final_for_first_500_ms_when_not_killed_by_self";
+    internal const string BrambleEffect = "TriggeredBrambleslamPlayer", BrambleWeak = "hazard_damage_+%_final_for_first_500_ms_when_not_killed_by_self";
 
     /// <summary>"A maximum of 20 Brambles are allowed at one time" (the effect's description).</summary>
     public const int BrambleLimit = 20;
@@ -109,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
             c => _walkable?.Invoke(c.X, c.Y) != false, c => LineBlockedAt(player, c) is null))
         {
             // Plants (ActiveSkills 973 has the type Plant): overgrown ones deal more.
-            bool grown = Overgrows(at, now);
+            bool grown = use.Overgrown || Overgrows(at, now);
             _hazards.Add(new(at, armed + seconds, use, SetRadius(use, 0)) { ArmedAt = armed, WeakUntil = now + 0.5, Weak = use.Value(0, BrambleWeak), Sequence = sequence, Rearm = RearmChance(use.Modifiers),
                 WetMore = use.Value(0, "plant_skill_damage_+%_final_when_wet"), Overgrown = grown });
             if (grown) _hazardMessages.AddRange(PlantOvergrew(slam.SkillId, at, now));

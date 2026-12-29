@@ -54,7 +54,7 @@ public class SprintFallPoe2Tests
                 passiveNodes: new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
                     { [Node] = new(Node, "n", "n", [.. passive.Select((p, i) => (p.Id, 0x7000u + (uint)i, p.Value))]) }),
                 passives: passive.Length == 0 ? null : [Poe2Passives.Encode(Node, 0)])
-            { CombatRules = rules, CombatRandom = new Zeros(), PlayerAilments = types is not null, StunMessages = false };
+            { SightRange = false /* she runs out of its sight, and it goes on hitting her */, CombatRules = rules, CombatRandom = new Zeros(), PlayerAilments = types is not null, StunMessages = false };
             if (types is not null) Session.HitTypes = types;
             if (contact) Session.AnimationClips = Contact;
             Session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);

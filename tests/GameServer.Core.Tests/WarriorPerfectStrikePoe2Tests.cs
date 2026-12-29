@@ -44,11 +44,29 @@ public class WarriorPerfectStrikePoe2Tests
         }
     }
 
-    // perfect_strike_timing_window_base_ms: 0.3 s after the clip's last mark, however fast the attack is; the marks themselves go with it.
+    // Both are charged up walking, 70 % slower than free; once let go he stands until the blow is done.
+    [Theory]
+    [InlineData(Perfect)]
+    [InlineData("SuperchargedSlamPlayer")]
+    public void It_is_charged_up_walking_slowly_and_struck_standing(string effect)
+    {
+        if (!Ready) return;
+        var s = Fight(effect, 20, 0, [Still(206, 200)]);
+        s.Handle(Convert.FromHexString("00630080B400000000"), 0.9);
+        s.Handle(PresetWorldPoe2.UseOn(Slot(), s.MonsterId(0), 206, 200), 1);
+        for (double t = 1.02; t < 2; t += 1 / 60.0) s.Tick(t);
+        Assert.Equal(0.3, s.Walk.Pace!.At(1.95), 3);
+        Assert.True(s.Walk.PausedUntil <= 2, $"{s.Walk.PausedUntil}");
+        s.Handle(Release, 2);
+        for (double t = 2; t < 2.2; t += 1 / 60.0) s.Tick(t);
+        Assert.True(s.Walk.PausedUntil > 2.3, $"{s.Walk.PausedUntil}");
+    }
+
+    // The window after the clip's last mark goes with the attack's speed as the marks do: the client counts its milliseconds over it (0x141effea0).
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
-    public void The_perfect_window_is_open_three_tenths_longer_than_its_marks(int level)
+    public void The_perfect_window_goes_with_the_attack_as_its_marks_do(int level)
     {
         if (!Ready) return;
         (double From, double To) Window(int faster)
@@ -62,7 +80,7 @@ public class WarriorPerfectStrikePoe2Tests
         }
         var (slow, fast) = (Window(0), Window(100));
         Assert.True(fast.From < slow.From * 0.8, $"{slow} {fast}");
-        Assert.Equal(slow.From / fast.From, (slow.To - 0.3) / (fast.To - 0.3), 2);
+        Assert.Equal(slow.From / fast.From, slow.To / fast.To, 2);
     }
 
     [Theory]

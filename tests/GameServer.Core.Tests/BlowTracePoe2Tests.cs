@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class BlowTracePoe2Tests : SharedState
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static List<string> Told(InstanceSessionPoe2 s)
     {

@@ -200,6 +200,9 @@ public class PermanentRewardsPoe2Tests : SharedState
         int row = Quests.FlagRow(flag)!.Value;
         Assert.Equal([0, 1, (byte)(row >> 6), .. BitConverter.GetBytes(1UL << (row & 63)), 0], after[11..23]);
         Assert.True(InWindow([after], 0xe800));
+        // Any other flag of a node, set in play: the tree goes out again with it.
+        Assert.Contains(s.SetQuestFlags([unmet]), m => m is [0x00, 0x3a, ..]);
+        Assert.DoesNotContain(s.SetQuestFlags([unmet]), m => m is [0x00, 0x3a, ..]);
     }
 
     static byte[] Weigh(bool mana) => [0x02, 0xd6, 0, mana ? (byte)1 : (byte)0];

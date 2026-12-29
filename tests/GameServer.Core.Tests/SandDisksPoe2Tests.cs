@@ -67,7 +67,13 @@ public class SandDisksPoe2Tests
         Assert.InRange(disk.Until, 1 + 13, 4 + 13);
         Run(s, 4, disk.Until - 0.1);
         Assert.Single(s.SandDisks(disk.Until - 0.1));
+        // It is among the scene's effects.
+        Assert.Equal(0.1, Assert.Single(Shown(s, "sand_disk", disk.Until - 0.1)).GetProperty("seconds").GetDouble(), 2);
+        Assert.Empty(Shown(s, "sand_disk", disk.Until + 0.1));
     }
+
+    static List<System.Text.Json.JsonElement> Shown(InstanceSessionPoe2 s, string kind, double t) =>
+        [.. System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", t).Result.Data).EnumerateArray().Where(e => e.GetProperty("kind").GetString() == kind)];
 
     // Without its Glory it does nothing, and its own hits give none while it is there.
     [Fact]
@@ -130,7 +136,7 @@ public class SandDisksPoe2Tests
         }
         Assert.Equal(3, first.Count);
         Assert.InRange(first[0].Radius, 6, 7.5);
-        Assert.Equal(11 * 10 / 10.87, last[0].Radius, 0.1);         // 7 x root of 2.5, cut to whole units
+        Assert.Equal(11, last[0].Radius, 0.1);         // 7 x root of 2.5, cut to whole units
         double x0 = first[0].At.X, y0 = first[0].At.Y;
         Assert.InRange(last[0].At.X - x0, 48, 54);
         Assert.Equal(y0, last[0].At.Y, 0.5);
@@ -254,8 +260,8 @@ public class SandDisksPoe2Tests
         var plain = Thrown(0);
         var with = Thrown(value);
         Assert.Equal(plain.Way * way, with.Way, plain.Way * 0.03);
-        Assert.Equal(first * 10 / 10.87, with.First, 0.01);
-        Assert.InRange(with.Last, (last - 1) * 10 / 10.87 - 0.01, last * 10 / 10.87 + 0.01);      // the last step may lack a whole unit
+        Assert.Equal(first, with.First, 0.01);
+        Assert.InRange(with.Last, last - 1 - 0.01, last + 0.01);      // the last step may lack a whole unit
         Assert.Equal(plain.Hit, with.Hit);
     }
 

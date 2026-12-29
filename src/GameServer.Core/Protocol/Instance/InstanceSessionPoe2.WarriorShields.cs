@@ -28,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var hand = Poe2StartingSkills.WeaponStats(0, 0, combat.AttackTimeMs, Poe2StartingSkills.UnarmedAttackDistance);
             var weapon = AttackPoe2.Of(new GrantedSkillPoe2(Poe2StartingSkills.BlockingSkillId, 0, 0, hand)) ?? new AttackPoe2(0, 0, combat.AttackTimeMs, Poe2StartingSkills.UnarmedAttackDistance);
-            var bash = new AttackUse(Poe2StartingSkills.BlockingSkillId, gem, combat, weapon, new SkillModifiers(), false);
+            var bash = new AttackUse(Poe2StartingSkills.BlockingSkillId, gem, combat, weapon, BlockingModifiers(), false);
             int most = Poe2ClientReach.PlayerMeleeMaximumDistance(Poe2StartingSkills.UnarmedAttackDistance, bash.Value(0, "melee_strike_bonus_attack_distance"));
             double Reach(int i) => Poe2ClientReach.Reach(most, Poe2ClientReach.Player, MonsterBody(i));
             int stun = combat.Hits is [var hit, ..] ? hit.Stun : 0;
@@ -247,9 +247,10 @@ public sealed partial class InstanceSessionPoe2
             if (c.Track.FindIndex(p => Distance(CellOf(p), o.Cell) <= size + ShieldWallSize + speed / ChargeFrames / 2) is >= 0 and var k)
                 Schedule(now + (c.Lengths[k] - c.Gone) / speed, t => ShatterWall((cell, _) => cell == o.Cell, t, "charge", use.Sequence, c.From));
         AddAreaHits(charge, [.. c.Hits.Take(1)], use.Weapon, arrive, end, end);
-        Schedule(arrive, _ =>
+        Schedule(arrive, t =>
         {
             if (_charging == c) _charging = null;
+            if (!Channels(use.SkillId)) EndUseWay(use.SkillId, t);
             return _clientSequence == use.Sequence ? [InstanceSkillsPoe2.FinishChannel(PlayerId, use.Sequence)] : [];
         }, cancellable: true);
         // Its end clip (shield_charge_end_*, 750 ms in every stance) moves him on until a body or a wall is in the way.

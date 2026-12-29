@@ -11,7 +11,7 @@ namespace GameServer.Core.Tests;
 /// not notice when the row is wrong.</summary>
 public class WitchGapsPoe2Tests
 {
-    const double Cells = 10 / 10.869565217391305;
+    const double Cells = 1;     // to a unit of radius
 
     static InstanceSessionPoe2 World(string effect, int level, double roll, params Poe2Monster[] monsters)
     {

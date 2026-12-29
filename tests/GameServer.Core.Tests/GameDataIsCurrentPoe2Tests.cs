@@ -15,7 +15,6 @@ public class GameDataIsCurrentPoe2Tests
     {
         if (!Directory.Exists(Path.GetDirectoryName(PresetWorldPoe2.Table("gems.json")))) return;   // data/ is not in the repository
         var missing = Files.Where(f => !File.Exists(PresetWorldPoe2.Table(f))).Select(f => "data/poe2/" + f).ToList();
-        if (!Protocol.Poe2Build.Is100) missing.Add("Game_POE2_BUILD=1.0");
         var guards = Guards().ToList();
         Assert.Contains(guards, g => g.DeclaringType == typeof(PresetWorldPoe2));
         foreach (var guard in guards)

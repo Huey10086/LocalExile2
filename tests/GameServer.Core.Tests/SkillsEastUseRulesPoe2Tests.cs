@@ -28,6 +28,10 @@ public class SkillsEastUseRulesPoe2Tests
     [Theory]
     [InlineData("CullTheWeakPlayer", 1, true)]
     [InlineData("CullTheWeakPlayer", 20, true)]
+    [InlineData("KillingPalmPlayer", 1, true)]
+    [InlineData("StaggeringPalmPlayer", 1, true)]
+    [InlineData("ShatteringPalmPlayer", 1, true)]
+    [InlineData("HandOfChayulaPlayer", 1, true)]
     [InlineData("RapidAssaultPlayer", 1, false)]
     public void An_attack_that_always_hits_never_misses(string id, int level, bool always)
     {

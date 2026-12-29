@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The crafting benches' objects and the camp's Salvage Bench (PORTING-POE2.md, wave 106; <see cref="InstanceBenchesPoe2"/>
 /// has the messages, <see cref="Poe2Benches"/> the objects and the rule; InstanceSessionPoe2.Reforging.cs the benches with
-/// an inventory). Only with <see cref="Benches"/> (Game_POE2_BENCHES, on by default on 1.0): Renly's
+/// an inventory). Only with <see cref="Benches"/> (Game_POE2_BENCHES, on by default): Renly's
 /// "Finding the Forge" hand-in (his option with <c>craftingbench.DirtyTransition()</c>) takes the smithing tools and sets
 /// the league flag <see cref="Poe2Benches.ToolsUsed"/>; a click on the bench walks up and opens its window (0x98 kind
 /// 0x47); each item clicked there (C→S 0x7a) is salvaged into its quality currency and Artificer's Shards.
@@ -55,7 +55,7 @@ public sealed partial class InstanceSessionPoe2
         return InstanceBenchesPoe2.OpenSalvageBench(id);
     }
 
-    // C→S 0x7a (salvage an item) and code 0x36e (wire 0x371: a window closed); null for any other message.
+    // C→S 0x7a (salvage an item) and code 0x36e (wire 0x3a0: a window closed); null for any other message.
     private IReadOnlyList<byte[]>? HandleBench(ReadOnlySpan<byte> message)
     {
         if (!Benches) return null;
@@ -75,7 +75,7 @@ public sealed partial class InstanceSessionPoe2
     // currency type is not loaded cannot be paid, so the item stays rather than go for a part of what it gives.
     private IReadOnlyList<byte[]> SalvageItem(uint inventoryId, uint itemId)
     {
-        if (_salvageBench == 0 || inventoryId != _mainInventory.InventoryId || _mainInventory.Find(itemId) is not { } entry
+        if (_salvageBench == 0 || !IsBag(inventoryId) || _mainInventory.Find(itemId) is not { } entry
             || entry.Item.HasUnresolvedSocket || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
         var rewards = Poe2Benches.Salvage(entry.Item, type, SalvageRandom);
         if (rewards.Count == 0 || rewards.Any(r => !_itemTypes.ContainsKey(r.Currency))) return [];

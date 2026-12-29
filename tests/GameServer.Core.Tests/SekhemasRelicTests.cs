@@ -57,7 +57,7 @@ public partial class SekhemasRelicTests
             [45918] = new(45918, "passive_keystone_mind_over_matter", "Mind Over Matter", [("keystone_mana_shield", 1893, 1)], Keystone: true)
         });
         var s = new Session(new PlayerObjectPoe2(200, 200, Life: 200, Mana: 100, EnergyShield: shield, Name: "Trial", ClassRow: 1,
-                Stats: mind && Poe2Build.Is100 ? [(Poe2Build.Stat(24989), 55)] : null),
+                Stats: mind ? [(24992u, 55)] : null),
             area: new Poe2Areas.Area(area, 110, 22, [], Act: 2), monsters: [boss, guard], quests: Quests, itemTypes: Types,
             passiveNodes: nodes, passives: bypass != 0 ? [60000] : mind ? [45918] : [], items: items, questFlags: flags, random: random ?? new Random(18), trialMode: TrialModePoe2.Encounter)
             { TrialChallengesOn = true, TrialExpeditionsOn = true, SekhemasCarry = carry, SekhemasRewardLanding = (204, 194) };
@@ -228,7 +228,7 @@ public partial class SekhemasRelicTests
         Chat(s, "abandon", 1);
         Assert.Equal(200, s.PlayerLife);
         Assert.Equal(0, s.SekhemasHonour);
-        Assert.Equal(Poe2Build.Is100 ? 355 : 300, Enter(mind: true).SekhemasHonour);
+        Assert.Equal(355, Enter(mind: true).SekhemasHonour);
     }
 
     [Theory]

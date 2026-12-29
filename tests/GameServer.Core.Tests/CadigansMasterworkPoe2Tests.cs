@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// player's stats, and the rules that only they brought.</summary>
 public class CadigansMasterworkPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const string Effect = "CadigansMasterworkPlayer";
 
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);

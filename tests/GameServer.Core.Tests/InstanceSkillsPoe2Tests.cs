@@ -69,10 +69,8 @@ public class InstanceSkillsPoe2Tests
         var bound = session.Handle(Convert.FromHexString("005C000000000102"), 1);
         var moved = session.Handle(Convert.FromHexString("005C000000000103"), 2);
 
-        ulong otherSlots = Poe2Build.Is101 ? GamepadSkillBarPoe2Tests.PunchSlots : 0;
-        Assert.Equal(Poe2Build.Is101
-            ? InstanceProtocolPoe2.SkillList([(0x20002909, 0), (0x102, otherSlots | 1)], merge: true)
-            : InstanceProtocolPoe2.SkillList([(0x102, 1)], merge: true), bound.Single());
+        ulong otherSlots = GamepadSkillBarPoe2Tests.PunchSlots;
+        Assert.Equal(InstanceProtocolPoe2.SkillList([(0x20002909, 0), (0x102, otherSlots | 1)], merge: true), bound.Single());
         Assert.Equal(InstanceProtocolPoe2.SkillList([(0x102, otherSlots), (0x103, 1)], merge: true), moved.Single());
         Assert.Empty(session.Handle(Convert.FromHexString("005C000500000999"), 3));
     }
@@ -84,9 +82,9 @@ public class InstanceSkillsPoe2Tests
 
         var sent = session.Handle(PunchUse, 1);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 1158, 1326, 0x102, 0x0400, 0x1006, 0x8001), sent.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 1158, 1326, 0x102, 0x8400, 0x1006, 0x8001), sent.Single());
         // The dodge roll (no target, a cell relative to the player) gets its own 0x1c8 (InstanceSessionPoe2.Dodge.cs).
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 207, 176, 0x103, 0x0400, sequence: 0x8002), session.Handle(DodgeUse, 1).Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 207, 176, 0x103, 0x8400, sequence: 0x8002), session.Handle(DodgeUse, 1).Single());
         Assert.Empty(session.Handle(Convert.FromHexString("01A500000009990400FF0800001006000004860000052E"), 1));
     }
 
@@ -98,7 +96,7 @@ public class InstanceSkillsPoe2Tests
         // As live: Punch at (+9, -38) from the player, no target.
         var sent = session.Handle(Convert.FromHexString("01A500000001020400FF0000000009FFFFFFDA"), 1);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 209, 162, 0x102, 0x0400, sequence: 0x8001), sent.Single());
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 209, 162, 0x102, 0x8400, sequence: 0x8001), sent.Single());
     }
 
     [Fact]
@@ -116,11 +114,10 @@ public class InstanceSkillsPoe2Tests
         var w = new BlobWriter();
         ActorSkillsPoe2.WriteRecord(w, Poe2StartingSkills.For(Accounts.Poe2Classes.Of(Accounts.CharacterClass.Warrior))[1]);
         // dodge_roll_base_travel_distance (0x457d) and dodge_roll_travel_distance (0x57fa), 46 cells: without them the
-        // client's roll does not move (0x141b9abc4). 1.0 also takes the clip's own length (0x2cee, 0x6aa2), as its stat set says.
-        string stats = Convert.ToHexString(new BlobWriter().Stats(Poe2Build.Is100
-            ? [(Poe2Build.Stat(0x2cee), 1), (Poe2Build.Stat(0x444b), 46), (InstanceSessionPoe2.RollPushinessStat, 5), (Poe2Build.Stat(0x56ff), 46), (Poe2Build.Stat(0x6aa2), 1)] : [(0x457d, 46), (0x57fa, 46)]).ToArray());
+        // client's roll does not move (0x141b9abc4). 1.0 also takes the clip's own length (0x2cef, 0x6aa6), as its stat set says.
+        string stats = Convert.ToHexString(new BlobWriter().Stats([(0x2cefu, 1), (0x444cu, 46), (InstanceSessionPoe2.RollPushinessStat, 5), (0x5700u, 46), (0x6aa6u, 1)]).ToArray());
 
-        Assert.Equal("03010000" + "00" + "00" + (Poe2Build.Is100 ? "AB0300000001040000" : "830300000089030000") + "00" + "00" + new string('0', 24) + "00"
+        Assert.Equal("03010000" + "00" + "00" + "AB0300000001040000" + "00" + "00" + new string('0', 24) + "05"
             + stats + "00", Convert.ToHexString(w.ToArray()));
     }
 
@@ -128,7 +125,7 @@ public class InstanceSkillsPoe2Tests
     public void Weapon_records_are_the_header_a_flag_and_three_hand_pairs_with_empty_names()
     {
         // S→C 0x324 (reader 0x141f6b3a0): object header, u8, then 3 × (u8 main type, u8 off type, wstr).
-        string none = Poe2Build.Is100 ? "7D" : "77";
+        string none = "7D";
         Assert.Equal("0324" + "00001000" + "00000000" + "00" + "0000" + "00" + $"0D{none}00000D{none}0000{none}{none}0000",
             Convert.ToHexString(InstanceSkillsPoe2.WeaponRecords(0x1000, 13)));
         Assert.Equal((byte)1, InstanceSkillsPoe2.WeaponRecords(0x1000, 13, flag: true)[13]);
@@ -139,9 +136,9 @@ public class InstanceSkillsPoe2Tests
     {
         byte[] packet = InstanceSkillsPoe2.WeaponRecords(0x1000, 16);
         // The 1.0 client needs both the flag and the stance name to animate sword skills.
-        Assert.Equal(Poe2Build.Is100 ? (byte)1 : (byte)0, packet[13]);
-        string sword = Poe2Build.Is100 ? "107D000C" + Convert.ToHexString("TwoHandSword"u8) : "10770000";
-        Assert.Equal(sword + sword + (Poe2Build.Is100 ? "7D7D0000" : "77770000"), Convert.ToHexString(packet.AsSpan(14)));
+        Assert.Equal((byte)1, packet[13]);
+        string sword = "107D000C" + Convert.ToHexString("TwoHandSword"u8);
+        Assert.Equal(sword + sword + "7D7D0000", Convert.ToHexString(packet.AsSpan(14)));
     }
 
     [Fact]
@@ -150,9 +147,7 @@ public class InstanceSkillsPoe2Tests
         byte none = InstanceSkillsPoe2.NoWeaponType;
         byte[] packet = InstanceSkillsPoe2.WeaponRecords(0x1000, (13, none), (13, none), (16, none));
         Assert.Equal((byte)0, packet[13]);
-        string expected = Poe2Build.Is100
-            ? "0D7D00000D7D0000107D000C" + Convert.ToHexString("TwoHandSword"u8)
-            : "0D7700000D77000010770000";
+        string expected = "0D7D00000D7D0000107D000C" + Convert.ToHexString("TwoHandSword"u8);
         Assert.Equal(expected, Convert.ToHexString(packet.AsSpan(14)));
     }
 }

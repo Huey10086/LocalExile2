@@ -105,7 +105,6 @@ public class WasdSprintPoe2Tests
     [InlineData(false, 0)]
     public void A_gamepad_sprints_as_with_wasd(bool keyTold, byte inputMode)
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(wasd: false);
         session.Handle([0x02, 0x00, 0, PlayerInputPoe2.Gamepad], 0);
         session.Handle([0, 0x62, 0, inputMode], 0);
@@ -124,14 +123,13 @@ public class WasdSprintPoe2Tests
         var from = session.Walk.Cell(1.3);
         var ended = session.Handle(keyTold ? KeyUp : RollReleased, 1.3);
         Assert.Contains(ended, m => m.SequenceEqual(InstanceSessionPoe2.SprintState(session.PlayerId, false)));
-        Run(session, 1.3, 2.4);
-        Assert.InRange(session.Walk.Cell(2.4).X - from.X, 22, 24);       // it runs out
+        Run(session, 1.3, 2.3);
+        Assert.InRange(session.Walk.Cell(2.3).X - from.X, 19, 21);       // it runs out
     }
 
     [Fact]
     public void A_gamepad_roll_let_go_before_the_sprint_takes_the_key_back()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(wasd: false);
         session.Handle([0x02, 0x00, 0, PlayerInputPoe2.Gamepad], 0);
         session.Handle(Move(180, 0), 0);
@@ -195,7 +193,6 @@ public class WasdSprintPoe2Tests
     [InlineData(PlayerInputPoe2.Gamepad)]
     public void A_second_sprint_right_after_the_first_starts_anew(byte device)
     {
-        if (device == PlayerInputPoe2.Gamepad && !Poe2Build.Is101) return;
         var session = InWorld();
         session.Handle([0x02, 0x00, 0, device], 0);
         session.Tick(0);
@@ -227,7 +224,6 @@ public class WasdSprintPoe2Tests
     [InlineData(PlayerInputPoe2.Gamepad, 0.11, 0.19)]
     public void Two_quick_presses_are_one_held_key_to_the_client(byte device, double up, double down)
     {
-        if (device == PlayerInputPoe2.Gamepad && !Poe2Build.Is101) return;
         var session = InWorld();
         session.Handle([0x02, 0x00, 0, device], 0);
         session.Tick(0);
@@ -285,7 +281,7 @@ public class WasdSprintPoe2Tests
         session.Handle(KeyUp, 0.6);
         Run(session, 0.6, 1.1);
         Assert.True(session.Sprinting);
-        Run(session, 1.1, 1.14);
+        Run(session, 1.1, 1.18);      // the least time ends 5 frames after the roll
         Assert.False(session.Sprinting);
     }
 
@@ -296,17 +292,42 @@ public class WasdSprintPoe2Tests
         var from = session.Walk.Cell(2);
         session.Handle(KeyUp, 2);
         Assert.False(session.Sprinting);
-        Run(session, 2, 3.1);
-        var end = session.Walk.Cell(3.1);
-        Assert.InRange(end.X - from.X, 22, 24);
+        // Recorded on the official server, 28 Dec, 1.0.1: 1.02 s and 20 cells, the most of them early.
+        Run(session, 2, 2.5);
+        Assert.InRange(session.Walk.Cell(2.5).X - from.X, 14, 16);
+        Run(session, 2.5, 3.02);
+        var end = session.Walk.Cell(3.02);
+        Assert.InRange(end.X - from.X, 19, 21);
         Assert.Equal(from.Y, end.Y);
-        // The key east is held still: the walk goes on from there, and the client is told.
-        Run(session, 3.1, 4.1);
-        Assert.InRange(session.Walk.Cell(4.1).X - end.X, 35, 38);
+        // The key east is held still: the walk goes on from there.
+        Run(session, 3.02, 4.02);
+        Assert.InRange(session.Walk.Cell(4.02).X - end.X, 35, 38);
+    }
+
+    // Recorded there too: the echo comes at once and names the cell she is on; she walks the new way when the run-out is over.
+    // The client sends its cell with the direction, here at once as the key goes up: no reason to end the run-out.
+    [Theory]
+    [InlineData(2.3, false)]
+    [InlineData(2.05, true)]
+    public void A_direction_pressed_in_the_run_out_is_answered_at_once_and_walked_after_it(double pressed, bool named)
+    {
+        var session = Sprint(2);
+        var from = session.Walk.Cell(2);
+        session.Handle(KeyUp, 2);
+        Run(session, 2, pressed);
+        var answer = session.Handle(named ? Move(0, 180, from.X, from.Y) : Move(0, 180), pressed);
+        var at = session.Walk.Cell(pressed);
+        if (!named) Assert.InRange(at.X - from.X, 8, 11);
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(session.PlayerId, 0, 180, at.X, at.Y), Assert.Single(answer));
+        Assert.DoesNotContain(Run(session, pressed, 3), m => Is(m.Message, InstanceMovementPoe2.DirectionMoveEchoId));
+        Assert.Equal(from.Y, session.Walk.Cell(3).Y);
+        Run(session, 3, 4.02);
+        Assert.InRange(session.Walk.Cell(4.02).Y - from.Y, 35, 38);
+        Assert.InRange(session.Walk.Cell(4.02).X - from.X, 19, 21);
     }
 
     [Fact]
-    public void A_stop_in_the_run_out_is_answered_at_once_and_a_direction_the_client_does_not_run_on_in_ends_it()
+    public void A_stop_in_the_run_out_is_answered_at_once_and_she_stands_at_its_end()
     {
         var session = Sprint(2);
         session.Handle(KeyUp, 2);
@@ -315,15 +336,6 @@ public class WasdSprintPoe2Tests
         Run(session, 2.2, 3.2);
         var at = session.Walk.Cell(3.2);
         Assert.Equal(at, session.Walk.Cell(4));
-
-        // The client's cell has not moved since the key went up: it is not running out, so the direction counts now.
-        session = Sprint(2);
-        var here = session.Walk.Cell(2);
-        session.Handle(KeyUp, 2);
-        Run(session, 2, 2.3);
-        Assert.Single(session.Handle(Move(0, 180, here.X, here.Y), 2.3), m => Is(m, InstanceMovementPoe2.DirectionMoveEchoId));
-        Run(session, 2.3, 3.3);
-        Assert.InRange(session.Walk.Cell(3.3).Y - here.Y, 34, 38);
     }
 
     [Fact]
@@ -350,6 +362,8 @@ public class WasdSprintPoe2Tests
         var from = session.Walk.Cell(2);
         session.Handle(KeyUp, 2);
         session.Handle(Move(0, 180), 2);
-        Assert.Equal((from.X, from.Y + 37), session.Walk.Cell(3));
+        var south = session.Walk.Cell(3);       // from the exact place, which a turn keeps: up to a cell beside the named one
+        Assert.InRange(south.X, from.X, from.X + 1);
+        Assert.Equal(from.Y + 37, south.Y);
     }
 }

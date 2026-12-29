@@ -51,6 +51,23 @@ public class SkillsEastToxicGrowthPoe2Tests
         Assert.DoesNotContain((220, 200), many.Pustules.Select(p => p.Cell));
     }
 
+    // A pustule is poisoned as an enemy's poison would.
+    [Fact]
+    public void The_trainer_lists_the_pustules_and_poisons_the_one_it_is_shown()
+    {
+        if (!Ready) return;
+        var s = Fight(20, 1, (230, 200));
+        Use(s, 1, 2.5, x: 30, monsters: 1);
+        OnlyTheFirst(s);
+        var cell = Assert.Single(s.Pustules).Cell;
+        var listed = ((List<object>)s.Arrange("effects", 2.5).Result.Data!).Where(e => (string)e.GetType().GetProperty("kind")!.GetValue(e)! == "pustule");
+        Assert.Single(listed);
+        Assert.False(s.Arrange("poison-plant", 2.5, $"{cell.X + 5}", $"{cell.Y}", "1000").Result.Ok);
+        Assert.True(s.Arrange("poison-plant", 2.5, $"{cell.X}", $"{cell.Y}", "1000").Result.Ok);
+        s.Tick(2.6);
+        Assert.InRange(Assert.Single(s.Pustules).Stored, 90, 110);
+    }
+
     static List<Loss> Later(InstanceSessionPoe2 s, double from, double until, int monsters = 1)
     {
         var lost = new List<Loss>();
@@ -126,6 +143,78 @@ public class SkillsEastToxicGrowthPoe2Tests
         Use(alone, 1, 4.9, x: 30);
         OnlyTheFirst(alone);
         Assert.Equal(0, Assert.Single(alone.Pustules).Stored);
+    }
+
+    // A pustule alone at (230, 200), the second gem used at 4 s by a character whose hits poison or do not.
+    static InstanceSessionPoe2 Alone(string second, int level, bool poisons, params (int X, int Y)[] at)
+    {
+        var s = InFight([Growth, second], level, 1, [.. at.Select(c => Still(c.X, c.Y))]);
+        Use(s, 1, 3.5, x: 30);
+        OnlyTheFirst(s);
+        if (poisons) s.BonusPlayerStats["base_chance_to_poison_on_hit_%"] = 100;
+        return s;
+    }
+
+    [Theory]
+    [InlineData("ReapPlayer", 1)]
+    [InlineData("ReapPlayer", 20)]
+    [InlineData("EssenceDrainPlayer", 1)]
+    [InlineData("EssenceDrainPlayer", 20)]
+    [Trait("Confirms", Growth)]
+    public void A_spells_poison_reaches_a_pustule(string spell, int level)
+    {
+        if (!Ready) return;
+        double Stored(bool poisons)
+        {
+            var s = Alone(spell, level, poisons);
+            double most = 0;
+            Use(s, 3.5, 4.6, x: 30, skill: Second, each: _ => most = Math.Max(most, s.Pustules.Select(p => p.Stored).DefaultIfEmpty().Max()));
+            return most;
+        }
+        Assert.Equal(0, Stored(false));
+        Assert.True(Stored(true) > 0);
+    }
+
+    // Poisonbloom.ot: an enemy that projectiles collide with, one cell in size.
+    [Theory]
+    [InlineData("MeleeBowPlayer", 1)]
+    [InlineData("SpiralVolleyPlayer", 20)]
+    [InlineData("EssenceDrainPlayer", 1)]
+    [InlineData("EssenceDrainPlayer", 20)]
+    [Trait("Confirms", Growth)]
+    public void A_projectile_ends_at_a_pustule_and_poisons_it(string skill, int level)
+    {
+        if (!Ready) return;
+        (bool Beyond, double Stored) Shoot(bool pustule, bool pierces)
+        {
+            var s = Alone(skill, level, true, (265, 200));
+            if (!pustule) ((System.Collections.IList)Field(s, "_pustules")!).Clear();
+            if (pierces) s.BonusPlayerStats["base_chance_to_pierce_%"] = 100;
+            double most = 0;
+            var lost = Use(s, 3.5, 5, x: 80, skill: Second, monsters: 1, each: _ => most = Math.Max(most, s.Pustules.Select(p => p.Stored).DefaultIfEmpty().Max()));
+            return (lost.Count > 0, most);
+        }
+        Assert.Equal((true, 0), Shoot(false, false));
+        var ended = Shoot(true, false);
+        Assert.False(ended.Beyond);
+        Assert.True(ended.Stored > 0);
+        var through = Shoot(true, true);
+        Assert.True(through.Beyond);
+        Assert.True(through.Stored > 0);
+    }
+
+    // Poisonbloom.ot: "poisons_on_you_do_not_expire"; the strongest count, as on an enemy.
+    [Fact]
+    [Trait("Confirms", Growth)]
+    public void The_poison_of_a_pustule_does_not_end()
+    {
+        if (!Ready) return;
+        var s = Alone("EssenceDrainPlayer", 1, true);
+        Use(s, 3.5, 4.3, x: 30, skill: Second);
+        object p = ((System.Collections.IList)Field(s, "_pustules")!)[0]!;
+        var poisons = (List<(double PerSecond, double Until, int Limit)>)p.GetType().GetField("Poisons")!.GetValue(p)!;
+        Assert.NotEmpty(poisons);
+        Assert.All(poisons, x => Assert.Equal(double.PositiveInfinity, x.Until));
     }
 
     [Fact]

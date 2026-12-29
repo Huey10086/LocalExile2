@@ -65,8 +65,8 @@ public class MovingAttacksPoe2Tests
         var session = Ranger();
         Assert.Equal((200, 200), From(session.Handle(Press(skill), 0)));
         Assert.DoesNotContain(session.Tick(0.4), Starts);
-        Assert.Equal(Poe2Build.Is100 ? (215, 200) : (200, 200), session.Walk.Cell(0.4));
-        Assert.Equal(Poe2Build.Is100 ? (230, 200) : (200, 200), From(session.Tick(0.81)));
+        Assert.Equal((214, 200), session.Walk.Cell(0.4));     // 14.8 cells on: the last middle reached (official server, 28 Dec, 1.0.1)
+        Assert.Equal((229, 200), From(session.Tick(0.81)));
         Assert.Equal(skill, session.HeldSkillId);
     }
 
@@ -101,7 +101,7 @@ public class MovingAttacksPoe2Tests
     {
         var session = Ranger(walkable: (x, _) => x != 211);
         Assert.Equal((200, 200), From(session.Handle(Press(Arrow), 0)));
-        Assert.Equal(Poe2Build.Is100 ? (210, 200) : (200, 200), From(session.Tick(0.81)));
+        Assert.Equal((210, 200), From(session.Tick(0.81)));
     }
 
     [Fact]
@@ -111,21 +111,21 @@ public class MovingAttacksPoe2Tests
         Assert.Equal((200, 200), From(session.Handle(Press(Shot), 0)));
         session.Handle(Release, 0.1);
         var launch = From(session.Handle(Press(Poe2StartingSkills.DodgeRollId), 0.25));
-        Assert.Equal(Poe2Build.Is100 ? (209, 200) : (200, 200), launch);
+        Assert.Equal((209, 200), launch);
         session.Handle(Convert.FromHexString("02E60000"), 0.35);
         session.Handle(North, 0.75);
         var end = session.RollEnd!.Value;
-        Assert.Equal((launch.X + 46, 200), end);
+        Assert.Equal((launch.X + 47, 200), end);      // 46 cells from the exact place, 209.8 (InstanceSessionPoe2.RollBegins)
         session.Tick(1.25);
         Assert.Equal(end, session.Walk.Cell(1.25));
         Assert.Equal((end.X, end.Y + 37), session.Walk.Cell(2.25));
     }
     // One press, no position corrections. The synthetic bow takes 800 ms, with contact halfway through.
     [Theory]
-    [InlineData("straight", 215, 200, 218, 200, 237, 200)]
+    [InlineData("straight", 214, 200, 217, 200, 237, 200)]     // 14.8 cells on: the last middle reached (official server, 28 Dec, 1.0.1)
     [InlineData("turn", 204, 211, 206, 209, 204, 233)]
     [InlineData("wall", 210, 200, 210, 200, 210, 200)]
-    [InlineData("roll", 227, 200, null, null, 250, 200)]     // a roll once begun goes its way, whatever the keys do
+    [InlineData("roll", 227, 200, null, null, 251, 200)]     // a roll once begun goes its way, whatever the keys do
     public void Lightning_Arrow_tracks_the_same_cells_as_walking_through_release_and_recovery(
         string route, int contactX, int contactY, int? spawnX, int? spawnY, int xAtOne, int yAtOne)
     {
@@ -134,14 +134,6 @@ public class MovingAttacksPoe2Tests
         var firing = Ranger(walkable: Walkable);
         firing.ProjectileGeometry = true;
         Assert.Single(firing.Handle(Press(Arrow), 0), Starts);
-        if (!Poe2Build.Is100)
-        {
-            // The older profile holds the archer still.
-            firing.Handle(Release, 0.06);
-            firing.Tick(0.4);
-            Assert.Equal((200, 200), firing.Walk.Cell(0.4));
-            return;
-        }
 
         void Steer(InstanceSessionPoe2 session, int ms, double time)
         {
@@ -250,13 +242,9 @@ public class MovingAttacksPoe2Tests
         Assert.Equal(target, session.HeldTarget);
         session.Handle(Release, 0.2);
         var at = session.Walk.Cell(0.4);
-        if (Poe2Build.Is100)
-        {
-            Assert.True(at.X > 200);
-            if (stop) Assert.Equal(200, at.Y);
-            else Assert.True(at.Y > 200);
-        }
-        else Assert.Equal((200, 200), at);
+        Assert.True(at.X > 200);
+        if (stop) Assert.Equal(200, at.Y);
+        else Assert.True(at.Y > 200);
         var landed = session.Tick(1.25);
         Assert.DoesNotContain(landed, Starts);
         Assert.Single(landed, m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceSkillsPoe2.ActionHitId

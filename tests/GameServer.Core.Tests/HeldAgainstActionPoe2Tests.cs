@@ -27,6 +27,7 @@ public class HeldAgainstActionPoe2Tests
     static (InstanceSessionPoe2 Session, IReadOnlyList<byte[]> Echo, (int X, int Y) Start) Use(string id, (int X, int Y) first, (int X, int Y)? second, double after)
     {
         var s = InFight(id, 20, 1);
+        s.WalkRecords = false;      // the client that tells its cell with a new key only (HeldAgainstActionRecordsPoe2Tests: the other one)
         s.QueuePlayerActions = true;
         if (first != None) s.Handle(Move(first, s.PlayerCellAt(0.95)), 0.95);
         if (first != None) s.Handle(Move(first, s.PlayerCellAt(0.96)), 0.96);

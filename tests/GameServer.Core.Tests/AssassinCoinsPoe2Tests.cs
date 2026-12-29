@@ -10,7 +10,7 @@ public class AssassinCoinsPoe2Tests
     const uint Slots = 133, Main = 1, Coin = 1139353134;
     const int Blade = 1053;
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && PresetWorldPoe2.Mods.Mods.Any(m => m.Source == Poe2ModTable.Coin);
+    static bool Ready => PresetWorldPoe2.Ready && PresetWorldPoe2.Mods.Mods.Any(m => m.Source == Poe2ModTable.Coin);
 
     static Poe2ModTable.Mod Mod(string id) => PresetWorldPoe2.Mods.Mods.First(m => m.Id == id);
 
@@ -127,9 +127,9 @@ public class AssassinCoinsPoe2Tests
 
     // Hulking Form's coin: "increased effect of Small Passive Skills" from the coin, not from the node itself.
     [Theory]
-    [InlineData(10, 16)]    // 16.5 cut
-    [InlineData(14, 17)]    // 17.1
-    public void Small_passives_give_more_with_its_coin(int percent, int evasion)
+    [InlineData(10)]
+    [InlineData(14)]
+    public void Small_passives_give_more_with_its_coin(int percent)
     {
         if (!Ready) return;
         const int small = 37695;
@@ -138,7 +138,7 @@ public class AssassinCoinsPoe2Tests
         var coin = Made(0, Slots, ("AssassinCoinHulkingForm1", percent));
         Assert.Equal(15, Evasion(true));
         // 1.0.1's coin says has_hulking_form instead of a number: the node's 50 %, 22.5 cut.
-        Assert.Equal(Protocol.Poe2Build.Is101 ? 22 : evasion, Evasion(true, coin));
+        Assert.Equal(22, Evasion(true, coin));
         Assert.Equal(15, Evasion(false, coin));      // its slot is shut
     }
 

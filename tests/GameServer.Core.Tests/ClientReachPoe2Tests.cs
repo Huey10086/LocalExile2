@@ -98,10 +98,11 @@ public class ClientReachPoe2Tests
             MonsterClientReach = clientReach,
         };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.ChaseByOrder = true;       // (its attack's own begin is what is looked for)
         return session;
     }
 
-    static bool IsAction(byte[] m) => m[0] == 0x01 && m[1] == 0xc8;
+    static bool IsAction(byte[] m) => m[0] == 0x01 && m[1] == 0xca;     // it begins
 
     [Fact]
     public void A_monster_swings_where_the_client_test_holds()

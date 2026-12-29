@@ -25,7 +25,7 @@ public class CyclonePoe2Tests : SharedState
 
     // The Reflection takes 1 s to rise, 12 in client 1.0.1 (its GrantedEffects cast time).
     static List<(double At, int Monster, double Life)> Struck(InstanceSessionPoe2 s, bool copy, double seconds = 5) =>
-        copy ? Hits(s, 1, 1 + seconds + ClientNumbers.By(0, 11), 1, aim: (9, 0), slot: 1) : Hits(s, 1, 1 + seconds, 1, aim: (6, 0), hold: seconds / 2);
+        copy ? Hits(s, 1, 1 + seconds + 11, 1, aim: (9, 0), slot: 1) : Hits(s, 1, 1 + seconds, 1, aim: (6, 0), hold: seconds / 2);
 
     static double First(InstanceSessionPoe2 s, bool copy) => Struck(s, copy).First().Life;
 
@@ -35,14 +35,13 @@ public class CyclonePoe2Tests : SharedState
     static double First(InstanceSessionPoe2 s) => Hits(s, 1, 4, 1, aim: (6, 0), hold: 2).First().Life;
 
     [Theory]
-    [InlineData(1, 0.18, 0.23, false)]
-    [InlineData(20, 0.56, 0.72, false)]
-    [InlineData(1, 0.18, 0.23, true)]
-    [InlineData(20, 0.56, 0.72, true)]
-    public void A_stroke_deals_the_gems_share_of_the_weapons_damage(int level, double on100, double on101, bool copy)
+    [InlineData(1, 0.23, false)]
+    [InlineData(20, 0.72, false)]
+    [InlineData(1, 0.23, true)]
+    [InlineData(20, 0.72, true)]
+    public void A_stroke_deals_the_gems_share_of_the_weapons_damage(int level, double share, bool copy)
     {
         if (!Ready) return;
-        double share = ClientNumbers.By(on100, on101);
         Near(share, Share(Cyclone, level, 0), 1e-6);
         Near(share * 10_000, First(Spinner(level, copy), copy), 0.02);
     }
@@ -129,8 +128,8 @@ public class CyclonePoe2Tests : SharedState
         Assert.True(own < 0.95 * First(Spinner(level, false, rules: true, effect: Perforate), false));
     }
 
-    // Its area is 25 units (23 cells) round him and must overlap the ground by five cells (cyclone.geal min_ground_overlap): with a ground of
-    // eight cells it is 26 to its middle. The enemy stands outside of it.
+    // Its area is 25 cells round him and must overlap the ground by five cells (cyclone.geal min_ground_overlap): with a ground of
+    // eight cells it is 28 to its middle. The enemy stands outside of it.
     static void Lay(InstanceSessionPoe2 s, string type, double seconds = 60, int away = 25) =>
         s.LayGround(new GroundSpecPoe2(type, 0, (200 - away, 200), 8, seconds, Hostile: false, Dot: [], Key: type), 0.5);
 
@@ -152,9 +151,9 @@ public class CyclonePoe2Tests : SharedState
         Near(1.5, First(s) / plain);
         if (debuff is not null) Assert.True(StruckWith(debuff, 25));
         var beyond = Spinner(level);
-        Lay(beyond, ground, away: 27);
+        Lay(beyond, ground, away: 29);
         Near(1, First(beyond) / plain);
-        if (debuff is not null) Assert.False(StruckWith(debuff, 27));
+        if (debuff is not null) Assert.False(StruckWith(debuff, 29));
 
         // Whether the enemy has it at the first stroke that hits: it lasts little longer than on the ground itself, and is gone soon after the spin.
         bool StruckWith(string buff, int away)

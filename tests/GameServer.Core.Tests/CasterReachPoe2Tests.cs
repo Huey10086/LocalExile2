@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>How far, how often and how many: the limits of the Sorceress' spells that a comparison of two gem levels does not see.</summary>
 public class CasterReachPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
 {
-    const double Cells = 0.92;            // cells per unit of a radius stat
+    const double Cells = 1;               // cells per unit of a radius stat
     const int Big = 100_000_000;
 
     static InstanceSessionPoe2 Cast(string effect, int level, params Poe2Monster[] monsters)

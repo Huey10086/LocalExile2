@@ -103,9 +103,9 @@ damage_+%_when_on_low_life	50	mace hit	low life	plain	increased
 damage_+%_while_on_low_mana	50	mace hit	low mana	plain	increased
 damage_+%_per_active_minion	50	mace hit	with a cleric beside	plain	increased
 non_skill_base_all_damage_%_to_gain_as_chaos_per_active_undead_minion	50	mace hit	with a cleric beside	plain	increased
-non_skill_base_elemental_damage_%_to_gain_as_fire	50	mace hit of a thousand fire	plain	-	add ten times
-non_skill_base_elemental_damage_%_to_gain_as_cold	50	mace hit of a thousand fire	plain	-	add ten times
-non_skill_base_elemental_damage_%_to_gain_as_lightning	50	mace hit of a thousand fire	plain	-	add ten times
+non_skill_base_elemental_damage_%_to_gain_as_fire	50	mace hit of a thousand fire	plain	-	struck ten times
+non_skill_base_elemental_damage_%_to_gain_as_cold	50	mace hit of a thousand fire	plain	-	struck ten times
+non_skill_base_elemental_damage_%_to_gain_as_lightning	50	mace hit of a thousand fire	plain	-	struck ten times
 non_skill_base_elemental_damage_%_to_gain_as_lightning	50	mace hit	plain	-	unchanged
 non_skill_base_all_damage_%_to_gain_as_cold_with_attacks	50	mace hit	plain	-	increased
 non_skill_base_all_damage_%_to_gain_as_cold_with_attacks	50	fire spell hit	plain	-	unchanged

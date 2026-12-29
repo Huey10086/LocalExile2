@@ -145,6 +145,23 @@ public class SpiritAmountsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(0, ward.Poisoned);
     }
 
+    // Nor does the client's nova start with nothing stored (1.0.1: 0x141dd2585, 0x141c95665).
+    [Theory]
+    [InlineData("IronWardPlayer", "_ironWard")]
+    [InlineData("PlagueBearerPlayer", "_plague")]
+    public void A_nova_needs_something_stored(string gem, string field)
+    {
+        if (!Ready) return;
+        bool Starts(double stored)
+        {
+            var s = Fight("ArmourBreakerPlayer", 1, gem, 1, monsters: [Still(230, 1_000_000)]);
+            WornStats.Set(s, field, stored);
+            return s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.FurtherSkillId(1), 0, 0), 1).Any(m => Convert.ToHexString(m).StartsWith("01C8"));
+        }
+        Assert.False(Starts(0));
+        Assert.True(Starts(60));
+    }
+
     // The spirit a fire spell cast at once has manifested.
     static object Manifested(InstanceSessionPoe2 s)
     {

@@ -45,14 +45,14 @@ public class ModExperimentsPoe2Tests
         Assert.False(Poe2ModExperiments.WeightsOn || Poe2ModExperiments.SceptresOn);
         var table = Poe2ModTable.Load(Path.Combine(Path.GetDirectoryName(path)!, "mods.json"));
         var (weights, tags) = Poe2ModExperiments.Load(path);
-        Assert.Equal((102, 44, 58, Protocol.Poe2Build.Is101 ? 0 : 2), (weights.Count, weights.Count(w => w.Source == "influence sheet"), weights.Count(w => w.Source == "craft-of-exile"), tags.Count));
+        Assert.Equal((102, 44, 58, 0), (weights.Count, weights.Count(w => w.Source == "influence sheet"), weights.Count(w => w.Source == "craft-of-exile"), tags.Count));
         var made = Poe2ModExperiments.Apply(table.Mods, weights, tags);
         static int Guesses(IEnumerable<Poe2ModTable.Mod> mods) => mods.Sum(m => m.Guessed?.Count ?? 0);
         Assert.Equal(Guesses(table.Mods), Guesses(made));
-        Assert.Equal(Protocol.Poe2Build.Is101 ? 102 : 104, made.Zip(table.Mods).Sum(p => p.First.SpawnWeights.Zip(p.Second.SpawnWeights).Count(w => w.First != w.Second)));
+        Assert.Equal(102, made.Zip(table.Mods).Sum(p => p.First.SpawnWeights.Zip(p.Second.SpawnWeights).Count(w => w.First != w.Second)));
         // 1.0.1's own table spells the sceptre's tag right, so nothing is left to mend.
         string[] sceptre = ["default", "sceptre", "onehand"];
-        Assert.Equal((Protocol.Poe2Build.Is101 ? 1000 : 0, 1000), (Poe2ModTable.Weight(table.ById("PuppetMasterChance1")!, sceptre), Poe2ModTable.Weight(made.Single(m => m.Id == "PuppetMasterChance1"), sceptre)));
+        Assert.Equal((1000, 1000), (Poe2ModTable.Weight(table.ById("PuppetMasterChance1")!, sceptre), Poe2ModTable.Weight(made.Single(m => m.Id == "PuppetMasterChance1"), sceptre)));
     }
 
     // ---- The reveal ---------------------------------------------------------------------------------------------------

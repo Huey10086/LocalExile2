@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What the client draws only when it is told of it (InstanceSessionPoe2.DjinnLooks.cs), read as its code reads it, to the last byte.</summary>
 public class DjinnLooksPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Kelari = 13289, Ruzhan = 34207, Gambit = 64591;
     const string Knives = "CommandSandDjinnKnifeThrowPlayer", Runes = "CommandFireDjinnFireRunesPlayer";
 

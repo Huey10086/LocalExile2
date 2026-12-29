@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
                 if (_flocked.Remove(i)) sent.AddRange(HideBuff(MonsterId(i), FlockBuff, now));
                 continue;
             }
-            double PerSecond(string type) => dot.PerMinute.GetValueOrDefault(type) * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", dot.Be, dot.Inc), flock!.Monster.Level)
+            double PerSecond(string type) => dot.PerMinute.GetValueOrDefault(type) * Poe2BossesLate.SpellBase(new Poe2BossesLate.StatSet("", dot.Be, dot.Inc, Growth: dot.Growth), flock!.Monster.Level)
                 / Poe2BossesLate.DotDivisor * (1 + aura.Stat("flock_damage_over_time_+%_final_per_tangmazu_raven_in_owners_flock") * _ravens / 100.0) * MinionDamageMoreOn(flock, i, now);
             var (chaos, physical) = (PerSecond("chaos"), PerSecond("physical"));
             if (_flocked.Add(i)) sent.AddRange(ShowBuff(MonsterId(i), FlockBuff, double.PositiveInfinity, now, values: [(int)Math.Round(chaos * 60), (int)Math.Round(physical * 60)]));

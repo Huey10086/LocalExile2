@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The meta gems that gather energy and trigger their spells, with the real gem data (InstanceSessionPoe2.TriggerGems.cs).</summary>
 public class TriggerGemsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static readonly uint Meta = InstanceGemsPoe2.GemSkillId(1), Spell = InstanceGemsPoe2.SocketedSkillId(1, 0);
     static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.Single(g => g.Effect.Id == effect);
 

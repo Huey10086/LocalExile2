@@ -31,7 +31,7 @@ public sealed partial class InstanceSessionPoe2
         var cast = CastOf(record, gem.Effect.Id, 0, null, (1, 0), now, repeat: false, null, origin: from);
         var combat = InstanceGemsPoe2.SupportedCombat(gem, g.Level, supports, SkillPlayerStats());
         cast = cast with { Skill = bolt with { Id = skillId }, Gem = gem, Effect = gem.Effect, Combat = combat, TypedDamage = null };
-        cast = cast with { Seconds = ActionSeconds(gem.Effect, combat, null) };
+        cast = cast with { Seconds = ActionSeconds(gem.Effect, combat, null) * TotemTime(ModifiersOf(cast), attack: false) };
         if (OffenceDamage(cast, now) is { } typed) cast = cast with { TypedDamage = typed };
         if (SpellDefOf(cast) is not { } def) return null;
         var (more, area) = SpellSupports(cast);
@@ -47,6 +47,8 @@ public sealed partial class InstanceSessionPoe2
         var plain = Poe2Monsters.MinionSkill(attack);
         if (EffigySkill(skillId)?.SkillStats is not { } own) return plain;
         var times = plain.SkillStats!.Where(s => s.Item1 == Poe2StartingSkills.MainHandTotalBaseAttackDurationMs || s.Item1 == InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat);
+        // Its cast time is the whole one: the speed is in it.
+        own = [.. own.Where(s => s.Item1 != InstanceGemsPoe2.CombinedCastSpeedStat && s.Item1 != InstanceGemsPoe2.CombinedCastSpeedFinalStat)];
         return plain with { SkillStats = [.. times.Concat(own).Append((Poe2SkillStatKeys.ByName["base_is_projectile"], 1)).DistinctBy(s => s.Item1).OrderBy(s => s.Item1)] };
     }
 

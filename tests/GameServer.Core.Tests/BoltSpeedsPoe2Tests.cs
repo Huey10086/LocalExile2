@@ -37,7 +37,11 @@ public class BoltSpeedsPoe2Tests
         for (double t = 3.01; t < 5; t += 0.01) s.Tick(t);
         var shot = lines.Where(l => l.StartsWith("lab-shot ", StringComparison.Ordinal)).Select(l => l.Split(' ')).ToList();
         if (gem is not ("SiegeCascadeAmmoPlayer" or "HailstormRoundsAmmoPlayer" or "StormblastBoltsAmmoPlayer" or "ExplosiveShotAmmoPlayer")) Assert.NotEmpty(shot);
-        Assert.All(shot, l => Assert.Equal(units / InstanceSessionPoe2.UnitsPerCell, double.Parse(l[^1], CultureInfo.InvariantCulture), 1));
+        // Fragments fly up to half their skill's active_skill_projectile_speed_+%_variation_final faster or slower, each at its own speed.
+        double varies = gem switch { "PermafrostBoltsAmmoPlayer" or "FragmentationRoundsAmmoPlayer" => 0.30, "IncendiaryShotAmmoPlayer" => 0.20, _ => 0 };
+        var speeds = shot.Select(l => double.Parse(l[^1], CultureInfo.InvariantCulture) * InstanceSessionPoe2.UnitsPerCell / units).ToList();
+        Assert.All(speeds, v => Assert.InRange(v, 1 - varies - 0.001, 1 + varies + 0.001));
+        if (varies > 0) Assert.InRange(speeds.Max() - speeds.Min(), varies, 2 * varies + 0.002);
         Assert.Equal(units, Poe2Spells.ProjectileSpeeds[gem.Replace("Ammo", "")]);
     }
 }

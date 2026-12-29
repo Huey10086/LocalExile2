@@ -13,14 +13,14 @@ public class BenchesPoe2Tests
     static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
     static byte[] SalvageMessage(uint inventory, uint item) => Convert.FromHexString("007A00" + inventory.ToString("X8") + item.ToString("X8"));
-    // The window closed as the session sees it: code 0x36e (the client sends wire 0x371, Poe2WireIds.Client055f).
+    // The window closed as the session sees it: code 0x36e (the client sends wire 0x3a0).
     static readonly byte[] CloseSalvage = Convert.FromHexString("036E0047");
-    static readonly byte[] CloseSalvageWire = Convert.FromHexString("03710047");
+    static readonly byte[] CloseSalvageWire = Convert.FromHexString("03A00047");
 
-    // Wire bytes through the real splitter (the client's numbering of build 26744644), each message then handled.
+    // Wire bytes through the real splitter (the client's numbering), each message then handled.
     static List<byte[]> HandleWire(InstanceSessionPoe2 session, byte[] wire, double now)
     {
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client055f);
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         return [.. messages.SelectMany(m => session.Handle(m, now))];
     }
@@ -129,7 +129,7 @@ public class BenchesPoe2Tests
         // u16 LE 1 block, block 0xfb9 >> 6 = 62, the bit 0xfb9 & 63 = 57 of a u64 LE.
         var set = InstanceQuestsPoe2.FlagSet([0xfb9]);
         Assert.Equal(Convert.FromHexString("01003E0000000000000002"), set);
-        int at = Poe2Build.Is100 ? 209 : 187;
+        int at = 209;
         Assert.Equal("0000", Convert.ToHexString(league, at - 2, 2));  // first set empty
         Assert.Equal(set, league[at..(at + set.Length)]);
         Assert.Equal(plain.Blob()[(at + 2)..], league[(at + set.Length)..]);
@@ -150,14 +150,14 @@ public class BenchesPoe2Tests
     {
         Assert.True(InstanceSessionPoe2.CanFrame(InstanceBenchesPoe2.SalvageId));
         Assert.True(InstanceSessionPoe2.CanFrame(InstanceBenchesPoe2.CloseUiId));
-        // Salvage, the close under its wire id 0x371, then a hint panel (wire 0x354, code 0x351): all three come out.
-        byte[] wire = [.. SalvageMessage(1, 0x22), .. CloseSalvageWire, .. Convert.FromHexString("035400")];
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client055f);
+        // Salvage, the close under its wire id 0x3a0, then a hint panel (wire 0x381, code 0x351): all three come out.
+        byte[] wire = [.. Poe2WireIds.Client.ToWire(SalvageMessage(1, 0x22)), .. CloseSalvageWire, .. Convert.FromHexString("038100")];
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
         Assert.Equal(wire.Length, rest);
         Assert.Equal(["007A00" + "00000001" + "00000022", "036E0047", "035100"], messages.Select(Convert.ToHexString));
         Assert.Equal((byte)0x47, InstanceBenchesPoe2.ReadCloseUi(messages[1]));
         // Cut off: the split waits for the rest.
-        InstanceSessionPoe2.Split(wire.AsSpan(0, 8), out rest, Poe2WireIds.Client055f);
+        InstanceSessionPoe2.Split(wire.AsSpan(0, 8), out rest, Poe2WireIds.Client);
         Assert.Equal(0, rest);
     }
 
@@ -170,11 +170,11 @@ public class BenchesPoe2Tests
         ClickBench(session);
         Assert.True(session.SalvageBenchOpen);
 
-        var sent = HandleWire(session, [.. SalvageMessage(Main, id), .. CloseSalvageWire], 2);
+        var sent = HandleWire(session, [.. Poe2WireIds.Client.ToWire(SalvageMessage(Main, id)), .. CloseSalvageWire], 2);
 
         Assert.Equal(3, sent.Count);                                   // the item gone, two currency stacks
         Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
-        Assert.False(session.SalvageBenchOpen);                         // the wire 0x371 closed it
+        Assert.False(session.SalvageBenchOpen);                         // the wire 0x3a0 closed it
     }
 
     static readonly uint Main = InstanceInventoriesPoe2.InventoryId(0);
@@ -241,7 +241,7 @@ public class BenchesPoe2Tests
         uint id = Assert.Single(session.MainInventory).Id;
         Assert.Empty(session.Handle(SalvageMessage(Main, id), 0));       // no window yet
         Assert.Contains(InstanceBenchesPoe2.OpenSalvageBench(0x1003), Click3(session));
-        Assert.Equal(3, HandleWire(session, [.. SalvageMessage(Main, id), .. CloseSalvageWire], 2).Count);
+        Assert.Equal(3, HandleWire(session, [.. Poe2WireIds.Client.ToWire(SalvageMessage(Main, id)), .. CloseSalvageWire], 2).Count);
         Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
         Assert.False(session.SalvageBenchOpen);
     }

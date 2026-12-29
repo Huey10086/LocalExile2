@@ -20,7 +20,7 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         foreach (var (id, ground) in _groundItems)
         {
-            if (ground.Item.TypeHash != coin.Hash || !InRangeOf(from, (ground.GridX, ground.GridY), ItemObjectSize, ItemReach)) continue;
+            if (ground.Item.TypeHash != coin.Hash || _falling.Contains(id) || !InRangeOf(from, (ground.GridX, ground.GridY), ItemObjectSize, ItemReach)) continue;
             AddGold(ground);
             (sent ??= []).AddRange(GroundItemGone(id));
         }

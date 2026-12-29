@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ModSkillsPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const uint OnStaff = 0x80C00000;    // the client's composer: class 100, the main hand's code 3
     const string LichDamage = "unveiled_mod_effect_+%";
 
@@ -32,6 +32,28 @@ public class ModSkillsPoe2Tests : SharedState
     }
 
     static int Damage(InstanceSessionPoe2 s, uint skill, double at = 1) => ItemWorldPoe2.Attack(s, at, skill: skill, x: 215).Damage;
+
+    /// <summary>The place of an item's skill and the row of a place come from tables made once: they say what a search through the places says, for every
+    /// place, for every id of the items' form (any code, number and low bits), and for the ids of gems, weapons and none.</summary>
+    [Fact]
+    public void The_tables_of_the_places_say_what_the_search_says()
+    {
+        (byte Row, byte Place)[] far = [(Poe2Equipment.Weapon3Row, 11), (Poe2Equipment.Ring3Row, 12), (Poe2Equipment.Offhand3Row, 13)];
+        for (int place = 0; place < 256; place++)
+            Assert.Equal(far.FirstOrDefault(f => f.Place == (place & 0xf)) is { Row: > 0 } other ? other.Row : (byte)(place & 0xf), InstanceSessionPoe2.RowOf((byte)place));
+        var ids = InstanceSessionPoe2.ModSkillPlaces.Select(InstanceSessionPoe2.ModSkillId).ToList();
+        Assert.Equal(60, ids.Count);
+        var asked = Enumerable.Range(0, 1024).SelectMany(high => Enumerable.Range(0, 64).SelectMany(number => new[] { 0u, 1u, 0x100u, 0x1000u }.Select(low => (uint)high << 22 | (uint)number << 16 | low)))
+            .Concat(Enumerable.Range(0, 0x11000).Select(id => (uint)id)).Append(uint.MaxValue);
+        int found = 0;
+        foreach (uint id in asked)
+        {
+            int at = ids.IndexOf(id);
+            if (at >= 0) found++;
+            Assert.Equal(at < 0 ? (byte?)null : InstanceSessionPoe2.ModSkillPlaces[at], InstanceSessionPoe2.ModSkillRow(id));
+        }
+        Assert.Equal(ids.Distinct().Count(), found);
+    }
 
     [Fact]
     public void The_table_names_the_skill_of_each_modifier_and_its_sockets()
@@ -138,7 +160,7 @@ public class ModSkillsPoe2Tests : SharedState
             .SelectMany(u => u.Mods).Select(m => ItemWorldPoe2.ModSkills.Of(m.Hash)).OfType<Poe2ModSkills.Grant>()
             .Where(g => !g.Plays && !InstanceSessionPoe2.ItemSkills.All.Any(k => k.Effect == g.Effect) && g.Effect != "ReflectionPlayer").Select(g => g.Effect);
         const string Named = "AzmerianSwarm BatwingBrume BloodHarvestReservation CrossbowRequiemAmmo FangsOfAgnarDivide "
-            + "GravenStakesAmmo HarbingerOfMadness KineticOverload LightlessStalker MetaCastLightningSpellOnHit MetaCastOnBlock "
+            + "GravenStakesAmmo HarbingerOfMadness KineticOverload LightlessStalker MetaCastLightningSpellOnHit "
             + "NightfallSoaringMidnight PerfectDraw RighteousDescent SanguineRevelry ShatteringSpite SiegeOfSands StarbornOnslaught "
             + "SummonSpiritOfNgamahu TasaliosCharge TearThroughReality TheStarsAnswer";
         string found = string.Join(" ", refused.Distinct().Select(e => e[..^"Player".Length]).Order(StringComparer.Ordinal));
@@ -183,6 +205,32 @@ public class ModSkillsPoe2Tests : SharedState
         Assert.True(Damage(s, OnSecond, 2) > 0);
         s.Handle(Convert.FromHexString("00FE0000"), 10);
         Assert.DoesNotContain(s.PlayerSkills, k => k.Id == OnSecond);
+    }
+
+    // Manifold Master's third set: the client's codes for its hands are 7 and 8 (0x1422b8440).
+    [Fact]
+    public void A_weapon_of_the_third_set_grants_its_skill_while_that_set_is_in_use()
+    {
+        if (Off) return;
+        Use();
+        const uint OnThird = 0x81c00000;
+        var s = ItemWorldPoe2.World([Lich("UniqueKulemakHisVileIntrusion_1") with { InventoryId = ItemWorldPoe2.Inventory(Poe2Equipment.Weapon3Row) }],
+            CharacterClass.Sorceress, ItemWorldPoe2.Dummies(null, (215, 200)), roll: 0.5, node: 50042);
+        Assert.DoesNotContain(s.PlayerSkills, k => k.Id == OnThird);
+        s.Handle(Convert.FromHexString("00FE0002"), 1);
+        Assert.Equal(2, s.WeaponSet);
+        Assert.True(Damage(s, OnThird, 2) > 0);
+        s.Handle(Convert.FromHexString("00FE0000"), 10);
+        Assert.DoesNotContain(s.PlayerSkills, k => k.Id == OnThird);
+    }
+
+    [Fact]
+    public void Each_place_of_an_items_skill_has_an_id_and_a_bar_number_of_its_own()
+    {
+        var places = (byte[])typeof(InstanceSessionPoe2).GetField("ModSkillPlaces", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        Assert.Equal(places.Length, places.Select(InstanceSessionPoe2.ModSkillId).Distinct().Count());
+        Assert.Equal(Poe2Equipment.Rows.Length * InstanceSessionPoe2.MaximumItemSkills, places.Length);
+        Assert.All(places, p => Assert.Equal(InstanceSessionPoe2.ModSkillId(p), InstanceSessionPoe2.LoadedSkillId(InstanceSessionPoe2.SavedSkillId(InstanceSessionPoe2.ModSkillId(p)))));
     }
 
     [Fact]

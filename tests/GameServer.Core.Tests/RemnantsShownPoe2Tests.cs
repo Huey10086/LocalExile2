@@ -17,6 +17,8 @@ public class RemnantsShownPoe2Tests : SpiritKitPoe2
         Assert.Equal("643B" + "000C" + "00" + "2C010000" + "C8000000" + "0000" + "03", Tail(InstanceTasksPoe2.AddRemnant(0x1000, RemnantLookPoe2.Of(InfusionPoe2.Lightning), (300, 200))));
         Assert.Equal("279F" + "000C" + "00" + "2C010000" + "C8000000" + "0000" + "02", Tail(InstanceTasksPoe2.AddRemnant(0x1000, RemnantLookPoe2.Of(ChargeTypePoe2.Power), (300, 200))));
         Assert.Equal("2467" + "000F" + "00" + "2C010000" + "C8000000" + "0000" + "34120000", Tail(InstanceTasksPoe2.AddRemnant(0x1000, new(RemnantKindPoe2.GrimFeast, 0x1234), (300, 200))));
+        Assert.Equal("D0FE" + "0008" + "00000000" + "2E000000", Tail(InstanceTasksPoe2.AddRemnants(0x1000, RemnantKindPoe2.Flame, 46)));
+        Assert.Equal("D0FE" + "0013" + "00" + "2C010000" + "C8000000" + "0000" + "02000000" + "00000000", Tail(InstanceTasksPoe2.AddRemnant(0x1000, new(RemnantKindPoe2.Flame, 2), (300, 200))));
         Assert.Equal("BA97" + "0003" + "02" + "0201", Tail(InstanceTasksPoe2.EndRemnant(0x1000, RemnantKindPoe2.Life, 0x102, true)));
         Assert.Equal("BA97" + "0003" + "03" + "0000", Tail(InstanceTasksPoe2.EndRemnant(0x1000, RemnantKindPoe2.Life, 0, false)));
         Assert.Equal([1u, 2u, 3u, 5u, 4u], InfusionsPoe2.All.Select(t => RemnantLookPoe2.Of(t).Extra));

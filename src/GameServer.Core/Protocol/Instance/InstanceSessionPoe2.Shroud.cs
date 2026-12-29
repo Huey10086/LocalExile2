@@ -53,9 +53,10 @@ public sealed partial class InstanceSessionPoe2
         var goal = ShroudGoal(from, target, use.Value(0, "shadow_smoke_bomb_travel_distance"));
         var end = BlinkPlace(from, goal, ShroudSearchRadius);
         // The client searches a way there and dashes along it at an even pace, straight only where nothing stands in it (0x142038876-0x142038cf0):
-        // the straight line stands for it here. Bodies stand elsewhere there, so its free place
-        // may be any within the search's radius of the goal (12 cells from it on 2026-12-27, where the server's was the goal itself).
-        if (end != from) _backflip = new(from, end, now, ends);
+        // while he holds a key his client says where on it he is, else the straight line stands for it. Bodies stand elsewhere there, so its free place
+        // may be any within the search's radius of the goal (12 cells from it on 2026-12-27, where the server's was the goal itself): so much longer is the
+        // way it may take, and so much farther from the goal it may end.
+        if (end != from) (_backflip, _ownWay) = (new(from, end, now, ends, Dash: true), (from, goal, ends + DashSettles, (DashDetour + 1) * ShroudSearchRadius));
         return sent;
     }
 

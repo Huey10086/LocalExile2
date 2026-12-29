@@ -77,6 +77,7 @@ public sealed partial class InstanceSessionPoe2
             Key = $"spell-gas:{++_spellGasSerial}",
         };
         _spellGas.Add(cloud);
+        AddResidue(modifiers, cloud.Cell, cloud.Radius, now, cloud.Until, _ => _spellGas.Contains(cloud));
         for (double after = PoisonCloudTickSeconds; now + after <= cloud.Until + 1e-6; after += PoisonCloudTickSeconds)
             Schedule(now + after, t => _spellGas.Contains(cloud) ? SpellGasPoisons(cloud, t) : []);
         Schedule(cloud.Until, _ => { _spellGas.Remove(cloud); return []; });
@@ -92,6 +93,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var sent = new List<byte[]>();
         var part = cloud.Cast.Def.First;
+        PoisonObjectsBySpell(cloud.Cast, part, PoisonablesFor(cloud.Cast.Def.EffectId, cell => Distance(cell, cloud.Cell) <= cloud.Radius(now) + SpellSlack), now, cloud.Poison);
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (!MonsterAlive(i) || !InArea(i, cloud.Cell, cloud.Radius(now) + SpellSlack, now)) continue;

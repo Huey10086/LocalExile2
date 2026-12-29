@@ -7,7 +7,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// increased effect and applying socketed Curses with increased duration." Its support effect gives them mark_effect_+% (20 to 29) and
 /// base_curse_duration_+% (100), increases that add up with the player's.
 /// Inferred: a mark is triggered as the meta gems' other skills are, so with its cost and its cooldown; a curse is applied, not used, so
-/// at once, without cost, and to the struck enemy alone; of more curses than the enemy can have the last socketed stay.
+/// at once, without cost, and to each enemy struck; a mark is triggered on the first struck, who is the clicked one, and then has its cooldown; of more curses than the enemy can have the last socketed stay.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -29,14 +29,7 @@ public sealed partial class InstanceSessionPoe2
                 sent.AddRange(SetCurse(i, CurseDebuff(inner.Gem.Effect.Id, info, combat, now + seconds, seconds, skill: id), now));
             }
             else if (info.Kind == Poe2SkillKinds.Kind.Mark)
-            {
-                var at = MonsterCell(i, now);
-                var cast = CastOf(_socketedSkills[id], inner.Gem.Effect.Id, 0, MonsterId(i), (0, 0), now, repeat: false, null);
-                if (!CooldownReady(cast, now) || !SpendMana(id, out var spent)) continue;
-                StartCooldown(cast);
-                sent.AddRange([InstanceSkillsPoe2.TriggeredAction(PlayerId, id, NextActionSequence(PlayerId), at.X, at.Y, TriggeredPartFlags), .. spent,
-                    .. Curse(id, inner.Gem.Effect.Id, info, combat, at, MonsterId(i), now, meta.GetValueOrDefault("mark_effect_+%"))]);
-            }
+                sent.AddRange(TriggerSocketedMark(id, i, now, meta.GetValueOrDefault("mark_effect_+%")));
         }
         return sent;
     }

@@ -150,7 +150,7 @@ public class ReflectionPoe2Tests : SharedState
             return session;
         }
         static byte[] Click(bool place, uint id, byte grant = 0, uint socket = 0) => Convert.FromHexString(
-            place == Poe2Build.Is100
+            place
                 ? $"00390000000003{id:X8}{socket:X8}{grant:X2}7F7F" : $"00380000000003{id:X8}{socket:X8}00{grant:X2}7F7F");
         var first = Load([new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u], Craft: new(Sockets: [ruby, 0], Foresight: 7)),
             new(1, 0, 0, support, 1, GemExperience: 2)]);
@@ -204,7 +204,7 @@ public class ReflectionPoe2Tests : SharedState
         first.Handle(Convert.FromHexString("002A000000000100000001000000"), 0);
         Assert.NotNull(first.Held);
         uint id = first.Weapon1.Single().Id;
-        Assert.Empty(first.Handle(Convert.FromHexString(Poe2Build.Is100 ? $"00390000000003{id:X8}00000002007F7F" : $"00380000000003{id:X8}0000000200007F7F"), 0));
+        Assert.Empty(first.Handle(Convert.FromHexString($"00390000000003{id:X8}00000002007F7F"), 0));
         var kept = Assert.Single(first.SavedItems.Single(i => i.InventoryId == 3).Craft!.InherentSupports!);
         Assert.Equal(2, kept.Key);
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(saved), System.Text.Json.JsonSerializer.Serialize(kept.Value with { InventoryId = 0 }));   // a gem type without its gem lies in the socket as one, the others as saved
@@ -240,7 +240,7 @@ public class ReflectionPoe2Tests : SharedState
         Assert.Equal(support, session.Weapon1.Single().Item.InherentSkill!.Sockets[0].Gem!.TypeHash);
     }
 
-    static uint Summon(InstanceSessionPoe2 session)
+    static uint Summon(InstanceSessionPoe2 session, bool enters = true)
     {
         var start = session.Handle(Cast, 0);
         Assert.Contains(start, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.PlayerId));
@@ -252,6 +252,7 @@ public class ReflectionPoe2Tests : SharedState
         Assert.NotEqual(session.MonsterId(0), actor);
         Assert.Contains(created, m => IsPacket(m, InstanceProtocolPoe2.CreateObjectId, actor));
         Assert.Contains(created, m => m.SequenceEqual(InstanceSkillsPoe2.WeaponRecords(actor, (16, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.UnarmedType, InstanceSkillsPoe2.NoWeaponType), (InstanceSkillsPoe2.NoWeaponType, InstanceSkillsPoe2.NoWeaponType))));
+        if (enters) session.Tick(1.043);    // its entrance, in the client's next frame
         return actor;
     }
 
@@ -520,7 +521,6 @@ public class ReflectionPoe2Tests : SharedState
     [Fact]
     public void A_held_Cyclone_slows_the_walk_until_its_channel_is_finished()
     {
-        if (!Poe2Build.Is100) return;
         var session = Enter(cyclone: true, targetX: 400);
         session.Handle(Convert.FromHexString("00630080B400000000"), 0);   // east
         session.SetPools(mana: 60);     // the channel's cost for a second; filled up again halfway
@@ -571,7 +571,7 @@ public class ReflectionPoe2Tests : SharedState
         var session = Enter(cyclone: true, mana: 1000, others: [.. Enumerable.Range(15, 20).Select(d => (209, 200 + d))]);
         int mana = session.PlayerMana;
         uint actor = Swing(session, cost: 11);
-        bool[] inside = [.. Enumerable.Range(0, 21).Select(i => session.InArea(i, (209, 200), 25 * 10 / InstanceSessionPoe2.UnitsPerCell, SwingAt))];
+        bool[] inside = [.. Enumerable.Range(0, 21).Select(i => session.InArea(i, (209, 200), 25, SwingAt))];
         Assert.InRange(inside.Count(i => i), 8, 18);   // its edge is among them
         var sent = Enumerable.Range(1, 200).SelectMany(ms => session.Tick(SwingAt + ms / 1000.0)).ToList();
         Assert.Equal(inside.Count(i => i), sent.Count(m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor)));
@@ -597,7 +597,6 @@ public class ReflectionPoe2Tests : SharedState
     [Fact]
     public void The_copy_waits_for_the_charge_an_attack_needs()
     {
-        if (!Poe2Build.Is100) return;
         var gem = SwordAttack("EngagePlayer", 10, [new(0, 0)], [new("EngagePlayer", [], new Dictionary<string, int> { ["active_skill_requires_X_frenzy_charges"] = 1 })]);
         var session = Enter(copied: gem, mana: 1000);
         uint actor = Summon(session);
@@ -804,7 +803,7 @@ public class ReflectionPoe2Tests : SharedState
         uint actor = Summon(session);
         Assert.Equal("0 start, 0 pay 7, 122 hit", Play(session, actor, 0, 200));
         uint slot = session.SkillSlots.Single(s => s.Item.TypeHash == Cyclone.Hash).Id;
-        session.Handle(Convert.FromHexString(Poe2Build.Is100 ? $"0038000000003F{slot:X8}0000000000FF0000" : $"0039000000003F{slot:X8}00000000FF0000"), SwingAt + 0.2);
+        session.Handle(Convert.FromHexString($"0038000000003F{slot:X8}0000000000FF0000"), SwingAt + 0.2);
         var skill = Assert.Single(session.PlayerSkills, s => s.Id == AttackId);
         Assert.Null(skill.Supports);
         int mana = session.PlayerMana;
@@ -874,11 +873,11 @@ public class ReflectionPoe2Tests : SharedState
     {
         var hands = Assert.Single(messages, m => IsPacket(m, InstanceSkillsPoe2.WeaponRecordsId, session.PlayerId));
         var reader = new LoginReader(hands.AsSpan(13));
-        Assert.Equal(Poe2Build.Is100 ? (byte)1 : (byte)0, reader.U8());
+        Assert.Equal((byte)1, reader.U8());
         foreach (string stance in new[] { one, two, three })
         {
             reader.U16(); // Main and off hand types.
-            Assert.Equal(Poe2Build.Is100 ? stance : "", reader.WStr());
+            Assert.Equal(stance, reader.WStr());
         }
         Assert.False(reader.Short);
         Assert.Equal(hands.Length - 13, reader.Position);
@@ -904,8 +903,7 @@ public class ReflectionPoe2Tests : SharedState
         session.Tick(1.85);
         var changed = session.Handle(Swap, 1.90);
         AssertStances(session, changed, "TwoHandSword", "Unarmed", "");
-        Assert.Contains(changed, m => m.SequenceEqual(GameServer.Core.Protocol.Poe2Build.Is100
-            ? StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470)) : InstanceProtocolPoe2.RemoveObject(actor)));
+        Assert.Contains(changed, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, 471)));
         Assert.Null(session.ReflectionId);
         Assert.DoesNotContain(session.PlayerSkills, s => s.Id == Grant);
         Assert.DoesNotContain(session.Tick(2.35), m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
@@ -927,32 +925,28 @@ public class ReflectionPoe2Tests : SharedState
         var changed = session.Tick(2.51);
         uint second = Assert.IsType<uint>(session.ReflectionId);
         Assert.NotEqual(first, second);
-        if (GameServer.Core.Protocol.Poe2Build.Is100)
-        {
-            Assert.Contains(changed, m => m.SequenceEqual(StunPoe2.ActorAnimation(first, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470))));
-            Assert.DoesNotContain(changed, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
-            session.Tick(2.6);
-            Assert.Contains(session.Tick(3.26), m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
-            Assert.Equal(second, session.ReflectionId);
-        }
-        else Assert.Contains(changed, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
+        Assert.Contains(changed, m => m.SequenceEqual(StunPoe2.ActorAnimation(first, .75f, 471)));
+        Assert.DoesNotContain(changed, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
+        session.Tick(2.6);
+        Assert.Contains(session.Tick(3.26), m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(first)));
+        Assert.Equal(second, session.ReflectionId);
         Assert.Single(changed, m => IsPacket(m, InstanceProtocolPoe2.CreateObjectId, second));
     }
 
     [Fact]
     public void Reflection_uses_its_own_entrance_without_any_foreign_buffs()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var session = Enter();
         session.Buffs = new Poe2Buffs([new("spectre_buff", 79, true, 59, 0, false, [])]);
         session.Handle(Cast, 0);
         var created = session.Tick(1.01);
         uint actor = Assert.IsType<uint>(session.ReflectionId);
-        var rise = session.Tick(1.10);
-        Assert.Contains(rise, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(468))));
-        var before = session.Tick(1.80);
+        Assert.DoesNotContain(created, m => IsPacket(m, StunPoe2.ActorAnimationId, actor));
+        var rise = session.Tick(1.043);         // the client's next frame: it knows the copy's hands by then
+        Assert.Contains(rise, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, 469)));
+        var before = session.Tick(1.79);
         Assert.DoesNotContain(before, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
-        var after = session.Tick(1.82);
+        var after = session.Tick(1.80);
         Assert.Contains(after, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
         Assert.DoesNotContain(created.Concat(rise).Concat(before).Concat(after),
             m => IsPacket(m, InstanceBuffsPoe2.AddBuffId, actor));
@@ -962,11 +956,10 @@ public class ReflectionPoe2Tests : SharedState
     [Fact]
     public void An_early_swap_cancels_the_pending_entrance_and_removes_the_double_once()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         var session = Enter();
-        uint actor = Summon(session);
+        uint actor = Summon(session, enters: false);
         var swap = session.Handle(Swap, 1.02);
-        Assert.Contains(swap, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, GameServer.Core.Protocol.Poe2Build.Animation(470))));
+        Assert.Contains(swap, m => m.SequenceEqual(StunPoe2.ActorAnimation(actor, .75f, 471)));
         Assert.Null(session.ReflectionId);
         var late = session.Tick(1.1).Concat(session.Tick(1.76)).ToArray();
         Assert.DoesNotContain(late, m => IsPacket(m, StunPoe2.ActorAnimationId, actor)

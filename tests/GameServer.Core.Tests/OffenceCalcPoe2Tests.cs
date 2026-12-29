@@ -5,9 +5,9 @@ namespace GameServer.Core.Tests;
 
 /// <summary>
 /// The client's offence formulas (Agents/docs/poe2-offence-calc.md) against the client's own code: every vector in
-/// Data/poe2-offence-vectors.json (scripts/re/poe2/offence_models.py) and Data/poe2-stat-sum-vectors.json
+/// Data/poe2-offence-vectors-100.json (scripts/re/poe2/offence_models.py) and Data/poe2-stat-sum-vectors-100.json
 /// (scripts/re/poe2/offence_calcs.py) is the value the client's calculator or function returned for those stats when
-/// run under an emulator (Steam build 26744644; the "-100" files 1.0's, 27491293).
+/// run under an emulator (Steam build 27491293).
 /// </summary>
 public class OffenceCalcPoe2Tests
 {
@@ -27,9 +27,8 @@ public class OffenceCalcPoe2Tests
     static string Describe(Case c) => $"{c.Kind} {c.Name} ({c.Calculator}) {string.Join(",", c.Stats.Select(s => $"{s.Key}={s.Value}"))}";
 
     [Theory]
-    [InlineData("poe2-offence-vectors.json", false, 200)]
-    [InlineData("poe2-offence-vectors-100.json", true, 160)]
-    public void Every_hand_ported_formula_matches_the_clients_code(string file, bool build100, int atLeast)
+    [InlineData("poe2-offence-vectors-100.json", 160)]
+    public void Every_hand_ported_formula_matches_the_clients_code(string file, int atLeast)
     {
         var cases = Load(file).ToList();
         Assert.True(cases.Count > atLeast);
@@ -47,17 +46,16 @@ public class OffenceCalcPoe2Tests
                 continue;
             }
             int expected = c.Value.GetInt32();
-            int actual = Poe2OffenceStats.Single(c.Name, t, build100);
+            int actual = Poe2OffenceStats.Single(c.Name, t);
             if (actual != expected) failures.Add($"{Describe(c)}: {actual} != {expected}");
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)));
     }
 
     [Theory]
-    [InlineData("poe2-stat-sum-vectors.json", false)]
-    [InlineData("poe2-stat-sum-vectors-100.json", true)]
-    [InlineData("poe2-condition-vectors-100.json", true)]
-    public void Every_generated_sum_and_combiner_matches_the_clients_calculator(string file, bool build100)
+    [InlineData("poe2-stat-sum-vectors-100.json")]
+    [InlineData("poe2-condition-vectors-100.json")]
+    public void Every_generated_sum_and_combiner_matches_the_clients_calculator(string file)
     {
         var cases = Load(file).ToList();
         Assert.True(cases.Count > 500);
@@ -65,7 +63,7 @@ public class OffenceCalcPoe2Tests
         foreach (var c in cases)
         {
             if (c.Name.EndsWith("_from_rage", StringComparison.Ordinal)) continue;   // RagePoe2 works them out of the Rage itself (RagePoe2Tests)
-            int actual = Poe2OffenceStats.Single(c.Name, Table(c), build100);
+            int actual = Poe2OffenceStats.Single(c.Name, Table(c));
             if (actual != c.Value.GetInt32()) failures.Add($"{Describe(c)}: {actual} != {c.Value.GetInt32()}");
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures.Take(20)));
@@ -75,30 +73,30 @@ public class OffenceCalcPoe2Tests
     public void All_thirty_damage_calculators_are_laid_out()
     {
         Assert.Equal(30, Poe2OffenceLayouts.ByName.Count);
-        var mh = Poe2OffenceLayouts.ByName["main_hand_minimum_physical_damage"];
-        Assert.Equal("0x142247d40", mh.Calculator);
+        var mh = Poe2OffenceLayouts.ByName["main_hand_minimum_physical_scaled_damage"];
+        Assert.Equal("0x14268fe80", mh.Calculator);
         Assert.Equal("active_skill_base_attack_damage_final_+permyriad", mh.BaseEffectiveness);
-        Assert.Null(Poe2OffenceLayouts.ByName["spell_minimum_fire_damage"].BaseEffectiveness);
+        Assert.Null(Poe2OffenceLayouts.ByName["spell_minimum_fire_scaled_damage"].BaseEffectiveness);
     }
 
     [Fact]
     public void The_1_0_damage_is_scaled_plus_unscalable_and_every_input_it_combines_has_a_calculator()
     {
-        Assert.Equal(30, Poe2OffenceLayouts100.ByName.Count);
+        Assert.Equal(30, Poe2OffenceLayouts.ByName.Count);
         // 100 physical, 50 % more from the active skill, and 7 that nothing scales.
         var table = new Dictionary<string, int>
         {
             ["has_main_hand_weapon_stats"] = 1, ["main_hand_weapon_minimum_physical_damage"] = 100,
             ["active_skill_physical_damage_+%_final"] = 50, ["unscalable_main_hand_minimum_base_physical_damage"] = 7,
         };
-        var s = new Poe2OffenceStats(n => table.GetValueOrDefault(n), build100: true);
+        var s = new Poe2OffenceStats(n => table.GetValueOrDefault(n));
         Assert.Equal(150, s["main_hand_minimum_physical_scaled_damage"]);
         Assert.Equal(157, s["main_hand_minimum_physical_damage"]);
 
         // A combined_ stat with no calculator would read as 0 and lose its modifiers silently.
-        foreach (var layout in Poe2OffenceLayouts100.ByName.Values)
+        foreach (var layout in Poe2OffenceLayouts.ByName.Values)
             Assert.All(layout.Increases.Concat(layout.Mores).Append(layout.AddedEffectiveness).Where(n => n.StartsWith("combined_", StringComparison.Ordinal)),
-                n => Assert.True(Poe2StatCalculatorTable100.Sums.ContainsKey(n) || Poe2StatCalculatorTable100.Mores.ContainsKey(n), $"{layout.Name}: {n}"));
+                n => Assert.True(Poe2StatCalculatorTable.Sums.ContainsKey(n) || Poe2StatCalculatorTable.Mores.ContainsKey(n), $"{layout.Name}: {n}"));
     }
 
     [Fact]

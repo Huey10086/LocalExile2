@@ -22,7 +22,7 @@ public sealed partial class InstanceSessionPoe2
     private List<GroundTornado> TornadosOver(AttackUse use)
     {
         var own = _tornados.Where(t => t.Use.Gem.Effect.Id == use.Gem.Effect.Id).ToList();
-        return [.. own.Take(own.Count - StandingLimit(use, use.Value(0, "base_number_of_tornado_shots_allowed")) + 1)];
+        return [.. own.Take(own.Count - StandingLimit(use, WithFurtherSets(use, "base_number_of_tornado_shots_allowed")) + 1)];
     }
 
     // The damage over time a minute and its type, as the set's data name it.

@@ -325,6 +325,77 @@ public class WarriorShieldsPoe2Tests
         Assert.Equal(280, stopped.Walk.Cell(5).X);
     }
 
+    // "While charging, your Shield is raised and you will Block all incoming Blockable hits"; it runs with shield_charge_base_movement_speed 90,
+    // cells a second.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void Shield_charge_blocks_while_it_runs_and_runs_at_its_own_speed(int level)
+    {
+        if (!Ready) return;
+        var s = World(level, 0, Still(330, 200));
+        s.ClipMoves = false;
+        Struck(s, 20, 0.9);
+        Assert.NotEqual(InstanceSessionPoe2.DefenceOutcome.Blocked, s.LastDefence);
+        int life = s.PlayerLife, blocked = 0;
+        s.Handle(PresetWorldPoe2.UseAt(Slot(), 5, 0), 1);
+        List<(double At, int X)> ran = [];
+        for (double t = 1; t < 5; t += 1 / 60.0)
+        {
+            s.Tick(t);
+            int x = s.Walk.Cell(t).X;
+            if (x is > 205 and < 275)
+            {
+                ran.Add((t, x));
+                Struck(s, 20, t);
+                blocked++;
+                Assert.Equal(InstanceSessionPoe2.DefenceOutcome.Blocked, s.LastDefence);
+            }
+        }
+        Assert.True(blocked > 10);
+        Assert.Equal(life, s.PlayerLife);
+        s.Handle(Release, 5);
+        s.Tick(7);
+        Struck(s, 20, 7);
+        Assert.True(s.PlayerLife < life);
+        double pace = (ran[^1].X - ran[0].X) / (ran[^1].At - ran[0].At);
+        Assert.InRange(pace, 90 * 0.95, 90 * 1.05);
+    }
+
+    // Its cost is one of the channel (gems.json perMinute: 432 mana a minute at level 1), and a use needs what its shortest channel of 1.3 s costs.
+    [Theory]
+    [InlineData(1, 432)]
+    [InlineData(20, 0)]
+    public void Shield_charge_costs_its_levels_mana_while_it_lasts_and_needs_that_of_its_shortest_channel(int level, int minute)
+    {
+        if (!Ready) return;
+        double each = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == Charge).At(level)!.Combat!.PerMinute["Mana"] / 60.0;
+        if (minute > 0) Assert.Equal(minute / 60.0, each, 6);
+        InstanceSessionPoe2 Paying(int mana)
+        {
+            var w = World(level, 0, Still(200, 300));
+            w.Arrange("mana", 0.01, "off");
+            w.Tick(0.9);
+            WornStats.Set(w, "_maximumMana", 5000);
+            w.SetPools(mana: mana);
+            return w;
+        }
+        var (s, idle) = (Paying(1000), Paying(1000));
+        s.Handle(PresetWorldPoe2.UseAt(Slot(), 5, 0), 1);
+        for (double t = 1; t < 2.2; t += 1 / 60.0) { s.Tick(t); idle.Tick(t); }
+        Assert.InRange(idle.PlayerMana - s.PlayerMana, each * 1.2 - 2, each * 1.2 + 2);
+
+        int Ran(int mana)
+        {
+            var w = Paying(mana);
+            w.Handle(PresetWorldPoe2.UseAt(Slot(), 5, 0), 0.91);
+            for (double t = 0.91; t < 2.5; t += 1 / 60.0) w.Tick(t);
+            return w.Walk.Cell(2.5).X - 200;
+        }
+        Assert.Equal(0, Ran((int)(each * 1.3 * 0.8)));
+        Assert.True(Ran((int)(each * 1.3 * 1.2) + 1) > 20);
+    }
+
     // "Knocks Back Enemies" of whom it ran into, 900 / 100 cells at the size factor 22 / 14 (Poe2Knockback); the one beside stays. The end
     // clip then follows the one pushed away, as far as before from its body.
     [Theory]

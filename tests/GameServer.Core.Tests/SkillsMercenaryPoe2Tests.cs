@@ -65,7 +65,8 @@ public class SkillsMercenaryPoe2Tests
         if (!Ready || !HasBolts) return;
         double hit = Mean(k => { var s = Loaded("IceShardsAmmoPlayer", level, k, Still(215, 200)); return Use(s, 2, 2.6, target: 0, monsters: 1).Sum(l => l.Life); });
         double ratio = BoltShare("IceShardsPlayer", level, 1) / BoltShare("IceShardsPlayer", level, 0);
-        Assert.InRange(Mean(k => Shard(level, 1.51, k)) / hit, ratio * 0.88, ratio * 1.12);
+        // Each of a hit's two types is rounded down: under two points a hit, which is much of a bolt of 1 to 3 at level 1.
+        Assert.InRange(Mean(k => Shard(level, 1.51, k)), hit * ratio * 0.88 - 2, (hit + 2) * ratio * 1.12);
     }
 
     [Fact]
@@ -86,7 +87,7 @@ public class SkillsMercenaryPoe2Tests
 
     // ---- merging, Shockburst Shards ----
 
-    static double[] Burst(int level, int seed, bool shocked, int x = 208, int? second = null)
+    static double[] Burst(int level, int seed, bool shocked, int x = 206, int? second = null)
     {
         var s = Loaded("ShockburstShardsAmmoPlayer", level, seed, [Still(x, 200), .. second is int y ? new[] { Still(x, y) } : []]);
         if (shocked) Shock(s, 0, 99);
@@ -99,7 +100,7 @@ public class SkillsMercenaryPoe2Tests
     public void Shockburst_fragments_merge_into_one_hit_and_pulse_on_a_shocked_enemy(int level)
     {
         if (!Ready || !HasBolts) return;
-        // At this range all eight strike the target, at once.
+        // At this range all eight strike the target within one tick; their speeds differ, and further off the slowest needs a second one.
         int shown = 0;
         double plain = Mean(k => { var b = Burst(level, k, false); shown = Math.Max(shown, b.Length); return b.Sum(); });
         Assert.Equal(1, shown);
@@ -255,6 +256,20 @@ public class SkillsMercenaryPoe2Tests
         Assert.InRange(held / impact, 2 * 0.92, 2 * 1.08);               // 100 % more against immobilised enemies
     }
 
+    // KeywordPopups Immobilised names the pinned with the frozen, the stunned and the electrocuted.
+    [Fact]
+    public void A_pinned_enemy_is_immobilised_for_Siege_Cascade()
+    {
+        if (!Ready || !HasBolts) return;
+        double Impact(bool pinned) => Mean(k =>
+        {
+            var s = Loaded("SiegeCascadeAmmoPlayer", 20, k, Still(240, 200));
+            if (pinned) Assert.True(s.Arrange("afflict", 2, "pinned", "1").Result.Ok);
+            return Use(s, 2, 5, target: 0, monsters: 1)[0].Life;
+        });
+        Assert.InRange(Impact(true) / Impact(false), 2 * 0.92, 2 * 1.08);
+    }
+
     // ---- Emergency Reload ----
 
     [Theory]
@@ -285,6 +300,42 @@ public class SkillsMercenaryPoe2Tests
         Assert.Equal(clip - 2, Fight(1, false).LoadedBolts(Skill));
         double Hit(int seed, bool reload) => Use(Fight(seed, reload), 4.1, 5, target: 0, monsters: 1).Sum(l => l.Life);
         Assert.InRange(Mean(k => Hit(k, true), 80) / Mean(k => Hit(k, false), 80), more * 0.95, more * 1.05);
+    }
+
+    // The client starts no action for a skill with skill_is_instant (1.0.1: 0x142547184): the shot in progress goes on, and its hit lands.
+    [Theory]
+    [InlineData(0.01)]
+    [InlineData(0.05)]
+    [InlineData(0.1)]
+    public void Emergency_Reload_goes_off_during_a_shot_and_does_not_cut_it(double after)
+    {
+        if (!Ready || !HasBolts) return;
+        (double End, int Lost) Shot(bool reload, int seed)
+        {
+            var s = InFight(["ArmourPiercingBoltsAmmoPlayer", "EmergencyReloadPlayer"], 20, seed, Still(230, 200));
+            Use(s, 1, 2);
+            Use(s, 2, 3, target: 0);
+            Use(s, 3, 4, target: 0);
+            int life = (int)s.MonsterLife(0);
+            s.Handle(PresetWorldPoe2.UseOn(s.NextAmmoUse(Skill), s.MonsterId(0), 230, 200), 4);
+            var before = s.LastPlayerAction;
+            for (double t = 4.005; t < 4 + after; t += 0.005) s.Tick(t);
+            if (reload)
+            {
+                s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(1), 0, 0), 4 + after);
+                Assert.True(s.EmpoweredBolts(Skill, 4 + after) >= 20, $"{s.EmpoweredBolts(Skill, 4 + after)} empowered");
+                Assert.Null(s.QueuedSkillId);
+                Assert.Equal(before, s.LastPlayerAction);
+            }
+            s.Handle(Convert.FromHexString("01AC00"), 4 + after);
+            for (double t = 4 + after; t < 5; t += 0.005) s.Tick(t);
+            return (before!.Value.Start + before.Value.Seconds, life - (int)s.MonsterLife(0));
+        }
+        var plain = Enumerable.Range(1, 8).Select(seed => Shot(false, seed)).ToList();
+        var with = Enumerable.Range(1, 8).Select(seed => Shot(true, seed)).ToList();
+        Assert.Equal(plain.Select(p => p.End), with.Select(w => w.End));
+        Assert.True(plain.Count(p => p.Lost > 0) >= 4, string.Join(" ", plain));      // one or the other misses
+        Assert.True(with.Count(w => w.Lost > 0) >= 4, "the shot was cut: " + string.Join(" ", with));
     }
 
     // ---- Glacial Bolt ----
@@ -575,8 +626,8 @@ public class SkillsMercenaryPoe2Tests
     [Fact]
     public void Every_shots_record_has_what_the_clients_action_reads()
     {
-        if (!Ready || !HasBolts || !GameServer.Core.Protocol.Poe2Build.Is100) return;
-        uint Crossbow = Protocol.Poe2Build.Stat(0x4521), Modular = Protocol.Poe2Build.Stat(0x4523), Deviation = Protocol.Poe2Build.Stat(0x4576), Radius = Protocol.Poe2Build.Stat(0x42b6), Fall = Protocol.Poe2Build.Stat(0x454d), Cone = Protocol.Poe2Build.Stat(0x45cf), Pace = Protocol.Poe2Build.Stat(0x460e);
+        if (!Ready || !HasBolts) return;
+        uint Crossbow = 0x4522u, Modular = 0x4524u, Deviation = 0x4577u, Radius = 0x42b7u, Fall = 0x454eu, Cone = 0x45d0u, Pace = 0x460fu;
         InstanceSessionPoe2 With(string ammo) => Loaded(ammo, 1, 1, Still(300, 300));
         uint shot = Skill | 0x1000;
         foreach (var gem in PresetWorldPoe2.Gems.Gems.Where(g => g.Effect.Is("CrossbowAmmoSkill") && g.Effect.Is("ReservesManually") && !g.Name.Contains("Graven")))
@@ -885,6 +936,24 @@ public class SkillsMercenaryPoe2Tests
         }
         Assert.InRange(Ratio(0), 1.95, 2.05);
         Assert.InRange(Ratio(20), 2.34, 2.46);
+    }
+
+    // Its further quality (Advanced Thaumaturgy): active_skill_freeze_duration_+%_final, 2 for each percent.
+    [Fact]
+    public void The_further_quality_of_Hailstorm_Rounds_lengthens_its_freezes_by_forty_percent()
+    {
+        if (!Ready || !HasBolts) return;
+        double Frozen(int quality)
+        {
+            var s = Fine("HailstormRoundsAmmoPlayer", quality, 20, 1, Still(240, 200));
+            s.BonusPlayerStats["ascendancy_gemling_enable_thaumaturgy_quality_stats"] = 1;
+            WornStats.Set(s, "_gemLevelStats", null!);
+            WornStats.Call(s, "SetGemQuality", (byte)0);
+            return (double)WornStats.Call(s, "FreezeLasts", Skill, null!, 2.0)!;
+        }
+        double plain = Frozen(0);
+        double longer = Frozen(20);
+        Assert.True(plain is > 3.9 and < 4.1 && Math.Abs(longer - plain * 1.4) < 0.03, $"{plain:0.###} s, with the quality {longer:0.###} s");
     }
 
     [Fact]

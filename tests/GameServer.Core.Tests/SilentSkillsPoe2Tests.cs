@@ -135,13 +135,15 @@ public class SilentSkillsPoe2Tests(ITestOutputHelper output) : SkillSurveyKitPoe
         return Of(c) || Of(c?.Shot?.Combat);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(14)]
     [Trait("Speed", "Slow")]
-    public void No_skill_that_is_used_stays_silent()
+    public void No_skill_that_is_used_stays_silent(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         string? file = Environment.GetEnvironmentVariable("Game_POE2_SILENT_OUT"), only = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_ONLY");
-        var gems = Every().Where(g => only is null || g.Effect.Id.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (file is not null && part > 0) return;        // the first part writes the whole
+        var gems = InPartsAttribute.Of(Every().Where(g => only is null || g.Effect.Id.Contains(only, StringComparison.OrdinalIgnoreCase)), part, parts, whole: file is not null);
         var rows = new ConcurrentDictionary<int, (Poe2Gems.Gem Gem, Dictionary<string, object?> Row, List<string> Errors)>();
         var idle = new ConcurrentDictionary<string, Lazy<Outcome>>();
         (string Name, int Cells, bool Helped)[] fights = [("near", 4, false), ("nearHelped", 4, true), ("far", 30, false), ("farHelped", 30, true)];

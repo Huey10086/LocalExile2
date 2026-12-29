@@ -47,9 +47,10 @@ public sealed partial class InstanceSessionPoe2
         _briarReady = now + stats.GetValueOrDefault("briarpatch_ground_creation_delay_ms") / 1000.0;
         var met = new Dictionary<int, (int Steps, double Due)>();
         Ground? patch = null;
-        var ground = new GroundSpecPoe2(Thorns, 0, cell, SpellRadius(part.Radius, spell), part.DurationMs / 1000.0 * GemModifiers(skill).DurationMultiplier, Hostile: false, Dot: [],
+        var ground = new GroundSpecPoe2(Thorns, 0, cell, SpellRadius(part.Radius, spell), part.DurationMs / 1000.0 * GroundDuration(GemModifiers(skill)), Hostile: false, Dot: [],
             Key: $"briar:{skill}", Limit: Math.Max(1, stats.GetValueOrDefault("base_briarpatch_ground_limit")))
         {
+            Grows = GroundGrowth(GemModifiers(skill), 0, 0),
             Stand = (i, t) =>
             {
                 int steps = _monsterStates[i].Walk.Steps(t);   // not its cell: it may have gone and come back between two ticks

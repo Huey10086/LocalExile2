@@ -186,7 +186,7 @@ public class SkillsEastBoltsPoe2Tests
         Assert.Equal(fragments, most);
         var late = lost.Where(l => l.At > first + 1).ToList();
         Assert.NotEmpty(late);
-        Assert.All(late, l => Assert.InRange(l.At - first, 2.45, 2.55));             // base_skill_detonation_time 2500
+        Assert.All(late, l => Assert.InRange(l.At - first, 2.45, 2.55 + InstanceSessionPoe2.FragmentFuseMs / 1000.0));     // base_skill_detonation_time 2500, and what the client adds
         Assert.All(late.GroupBy(l => l.Monster), g => Assert.Single(g));
     }
 
@@ -237,9 +237,66 @@ public class SkillsEastBoltsPoe2Tests
         Assert.True(one.Far > 0 && three.Far > one.Far);
     }
 
+    // A further set's own value adds to the one it inherits (Poe2Gems.Effect): the bolts' is_area_damage of -1 takes the slam's flag away.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void Falling_Thunders_bolts_are_no_area_damage(int level)
+    {
+        if (!Ready) return;
+        Assert.Equal(-1, Gem("FallingThunderPlayer").At(level)!.Combat!.Sets!.First(s => s.Set == 1).Stats["is_area_damage"]);
+        (double Slam, double Bolts) Fight(int area)
+        {
+            var s = InFight("FallingThunderPlayer", level, MiddleDice, Still(208, 200), Still(290, 200));
+            s.BonusPlayerStats["area_damage_+%"] = area;
+            s.BonusPlayerStats["critical_strike_chance_+%"] = -100;
+            s.GainCharges(ChargeTypePoe2.Power, 1, 0.9);
+            var by = new Dictionary<string, double>();
+            s.MonsterTrace = line =>
+            {
+                if (!line.StartsWith("lab-hit ", StringComparison.Ordinal)) return;
+                var life = line.Split(' ')[^1].Split("->");
+                string part = line.Split(' ')[3];
+                by.TryAdd(part, double.Parse(life[0]) - double.Parse(life[1]));
+            };
+            Use(s, 1, 3, target: 0, monsters: 2);
+            return (by.GetValueOrDefault("FallingThunderPlayer"), by.GetValueOrDefault("FallingThunderProjectilePlayer"));
+        }
+        var (plain, wide) = (Fight(0), Fight(100));
+        Assert.True(plain is { Slam: > 0, Bolts: > 0 } && Math.Abs(wide.Slam / plain.Slam - 2) < 0.05 && Math.Abs(wide.Bolts - plain.Bolts) <= 1, $"{plain} -> {wide}");
+    }
+
+    // "Deals up to 100% more Damage, based on the distance travelled", with 20 % quality up to 140 %. Even growth up to its dash range: inferred.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(20, 0)]
+    [InlineData(20, 20)]
+    public void Rake_deals_more_the_further_it_dashed(int level, int quality)
+    {
+        if (!Ready) return;
+        (double Hit, double Went) Fight(int away)
+        {
+            var s = Qualified(["RakePlayer"], null, quality, level, MiddleDice, Still(200 + away, 200));
+            s.BonusPlayerStats["critical_strike_chance_+%"] = -100;
+            var lost = Use(s, 1, 2.5, target: 0, monsters: 1);
+            return (lost.First().Life, s.Walk.Cell(2.5).X - 200);
+        }
+        var near = Fight(8);
+        int most = Data("RakePlayer", level, 0, "base_additional_damage_from_distance_+%_final") + 2 * quality, range = Data("RakePlayer", level, 0, "base_melee_dash_range");
+        foreach (int away in (int[])[25, 40, 50])
+        {
+            var far = Fight(away);
+            double want = 1 + most / 100.0 * Math.Min(1, far.Went / range);
+            Assert.True(near.Went <= 8 && far.Went > 10 && Math.Abs(far.Hit / near.Hit / (want / (1 + most / 100.0 * near.Went / range)) - 1) < 0.06, $"{near} -> {far} at {away}, wanted x{want:0.00}");
+        }
+    }
+
     [Theory]
     [InlineData("FallingThunderPlayer", ChargeTypePoe2.Power)]
     [InlineData("LightningSpearPlayer", ChargeTypePoe2.Frenzy)]
+    [InlineData("ChannelledSandScourPlayer", ChargeTypePoe2.Frenzy)]
+    [InlineData("BonestormPlayer", ChargeTypePoe2.Power)]
+    [InlineData("WyvernFlameBreathPlayer", ChargeTypePoe2.Power)]
     public void Charge_Inhibitor_keeps_the_charges_a_skill_would_consume(string id, ChargeTypePoe2 type)
     {
         if (!Ready) return;
@@ -283,6 +340,8 @@ public class SkillsEastBoltsPoe2Tests
             }
             s.Handle(PresetWorldPoe2.UseOn(Skill, s.MonsterId(0), 206, 200), t + 1);
             Assert.Equal(0, s.ComboPart);                                            // a pause begins it anew
+            s.Handle(PresetWorldPoe2.UseOn(Skill, s.MonsterId(0), 206, 200), End(s) + 0.5);
+            Assert.Equal(1, s.ComboPart);                                            // one shorter than the client's 0.6 s does not
             return seen;
         }
         var one = Fight(1);

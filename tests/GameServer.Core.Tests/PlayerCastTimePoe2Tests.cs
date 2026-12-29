@@ -64,7 +64,6 @@ public class PlayerCastTimePoe2Tests
     [Fact]
     public void A_command_carries_its_cast_time_too()
     {
-        if (!Protocol.Poe2Build.Is100) return;
         var command = Spark.Effect with { Types = ["CommandsMinions"], CastMs = 400 };
         Assert.Equal([(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, 400)], InstanceGemsPoe2.CastTimeStats(command, null, new SkillModifiers()));
         Assert.Equal(0.4, InstanceSessionPoe2.ActionSeconds(command, null, null), 6);

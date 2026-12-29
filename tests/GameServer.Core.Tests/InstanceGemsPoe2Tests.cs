@@ -49,7 +49,7 @@ public class InstanceGemsPoe2Tests
     }
 
     // What 1.0's 0x5f has after the gem, the inventory and the item: u32 x 3, u8 x 2.
-    internal static string CutTail => Poe2Build.Is100 ? new string('0', 28) : "";
+    internal static string CutTail => new string('0', 28);
 
     static byte[] Cut(uint key, uint inventory, uint item) =>
         Convert.FromHexString("005F00" + key.ToString("X8") + inventory.ToString("X8") + item.ToString("X8") + CutTail);
@@ -76,7 +76,7 @@ public class InstanceGemsPoe2Tests
         var w = new BlobWriter();
         ActorSkillsPoe2.WriteRecord(w, skill);
         var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(6113).U8(0).U32(7797).U8(0).U32(7837).U8(0).U32(7877)
-            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(0).Stats(null).Stats(null).Stats(null).U8(0);
+            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(SkillCooldownPoe2.NoBypass).Stats(null).Stats(null).Stats(null).U8(0);
         Assert.Equal(expected.ToArray(), w.ToArray());
         Assert.Equal([InstanceGemsPoe2.GemSkillId(1)], InstanceGemsPoe2.Skills(Table, [Poe2Gems.Encode(589, 1, 1), Poe2Gems.Encode(1, 1, 0)]).Select(s => s.Id));
     }
@@ -97,7 +97,7 @@ public class InstanceGemsPoe2Tests
         ActorSkillsPoe2.WriteRecord(w, skill);
 
         var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(10993).U8(0).U32(13759)
-            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(0).Stats(null).U8(0).U8(0);
+            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(SkillCooldownPoe2.NoBypass).Stats(null).U8(0).U8(0);
         Assert.Equal(expected.ToArray(), w.ToArray());
     }
 
@@ -114,14 +114,11 @@ public class InstanceGemsPoe2Tests
         var echo = first.Handle(Convert.FromHexString("005C0002" + skill.ToString("X8")), 1);
 
         // Before 1.0.1: Punch, which bare hands have on slot 0, on slot 2 too.
-        int[] expected = Poe2Build.Is101
-            ? [0x00ff2909, 0x02000102, 0x0e000102, 0x11000102, 0x13fd0004, 0x15fd0002, 0x16fd0005,
-                0x17fd0003, 0x18fd0006, 0x3f000007]
-            : [(int)skill, 2 << 24 | (int)skill];
+        int[] expected = [0x00ff2909, 0x02000102, 0x0e000102, 0x11000102, 0x13fd0004, 0x15fd0002, 0x16fd0005,
+                0x17fd0003, 0x18fd0006, 0x3f000007];
         Assert.Equal(expected, saved);
         var second = new InstanceSessionPoe2(player, skillSlots: saved);
-        var restored = Poe2Build.Is101 ? GamepadSkillBarPoe2Tests.UnarmedList(WarriorSkills.Select(s => s.Id))
-            : InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL | 1UL << 2 : 0UL)), (0x20002909, 0UL)]);
+        var restored = GamepadSkillBarPoe2Tests.UnarmedList(WarriorSkills.Select(s => s.Id));
         Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(restored));
         Assert.Single(echo);
     }
@@ -131,7 +128,6 @@ public class InstanceGemsPoe2Tests
     [Fact]
     public void The_player_keeps_her_aim_while_she_walks_in_every_actor_message()
     {
-        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
         // The flags byte is the first of the update, behind the object's header and the length.
         static byte Flags(byte[] m, byte[] body) => m[^body.Length];
         byte[] Update(byte flags) => InstanceProgressionPoe2.ComponentUpdate(Player, InstanceGemsPoe2.ActorComponent, [flags, 0, 0, 0, 0, 0]);
@@ -155,7 +151,7 @@ public class InstanceGemsPoe2Tests
         byte[] m = InstanceGemsPoe2.ActorSkills(Player, [skill], [0x113]);
 
         // Use a literal per build so routing a skill delta into the minion reader cannot pass.
-        var change = new BlobWriter().U8(GameServer.Core.Protocol.Poe2Build.Is100 ? (byte)6 : (byte)8).U8(1).U8(1);
+        var change = new BlobWriter().U8((byte)6).U8(1).U8(1);
         ActorSkillsPoe2.WriteRecord(change, skill);
         change.U32(0x113).U8(0).U8(0).U8(0);   // three trailing bytes on build 26744644 (0x14219bbd0)
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(Player, InstanceGemsPoe2.ActorComponent, change.ToArray()), m);
@@ -248,12 +244,12 @@ public class InstanceGemsPoe2Tests
     public void A_gems_skill_has_the_id_the_client_composes_from_its_skill_slot(int slot, uint place)
     {
         // 1.0's composer 0x1422d2070 has 0xffff8600 where 0.5.5's 0x141ec6290 has 0xffff8500.
-        uint id = (Poe2Build.Is100 ? 0x86000000u : 0x85000000u) | place;
+        uint id = 0x86000000u | place;
         Assert.Equal(id, InstanceGemsPoe2.GemSkillId(slot));
         Assert.Equal((uint)slot, InstanceGemsPoe2.SlotOf(id));
         Assert.True(InstanceGemsPoe2.IsGemSkill(id));
         Assert.Equal(0x80000000u, id & 0xe0000000);   // the class of an item's skills (0x141e96c74)
-        Assert.Equal(Poe2Build.Is100 ? 0x600u : 0x500u, id >> 16 & 0xfc0);   // the skill slots (decoders 0x141ec6190; 1.0: 0x14229aeab)
+        Assert.Equal(0x600u, id >> 16 & 0xfc0);   // the skill slots (decoders 0x141ec6190; 1.0: 0x14229aeab)
         Assert.Equal((uint)slot, id >> 16 & 0x3f);    // x (0x141ec6190)
         Assert.Equal(0u, id >> 12 & 0xf);             // k: the gem's first skill (0x140a83f90 tries 1..3 for more)
         Assert.Equal(0u, id >> 8 & 0xf);              // socket + 1: the gem in the slot itself
@@ -287,7 +283,7 @@ public class InstanceGemsPoe2Tests
         var record = new BlobWriter();
         ActorSkillsPoe2.WriteRecord(record, session.PlayerSkills.Single(s => s.Id == InstanceGemsPoe2.SkillSlotIdBase));
         string hex = Convert.ToHexString(record.ToArray());
-        Assert.StartsWith(Poe2Build.Is100 ? "00000086" : "00000085", hex);   // the record's id is little-endian (read 0x1421991a0)
+        Assert.StartsWith("00000086", hex);   // the record's id is little-endian (read 0x1421991a0)
         Assert.Contains(cut, m => Convert.ToHexString(m).Contains(hex));
         Assert.Equal(InstanceGemsPoe2.SkillSlotIdBase.ToString("X8"), Convert.ToHexString(cut.Single(m => Convert.ToHexString(m, 0, 2) == "0066"))[^128..^120]);   // the last 64-byte entry
     }
@@ -312,11 +308,10 @@ public class InstanceGemsPoe2Tests
         first.Handle(Convert.FromHexString("005C0003" + InstanceGemsPoe2.GemSkillId(0).ToString("X8")), 1);
 
         // Client 1.0.1's first bar has more keys (DefaultSkillBar); the key set here holds the gem and the others stay.
-        if (Poe2Build.Is101) Assert.Equal([0xff2909u, 2 << 24 | Poe2StartingSkills.PunchId, 3 << 24 | 0x112u], saved.Where(s => (uint)s >> 24 < 5).Select(s => (uint)s));
-        else Assert.Equal([(int)Poe2StartingSkills.PunchId, 3 << 24 | 0x112], saved);
+        Assert.Equal([0xff2909u, 2 << 24 | Poe2StartingSkills.PunchId, 3 << 24 | 0x112u], saved.Where(s => (uint)s >> 24 < 5).Select(s => (uint)s));
         var second = new InstanceSessionPoe2(player, itemTypes: Types, gems: gems, gemTable: Table, skillSlots: saved);
         Assert.Contains(second.Handle(AreaGenerated, 0), m => Convert.ToHexString(m, 0, 2) == "0066"
-            && Convert.ToHexString(m).Contains(InstanceGemsPoe2.GemSkillId(0).ToString("X8") + "00" + (Poe2Build.Is101 ? "0800040000" : "0800000000")));   // id, u8, the slots' mask: bit 3, on 1.0.1 also Y of the gamepad (18)
+            && Convert.ToHexString(m).Contains(InstanceGemsPoe2.GemSkillId(0).ToString("X8") + "00" + "0800040000"));   // id, u8, the slots' mask: bit 3, on 1.0.1 also Y of the gamepad (18)
     }
 
     // A bar with a gem's skill and the Move button (its id has more than 24 bits too) comes back as it was saved.
@@ -337,8 +332,8 @@ public class InstanceGemsPoe2Tests
         Assert.Single(saved, s => s >> 24 == 4);
 
         var list = Enter().Handle(AreaGenerated, 0).Where(m => Convert.ToHexString(m, 0, 2) == "0066").Select(Convert.ToHexString).ToList();
-        Assert.Contains(list, m => m.Contains(InstanceGemsPoe2.GemSkillId(0).ToString("X8") + "00" + (Poe2Build.Is101 ? "0800040000" : "0800000000")));      // with Y of the gamepad, slot 18
-        Assert.Contains(list, m => m.Contains(Move.ToString("X8") + "00" + (Poe2Build.Is101 ? "1100000000" : "1000000000")));   // with the left mouse button
+        Assert.Contains(list, m => m.Contains(InstanceGemsPoe2.GemSkillId(0).ToString("X8") + "00" + "0800040000"));      // with Y of the gamepad, slot 18
+        Assert.Contains(list, m => m.Contains(Move.ToString("X8") + "00" + "1100000000"));   // with the left mouse button
     }
 
     // Engraving an uncut gem kept in the stash: the window sends the stash tab's inventory (live 2026-11-30:
@@ -627,7 +622,6 @@ public class InstanceGemsPoe2Tests
     [Fact]
     public void A_gem_cut_from_an_empty_slot_goes_into_that_slot()
     {
-        if (!Poe2Build.Is100) return;
         var session = WithUncut(1, [RollingSlam]);
 
         Assert.NotEmpty(session.Handle(CutAt(RollingSlam.Hash, UncutOf(session, Poe2Gems.SkillKind), 8), 0));
@@ -644,7 +638,6 @@ public class InstanceGemsPoe2Tests
     [Fact]
     public void A_tenth_gem_is_not_cut()
     {
-        if (!Poe2Build.Is100) return;
         int[] nine = [.. Enumerable.Range(0, 9).Select(slot => Poe2Gems.Encode(589, 1, slot))];
         var session = WithUncut(1, [RollingSlam], nine);
         Assert.Empty(session.Handle(Cut(RollingSlam.Hash, MainInventory, UncutOf(session, Poe2Gems.SkillKind)), 0));

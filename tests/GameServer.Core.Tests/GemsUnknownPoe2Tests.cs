@@ -112,7 +112,7 @@ public class GemsUnknownPoe2Tests
     [InlineData("MetaBarrierInvocationPlayer")]
     public void An_Invocation_invokes_without_an_action_of_its_own(string gem)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Clips.ClassCount == 0) return;
+        if (!PresetWorldPoe2.Ready || PresetWorldPoe2.Clips.ClassCount == 0) return;
         var s = TriggerGemsPoe2Tests.Fight(gem);
         s.PlayerClips = PresetWorldPoe2.Clips;
         uint meta = InstanceGemsPoe2.GemSkillId(1);

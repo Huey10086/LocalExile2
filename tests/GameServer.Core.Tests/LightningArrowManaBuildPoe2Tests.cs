@@ -84,6 +84,43 @@ public class LightningArrowManaBuildPoe2Tests : SharedState
     static int Mana(InstanceSessionPoe2 s) => Convert.ToInt32(WornStats.Get(s, "_playerMana"));
     static int Stat(int level, string effect, string id) => SkillsWestWorldPoe2.Gem(effect).At(level)!.Combat!.Sets![0].Stats[id];
 
+    // The client begins a swing in a frame after the message and asks then whether she can pay. So nothing that goes out with the swing or
+    // tells the lower mana, her regeneration's messages neither; the very next call that sends tells what is left.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_client_learns_a_swings_cost_only_after_it_has_begun_it(bool onMonster)
+    {
+        if (!Ready) return;
+        var s = World(Foe(230, 200));
+        s.CostOverTime = false;     // the cost in one piece, as it is for life: InputAnswersPoe2Tests has the other
+        uint skill = Skill(s, "LightningArrowPlayer");
+        s.SetPools(mana: 300);      // so that it regenerates all the while
+        double told = 300;
+        bool owed = false;
+        int swings = 0, costs = 0;
+        void See(IReadOnlyList<byte[]> sent, double t)
+        {
+            bool swing = sent.Any(m => m[0] == 1 && m[1] == 0xc8 && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == s.PlayerId);
+            foreach (var u in sent.Select(InstanceCombatPoe2.ReadLifeUpdate).Where(u => u is { Pool: InstanceCombatPoe2.ManaPool } && u.Value.ObjectId == s.PlayerId))
+            {
+                if (u!.Value.Current < told)
+                {
+                    Assert.False(swing, $"the cost of a swing in its own batch at {t:0.000}: {told} to {u.Value.Current}");
+                    Assert.True(owed, $"a cost nobody swung for at {t:0.000}");
+                    (costs, owed) = (costs + 1, false);
+                }
+                told = u.Value.Current;
+            }
+            if (!swing && !owed) Assert.Equal(Mana(s), sent.Select(InstanceCombatPoe2.ReadLifeUpdate).LastOrDefault(u => u is { Pool: InstanceCombatPoe2.ManaPool })?.Current ?? Mana(s));
+            Assert.False(owed, $"the call after the swing did not tell its cost at {t:0.000}");
+            if (swing) (swings, owed) = (swings + 1, true);
+        }
+        See(s.Handle(onMonster ? PresetWorldPoe2.UseOn(skill, s.MonsterId(0), 230, 200) : PresetWorldPoe2.UseAt(skill, 30, 0), 1), 1);
+        for (int k = 1; k < 400; k++) See(s.Tick(1 + k / 100.0), 1 + k / 100.0);
+        Assert.True(swings >= 5 && costs >= swings - 1, $"{swings} swings, {costs} costs told");
+    }
+
     [Fact]
     public void Every_skill_is_there_and_every_buff_that_reserves_Spirit_is_on()
     {
@@ -91,7 +128,7 @@ public class LightningArrowManaBuildPoe2Tests : SharedState
         var s = World();
         foreach (string effect in new[] { "LightningArrowPlayer", "LightningRodPlayer", "TornadoShotPlayer", "VoltaicMarkPlayer", "BarragePlayer", "ManaTempestPlayer" }) Assert.NotEqual(0u, Skill(s, effect));
         string on = Effects(s, 1);
-        foreach (string buff in new[] { "archmage_reservation", "herald_of_thunder", "wind_dancer_reservation", "ghost_dance", "lingering_mirage_deadeye_reservation" }) Assert.Contains(buff + "@", on);
+        foreach (string buff in new[] { "archmage_reservation", "herald_of_thunder", "wind_dancer_reservation", "ghost_dance_reserve", "lingering_mirage_deadeye_reservation" }) Assert.Contains(buff + "@", on);
         Assert.True(s.SpiritReserved <= s.SpiritMaximum, $"{s.SpiritReserved} of {s.SpiritMaximum}");
     }
 

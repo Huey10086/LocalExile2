@@ -11,7 +11,7 @@ public class LinkedFatesPoe2Tests
 {
     const int Life = 1_000_000;
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100
+    static bool Ready => PresetWorldPoe2.Ready
         && PresetWorldPoe2.Gems.Gems.Any(g => g.Name == "Whispers of the Damned" && g.Kind == Poe2Gems.SkillKind);
 
     static InstanceSessionPoe2 World(string skill, int wieldable, params (int X, int Y)[] at)

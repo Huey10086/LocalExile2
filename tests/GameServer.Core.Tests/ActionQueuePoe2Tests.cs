@@ -58,6 +58,7 @@ public sealed class ActionQueuePoe2Tests
         {
             PlayerClips = Poe2PlayerClips.Parse(ClipsJson(locks)),
             QueuePlayerActions = true,
+            CostOverTime = false,       // its end would answer a call that comes after it; InputAnswersPoe2Tests has its own tests
         };
         session.Handle(AreaGenerated, 0);
         var releases = new List<(uint, double)>();
@@ -187,6 +188,58 @@ public sealed class ActionQueuePoe2Tests
         Assert.Single(releases);
     }
 
+    // The time to wait runs from the key's release, and a key held waits for as long as it takes (recorded on the official server, 28 Dec, 1.0.1:
+    // 336 of 352 held started; let go, 107 of 125 within 12 frames of the release and 0 of 8 later). The cast lasts until 0.7 s.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0.31, true)]
+    [InlineData(0.29, false)]
+    public void A_waiting_press_counts_its_time_from_its_keys_release(double? letGo, bool starts)
+    {
+        var (s, _) = Caster();
+        s.Handle(Press(Spark, 10, 0), 0);
+        s.Handle(Release, 0.02);
+        Assert.Empty(s.Handle(Press(Spark, 10, 0), 0.1));
+        var sent = Run(s, 0.11, letGo ?? 0.69).ToList();
+        if (letGo is double up) { s.Handle(Release, up); sent.AddRange(Run(s, up, 0.75)); } else sent.AddRange(Run(s, 0.69, 0.75));
+        Assert.Equal(starts ? 1 : 0, sent.Count);
+    }
+
+    // Uses that waited behind an action, recorded on the official server, 28 Dec, 1.0.1, the half of them that the rule was not made from: frames until
+    // their turn, frames until the key's release (99: held on), pressed or sent again, how many started and how many did not.
+    const string Waited = "1,99,0,2,0 1,99,1,21,1 2,2,1,2,0 2,99,0,2,0 2,99,1,19,2 3,2,1,1,1 3,3,1,5,1 3,99,0,3,0 3,99,1,17,4 4,0,0,0,1 4,2,0,0,2 4,2,1,2,0 4,3,0,0,1 4,3,1,6,0 4,4,1,2,0 4,99,0,4,0 4,99,1,15,0 5,2,1,1,1 5,3,0,0,1 5,3,1,2,1 5,4,1,1,0 5,99,1,16,2 "
+        + "6,2,0,0,1 6,2,1,1,0 6,3,0,0,2 6,3,1,1,0 6,4,0,1,0 6,4,1,2,0 6,5,0,0,1 6,6,0,0,3 6,6,1,2,0 6,99,0,9,1 6,99,1,14,0 7,0,0,1,0 7,1,0,0,1 7,2,0,0,2 7,2,1,2,0 7,3,0,1,2 7,3,1,2,2 7,4,0,0,2 7,4,1,2,0 7,5,0,0,7 7,6,0,0,1 7,6,1,1,0 "
+        + "7,7,0,0,4 7,99,0,6,0 7,99,1,8,0 8,1,0,0,3 8,2,0,0,2 8,2,1,1,0 8,3,0,0,3 8,4,0,0,5 8,4,1,2,0 8,5,0,0,4 8,5,1,4,0 8,6,0,0,4 8,6,1,1,0 8,7,0,0,3 8,7,1,1,0 8,8,0,0,3 8,99,0,8,1 8,99,1,9,0 9,1,0,0,3 9,1,1,0,1 9,2,0,0,4 9,3,0,1,4 "
+        + "9,3,1,2,0 9,4,0,0,7 9,4,1,3,0 9,5,0,0,7 9,5,1,1,0 9,6,0,0,11 9,6,1,1,0 9,7,0,0,11 9,7,1,1,0 9,8,0,0,7 9,8,1,1,0 9,9,0,0,4 9,9,1,1,0 9,99,0,9,1 9,99,1,16,0 10,1,0,0,4 10,2,1,1,0 10,3,0,0,2 10,3,1,2,0 10,4,0,0,1 10,4,1,2,0 10,5,1,2,0 "
+        + "10,6,0,0,2 10,8,0,0,4 10,8,1,1,0 10,9,0,0,4 10,9,1,1,0 10,10,0,0,2 10,99,0,7,0 10,99,1,8,0 11,1,0,0,2 11,2,0,0,1 11,3,0,0,2 11,4,0,0,2 11,4,1,1,1 11,5,0,0,1 11,6,0,0,5 11,7,0,0,6 11,8,0,0,2 11,9,0,0,4 11,10,0,0,1 11,11,0,0,4 11,11,1,1,0 11,99,0,2,0 "
+        + "11,99,1,10,1 12,2,0,0,1 12,3,1,2,0 12,4,0,0,1 12,7,0,0,1 12,9,0,0,1 12,10,0,0,1 12,12,0,0,1 12,12,1,1,0 12,99,1,5,0 13,2,1,0,1 13,3,1,1,2 13,10,1,1,0 13,13,1,1,0 13,99,1,3,0 14,3,1,1,0 14,99,1,6,0 15,5,1,0,1 15,10,1,1,0 15,14,1,1,0 15,99,1,2,0 16,2,1,0,1 "
+        + "16,4,1,0,1 16,9,1,1,0 16,11,1,1,0 16,14,1,1,0 16,99,0,1,0 17,3,1,0,3 17,11,1,1,0 17,14,1,1,0 17,99,1,1,0 18,0,0,0,1 18,1,0,0,1 18,3,1,0,1 18,5,1,0,1 18,14,1,0,1 18,99,0,1,0 19,4,1,0,1 19,14,0,1,0 19,99,1,1,0";
+
+    [Fact]
+    public void Waiting_uses_start_or_drop_as_the_recorded_ones()
+    {
+        int right = 0, all = 0;
+        foreach (string kind in Waited.Split(' '))
+        {
+            int[] c = [.. kind.Split(',').Select(int.Parse)];
+            var (turn, release, pressed) = (0.7 - c[0] * 0.033, c[1] * 0.033, c[2] == 1);
+            var (s, _) = Caster();
+            s.Handle(Press(Spark, 10, 0), 0);
+            s.Handle(Release, 0.02);
+            byte[] use = Press(Spark, 10, 0);
+            if (!pressed) (use[7], use[10]) = (0, InstanceHeldPoe2.ContinuationOption);
+            Assert.Empty(s.Handle(use, turn));
+            double up = c[1] == 99 ? 0.72 : Math.Min(0.6999, turn + release);
+            var starts = Run(s, turn + 0.001, up);
+            if (c[1] != 99) s.Handle(Release, up);
+            bool started = starts.Concat(Run(s, up, 0.75)).Any();
+            right += started ? c[3] : c[4];
+            all += c[3] + c[4];
+        }
+        Assert.Equal(516, all);
+        Assert.True(right >= 480, $"{right} of {all}");      // the bare rule gets 484, and no rule of these numbers more than 493: 17 of the 150 kinds went both ways
+    }
+
     [Fact]
     public void Another_skill_before_the_lock_cuts_the_cast_and_starts_at_once()
     {
@@ -202,7 +255,7 @@ public sealed class ActionQueuePoe2Tests
     {
         var (s, releases) = Caster();
         s.Handle(Press(Spark, 10, 0), 0);
-        Assert.Empty(s.Handle(Press(Bolt, 10, 0), 0.4));                  // past the lock's start (0x141e4ed77)
+        Assert.DoesNotContain(s.Handle(Press(Bolt, 10, 0), 0.4), m => m[1] != 0xcf);                  // past the lock's start (0x141e4ed77)
         var starts = Run(s, 0.433, 1.5);
         Assert.InRange(Assert.Single(starts), 0.7, 0.7 + InstanceSessionPoe2.FrameMs / 1000.0);
         Assert.Equal([Spark, Bolt], releases.Select(r => r.Skill));
@@ -283,7 +336,7 @@ public sealed class ActionQueuePoe2Tests
     {
         var (s, releases) = Caster(locks: false);
         s.Handle(Press(Spark, 10, 0), 0);
-        Assert.Empty(s.Handle(Press(Spark, 10, 0), 0.5));                 // every path of 0x141e4e340 waits for it
+        Assert.DoesNotContain(s.Handle(Press(Spark, 10, 0), 0.5), m => m[1] != 0xcf);                 // every path of 0x141e4e340 waits for it
         Assert.Single(Starts(s.Handle(Press(Bolt, 10, 0), 0.55)));       // a gap: as before, at once
         Assert.Null(s.QueuedSkillId);                                      // the newer use replaced the waiting one
     }
@@ -356,7 +409,7 @@ public sealed class ActionQueuePoe2Tests
     {
         var (s, releases) = Caster();
         s.Handle(Press(Spark, 10, 0), 0);
-        Assert.Empty(s.Handle(Press(Bolt, 10, 0), 0.4));
+        Assert.DoesNotContain(s.Handle(Press(Bolt, 10, 0), 0.4), m => m[1] != 0xcf);
         s.Handle(Release, 0.42);
         Assert.Equal(95, s.PlayerMana);                                    // only the first is paid while the second waits
         WornStats.Set(s, "_playerMana", left);

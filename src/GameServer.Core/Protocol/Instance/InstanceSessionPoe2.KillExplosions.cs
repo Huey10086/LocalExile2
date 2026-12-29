@@ -4,7 +4,7 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Enemies that explode when the player or one of its totems kills them: the passives' "Enemies you kill have a {0}% chance to Explode,
-/// dealing a tenth of their maximum Life as Fire Damage", Kulemak's and a coin's "a quarter of their maximum Life as Chaos Damage". The client has names for these stats and no calculator that reads them, and no
+/// dealing a tenth of their maximum Life as Fire Damage", Kulemak's and a coin's "a quarter of their maximum Life as Chaos Damage", Zealous Inquisition's "100% of their maximum Life as Physical Damage". The client has names for these stats and no calculator that reads them, and no
 /// skill that carries a radius. From the text: who kills, the chance, the share of the maximum life and the damage's type.
 /// <para>Inferred: the reach is the 2 metres that the game's own text gives for the like explosion ("Minions explode on death, dealing
 /// {0}% of their maximum Life as Physical Damage to enemies within 2 metres"); the damage is a hit that meets the enemy's resistances and that nothing of the
@@ -17,6 +17,8 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>How far an explosion on a kill reaches, in metres.</summary>
     public const double KillExplosionMetres = 2;
+
+    private const string ZealousInquisition = "witchhunter_chance_to_explode_enemies_for_100%_of_life_as_physical";
 
     /// <summary>MiscAnimated 10039 ExertedAttackFireCorpseExplode: its .ao and the length of the default clip.</summary>
     public const string EmpoweredExplosionAo = "Metadata/Effects/Spells/supports/arrow_rain/impact_fire.ao";
@@ -45,6 +47,9 @@ public sealed partial class InstanceSessionPoe2
                 Burst(25, false, Poe2SkillKinds.Element.Chaos);
             return;
         }
+        // "Chance is doubled against Undead and Demons".
+        if (S(stats, ZealousInquisition) is > 0 and var zeal && Roll(zeal * (MonsterHasTag(i, Poe2MonsterTags.Undead) || MonsterHasTag(i, Poe2MonsterTags.Demon) ? 2 : 1)))
+            Burst(100, false, Poe2SkillKinds.Element.Physical);
         if (EmpoweredHit(skill)) Explode("explode_enemies_for_10%_life_as_fire_on_kill_with_empowered_attacks_chance_%", 10, shown: true);
         if (HasBuff(MonsterId(i), "ignited", now)) Explode("explode_burning_enemies_for_10%_life_as_fire_on_kill_chance_%", 10);
         Explode("explode_enemies_for_25%_life_as_chaos_on_kill_chance_%", 25, element: Poe2SkillKinds.Element.Chaos);

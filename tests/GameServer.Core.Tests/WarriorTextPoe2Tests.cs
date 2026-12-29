@@ -42,7 +42,7 @@ public class WarriorTextPoe2Tests : SharedState
     static Poe2Monster[] Column(int x) => [.. Enumerable.Range(3, 43).Select(y => Still(x, 200 + y))];
     static int Farthest(IEnumerable<(double At, int Monster, double Life)> hits) => hits.Max(h => h.Monster) + 3;
 
-    // "Attack Damage: 50% of Base" and so on, against the mace's own attack, which deals all of it.
+    // "Attack Damage: 50% of Base" and so on, against the weapon, by what the mace's own attack deals of it.
     [Theory]
     [InlineData("ArmourBreakerPlayer", 0.5, 1.81)]
     [InlineData("RollingSlamPlayer", 0.75, 2.72)]
@@ -65,7 +65,7 @@ public class WarriorTextPoe2Tests : SharedState
         foreach (var (level, share) in new[] { (1, first), (20, twentieth) })
         {
             InstanceSessionPoe2 World(int x) { var s = Fight(effect, level, 0, [Still(x, 200)]); s.FillGlory(1); return s; }
-            double own = Hits(World(205), 1, 3, 1, target: 0, skill: Poe2StartingSkills.WeaponAttackId).First().Life;
+            double own = Hits(World(205), 1, 3, 1, target: 0, skill: Poe2StartingSkills.WeaponAttackId).First().Life / PlainAttackPoe2.Grown;
             int x = effect switch { Stampede => 214, "RollingSlamPlayer" or Sunder => 212, _ => 206 };
             var hits = effect == "PerfectStrikePlayer" ? Hits(World(x), 1, 8, 1, target: 0, hold: 4) : Hits(World(x), 1, 8, 1, aim: (effect == Stampede ? 50 : x - 200, 0));
             Near(share * own, (last ? hits[^1] : hits[0]).Life);
@@ -240,7 +240,7 @@ public class WarriorTextPoe2Tests : SharedState
         // Slammed, they deal 70 % less once more (40 % in 1.0.1).
         s.Walk.Place(215, 200, 4);
         var again = Hits(s, 4, 6, 43, aim: (10, 0), slot: 1);
-        Near(first[0].Life * ClientNumbers.By(0.3, 0.6), again.Last(h => h.Monster == first[0].Monster).Life);
+        Near(first[0].Life * 0.6, again.Last(h => h.Monster == first[0].Monster).Life);
         // "Limit 10 Fissures".
         for (int k = 0; k < 2; k++)
         {

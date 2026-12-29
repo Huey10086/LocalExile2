@@ -4,7 +4,8 @@ namespace GameServer.Core.World;
 /// <c>Game_POE2_INTRO_CLEAR=1</c> (off by default): no packs in the Riverbank where the player has no weapon yet, that is
 /// before the first barrier (TutorialBlocker1) and within <see cref="ManCells"/> of the wounded man. OUR CHOICE, NOT
 /// SOURCED: the game files do not say whether the official server has monsters there (Agents/docs/poe2-1.0.md, "The
-/// Drowned near him"), so it stays off until somebody who has seen it says so.
+/// Drowned near him"). Since it was recorded (28 Dec, 1.0.1) it is not needed: no pack stood in his room, which holds the barrier, because the
+/// room's file says so (<see cref="Poe2MonsterPacks.QuietRooms"/>), and the next ones stood 43 cells and more from it.
 /// </summary>
 public static class Poe2IntroClear
 {

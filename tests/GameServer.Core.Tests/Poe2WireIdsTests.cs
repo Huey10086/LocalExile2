@@ -29,8 +29,8 @@ public class Poe2WireIdsTests
     [InlineData(0x2f7, 0x31b)]
     public void One_point_zero_ids_map_both_ways(ushort id, ushort wire)
     {
-        Assert.Equal(wire, Poe2WireIds.Client100.ToWire(id));
-        Assert.True(Poe2WireIds.Client100.TryFromWire(wire, out ushort decoded));
+        Assert.Equal(wire, Poe2WireIds.Client.ToWire(id));
+        Assert.True(Poe2WireIds.Client.TryFromWire(wire, out ushort decoded));
         Assert.Equal(id, decoded);
     }
 
@@ -44,14 +44,14 @@ public class Poe2WireIdsTests
     [InlineData(0x357, 0x387)]
     public void One_point_zero_one_maps_gamepad_and_late_messages_both_ways(ushort id, ushort wire)
     {
-        Assert.Equal(wire, Poe2WireIds.Client101.ToWire(id));
-        Assert.True(Poe2WireIds.Client101.TryFromWire(wire, out ushort decoded));
+        Assert.Equal(wire, Poe2WireIds.Client.ToWire(id));
+        Assert.True(Poe2WireIds.Client.TryFromWire(wire, out ushort decoded));
         Assert.Equal(id, decoded);
-        Assert.False(Poe2WireIds.Client101.TryFromWire(0x331, out _));
+        Assert.False(Poe2WireIds.Client.TryFromWire(0x331, out _));
     }
 
-    // Both sides of each shift next to 0x10b, 0x230, 0x2bb and 0x340, paired by their layouts in the 1.0 client
-    // (Agents/docs/poe2-client-messages.md, "The 1.0 boundaries").
+    // Both sides of each shift next to 0x10b, 0x230, 0x2bb and 0x340, paired by their layouts in the 27491293 client
+    // (from wire 0x331 on one higher since; Agents/docs/poe2-client-messages.md, "The 1.0 boundaries").
     [Theory]
     [InlineData(InstanceBenchesPoe2.ThreeToOneMoveId, 0x118)]
     [InlineData(0x10b, 0x119)]    // CtrlClickDivinationTrade, still 14 higher
@@ -61,12 +61,12 @@ public class Poe2WireIdsTests
     [InlineData(0x220, 0x23b)]
     [InlineData(0x24f, 0x26f)]
     [InlineData(0x258, 0x278)]
-    [InlineData(0x30b, 0x331)]
-    [InlineData(0x30f, 0x336)]
-    [InlineData(0x317, 0x344)]
-    [InlineData(0x358, 0x388)]
-    [InlineData(0x36c, 0x39d)]
-    [InlineData(0x36d, 0x39e)]
+    [InlineData(0x30b, 0x332)]
+    [InlineData(0x30f, 0x337)]
+    [InlineData(0x317, 0x345)]
+    [InlineData(0x358, 0x389)]
+    [InlineData(0x36c, 0x39e)]
+    [InlineData(0x36d, 0x39f)]
     [InlineData(InstanceShopPoe2.PurchaseId, 0x152)]
     [InlineData(InstanceShopPoe2.PickCosmeticId, 0x247)]
     [InlineData(0x230, 0x24b)]    // the cosmetics panel's messages, still 27 higher
@@ -88,25 +88,25 @@ public class Poe2WireIdsTests
     [InlineData(0x2bb, 0x2dc)]    // case 0x1424ef325; 0x2db (0x1424ef2be) was added
     [InlineData(0x2bc, 0x2dd)]
     [InlineData(0x2c3, 0x2e4)]
-    [InlineData(0x33d, 0x36a)]
-    [InlineData(0x340, 0x36d)]    // the pair one function builds, still 45 higher
-    [InlineData(0x341, 0x36e)]
-    [InlineData(0x346, 0x373)]
-    [InlineData(InstanceCheckpointsPoe2.ListRequestId, 0x380)]
-    [InlineData(InstanceCheckpointsPoe2.ListId, 0x381)]
-    [InlineData(InstanceCheckpointsPoe2.TravelId, 0x382)]
-    [InlineData(InstanceProtocolPoe2.LeavingId, 0x384)]
-    [InlineData(0x357, 0x386)]
-    [InlineData(0x359, 0x389)]
-    [InlineData(Poe2ClientMessages.ShopEventsId, 0x38f)]
-    [InlineData(InstancePassivesPoe2.GenesisAllocateId, 0x391)]
-    [InlineData(InstancePassivesPoe2.GenesisRefundId, 0x392)]
+    [InlineData(0x33d, 0x36b)]
+    [InlineData(0x340, 0x36e)]    // the pair one function builds, still 45 higher
+    [InlineData(0x341, 0x36f)]
+    [InlineData(0x346, 0x374)]
+    [InlineData(InstanceCheckpointsPoe2.ListRequestId, 0x381)]
+    [InlineData(InstanceCheckpointsPoe2.ListId, 0x382)]
+    [InlineData(InstanceCheckpointsPoe2.TravelId, 0x383)]
+    [InlineData(InstanceProtocolPoe2.LeavingId, 0x385)]
+    [InlineData(0x357, 0x387)]
+    [InlineData(0x359, 0x38a)]
+    [InlineData(Poe2ClientMessages.ShopEventsId, 0x390)]
+    [InlineData(InstancePassivesPoe2.GenesisAllocateId, 0x392)]
+    [InlineData(InstancePassivesPoe2.GenesisRefundId, 0x393)]
     [InlineData(InstancePassivesPoe2.RefundAllId, 0x44)]
     [InlineData(InstancePassivesPoe2.AtlasAllocateId, 0x4b)]
     [InlineData(InstancePassivesPoe2.AtlasRefundId, 0x4c)]
     [InlineData(InstancePassivesPoe2.AtlasRefundAllId, 0x4d)]
-    [InlineData(0x36a, 0x39a)]
-    [InlineData(InstanceBenchesPoe2.CloseUiId, 0x39f)]
+    [InlineData(0x36a, 0x39b)]
+    [InlineData(InstanceBenchesPoe2.CloseUiId, 0x3a0)]
     public void One_point_zero_boundaries_map_both_ways(ushort id, ushort wire) =>
         One_point_zero_ids_map_both_ways(id, wire);
 
@@ -114,10 +114,10 @@ public class Poe2WireIdsTests
     [InlineData(0x25a)]           // u8 route, u8: added before 0x23e
     [InlineData(0x265)]           // u8 route, u16, u8: added before 0x248
     [InlineData(0x2db)]
-    [InlineData(0x387)]
+    [InlineData(0x388)]
     [InlineData(0xf6)]
     public void Ids_one_point_zero_added_have_no_number_in_the_code(ushort wire) =>
-        Assert.False(Poe2WireIds.Client100.TryFromWire(wire, out _));
+        Assert.False(Poe2WireIds.Client.TryFromWire(wire, out _));
 
     [Fact]
     public void No_two_ids_share_a_one_point_zero_wire_id()
@@ -125,9 +125,9 @@ public class Poe2WireIdsTests
         var seen = new Dictionary<ushort, ushort>();
         for (ushort id = 1; id < 0x380; id++)
         {
-            ushort wire = Poe2WireIds.Client100.ToWire(id);
+            ushort wire = Poe2WireIds.Client.ToWire(id);
             Assert.True(seen.TryAdd(wire, id), $"0x{id:x} and 0x{seen[wire]:x} are both 0x{wire:x}");
-            Assert.True(Poe2WireIds.Client100.TryFromWire(wire, out ushort back) && back == id, $"0x{id:x}");
+            Assert.True(Poe2WireIds.Client.TryFromWire(wire, out ushort back) && back == id, $"0x{id:x}");
         }
     }
 
@@ -135,11 +135,11 @@ public class Poe2WireIdsTests
     public void One_point_zero_tree_requests_shop_log_and_close_are_split_as_themselves()
     {
         // 1.0's log: two events, the second with one pair of strings; before it, two event bytes.
-        byte[] shopLog = Convert.FromHexString(Poe2Build.Is100 ? "038F00" + "0002" + "100000" + "280001" + "000141" + "0000" : "038F0000021028");
-        byte[] wire = [.. Convert.FromHexString("0391000F6066B9"), .. Convert.FromHexString("0392000F60"),
-            .. shopLog, .. Convert.FromHexString("039F0047"), .. Convert.FromHexString("038000")];
+        byte[] shopLog = Convert.FromHexString("039000" + "0002" + "100000" + "280001" + "000141" + "0000");
+        byte[] wire = [.. Convert.FromHexString("0392000F6066B9"), .. Convert.FromHexString("0393000F60"),
+            .. shopLog, .. Convert.FromHexString("03A00047"), .. Convert.FromHexString("038100")];
 
-        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client);
 
         Assert.Equal(wire.Length, rest);
         Assert.Equal(5, messages.Count);
@@ -158,7 +158,7 @@ public class Poe2WireIdsTests
     {
         byte[] reveal = InstanceMysteryBoxesPoe2.Reveal(0x52A1B144);
 
-        byte[] wire = Poe2WireIds.Client100.ToWire(reveal);
+        byte[] wire = Poe2WireIds.Client.ToWire(reveal);
 
         Assert.Equal([0x02, 0x5f], wire[..2]);
         Assert.Equal(reveal[2..], wire[2..]);
@@ -170,12 +170,12 @@ public class Poe2WireIdsTests
         // Live 2026-12-20: a click on shop item 0x10001, into the main inventory at (1, 0).
         byte[] live = Convert.FromHexString("00B600000100010000000101" + "00000000");
 
-        var messages = InstanceSessionPoe2.Split([.. live, .. live], out int rest, Poe2WireIds.Client100);
+        var messages = InstanceSessionPoe2.Split([.. live, .. live], out int rest, Poe2WireIds.Client);
 
         Assert.Equal((32, 2), (rest, messages.Count));
         Assert.Equal(new InstanceNpcsPoe2.Buy(0x10001, 1, 1, 0, 0, 0, 0), InstanceNpcsPoe2.ReadBuy(messages[0]));
         Assert.Null(InstanceNpcsPoe2.ReadBuyQuantity(messages[0]));
-        Assert.Empty(InstanceSessionPoe2.Split(live[..15], out int shortRest, Poe2WireIds.Client100));
+        Assert.Empty(InstanceSessionPoe2.Split(live[..15], out int shortRest, Poe2WireIds.Client));
         Assert.Equal(0, shortRest);
     }
 
@@ -185,14 +185,11 @@ public class Poe2WireIdsTests
         // Wire 0xb8 (writer 0x1421643f0): route, item 0x10001, inventory 1, tab 5, flags 0, count 300 (compact 0x812c), sequence 0x0201 (low byte first).
         byte[] wire = Convert.FromHexString("00B800" + "00010001" + "00000001" + "05" + "00" + "812C" + "0102");
 
-        if (Poe2Build.Is100)
-        {
-            var message = Assert.Single(InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100));
-            Assert.Equal(17, rest);
-            Assert.Equal(new InstanceNpcsPoe2.BuyQuantity(0x10001, 1, 5, 0, 300, 0x0201), InstanceNpcsPoe2.ReadBuyQuantity(message));
-            Assert.Null(InstanceNpcsPoe2.ReadBuy(message));
-            Assert.Empty(InstanceSessionPoe2.Split(wire[..16], out _, Poe2WireIds.Client100));
-        }
+        var message = Assert.Single(InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client));
+        Assert.Equal(17, rest);
+        Assert.Equal(new InstanceNpcsPoe2.BuyQuantity(0x10001, 1, 5, 0, 300, 0x0201), InstanceNpcsPoe2.ReadBuyQuantity(message));
+        Assert.Null(InstanceNpcsPoe2.ReadBuy(message));
+        Assert.Empty(InstanceSessionPoe2.Split(wire[..16], out _, Poe2WireIds.Client));
         // Not exactly it: a byte more, or a flag the writer has not. The first tab is 0.
         byte[] code = [0, 0xab, .. wire[2..]];
         Assert.NotNull(InstanceNpcsPoe2.ReadBuyQuantity(code));
@@ -223,24 +220,6 @@ public class Poe2WireIdsTests
     [InlineData(0x2f2)]
     public void An_id_the_update_added_has_no_number_in_the_code(int wire) =>
         Assert.False(Shifted.TryFromWire((ushort)wire, out _));
-
-    [Theory]
-    [InlineData(0x29, 0x29)]      // connect to instance
-    [InlineData(0x2db, 0x2db)]    // gold
-    [InlineData(0x2e8, 0x2e8)]    // the client still sends it under this id
-    [InlineData(0x2f1, 0x2f4)]    // change area: the client took our frame end 0x2f4 for one
-    [InlineData(0x2f4, 0x2f7)]    // frame end
-    [InlineData(0x2f5, 0x2f8)]    // frame length
-    [InlineData(0x2f7, 0x2fa)]    // create object
-    [InlineData(0x324, 0x327)]    // weapon records
-    [InlineData(0x355, 0x358)]    // the client's leaving
-    [InlineData(0x357, 0x35a)]
-    public void Client_055f_has_everything_from_the_world_group_up_three_ids_higher(int id, int wire)
-    {
-        Assert.Equal((ushort)wire, Poe2WireIds.Client055f.ToWire((ushort)id));
-        Assert.True(Poe2WireIds.Client055f.TryFromWire((ushort)wire, out ushort back));
-        Assert.Equal((ushort)id, back);
-    }
 
     [Fact]
     public void Identity_changes_nothing()
@@ -284,12 +263,9 @@ public class Poe2WireIdsTests
             .. Enumerable.Range(0, 6).Select(page => InstanceInventoriesPoe2.AddInventory(0x10400u + (uint)page, slot, subStash: Poe2StashLayouts.MapKey(1, page))),
             InstanceInventoriesPoe2.AddInventory(3, slot)];
 
-        foreach (var ids in new[] { Poe2WireIds.Client100, Poe2WireIds.Client055f })
-        {
-            byte[] id = [0, (byte)(ids == Poe2WireIds.Client100 ? 0xec : 0xdf)];
-            Assert.Equal(messages.SelectMany(m => id.Concat(m[2..])), ids.ToWire([.. messages.SelectMany(m => m)]));
-            foreach (var m in messages) Assert.Equal(id.Concat(m[2..]), ids.ToWire(m));   // each alone, as with a purchase
-        }
+        byte[] id = [0, 0xec];
+        Assert.Equal(messages.SelectMany(m => id.Concat(m[2..])), Poe2WireIds.Client.ToWire([.. messages.SelectMany(m => m)]));
+        foreach (var m in messages) Assert.Equal(id.Concat(m[2..]), Poe2WireIds.Client.ToWire(m));   // each alone, as with a purchase
         Assert.Equal(9, InstanceInventoriesPoe2.CountAddInventories([.. messages.SelectMany(m => m)]));
     }
 

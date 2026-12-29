@@ -71,6 +71,43 @@ public static class Progression
         return (uint)Math.Max(1, Math.Round(xp));
     }
 
+    /// <summary>The experience rule of the official server, 28 Dec, 1.0.1. <c>Game_POE2_EXPERIENCE_RULE=0</c>: <see cref="MonsterExperience"/>,
+    /// with its safe zone, one rounding and × 5 for every rare, as until then.</summary>
+    public static bool RecordedRule { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_EXPERIENCE_RULE") != "0";
+
+    /// <summary>
+    /// What a monster below the player's level still gives: ((L + 5) / (L + 5 + d^2.5))^1.3, d the levels it is below, without a safe
+    /// zone. A FIT, not found in the client: it gives all 223 such gains recorded on the official server (28 Dec, 1.0.1), at the
+    /// player's levels 3, 4, 6, 8, 13 and 14, d = 1, and d = 2 at level 4 only; 1.29 gives 216 of them, 1.31 gives 211. Further down
+    /// and at higher levels it is only carried on. A monster above her gave everything up to 2 levels; past that nothing was seen and
+    /// <see cref="LevelPenalty"/> stays, with its safe zone.
+    /// </summary>
+    public static double RecordedLevelPenalty(int playerLevel, int monsterLevel)
+    {
+        int d = playerLevel - monsterLevel;
+        if (d <= 0) return LevelPenalty(playerLevel, monsterLevel);
+        double l = playerLevel + 5;
+        return Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.3);
+    }
+
+    /// <summary>
+    /// A kill's experience as recorded: the table's at the monster's level × its variety's percent, × its rarity's factor, × the level
+    /// rule, cut to a whole number after each (1019 of 1099 gains of one death; the others are a ritual's and one strongbox's).
+    /// </summary>
+    /// <param name="effectiveness">Half of it, cut, are percent more: guards of a box with 19 gave × 1.09 (20 gains: 75 → 81, 120 → 130,
+    /// 150 → 163). Where it stands among the steps is ours.</param>
+    public static uint RecordedExperience(int baseExperience, int varietyPercent, double rarityFactor, int effectiveness, int playerLevel, int monsterLevel)
+    {
+        if (baseExperience <= 0 || varietyPercent <= 0 || ExperienceMultiplier <= 0) return 0;
+        static double Cut(double v) => Math.Floor(v + 1e-6);
+        double xp = Cut(Cut(baseExperience * (double)varietyPercent / 100) * rarityFactor);
+        if (effectiveness != 0) xp = Cut(xp * Math.Max(0, 100 + effectiveness / 2) / 100);
+        return (uint)Math.Clamp(Cut(Cut(xp * RecordedLevelPenalty(playerLevel, monsterLevel)) * ExperienceMultiplier), 1, uint.MaxValue);
+    }
+
+    /// <summary>A further factor on a gain, cut to a whole number as the recorded steps are.</summary>
+    public static uint CutExperience(uint gain, double factor) => (uint)Math.Floor(gain * factor + 1e-6);
+
     /// <summary>The level an amount of experience reaches: the highest level whose start (<paramref name="levelStarts"/>,
     /// index = level − 1, ExperienceLevels.dat) is at most it.</summary>
     public static int LevelFor(uint experience, IReadOnlyList<uint> levelStarts)

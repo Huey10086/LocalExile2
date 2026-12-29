@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
         for (int k = (int)Math.Floor(flown / step) + 1; k * step <= reach; k++)
         {
             double along = k * step;
-            var cell = ((int)Math.Round(p.X + p.Ux * along), (int)Math.Round(p.Y + p.Uy * along));
+            var cell = WayCell(p, along);
             double at = p.Release + along / p.CellsPerSecond;
             uint id = k % 2 != 0 ? 0 : PlaceSkillObject(LanceFragmentObject, cell, now, owner: PlayerId);
             _stormMessages.AddRange(AddGround(new("ChilledGround", 0, cell, chills, seconds, Hostile: false, Dot: [], Key: $"lance:{use.SkillId}", Limit: int.MaxValue) { Seen = false }, now));

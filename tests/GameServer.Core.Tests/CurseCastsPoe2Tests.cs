@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 public class CurseCastsPoe2Tests
 {
     const double Frame = 1 / 30.0;
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.Single(g => g.Effect.Id == effect);
     static uint Hash(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name).Hash;
 
@@ -66,10 +66,12 @@ public class CurseCastsPoe2Tests
     }
 
     // Who is cursed, by cell, and how long after the use it began.
-    static Dictionary<(int X, int Y), double> Cursed(params string[] supports)
+    static Dictionary<(int X, int Y), double> Cursed(params string[] supports) => CursedBy("ElementalWeaknessPlayer", 7, supports);
+
+    static Dictionary<(int X, int Y), double> CursedBy(string curse, int level, params string[] supports)
     {
         (int X, int Y)[] cells = [.. from x in Enumerable.Range(-14, 29) from y in Enumerable.Range(-14, 29) where (x, y) != (0, 0) select (x * 5, y * 5)];
-        var s = World("ElementalWeaknessPlayer", 7, false, supports, [.. cells.Select(c => Still(220 + c.X, 200 + c.Y))]);
+        var s = World(curse, level, false, supports, [.. cells.Select(c => Still(220 + c.X, 200 + c.Y))]);
         s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 20, 0), 1);
         s.Handle(Convert.FromHexString("01AC00"), 1.05);
         var cursed = new Dictionary<(int, int), double>();
@@ -95,6 +97,16 @@ public class CurseCastsPoe2Tests
         var far = sides.MaxBy(c => c.Key.X * c.Key.X + c.Key.Y * c.Key.Y).Key;
         Assert.Contains(sides, c => c.Key.X * far.X + c.Key.Y * far.Y > 0);
         Assert.Contains(sides, c => c.Key.X * far.X + c.Key.Y * far.Y < 0);
+    }
+
+    // Twice the radius x 0.67 (0x141dafcb2), for a curse of any type: Despair's 31 units at level 20 are 27 with the support, 36 cells.
+    [Fact]
+    public void Spell_Cascade_lays_a_chaos_curse_as_far_out_as_its_own_radius_asks()
+    {
+        if (!Ready) return;
+        static double Farthest(IEnumerable<(int X, int Y)> cells) => cells.Max(c => Math.Sqrt(c.X * c.X + c.Y * c.Y));
+        Assert.InRange(Farthest(CursedBy("DespairPlayer", 20).Keys), 25, 40);
+        Assert.InRange(Farthest(CursedBy("DespairPlayer", 20, "Spell Cascade").Keys), 50, 70);
     }
 
     [Fact]
@@ -139,7 +151,7 @@ public class CurseCastsPoe2Tests
             s.Tick(t);
             most = Math.Max(most, s.MinionIds.Count);
             int echoes = s.PlayerState("number_of_spells_echoed_recently", t);
-            Assert.Equal(roll >= 0 && t >= contact + 0.5 ? 1 : 0, echoes);
+            Assert.Equal(roll >= 0 ? 1 : 0, echoes);       // the spell counts as echoed once it has gone off
             if (s.MonsterDebuffs(0, t).Contains(effect)) first = Math.Min(first, t);
         }
         Assert.Equal(roll >= 0, most > 0);
@@ -149,14 +161,14 @@ public class CurseCastsPoe2Tests
 
     [Theory]
     [InlineData("Unleash", 0, 3)]
-    [InlineData("Tul's Avalanche", 2, 3)]
-    public void A_hand_cast_curse_spends_seals_once_and_distinguishes_echoes(string support, int echoes, int count)
+    [InlineData("Tul's Avalanche", 1, 3)]       // one spell echoed, however many echoes
+    public void A_hand_cast_curse_spends_seals_once_and_distinguishes_echoes(string support, int echoed, int count)
     {
         if (!Ready || !PresetWorldPoe2.Clips.HasRepeatZones) return;
         var s = World("DespairPlayer", 7, false, [support], Still(220, 200));
         s.PlayerClips = PresetWorldPoe2.Clips;
         SkillsWestWorldPoe2.Run(s, 1, 6);
-        if (echoes > 0) for (int k = 0; k < 4; ++k) WornStats.Call(s, "SealsOnBlock");
+        if (echoed > 0) for (int k = 0; k < 4; ++k) WornStats.Call(s, "SealsOnBlock");
         uint skill = InstanceGemsPoe2.GemSkillId(0);
         Assert.Equal(2, s.Seals(skill));
         s.Handle(PresetWorldPoe2.UseAt(skill, 20, 0), 6);
@@ -164,7 +176,7 @@ public class CurseCastsPoe2Tests
         s.Handle(SkillsWestWorldPoe2.Release, 6.02);
         SkillsWestWorldPoe2.Run(s, 6.03, 7.55);
         Assert.Equal(count, ((System.Collections.ICollection)SkillsEastWorldPoe2.Field(s, "_pendingCurses")!).Count);
-        Assert.Equal(echoes, s.PlayerState("number_of_spells_echoed_recently", 7.55));
+        Assert.Equal(echoed, s.PlayerState("number_of_spells_echoed_recently", 7.55));
     }
 
     [Theory]

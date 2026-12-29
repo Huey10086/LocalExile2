@@ -8,6 +8,9 @@ namespace GameServer.Core.Tests;
 /// <summary>What the Warrior's warcries have in common: how far they are heard, the Power they count and the walk while shouting.</summary>
 public class WarriorCryPoe2Tests
 {
+    // Fortifying Cry is refused without a shield.
+    static string[] Hands(string cry) => cry == "FortifyingCryPlayer" ? [Base(5), "Metadata/Items/Armours/Shields/FourShieldStr1"] : [Base(5)];
+
     static void Shout(InstanceSessionPoe2 s, double until)
     {
         s.Handle(PresetWorldPoe2.UseAt(Slot(), 1, 0), 1);
@@ -72,7 +75,7 @@ public class WarriorCryPoe2Tests
     {
         if (!Ready) return;
         int far = (int)Math.Round(InstanceSessionPoe2.AreaCells(40) + InstanceSessionPoe2.AreaSlack), body = Poe2ClientReach.Body.Monster(0).TargetingSize;
-        var s = Fight(cry, level, 0, [Still(200 + far + body - 2, 200), Still(200 - far - body - 3, 200)], wear: [Base(5)]);
+        var s = Fight(cry, level, 0, [Still(200 + far + body - 2, 200), Still(200 - far - body - 3, 200)], wear: Hands(cry));
         s.FillGlory(1);
         Shout(s, 3);
         Assert.Equal((true, false), (Provoked(s, 0), Provoked(s, 1)));
@@ -119,7 +122,7 @@ public class WarriorCryPoe2Tests
     public void The_player_walks_on_at_a_lower_pace(string cry, int level)
     {
         if (!Ready) return;
-        var s = Fight(cry, level, 0, [Still(212, 200)], wear: [Base(5)]);
+        var s = Fight(cry, level, 0, [Still(212, 200)], wear: Hands(cry));
         s.FillGlory(1);
         s.BonusPlayerStats["warcry_speed_+%"] = -50;
         WornStats.Call(s, "ForgetCombatStats");

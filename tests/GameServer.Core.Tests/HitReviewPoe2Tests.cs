@@ -12,7 +12,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class HitReviewPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
 
     static object? Of(object of, string name) => of.GetType().GetField(name) is { } f ? f.GetValue(of) : of.GetType().GetProperty(name)!.GetValue(of);
@@ -148,7 +148,7 @@ public class HitReviewPoe2Tests : SharedState
         Poe2Monster Made(int x) => new(Brute, 1736, 1, new MonsterObjectPoe2(x, 200, Life, MonsterObjectPoe2.BaseComponents), null, null, new Poe2Monsters.Attack(100, 100, 1000, 7, 21391, 26777));
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: Life), monsters: [Made(500), Made(520)], random: new Random(1))
         {
-            PlayerAilments = true, Buffs = Buffs, AilmentRandom = new Rolls(),
+            PlayerAilments = true, SightRange = false, Buffs = Buffs, AilmentRandom = new Rolls(),
             HitTypes = new([(30, 15)], new Dictionary<string, Poe2HitTypes.VarietyHits>
                 { [Brute] = new(new Poe2HitTypes.Hit("Test", new Dictionary<Poe2DamageType, int> { [Poe2DamageType.Physical] = 100 }, Stats(hit)), null) }),
         };

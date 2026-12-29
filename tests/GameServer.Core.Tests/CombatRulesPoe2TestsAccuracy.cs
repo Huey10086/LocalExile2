@@ -77,7 +77,7 @@ public class CombatRulesPoe2TestsAccuracy
         {
             uint gem = Session.SkillSlots.Single(e => e.X == 0).Id;
             string click = $"{InstanceGemsPoe2.SkillSlotsInventoryId:X8}{gem:X8}00000000";
-            Assert.NotEmpty(Session.Handle(Convert.FromHexString(Poe2Build.Is100 ? $"003800{click}00FF0000" : $"003900{click}FF0000"), Now));
+            Assert.NotEmpty(Session.Handle(Convert.FromHexString($"003800{click}00FF0000"), Now));
             Assert.NotNull(Session.Held);
         }
     }

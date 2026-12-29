@@ -196,8 +196,8 @@ public class EndgamePoe2TestsEffectiveness
         uint plain = Gained(null);
         Assert.InRange(plain, 100u, 900_000u);
         Assert.Equal(plain, Gained(Run(Packs)));
-        Assert.Equal((uint)Math.Round(plain * 1.065), Gained(Run(Bleeding)));
-        Assert.Equal((uint)Math.Round(plain * 1.145), Gained(Run(Bleeding, Fire)));
+        Assert.Equal((uint)(plain * 1.06), Gained(Run(Bleeding)));          // half of 13, cut (Progression.RecordedExperience)
+        Assert.Equal((uint)(plain * 1.14), Gained(Run(Bleeding, Fire)));
         Assert.Equal(plain * 2, Gained(With(200)));
         Assert.Equal(plain / 2, Gained(With(-200)));                        // none at all: −100 %
     }

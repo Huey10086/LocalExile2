@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Spirit Walker's stags and owl feathers (InstanceSessionPoe2.Wildspeaker.cs), each node with and without it.</summary>
 public class WildspeakerPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Stampede = 41401, Catha = 27773, Bounty = 46070, Mhacha = 4367, Sacred = 28254, Many = 100_000_000;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
 
@@ -152,6 +152,32 @@ public class WildspeakerPoe2Tests
         Assert.Equal(200, Last([], (230, 240)).Y);
         Assert.True(Last([Sacred], (230, 240)).Y > 210);
         Assert.Equal(200, Last([Sacred], (210, 240)).Y);   // 76 degrees off
+    }
+
+    // "Central Projectile of Owl Feather-Empowered Skills leaves a trail of Soaring Ground", for six seconds.
+    [Fact]
+    public void Sacred_Unitys_central_projectile_leaves_soaring_ground_after_a_feather()
+    {
+        if (!Ready) return;
+        (int Trail, double Farthest, bool On, bool After) Trail(bool roll, params int[] nodes)
+        {
+            var s = World("Lightning Arrow", 90, nodes);
+            Play(s, 0.11, 13);
+            if (roll) Roll(s, 13);
+            Play(s, 13.01, 14.5);
+            s.Walk.Place(200, 200, 14.5);
+            Attack(s, 14.5);
+            Play(s, 14.51, 16.5);
+            var ground = s.GroundEffectsNow.Where(g => g.Type == "FeatheredGround").ToList();
+            Assert.All(ground, g => Assert.Equal(200, g.Centre.Y, 1.0));      // behind the middle one alone
+            bool on = s.OnSoaringGround;
+            Play(s, 16.51, 24);
+            return (ground.Count, ground.Count == 0 ? 0 : ground.Max(g => g.Centre.X), on, s.GroundEffectsNow.Any(g => g.Type == "FeatheredGround"));
+        }
+        var with = Trail(true, Bounty, Sacred);
+        Assert.True(with.Trail > 5 && with.Farthest > 240 && with.On && !with.After, $"{with}");
+        Assert.Equal((0, 0.0, false, false), Trail(true, Bounty));
+        Assert.Equal((0, 0.0, false, false), Trail(false, Bounty, Sacred));
     }
 
     static int Volley(InstanceSessionPoe2 s, double now)

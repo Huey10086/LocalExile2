@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class BlackPowderBlitzPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100 || PresetWorldPoe2.Gems.Triggered("BlackPowderBlitzPlayer") is null;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || PresetWorldPoe2.Gems.Triggered("BlackPowderBlitzPlayer") is null;
     const int Full = 100_000_000;
     const string Effect = "BlackPowderBlitzReservationPlayer";
     static readonly uint Leap = InstanceSessionPoe2.ModSkillId(Poe2Equipment.BootsRow) | 0x1000;
@@ -76,7 +76,7 @@ public class BlackPowderBlitzPoe2Tests : SharedState
         if (Off) return;
         var s = World(1, true, null, null, (300, 300));
         var record = s.PlayerSkills.Single(k => k.Id == Leap);
-        Assert.Contains((Protocol.Poe2Build.Stat(0x5c54), 75), record.SkillStats!);
+        Assert.Contains((0x5c55u, 75), record.SkillStats!);
         Jump(s, 1);
         Run(s, 1.01, 1.5);
         Assert.InRange(s.Walk.Cell(1.5).X, 200 + 75 * 0.80, 200 + 75 * 0.83);      // 408 of its 500 units at half the time
@@ -103,7 +103,7 @@ public class BlackPowderBlitzPoe2Tests : SharedState
     {
         if (Off) return;
         var s = World(1, worn, null, null, (300, 300));
-        Assert.Equal(flag, s.PlayerObject.Stats!.Where(x => x.Key == Protocol.Poe2Build.Stat(0x5854)).Select(x => x.Value).SingleOrDefault());
+        Assert.Equal(flag, s.PlayerObject.Stats!.Where(x => x.Key == 0x5855u).Select(x => x.Value).SingleOrDefault());
     }
 
     // The final movement_velocity_+permyriad of the player's stat list.

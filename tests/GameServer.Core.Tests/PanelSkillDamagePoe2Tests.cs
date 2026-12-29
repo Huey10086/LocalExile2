@@ -155,7 +155,7 @@ public sealed class PanelSkillDamagePoe2Tests
     [Fact]
     public void The_tab_follows_a_herald_that_goes_on_or_off()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var s = Deadeye();
         Renew(s);
         uint arrow = PresetWorldPoe2.Skill("Lightning Arrow"), herald = PresetWorldPoe2.Skill("Herald of Thunder");
@@ -176,7 +176,7 @@ public sealed class PanelSkillDamagePoe2Tests
     [Fact]
     public void The_attack_inside_a_meta_gem_shows_the_mirages_damage()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var s = Deadeye();
         Renew(s);
         for (double t = 0.1; t < 1; t += 0.1) _ = s.Tick(t).ToList();
@@ -206,7 +206,7 @@ public sealed class PanelSkillDamagePoe2Tests
     [Fact]
     public void A_spell_inside_a_meta_gem_shows_its_damage()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var s = With(() => TriggerGemsPoe2Tests.Fight("MetaCastOnCritPlayer", "IceNovaPlayer"));
         for (double t = 1; t < 2; t += 0.1) _ = s.Tick(t).ToList();
         var shown = Shown(((Dictionary<uint, GrantedSkillPoe2>)Field(s, "_socketedSkills")!)[InstanceGemsPoe2.SocketedSkillId(1, 0)]);

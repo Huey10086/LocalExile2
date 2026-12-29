@@ -9,9 +9,9 @@ public class BallistaNodesPoe2Tests
 {
     const string Artillery = "ArtilleryBallistaPlayer", Siege = "SiegeBallistaPlayer", Cannon = "MetaMortarCannonPlayer", Grenade = "ExplosiveGrenadePlayer";
 
-    static bool Here => Ready && Protocol.Poe2Build.Is100 && HasBolts;
+    static bool Here => Ready && HasBolts;
 
-    static InstanceSessionPoe2 Placed(string gem, params (string Stat, int Value)[] stats)
+    internal static InstanceSessionPoe2 Placed(string gem, params (string Stat, int Value)[] stats)
     {
         var s = Supported([gem], gem == Cannon ? Grenade : null, 1, 1, Still(250, 200));
         foreach (var (stat, value) in stats) s.BonusPlayerStats[stat] = value;
@@ -53,7 +53,9 @@ public class BallistaNodesPoe2Tests
         if (!Here) return;
         (string, int) always = ("critical_strike_chance_+%", 1_000_000);
         double plain = Rolled(gem, always), with = Rolled(gem, always, ("ballista_critical_damage_+%", 50));
-        Assert.Equal(2, plain / Rolled(gem, ("critical_strike_chance_+%", -100)), 0.01);
+        // Each of its two types, physical and fire, is rounded down: under two points of the hit that is doubled; the roll itself is whole.
+        double bare = Rolled(gem, ("critical_strike_chance_+%", -100));
+        Assert.InRange(plain, 2 * bare - 1, 2 * (bare + 2));
         // A critical hit deals twice the damage: half as much bonus again is a quarter more of the hit.
         Assert.Equal(1.25, with / plain, 0.01);
     }
@@ -69,6 +71,21 @@ public class BallistaNodesPoe2Tests
         double never = Rolled(gem, ("critical_strike_chance_+%", -100)), sure = Rolled(gem, ("critical_strike_chance_+%", 1_000_000));
         Assert.Equal(sure, Rolled(gem, ("critical_strike_chance_+%", -100), ("ballista_critical_hit_chance_+%", 1_000_100)), 1.0);
         Assert.True(sure > never * 1.9);
+    }
+
+    // What adds to the limit of every totem or ballista adds to each ballista's.
+    [Theory]
+    [InlineData(Cannon, "number_of_additional_totems_allowed", 1, 2)]
+    [InlineData(Cannon, "additional_ballista_totems_allowed", 1, 2)]
+    [InlineData(Cannon, "additional_ballista_totems_allowed", 0, 1)]
+    [InlineData(Siege, "number_of_additional_totems_allowed", 1, 2)]
+    public void A_ballista_stands_as_often_as_the_limit_allows(string gem, string stat, int added, int stand)
+    {
+        if (!Here) return;
+        var s = Placed(gem, (stat, added));
+        for (double t = 2; t < 9; t += 1 / 60.0) s.Tick(t);      // the cannon waits for its own cooldown and its grenade's
+        Use(s, 9, 10, x: -15);
+        Assert.Equal(stand, s.MinionIds.Count());
     }
 
     // The Mortar Cannon's grenades cost what they cost the player; the bolts of the others are free.

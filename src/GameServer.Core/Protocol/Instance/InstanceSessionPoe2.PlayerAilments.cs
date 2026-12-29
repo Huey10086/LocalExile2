@@ -150,6 +150,8 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The player's shock (more damage taken, 0.2 for 20 %) at <paramref name="now"/>.</summary>
     internal double PlayerChill(double now) { lock (_lock) return HasBuff(PlayerId, "chilled", now) ? _playerChill : 0; }
+    /// <summary>A chill on the player may be more than 50 % (<c>Game_POE2_CHILL_BEYOND_50=0</c>: held there, and rounded).</summary>
+    public static bool ChillBeyond50 { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHILL_BEYOND_50") != "0";
     private double _playerChill;   // percent, of the last chill
 
     public double PlayerShock(double now) { lock (_lock) return PlayerShockNow(now); }
@@ -250,6 +252,13 @@ public sealed partial class InstanceSessionPoe2
     // After a hit that the player survived: its ailments, their buffs and the charms they trigger; `monster` dealt it (-1: none to reflect to).
     private IEnumerable<byte[]> AilmentsOnPlayer(double now, int monster = -1)
     {
+        _charmCause = monster;
+        try { return AilmentsOfHit(now, monster).ToList(); }
+        finally { _charmCause = -1; }
+    }
+
+    private IEnumerable<byte[]> AilmentsOfHit(double now, int monster)
+    {
         bool harmless = BlindedWithoutAilments(monster, now);   // no bleeding, ignite or poison
         if (!PlayerAilments || _playerLife <= 0 || _playerHitParts.Count == 0) yield break;
         var hit = _playerHitKind;
@@ -284,11 +293,13 @@ public sealed partial class InstanceSessionPoe2
             int least = hit.Stat("chill_minimum_slow_%");
             effect = Math.Max(effect, least);
             bool lands = least > 0 || effect >= Poe2AilmentConstants.ChillMinimumEffect - 1e-9;
-            effect = Math.Min(Poe2AilmentConstants.ChillMaxEffect, effect);
+            // Not held at the monsters' 50: 76 of 101 gave 75, 48 of 101 gave 47, 18 of 51 gave 35, cut (official, 28 Dec, 1.0.1). More
+            // than 75 was not seen, and all slows together are held there (MostSlowed).
+            effect = ChillBeyond50 ? Math.Min(-MostSlowed, effect) : Math.Min(Poe2AilmentConstants.ChillMaxEffect, effect);
             if (lands)
             {
                 _playerChill = effect;
-                sent.AddRange(ApplyBuff(PlayerId, "chilled", OnSelf("chill", Poe2AilmentConstants.ChillSecondsPlayer, now), now, values: [(ChillReversed(now) ? 1 : -1) * (int)Math.Round(effect)]));
+                sent.AddRange(ApplyBuff(PlayerId, "chilled", OnSelf("chill", Poe2AilmentConstants.ChillSecondsPlayer, now), now, values: [(ChillReversed(now) ? 1 : -1) * (ChillBeyond50 ? (int)(effect + 1e-6) : (int)Math.Round(effect))]));
                 sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Chill, now));   // a Slow (KeywordPopups Chill): the Silver Charm
                 sent.AddRange(ReflectChill(monster, inflicted / 100, now));
             }
@@ -314,9 +325,12 @@ public sealed partial class InstanceSessionPoe2
         // "Flammability cannot be inflicted on you": nothing to ignite by.
         bool burns = !harmless && flaming > 0 && (allIgnites ? landedAll : fire) > 0 && S(CombatStatsLocked(now), "cannot_gain_flammability") == 0 && !hit.Has("never_ignite") && !PlayerAilmentImmune(PlayerAilmentPoe2.Ignite, now);
         if (burns)
+        {
             _playerFlammability.Add(flaming / threshold * Poe2AilmentConstants.IgniteChanceMultiplier
                 * (1 + hit.Stat("ignite_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_ignite_chance_+%_final") / 100.0),
                 Poe2AilmentConstants.FlammabilitySecondsPlayer, now);
+            sent.AddRange(ShowFlammability(PlayerId, _playerFlammability, now, added: true));
+        }
         if (burns && Rolled(hit.Has("always_ignite") ? 1 : _playerFlammability.Sum(now) / 100))
         {
             sent.AddRange(AddPlayerDot("ignite", IgniteBase(allIgnites, allIgnites ? landedAll : fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0 * SelfEffect("ignite_effect", now), OnSelf("ignite", Poe2AilmentConstants.IgniteSeconds, now),
@@ -458,6 +472,7 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case PlayerAilmentPoe2.Ignite:
                 _playerFlammability.Clear();
+                sent.AddRange(ShowFlammability(PlayerId, _playerFlammability, now));
                 CureDot("ignite", "ignited");
                 break;
             case PlayerAilmentPoe2.Poison: CureDot("poison", "poison"); break;
@@ -521,7 +536,7 @@ public sealed partial class InstanceSessionPoe2
         _playerFreezeBar.Value = 0;
         _playerFlammability.Clear();
         _playerThresholdModifiers.Clear();
-        _playerFrozenUntil = _playerShockUntil = double.NegativeInfinity;
-        return ClearPlayerDebuffs(now);
+        _playerFrozenUntil = _playerShockUntil = _playerImprisonedUntil = double.NegativeInfinity;
+        return [.. ShowFlammability(PlayerId, _playerFlammability, now), .. ClearPlayerDebuffs(now)];
     }
 }

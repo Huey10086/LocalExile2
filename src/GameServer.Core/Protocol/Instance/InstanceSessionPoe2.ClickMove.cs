@@ -27,7 +27,7 @@ public sealed partial class InstanceSessionPoe2
         IReadOnlyList<(int X, int Y)> path = [goal];
         if (PlayerGround is { } ground)
         {
-            var bodies = Outside(from, BodiesNear(from, now));
+            var bodies = Outside(from, [.. BodiesNear(from, now, living: false), .. HoldingHer(from, BodiesNear(from, now, standing: false))]);
             var first = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, bodies, monster: false, player: true);
             path = first.Waypoints;
             // A nearby click behind a long wall can miss the short search ellipse. Only accept

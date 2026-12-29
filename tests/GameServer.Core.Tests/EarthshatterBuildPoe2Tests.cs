@@ -363,13 +363,13 @@ public class EarthshatterBuildPoe2Tests(ITestOutputHelper output) : SharedState
             Assert.True(f.Lost(0) > 0);
             Assert.False(f.Has("crushed"));
         }
-        using (var f = new Fight(Foe(220, 200, 4_000_000, MonsterRarity.Unique)))
+        using (var f = new Fight(Foe(220, 200, 8_000_000, MonsterRarity.Unique)))
         {
             f.UseOn("Earthshatter", 0, 0.6);
             Assert.True(f.Has("crushed"));
             // No longer an opening blow: under 95 % of a Unique's life. It wears off after its 4 seconds and does not come again.
-            for (int k = 0; k < 40 && f.Lost(0) < 400_000; k++) f.UseOn("Earthshatter", 0, 0.6);
-            Assert.InRange(f.Lost(0), 400_000, 3_900_000);
+            for (int k = 0; k < 40 && f.Lost(0) < 800_000; k++) f.UseOn("Earthshatter", 0, 0.6);
+            Assert.InRange(f.Lost(0), 800_000, 7_800_000);
             f.Go(9);
             Assert.False(f.Has("crushed"));
             int before = f.Lost(0);
@@ -404,16 +404,21 @@ public class EarthshatterBuildPoe2Tests(ITestOutputHelper output) : SharedState
     }
 
     // Each modifier, augment, support and node taken out of the whole build by itself: the character without it is another one.
-    [Fact]
-    public void Every_modifier_support_and_node_changes_the_whole_build()
+    [Theory]
+    [InParts(6)]
+    public void Every_modifier_support_and_node_changes_the_whole_build(int part, int parts)
     {
         if (!Ready()) return;
         string text = File.ReadAllText(Path.Combine(PresetWorldPoe2.Folder, "tests", "GameServer.Core.Tests", "Data", "Presets", PresetName + ".json"));
         var whole = new[] { Whole(Built, false), Whole(Built, true) };
-        Assert.True(Whole(Built, false).SequenceEqual(whole[0]) && Whole(Built, true).SequenceEqual(whole[1]), "the same build twice is not the same");
+        if (part == 0) Assert.True(Whole(Built, false).SequenceEqual(whole[0]) && Whole(Built, true).SequenceEqual(whole[1]), "the same build twice is not the same");
         var nothing = new List<string>();
-        void Without(string kind, string what, PresetWorldPoe2.Saved build)
+        // Each part takes its share of all that is taken out, in the order below.
+        int next = 0;
+        void Without(string kind, string what, Func<PresetWorldPoe2.Saved> less)
         {
+            if (next++ % parts != part) return;
+            var build = less();
             List<string> changed = [];
             int set = 0;
             for (; set < 2 && changed.Count == 0; set++)
@@ -427,14 +432,14 @@ public class EarthshatterBuildPoe2Tests(ITestOutputHelper output) : SharedState
         JsonObject Preset() => JsonNode.Parse(text)!.AsObject();
         var items = Preset()["items"]!.AsArray();
         for (int i = 0; i < items.Count; i++)
-            foreach (string part in new[] { "mods", "sockets" })
-                for (int k = 0; k < (items[i]![part]?.AsArray().Count ?? 0); k++)
+            foreach (string kind in new[] { "mods", "sockets" })
+                for (int k = 0; k < (items[i]![kind]?.AsArray().Count ?? 0); k++)
                 {
                     var less = Preset();
-                    var list = less["items"]![i]![part]!.AsArray();
+                    var list = less["items"]![i]![kind]!.AsArray();
                     string said = (string)(list[k]!["text"] ?? list[k]!["name"])!;
                     list.RemoveAt(k);
-                    Without((string)items[i]!["slot"]! + " " + (string)(items[i]!["name"] ?? items[i]!["baseName"])!, said, PresetWorldPoe2.Build(less.ToJsonString()));
+                    Without((string)items[i]!["slot"]! + " " + (string)(items[i]!["name"] ?? items[i]!["baseName"])!, said, () => PresetWorldPoe2.Build(less.ToJsonString()));
                 }
         var skills = Preset()["skills"]!.AsArray();
         for (int i = 0; i < skills.Count; i++)
@@ -444,11 +449,12 @@ public class EarthshatterBuildPoe2Tests(ITestOutputHelper output) : SharedState
                 var list = less["skills"]![i]!["gems"]!.AsArray();
                 string said = (string)list[k]!["name"]!;
                 list.RemoveAt(k);
-                Without("support of " + (string)skills[i]!["gems"]![0]!["name"]!, said, PresetWorldPoe2.Build(less.ToJsonString()));
+                Without("support of " + (string)skills[i]!["gems"]![0]!["name"]!, said, () => PresetWorldPoe2.Build(less.ToJsonString()));
             }
         var names = Preset()["nodes"]!.AsArray().GroupBy(n => (int)n!["id"]!).ToDictionary(g => g.Key, g => (string)g.First()!["name"]!);
         foreach (int node in Built.Passives)
-            Without("node", $"{node} {names.GetValueOrDefault(node) ?? names.GetValueOrDefault(node >> 16) ?? names.GetValueOrDefault(node & 0xffff)}", Built with { Passives = [.. Built.Passives.Where(p => p != node)] });
+            Without("node", $"{node} {names.GetValueOrDefault(node) ?? names.GetValueOrDefault(node >> 16) ?? names.GetValueOrDefault(node & 0xffff)}", () => Built with { Passives = [.. Built.Passives.Where(p => p != node)] });
+        Assert.True(next > parts, $"{next} taken out");
         Note($"LOO nothing: {string.Join("; ", nothing)}");
         // These act on their own flask, charm or item and on no total: FlaskStats, CharmStats and block tests measure them; the shard lets its
         // helmet be anointed; 65536 is the choice of the ascendancy itself, whose nodes are counted one by one.

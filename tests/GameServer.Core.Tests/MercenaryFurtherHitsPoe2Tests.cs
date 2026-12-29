@@ -30,12 +30,13 @@ public class MercenaryFurtherHitsPoe2Tests
         return life - (int)s.MonsterLife(0);
     }
 
-    static List<Loss> Plasma(int level, int seed, int y)
+    static List<Loss> Plasma(int level, int seed, int y, List<string>? trace = null)
     {
         // Beside the bolt's way, near the wall at 240 where it explodes.
         var s = Loaded("PlasmaBlastAmmoPlayer", level, seed, Still(236, 200 + y));
         typeof(InstanceSessionPoe2).GetField("_walkable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .SetValue(s, (Func<int, int, bool>)((x, _) => x < 240));
+        if (trace is not null) s.MonsterTrace = trace.Add;
         return Charge(s, 4, 6, 60, 1);
     }
 
@@ -101,13 +102,43 @@ public class MercenaryFurtherHitsPoe2Tests
         }
     }
 
+    // The shots' own data: 70 % slower, back at 160 % a second after the contact. Its ammunition's has no slowdown.
+    [Theory]
+    [InlineData("PermafrostBoltsAmmoPlayer")]
+    [InlineData("ExplosiveShotAmmoPlayer")]
+    public void A_shot_slows_the_walk_by_its_own_record(string ammo)
+    {
+        if (!Ready || !HasBolts) return;
+        var s = Loaded(ammo, 20, 1, Still(230, 200));
+        double slowest = 1;
+        s.Handle(PresetWorldPoe2.UseOn(s.NextAmmoUse(Skill), s.MonsterId(0), 230, 200), 2);
+        for (double t = 2; t < 3; t += 0.01)
+        {
+            s.Tick(t);
+            slowest = Math.Min(slowest, s.Walk.Pace?.At(t) ?? 1);
+        }
+        Assert.Equal(0.3, slowest, 3);
+    }
+
+    // "Pierces all targets, exploding when it hits terrain": the bolt's own hit, then the explosion's.
+    [Fact]
+    public void Plasma_Blast_explodes_at_the_wall_behind_the_enemy_it_went_through()
+    {
+        if (!Ready || !HasBolts) return;
+        // The wall is four cells behind the enemy, less than the bolt flies between two ticks: the two hits may come with one of them.
+        var trace = new List<string>();
+        Plasma(20, 1, 0, trace);
+        var hits = trace.Where(l => l.StartsWith("lab-hit ", StringComparison.Ordinal)).ToList();
+        Assert.True(hits.Count == 2 && hits.Select(l => l.Split(' ')[3]).Distinct().Count() == 2, string.Join("\n", trace));
+    }
+
     [Theory]
     [InlineData(1, 20)]
     [InlineData(20, 26)]
     public void Oil_Grenades_burst_reaches_as_far_as_the_text_says(int level, int units)
     {
         if (!Ready || !HasBolts) return;
-        int cells = (int)(units * 0.92);
+        int cells = units;
         var hits = Use(InFight("OilGrenadePlayer", level, 1, Still(220, 200 + cells - 1), Still(220, 200 - cells - 6)), 1, 4, x: 20, monsters: 2);
         Assert.Equal([0], hits.Select(h => h.Monster).Distinct());
     }

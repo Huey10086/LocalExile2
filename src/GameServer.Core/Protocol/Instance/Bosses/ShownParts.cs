@@ -19,6 +19,8 @@ public static class BossShownPartsPoe2
     static readonly Dictionary<string, string> Named = new(StringComparer.Ordinal)
     {
         ["EAAMarakethSentinelUnarmedBossFootSlam"] = "GASMarakethSentinelUnarmedBossFootSlamImpact",
+        // (The game's data misspells the part.)
+        ["EASExecutionerGuillotineDrop"] = "GAExecutionerGuillitineDrop",
         ["EASArenaBeastBossFissureSlams"] = "GAArenaBeastBossFissureExplosion",
     };
 

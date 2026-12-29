@@ -7,8 +7,14 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Which skill a monster's kill, stun or armour break gives its charges: the last one that landed, under the
 /// combat rules' misses. Two bow skills, First and Second, against still zombies with evasion.</summary>
-public class CombatRulesPoe2TestsHitCredit
+[Collection(SharedState.Name)]
+public sealed class CombatRulesPoe2TestsHitCredit : IDisposable
 {
+    // Its shots leave and land at their own times here, not at the beats after them (ArrowArrivalPoe2Tests).
+    readonly bool _onBeats = InstanceSessionPoe2.ArrowsOnBeats;
+    public CombatRulesPoe2TestsHitCredit() => InstanceSessionPoe2.ArrowsOnBeats = false;
+    public void Dispose() => InstanceSessionPoe2.ArrowsOnBeats = _onBeats;
+
     static readonly uint First = InstanceGemsPoe2.FirstGemSkillId, Second = InstanceGemsPoe2.GemSkillId(1);
     const string PowerOnKill = "skill_grant_X_power_charges_against_normal_and_magic_monsters",
         FrenzyOnKill = "skill_grant_X_frenzy_charges_against_normal_and_magic_monsters",

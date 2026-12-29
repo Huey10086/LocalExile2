@@ -12,7 +12,7 @@ public class PlayerLeavesPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100 && Poe2AnimationClips.Enabled;
+    static bool Ready => PresetWorldPoe2.Ready && Poe2AnimationClips.Enabled;
 
     static string Data(string file)
     {
@@ -48,12 +48,12 @@ public class PlayerLeavesPoe2Tests
     public void No_monster_strikes_who_is_no_longer_there()
     {
         if (!Ready) return;
-        var (skills, clips) = (Poe2MonsterSkills.Load(Data("monster-skills.json")), Poe2AnimationClips.Load(Data("animation-clips.json")));
+        var (skills, clips) = (TablesPoe2.Skills(Data("monster-skills.json")), TablesPoe2.Clips(Data("animation-clips.json")));
         var seen = new HashSet<(string, string?)>();
         var struck = new SortedSet<string>(StringComparer.Ordinal);
         int acted = 0;
         foreach (string file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (var (id, v) in File.Exists(Data(file)) ? Poe2Monsters.Load(Data(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+            foreach (var (id, v) in File.Exists(Data(file)) ? TablesPoe2.Varieties(Data(file)) : new Dictionary<string, Poe2Monsters.Variety>())
             {
                 if (skills.Find(id) is not { } entry) continue;
                 var bare = new Poe2Monster(id, 1, 10, new MonsterObjectPoe2(0, 0, 100_000, MonsterObjectPoe2.BaseComponents), v with { MovementSpeed = 0 },
@@ -79,7 +79,7 @@ public class PlayerLeavesPoe2Tests
     public void No_boss_strikes_who_is_no_longer_there()
     {
         if (!Ready) return;
-        var (table, clips) = (Poe2Bosses.Load(Data("bosses.json")), Poe2AnimationClips.Load(Data("animation-clips.json")));
+        var (table, clips) = (TablesPoe2.Bosses(Data("bosses.json")), TablesPoe2.Clips(Data("animation-clips.json")));
         var struck = new SortedSet<string>(StringComparer.Ordinal);
         int acted = 0;
         foreach (string id in JsonNode.Parse(File.ReadAllText(Data("bosses.json")))!["bosses"]!.AsArray().Select(b => (string)b!["id"]!).Distinct())
@@ -105,6 +105,9 @@ public class PlayerLeavesPoe2Tests
                 // The client works a leap's end out as it leaves the ground (0x141b0dfd0; this clip at 1.066 s), from its target's cell
                 // then, without a farthest distance for this one: who has gone before that is leapt after, who goes later is not struck.
                 if (at is not null && move is { BodyMove: true, Aim: BossAim.Target }) at = Fight(1.2).Item2;
+                // Iktab's storm goes along with its target: the clip's target update takes the aim to it at once from 2.20 to 4.69 s, its bones come
+                // from 2.33 s on. Who goes after its blow is not struck.
+                if (at is not null && move.Effect == "GTBoneStormSingle") at = Fight(2.4).Item2;
                 if (did) acted++;
                 if (at is { } late) struck.Add($"{boss.Name}:{move.Name} {late:0.00}");
             }

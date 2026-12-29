@@ -25,7 +25,7 @@ public class ConquerorTriggersPoe2Tests : SharedState
     {
         (Poe2Uniques.Current, Poe2ModSkills.Current) = (ItemWorldPoe2.Uniques, ItemWorldPoe2.ModSkills);
         var type = ItemWorldPoe2.Plain(className);
-        var item = ItemWorldPoe2.Item(type, mod is null ? [] : [mod == Decompose && Protocol.Poe2Build.Is101 ? ItemWorldPoe2.Mod(mod, 1, 0) : ItemWorldPoe2.Mod(mod, 1)]) with { ItemLevel = 90, InventoryId = ItemWorldPoe2.Inventory(ItemWorldPoe2.RowOf(type)) };
+        var item = ItemWorldPoe2.Item(type, mod is null ? [] : [mod == Decompose ? ItemWorldPoe2.Mod(mod, 1, 0) : ItemWorldPoe2.Mod(mod, 1)]) with { ItemLevel = 90, InventoryId = ItemWorldPoe2.Inventory(ItemWorldPoe2.RowOf(type)) };
         var s = ItemWorldPoe2.World([item], monsters: ItemWorldPoe2.Dummies(null, [.. at]), roll: 0.5,
             gems: gem is null ? null : [new(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == gem).Hash, 20, 0)]);
         s.BonusPlayerStats["critical_strike_chance_+%"] = -1000;
@@ -37,8 +37,8 @@ public class ConquerorTriggersPoe2Tests : SharedState
 
     static double Run(InstanceSessionPoe2 s, double from, double to) { double t = from; for (; t < to; t += 0.01) s.Tick(t); return t; }
 
-    // The plain hit of the weapon, which the skills' shares are of.
-    static int Plain(string className) => ItemWorldPoe2.Attack(World(null, className, [(205, 200)]), 1).Damage;
+    // The hit of the weapon alone, which the skills' shares are of: its own attack deals more at level 100.
+    static double Plain(string className) => ItemWorldPoe2.Attack(World(null, className, [(205, 200)]), 1).Damage / PlainAttackPoe2.Share(ItemWorldPoe2.Plain(className), 100);
 
     static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect);
 
@@ -50,13 +50,13 @@ public class ConquerorTriggersPoe2Tests : SharedState
     public void Ice_Fragments_come_from_a_hit_on_a_frozen_enemy()
     {
         if (Off) return;
-        int plain = Plain("Warstaff");
+        double plain = Plain("Warstaff");
         foreach (var (mod, frozen) in new[] { (Ice, true), (Ice, false), (null, true) })
         {
             var s = World(mod, "Warstaff", [(205, 200)]);
             if (frozen) s.FreezeMonster(0, 1.9);
             var (damage, seconds) = ItemWorldPoe2.Attack(s, 1);
-            Assert.Equal(plain, damage);
+            Assert.Equal(plain * PlainAttackPoe2.Share(ItemWorldPoe2.Plain("Warstaff"), 100), damage, 1e-6);
             bool comes = mod is not null && frozen;
             Assert.Equal(comes ? 5 : 0, s.FragmentsWaiting.Count);
             int life = s.MonsterLife(0);
@@ -72,10 +72,10 @@ public class ConquerorTriggersPoe2Tests : SharedState
     {
         if (Off) return;
         const string Class = "Two Hand Sword";
-        int plain = Plain(Class);
+        double plain = Plain(Class);
         foreach (string? mod in new[] { Flesh, null })
         {
-            var s = World(mod, Class, [(205, 200), (214, 200)]);
+            var s = World(mod, Class, [(205, 200), (196, 200)]);      // struck, and behind the player
             s.SetMonsterLife(0, 1);
             int life = s.MonsterLife(1);
             double t = 1 + ItemWorldPoe2.Attack(s, 1).Seconds;
@@ -91,7 +91,7 @@ public class ConquerorTriggersPoe2Tests : SharedState
     {
         if (Off) return;
         const string Class = "Dagger";
-        int plain = Plain(Class);
+        double plain = Plain(Class);
         foreach (string? mod in new[] { Blade, null })
         {
             var s = World(mod, Class, [(205, 200), (300, 200)]);
@@ -140,10 +140,10 @@ public class ConquerorTriggersPoe2Tests : SharedState
     {
         if (Off) return;
         const string Class = "Dagger";
-        int plain = Plain(Class);
+        double plain = Plain(Class);
         foreach (var (mod, poisons) in new[] { (Pustule, true), (Pustule, false), (null, true) })
         {
-            var s = World(mod, Class, [(205, 200), (212, 200)]);
+            var s = World(mod, Class, [(205, 200), (196, 200)]);      // struck, and behind the player
             if (poisons) s.BonusPlayerStats["base_chance_to_poison_on_hit_%"] = 100;
             double t = 1 + ItemWorldPoe2.Attack(s, 1).Seconds;
             bool grows = mod is not null && poisons;
@@ -193,7 +193,7 @@ public class ConquerorTriggersPoe2Tests : SharedState
     {
         if (Off) return;
         const string Class = "Warstaff";
-        int plain = Plain(Class);
+        double plain = Plain(Class);
         foreach (var (mod, charges) in new[] { (Beam, 2), (Beam, 0), (null, 2) })
         {
             var s = World(mod, Class, [(205, 200), (240, 200), (330, 200)]);

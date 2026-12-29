@@ -27,7 +27,7 @@ public class SkillClipLengthPoe2Tests : IDisposable
         return File.Exists(Path.Combine(root, "data", "poe2", file)) ? Path.Combine(root, "data", "poe2", file) : null;
     }
 
-    static (Poe2Bosses Table, Poe2AnimationClips Clips)? Load() => In("bosses.json") is { } b && In("animation-clips.json") is { } c ? (Poe2Bosses.Load(b), Poe2AnimationClips.Load(c)) : null;
+    static (Poe2Bosses Table, Poe2AnimationClips Clips)? Load() => In("bosses.json") is { } b && In("animation-clips.json") is { } c ? (TablesPoe2.Bosses(b), TablesPoe2.Clips(c)) : null;
 
     // The list in the code is the data's: every boss whose monster does not play its clips at their length, and of his skills with a clip those with the flag.
     [Fact]
@@ -75,9 +75,9 @@ public class SkillClipLengthPoe2Tests : IDisposable
     {
         if (Load() is not var (table, clips) || table.Find(id) is not { } boss) return null;
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
-        var script = InstanceSessionPoe2.BossScripts.Find(id) ?? InstanceSessionPoe2.LateScript(Poe2BossesLate.Load(In("bosses-late.json")!)[id], levels);
+        var script = InstanceSessionPoe2.BossScripts.Find(id) ?? InstanceSessionPoe2.LateScript(TablesPoe2.Late(In("bosses-late.json")!)[id], levels);
         var kind = new[] { "monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json" }.Select(In).OfType<string>()
-            .Select(f => Poe2Monsters.Load(f).GetValueOrDefault(id)).OfType<Poe2Monsters.Variety>().First();
+            .Select(f => TablesPoe2.Varieties(f).GetValueOrDefault(id)).OfType<Poe2Monsters.Variety>().First();
         var attack = new Poe2Monsters.Attack(1000, 1000, 1500, kind.MaximumAttackDistance, 1, 1);
         var monster = new Poe2Monster(id, 1, 20, new MonsterObjectPoe2(400, 400, 100_000, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 20, attack)),

@@ -1,5 +1,6 @@
 using System.Reflection;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -9,7 +10,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class TrapsPoe2Tests : SharedState
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && PresetWorldPoe2.Gems.Triggered("FreezingTrapPlayer") is not null;
+    static bool Ready => PresetWorldPoe2.Ready && PresetWorldPoe2.Gems.Triggered("FreezingTrapPlayer") is not null;
     const int Life = 1_000_000;
     const string Tool = "Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1";
 
@@ -48,6 +49,21 @@ public class TrapsPoe2Tests : SharedState
         Assert.True(Poe2Items.IsGearBase(trap));
     }
 
+    // The client's CharacterMeleeSkills has the throw for the class (row 22, 30), and every trap tool the implicit
+    // TrapImplicitDisplayShrapnelTrap1; the item table names no attack for it.
+    [Fact]
+    public void A_trap_tool_gives_the_throw_of_shrapnel_traps()
+    {
+        if (!Ready) return;
+        var s = World("Fireball", (225, 200));
+        var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "ShrapnelTrapThrowPlayer");
+        Assert.Equal("ShrapnelTrapThrowPlayer", s.PlayerEffectId(Poe2StartingSkills.WeaponAttackId));
+        Assert.Equal(Poe2StartingSkills.PlainLevel(gem, s.Level).EffectsPerLevelRow, s.PlayerSkills.Single(k => k.Id == Poe2StartingSkills.WeaponAttackId).EffectsPerLevelRow);
+        var sent = s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.WeaponAttackId, 20, 0), 1).ToList();
+        for (double t = 1.05; t < 4; t += 1 / 30.0) sent.AddRange(s.Tick(t));
+        Assert.True(s.MonsterLife(0) < Life);
+    }
+
     // Without the task the client reads through a null pointer at the first throw (0x1423e35d3, live 2026-12-25).
     [Theory]
     [InlineData("Freezing Trap", 1)]
@@ -57,6 +73,7 @@ public class TrapsPoe2Tests : SharedState
     {
         if (!Ready) return;
         var s = World(skill, (225, 200));
+        if (times == 0) s.Arrange("wear", 0.01, "Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1");       // the trap tool itself gives a throw
         byte[] task = InstanceTasksPoe2.AddTraps(s.PlayerId);
         Assert.EndsWith("C9AA" + "0000", Convert.ToHexString(task));
         var before = new List<byte[]>();
@@ -92,6 +109,21 @@ public class TrapsPoe2Tests : SharedState
         Assert.Empty(s.Traps);
     }
 
+    [Fact]
+    public void The_trainers_effects_list_a_lying_trap_until_it_goes_off()
+    {
+        if (!Ready) return;
+        static int Lying(InstanceSessionPoe2 s, double at) => System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", at).Result.Data)
+            .EnumerateArray().Count(e => e.GetProperty("kind").GetString() == "trap");
+        var far = World("Fire Trap", 1, Life, null, (300, 200));
+        Assert.Equal(0, Lying(far, 0.5));
+        Throw(far, 1, 3, 20);
+        Assert.Equal((far.Traps.Count(), true), (Lying(far, 3), Lying(far, 3) > 0));
+        var near = World("Fire Trap", 1, Life, null, (225, 200));
+        Throw(near, 1, 4, 20);
+        Assert.Equal(0, Lying(near, 4));
+    }
+
     // Thrown at 1 s, it goes off before 2 s.
     static double LostBy(InstanceSessionPoe2 s, int i, double from, double until, int life = Life)
     {
@@ -111,6 +143,41 @@ public class TrapsPoe2Tests : SharedState
         Assert.True(first > 0);
         Assert.True(all > first, $"{first} {all}");
         Assert.Equal(all, LostBy(s, 0, 7, 9));
+    }
+
+    // "Impales": three of the explosion with three times the magnitude (30 % of the physical hit), one of each bomb.
+    [Theory]
+    [Trait("Confirms", "ClusterTrapThrowPlayer")]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void A_cluster_traps_explosion_impales_three_times_and_each_bomb_once(int level)
+    {
+        if (!Ready) return;
+        var s = World("Cluster Trap", level, Life, null, (220, 200));
+        s.CombatRules = false;
+        var on = new List<double>();
+        int life = Life;
+        double hit = 0;
+        s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 20, 0), 1);
+        s.Handle(Convert.FromHexString("01AC00"), 1.05);
+        double t = 1.05;
+        for (; t < 4 && on.Count == 0; t += 1 / 30.0)
+        {
+            _ = s.Tick(t).Count();
+            on = [.. s.MonsterImpales(0, t)];
+            hit = life - s.MonsterLife(0);
+        }
+        Assert.Equal(3, on.Count);
+        Assert.All(on, x => Assert.InRange(x, hit * 0.9 * 0.97, hit * 0.9 * 1.03));
+        int after = 0;
+        for (; t < 7; t += 1 / 30.0)
+        {
+            int before = s.MonsterLife(0), count = s.MonsterImpales(0, t).Count;
+            _ = s.Tick(t).Count();
+            if (s.MonsterLife(0) != before) after++;
+        }
+        Assert.True(after > 0, "no bomb hit it");
+        Assert.True(s.MonsterImpales(0, t).Count > 3);
     }
 
     [Fact]
@@ -166,7 +233,7 @@ public class TrapsPoe2Tests : SharedState
         // The trap (32 units) reaches the first alone, the explosion (18 units) the second.
         double Lost(bool kill)
         {
-            var s = World("Null Trap", level, Life, null, (236, 200), (252, 200));
+            var s = World("Null Trap", level, Life, null, (236, 200), (253, 200));
             Throw(s, 1, 2.5, 20);
             Assert.True(s.HasBuff(s.MonsterId(0), InstanceSessionPoe2.EngulfedBuff, 2.5));
             Assert.True(s.MonsterBlinded(0, 2.5));
@@ -176,6 +243,28 @@ public class TrapsPoe2Tests : SharedState
         }
         Assert.Equal(0, Lost(false));
         Assert.True(Lost(true) > 0);
+    }
+
+    // "leaving behind a Darkness Remnant": BaseDarknessFromRemnants, 3.
+    [Theory]
+    [Trait("Confirms", "NullTrapThrowPlayer")]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void The_exploded_grasp_of_darkness_leaves_a_remnant_that_gives_Darkness(int level)
+    {
+        if (!Ready) return;
+        // A character has Darkness with a skill of Shades.
+        var s = World("Null Trap", level, Life, "Shadow Extraction", (236, 200), (253, 200));
+        Throw(s, 1, 2.5, 20);
+        Assert.Empty(s.Remnants);
+        s.Arrange("killall", 2.5, "0", s.MonsterId(1).ToString());
+        for (double t = 2.5; t < 2.7; t += 1 / 30.0) _ = s.Tick(t).Count();
+        Assert.Single(s.Remnants);
+        int before = s.CurrentDarkness;
+        s.Arrange("tp", 2.7, "236", "200");
+        for (double t = 2.7; t < 3.7; t += 1 / 30.0) _ = s.Tick(t).Count();
+        Assert.Empty(s.Remnants);
+        Assert.Equal(before + 3, s.CurrentDarkness);
     }
 
     // The client's action on the enemy: a float above 0 when it explodes, 0 when the time is over.
@@ -215,7 +304,7 @@ public class TrapsPoe2Tests : SharedState
     public void The_grasp_of_darkness_explodes_once_for_a_freeze_and_outlasts_a_pause()
     {
         if (!Ready) return;
-        var s = World("Null Trap", (236, 200), (252, 200));
+        var s = World("Null Trap", (236, 200), (253, 200));
         Throw(s, 1, 2.5, 20);
         WornStats.Call(s, "SpellFreeze", 0, 2.9);
         Assert.True(LostBy(s, 1, 2.5, 2.7) > 0);
@@ -227,7 +316,7 @@ public class TrapsPoe2Tests : SharedState
         Assert.True(s.IsMonsterFrozen(0, s.GameTime(3.35)));
         Assert.Equal(left, s.MonsterLife(1));
 
-        var held = World("Null Trap", (236, 200), (252, 200));
+        var held = World("Null Trap", (236, 200), (253, 200));
         Throw(held, 1, 2.5, 20);
         HeldSkillsPoe2TestsLockout.Pause(held, true, 2.5);
         Assert.Equal(0, LostBy(held, 1, 2.5, 12.5));
@@ -515,6 +604,36 @@ public class TrapsPoe2Tests : SharedState
         Assert.Equal((fires - 1, ices - 1), (s.TrapUses(fire, 2).Left, s.TrapUses(ice, 2).Left));
     }
 
+    // The client's action does not start when no trap in it has a use left (1.0.1: 0x141ca3eb0).
+    [Fact]
+    public void Weavers_trap_is_not_thrown_without_a_trap_in_it()
+    {
+        if (!Ready) return;
+        static bool Starts(InstanceSessionPoe2 s) =>
+            Throw(s, 1, 1.2, 20).Any(m => Convert.ToHexString(m.Message).StartsWith("01C8" + s.PlayerId.ToString("X8")));
+        var full = Weaving(1);
+        if (SkillCooldownPoe2.TellsTheTime)      // the client counts only the traps whose record has a cooldown (0x141ca3030)
+            Assert.All([0, 1], socket => Assert.Contains((SkillCooldownPoe2.HasCooldownStat, 1), ((GrantedSkillPoe2)WornStats.Call(full, "RecordOf", InstanceGemsPoe2.SocketedSkillId(0, socket))!).Stats!));
+        Assert.True(Starts(full));
+        var s = World("Weaver's Trap", (400, 400));
+        s.Tick(0.05);
+        Assert.False(Starts(s));
+        Assert.Empty(s.Traps);
+    }
+
+    // Her ACT has no blow with a trap tool in hand: the client's action had no clip, never ended, and she could start nothing more (live 2026-12-28).
+    [Fact]
+    public void A_trap_tool_strikes_no_blow()
+    {
+        if (!Ready) return;
+        var s = World("Fire Trap", (205, 200));
+        s.Tick(0.05);
+        byte[] punch = PresetWorldPoe2.UseOn(Poe2StartingSkills.PunchId, s.MonsterId(0), 205, 200);
+        Assert.DoesNotContain(s.Handle(punch, 1), m => Convert.ToHexString(m).StartsWith("01C8"));
+        s.Arrange("wear", 1.1, "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1");
+        Assert.Contains(s.Handle(punch, 1.2), m => Convert.ToHexString(m).StartsWith("01C8"));
+    }
+
     [Fact]
     [Trait("Confirms", "WeaverTrapThrowPlayer")]
     public void Weavers_trap_hastens_the_cooldown_of_the_traps_in_it_as_its_level_says()
@@ -582,6 +701,9 @@ public class TrapsPoe2Tests : SharedState
         Use(s, 1, 2, 1);
         Assert.True(s.HasBuff(s.PlayerId, "contingency_plan", 2));
         Assert.Equal(plain + recovery / 100.0, s.TrapUses(trap, 2).Rate, 6);
+        // The record of the trap says so while it lasts, for the client throws by it.
+        int Told() => s.PlayerSkills.First(k => k.Id == trap).RecordStats!.Where(r => r.Key == 0x722eu).Select(r => r.Value).SingleOrDefault();
+        Assert.Equal(SkillSurveyKitPoe2.GemNamed("Contingency Plan").Effect.Sets![0].Stats["contingency_plan_additional_traps_to_attempt_to_throw"], Told());
         Throw(s, 2, 3.4, 20);
         Assert.Equal(2, s.Traps.Count);
         Assert.Equal(uses - 2, s.TrapUses(trap, 3.4).Left);
@@ -598,6 +720,7 @@ public class TrapsPoe2Tests : SharedState
         Assert.False(s.HasBuff(s.PlayerId, "contingency_plan", 9));
         Assert.InRange(s.CooldownEnds(InstanceGemsPoe2.GemSkillId(1)) ?? 0, 57, 58.5);
         Assert.Equal(plain, s.TrapUses(trap, 9).Rate, 6);
+        Assert.Equal(0, Told());
     }
 
     [Fact]
@@ -735,6 +858,7 @@ public class TrapsPoe2Tests : SharedState
             s.StunBar = true;
             Strong(s, "cold");
             s.BonusPlayerStats["attack_minimum_added_cold_damage"] = s.BonusPlayerStats["attack_maximum_added_cold_damage"] = 100;
+            s.BonusPlayerStats["attack_minimum_added_lightning_damage"] = s.BonusPlayerStats["attack_maximum_added_lightning_damage"] = 100;     // cold builds up no stun
             s.BonusPlayerStats["hazard_hit_damage_immobilisation_multiplier_+%"] = more;
             Throw(s, 1, 3, 20);
             return (s.MonsterBars(0).Freeze, s.MonsterStunShare(0));

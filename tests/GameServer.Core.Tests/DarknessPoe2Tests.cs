@@ -55,7 +55,7 @@ public class DarknessPoe2Tests
         s.Untried = InstanceSessionPoe2.UntriedFrom("darkness_pool");
         var sent = Gain(s, 12.5, 1).ToList();
         Assert.Contains(sent, m => m.SequenceEqual(InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 1250, 6)));
-        Assert.Contains(sent, m => m.SequenceEqual(InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, [(Protocol.Poe2Build.Stat(0x6f5c), 12)]).First()));
+        Assert.Contains(sent, m => m.SequenceEqual(InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, [(0x6f60u, 12)]).First()));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class DarknessPoe2Tests
         if (!Ready) return;
         var s = Fight("GrimBargainPlayer", level, [Still(205, 200)], CharacterClass.Warrior, [Base(5)], "SunderPlayer");
         var sent = Run(s, 0.1, 0.5);
-        byte[] told = InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, [(Protocol.Poe2Build.Stat(0x7078), more)]).First();
+        byte[] told = InstanceCombatPoe2.PlayerStatsUpdate(InstanceSessionPoe2.DefaultPlayerId, [(0x707cu, more)]).First();
         Assert.Contains(sent, m => m.Message.AsSpan().IndexOf(told.AsSpan(15)) >= 0);      // the key and the value
         Run(s, 0.5, 3);
         Assert.Equal(0, s.CurrentDarkness);

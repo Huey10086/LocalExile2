@@ -7,7 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Ancestral Call: "Supported Skills are Ancestrally Boosted once every {0} seconds" (InstanceSessionPoe2.BaseImplicits.cs).</summary>
 public class AncestralCallPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     [Theory]
     [InlineData(null, 0)]
@@ -35,6 +35,43 @@ public class AncestralCallPoe2Tests
                 else Assert.Equal(0, lost[i]);
         }
         if (support is not null) SupportProof.Of(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == support).Name, "ancestral_call_spirit_strike_interval_ms", "support_ancestral_call_strike_is_ancestral_boosted");
+    }
+
+    // Skill type CannotSpiritStrike, which Ancestral Call excludes. Another boost (Ancestral Cry's "next Attack") takes them all.
+    [Theory]
+    [InlineData("BoneshatterPlayer", true)]
+    [InlineData("SiphoningStrikePlayer", false)]
+    [InlineData("BloodHuntPlayer", false)]
+    [InlineData("ElementalSiphonPlayer", false)]
+    [InlineData("TasaliosChargePlayer", false)]
+    [InlineData("SkewerPlayer", false)]
+    public void No_spirit_echoes_a_skill_that_cannot_spirit_strike(string skill, bool echoed)
+    {
+        if (!Ready) return;
+        Assert.Equal(!echoed, Gem(skill).Is("CannotSpiritStrike"));
+        var s = InFight(skill, 1, 1, Still(204, 200), Still(204, 220), Still(204, 180));
+        WornStats.Set(s, "_nextBoostedUntil", 100.0);
+        Use(s, 1, 3, target: 0);
+        int[] lost = [.. Enumerable.Range(0, 3).Select(i => Many - (int)s.MonsterLife(i))];
+        Assert.True(lost[0] > 0 && (lost[1] > 0, lost[2] > 0) == (echoed, echoed), string.Join(",", lost));
+    }
+
+    // Ancestral Cry's own spirits, which strike the same enemy.
+    [Theory]
+    [InlineData("BoneshatterPlayer", 3)]
+    [InlineData("SiphoningStrikePlayer", 1)]
+    [InlineData("SkewerPlayer", 1)]
+    public void Nor_do_those_of_Ancestral_Cry(string skill, int hits)
+    {
+        if (!Ready) return;
+        var s = InFight([skill, "AncestralCryPlayer"], 1, 1, Still(204, 200));
+        s.FillGlory(1);
+        Use(s, 1, 4, skill: InstanceGemsPoe2.GemSkillId(1));
+        Assert.True(s.KaomUntil(4) > 4, "she does not embody Kaom");
+        int before = (int)s.MonsterLife(0), landed = 0;
+        s.MonsterTrace = l => { if (l.StartsWith("lab-hit ") && l.Contains($" by {skill} ")) landed++; };
+        Use(s, 4, 6, target: 0);
+        Assert.True(landed == hits && s.MonsterLife(0) < before, $"{landed} hits");
     }
 
     // Ancestral Crescendo: the final strike of the sequence has the two spirits, no other strike of it.

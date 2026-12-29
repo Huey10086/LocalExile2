@@ -144,7 +144,6 @@ public class GemSlotsPoe2Tests
     [Fact]
     public void An_additional_slot_takes_a_gem()
     {
-        if (!Poe2Build.Is100) return;
         var c = new Character { Items = [Loose(RollingSlam, 0)] };
         var s = c.Enter();
         s.BonusPlayerStats["num_additional_skill_slots"] = 1;

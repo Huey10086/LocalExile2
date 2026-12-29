@@ -47,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return [.. StandingShades().Select(m => (m.Id, m.Shade!.SkillId, MinionCell(m, now), m.Life, m.Expires))];
     }
 
-    private IEnumerable<Minion> StandingShades() => _minions.Where(m => m.Shade is not null && m.Life > 0);
+    internal IEnumerable<Minion> StandingShades() => _minions.Where(m => m.Shade is not null && m.Life > 0);
 
     private int ShadeLimit(uint skillId)
     {
@@ -75,9 +75,9 @@ public sealed partial class InstanceSessionPoe2
         var modifiers = triggered is null ? GemModifiers(skillId) : SupportsPoe2.Modifiers(triggered, SupportsOf((byte)InstanceGemsPoe2.SlotOf(skillId)), SkillPlayerStats());
         int Own(string id) => gem.Gem.Effect.Stat(combat, 0, id);
         int life = Math.Max(1, ShadesPoe2.Life(Own("skill_shade_base_maximum_life"), Own("duplicant_skill_base_maximum_life_%_of_owner_maximum_life"), _maximumLife,
-            bag.GetValueOrDefault("shade_maximum_life_+%"), modifiers.Stat("support_shade_maximum_life_+%_final")));
+            bag.GetValueOrDefault("shade_maximum_life_+%") + (QualityGifts ? Own("shade_maximum_life_+%") : 0), modifiers.Stat("support_shade_maximum_life_+%_final")));
         double seconds = ShadesPoe2.Seconds(Own("base_skill_effect_duration"), Own("shade_base_idle_lifetime_ms_+"),
-            modifiers.DurationIncrease + bag.GetValueOrDefault("shade_duration_+%"), modifiers.DurationMore);
+            modifiers.DurationIncrease + Own("shade_duration_+%") + bag.GetValueOrDefault("shade_duration_+%"), modifiers.DurationMore);
         var sent = new List<byte[]>();
         int limit = ShadeLimit(skillId);
         if (limit <= 0) return [];

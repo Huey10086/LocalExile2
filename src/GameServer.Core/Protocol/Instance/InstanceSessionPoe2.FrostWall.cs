@@ -28,7 +28,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The length of wall per step of its growth (0x141ceda41: the length / 14, whole).</summary>
     public const int FrostWallStep = 14;
 
-    private sealed class IceSegment(SpellCast cast, (int X, int Y) cell, double from, double until, double life)
+    internal sealed class IceSegment(SpellCast cast, (int X, int Y) cell, double from, double until, double life)
     {
         public SpellCast Cast => cast;
         public (int X, int Y) Cell => cell;
@@ -36,10 +36,11 @@ public sealed partial class InstanceSessionPoe2
         public double Until => until;
         public double Full { get; } = life;
         public double Left { get; set; } = life;
+        public double Splinters { get; set; }
         public uint Id { get; set; }
     }
 
-    private readonly List<IceSegment> _iceWall = [];
+    internal readonly List<IceSegment> _iceWall = [];
     private bool _iceBursts;
 
     /// <summary>The crystals of the player's Frost Walls: where, from when until when, and the life left.</summary>
@@ -54,10 +55,10 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) foreach (var o in _iceWall.Where(o => o.Cell == (x, y))) o.Left = life;
     }
 
-    /// <summary>Breaks the crystal at a cell, as the player's hit or as a monster's push (tests).</summary>
-    internal void BreakFrostWallCrystal(int x, int y, bool byOther, double now)
+    /// <summary>Breaks the crystal at a cell, as the player's hit or as a monster's push, or takes this much of its life (tests).</summary>
+    internal void BreakFrostWallCrystal(int x, int y, bool byOther, double now, double damage = double.MaxValue)
     {
-        lock (_lock) if (_iceWall.FirstOrDefault(o => o.Cell == (x, y)) is { } o) _ = StrikeIce(o, double.MaxValue, now, byOther).Count();
+        lock (_lock) if (_iceWall.FirstOrDefault(o => o.Cell == (x, y)) is { } o) _ = StrikeIce(o, damage, now, byOther).Count();
     }
 
     private void PlaceFrostWall(SpellCast c, (int X, int Y) from, double now)
@@ -72,9 +73,12 @@ public sealed partial class InstanceSessionPoe2
         int steps = length / FrostWallStep;
         double apart = steps == 0 ? 0 : length / 2.0 / steps, delay = stats.GetValueOrDefault("wall_expand_delay_ms") / 1000.0;
         double seconds = stats.GetValueOrDefault("base_skill_effect_duration") / 1000.0 * ModifiersOf(c.Cast).DurationMultiplier;
-        double life = stats.GetValueOrDefault(CrystalLife)
+        double life = (int)(0.5 + stats.GetValueOrDefault(CrystalLife)      // whole, as the client's (0x14281e450)
             * (100 + stats.GetValueOrDefault("ice_crystal_maximum_life_+%") + CrystalLifeIncrease(now)) / 100.0
-            * (100 + ModifiersOf(c.Cast).Stat("support_glacier_ice_crystal_maximum_life_+%_final")) / 100.0;
+            * (100 + ModifiersOf(c.Cast).Stat("support_glacier_ice_crystal_maximum_life_+%_final")) / 100.0
+            * (100 + ModifiersOf(c.Cast).Stat("support_icicle_ice_crystal_maximum_life_+%_final")) / 100.0);
+        // Asked now: the crystals come up one after the other, and another use would take the charge's entry away.
+        bool chills = TookChillCharge(c.SkillId);
         // Fortress: as many crystals to the length, round the aim from the caster's facing on.
         double circle = ModifiersOf(c.Cast).Stat("wall_is_created_in_a_circle_instead") != 0 ? length / (2 * Math.PI) : 0;
         int round = Math.Max(1, 2 * steps);
@@ -92,7 +96,11 @@ public sealed partial class InstanceSessionPoe2
                 if (_walkable?.Invoke(cell.X, cell.Y) == false) continue;
                 var segment = new IceSegment(c, cell, now + k * delay, now + seconds, life);
                 _iceWall.Add(segment);
-                Schedule(segment.From, t => RaiseIceSegment(segment, t));
+                Schedule(segment.From, t =>
+                {
+                    var rises = RaiseIceSegment(segment, t).ToList();
+                    return chills && _iceWall.Contains(segment) ? [.. rises, .. CreepingChill(c.SkillId, cell, segment.Full, t, int.MaxValue)] : rises;
+                });
             }
     }
 
@@ -183,7 +191,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (!BreaksIce(i) || !MeetsShots(i) || WaitingToEmerge(i) || _dormant[i]) continue;
                 var cell = MonsterCell(i, now);
-                if (cell == MonsterCell(i, now - 0.1) || !OverlapsIce(i, cell, o)) continue;
+                if (!_monsterStates[i].Walk.UnderWay(now) || !OverlapsIce(i, cell, o)) continue;
                 sent.AddRange(StrikeIce(o, double.MaxValue, now, byOther: true));
                 break;
             }
@@ -242,6 +250,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> StrikeIce(IceSegment o, double damage, double now, bool byOther = false)
     {
         if (damage <= 0 || !_iceWall.Contains(o)) return [];
+        // Splintering Ice: what the hit took; one that shatters it whatever its life is no such loss.
+        if (damage < double.MaxValue) o.Splinters = SplinterIce(o.Cast.SkillId, ModifiersOf(o.Cast.Cast), o.Cell, o.Splinters + Math.Min(o.Left, damage), now);
         o.Left -= damage;
         if (o.Left > 0) return [];
         _iceWall.Remove(o);

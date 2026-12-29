@@ -70,6 +70,9 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> LayMinionGas(MinionGas cloud, double now)
     {
         _minionGas.Add(cloud);
+        if (cloud.By.Supports is { } supports) AddResidue(supports, cloud.Cell, t => AreaCells(cloud.Units(t)) * MinionReach(cloud.By), now, cloud.Until, _ => _minionGas.Contains(cloud));
+        if (cloud.By.Supports is { } riddled && cloud.By.SkillId != 0)
+            RiddleWithVipers(cloud.By.SkillId, riddled, cloud.Cell, t => _minionGas.Contains(cloud) && t < cloud.Until ? AreaCells(cloud.Units(t)) * MinionReach(cloud.By) + AreaSlack : null, now);
         for (double after = PoisonCloudTickSeconds; now + after <= cloud.Until + 1e-6; after += PoisonCloudTickSeconds)
             Schedule(now + after, t => _minionGas.Contains(cloud) ? GasPoisons(cloud, t) : []);
         Schedule(cloud.Until, _ => { _minionGas.Remove(cloud); return []; });

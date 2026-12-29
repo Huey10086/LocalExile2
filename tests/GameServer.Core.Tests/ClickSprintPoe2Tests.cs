@@ -68,7 +68,6 @@ public class ClickSprintPoe2Tests
     [InlineData(true)]      // the roll cancels the walk to a click
     public void The_key_held_sprints_towards_the_cursor(bool walking)
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         if (walking) session.Handle(Use(MoveSkill, 100, 0), 0);
         var sent = Sprint(session, 1.3);
@@ -85,7 +84,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void The_mode_changed_to_it_sprints_too()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld(PlayerInputPoe2.Wasd);
         session.Handle([0, 0x62, 0, 1], 0);
         session.Handle([0, 0x62, 0, 0], 0);
@@ -98,7 +96,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void The_mouse_button_held_all_along_changes_nothing_and_walks_on_after_it()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         session.Handle(Use(MoveSkill, 40, 0), 0);
         Run(session, 0, 0.2);
@@ -131,7 +128,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void Let_go_it_runs_out()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         Sprint(session, 1.3);
         var from = session.Walk.Cell(1.3);
@@ -139,13 +135,12 @@ public class ClickSprintPoe2Tests
         Assert.False(session.Sprinting);
         session.Handle(Towards(0, 0), 1.33);
         Run(session, 1.33, 2.6);
-        Assert.InRange(session.Walk.Cell(2.6).X - from.X, 22, 24);
+        Assert.InRange(session.Walk.Cell(2.6).X - from.X, 19, 21);
     }
 
     [Fact]
     public void A_roll_tapped_starts_no_sprint()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         Roll(session, 0);
         session.Handle(KeyUp, 0.1);
@@ -157,7 +152,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void A_click_on_the_ground_or_its_release_does_not_end_it()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         session.Handle(Use(MoveSkill, 100, 0), 0);
         Roll(session, 0.1);
@@ -182,7 +176,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void A_click_after_the_sprint_walks_there()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         Sprint(session, 1.3);
         session.Handle(KeyUp, 1.3);
@@ -193,10 +186,41 @@ public class ClickSprintPoe2Tests
         Assert.InRange(session.Walk.Cell(3).Y - from.Y, 29, 31);
     }
 
+    // An attack held all along sends its use again every 80 ms: it neither keeps the sprint from starting nor ends it, and it comes back after it.
+    [Theory]
+    [InlineData(PlayerInputPoe2.Mouse)]
+    [InlineData(PlayerInputPoe2.Wasd)]
+    public void An_attack_held_all_along_waits_for_the_end_of_the_sprint(byte device)
+    {
+        var session = InWorld(device);
+        if (device == PlayerInputPoe2.Wasd) session.Handle([0, 0x62, 0, 1], 0);
+        var press = Convert.FromHexString("01A500000001020400FF000000001000000000");
+        var again = Convert.FromHexString("01A500000001020000FF100000001000000000");
+        int during = 0, after = 0;
+        double sprints = 0;
+        session.Handle(press, 0);
+        for (int i = 1; i <= 500; i++)
+        {
+            double t = i / 100.0;
+            var sent = new List<byte[]>();
+            if (i == 95 && device == PlayerInputPoe2.Wasd) session.Handle(Towards(180, 0), t);   // with WASD a sprint needs a walk
+            if (i == 100) sent.AddRange(Roll(session, t));
+            if (i == 300) { sent.AddRange(session.Handle(KeyUp, t)); sent.AddRange(session.Handle(Towards(0, 0), t)); }
+            if (i % 8 == 0) sent.AddRange(session.Handle(again, t));
+            sent.AddRange(session.Tick(t));
+            if (session.Sprinting && sprints == 0) session.Handle(Towards(180, 0), sprints = t);
+            int attacks = sent.Count(m => Is(m, 0x1c8) && m.AsSpan().IndexOf(new byte[] { 0, 0, 1, 2 }) >= 0);
+            if (i is > 145 and < 300) { Assert.True(session.Sprinting); during += attacks; }
+            else if (i > 300) after += attacks;
+        }
+        Assert.InRange(sprints, 1.4, 1.45);
+        Assert.Equal(0, during);
+        Assert.True(after > 0);
+    }
+
     [Fact]
     public void An_attack_ends_it()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         Sprint(session, 1.3);
         session.Handle(Use(0x102, 7, 0), 1.3);
@@ -208,7 +232,6 @@ public class ClickSprintPoe2Tests
     [Fact]
     public void With_the_option_the_release_is_told_and_the_sprint_goes_on_until_the_client_stops()
     {
-        if (!Poe2Build.Is101) return;
         var session = InWorld();
         session.Handle(Convert.FromHexString("02E80001"), 0);
         Sprint(session, 1.3);

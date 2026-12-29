@@ -6,8 +6,11 @@ namespace GameServer.Core.Tests;
 
 /// <summary>What the audit of the marks found unproven of the Ranger's and Huntress' first skills: each part of the text for itself, by its amount
 /// and not only by how it grows, at the first and last level.</summary>
-public class SkillsEastTextPoe2Tests
+public class SkillsEastTextPoe2Tests(SkillsEastTextPoe2Tests.PlainBlows plainBlows) : IClassFixture<SkillsEastTextPoe2Tests.PlainBlows>
 {
+    /// <summary>The damage of the plain blows struck so far, by skill, set, level and seed: of this class alone, given to each of its tests.</summary>
+    public sealed class PlainBlows { internal System.Collections.Concurrent.ConcurrentDictionary<(string, int, int, int), double> Struck { get; } = new(); }
+
     const string Electro = "ElectrocutingArrowPlayer", Escape = "EscapeShotPlayer", Fragment = "EscapeShotIceFragmentPlayer", Spear = "LightningSpearPlayer",
         Fangs = "FangsOfFrostPlayer", Disengage = "DisengagePlayer", Poison = "PoisonBurstArrowPlayer";
 
@@ -25,7 +28,7 @@ public class SkillsEastTextPoe2Tests
         _ => throw new ArgumentOutOfRangeException(nameof(id)),
     };
 
-    static (InstanceSessionPoe2 S, double Damage) Strike(string id, int set, int level, int seed, Action<InstanceSessionPoe2>? before = null)
+    static (InstanceSessionPoe2 S, double Damage) Strike(string id, int set, int level, int seed, Action<InstanceSessionPoe2>? before = null, bool blowOnly = false)
     {
         var scene = Of(id, set);
         var s = Weighed(InFight(id, level, seed, [.. scene.At.Select(c => Still(c.X, c.Y))]));
@@ -33,9 +36,17 @@ public class SkillsEastTextPoe2Tests
         before?.Invoke(s);
         double struck = 0;
         // No longer than to the blow: the next would change what it left on the monster.
-        Use(s, 1, 3, target: 0, each: _ => { if (struck == 0) struck = Many - s.MonsterLife(scene.Struck); });
+        Use(s, 1, 3, target: 0, each: _ => { if (struck == 0) struck = Many - s.MonsterLife(scene.Struck); }, enough: () => blowOnly && struck != 0);
         Assert.True(struck > 0, $"{id} set {set} struck nothing");
         return (s, struck);
+    }
+
+    // The damage of the blow alone. What comes after it is not asked, so it is not played; and the plain fight of a seed, which several tests ask for, is played once.
+    double Blow(string id, int set, int level, int seed, Action<InstanceSessionPoe2>? before = null)
+    {
+        if (before is not null) return Strike(id, set, level, seed, before, blowOnly: true).Damage;
+        if (seed <= 0) return Strike(id, set, level, seed, blowOnly: true).Damage;          // Mean looks whether the middle dice are asked
+        return plainBlows.Struck.GetOrAdd((id, set, level, seed), _ => Strike(id, set, level, seed, blowOnly: true).Damage);
     }
 
     [Theory]
@@ -55,7 +66,7 @@ public class SkillsEastTextPoe2Tests
         foreach (int level in new[] { 1, 20 })
         {
             double expected = WeaponDamage(id) * Share(id, level, set);
-            Assert.InRange(Mean(k => Strike(id, set, level, k).Damage, 120) / expected, 0.93, 1.07);
+            Assert.InRange(Mean(k => Blow(id, set, level, k), 120) / expected, 0.93, 1.07);
         }
     }
 
@@ -74,7 +85,7 @@ public class SkillsEastTextPoe2Tests
         {
             double part = Data(id, level, set, $"active_skill_base_physical_damage_%_to_convert_to_{type.ToString().ToLowerInvariant()}") / 100.0;
             // The same rolls against a lower resistance.
-            double plain = Mean(k => Strike(id, set, level, k).Damage, 40), lowered = Mean(k => Strike(id, set, level, k, s => Lower(s, Of(id, set).Struck, type)).Damage, 40);   // many: the points are whole
+            double plain = Mean(k => Blow(id, set, level, k), 40), lowered = Mean(k => Blow(id, set, level, k, s => Lower(s, Of(id, set).Struck, type)), 40);   // many: the points are whole
             Assert.InRange(lowered / plain, 1 + part * 0.5 - 0.01, 1 + part * 0.5 + 0.01);
         }
     }
@@ -92,7 +103,7 @@ public class SkillsEastTextPoe2Tests
             double freeze = 1 + Data(id, level, set, "active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0, chill = 1 + Data(id, level, set, "active_skill_chill_effect_+%_final") / 100.0;
             int struck = Of(id, set).Struck;
             // A chill of about 40 %: under 30 it would not be applied, over 50 it would be cut.
-            double hit = Mean(k => Strike(id, set, level, k).Damage) * cold, threshold = Math.Round(hit * chill * Poe2CombatRules.ChillEffectMultiplier / 40);
+            double hit = Mean(k => Blow(id, set, level, k)) * cold, threshold = Math.Round(hit * chill * Poe2CombatRules.ChillEffectMultiplier / 40);
             var (s, dealt) = Strike(id, set, level, 1, w => { AilmentThreshold(w, threshold); w.StunBar = false; });
             // The cold is a whole number: a point of a small hit is a few thousandths of the chill.
             double slow = Math.Clamp(dealt * cold * chill * Poe2CombatRules.ChillEffectMultiplier / threshold, 30, 50) / 100;
@@ -106,22 +117,21 @@ public class SkillsEastTextPoe2Tests
 
     [Theory]
     [Trait("Speed", "Slow")]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void Lightning_Spear_and_its_bolts_shock_as_much_more_often_as_they_say(int set)
+    [InlineData(0, 1)]
+    [InlineData(0, 20)]
+    [InlineData(1, 1)]
+    [InlineData(1, 20)]
+    public void Lightning_Spear_and_its_bolts_shock_as_much_more_often_as_they_say(int set, int level)
     {
         if (!Ready) return;
-        foreach (int level in new[] { 1, 20 })
-        {
-            double hit = Mean(k => Strike(Spear, set, level, k).Damage) * Data(Spear, level, set, "active_skill_base_physical_damage_%_to_convert_to_lightning") / 100;
-            // Half of all with it, a quarter or less without. The bolts have the spear's 100 % and their own.
-            int more = Data(Spear, level, set, "active_skill_shock_chance_+%_final");
-            Assert.Equal(set == 0 ? 100 : 200, more);
-            double threshold = hit * Poe2AilmentConstants.ShockChanceMultiplier / 100 * (1 + more / 100.0) / 0.5;
-            int struck = Of(Spear, set).Struck;
-            int shocked = Enumerable.Range(1, 300).Count(k => ShockUntil(Strike(Spear, set, level, k, s => AilmentThreshold(s, threshold)).S, struck) > 0);
-            Assert.InRange(shocked / 300.0, 0.42, 0.58);
-        }
+        double hit = Mean(k => Blow(Spear, set, level, k)) * Data(Spear, level, set, "active_skill_base_physical_damage_%_to_convert_to_lightning") / 100;
+        // Half of all with it, a quarter or less without. The bolts have the spear's 100 % and their own.
+        int more = Data(Spear, level, set, "active_skill_shock_chance_+%_final");
+        Assert.Equal(set == 0 ? 100 : 200, more);
+        double threshold = hit * Poe2AilmentConstants.ShockChanceMultiplier / 100 * (1 + more / 100.0) / 0.5;
+        int struck = Of(Spear, set).Struck;
+        int shocked = Enumerable.Range(1, 300).Count(k => ShockUntil(Strike(Spear, set, level, k, s => AilmentThreshold(s, threshold)).S, struck) > 0);
+        Assert.InRange(shocked / 300.0, 0.42, 0.58);
     }
 
     [Theory]
@@ -257,7 +267,7 @@ public class SkillsEastTextPoe2Tests
         if (!Ready) return;
         foreach (int level in new[] { 1, 20 })
         {
-            double hit = Mean(k => Strike(Poison, 0, level, k).Damage, 120), poison = Mean(k => Strike(Poison, 0, level, k).S.MonsterSpellDot(0), 120);
+            double hit = Mean(k => Blow(Poison, 0, level, k), 120), poison = Mean(k => Strike(Poison, 0, level, k).S.MonsterSpellDot(0), 120);
             Assert.InRange(poison / hit, Poe2AilmentConstants.PoisonPercentPerMinute / 6000.0 * 0.95, Poe2AilmentConstants.PoisonPercentPerMinute / 6000.0 * 1.05);
         }
     }

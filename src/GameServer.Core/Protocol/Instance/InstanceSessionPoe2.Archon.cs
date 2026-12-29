@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
     };
 
     // "Archon Buffs also grant ...": the last stats of every Archon's row.
-    private static readonly (string Grant, string Stat)[] ArchonGrants =
+    internal static readonly (string Grant, string Stat)[] ArchonGrants =
     [
         ("archon_grants_movement_speed_+%", "base_movement_velocity_+%"), ("archon_grants_all_elemental_resistance_+%", "base_resist_all_elements_%"),
         ("archon_grants_base_critical_strike_multiplier_+", "base_critical_strike_multiplier_+"), ("archon_grants_critical_strike_chance_+%", "critical_strike_chance_+%"),

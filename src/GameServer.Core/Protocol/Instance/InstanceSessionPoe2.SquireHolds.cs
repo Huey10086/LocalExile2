@@ -57,7 +57,7 @@ public sealed partial class InstanceSessionPoe2
             // "Releasing with Perfect Timing will create a damaging wave": the further set in the first one's place.
             if (k.Combat?.Sets is not { Count: > 1 } sets || k.Gem!.Effect.Sets is not [_, var wave, ..]) return;
             double reach = (k.Weapon.Range + wave.Stats.GetValueOrDefault("melee_range_+")) / UnitsPerCell;
-            later(contact, t => Hands(hit with { Multiplier = sets.First(s => s.Set == 1).Multiplier }, t, Toward(at, (aim.X - at.X, aim.Y - at.Y), reach / 2), 1, reach / 2 + AreaSlack));
+            later(contact, t => Hands(hit with { Multiplier = sets.First(s => s.Set == 1).Multiplier }, t, Toward(at, (aim.X - at.X, aim.Y - at.Y), reach / 2), 1, reach / 2 + StrikeSlack));
             return;
         }
         double more = 1 + k.Stat("channelled_slam_damage_+%_final_per_stage") * held.Stages / 100.0;

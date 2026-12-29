@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>object_size of the bell's and the crystal's .ot: how far from its middle a hit reaches it.</summary>
     public const double BellSize = 8, CrystalSize = 4;
 
-    private readonly Dictionary<uint, (int Count, double Until)> _combo = [];
+    internal readonly Dictionary<uint, (int Count, double Until)> _combo = [];
     private (uint Skill, ushort? Sequence, double At) _comboFrom;
 
     /// <summary>The Combo a skill has.</summary>
@@ -72,7 +72,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> ComboOfAnyHit(AttackUse? use, double at, double now) =>
         use is { Actor: null } && _hitBy is null && use.Gem.Effect.Is("Attack") && BagStat("can_gain_combo_from_any_attack_hit") != 0 ? GainCombo(use, at, now) : [];
 
-    private string? ComboTracker(uint skillId) => GemOf(skillId)?.Gem.Effect.Id switch
+    internal string? ComboTracker(uint skillId) => GemOf(skillId)?.Gem.Effect.Id switch
     {
         "TempestBellPlayer" => "tempest_bell_combo_tracker", "MantraOfDestructionPlayer" => "mantra_of_destruction_tracker", _ => null,
     };
@@ -87,7 +87,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- the objects ----
 
-    private sealed class StandingObject(AttackUse use, (int X, int Y) cell, double until, bool bell, double left)
+    internal sealed class StandingObject(AttackUse use, (int X, int Y) cell, double until, bool bell, double left)
     {
         public AttackUse Use { get; } = use;
         public (int X, int Y) Cell { get; } = cell;
@@ -109,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
         public uint Id { get; init; }   // the client's object; 0: none was sent (Game_POE2_SKILL_OBJECTS=0)
     }
 
-    private readonly List<StandingObject> _standing = [];
+    internal readonly List<StandingObject> _standing = [];
 
     /// <summary>The Ice Crystals and bells that stand: their cell, when they go, and the life or the hits left.</summary>
     public IReadOnlyList<((int X, int Y) Cell, double Until, bool Bell, double Left)> StandingObjects

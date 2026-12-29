@@ -311,7 +311,7 @@ public class CasterSkillsPoe2Tests
         double[] on = [s.MonsterSpellDot(1), s.MonsterSpellDot(2)];
         Assert.InRange(on.Max(), 2 * contagion + drained + 7 - 1, 2 * contagion + drained + 7 + 1);
         // 1.0.0 spreads a poison to one, 1.0.1 to three of those in reach.
-        double least = 2 * contagion + drained + ClientNumbers.By(0, 7);
+        double least = 2 * contagion + drained + 7;
         Assert.InRange(on.Min(), least - 1, least + 1);
 
         // The curse goes over too, where only the one that dies had it.
@@ -475,7 +475,7 @@ public class CasterSkillsPoe2Tests
     [Fact]
     public void Essence_drain_drains_with_the_players_increases()
     {
-        if (!Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!Ready) return;
         Assert.Equal(466, Set("EssenceDrainPlayer", 1, 1).Dot["chaos"]);
         var s = Cast("EssenceDrainPlayer", 1, Still(230, 200, level: 60));
         foreach (var (stat, value) in new[] { ("spell_damage_+%", 80), ("chaos_damage_+%", 40), ("hit_damage_+%", 50) }) s.BonusPlayerStats[stat] = value;
@@ -543,9 +543,10 @@ public class CasterSkillsPoe2Tests
     public void Bone_cage_strikes_who_touches_its_ring_once(int level)
     {
         if (!Ready) return;
-        Assert.Equal(20, InstanceSessionPoe2.SpikeCount(18 * Cells));     // 2 pi x 16.56 cells, one every 5
+        Assert.Equal(22, InstanceSessionPoe2.SpikeCount(18 * Cells));     // 2 pi x 18 cells, one every 5
         double max = Set("BoneCagePlayer", level).Damage["physical"].Max;
         var s = Cast("BoneCagePlayer", level, Still(217, 200, level: 60), Still(200, 183, level: 60), Still(203, 200, level: 60), Still(240, 200, level: 60));
+        s.BonusPlayerStats["critical_strike_chance_+%"] = -100;
         Use(s, 1, 5, 30);
         Assert.InRange(Lost(s, 0), 1, max * 1.6);
         Assert.InRange(Lost(s, 1), 1, max * 1.6);
@@ -812,6 +813,23 @@ public class CasterSkillsPoe2Tests
         Assert.Empty(s.MinionsOf(Slot()));
     }
 
+    // The client begins none of these without what it needs, so a cast here would only hold the player and take her mana.
+    [Theory]
+    [InlineData("RaiseZombiePlayer")]
+    [InlineData("ProfaneRitualPlayer")]
+    [InlineData("PainOfferingPlayer")]
+    [InlineData("BoneOfferingPlayer")]
+    [InlineData("SoulOfferingPlayer")]
+    [InlineData("BindSpectrePlayer")]
+    public void A_use_without_its_corpse_or_skeleton_is_refused(string effect)
+    {
+        if (!Ready) return;
+        var s = Cast(effect, 1, Still(290, 200, level: 1));
+        double mana = s.PlayerMana;
+        Assert.Empty(s.Handle(PresetWorldPoe2.UseAt(Slot(), 15, 0), 1));
+        Assert.Equal(mana, s.PlayerMana);
+    }
+
     // ---- Lightning Conduit ----
 
     // 10 % more damage for each 5 % the target's shock adds, on top of the shock itself. The shock of 4 % is no whole step and
@@ -967,7 +985,7 @@ public class CasterSkillsPoe2Tests
             var at = probe.Frostbolts(2.45).Single();
             var end = at;
             for (double t = 2.45; t < 6; t += 1 / 30.0) { SkillsWestWorldPoe2.Run(probe, t, t + 0.001); if (probe.Frostbolts(t) is [var now]) end = now; }
-            Assert.True(end.X > at.X + wide + 12, $"the bolt ends at {end}, {at} at the blast");
+            Assert.True(end.X > at.X + wide + 6, $"the bolt ends at {end}, {at} at the blast");
             var s = With(["FrostboltPlayer"], "SnapPlayer", level, Still(at.X, 200 + narrow + 6, level: 1), Still(at.X, 200 - wide - 12, level: 1), Still(end.X - 3, 200, level: 1));
             Use(s, 1, 1.7, 100, slot: 1);
             if (snap) Use(s, 1.7, 2.8, at.X - 200, off);

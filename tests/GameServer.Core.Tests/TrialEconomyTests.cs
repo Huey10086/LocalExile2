@@ -341,7 +341,7 @@ public class TrialEconomyTests
     [Fact]
     public void The_real_three_tiers_of_cache_loot_serialize_and_reload()
     {
-        if (!Poe2Build.Is100 || VendorsPoe2Tests.RealData() is not { } dir) return;
+        if (VendorsPoe2Tests.RealData() is not { } dir) return;
         var types = Poe2Items.Load(Path.Combine(dir, "item-types.json"));
         string[][] expected =
         [

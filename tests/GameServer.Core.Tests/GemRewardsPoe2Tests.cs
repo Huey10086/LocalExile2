@@ -18,8 +18,9 @@ public sealed class GemRewardsPoe2Tests : SharedState
     static Poe2Items.ItemType Uncut(int tier) => new($"Metadata/Items/Gems/SkillGemUncut{tier}", 200 + tier, $"Uncut Skill Gem (Level {tier})",
         0x20000000 + (uint)tier, 1, 1, 90, 1, ["Base", "Stack"], 20);
     // No other item, and these drop from level 90 on: at the level 5 here only the reward gives one.
-    static readonly Dictionary<string, Poe2Items.ItemType> Types = new[] { Uncut(1), Uncut(3) }.ToDictionary(t => t.Id);
-    static readonly Poe2Gems Gems = new([], [.. Types.Values.Select(t => new Poe2Gems.Uncut(t.Id, t.Row, t.Name, t.Hash, t.Row - 200, Poe2Gems.SkillKind))]);
+    static readonly Poe2Items.ItemType Armour = new("Metadata/Items/Armours/BodyArmours/FourBodyDex2", 300, "Vest", 0x20000100, 2, 3, 90, 1, ["Base", "Mods"], ItemClass: 23, ClassName: "Body Armour", Tags: ["default"]);
+    static readonly Dictionary<string, Poe2Items.ItemType> Types = new[] { Uncut(1), Uncut(3), Armour }.ToDictionary(t => t.Id);
+    static readonly Poe2Gems Gems = new([], [.. new[] { Uncut(1), Uncut(3) }.Select(t => new Poe2Gems.Uncut(t.Id, t.Row, t.Name, t.Hash, t.Row - 200, Poe2Gems.SkillKind))]);
 
     static InstanceSessionPoe2 Session(string area, string[] flags, List<string>? saved = null, List<string>? log = null, string? monster = null,
         ChestObjectPoe2? chest = null, Poe2Waystones.MapRun? run = null)
@@ -64,6 +65,47 @@ public sealed class GemRewardsPoe2Tests : SharedState
         Assert.Contains(RustKingGem, saved);
 
         Assert.Empty(GemsOf(KillRustKing("G1_5", [RustKingGem]), 3));
+    }
+
+    // Left there, it sets its flag at a later entry too; before, it was picked up without and the boss gave another.
+    [Fact]
+    public void A_bosss_gem_left_on_the_ground_keeps_its_flag()
+    {
+        var left = KillRustKing("G1_5", []).TakeGroundItems();
+        Assert.Equal(RustKingGem, Assert.Single(left, g => g.Item.TypeHash == Uncut(3).Hash).Once);
+        var saved = new List<string>();
+        var again = Session("G1_5", [], saved);
+        again.LayGroundItems(left);
+        again.Handle(Click(Assert.Single(GemsOf(again, 3))), 10);
+        again.Tick(20);
+        Assert.Contains(RustKingGem, saved);
+    }
+
+    /// <summary>Recorded on the official server, 28 Dec, 1.0.1, once: the gem and a magic body armour of the area's level in one drop, each with its own flag.</summary>
+    [Fact]
+    public void The_Rust_Kings_body_armour_falls_beside_his_gem_once()
+    {
+        List<uint> Armours(InstanceSessionPoe2 s) => [.. s.GroundItems.Where(g => g.Value.Item.TypeHash == Armour.Hash).Select(g => g.Key)];
+        var saved = new List<string>();
+        var session = KillRustKing("G1_5", [], saved);
+        Assert.Single(GemsOf(session, 3));
+        uint armour = Assert.Single(Armours(session));
+        Assert.Equal(5, session.GroundItems[armour].Item.ItemLevel);     // the area's, not the boss's 7; without a table of modifiers here it stays normal
+        Assert.Equal(ItemRarity.Magic, Poe2GemRewards.Items.Single(r => r.Item == Armour.Id && r.Source == RustKing).Rarity);
+        session.Handle(Click(armour), 10);
+        session.Tick(20);
+        Assert.Contains("RustKingSocketedBodyArmourPickedUp", saved);
+        Assert.DoesNotContain(RustKingGem, saved);
+
+        var again = KillRustKing("G1_5", [.. saved]);
+        Assert.Empty(Armours(again));
+        Assert.Single(GemsOf(again, 3));
+        try
+        {
+            Poe2GemRewards.Recorded = false;
+            Assert.Empty(Armours(KillRustKing("G1_5", [])));
+        }
+        finally { Poe2GemRewards.Recorded = true; }
     }
 
     [Fact]
@@ -119,13 +161,14 @@ public sealed class GemRewardsPoe2Tests : SharedState
     public void Each_dropped_item_is_a_line_in_the_log_and_a_kill_without_any_is_one_too()
     {
         var log = new List<string>();
-        KillRustKing("G1_5", [], log: log);
+        const string armour = "RustKingSocketedBodyArmourPickedUp";     // his other one-time piece: had already
+        KillRustKing("G1_5", [armour], log: log);
         Assert.Contains($"area G1_5, source {RustKing} (Unique): Uncut Skill Gem (Level 3) x1 (Normal, item level 7) Metadata/Items/Gems/SkillGemUncut3", log);
-        foreach (string[] flags in new[] { Array.Empty<string>(), [RustKingGem] })
+        foreach (string[] flags in new string[][] { [armour], [armour, RustKingGem] })
         {
             log.Clear();
             int items = KillRustKing("G1_5", flags, log: log).GroundItems.Count;
-            Assert.Equal(flags.Length == 0 ? 1 : 0, items);
+            Assert.Equal(flags.Length == 1 ? 1 : 0, items);
             Assert.Equal(items == 0, Assert.Single(log).EndsWith(": nothing"));
         }
     }

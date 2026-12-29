@@ -271,17 +271,18 @@ public sealed class SquirePoe2Tests : SharedState
     [InlineData("level")]
     [InlineData("mercenary_companion_level_equals_player_level_minus_1")]
     [InlineData("life_unreserved")]
+    [InlineData("is_commandable_skill")]
     [InlineData("virtual_strength_for_requirements")]
     [InlineData("virtual_intelligence_for_gem_requirements")]
     public void His_stats_keys_are_the_clients(string id)
     {
         string? file = Environment.GetEnvironmentVariable("Game_POE2_TEST_DATA") is { } dir ? Path.Combine(dir, "client-tables", "Stats.json") : null;
-        if (file is null || !File.Exists(file) || !Protocol.Poe2Build.Is101) return;
+        if (file is null || !File.Exists(file)) return;
         using var rows = JsonDocument.Parse(File.ReadAllBytes(file));
         uint row = (uint)rows.RootElement.EnumerateArray().First(r => r.GetProperty("Id").GetString() == id).GetProperty("_row").GetInt32() + 1;
         Assert.Equal(row, id switch
         {
-            "level" => InstanceSessionPoe2.LevelKey, "life_unreserved" => InstanceSessionPoe2.LifeUnreservedKey,
+            "level" => InstanceSessionPoe2.LevelKey, "life_unreserved" => InstanceSessionPoe2.LifeUnreservedKey, "is_commandable_skill" => InstanceSessionPoe2.CommandableSkill,
             "virtual_strength_for_requirements" => Poe2CharacterStats.StrengthForRequirements,
             "virtual_intelligence_for_gem_requirements" => Poe2CharacterStats.IntelligenceForGemRequirements,
             _ => InstanceSessionPoe2.LevelBelowThePlayersKey,

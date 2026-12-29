@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The warcry Intimidate with the real gem data (InstanceSessionPoe2.Intimidate.cs).</summary>
 public class IntimidatePoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && PresetWorldPoe2.Gems.Triggered("TriggeredIntimidateShockwavePlayer") is not null;
+    static bool Ready => PresetWorldPoe2.Ready && PresetWorldPoe2.Gems.Triggered("TriggeredIntimidateShockwavePlayer") is not null;
     const int Life = 1_000_000;
 
     // Intimidate in the first slot, `skill` in the second, monsters at these places.
@@ -106,7 +106,7 @@ public class IntimidatePoe2Tests
         if (!Ready) return;
         var s = W.Fight(Shout, level, 0, [S.Still(230, 200), S.Still(250, 200)], wear: [S.Base(5)]);
         var sent = S.Use(s, 1, 3, 1);
-        Assert.True(s.MonsterIntimidated(0, 3));            // 40 units are 36.8 cells
+        Assert.True(s.MonsterIntimidated(0, 3));            // a unit of radius is a cell
         Assert.False(s.MonsterIntimidated(1, 3));
         ushort row = (ushort)PresetWorldPoe2.BuffRows.Find("intimidated")!.Row;
         Assert.Contains(sent, m => Enumerable.Range(1, 60).Any(n => m.Message.AsSpan().SequenceEqual(
@@ -137,19 +137,19 @@ public class IntimidatePoe2Tests
     public void The_shockwave_deals_its_share_as_far_as_its_radius(int level, int quality)
     {
         if (!Ready) return;
-        // The first is struck; the others stand a cell apart behind it.
+        // The first alone is in the swing: each enemy struck sends out a wave of its own. From the tenth on they stand a cell apart beside it.
         List<(double At, int Monster, double Life)> Strike(int quality, bool shout)
         {
-            var s = W.Fight(Shout, level, quality, [.. Enumerable.Range(0, 30).Select(k => S.Still(206, 200 + k))], wear: [S.Base(5)], others: [(Boneshatter, 1)]);
+            var s = W.Fight(Shout, level, quality, [.. Enumerable.Range(0, 30).Select(k => S.Still(k is > 0 and < 10 ? 300 : 206, 200 + k))], wear: [S.Base(5)], others: [(Boneshatter, 1)]);
             if (shout) S.Use(s, 1, 3, 1);
             return W.Hits(s, 3, 4.5, 30, target: 0, slot: 1);
         }
         double plain = Assert.Single(Strike(0, false)).Life, wave = plain * 1.1 * WaveShare(level) / W.Share(Boneshatter, 1, 0);
         var hits = Strike(quality, true);
         Near(plain * 1.1 + wave, hits.Where(h => h.Monster == 0).Sum(h => h.Life));
-        Near(wave, hits.Where(h => h.Monster == 5).Sum(h => h.Life));
+        Near(wave, hits.Where(h => h.Monster == 12).Sum(h => h.Life));
         int far = hits.Max(h => h.Monster);
-        Assert.InRange(far - InstanceSessionPoe2.AreaCells(14 + quality * 0.15), 1, 7);      // the enemy's own size and the slack
+        Assert.Equal((int)(14 + quality * 0.15), far);      // whole cells; these enemies have no size
         Assert.InRange(far - Strike(0, true).Max(h => h.Monster), quality == 0 ? 0 : 2, quality == 0 ? 0 : 4);
     }
 
@@ -171,7 +171,7 @@ public class IntimidatePoe2Tests
             return hits.Sum(h => h.Life);
         }
         double plain = Lost(false), weapon = plain / (W.Share(Rolling, 1, 1) + W.Share(Rolling, 1, 2));
-        Near((plain + Math.Min(Protocol.Poe2Build.Is101 && level == 20 ? 7 : 5, enemies) * weapon * WaveShare(level)) * 1.1, Lost(true));
+        Near((plain + Math.Min(level == 20 ? 7 : 5, enemies) * weapon * WaveShare(level)) * 1.1, Lost(true));
     }
 
     [Fact]

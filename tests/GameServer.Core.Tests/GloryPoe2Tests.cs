@@ -130,6 +130,48 @@ public class GloryPoe2Tests(ITestOutputHelper output)
         Assert.Equal(0, s.Glory);
     }
 
+    // What the client holds of the banner's Glory: SetGlory tells it, and the skill's record in an update makes its entry anew, at 0.
+    static int HeldAfter(IEnumerable<byte[]> sent, uint player, int held)
+    {
+        byte[] id = BitConverter.GetBytes(Banner);
+        foreach (var m in sent)
+            if (Is(m, InstanceProgressionPoe2.ComponentUpdateId) && m.AsSpan().IndexOf(id) >= 0) held = 0;
+            else held = Told([m], player).Append(held).First();
+        return held;
+    }
+
+    // The client asks for the Glory when it has read the whole frame of the action, and drops the action without a word when it is short: no
+    // banner had an animation in the lab on 2026-12-28 but it stood. The banner's own aura changes the skills' records in that frame.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]      // its record did change, and goes out with it
+    public void The_frame_that_plants_a_banner_leaves_the_client_its_glory(bool changed)
+    {
+        if (!Ready) return;
+        bool before = InstanceSessionPoe2.PanelTotalsDefault;
+        InstanceSessionPoe2.PanelTotalsDefault = true;
+        InstanceSessionPoe2 s;
+        try { s = PresetWorldPoe2.InWorld(Life, MonsterRarity.Unique, (225, 200)); }
+        finally { InstanceSessionPoe2.PanelTotalsDefault = before; }
+        s.CombatRules = s.OffenceCalc = true;
+        int held = HeldAfter(s.Tick(0.5), s.PlayerId, 0);
+        s.FillGlory(0.7);
+        held = HeldAfter(s.Tick(0.75), s.PlayerId, held);
+        for (double t = 0.76; t < 0.8; t += 0.01) held = HeldAfter(s.Tick(t), s.PlayerId, held);
+        Assert.Equal(100_00, held);
+        if (changed)      // another damage per second than now: the renewal in the frame, for the banner's aura, finds the difference
+        {
+            var field = typeof(InstanceSessionPoe2).GetField("_player", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var player = (PlayerObjectPoe2)field.GetValue(s)!;
+            field.SetValue(s, player with { Skills = [.. player.Skills!.Select(k => k.Id == Banner ? k with { Panel = [[(Poe2StartingSkills.HundredTimesDamagePerSecond, 900)]] } : k)] });
+        }
+        var frame = s.Handle(PresetWorldPoe2.UseAt(Banner, 0, 0), 0.8);
+        Assert.Contains(frame, m => Is(m, InstanceSkillsPoe2.ActionStartedId));
+        Assert.Equal(changed ? 1 : 0, frame.Count(m => Is(m, InstanceProgressionPoe2.ComponentUpdateId) && m.AsSpan().IndexOf(BitConverter.GetBytes(Banner)) >= 0));
+        Assert.Equal(100_00, HeldAfter(frame, s.PlayerId, held));
+        Assert.Equal(0, HeldAfter(s.Tick(0.82), s.PlayerId, held));
+    }
+
     // The client's PlaceBanner action makes the standard itself (its type is no_serialise) and keeps it until 0x30e ends the action: the
     // server sends no object, and ends the action when the banner's time is over (lab, 2026-12-26: the standard stayed for good).
     [Fact]

@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 public class ThrashingVinesPoe2Tests
 {
     const string Vines = "ThrashingVinesPlayer";
-    const double Cell = 10 / 10.87;     // cells in a unit of radius
+    const double Cell = 1;     // cells in a unit of radius
 
     static InstanceSessionPoe2 World(int level, params Poe2Monster[] monsters)
     {
@@ -94,7 +94,7 @@ public class ThrashingVinesPoe2Tests
         double Share(int faster)
         {
             int near = 0, towards = 0;
-            for (Seed = 1; Seed <= 6; Seed++)
+            for (Seed = 1; Seed <= 8; Seed++)
             {
                 var s = World(1, Still(220, 200));
                 if (faster > 0) s.BonusPlayerStats["base_cast_speed_+%"] = faster;

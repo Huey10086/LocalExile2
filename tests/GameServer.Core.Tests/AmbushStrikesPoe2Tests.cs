@@ -85,7 +85,7 @@ public class AmbushStrikesPoe2Tests
     public void Blade_of_Night_sweeps_a_wide_swathe_from_Stealth(int level, bool hidden)
     {
         if (!Ready) return;
-        var s = World(Blade, level, false, hidden, Still(206, 200), Still(203, 209), Still(203, 191), Still(190, 200));
+        var s = World(Blade, level, false, hidden, Still(206, 200), Still(201, 211), Still(201, 189), Still(190, 200));
         Strike(s, 1.01);
         Run(s, 1.02, 2.5);
         Assert.True(Lost(s, 0) > 0);
@@ -153,7 +153,8 @@ public class AmbushStrikesPoe2Tests
             Strike(s, 1.01, skill: Poe2StartingSkills.WeaponAttackId);
             return First(s, 0, 1.02, 3).Lost;
         });
-        Assert.Equal(Weapon(Blade) * share, mean, Weapon(Blade) * share * 0.1);
+        double expected = Weapon(Blade) * PlainAttackPoe2.Share("MeleeDaggerPlayer", 90) * share;
+        Assert.Equal(expected, mean, expected * 0.1);
     }
 
     // Two daggers: 30 % more attack speed in the open, 40 % from Stealth instead.
@@ -244,7 +245,7 @@ public class AmbushStrikesPoe2Tests
     public void An_Ambushing_Viper_Strike_empowers_the_next_attacks(int level, int attacks)
     {
         if (!Ready) return;
-        var s = World(Viper, level, false, true, Still(206, 200), Still(206, 209));
+        var s = World(Viper, level, false, true, Still(206, 200), Still(197, 200));
         Strike(s, 1.01);
         Run(s, 1.02, 2.5);
         Assert.Equal(attacks, s.BurstingAttacks(2.5));
@@ -312,5 +313,45 @@ public class AmbushStrikesPoe2Tests
         Run(s, 4.21, 5.7);
         Assert.Equal(2, s.BurstingAttacks(5.7));
         Assert.True(Lost(s, 0) > before);
+    }
+
+    // The dash of Shadow Assault's Shade: display_skill_hits_with_both_weapons_when_dual_wielding.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void A_Shades_dash_strikes_with_each_dagger(bool dual, int hits)
+    {
+        if (!Ready) return;
+        var s = World(Assault, 1, dual, false, Still(206, 200));
+        Assert.Equal(hits, Stabs(s));
+    }
+
+    // Its second quality: a stack of Critical Weakness on hit at 20 %, on the effect the gem triggers and not on the gem.
+    [Theory]
+    [InlineData(20, true, 1)]
+    [InlineData(20, false, 0)]
+    [InlineData(0, true, 0)]
+    public void A_Shades_dash_weakens_to_criticals_with_the_second_quality(int quality, bool further, int stacks)
+    {
+        if (!Ready) return;
+        var s = World(Assault, 1, false, false, Still(206, 200));
+        var gems = (SortedDictionary<byte, (Poe2Gems.Gem Gem, int Level)>)WornStats.Get(s, "_gems")!;
+        byte slot = (byte)InstanceGemsPoe2.SlotOf(Slot());
+        gems[slot] = (gems[slot].Gem.WithQuality(quality, further), gems[slot].Level);
+        Assert.Equal(1, Stabs(s));
+        Assert.Equal(stacks, s.MonsterCriticalWeakness(0, 3));
+    }
+
+    // One Shade made beside the monster dashes at it: how often it hits.
+    static int Stabs(InstanceSessionPoe2 s)
+    {
+        int hits = 0;
+        s.MonsterTrace = l => { if (l.StartsWith("lab-hit ") && l.Contains(" by ShadowAssaultShadeStabPlayer ")) hits++; };
+        foreach (var _ in s.CreateShade(Slot(), (200, 200), 1)) { }
+        var shade = WornStats.Call(s, "StandingShades")!;
+        var made = ((System.Collections.IEnumerable)shade).Cast<object>().Last();
+        foreach (var _ in (IEnumerable<byte[]>)WornStats.Call(s, "ShadeDash", made, Slot(), (6, 0), 1.0)!) { }
+        Run(s, 1, 3);
+        return hits;
     }
 }

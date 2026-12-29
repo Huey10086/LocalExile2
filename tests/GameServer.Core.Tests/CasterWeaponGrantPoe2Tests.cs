@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 public class CasterWeaponGrantPoe2Tests : SharedState
 {
     const uint Own = Poe2StartingSkills.WeaponGrantedSkillId;
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
 
     static void Use()
     {
@@ -316,7 +316,7 @@ public class CasterWeaponGrantPoe2Tests : SharedState
             var prices = new Poe2GrantedSkillItems(ItemWorldPoe2.Types, PresetWorldPoe2.Gems,
                 new Dictionary<(int, int), int> { [(gem.SkillGemsRow, level)] = 321 });
             Assert.Equal(321, prices.Price(item));
-            Assert.Equal(0, prices.Price(item with { Identified = false }));
+            Assert.Equal(321, prices.Price(item with { Identified = false }));      // as three such sales on the official server
         }
     }
 

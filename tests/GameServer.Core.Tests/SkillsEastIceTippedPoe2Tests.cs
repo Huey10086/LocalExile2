@@ -56,7 +56,27 @@ public class SkillsEastIceTippedPoe2Tests
         var burst = lost.Where(l => l.At > struck + fuse - 0.05).ToList();
         Assert.NotEmpty(burst);
         Assert.Equal(burst.Count, burst.Select(l => l.Monster).Distinct().Count());
-        Assert.All(burst, l => Assert.InRange(l.At, struck + fuse - 0.03, struck + fuse + 0.03));
+        Assert.All(burst, l => Assert.InRange(l.At, struck + fuse - 0.03, struck + fuse + InstanceSessionPoe2.FragmentFuseMs / 1000.0 + 0.03));
+    }
+
+    // Olroth's Conviction: two attacks more, each with its fragments.
+    [Fact]
+    public void Olroths_Conviction_tips_six_attacks()
+    {
+        if (!Ready) return;
+        var s = Supported([Tips, Arrow], "SupportOlrothsConvictionPlayer", 1, 1, Still(230, 200));
+        s.Arrange("wear", 0.5, Best(6));      // a bow: Ice-Tipped Arrows takes a spear too
+        s.Arrange("free", 0.5);      // the support costs Runic Ward too, and this player has none (after the bow: what is worn sets the ward anew)
+        uint arrow = InstanceGemsPoe2.GemSkillId(1);
+        Use(s, 1, 2);
+        for (int k = 0; k < 6; k++)
+        {
+            Assert.Equal(6 - k, s.IceTippedAttacks(2 + k * 3));
+            Use(s, 2.1 + k * 3, 3.5 + k * 3, target: 0, skill: arrow);
+            Assert.True(s.WaitingFragments > 0, $"attack {k + 1}");
+            for (double t = 3.52 + k * 3; t < 5 + k * 3; t += 0.02) s.Tick(t);      // they burst
+        }
+        Assert.Equal(0, s.IceTippedAttacks(20));
     }
 
     [Theory]

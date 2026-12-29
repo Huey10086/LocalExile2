@@ -34,8 +34,8 @@ public class CombatRulesPoe2TestsShield
         public double Freeze { get; private set; }
         public double Now { get; private set; }
 
-        // A zombie in reach that swings every 2 s, hitting at 1 s. Its accuracy 1 against the evasion 7 is a 40 % chance:
-        // from a counter at 20, swings 2, 5, 7, 10 and 12 pass the evasion and the others do not.
+        // A zombie in reach that swings every 2 s, hitting at 1 s. Its accuracy 1 against the evasion 7 is a 39 % chance:
+        // from a counter at 35, set here because a new count starts with the blow's own number, swings 2, 5, 7, 10 and 12 pass the evasion and the others do not.
         public Encounter(Poe2DamageType type, (string Id, int Value)[] stats, params int[] blockRolls)
         {
             var sheet = Poe2CharacterStats.For(Warrior, 1);
@@ -44,8 +44,8 @@ public class CombatRulesPoe2TestsShield
             var zombie = new Poe2Monster(Zombie, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents), variety,
                 new Poe2Monsters.LevelStats(2, 20, 10, 10, Accuracy: 1, Evasion: 0, Armour: 0), new(Damage, Damage, 2000, 7, 21391, 26777));
             var hits = new Poe2HitTypes.VarietyHits(new("Test", new Dictionary<Poe2DamageType, int> { [type] = 100 },
-                stats.ToDictionary(s => s.Id, s => s.Value)), null);
-            Rolls = new([20, .. blockRolls]);
+                stats.ToDictionary(s => s.Id, s => s.Value)) { Attack = true }, null);
+            Rolls = new(blockRolls);
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, (uint)sheet.MaximumLife, ClassRow: Warrior.Index, Stats: sheet.Stats,
                     Skills: Poe2StartingSkills.For(Warrior)), monsters: [zombie], random: new Random(1),
                 itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Shield.Id] = Shield }, items: [new(OffHand, 0, 0, Shield.Hash, 1)])
@@ -57,6 +57,9 @@ public class CombatRulesPoe2TestsShield
             Assert.Equal(7, Session.PlayerEvasion(0), 6);
             Life = Session.PlayerLife;
             Session.Tick(0);
+            var count = typeof(InstanceSessionPoe2).GetField("_playerEvasion", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(Session)!;
+            typeof(EvasionEntropy).GetProperty(nameof(EvasionEntropy.Value))!.SetValue(count, 35);
+            typeof(EvasionEntropy).GetProperty(nameof(EvasionEntropy.LastAt))!.SetValue(count, 0.0);
         }
 
         // The next swing: its outcome, and the life and the freeze bar after it.

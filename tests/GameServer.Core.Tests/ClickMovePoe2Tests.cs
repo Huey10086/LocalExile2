@@ -27,6 +27,29 @@ public class ClickMovePoe2Tests
         Assert.Equal((210, 200), s.Walk.Cell(3));
     }
 
+    // The patched client repeats a held direction only (patch_walk_record.py): a walk by mouse has none, so the server walks it as ever,
+    // a click and a button held alike, also after a walk by records.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_walk_by_mouse_is_the_servers_also_for_a_client_that_sends_records(bool letGo)
+    {
+        InstanceSessionPoe2 plain = Start(), patched = Start();
+        patched.Walk.ByRecords = true;
+        foreach (var s in new[] { plain, patched })
+        {
+            s.Handle(Click(20, 0), 0);
+            if (letGo) s.Handle(Convert.FromHexString("01AD002000290900"), .05);
+        }
+        for (int k = 2; k <= 30; k++)
+        {
+            plain.Tick(k * 0.033);
+            patched.Tick(k * 0.033);
+            Assert.Equal(plain.Walk.Cell(k * 0.033), patched.Walk.Cell(k * 0.033));
+        }
+        Assert.True(patched.Walk.Cell(1).X >= 209);
+    }
+
     [Fact]
     public void A_delayed_direction_report_does_not_rewind_an_active_click()
     {

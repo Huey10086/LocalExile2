@@ -30,7 +30,6 @@ public sealed partial class InstanceSessionPoe2
     }
 
     internal const string EchoChance = "base_spell_%_chance_to_echo";
-    internal const string MysticAvalanche = "cascadable_spells_final_echo_also_cascades_to_sides";
 
     // Now and Again adds to a single roll, including for a hand-cast Cascadable curse.
     private int ChanceToEcho(uint skillId, bool cascadable) => SkillStatBag(skillId).GetValueOrDefault(EchoChance)
@@ -69,21 +68,22 @@ public sealed partial class InstanceSessionPoe2
         bool cascadable = c.Cast.Gem?.Effect.Is("Cascadable") == true;
         int byChance = ChanceToEcho(c.SkillId, cascadable);
         int echoes = m.Stat(SpellEchoes) + _sealsBroken.GetValueOrDefault(c.SkillId) * m.Stat(EchoesPerSeal) + (EchoesByChance(c.Cast.Sequence, PlayerId, byChance) ? 1 : 0), perSide = m.Stat(CascadesPerSide), units = main.Radius > 0 ? main.Radius : c.Def.First.Radius;
-        if (echoes > 0)
-        {
-            var echo = WithAreaIncrease(c, m.Stat(EchoedArea));
-            for (int n = 1; n <= echoes; n++)
-                Schedule(now + n * SpellEchoSeconds, t =>
-                {
-                    _spellEchoes.Add(t);
-                    return CopyLands(echo, from, at, t);
-                });
-        }
         var middle = c.Def.Kind == SpellKind.Nova && !NovaAtTarget(c) ? from : at;
         int radius = (int)(units * c.Area);
-        if (cascadable)
+        if (echoes > 0)
+        {
+            var echo = WithAreaIncrease(c, m.Stat(EchoedArea) + BagStat(EchoedArea));
+            _spellsEchoed.Add(now);
+            for (int n = 1; n <= echoes; n++)
+                Schedule(now + n * SpellEchoSeconds, t => CopyLands(echo, from, at, t));
+            if (c.Cast.Gem is { } own && own.Effect.Is("Cascadable") && BagStat(FinalEchoCascades) != 0)
+                foreach (var place in FinalEchoSides(c.Cast.Sequence, own.Effect.Action, radius, middle, now))
+                    Schedule(now + echoes * SpellEchoSeconds, t => CopyLands(c.Def.Kind == SpellKind.Bomb ? echo with { Cast = c.Cast with { Monster = null } } : echo,
+                        (from.X + place.X - middle.X, from.Y + place.Y - middle.Y), (at.X + place.X - middle.X, at.Y + place.Y - middle.Y), t));
+        }
+        if (c.Cast.Gem?.Effect.Is("Cascadable") == true)
             foreach (var o in _offerings.Where(o => o.Cascades && now < o.Until))
-                if (CascadePlace(Walk.Cell(now), o.Centre, radius) is { } place)
+                if (CascadePlace(Walk.Look(now), o.Centre, radius) is { } place)
                     Schedule(now + OfferingCopySeconds, t => CopyLands(c with { More = c.More * Math.Max(0, 1 + o.CascadeDamage / 100.0) },
                         (from.X + place.X - middle.X, from.Y + place.Y - middle.Y), (at.X + place.X - middle.X, at.Y + place.Y - middle.Y), t));
         void Sides(int count, double delay, int echoArea)
@@ -96,10 +96,19 @@ public sealed partial class InstanceSessionPoe2
                     (from.X + place.X - middle.X, from.Y + place.Y - middle.Y), (at.X + place.X - middle.X, at.Y + place.Y - middle.Y), t));
         }
         if (perSide > 0) Sides(perSide, 0, 0);
-        // Mystic Avalanche (35046): one pair on the last echo only. Reuse the cast's random axis
-        // and normal cascade delay; the side copies themselves never start another echo.
-        if (echoes > 0 && cascadable && BagStat(MysticAvalanche) > 0)
-            Sides(1, echoes * SpellEchoSeconds, m.Stat(EchoedArea));
+    }
+
+    internal const string FinalEchoCascades = "cascadable_spells_final_echo_also_cascades_to_sides";
+
+    // Mystic Avalanche, "Final Echo of Cascadable Spells also Cascades to either side of the targeted Area along a random axis": with the last
+    // echo and as wide as it, one cascade's step to each side of an axis of its own, whose key has the action's id too (0x141dc0127-0x141dc022e).
+    private IEnumerable<(int X, int Y)> FinalEchoSides(ushort sequence, int action, int radius, (int X, int Y) middle, double now)
+    {
+        float angle = new Poe2TinyMt(sequence, 0, 0, PlayerId, (ushort)action).Uniform(0f, 2 * MathF.PI);
+        double scale = CascadeStep(radius) / 100;
+        var (dx, dy) = ((int)Math.Floor((int)(MathF.Sin(angle) * 100) * scale + 0.5), (int)Math.Floor((int)(MathF.Cos(angle) * 100) * scale + 0.5));
+        foreach (int side in (int[])[1, -1])
+            if (CascadePlace(Walk.Look(now), (middle.X + side * dx, middle.Y + side * dy), radius) is { } place) yield return place;
     }
 
     // The cascades of an action: how long after it each comes, and where.
@@ -111,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
         var places = new List<(double, (int, int))>();
         for (int n = 1; n <= perSide; n++)
             foreach (int side in (int[])[n, -n])
-                if (CascadePlace(Walk.Cell(now), (middle.X + side * dx, middle.Y + side * dy), radius) is { } place)
+                if (CascadePlace(Walk.Look(now), (middle.X + side * dx, middle.Y + side * dy), radius) is { } place)
                     places.Add((n * SpellCascadeSeconds, place));
         return places;
     }
@@ -126,24 +135,36 @@ public sealed partial class InstanceSessionPoe2
         double units = IsFireSpell(skillId) ? radius : 0;   // only the Raging Spirits check depends on Fire
         Schedule(release, t => SpiritsOfArea(PlayerId, action, units, t));
         if (m.Stat("curse_apply_as_curse_zone") != 0) return;
+        // Where the copies lie goes by where the player stands as the curse goes off, not by a look ahead at the use.
+        if (CurseCopies && now > observationTime) Schedule(now, t => { CopyCurse(m, skillId, effectId, info, combat, at, action, release, radius, units, t, broken); return []; }, cancellable: true);
+        else CopyCurse(m, skillId, effectId, info, combat, at, action, release, CurseCopies ? radius : units, units, now, broken);
+    }
+
+    /// <summary>Whether the copies of a curse lie as far apart as its own area asks and are placed as it goes off (<c>Game_POE2_CURSE_COPIES=0</c>:
+    /// those of a curse that is no fire spell all lie the least step of 10 cells away).</summary>
+    public static bool CurseCopies { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CURSE_COPIES") != "0";
+
+    private void CopyCurse(SkillModifiers m, uint skillId, string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat combat, (int X, int Y) at, ushort action,
+        double release, double radius, double units, double now, int broken)
+    {
         double AreaWith(int more) => Math.Sqrt(Math.Max(0, 100 + Math.Max(-99, m.AreaIncrease) + more) / (100.0 + Math.Max(-99, m.AreaIncrease)));
-        void Copy(double after, (int X, int Y) place, double area, bool isEcho = false)
+        void Copy(double after, (int X, int Y) place, double area)
         {
             Schedule(release + after, t => SpiritsOfArea(PlayerId, action, units * area, t));
             Schedule(now + after, t =>
             {
-                if (isEcho) _spellEchoes.Add(t);
                 return Curse(skillId, effectId, info, combat, place, null, t, area: area);
             });
         }
         bool cascadable = GemOf(skillId)?.Gem.Effect.Is("Cascadable") == true;
         int echoes = m.Stat(SpellEchoes) + broken * m.Stat(EchoesPerSeal) + (EchoesByChance(action, PlayerId, ChanceToEcho(skillId, cascadable)) ? 1 : 0);
-        for (int n = 1; n <= echoes; n++) Copy(n * SpellEchoSeconds, at, AreaWith(m.Stat(EchoedArea)), isEcho: true);
+        double echoed = AreaWith(m.Stat(EchoedArea) + BagStat(EchoedArea));
+        if (echoes > 0) _spellsEchoed.Add(now);
+        for (int n = 1; n <= echoes; n++) Copy(n * SpellEchoSeconds, at, echoed);
+        if (echoes > 0 && BagStat(FinalEchoCascades) != 0 && GemOf(skillId)?.Gem.Effect is { } own && own.Is("Cascadable"))
+            foreach (var place in FinalEchoSides(action, own.Action, (int)radius, at, now)) Copy(echoes * SpellEchoSeconds, place, echoed);
         if (m.Stat(CascadesPerSide) is > 0 and var perSide)
             foreach (var (after, place) in Cascades(action, perSide, (int)radius, at, now)) Copy(after, place, AreaWith(m.Stat(CascadeArea)));
-        if (echoes > 0 && cascadable && BagStat(MysticAvalanche) > 0)
-            foreach (var (after, place) in Cascades(action, 1, (int)radius, at, now))
-                Copy(echoes * SpellEchoSeconds + after, place, AreaWith(m.Stat(CascadeArea) + m.Stat(EchoedArea)));
     }
 
     // Where a copy lies whose place is not open (0x141db08c0): the last open cell before it on the player's line, or the first behind it when

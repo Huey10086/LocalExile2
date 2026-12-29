@@ -122,6 +122,15 @@ public class SkillsEastBowRainsPoe2Tests
         Assert.InRange(Rate(4.6, 6.6), (PerSecond(level) + poison * share) * 0.95 - 1, (PerSecond(level) + poison * share) * 1.05 + 1);
         Assert.InRange(Rate(7.6, 9.6), PerSecond(level) * 0.95 - 1, PerSecond(level) * 1.05 + 1);
 
+        // "poisons_can_stack_infinitely_on_self" (VineArrowBloom.ot): all its poisons count, whatever the limit of who inflicts them.
+        var several = VineFight(level, 1, (230, 200));
+        Use(several, 1, 4, x: 30);
+        for (int k = 0; k < 2; k++) Use(several, 4 + k, 4.9 + k, target: 0, skill: Second);
+        object bloom = ((System.Collections.IList)Field(several, "_vinePlants")!)[0]!;
+        var on = ((List<(double PerSecond, double Until, int Limit)>)bloom.GetType().GetField("Poisons")!.GetValue(bloom)!).Where(x => x.Until > 5.9).ToList();
+        Assert.True(on.Count > 1);
+        Assert.Equal(on.Sum(x => x.PerSecond), (double)bloom.GetType().GetMethod("Rate")!.Invoke(bloom, [5.9])!, 6);
+
         // An arrow that poisons where the plant stands poisons it.
         var other = VineFight(level, 1, (230, 200));
         Use(other, 1, 4, x: 30);

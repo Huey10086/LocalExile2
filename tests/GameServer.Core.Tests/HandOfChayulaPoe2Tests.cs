@@ -74,7 +74,7 @@ public class HandOfChayulaPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     {
         if (!Ready) return;
         // Flammability: 6 s and a delay of 1.5 s by hand.
-        var s = Palm(level, ["FlammabilityPlayer"], Still(230, 100_000_000), Still(231, 100_000_000));
+        var s = Palm(level, ["FlammabilityPlayer"], Still(230, 100_000_000), Still(231, 100_000_000), Still(270, 100_000_000));
         s.Handle(PresetWorldPoe2.UseOn(Slot(1), s.MonsterId(0), 230, 200), 1);
         s.Handle(Convert.FromHexString("01AC00"), 1.1);
         double hit = 0, came = 0, went = 0;
@@ -85,7 +85,8 @@ public class HandOfChayulaPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             bool cursed = s.MonsterDebuffs(0, t).Count > 0;
             if (cursed && came == 0) came = t;
             if (!cursed && came > 0 && went == 0) went = t;
-            Assert.Empty(s.MonsterDebuffs(1, t));                            // only the struck one
+            Assert.Equal(cursed, s.MonsterDebuffs(1, t).Count > 0);          // each enemy struck
+            Assert.Empty(s.MonsterDebuffs(2, t));
         }
         Assert.True(hit > 0);
         Assert.Equal(hit, came);
@@ -106,6 +107,21 @@ public class HandOfChayulaPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(buildup, s.ElectrocuteBuildupForTest(0, 3) / without, 3);
         Run(s, 3, 12);
         Assert.Empty(s.MonsterDebuffs(0, 12));                               // its own 8 s: only curses last longer
+    }
+
+    [Fact]
+    [Trait("Confirms", Hand)]
+    public void Hand_of_Chayula_marks_the_clicked_enemy_of_those_it_strikes()
+    {
+        if (!Ready) return;
+        // The clicked one is the second in the list: the other is met first when the enemies are gone through.
+        var s = Palm(20, [Voltaic], Still(231, 100_000_000), Still(230, 100_000_000));
+        s.Handle(PresetWorldPoe2.UseOn(Slot(1), s.MonsterId(1), 230, 200), 1);
+        s.Handle(Convert.FromHexString("01AC00"), 1.1);
+        Run(s, 1.1, 3);
+        Assert.True(s.MonsterLife(0) < 100_000_000 && s.MonsterLife(1) < 100_000_000);
+        Assert.Empty(s.MonsterDebuffs(0, 3));
+        Assert.Single(s.MonsterDebuffs(1, 3));
     }
 
     [Fact]

@@ -12,8 +12,8 @@ public class HeartbeatPoe2Tests
         Assert.True(Poe2LatencyAnswers.IsTick([0, 0x1c, 0, 0, 0, 0, 0]));
         Assert.False(Poe2LatencyAnswers.IsTick([0, 0x1d, 0]));
         Assert.False(Poe2LatencyAnswers.IsTick([0]));
-        Assert.Equal(0x21, Poe2WireIds.Client100.ToWire([0, 0x1c])[1]);
-        Assert.Equal(0x22, Poe2WireIds.Client100.ToWire([0, 0x1d])[1]);
+        Assert.Equal(0x21, Poe2WireIds.Client.ToWire([0, 0x1c])[1]);
+        Assert.Equal(0x22, Poe2WireIds.Client.ToWire([0, 0x1d])[1]);
     }
 
     [Theory]

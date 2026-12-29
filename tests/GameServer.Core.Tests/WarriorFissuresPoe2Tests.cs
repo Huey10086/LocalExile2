@@ -304,7 +304,7 @@ public class WarriorFissuresPoe2Tests
         // Its own slam does nothing to it: only a further fissure's hits.
         double quake = Hits(Fight(Earthquake, 1, 0, [Still(215, 200), Still(245, 200)]), 1, 3, 2, aim: (12, 0)).Sum(h => h.Life);
         double both = Hits(s, 4, 6, 2, slot: 1, aim: (12, 0)).Sum(h => h.Life);
-        Near(quake + hits.Sum(h => h.Life) * ClientNumbers.By(0.3, 0.6), both, 0.03);
+        Near(quake + hits.Sum(h => h.Life) * 0.6, both, 0.03);
         Assert.Equal(0, s.MoltenFissures(hits[0].At + 12.2));
     }
 
@@ -336,7 +336,7 @@ public class WarriorFissuresPoe2Tests
             for (int k = 0; k < 60; k++)
             {
                 var hits = Hits(s, 1 + 3 * k, 4 + 3 * k, 1, aim: (20, 0), step: 1 / 30.0);
-                if (hits.Count > 1) { found++; Near(hits[0].Life * ClientNumbers.By(0.3, 0.6), hits[1].Life, 0.03); }
+                if (hits.Count > 1) { found++; Near(hits[0].Life * 0.6, hits[1].Life, 0.03); }
             }
             return found;
         }

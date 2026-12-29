@@ -105,7 +105,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var sent = new List<byte[]>(chained == 0 ? SpellHit(f.Cast, f.Bolt, i, from, now) : WithHitConditions(ChainedStrike, 0, () => SpellHit(f.Cast, f.Bolt, i, from, now)));
         var mods = ModifiersOf(f.Cast.Cast);
-        if (chained < f.Bolt.Chains + mods.Chains)
+        if (chained < ProjectileContinuationPoe2.BeamChains(mods, f.Bolt.Chains))
             Schedule(now + FieldChainSeconds, t =>
             {
                 var at = MonsterCell(i, t);

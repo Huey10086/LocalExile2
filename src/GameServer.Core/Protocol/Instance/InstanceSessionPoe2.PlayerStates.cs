@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
         _ignitedEnemyAt = double.NegativeInfinity, _powerChargeGainedAt = double.NegativeInfinity, _triggeredAt = double.NegativeInfinity,
         _heavyStunnedAt = double.NegativeInfinity, _minionKilledAt = double.NegativeInfinity, _stunnedTwoHandedAt = double.NegativeInfinity;
     // The times of what is counted; those past 8 seconds are dropped.
-    private readonly Recent _hitsTaken = new(), _stunsTaken = new(), _shocksDealt = new(), _kills = new(), _warcries = new(), _pins = new(), _corpsesTaken = new(), _spellCriticals = new(), _spellEchoes = new(), _ignites = new(), _hazardsTriggered = new(), _blocks = new(), _glorySkills = new(), _gloryConsumed = new();
+    private readonly Recent _hitsTaken = new(), _stunsTaken = new(), _spellsEchoed = new(), _shocksDealt = new(), _kills = new(), _warcries = new(), _pins = new(), _corpsesTaken = new(), _spellCriticals = new(), _ignites = new(), _hazardsTriggered = new(), _blocks = new(), _glorySkills = new(), _gloryConsumed = new();
     private readonly Dictionary<uint, double> _spellsCastAt = [], _attacksUsedAt = [], _warcriesAt = [], _grenadesFiredAt = [], _ammunitionFiredAt = [];
     // The mana paid for skills in the last four seconds (inferred: what a flask takes and what a hit takes from mana is not "spent").
     private readonly List<(double At, int Mana)> _manaSpent = [];
@@ -70,7 +70,6 @@ public sealed partial class InstanceSessionPoe2
             ["amount_of_missing_10%_mana_chunks"] = (s, _) => MissingParts(s._playerMana, s._maximumMana, 10),
             ["amount_of_missing_5%_energy_shield_chunks"] = (s, _) => MissingParts(s._playerEnergyShield, s._maximumEnergyShield, 5),
             ["num_unique_spells_cast_in_last_8_seconds"] = (s, now) => s._spellsCastAt.Values.Count(at => now - at < 8),
-            ["number_of_spells_echoed_recently"] = (s, now) => s._spellEchoes.Within(RecentlySeconds, now),
             ["num_unique_spells_cast_recently"] = (s, now) => s._spellsCastAt.Values.Count(at => now - at < RecentlySeconds),
             ["using_life_flask"] = (s, _) => Flag(s._recoveries.Any(r => r is { Pool: InstanceCombatPoe2.LifePool, Start: not null })),
             ["using_mana_flask"] = (s, _) => Flag(s._recoveries.Any(r => r is { Pool: InstanceCombatPoe2.ManaPool, Start: not null })),
@@ -155,6 +154,7 @@ public sealed partial class InstanceSessionPoe2
             ["virtual_has_a_damaging_ailment"] = (s, now) => Flag(s._playerDots.Any(d => now < d.Until && d.Kind is "ignite" or "poison" or "bleeding")),
             ["is_leeching"] = (s, _) => Flag(s._leech.Count > 0),
             ["number_of_corpses_consumed_recently"] = (s, now) => s._corpsesTaken.Within(RecentlySeconds, now),
+            ["number_of_spells_echoed_recently"] = (s, now) => s._spellsEchoed.Within(RecentlySeconds, now),
             [Poe2ConditionalStats.BloodRemoved] = (s, now) => s.BloodRemovedByHits(now),
             ["have_cast_spell_recently"] = (s, now) => Flag(s._spellsCastAt.Values.Any(at => now - at < RecentlySeconds)),
             ["amount_of_10%_mana_chunks"] = (s, _) => s._maximumMana > 0 ? s._playerMana * 10 / s._maximumMana : 0,

@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class CursecarverPoe2Tests : SharedState
 {
-    static bool Ready => Poe2Build.Is101 && PresetWorldPoe2.Ready && ItemWorldPoe2.Ready;
+    static bool Ready => PresetWorldPoe2.Ready && ItemWorldPoe2.Ready;
 
     public CursecarverPoe2Tests()
     {

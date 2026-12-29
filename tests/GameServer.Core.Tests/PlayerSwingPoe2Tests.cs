@@ -133,6 +133,24 @@ public sealed class PlayerSwingPoe2Tests
 
     // The step is what the record of the hands' attack tells the client (Poe2StartingSkills.WeaponActionStats), Default Attack's (0x102) too: with
     // the data's 10 cells in the server alone the target died some 200 ms before the blow (lab, 2026-12-27).
+    // The client's swing driver does not ask whom the action was used on: a click on a monster strikes the others in the swing too, each once.
+    [Fact]
+    public void The_weapons_own_strike_on_a_monster_hits_the_others_in_its_swing_once()
+    {
+        // The clicked one ahead; one beside it, one behind the player, one ahead but out of the club's 15 cells.
+        var session = InWorld(CharacterClass.Warrior, Club, (206, 200), (206, 203), (190, 200), (230, 200));
+        session.Handle(PresetWorldPoe2.UseOn(Strike, session.MonsterId(0), 206, 200), 1);
+        session.Handle(Release, 1.02);
+        int[] hits = new int[4], lives = [.. Enumerable.Range(0, 4).Select(session.MonsterLife)];
+        for (double t = 1.02; t < 1.65; t += 0.01)
+        {
+            session.Tick(t);
+            for (int k = 0; k < 4; k++)
+                if (session.MonsterLife(k) != lives[k]) { hits[k]++; lives[k] = session.MonsterLife(k); }
+        }
+        Assert.Equal([1, 1, 0, 0], hits);
+    }
+
     [Theory]
     [InlineData(Strike, true, 207, 210)]
     [InlineData(Poe2StartingSkills.PunchId, true, 207, 210)]
@@ -154,7 +172,7 @@ public sealed class PlayerSwingPoe2Tests
     [Fact]
     public void The_weapons_own_attack_can_tell_the_client_its_step()
     {
-        uint key = GameServer.Core.Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys["melee_conditional_step_distance"]);
+        uint key = Poe2ActionStatReads100.Keys["melee_conditional_step_distance"];
         Assert.DoesNotContain(Poe2StartingSkills.WeaponAttackStats(Table, 440, false) ?? [], s => s.Key == key);
         Assert.Contains((key, 10), Poe2StartingSkills.WeaponAttackStats(Table, 440, true)!);
     }
@@ -188,32 +206,33 @@ public sealed class PlayerSwingPoe2Tests
         session.Handle(Release, 0.02);
         session.Tick(0.2);
         Assert.Equal(1000, session.MonsterLife(0));
-        session.Tick(0.208 + 0.04);     // and 10 cells of flight
+        // It flies from the first beat after that on, and meets on the next (InstanceSessionPoe2.ArrowsOnBeats, from the official server's recording).
+        session.Tick(0.2 + InstanceSessionPoe2.FrameMs / 1000.0);
+        Assert.Equal(1000, session.MonsterLife(0));
+        session.Tick(0.2 + 2 * InstanceSessionPoe2.FrameMs / 1000.0);
         Assert.InRange(session.MonsterLife(0), 991, 994);
     }
 
     [Fact]
     public void A_bow_shot_slows_the_walk_as_the_client_does()
     {
-        if (!Poe2Build.Is100) return;   // 0.5.5 stands still for the shot
         var session = InWorld(CharacterClass.Ranger, Bow);
         session.Handle(East, 0);
         session.Handle(UseAt(Strike, 20, 0), 0);
         session.Handle(Release, 0.02);
         // From 1 by 1.6 a second, 0.3 from the contact at 208.25 ms to half of the 833 ms, then back by 1.6 a second.
         double at = 0.20825, slow = at * (1 - 1.6 * at / 2), held = (0.4165 - at) * 0.3;
-        Assert.Equal(200 + (int)(0.5 + 37 * slow), session.Walk.Cell(at).X);
-        Assert.Equal(200 + (int)(0.5 + 37 * (slow + held)), session.Walk.Cell(0.4165).X);
+        Assert.Equal(200 + (int)(37 * slow), session.Walk.Cell(at).X);
+        Assert.Equal(200 + (int)(37 * (slow + held)), session.Walk.Cell(0.4165).X);
         double back = 0.7 / 1.6 * 0.65;
-        Assert.Equal(200 + (int)(0.5 + 37 * (slow + held + back + 1 - 0.4165 - 0.7 / 1.6)), session.Walk.Cell(1).X);
+        Assert.Equal(200 + (int)(37 * (slow + held + back + 1 - 0.4165 - 0.7 / 1.6)), session.Walk.Cell(1).X);
     }
 
     [Fact]
     public void The_skill_records_carry_what_the_client_slows_the_walk_by()
     {
-        if (!Poe2Build.Is100) return;
         // Stats rows + 1 (build 27491293), as 0x141c10820, 0x141c21c50, 0x141c21d20 and 0x142214974 read them.
-        (uint, int)[] pace = [(Poe2Build.Stat(0x4615), 1), (Poe2Build.Stat(0x460e), -70), (Poe2Build.Stat(0x4650), 160), (Poe2Build.Stat(0x4d0b), 50)];
+        (uint, int)[] pace = [(0x4616u, 1), (0x460fu, -70), (0x4651u, 160), (0x4d0du, 50)];
         var own = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Ranger), Bow, gems: Table).Single(s => s.Id == Strike);
         Assert.Equal(pace, own.RecordStats!.Where(s => pace.Any(p => p.Item1 == s.Key)));
         var gem = InstanceGemsPoe2.Skill(Table.Gems.Single(g => g.Name == "MeleeBowPlayer"), 1, 0)!;
@@ -223,12 +242,11 @@ public sealed class PlayerSwingPoe2Tests
     [Fact]
     public void A_record_without_the_stats_does_not_slow_the_walk()
     {
-        if (!Poe2Build.Is100) return;
         var session = InWorld(false, CharacterClass.Ranger, Bow);
         session.Handle(East, 0);
         session.Handle(UseAt(Strike, 20, 0), 0);
         session.Handle(Release, 0.02);
-        Assert.Equal(200 + (int)(0.5 + 37 * 0.4165), session.Walk.Cell(0.4165).X);
+        Assert.Equal(200 + (int)(37 * 0.4165), session.Walk.Cell(0.4165).X);
     }
 
     [Fact]

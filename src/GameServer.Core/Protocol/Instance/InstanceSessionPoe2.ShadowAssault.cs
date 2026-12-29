@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// (0x141d853e0, less for a faster attack) and the dash range, less one. It keeps 4 cells from other Shades (0x1420363e0). It is the
 /// Shade's own action with the clip ShadowAssaultDashShade.</para>
 /// Ours: it hits, at the clip's contact, what is within half the width of the clip's rectangle of its way; the first of the others stands
-/// 60 degrees round from the player; without a target the others stay. Open: the second hit with two daggers, Ambushing.
+/// 60 degrees round from the player; without a target the others stay. Open: Ambushing.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -98,6 +98,7 @@ public sealed partial class InstanceSessionPoe2
         if (_gemTable?.Triggered(effect) is not { } gem || TriggeredUse(skillId, gem, now, shade: true) is not { } use) return [];
         ushort sequence = NextActionSequence(shade.Id);
         use = use with { Sequence = sequence, Actor = shade.Id, Aim = aim };
+        if (use.FlagsOf(0).Contains(BothWeapons)) use = InHand(use, now);     // with two daggers it strikes with both
         var clock = PlayerAttackClock(skillId, use.Weapon, use.Combat, sequence);
         double seconds = clock.Seconds, contact = HitTime(PlayerContacts(effect, skillId, seconds, clock.ByHand), 0, 1, now, seconds, effect);
         var from = MinionCell(shade, now);

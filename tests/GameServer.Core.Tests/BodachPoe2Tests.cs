@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class BodachPoe2Tests : SharedState
 {
-    private static bool Ready => Poe2Build.Is101 && PresetWorldPoe2.Ready && ItemWorldPoe2.Ready;
+    private static bool Ready => PresetWorldPoe2.Ready && ItemWorldPoe2.Ready;
 
     private static InstanceSessionPoe2 Wear(int action, params (int, int)[] at)
     {

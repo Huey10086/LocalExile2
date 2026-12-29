@@ -67,7 +67,6 @@ public class DodgeSteeringPoe2Tests
     [Fact]
     public void With_a_gamepad_the_rest_of_a_roll_goes_the_way_of_the_stick()
     {
-        if (!Protocol.Poe2Build.Is101) return;
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100,
             Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior)))) { ClientDevice = PlayerInputPoe2.Gamepad };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);

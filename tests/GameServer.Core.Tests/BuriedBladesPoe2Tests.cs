@@ -122,7 +122,7 @@ public class BuriedBladesPoe2Tests
             Use(s, 1 + 0.3 * k, 1 + 0.3 * (k + 1), 20, 5 * (k % 5));
             most = Math.Max(most, s.BuriedBlades.Count);
         }
-        Assert.Equal(ClientNumbers.By(10, 12), most);
+        Assert.Equal(12, most);
     }
 
     // Charged Slash hits the blade: it is charged for 4 s and strikes the three nearest enemies every 0.8 s.
@@ -143,6 +143,34 @@ public class BuriedBladesPoe2Tests
         Assert.Equal(0, Lost(s, 3));
         Run(s, 7.4, 8.6);
         Assert.Equal(0, s.ChargedBlades(8.6));
+    }
+
+    // The blade stands beside the way to the enemy, further than 2 cells from both: the swing passes over it.
+    [Fact]
+    public void A_swing_at_an_enemy_charges_the_blade_it_sweeps_over()
+    {
+        if (!Ready) return;
+        var s = Duelist("EarthrendPlayer", 20, [Still(260, 206)], "ChargedSlashPlayer");
+        Use(s, 1, 3, 20);
+        var blade = Assert.Single(s.BuriedBlades);
+        s.Arrange("tp", 3, "250", "200");
+        Assert.True(Math.Abs(blade.X - 250) > 3 && Math.Abs(blade.Y - 206) > 3, $"the blade at {blade}");
+        s.Handle(PresetWorldPoe2.UseOn(Slot(1), s.MonsterId(0), 260, 206), 3.1);
+        Run(s, 3.1, 4.4);
+        var (x, y) = s.Walk.Cell(4.4);
+        Assert.True(Math.Abs(blade.X - x) + Math.Abs(blade.Y - y) > 3, $"she stands at {x},{y}");
+        Assert.Equal(1, s.ChargedBlades(4.4));
+    }
+
+    // A skill without a blow of its own.
+    [Fact]
+    public void A_cry_for_a_shield_is_not_used_without_one()
+    {
+        if (!Ready) return;
+        int Uses(params string[]? wear) =>
+            Fight("FortifyingCryPlayer", 20, [Still(210, 200)], CharacterClass.Duelist, wear).Handle(PresetWorldPoe2.UseAt(Slot(), 5, 0), 1).Count;
+        Assert.Equal(0, Uses("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace13"));
+        Assert.NotEqual(0, Uses(null));      // the world gives her a shield
     }
 
     [Fact]

@@ -74,9 +74,9 @@ public partial class SkillSurveyPoe2Tests(ITestOutputHelper output) : SkillSurve
         return null;
     }
 
-    // A fight without a use knows the gem only by its class, its weapon and the gems of the other slots: played once for each.
+    // A fight without a use knows the gem only by its class, its weapon, the gems of the other slots and the corpse it needs: played once for each.
     static Fight IdleFight(ConcurrentDictionary<string, Lazy<Fight>> played, Poe2Gems.Gem gem, int level, Scene scene, IReadOnlyList<SavedGem> socketed, int monsterLevel, bool strike, bool told) =>
-        played.GetOrAdd($"{ClassOf(gem)} {WeaponFor(gem)} {string.Join(",", socketed.Where(g => g.Slot != 0))} {scene} {monsterLevel} {strike}",
+        played.GetOrAdd($"{ClassOf(gem)} {WeaponFor(gem)} {string.Join(",", socketed.Where(g => g.Slot != 0))} {scene} {monsterLevel} {strike} {NeedsSpectre(gem)}",
             _ => new(() => Play(PresetWorldPoe2.Gems, gem, level, scene, false, socketed, monsterLevel, strike, told))).Value;
 
     // Without `stats` nobody reads the digests and what each moment looked like, so the fights do not write them down.
@@ -142,20 +142,24 @@ public partial class SkillSurveyPoe2Tests(ITestOutputHelper output) : SkillSurve
     /// <summary>A class of its own, so that this long one runs beside the others of the survey.</summary>
     public class EverySkillPoe2Tests(ITestOutputHelper output)
     {
-        [Fact]
+        [Theory]
+        [InParts(26)]
         [Trait("Speed", "Slow")]
-        public void Every_skill_that_can_be_cut_is_answered_but_the_known_ones() => EverySkill(output);
+        public void Every_skill_that_can_be_cut_is_answered_but_the_known_ones(int part, int parts) => EverySkill(output, part, parts);
     }
 
-    static void EverySkill(ITestOutputHelper output)
+    // The fights without a use that the parts in one test program share.
+    static readonly ConcurrentDictionary<string, Lazy<Fight>> IdleFights = new();
+
+    static void EverySkill(ITestOutputHelper output, int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         string? file = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_OUT");
         string? only = Environment.GetEnvironmentVariable("Game_POE2_SURVEY_ONLY");
-        var gems = Player().Where(g => only is null || g.Name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (file is not null && part > 0) return;        // the first part writes the whole
+        var gems = InPartsAttribute.Of(Player().Where(g => only is null || g.Name.Contains(only, StringComparison.OrdinalIgnoreCase)), part, parts, whole: file is not null);
         var results = new ConcurrentDictionary<int, Dictionary<string, object?>>();
-        var idleFights = new ConcurrentDictionary<string, Lazy<Fight>>();
-        Parallel.For(0, gems.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => results[i] = Survey(gems[i], file is not null, idleFights));
+        Parallel.For(0, gems.Count, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => results[i] = Survey(gems[i], file is not null, IdleFights));
         var rows = Enumerable.Range(0, gems.Count).Select(i => results[i]).ToList();
         if (file is not null) File.WriteAllText(file, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
         var refused = rows.Where(r => r["answered"] is false).Select(r => r["name"]).ToList();

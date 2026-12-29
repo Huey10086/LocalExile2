@@ -41,7 +41,7 @@ public class SprintPoe2Tests
         (InstanceSessionPoe2.IsSprintingStat, on ? 1 : 0), (InstanceSessionPoe2.MoveSpeedFromSprintStat, on ? 50 : 0),
         (Poe2CharacterStats.MovementVelocityPermyriad, permyriad + (on ? 5000 : 0)),
         // What makes the client turn a sprint by 150 degrees a second (0x1421ff900) instead of at once.
-        (Poe2Build.Stat(0x569b), 150), (Poe2Build.Stat(0x7198), on ? 1 : 0),
+        (0x569eu, 150), (0x719du, on ? 1 : 0),
     ];
 
     static IEnumerable<string> Hex(IEnumerable<byte[]> messages) => messages.Select(Convert.ToHexString);
@@ -57,12 +57,12 @@ public class SprintPoe2Tests
         Assert.Contains(Convert.ToHexString(SprintStats(true)), Hex(session.Tick(0.6)));
         Assert.True(session.Sprinting);
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.5, session.Walk.Speed, 6);
-        // 0.1 s at 37 cells/s (to 204), the roll east along the walk: 76 % of its 46 cells by the sprint's start, then the
+        // 0.1 s at 37 cells/s (3.7: the last middle reached is 203), the roll east along the walk: 76 % of its 46 cells by the sprint's start, then the
         // sprint clip's last 40 %, 53.6 in all by its end at 1.1 s (0x141ed71f0), then 0.5 s at 55.5. The lab's client was
         // 69 cells from a roll's start after 1.33 s (6 rolls, 68 to 71): 53.6 + 0.33 x 55.5 = 72 less its 0.05 s of delay.
         session.Tick(1.1);
-        Assert.Equal((204 + 54, 200), session.Walk.Cell(1.1));
-        Assert.Equal((258 + (int)(0.5 + 0.5 * 55.5), 200), session.Walk.Cell(1.6));
+        Assert.Equal((204 + 54, 200), session.Walk.Cell(1.1));     // from the exact place, 203.7 (InstanceSessionPoe2.RollBegins)
+        Assert.Equal((258 + (int)(0.5 * 55.5), 200), session.Walk.Cell(1.6));
         Assert.DoesNotContain("01D3", session.Tick(1.7).Select(m => Convert.ToHexString(m, 0, 2)));
     }
 
@@ -104,7 +104,9 @@ public class SprintPoe2Tests
         // The sprint over, a walk turns at once.
         session.Handle(DodgeReleased, 2.6);
         session.Handle(East, 2.6);
-        Assert.Equal((on.X + 37, on.Y), session.Walk.Cell(3.6));
+        var east = session.Walk.Cell(3.6);      // from the exact place, which a turn keeps: up to a cell beside the named one
+        Assert.InRange(east.X, on.X + 36, on.X + 38);
+        Assert.InRange(east.Y, on.Y, on.Y + 1);
     }
 
     [Fact]
@@ -254,7 +256,7 @@ public class SprintPoe2Tests
         punched.Handle(East, 0);
         punched.Handle(DodgeUse, 0);
         punched.Tick(0.5);
-        Assert.Equal(Convert.ToHexString(SprintStats(false)), Convert.ToHexString(punched.Handle(PunchUse, 1)[0]));
+        Assert.Equal(Convert.ToHexString(SprintStats(false)), Convert.ToHexString(punched.Handle(PunchUse, 1.2)[0]));
         Assert.False(punched.Sprinting);
     }
 
@@ -272,7 +274,7 @@ public class SprintPoe2Tests
         var started = session.Tick(0.5).Single(m => Convert.ToHexString(m, 0, 2) == "01D3" && m[13] == 0);   // the base list
         Assert.Equal(Convert.ToHexString(InstanceCombatPoe2.StatsUpdate(InstanceSessionPoe2.DefaultPlayerId,
             [(Poe2CharacterStats.MaximumLife, 100), (InstanceSessionPoe2.IsSprintingStat, 1), (InstanceSessionPoe2.MoveSpeedFromSprintStat, 50),
-             (Poe2CharacterStats.MovementVelocityPermyriad, 6000), (Poe2Build.Stat(0x569b), 150), (Poe2Build.Stat(0x7198), 1), .. QuiverPoe2Tests.EmptyHands])), Convert.ToHexString(started));
+             (Poe2CharacterStats.MovementVelocityPermyriad, 6000), (0x569eu, 150), (0x719du, 1), .. QuiverPoe2Tests.EmptyHands])), Convert.ToHexString(started));
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.6, session.Walk.Speed, 6);
 
         session.Handle(DodgeReleased, 1);
@@ -343,6 +345,6 @@ public class SprintPoe2Tests
         s.Handle(Stop, 2);
         s.Handle(East, 2.1);
         for (double t = 2.12; t < 3.1; t += 0.02) sent.AddRange(s.Tick(t));
-        Assert.Equal(at + 37, s.Walk.Cell(3.1).X);
+        Assert.Equal(at + 38, s.Walk.Cell(3.1).X);     // the stop walked one frame (1.2 cells) on: official server, 28 Dec, 1.0.1, DirectionWalk.StopOnTheBeat
     }
 }

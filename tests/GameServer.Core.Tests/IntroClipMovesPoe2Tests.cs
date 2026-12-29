@@ -69,11 +69,11 @@ public class IntroClipMovesPoe2Tests
         while (root.Length > 3 && !File.Exists(Path.Combine(root, "data", "poe2", "bosses-late.json"))) root = Path.GetDirectoryName(root)!;
         string In(string file) => Path.Combine(root, "data", "poe2", file);
         if (!File.Exists(In("bosses-late.json")) || !File.Exists(In("animation-clips.json"))) return;
-        var (table, clips, late) = (Poe2Bosses.Load(In("bosses.json")), Poe2AnimationClips.Load(In("animation-clips.json")), Poe2BossesLate.Load(In("bosses-late.json")));
+        var (table, clips, late) = (TablesPoe2.Bosses(In("bosses.json")), TablesPoe2.Clips(In("animation-clips.json")), TablesPoe2.Late(In("bosses-late.json")));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
         var (report, idle, seen) = (new List<string>(), new List<string>(), new HashSet<string>());
         foreach (string file in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            foreach (var (id, known) in File.Exists(In(file)) ? Poe2Monsters.Load(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
+            foreach (var (id, known) in File.Exists(In(file)) ? TablesPoe2.Varieties(In(file)) : new Dictionary<string, Poe2Monsters.Variety>())
             {
                 if (table.Find(id) is not { } boss || !seen.Add(id) || BossBasicActionsPoe2.StanceNumber(clips.VarietyOf(id)?.Stance) is not > 1
                     || clips.KeyLengthMs(id, "ChangeToStance1") is not { } ms) continue;

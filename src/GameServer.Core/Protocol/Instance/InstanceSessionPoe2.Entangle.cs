@@ -18,7 +18,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     public const string EntangleEffect = "EntanglePlayer";
-    private const string EntangleVine = "EntangleVinePlayer", EntangleVineBuff = "entangle_attached_vine";
+    internal const string EntangleVine = "EntangleVinePlayer", EntangleVineBuff = "entangle_attached_vine";
 
     /// <summary>The seconds a fissure takes to its end (0x141cafe23).</summary>
     public const double FissureGrowth = 0.8;
@@ -58,10 +58,10 @@ public sealed partial class InstanceSessionPoe2
         public bool Overgrew { get; set; }
     }
 
-    private sealed record AttachedVine(int Monster, ushort Instance, (double X, double Y) Root, double Longest, double Until, int Slow, bool Shown, bool Viper = false);
+    internal sealed record AttachedVine(int Monster, ushort Instance, (double X, double Y) Root, double Longest, double Until, int Slow, bool Shown, bool Viper = false);
 
     internal readonly List<VineFissure> _vineFissures = [];
-    private readonly List<AttachedVine> _vines = [];
+    internal readonly List<AttachedVine> _vines = [];
     private bool _vinesTick;
 
     /// <summary>The player's fissures, oldest first: each one's pieces from end to end (tests).</summary>

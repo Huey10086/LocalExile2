@@ -12,6 +12,47 @@ public class SkillsEastTwisterPoe2Tests
 
     static InstanceSessionPoe2 Fight(int level, int seed, params (int X, int Y)[] at) => InFight([Twister, Slash], level, seed, [.. at.Select(c => Still(c.X, c.Y))]);
 
+    // A row of enemies across its way, wider than it strays: 800 units of acceleration for 1.2 s make 13 cells.
+    const int Wide = 7;
+    static (int X, int Y)[] Row(int x) => [.. Enumerable.Range(0, Wide).Select(k => (x, 200 + (k - Wide / 2) * 6))];
+
+    // "Moves forward erratically": to one side and back to the other (the client's 0x141fbd7a0), not the same way each time, and never far from its line.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void It_goes_to_one_side_and_the_other_and_on_the_whole_straight_on(int level)
+    {
+        if (!Ready) return;
+        var s = Fight(level, 1);
+        List<(double X, double Y)> Way(double at)
+        {
+            var way = new List<(double, double)>();
+            Use(s, at, at + 6, x: 20, monsters: 0, each: _ => { if (s.Twisters.Count > 0) way.Add((s.Twisters[^1].X, s.Twisters[^1].Y)); });
+            return way;
+        }
+        var (one, other) = (Way(1), Way(8));
+        foreach (var way in new[] { one, other })
+        {
+            double off = way.Max(p => Math.Abs(p.Y - 200));
+            Assert.InRange(off, 2, 45);
+            Assert.True(way.Zip(way.Skip(1)).All(p => p.Second.X > p.First.X), string.Join(" ", way.Where((_, k) => k % 10 == 0).Select(p => $"{p.X:0},{p.Y:0}")));
+        }
+        Assert.Contains(one.Zip(other), p => Math.Abs(p.First.Y - p.Second.Y) > 1);
+    }
+
+    // It comes back from a wall in its way and flies on for the time that is left.
+    [Fact]
+    public void A_wall_turns_it_back()
+    {
+        if (!Ready) return;
+        var s = Fight(1, 1);
+        typeof(InstanceSessionPoe2).GetField("_walkable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(s, (Func<int, int, bool>)((x, _) => x < 260));
+        double most = 0, last = 0;
+        Use(s, 1, 6, x: 20, monsters: 0, each: _ => { if (s.Twisters.Count > 0) { last = s.Twisters[0].X; most = Math.Max(most, last); } });
+        Assert.InRange(most, 250, 260);
+        Assert.True(last < 200, $"ends at {last}");
+    }
+
     // A whirlwind of so many stages stands there.
     static void Storm(InstanceSessionPoe2 s, int x, int y, int stages)
     {
@@ -32,23 +73,29 @@ public class SkillsEastTwisterPoe2Tests
     public void It_runs_for_its_time_and_hits_and_blinds_what_it_passes_once_a_second(int level)
     {
         if (!Ready) return;
-        double lasts = Data(Twister, level, 0, "base_skill_effect_duration") / 1000.0, speed = Data(Twister, level, 0, "twister_base_movement_speed");
-        var s = Fight(level, 1, (215, 200), (260, 200), (230, 230));
+        double lasts = Data(Twister, level, 0, "base_skill_effect_duration") / 1000.0, speed = 750 / 10.87;     // its Projectiles row
+        // Two rows it must cross, and one enemy it never comes to.
+        var s = Fight(level, 1, [.. Row(215), .. Row(260), (230, 250)]);
         double first = 0, last = 0, far = 0;
-        var lost = Use(s, 1, 6, x: 20, monsters: 3, each: t =>
+        var blind = new HashSet<int>();
+        var lost = Use(s, 1, 6, x: 20, monsters: 2 * Wide + 1, each: t =>
         {
+            for (int i = 0; i < 2 * Wide; i++) if (s.HasBuff(s.MonsterId(i), InstanceSessionPoe2.BlindBuff, t)) blind.Add(i);
             if (s.Twisters.Count == 0) return;
             if (first == 0) first = t;
             (last, far) = (t, s.Twisters[0].X);
         });
         Assert.InRange(last - first, lasts - 0.05, lasts + 0.05);
         Assert.InRange((far - 200) / lasts, speed * 0.97, speed * 1.03);
-        Assert.Equal([0, 1], lost.Select(l => l.Monster));   // each once: it is past them within the second
-        Assert.True(s.HasBuff(s.MonsterId(1), InstanceSessionPoe2.BlindBuff, 4));
+        Assert.Contains(lost, l => l.Monster < Wide);
+        Assert.Contains(lost, l => l.Monster is >= Wide and < 2 * Wide);
+        Assert.DoesNotContain(lost, l => l.Monster == 2 * Wide);
+        Assert.Equal(lost.Count, lost.Select(l => l.Monster).Distinct().Count());   // each once: it is past them within the second
+        Assert.Equal(lost.Select(l => l.Monster).Order(), blind.Order());
 
         // One that stands still on an enemy strikes it once a second.
         var slow = Fight(level, 1, (215, 200));
-        var hits = Use(slow, 1, 6, x: 20, monsters: 1, each: _ => { foreach (object t in (System.Collections.IList)Field(slow, "_twisters")!) (t.GetType().GetField("X")!).SetValue(t, 215.0); });
+        var hits = Use(slow, 1, 6, x: 20, monsters: 1, each: _ => { foreach (object t in (System.Collections.IList)Field(slow, "_twisters")!) { t.GetType().GetField("Rolls")!.SetValue(t, null); t.GetType().GetField("Speed")!.SetValue(t, 0.0); t.GetType().GetField("X")!.SetValue(t, 215.0); t.GetType().GetField("Y")!.SetValue(t, 200.0); } });
         double again = Data(Twister, level, 0, "twister_hit_interval_ms") / 1000.0;
         Assert.Equal((int)Math.Ceiling(lasts / again), hits.Count);
         Assert.All(hits.Zip(hits.Skip(1)), p => Assert.InRange(p.Second.At - p.First.At, again - 0.02, again + 0.05));
@@ -64,16 +111,16 @@ public class SkillsEastTwisterPoe2Tests
         double each = Data(Twister, level, 0, "twister_damage_+%_final_per_whirling_slash_stage") / 100.0;
         double Hit(int stages, int seed)
         {
-            var s = Fight(level, seed, (270, 200));
+            var s = Fight(level, seed, Row(270));
             if (stages > 0) Storm(s, 235, 200, stages);
             int most = 0;
             double life = 0;
-            var lost = Use(s, 3, 8, x: 20, monsters: 1, each: _ => most = Math.Max(most, s.Twisters.Count));
+            var lost = Use(s, 3, 8, x: 20, monsters: Wide, each: _ => most = Math.Max(most, s.Twisters.Count));
             Assert.Equal(1 + stages, most);
             if (stages > 0) Assert.Empty(s.Whirlwinds);
             life = lost[0].Life;
             // "Twisters fired at the same time can Hit the same target no more than once per second."
-            Assert.All(lost.Zip(lost.Skip(1)), p => Assert.True(p.Second.At - p.First.At > 0.98));
+            Assert.All(lost.GroupBy(l => l.Monster), g => Assert.All(g.Zip(g.Skip(1)), p => Assert.True(p.Second.At - p.First.At > 0.98)));
             return life;
         }
         double plain = Mean(k => Hit(0, k));
@@ -90,12 +137,12 @@ public class SkillsEastTwisterPoe2Tests
         double gain = Data(Twister, level, 0, "twister_gain_%_elemental_damage_of_corresponding_type") / 100.0;
         double Hit(DamageType? element, int seed)
         {
-            var s = Fight(level, seed, (270, 200));
+            var s = Fight(level, seed, Row(270));
             Storm(s, 235, 200, 1);
             object storm = ((System.Collections.IList)Field(s, "_whirlwinds")!)[0]!;
-            storm.GetType().GetField("Element")!.SetValue(storm, element);
+            if (element is { } on) ((System.Collections.IDictionary)storm.GetType().GetField("Boosts")!.GetValue(storm)!)[on] = null;
             DamageType? had = null;
-            var lost = Use(s, 3, 8, x: 20, monsters: 1, each: _ => had ??= s.Twisters.Select(t => t.Element).FirstOrDefault(e => e is not null));
+            var lost = Use(s, 3, 8, x: 20, monsters: Wide, each: _ => had ??= s.Twisters.Select(t => t.Element).FirstOrDefault(e => e is not null));
             Assert.Equal(element, had);
             return lost[0].Life;
         }
@@ -104,11 +151,26 @@ public class SkillsEastTwisterPoe2Tests
             Assert.InRange(Mean(k => Hit(element, k)) / plain, (1 + gain) * 0.93, (1 + gain) * 1.07);
     }
 
+    // KeywordPopups BloodGroundBoost: "Twister: Gains 50% of damage as extra Physical damage."
+    [Fact]
+    public void Blood_ground_gives_it_half_its_damage_as_physical()
+    {
+        if (!Ready) return;
+        double Hit(bool bloody, int seed)
+        {
+            var s = Fight(20, seed, Row(215));
+            s.GroundEffectsEnabled = true;
+            if (bloody) foreach (var _ in (IEnumerable<byte[]>)Call(s, "AddGround", new GroundSpecPoe2("Blood", 0, (203, 200), 6, 20, Hostile: true, Dot: []), 0.5)!) { }
+            return Use(s, 1, 4, x: 20, monsters: Wide)[0].Life;
+        }
+        Assert.InRange(Mean(k => Hit(true, k)) / Mean(k => Hit(false, k)), 1.42, 1.58);
+    }
+
     [Fact]
     public void Twister_has_its_levels_share()
     {
         if (!Ready) return;
-        DealsItsShare(Twister, 0, (level, k) => Use(Fight(level, k, (215, 200)), 1, 4, x: 20, monsters: 1)[0].Life);
+        DealsItsShare(Twister, 0, (level, k) => Use(Fight(level, k, Row(215)), 1, 4, x: 20, monsters: Wide)[0].Life);
     }
 
     static void Ail(InstanceSessionPoe2 s, int set, int i)

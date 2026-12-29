@@ -193,9 +193,13 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether the next quarterstaff attack is empowered by the Mantra.</summary>
     public bool MantraReady => _mantra is not null;
 
+    /// <summary>Whether the Combo that Mantra of Destruction takes counts as expended (Ailith's Chimes; <c>Game_POE2_MANTRA_COMBO=0</c>: it is only gone).</summary>
+    public static bool MantraCombo { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MANTRA_COMBO") != "0";
+
     private IEnumerable<byte[]> ChantMantra(SkillCastPoe2 cast)
     {
-        LoseCombo(cast.SkillId);
+        if (MantraCombo) ExpendCombo(cast.SkillId, cast.Now);
+        else LoseCombo(cast.SkillId);
         Schedule(CastContact(cast), t =>
         {
             if (cast.Gem is not { } gem) return [];

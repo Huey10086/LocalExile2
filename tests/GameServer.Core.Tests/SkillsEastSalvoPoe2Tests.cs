@@ -75,7 +75,7 @@ public class SkillsEastSalvoPoe2Tests
             double at = 0.02 + 2.5 * 0.75;
             Wait(s, 0.02, at);
             Assert.Equal(2, s.Seals(Skill));
-            if (fragments) Lay(s, cells, at + 60);
+            if (fragments) Lay(s, cells, at);
             return Use(s, at, at + 3, x: 25, monsters: cells.Length).Count;
         }
         (int, int) one = (225, 220), two = (225, 180), three = (245, 200), far = (225, 260);
@@ -85,10 +85,14 @@ public class SkillsEastSalvoPoe2Tests
         Assert.Equal(0, Hits(true, far));
     }
 
-    // Ice Fragments of Escape Shot at these cells.
-    static void Lay(InstanceSessionPoe2 s, (int X, int Y)[] cells, double until)
+    // Ice Fragments of Escape Shot that have landed at these cells and lie there for long.
+    static void Lay(InstanceSessionPoe2 s, (int X, int Y)[] cells, double now)
     {
-        var type = typeof(InstanceSessionPoe2).GetNestedType("FragmentGroup", System.Reflection.BindingFlags.NonPublic)!;
-        ((System.Collections.IList)Field(s, "_fragments")!).Add(Activator.CreateInstance(type, null, cells.ToList(), until)!);
+        object use = Call(s, "TriggeredUse", InstanceGemsPoe2.GemSkillId(1), PresetWorldPoe2.Gems.Triggered("EscapeShotIceFragmentPlayer")!, now)!;
+        var list = (System.Collections.IList)Field(s, "_fragments")!;
+        var group = list.GetType().GetGenericArguments()[0];
+        var flights = (System.Collections.IList)Activator.CreateInstance(group.GetProperty("Flights")!.PropertyType)!;
+        foreach (var cell in cells) flights.Add(Activator.CreateInstance(flights.GetType().GetGenericArguments()[0], cell, now));
+        list.Add(Activator.CreateInstance(group, use, flights, now + 60));
     }
 }

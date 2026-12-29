@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
     // A scene holds the player, who can neither walk nor act: no damage meanwhile, as the client's buff for it says
     // (BuffDefinitions 6 grace_period, "You can't be damaged": base_cannot_be_damaged, base_deal_no_damage). No file says
     // that the official server puts it on in this scene, and the buff is invisible, so none is sent.
-    private bool InScene(double now) => now < _sceneUntil;
+    internal bool InScene(double now) => now < _sceneUntil;
 
     private int WoundedManIndex => Array.FindIndex(_objects, Poe2WoundedMan.Is);
 
@@ -82,13 +82,18 @@ public sealed partial class InstanceSessionPoe2
         HoldWalk(now);
         yield return StunPoe2.ActorAnimation(PlayerId, (float)Poe2WoundedMan.HoldSeconds, Poe2WoundedMan.StabAnimation);
         _weaponFalls = now + Poe2WoundedMan.WeaponDropSeconds;
+        if (Poe2WoundedMan.Speaks) yield return InstanceNpcsPoe2.TextAudio(ServerObjectId(npc), Poe2WoundedMan.NpcRow, Poe2WoundedMan.StabLine);
+        if (Poe2WoundedMan.Words && _quests.FlagRow(Poe2WoundedMan.DyingWords) is not null)
+            DelayFlags([(Poe2WoundedMan.DyingWords, Poe2WoundedMan.DyingWordsSeconds)], now);
     }
 
     private IEnumerable<byte[]> WoundedManTick(double now)
     {
         if (now < _weaponFalls) return [];
         _weaponFalls = double.PositiveInfinity;
-        return DropFirstWeapon(falls: true);
+        IEnumerable<byte[]> words = Poe2WoundedMan.Speaks && WoundedManIndex is >= 0 and var man
+            ? [InstanceNpcsPoe2.TextAudio(ServerObjectId(man), Poe2WoundedMan.NpcRow, Poe2WoundedMan.LastLine, Poe2WoundedMan.LastLineDelayMs)] : [];
+        return [.. DropFirstWeapon(falls: true), .. words];
     }
 
     // On entry he is dead already and the weapon was left there.

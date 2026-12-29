@@ -9,7 +9,7 @@ public class SkillsEastWhirlwindsPoe2Tests
 {
     const string Slash = "WhirlingSlashPlayer", Lance = "WhirlwindLancePlayer";
 
-    static double Cells(int units) => units * 10 * 23 / 250.0;
+    static double Cells(int units) => units;
 
     static void Place(InstanceSessionPoe2 s, int x, int y, double now)
     {
@@ -24,18 +24,20 @@ public class SkillsEastWhirlwindsPoe2Tests
     static InstanceSessionPoe2 Slashing(int level, int seed, params Poe2Monster[] monsters) =>
         InFight(Slash, level, seed, [.. monsters.Select(m => m with { Variety = ItemWorldPoe2.ZombieBody })]);
 
-    static double Collapse(int level, int stages, int seed, bool ignited = false)
+    static void Lay(InstanceSessionPoe2 s, string ground, double at, double seconds = 5)
+    {
+        s.GroundEffectsEnabled = true;
+        foreach (var _ in (IEnumerable<byte[]>)Call(s, "AddGround", new GroundSpecPoe2(ground, 0, (200, 200), 5, seconds, Hostile: true, Dot: []), at)!) { }
+    }
+
+    static double Collapse(int level, int stages, int seed, params string[] grounds)
     {
         var s = Slashing(level, seed, Still(204, 200));
         double at = 1;
         for (int k = 0; k < stages; k++, at += 1.5) Use(s, at, at + 1.5, x: 4);
         Assert.Equal(stages, Assert.Single(s.Whirlwinds).Stages);
-        if (ignited)
-        {
-            s.GroundEffectsEnabled = true;
-            foreach (var _ in (IEnumerable<byte[]>)Call(s, "AddGround", new GroundSpecPoe2("IgnitedGround", 0, (200, 200), 5, 5, Hostile: true, Dot: []), at)!) { }
-            s.Tick(at += 0.05);
-        }
+        foreach (string ground in grounds) Lay(s, ground, at);
+        if (grounds.Length > 0) s.Tick(at += 0.05);
         int before = (int)s.MonsterLife(0);
         s.Tick(at);
         Assert.Equal(before, (int)s.MonsterLife(0));   // while its creator stays it deals nothing
@@ -56,6 +58,7 @@ public class SkillsEastWhirlwindsPoe2Tests
         Use(s, 1, 2.5, x: 4);
         var first = Assert.Single(s.Whirlwinds);
         Assert.Equal((1, Cells(18)), (first.Stages, first.Radius));
+        Assert.Single(System.Text.Json.JsonSerializer.SerializeToElement(s.Arrange("effects", 2.5).Result.Data).EnumerateArray(), e => e.GetProperty("kind").GetString() == "whirlwind");
         Assert.True(s.MonsterBlinded(0, 2.5));
         Assert.False(s.MonsterBlinded(1, 2.5));
         Assert.Equal(speed * 0.7, s.MonsterMoveSpeed(0, 2.49), 3);
@@ -85,8 +88,37 @@ public class SkillsEastWhirlwindsPoe2Tests
     public void A_whirlwind_over_ignited_ground_gains_half_its_damage_as_fire(int level)
     {
         if (!Ready) return;
-        double ratio = Mean(k => Collapse(level, 1, k, ignited: true)) / Mean(k => Collapse(level, 1, k));
+        double ratio = Mean(k => Collapse(level, 1, k, "IgnitedGround")) / Mean(k => Collapse(level, 1, k));
         Assert.InRange(ratio, 1.42, 1.58);
+    }
+
+    // KeywordPopups BloodGroundBoost: 50 % as physical; Whirlwind: "can take on all Element Types at once".
+    [Theory]
+    [InlineData(1.5, "Blood")]
+    [InlineData(2.0, "Blood", "IgnitedGround")]
+    [InlineData(2.0, "IgnitedGround", "ChilledGround")]
+    public void A_whirlwind_takes_on_blood_ground_and_every_element_at_once(double times, params string[] grounds)
+    {
+        if (!Ready) return;
+        double ratio = Mean(k => Collapse(20, 1, k, grounds)) / Mean(k => Collapse(20, 1, k));
+        Assert.InRange(ratio, times * 0.94, times * 1.06);
+    }
+
+    [Theory]
+    [InlineData("ChilledGround", "chilled")]
+    [InlineData("ShockedGround", "shocked")]
+    public void An_elemental_whirlwind_leaves_its_grounds_debuff_for_eight_seconds(string ground, string debuff)
+    {
+        if (!Ready) return;
+        var s = Slashing(20, 1, Still(204, 200), Still(260, 260));
+        Use(s, 1, 2.5, x: 4);
+        Lay(s, ground, 2.5, seconds: 0.3);
+        double t = 2.5;
+        for (; t < 4; t += 0.05) s.Tick(t);      // the ground is long gone, the whirlwind keeps the element
+        bool Has(int i, double now) => s.HasBuff(s.MonsterId(i), debuff, now);
+        Assert.True(Has(0, 4 + 6.9));
+        Assert.False(Has(0, 4 + 8.1));
+        Assert.False(Has(1, 4));
     }
 
     [Theory]
@@ -111,6 +143,30 @@ public class SkillsEastWhirlwindsPoe2Tests
         double plain = Mean(k => Enter(k, false));
         Assert.True(plain > 0);
         Assert.InRange(Mean(k => Enter(k, true)) / plain, 5.5 * 0.93, 5.5 * 1.07);   // three additional stages of 150 % each
+
+        // The three stages knock back by 10 % each on top (whirling_slash_knockback_distance_+%_final_per_stage).
+        double Pushed(bool charged)
+        {
+            var s = InFight(Lance, level, 1, Still(240, 200), Still(240, 210));
+            if (charged) s.GainCharges(ChargeTypePoe2.Frenzy, 1, 0.9);
+            Use(s, 1, 4, target: 0);
+            double from = s.MonsterCell(1, 4).Y;
+            Place(s, 238, 200, 4.01);
+            for (double t = 4.02; t < 6; t += 0.05) s.Tick(t);
+            return s.MonsterCell(1, 6).Y - from;
+        }
+        Assert.InRange(Pushed(true) / Pushed(false), 1.22, 1.38);
+
+        // The collapse reaches 3 units further than the storm (sandstorm_swipe_nova_radius_+): 21 of 18.
+        var edge = InFight(Lance, level, 1, Still(240, 200), Still(390, 390), Still(390, 380));
+        Use(edge, 1, 4, target: 0);
+        var middle = Assert.Single(edge.Whirlwinds).Cell;
+        for (int k = 1; k < 3; k++) Call(edge, "PlaceMonster", k, (middle.X, middle.Y + (k == 1 ? 19 : 24)), 4.0);
+        int full = (int)edge.MonsterLife(2);
+        Assert.Equal((true, false), (edge.MonsterInWhirlwind(0, 4) < 1, edge.MonsterInWhirlwind(1, 4) < 1));
+        Place(edge, middle.X, middle.Y, 4.01);
+        edge.Tick(4.02);
+        Assert.Equal((true, false), (edge.MonsterLife(1) < full, edge.MonsterLife(2) < full));
 
         var late = InFight(Lance, level, 1, Still(240, 200));
         Use(late, 1, 15, target: 0);

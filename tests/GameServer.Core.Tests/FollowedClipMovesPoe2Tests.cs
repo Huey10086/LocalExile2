@@ -14,8 +14,8 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     const string Wretch = "Metadata/Monsters/Wretches/StatueWretch";
     readonly bool _extras = MonsterObjectPoe2.AllowNoDataExtras;
     public FollowedClipMovesPoe2Tests() => MonsterObjectPoe2.AllowNoDataExtras = true;
-    readonly bool _straightOn = InstanceSessionPoe2.BossStraightOn;
-    public void Dispose() => (MonsterObjectPoe2.AllowNoDataExtras, InstanceSessionPoe2.BossStraightOn) = (_extras, _straightOn);
+    readonly bool _straightOn = InstanceSessionPoe2.BossStraightOn, _noGlide = InstanceSessionPoe2.BossesKeepFromGliding;
+    public void Dispose() => (MonsterObjectPoe2.AllowNoDataExtras, InstanceSessionPoe2.BossStraightOn, InstanceSessionPoe2.BossesKeepFromGliding) = (_extras, _straightOn, _noGlide);
 
     static string Table(string name) => PresetWorldPoe2.Table(name);
     static bool HasMoves => File.Exists(Table("animation-clips.json")) && File.ReadAllText(Table("animation-clips.json")).Contains("\"moves\":", StringComparison.Ordinal);
@@ -31,9 +31,9 @@ public class FollowedClipMovesPoe2Tests : IDisposable
             foreach (var move in node["rigs"]![Wretch + ".ao"]!["clips"]!["attack_01"]!["moves"]!.AsArray()) move!["path"]![1]![1] = -other;
             text = node.ToJsonString();
         }
-        var made = Poe2Monsters.InArea([new(Wretch, null, null, x, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(Wretch, null, null, x, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made with { Kit = Poe2MonsterSkills.Build(Poe2MonsterSkills.Load(Table("monster-skills.json")).Find(Wretch), made) }], random: new Random(1),
+            monsters: [made with { Kit = Poe2MonsterSkills.Build(TablesPoe2.Skills(Table("monster-skills.json")).Find(Wretch), made) }], random: new Random(1),
             walkable: walkable) { AreaPushes = false, MonsterSkillsEnabled = true, AnimationClips = Poe2AnimationClips.Parse(text) };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -88,7 +88,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_clips_move_is_where_the_client_shows_it(string name, int aimX, int aimY, double[] track)
     {
         if (!HasMoves || !File.ReadAllText(Table("animation-clips.json")).Contains("\"turns\":", StringComparison.Ordinal)) return;
-        var clip = Poe2AnimationClips.Load(Table("animation-clips.json")).ClipOf("Metadata/Monsters/GemlingPetMiniboss/GemlingPetMiniboss.ao", name)!;
+        var clip = TablesPoe2.Clips(Table("animation-clips.json")).ClipOf("Metadata/Monsters/GemlingPetMiniboss/GemlingPetMiniboss.ao", name)!;
         var run = new Poe2ClipMove(clip, ((int)track[1], (int)track[2]), (aimX, aimY), 1.15);
         double at = 0;
         for (int k = 0; k < track.Length; k += 3)
@@ -113,7 +113,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     [InlineData("VaalMonsters/ViperNapuatzi/ViperNapuatziAzmeri.ao", "spear_dash_bwd_01", 1, 4, 1, 1942, 5171, new[] { .02, 1936, 5177, .2, 1926, 5187, .37, 1917, 5196, .55, 1911, 5202, .72, 1909, 5204, .99, 1908, 5205 })]
     public void A_boss_is_where_the_client_shows_him(string ao, string name, double scale, int size, double rate, int herX, int herY, double[] track)
     {
-        if (!HasMoves || Poe2AnimationClips.Load(Table("animation-clips.json")).ClipOf("Metadata/Monsters/" + ao, name) is not { } clip) return;
+        if (!HasMoves || TablesPoe2.Clips(Table("animation-clips.json")).ClipOf("Metadata/Monsters/" + ao, name) is not { } clip) return;
         var run = new Poe2ClipMove(clip, ((int)track[1], (int)track[2]), (herX, herY), scale);
         double at = 0;
         bool Free((int X, int Y) here, (int X, int Y) there, string stops) => stops is not ("Everything" or "ObjectsOnly")
@@ -161,8 +161,8 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_melee_and_a_charge_go_where_the_client_shows_them(int skill, int sequence, int x, int y, int aimX, int aimY, double[] her, double[] track)
     {
         if (!HasRoots) return;
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
-        var run = Played(clips, Poe2Bosses.Load(Table("bosses.json")), (uint)skill, (ushort)sequence, (x, y), (aimX, aimY));
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
+        var run = Played(clips, TablesPoe2.Bosses(Table("bosses.json")), (uint)skill, (ushort)sequence, (x, y), (aimX, aimY));
         double at = 0;
         var apart = new List<double>();
         for (int k = 0; k < track.Length; k += 3)
@@ -228,6 +228,34 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         double degrees = Math.Abs(run.Facing) * 180 / Math.PI;
         Assert.InRange(degrees, Math.Min(90, turned) - 1.5, Math.Min(90, turned) + 1.5);
         Assert.Equal(wanted == 90, run.Facing > 0);
+    }
+
+    // The King in the Mists' shot (spellcast_01): its target update has 0 for its third word, so he goes for the place she had when it began, however far she
+    // has run (Follows). His end and her cell each 0.1 s of the clip, from his cell at its start; the first five recorded on the official server, 28 Dec, 1.0.1,
+    // the others in the real client on ours.
+    [Theory]
+    [InlineData(-12, -3, new[] { -31, -8, -29, -10, -27, -12, -25, -14, -23, -16, -22, -17, -21, -18, -20, -19, -19, -20, -18, -21, -18, -22, -18, -22, -17, -23 })]
+    [InlineData(11, -7, new[] { 32, -21, 32, -25, 31, -29, 29, -31, 26, -34, 25, -35, 25, -35, 25, -35, 26, -34, 29, -31, 32, -28, 35, -25, 38, -22 })]
+    [InlineData(-4, -12, new[] { -9, -28, -8, -29, -7, -30, 0, -38, 6, -44, 10, -49, 14, -53, 17, -53, 19, -51, 21, -49, 23, -48, 24, -47, 25, -46 })]
+    [InlineData(-8, -10, new[] { -26, -33, -26, -33, -24, -31, -21, -28, -18, -25, -14, -25, -10, -25, -7, -25, -3, -25, 1, -25, 5, -25, 9, -25, 12, -25 })]
+    [InlineData(13, 1, new[] { 34, 2, 36, 0, 38, -2, 39, -4, 40, -6, 38, -9, 37, -10, 36, -11, 34, -13, 32, -15, 30, -17, 28, -19, 27, -20 })]
+    [InlineData(-4, 12, new[] { -7, 20, -7, 20, -7, 20, -10, 12, -13, 3, -16, -4, -17, -7, -19, -11, -20, -14, -21, -16, -21, -18, -22, -20, -23, -22 })]
+    [InlineData(5, 12, new[] { 12, 28, 12, 35, 12, 39, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41, 12, 41 })]
+    [InlineData(1, 13, new[] { 5, 34, 9, 36, 13, 38, 15, 39, 18, 40, 19, 41, 21, 42, 23, 43, 25, 44, 25, 44, 26, 44, 26, 44, 35, 41 })]
+    [InlineData(13, 3, new[] { 46, 8, 46, 6, 49, -2, 52, -9, 53, -13, 54, -16, 56, -20, 57, -22, 58, -24, 59, -27, 59, -28, 57, -26, 55, -24 })]
+    public void The_Kings_shot_does_not_turn_after_her(int endX, int endY, int[] her)
+    {
+        var clip = new Poe2AnimationClips.Clip(1266, Moves: [new(100, 398, "Everything", [[100, 0], [398, 27.6]], Turns: true), new(833, 1033, "Everything", [[833, 0], [1033, 84.28]], Turns: true)])
+        {
+            Turns = [new(100, 371, "update", [90, 0, 0])],
+        };
+        var run = new Poe2ClipMove(clip, (0, 0), (her[0], her[1]), 1.25);
+        for (int frame = 0; frame < 76; frame++)
+        {
+            int k = Math.Min(frame / 6, her.Length / 2 - 1) * 2;
+            run.Step(1 / 60.0, (her[k], her[k + 1]), (_, _, _) => true);
+        }
+        Assert.InRange(Math.Sqrt(Math.Pow(run.Cell.X - endX, 2) + Math.Pow(run.Cell.Y - endY, 2)), 0, 1.6);
     }
 
     // A target update can name a rate for each side (32 boss clips, e.g. ArbiterOfDivinityBoss's attack_02, 90 and 360 degrees a second); its first
@@ -392,10 +420,10 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         if (!HasRoots || !InstanceSessionPoe2.AskedClips) return;
         const string id = "Metadata/Monsters/PerennialKingHumanBoss";
         const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
-        var made = Poe2Monsters.InArea([new(id, null, null, 448, 2173, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 40, Levels, []).Single();
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
+        var made = Poe2Monsters.InArea([new(id, null, null, 448, 2173, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 40, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 462, GridY: 2159, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         string? KeyOf(string skill) => (string?)typeof(InstanceSessionPoe2).GetMethod("KeyOfSkill", any)!.Invoke(session, [0, bosses.Find(id)!.Skills.Single(s => s.Id == skill), false]);
         Assert.Equal("SpellAreaOfEffect", KeyOf("SSMPerennialKingCorruptionTotem"));
         Assert.Equal("SpellAreaOfEffectCold", KeyOf("GSPerennialKingBigBeam"));
@@ -408,8 +436,8 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_charge_the_client_has_no_row_for_is_not_started()
     {
         if (!HasRoots) return;
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         var boss = bosses.Find(SiroId)!;
         var whole = BossScriptPoe2.FromData(boss);
         var (_, dropped) = Poe2ActionStart.Of(clips, boss, whole);
@@ -435,14 +463,14 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         try
         {
             File.WriteAllText(file, data.ToJsonString());
-            var bosses = Poe2Bosses.Load(Table("bosses.json"));
+            var bosses = TablesPoe2.Bosses(Table("bosses.json"));
             int index = bosses.Find(id)!.Skills.ToList().FindIndex(s => s.Id == skill);
             uint charge = ActorSkillsPoe2.FirstSkillId + (uint)index;
-            var made = Poe2Monsters.InArea([new(id, null, null, 1008, 731, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 40, Levels, []).Single();
+            var made = Poe2Monsters.InArea([new(id, null, null, 1008, 731, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 40, Levels, []).Single();
             var player = (X: 1019, Y: 720);
             var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: player.X, GridY: player.Y, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
                 monsters: [made], random: new Random(1), walkable: (x, y) => x is >= 980 and <= 1080 && y is >= 716 and <= 830)
-            { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(file) };
+            { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(file) };
             session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
             double Away(double t) => session.MonsterCell(0, t) is var (x, y) ? Math.Sqrt(Math.Pow(x - player.X, 2) + Math.Pow(y - player.Y, 2)) : 0;
             int charges = 0;
@@ -474,14 +502,14 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     {
         if (!HasRoots) return;
         const string id = "Metadata/Monsters/PrecursorReactorGuardians/Centipedes/CentipedeReactorGuardian1_";
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         if (bosses.Find(id) is not { } boss) return;
         var melees = boss.Skills.Select((s, n) => (s, n)).Where(x => x.s.Active == "melee").Select(x => ActorSkillsPoe2.FirstSkillId + (uint)x.n).ToHashSet();
-        var made = Poe2Monsters.InArea([new(id, null, null, 873, 854, 0)], Poe2Monsters.Load(Table("monster-varieties-endgame.json")), 65, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(id, null, null, 873, 854, 0)], TablesPoe2.Varieties(Table("monster-varieties-endgame.json")), 65, Levels, []).Single();
         var player = (X: 873, Y: 845);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: player.X, GridY: player.Y, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: [made], random: new Random(1), walkable: (x, y) => x is >= 773 and <= 973 && y is >= 745 and <= 945)
-        { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+        { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         var from = new List<double>();
         for (double t = 0; t < 120 && from.Count < 6; t += 1 / 30.0)
@@ -546,11 +574,15 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void The_Millers_charges_carry_their_own_speed_and_he_has_the_change_that_plays_no_clip()
     {
         if (!HasMoves) return;
-        var boss = Poe2Bosses.Load(Table("bosses.json")).Find(Act1BossScripts.Miller)!;
+        var boss = TablesPoe2.Bosses(Table("bosses.json")).Find(Act1BossScripts.Miller)!;
         Poe2Bosses.Skill Of(string id) => boss.Skills.First(s => s.Id == id);
         Assert.Equal((1600, 3520), (Poe2Bosses.ChargeMove(Of("TCSwollenMillerCharge")), Poe2Bosses.ChargeMove(Of("TCSwollenMillerChargeEnraged"))));
         Assert.Equal("change_to_stance2_immediate", Of("ChangeToStance2Immediate").Active);
-        Assert.Contains(Poe2Bosses.SkillsFor(boss, 1, null), s => s.SkillStats?.Any(x => x.Value == 3520) == true);
+        // The client takes the record's value in place of his body's: told 3520 it ran 31.7 cells a second, 16 x (1 + 0.352 + 0.65). Recorded: 48.3 to 51.3.
+        Assert.Equal((1600, 15520), (Poe2Bosses.ToldChargeMove(Of("TCSwollenMillerCharge")), Poe2Bosses.ToldChargeMove(Of("TCSwollenMillerChargeEnraged"))));
+        Assert.InRange(16 * (1 + Poe2Bosses.ToldChargeMove(Of("TCSwollenMillerChargeEnraged")) / 10000.0 + 0.65), 48.3, 51.3);
+        Assert.Contains(Poe2Bosses.SkillsFor(boss, 1, null), s => s.SkillStats?.Any(x => x.Value == 15520) == true);
+        Assert.DoesNotContain(Poe2Bosses.SkillsFor(boss, 1, null), s => s.SkillStats?.Any(x => x.Value == 3520) == true);
     }
 
     // The client's own charges of the Bloated Miller over open ground (Agents/docs/poe2-act1-bosses.md, "Live client": when his body last moved and how
@@ -564,8 +596,8 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void The_Millers_charges_stop_when_and_where_the_client_stops_them(int haste, int distance, double seconds, double apart)
     {
         if (!HasMoves) return;
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
-        var kind = Poe2Monsters.Load(Table("monster-varieties.json"))[Act1BossScripts.Miller];
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
+        var kind = TablesPoe2.Varieties(Table("monster-varieties.json"))[Act1BossScripts.Miller];
         if (clips.Played(kind.Id, "ChargeStart", 1, null, 1) is not { } start || clips.Played(kind.Id, "ChargeEnd", 1, null, 1) is not { } end) return;
         var charge = new Poe2TableCharge(clips.ClipOf(start.Ao, start.Clip), clips.ClipOf(end.Ao, end.Clip)!, (0, 0), (distance, 0),
             kind.ModelSizeMultiplier / 100.0, new(true, 1, 0, Haste: haste), own: kind.MovementSpeed);
@@ -600,10 +632,10 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_reset_ends_the_clip_that_moves_a_boss()
     {
         if (!HasRoots) return;
-        var made = Poe2Monsters.InArea([new(SiroId, null, null, 840, 722, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(SiroId, null, null, 840, 722, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 853, GridY: 708, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: [made], random: new Random(1), walkable: Arena)
-        { AreaPushes = false, BossTable = Poe2Bosses.Load(Table("bosses.json")), AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+        { AreaPushes = false, BossTable = TablesPoe2.Bosses(Table("bosses.json")), AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         object? Clip()
         {
@@ -642,9 +674,9 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     // How far client and server are apart at each of its frames.
     private static IEnumerable<double> WholeFight(bool circles, int seed)
     {
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
-        var made = Poe2Monsters.InArea([new(SiroId, null, null, 840, 722, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
+        var made = Poe2Monsters.InArea([new(SiroId, null, null, 840, 722, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 853, GridY: 708, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: [made], random: new Random(seed), walkable: Arena) { AreaPushes = false, BossTable = bosses, AnimationClips = clips };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
@@ -755,11 +787,11 @@ public class FollowedClipMovesPoe2Tests : IDisposable
 
         void Fight(int seed)
         {
-            var made = Poe2Monsters.InArea([new(SiroId, null, null, 820, 625, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+            var made = Poe2Monsters.InArea([new(SiroId, null, null, 820, 625, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
             var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 850, GridY: 660, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
                 monsters: [made], random: new Random(seed), walkable: Open)
             { AreaPushes = false,
-                BossTable = Poe2Bosses.Load(Table("bosses.json")), AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")),
+                BossTable = TablesPoe2.Bosses(Table("bosses.json")), AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")),
                 WalkArea = Poe2Pathfinder.Area.FromGrid(cells, W, H), ShotGrid = (cells, W, H), MonsterStartLine = asks,
             };
             session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
@@ -812,12 +844,12 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         bool Open(int x, int y) => x is > 5 and < 295 && y is > 5 and < 295 && !(wall && y is >= 147 and <= 152);
         var cells = new byte[W * H];
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) cells[y * W + x] = (byte)(Open(x, y) ? 5 : 0);
-        var made = Poe2Monsters.InArea([new(SiroId, null, null, 150, 158, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var made = Poe2Monsters.InArea([new(SiroId, null, null, 150, 158, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 150, GridY: 142, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: [made], random: new Random(1), walkable: Open)
         { AreaPushes = false,
-            BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")),
+            BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")),
             WalkArea = Poe2Pathfinder.Area.FromGrid(cells, W, H), ShotGrid = (cells, W, H), MonsterStartLine = true,
         };
         var own = BossScriptPoe2.FromData(bosses.Find(SiroId)!);
@@ -840,7 +872,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
 
     // Live 2026-12-26 (miller-look-base10, 48.6 on): in a corner the server's walk went nowhere and the client's went on, 12 to
     // 17 cells apart through the next action. A boss is brought to the server's cell (0x1e0) while such a walk lasts and before
-    // each action that follows a walk or another action, whether or not its clip is followed; never by a jump.
+    // each action that follows a walk or another action, whether or not its clip is followed; never by a jump. (With Game_POE2_BOSS_NO_GLIDE=0; the official server sends none.)
     [Theory]
     [InlineData("Metadata/Monsters/SwollenMiller/SwollenMillerBoss", false, false)]
     [InlineData("Metadata/Monsters/SwollenMiller/SwollenMillerBoss", true, false)]
@@ -851,10 +883,11 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_boss_is_brought_to_the_servers_cell_whatever_moved_it(string id, bool follows, bool onlyMoved)
     {
         if (!HasRoots) return;
+        InstanceSessionPoe2.BossesKeepFromGliding = false;
         InstanceSessionPoe2.BossStraightOn = false;      // (else an action out of a walk puts him there itself, as officially)
-        var made = Poe2Monsters.InArea([new(id, null, null, 230, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(id, null, null, 230, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = Poe2Bosses.Load(Table("bosses.json")), AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")), ClipMovesEnabled = follows, SettleOnlyMoved = onlyMoved };
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = TablesPoe2.Bosses(Table("bosses.json")), AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")), ClipMovesEnabled = follows, SettleOnlyMoved = onlyMoved };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         double settled = 0, moved = double.NaN;
         int actions = 0, glides = 0;
@@ -884,6 +917,36 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         Assert.True(actions > 10 && glides >= actions / (onlyMoved ? 8 : 2), $"{actions} actions, {glides} glides");
     }
 
+    // The glide after a followed clip goes into the client's first frame that begins when the clip's last move is over: the tick behind the one that ends it.
+    [Theory]
+    [InlineData("Metadata/Monsters/SwollenMiller/SwollenMillerBoss")]
+    [InlineData(SiroId)]
+    public void The_glide_after_a_clip_goes_into_the_clients_next_frame(string id)
+    {
+        if (!HasRoots) return;
+        InstanceSessionPoe2.BossesKeepFromGliding = false;
+        var made = Poe2Monsters.InArea([new(id, null, null, 215, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = TablesPoe2.Bosses(Table("bosses.json")), AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        var clock = new Poe2FrameClock(0);
+        session.FramesReach = () => clock.WorldEnd;
+        static T Of<T>(object from, string field) => (T)from.GetType().GetField(field)!.GetValue(from)!;
+        object state = ((System.Collections.IList)WornStats.Get(session, "_monsterStates")!)[0]!;
+        (object Run, double At)? over = null;
+        List<double> after = [];
+        for (double t = 0.033; t < 90; t += 0.033)
+        {
+            double begins = clock.WorldEnd;
+            var sent = session.Tick(t);
+            clock.End(t);
+            if (over is { } o && sent.Any(m => m is [0x01, 0xe0, ..]) && Of<double?>(o.Run, "SettleAt") is null) (after, over) = ([.. after, begins - o.At], null);
+            if (Of<object?>(state, "ClipMove") is { } run && !ReferenceEquals(run, over?.Run) && Of<double?>(run, "SettleAt") is not null) over = (run, t);
+        }
+        Assert.True(after.Count > 3, $"{after.Count} glides");
+        Assert.All(after, a => Assert.InRange(a, -1e-6, 0.034));
+    }
+
     // The Miller's trample hits round himself, but the client's action needs her: aimed at his own cell (live 2026-12-26,
     // miller-look-base8 11.31) he walked to his least distance from it, looked back at it and trampled away from her.
     [Fact]
@@ -891,10 +954,10 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     {
         if (!HasRoots) return;
         const string id = "Metadata/Monsters/SwollenMiller/SwollenMillerBoss";
-        var made = Poe2Monsters.InArea([new(id, null, null, 220, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var made = Poe2Monsters.InArea([new(id, null, null, 220, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         uint trample = bosses.Find(id)!.SkillId("SwollenMillerMeleeTrampleCombo")!.Value;
         int seen = 0;
@@ -936,11 +999,11 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         if (!HasMoves || !File.ReadAllText(Table("animation-clips.json")).Contains("\"turns\":", StringComparison.Ordinal)) return;
         const string id = "Metadata/Monsters/GemlingPetMiniboss/GemlingBoss";
         static bool Open(int cx, int cy) => cx is >= 778 and <= 899 && cy is >= 654 and <= 783;
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
         var clip = clips.ClipOf("Metadata/Monsters/GemlingPetMiniboss/GemlingPetMiniboss.ao", "gem_blast_combo_01")!;
-        var made = Poe2Monsters.InArea([new(id, null, null, x, y, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(id, null, null, x, y, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: herX, GridY: herY, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1), walkable: Open) { AreaPushes = false, BossTable = Poe2Bosses.Load(Table("bosses.json")), AnimationClips = clips };
+            monsters: [made], random: new Random(1), walkable: Open) { AreaPushes = false, BossTable = TablesPoe2.Bosses(Table("bosses.json")), AnimationClips = clips };
         session.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [BossMovePoe2.Line("GemlingBossGemBlastCombo", lengthCells: 60, widthCells: 20, delaySeconds: 0.5, cooldown: 100)] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         double? start = null;
@@ -995,11 +1058,11 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void No_clip_carries_a_boss_that_is_not_followed(string id, string? only, int away)
     {
         if (!HasMoves) return;
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         id = bosses.All.First(b => b.Id == id || b.Id.EndsWith("/" + id.Split('/')[^1], StringComparison.Ordinal)).Id;
-        var made = Poe2Monsters.InArea([new(id, null, null, 200 + away, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 7, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(id, null, null, 200 + away, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 7, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")), ClipMovesEnabled = false };
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")), ClipMovesEnabled = false };
         if (only is not null)
             session.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [BossMovePoe2.Line(only, lengthCells: 60, widthCells: 20, delaySeconds: 0.5, cooldown: 1)] }] });
         else
@@ -1031,11 +1094,11 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void A_boss_pushed_in_his_thrust_stays_where_the_push_put_him(bool pushes)
     {
         if (!HasMoves) return;
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         if (bosses.Find(Act1BossScripts.Geonor) is null) return;
-        var made = Poe2Monsters.InArea([new(Act1BossScripts.Geonor, null, null, 192, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 15, Levels, []).Single();
+        var made = Poe2Monsters.InArea([new(Act1BossScripts.Geonor, null, null, 192, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 15, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 211, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+            monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         session.OverrideBoss(Act1BossScripts.Geonor, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [BossMovePoe2.Line("GABaronHumanEpicThrust", lengthCells: 60, widthCells: 20, delaySeconds: 1.35, cooldown: 60)] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         double? start = null;
@@ -1072,13 +1135,13 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void The_next_move_waits_for_the_clients_action(string? what, double later)
     {
         if (!HasMoves) return;
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
         if (bosses.Find(Act1BossScripts.Geonor) is null) return;
         double Between(string? happens)
         {
-            var made = Poe2Monsters.InArea([new(Act1BossScripts.Geonor, null, null, 192, 200, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 15, Levels, []).Single();
+            var made = Poe2Monsters.InArea([new(Act1BossScripts.Geonor, null, null, 192, 200, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 15, Levels, []).Single();
             var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 211, GridY: 200, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-                monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+                monsters: [made], random: new Random(1)) { AreaPushes = false, BossTapers = false /* one blow takes him to 40 % here */, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
             BossMovePoe2[] moves = [BossMovePoe2.Line("GABaronHumanEpicThrust", lengthCells: 60, widthCells: 20, delaySeconds: 1.35, cooldown: 0.1)];
             session.OverrideBoss(Act1BossScripts.Geonor, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = moves },
                 new BossPhasePoe2("two", EnterBelow: 0.5) { Moves = moves, EnterBasicAction = BossPhasePoe2.NoBasicAction, EnterEffect = "EASBaronBossHumanShapeshiftToWolf", EnterSeconds = 2 }] });
@@ -1104,7 +1167,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
         double plain = Between(null);
         Assert.InRange(plain, 2.7, 4.5);
         if (double.IsNaN(later))
-            later = Poe2AnimationClips.Load(Table("animation-clips.json")).KeyLengthMs(Act1BossScripts.Geonor, bosses.Find(Act1BossScripts.Geonor)!.Skills.First(k => k.Id == "EASBaronBossHumanShapeshiftToWolf").Animation!)!.Value / 1000.0;
+            later = TablesPoe2.Clips(Table("animation-clips.json")).KeyLengthMs(Act1BossScripts.Geonor, bosses.Find(Act1BossScripts.Geonor)!.Skills.First(k => k.Id == "EASBaronBossHumanShapeshiftToWolf").Animation!)!.Value / 1000.0;
         // (After a phase's clip, which carries him, he is brought to the server's cell first: SettleBoss, three cells at his walk.)
         Assert.InRange(Between(what) - plain, later - 0.35, later + (what == "phase" ? 0.6 : 0.35));
     }
@@ -1117,10 +1180,10 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void The_clip_a_phase_begins_with_carries_him(string id, string? effect, string? stance, int x, int y, double least, double most)
     {
         if (!HasMoves) return;
-        var bosses = Poe2Bosses.Load(Table("bosses.json"));
-        var made = Poe2Monsters.InArea([new(id, null, null, 1892, 1818, 0)], Poe2Monsters.Load(Table("monster-varieties.json")), 15, Levels, []).Single();
+        var bosses = TablesPoe2.Bosses(Table("bosses.json"));
+        var made = Poe2Monsters.InArea([new(id, null, null, 1892, 1818, 0)], TablesPoe2.Varieties(Table("monster-varieties.json")), 15, Levels, []).Single();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: x, GridY: y, Life: 50_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            walkable: (_, _) => true, monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = Poe2AnimationClips.Load(Table("animation-clips.json")) };
+            walkable: (_, _) => true, monsters: [made], random: new Random(1)) { AreaPushes = false, BossTable = bosses, AnimationClips = TablesPoe2.Clips(Table("animation-clips.json")) };
         session.OverrideBoss(id, new BossScriptPoe2 { Immobile = true, Phases = [new BossPhasePoe2("one") { Moves = [] },
             new BossPhasePoe2("two", EnterBelow: 0.5) { Moves = [], EnterBasicAction = stance ?? BossPhasePoe2.NoBasicAction, EnterEffect = effect }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
@@ -1154,7 +1217,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
     public void Every_attack_hits_at_its_clips_own_contact()
     {
         if (!HasMoves) return;
-        var clips = Poe2AnimationClips.Load(Table("animation-clips.json"));
+        var clips = TablesPoe2.Clips(Table("animation-clips.json"));
         var raw = JsonNode.Parse(File.ReadAllText(Table("animation-clips.json")))!;
         var wrong = new List<string>();
         int timed = 0;
@@ -1172,7 +1235,7 @@ public class FollowedClipMovesPoe2Tests : IDisposable
                     wrong.Add($"{id} {effect} {t.Clip}: {t.ContactSeconds:0.000} of {t.DurationSeconds:0.000}, the clip {contact:0.000} of {length:0.000}");
             }
         }
-        foreach (var b in Poe2Bosses.Load(Table("bosses.json")).All) foreach (var s in b.Skills.Where(s => s.IsMove)) Check(b.Id, s.Effect, false);
+        foreach (var b in TablesPoe2.Bosses(Table("bosses.json")).All) foreach (var s in b.Skills.Where(s => s.IsMove)) Check(b.Id, s.Effect, false);
         foreach (var e in JsonNode.Parse(File.ReadAllText(Table("monster-skills.json")))!["monsters"]!.AsArray())
             foreach (var s in e!["skills"]!.AsArray()) Check(e["id"]!.GetValue<string>(), s!["effect"]!.GetValue<int>(), true);
         Assert.True(timed > 3000, $"{timed} timed");

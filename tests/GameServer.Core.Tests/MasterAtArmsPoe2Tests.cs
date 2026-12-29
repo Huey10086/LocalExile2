@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Master at Arms' nodes (InstanceSessionPoe2.WeaponMasteries.cs), each in play with the node and without it.</summary>
 public class MasterAtArmsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);
 

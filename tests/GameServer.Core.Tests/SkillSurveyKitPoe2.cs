@@ -63,6 +63,11 @@ public abstract class SkillSurveyKitPoe2
             Still(222, 192, Many), Still(232, 202, Many, MonsterRarity.Unique), Still(246, 198, Many)],
     };
 
+    // Bind Spectre is refused without the corpse of a monster that can be a spectre, which a dummy cannot: one lies among the dead.
+    internal static bool NeedsSpectre(Poe2Gems.Gem g) => g.Effect.Id == "BindSpectrePlayer";
+
+    internal static readonly Lazy<Poe2Monster?> SpectreCorpse = new(() => PresetWorldPoe2.Minion("Metadata/Monsters/RabidFeralDogMonster/RabidDog", 20));
+
     internal static CharacterClass ClassOf(Poe2Gems.Gem g) => (g.Weapons ?? []).FirstOrDefault() switch
     {
         6 => CharacterClass.Ranger, 18 => CharacterClass.Mercenary, 16 => CharacterClass.Monk, 17 => CharacterClass.Huntress, 26 => CharacterClass.Druid,
@@ -91,6 +96,8 @@ public abstract class SkillSurveyKitPoe2
         using var around = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var sentAll = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var monsters = Monsters(scene).Select(m => m with { Level = (byte)monsterLevel }).ToList();
+        if (scene == Scene.Dying && NeedsSpectre(gem) && SpectreCorpse.Value is { } corpse)
+            monsters[0] = corpse with { Object = corpse.Object with { GridX = monsters[0].Object.GridX, GridY = monsters[0].Object.GridY, Life = monsters[0].Object.Life } };
         double lost = 0, taken = 0;
         List<string> looks = [], hits = [];
         var lives = monsters.Select(m => (double)m.Object.Life).ToArray();
@@ -291,7 +298,7 @@ public abstract class SkillSurveyKitPoe2
     {
         static SavedGem Gem(string effect, int slot, int? socket) => new(PresetWorldPoe2.Gems.Gems.First(x => x.Effect.Id == effect).Hash, 1, slot, socket);
         bool Is(string type) => g.Effect.Types?.Contains(type) == true;
-        return Is("IsBlasphemy") ? [Gem("EnfeeblePlayer", 0, 0)] : Is("Meta") || Is("GeneratesEnergy") ? [Gem("SparkPlayer", 0, 0)]
+        return g.Effect.Id == "WeaverTrapThrowPlayer" ? [Gem("FireTrapThrowPlayer", 0, 0)] : Is("IsBlasphemy") ? [Gem("EnfeeblePlayer", 0, 0)] : Is("Meta") || Is("GeneratesEnergy") ? [Gem("SparkPlayer", 0, 0)]
             : Is("Offering") || Is("CommandsMinions") ? [Gem("SummonSkeletalSnipersPlayer", 1, null)] : [];
     }
 
@@ -299,8 +306,8 @@ public abstract class SkillSurveyKitPoe2
         .OrderBy(g => g.CraftingLevel).ThenBy(g => g.Row)];
 
     // The skills whose use the server does not answer: this list may only become shorter (Agents/docs/poe2-skill-survey.md).
-    // Detonate: rightly, no trap is armed here. Echoing Strikes: refused until it is built, its plain action ended the client.
-    internal static readonly string[] Refused = ["Detonate", "Echoing Strikes"];
+    // Detonate: rightly, no trap is armed here.
+    internal static readonly string[] Refused = ["Detonate"];
 
     // ---- EchoingCryPoe2Tests ----
 
@@ -437,10 +444,11 @@ public abstract class SkillSurveyKitPoe2
     // The player walks so many cells along x and stands; the time after it.
     internal static double WalkBy(InstanceSessionPoe2 s, int cells, double at)
     {
-        double from = s.PlayerCellAt(at).X;
         s.Handle(HeldSkillsPoe2Tests.Move(Math.Sign(cells), 0), at);
-        double t = at;
-        while (Math.Abs(s.PlayerCellAt(t).X - from) < Math.Abs(cells)) { t += 0.01; s.Tick(t); }
+        double from = s.Walk.PeekPosition(at).Position.X, t = at;
+        // She walks on for a beat after the key is let go (DirectionWalk.StopOnTheBeat), and that way counts: so it is let go a beat before the last cell.
+        double after = InstanceSessionPoe2.StopWalksOn ? s.Walk.Speed * InstanceSessionPoe2.FrameMs / 1000.0 : 0;
+        while (Math.Abs(s.Walk.PeekPosition(t).Position.X - from) + after < Math.Abs(cells)) { t += 0.01; s.Tick(t); }
         s.Handle(HeldSkillsPoe2Tests.Move(0, 0), t);
         return t + 0.05;
     }
@@ -621,7 +629,7 @@ public abstract class SkillSurveyKitPoe2
 
     // ---- SupportHitsPoe2Tests ----
 
-    internal static bool HitSupports => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    internal static bool HitSupports => PresetWorldPoe2.Ready;
     internal static Poe2Gems.Gem GemNamed(string name) => PresetWorldPoe2.Gems.Gems.First(g => g.Name == name);
 
     // The player with the skill, its weapon and the support, a monster beside it.
@@ -965,6 +973,9 @@ public abstract class SkillSurveyKitPoe2
     }
 
     // ---- TimingSupportsPoe2Tests ----
+
+    // How much longer than its weapon's attack Snipe's clip lasts, by the gem's data: its multiplier over its own attack speed.
+    internal static double SnipeStretch => GemNamed("Snipe").Effect.Sets![0].Stats["skill_animation_duration_multiplier_override"] / ((100 + GemNamed("Snipe").Levels[0].Combat!.AttackSpeed) / 100.0);
 
     // Snipe held from `at` and let go within its window, or before it: what the monster lost, and how long the window was.
     internal static (double Lost, double Window) Snipe(InstanceSessionPoe2 s, double at, bool perfect)

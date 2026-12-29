@@ -1,3 +1,4 @@
 [
-  {"case": "Despair 17, Incessant Cacophony", "quantity": "seconds", "reason": "its curses never expire (curses_never_expire), which PoB leaves out of the duration; the bench watches a curse for 25 s"}
+  {"case": "Despair 17, Incessant Cacophony", "quantity": "seconds", "reason": "its curses never expire (curses_never_expire), which PoB leaves out of the duration; the bench watches a curse for 25 s"},
+  {"case": "guide lich-a Lv (65|95): Soul Extraction", "quantity": "dot", "reason": "Burgeon II, 20 % more damage for each second of the channel, up to 40 %: PoB counts it only for a channelling time set in its options and has none here; the bench measures the first five seconds of the channel, in which it rises"}
 ]

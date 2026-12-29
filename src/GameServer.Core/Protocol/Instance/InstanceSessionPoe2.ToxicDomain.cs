@@ -21,6 +21,9 @@ public sealed partial class InstanceSessionPoe2
     private ToxicBloom? _bloom;
     private bool _inBloom;
 
+    /// <summary>Whether every Plant skill used in the bloom is Overgrown (NotePlantUse), not the pustules alone: on unless <c>Game_POE2_BLOOM_OVERGROWS=0</c>.</summary>
+    public static bool BloomOvergrows { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BLOOM_OVERGROWS") != "0";
+
     /// <summary>Whether the player stands in its Toxic Bloom.</summary>
     public bool InToxicBloom { get { lock (_lock) return _inBloom; } }
 

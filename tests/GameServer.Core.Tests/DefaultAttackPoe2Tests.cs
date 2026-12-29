@@ -42,10 +42,13 @@ public class DefaultAttackPoe2Tests
     {
         if (!Ready) return;
         var s = Hands(0.5, 0, [.. hands.Select(h => h == 3 ? "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1" : h == 12 ? Shield : Base(h))]);
+        // The bench gives its first records without the gems; the server's are of the character's level from the start.
+        _ = ((IEnumerable<byte[]>)WornStats.Call(s, "PassiveSkillRecordsChanged")!).ToList();
         var record = s.PlayerSkills.Single(k => k.Id == (hands.Length == 0 ? Punch : Own));
         var gem = Gem(effect);
         var level = gem.Levels.Single(l => l.EffectsPerLevelRow == record.EffectsPerLevelRow);
-        Assert.Equal(1, level.GemLevel);
+        // The level a character of 90 or more has it at, by its required levels.
+        Assert.Equal(gem.RequiredLevels.Max(r => r.GemLevel), level.GemLevel);
         // The client reads one more reference for each further stat set.
         Assert.Equal(level.StatSetRows.Skip(1), record.AdditionalStatSetRows ?? []);
     }
@@ -82,15 +85,17 @@ public class DefaultAttackPoe2Tests
         if (!Ready) return;
         foreach (uint skill in (uint[])[Own, Punch])
             foreach (bool aimed in (bool[])[true, false])
-                foreach (var (roll, expected) in ((double, int)[])[(0, least), (0.999, most)])
+                foreach (var (roll, weapon) in ((double, int)[])[(0, least), (0.999, most)])
                 {
+                    // Times what the attack deals of the weapon and the added damage at the character's level.
+                    double expected = weapon * PlainAttackPoe2.Share("Melee1HMacePlayer", 90);
                     double One(int melee, int strike)
                     {
                         var s = Hands(roll, 100, wear);
                         s.BonusPlayerStats["melee_damage_+%"] = melee;
                         s.BonusPlayerStats["non_skill_base_all_damage_%_to_gain_as_fire_with_strike_skills"] = strike;
                         var lost = Hits(s, 1, 2, 1, aim: aimed ? null : (3, 0), target: aimed ? 0 : null, skill: skill);
-                        Assert.All(lost.Skip(1), burn => Assert.True(strike > 0 && burn.Life < 10, $"{burn}"));      // what the fire ignites
+                        Assert.All(lost.Skip(1), burn => Assert.True(strike > 0 && burn.Life < 10 * PlainAttackPoe2.Share("Melee1HMacePlayer", 90), $"{burn}"));      // what the fire ignites
                         return lost[0].Life;
                     }
                     Near(expected, One(100, 50));

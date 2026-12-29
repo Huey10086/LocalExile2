@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Disciple of Varashta's djinns and Corpse Beetles (InstanceSessionPoe2.Djinns.cs), each in play with the node and without it.</summary>
 public class DjinnPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
     const int Navira = 32705, Kelari = 13289, Ruzhan = 34207, Fracturing = 10561, Well = 43426, Oasis = 45602, Deception = 23265, Judgement = 25653,
         Malediction = 36109, Gambit = 64591, Reckoning = 25683, Fury = 14131, Many = 100_000_000;
     const string Bubble = "CommandWaterDjinnBubblePlayer", Bomb = "CommandFireDjinnLivingBombPlayer", Knives = "CommandSandDjinnKnifeThrowPlayer",

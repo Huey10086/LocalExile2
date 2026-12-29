@@ -153,7 +153,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (_monsterLife[i] <= 0 || !BreaksIceCrystals(_monsters[i].Variety?.Pushiness ?? 0)) continue;
                 var cell = _monsterStates[i].Walk.KnownCell(now);
-                if (cell == _monsterStates[i].Walk.KnownCell(now - 0.1) || !Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)CrystalSize))) continue;
+                if (!_monsterStates[i].Walk.UnderWay(now) || !Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)CrystalSize))) continue;
                 sent.AddRange(BreakCrystal(o, false, now, byMonster: true));
                 break;
             }

@@ -11,7 +11,7 @@ public class QuiverPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, Weapon1 = 3, Offhand1 = 4, Weapon2 = 15, Offhand2 = 16;
-    static readonly uint MainHandKey = GameServer.Core.Protocol.Poe2Build.Stat(17233), OffHandKey = GameServer.Core.Protocol.Poe2Build.Stat(17234);
+    static readonly uint MainHandKey = 17234u, OffHandKey = 17235u;
 
     /// <summary>What every update of the sheet ends with for a character with nothing in its hands: main_hand_wieldable_type
     /// and off_hand_wieldable_type 0.</summary>

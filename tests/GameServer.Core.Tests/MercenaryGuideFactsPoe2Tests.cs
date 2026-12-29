@@ -29,6 +29,11 @@ public class MercenaryGuideFactsPoe2Tests
         return s;
     }
 
+    static double FromTheEnemy((int X, int Y) bolt) => Math.Sqrt(Math.Pow(bolt.X - 220, 2) + Math.Pow(bolt.Y - 200, 2));
+
+    static double Radius(string effect, int level) => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect) is var g
+        ? Enumerable.Range(0, g.Effect.Sets!.Count).Max(k => g.Effect.Stat(g.At(level)!.Combat, k, "active_skill_base_area_of_effect_radius")) : 0;
+
     // "Detonator Skills will cause these bolts to explode": the grenade of Mortar Cannon too, while the player does nothing.
     [Theory]
     [InlineData(1)]
@@ -36,16 +41,18 @@ public class MercenaryGuideFactsPoe2Tests
     public void A_mortar_cannons_explosive_grenade_sets_the_bolts_off(int level)
     {
         if (!Ready || !HasBolts) return;
+        double reach = Radius("ExplosiveGrenadePlayer", level);
         int Left(string grenade)
         {
             var s = Lodged("MetaMortarCannonPlayer", level, grenade, Still(220, 200));
             Use(s, 3, 4, x: 8, y: 8, skill: Second);
             Assert.Single(s.MinionIds);
             To(s, 4, 11.5);
+            if (grenade == "ExplosiveGrenadePlayer") Assert.DoesNotContain(s.LodgedBolts, b => FromTheEnemy(b.Cell) <= reach);
             return s.LodgedBolts.Count;
         }
-        // Three bolts lie apart, and the grenade of level 1 does not reach the last of them.
-        Assert.InRange(Left("ExplosiveGrenadePlayer"), 0, level == 1 ? 1 : 0);
+        // Three bolts lie apart, 0, 20.1 and 28.9 cells from the enemy that it shoots at; the grenade reaches 20 cells at level 1 and 24 at level 20.
+        Assert.InRange(Left("ExplosiveGrenadePlayer"), 0, level == 1 ? 2 : 1);
         Assert.Equal(3, Left("FlashGrenadePlayer"));     // which is no Detonator
     }
 
@@ -55,14 +62,17 @@ public class MercenaryGuideFactsPoe2Tests
     public void A_mirages_explosive_shot_sets_the_bolts_off(int level)
     {
         if (!Ready || !HasBolts) return;
+        double reach = level == 1 ? 24 : 30;     // MercenaryTextPoe2Tests has it from the data
         int Left(string shot)
         {
             var s = Lodged("MetaMirageArcherPlayer", level, shot, Still(220, 200));
             s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.DodgeRollId, -3, 0), 3.5);
             To(s, 3.56, 8);
+            if (shot == "ExplosiveShotAmmoPlayer") Assert.DoesNotContain(s.LodgedBolts, b => FromTheEnemy(b.Cell) <= reach);
             return s.LodgedBolts.Count;
         }
-        Assert.Equal((0, 3), (Left("ExplosiveShotAmmoPlayer"), Left("RapidShotAmmoPlayer")));
+        Assert.InRange(Left("ExplosiveShotAmmoPlayer"), 0, 2);
+        Assert.Equal(3, Left("RapidShotAmmoPlayer"));
     }
 
     // The one spell that is a Detonator.

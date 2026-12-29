@@ -80,6 +80,45 @@ public class GemGloryPoe2Tests
         Assert.Contains(Run(s, 1, 1.5), m => m.Message.Length == told.Length && m.Message.AsSpan(0, told.Length - 4).SequenceEqual(told.AsSpan(0, told.Length - 4)));
     }
 
+    // The client asks for the Glory once it has read the action's whole frame, and drops the action when it is spent there or was never told.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_frame_of_an_action_tells_the_glory_it_needs_and_not_what_it_spent(bool begunByTick)
+    {
+        if (!Ready) return;
+        var s = Fight("HammerOfTheGodsPlayer", 1, [Still(215, 200)]);
+        for (double t = 0.5; t < 1; t += 0.02) s.Tick(t);                       // told: 0
+        int? Told(IEnumerable<byte[]> sent)
+        {
+            byte[] like = InstanceTasksPoe2.SetGlory(s.PlayerId, Slot(), 0, false);
+            return sent.LastOrDefault(m => m.Length == like.Length && m.AsSpan(0, like.Length - 8).SequenceEqual(like.AsSpan(0, like.Length - 8))) is { } told
+                ? BitConverter.ToInt32(told, told.Length - 8) : null;
+        }
+        bool Starts(IEnumerable<byte[]> sent) => sent.Any(m => m[0] == InstanceSkillsPoe2.ActionStartedId >> 8 && m[1] == (InstanceSkillsPoe2.ActionStartedId & 0xff));
+        s.FillGlory(1);
+        IReadOnlyList<byte[]> frame;
+        double at = 1;
+        if (begunByTick)
+        {
+            Assert.True(Starts(s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.WeaponAttackId, 15, 0), at)));
+            s.Handle(Convert.FromHexString("01AC00"), at + 0.01);
+            double free = at + s.LastPlayerAction!.Value.Seconds;                // the use waits behind the swing
+            for (at += 0.02; at < free - 0.2; at += 0.02) s.Tick(at);
+            Assert.False(Starts(s.Handle(PresetWorldPoe2.UseAt(Slot(), 15, 0), at)));
+            do frame = s.Tick(at += 0.02); while (!Starts(frame) && at < 4);
+            Assert.NotEqual(0, Told(frame) ?? 2000);
+        }
+        else
+        {
+            frame = s.Handle(PresetWorldPoe2.UseAt(Slot(), 15, 0), at);
+            Assert.Equal(2000, Told(frame));
+        }
+        Assert.True(Starts(frame));
+        Assert.Equal(0, s.GloryOf("HammerOfTheGodsPlayer"));
+        Assert.Equal(0, Told(s.Tick(at + 0.02)));                                // the next one
+    }
+
     [Fact]
     public void A_skill_that_needs_none_is_never_refused()
     {

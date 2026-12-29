@@ -98,17 +98,17 @@ public class MercenaryTextPoe2Tests
     [InlineData("ToxicGrenadePlayer", 12, 86)]
     [InlineData("ShockGrenadePlayer", 10, 73)]
     [InlineData("ClusterGrenadePlayer", 14, 99)]
-    [InlineData("ArmourPiercingBoltsAmmoPlayer", 2, 17, 1, 7)]
-    [InlineData("FragmentationRoundsAmmoPlayer", 6, 47, 6, 42)]
+    [InlineData("ArmourPiercingBoltsAmmoPlayer", 1, 7)]
+    [InlineData("FragmentationRoundsAmmoPlayer", 6, 42)]
     [InlineData("PermafrostBoltsAmmoPlayer", 6, 44)]
     [InlineData("IncendiaryShotAmmoPlayer", 5, 38)]
     [InlineData("HighVelocityRoundsAmmoPlayer", 7, 53)]
-    [InlineData("RapidShotAmmoPlayer", 1, 10, 1, 5)]
-    [InlineData("IceShardsAmmoPlayer", 1, 9, 1, 6)]
-    [InlineData("GalvanicRoundsAmmoPlayer", 2, 18, 1, 7)]
+    [InlineData("RapidShotAmmoPlayer", 1, 5)]
+    [InlineData("IceShardsAmmoPlayer", 1, 6)]
+    [InlineData("GalvanicRoundsAmmoPlayer", 1, 7)]
     [InlineData("ExplosiveShotAmmoPlayer", 9, 64)]
     [InlineData("GlacialBoltAmmoPlayer", 7, 49)]
-    [InlineData("ShockburstShardsAmmoPlayer", 6, 44, 6, 35)]
+    [InlineData("ShockburstShardsAmmoPlayer", 6, 35)]
     [InlineData("HailstormRoundsAmmoPlayer", 24, 163)]
     [InlineData("StormblastBoltsAmmoPlayer", 7, 53)]
     [InlineData("SiegeCascadeAmmoPlayer", 12, 81)]
@@ -116,10 +116,9 @@ public class MercenaryTextPoe2Tests
     [InlineData("EmergencyReloadPlayer", 12, 82)]
     [InlineData("ArtilleryBallistaPlayer", 14, 95)]
     [InlineData("SiegeBallistaPlayer", 18, 121)]
-    public void A_use_costs_the_texts_mana(string gem, int first, int last, int first101 = 0, int last101 = 0)
+    public void A_use_costs_the_texts_mana(string gem, int first, int last)
     {
         if (!Ready || !HasBolts) return;
-        if (last101 > 0) (first, last) = ClientNumbers.By((first, last), (first101, last101));
         foreach (var (level, cost) in new[] { (1, first), (20, last) })
         {
             var s = World(gem, level, 1, Still(390, 390));
@@ -171,8 +170,8 @@ public class MercenaryTextPoe2Tests
         if (!Ready || !HasBolts) return;
         foreach (var (level, radius) in new[] { (1, first), (20, last) })
         {
-            // Ten units are a metre, a cell is 0.92 of a unit wide: one enemy well inside, one outside.
-            int cells = (int)(radius * 0.92);
+            // One enemy just inside, one outside.
+            int cells = radius;
             var hits = Fire(gem, level, 1, 6, 20, Still(220, 200 + cells - 1), Still(220, 200 - cells - 6));
             Assert.Equal([0], hits.Select(h => h.Monster).Distinct());
         }
@@ -425,11 +424,13 @@ public class MercenaryTextPoe2Tests
         // The final enemy takes each bolt that reaches it, the one behind it each cone: as much.
         Poe2Monster[] row = [.. Enumerable.Range(0, pierced + 2).Select(i => Still(204 + 4 * i, 200))];
         double final = 0, behind = 0;
+        int cones = 0;
         for (int seed = 1; seed <= 60; seed++)
             foreach (var l in Fire(gem, level, seed, 3, 4, row))
                 if (l.Monster == pierced) final += l.Life;
-                else if (l.Monster == pierced + 1) behind += l.Life;
-        Assert.InRange(behind / final, 0.88, 1.12);
+                else if (l.Monster == pierced + 1) (behind, cones) = (behind + l.Life, cones + 1);
+        // The bolts that reach it together are one hit, the cones one each: each of a hit's two types is rounded down, under two points a cone.
+        Assert.InRange(behind, 0.88 * final - 2 * cones, 1.12 * final + 2 * cones);
     }
 
     [Theory]
@@ -594,7 +595,6 @@ public class MercenaryTextPoe2Tests
     public void The_shatter_is_cold_reaches_two_metres_and_never_freezes(int level)
     {
         if (!Ready || !HasBolts) return;
-        // 20 units are 18.4 cells.
         int most = (int)(Crossbow.Most * (level == 1 ? 3.5 : 14.29));
         InstanceSessionPoe2 s = null!;
         int life = 0;

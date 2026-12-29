@@ -114,7 +114,7 @@ public sealed partial class InstanceSessionPoe2
         {
             double share = Math.Clamp(patterns[k].Keys[^1][0], 0, 1);
             var at = PlayerMoveEnd(from, way, WhirlCells * share);
-            _skillHits.Add(new(swing + seconds * share, at, null, StrikeRadius + AreaSlack, true, min, max, stun, glides ? null : at, 0, Use: use, Set: 0,
+            _skillHits.Add(new(swing + seconds * share, at, null, StrikeRadius + StrikeSlack, true, min, max, stun, glides ? null : at, 0, Use: use, Set: 0,
                 Swing: new([patterns[k]], use.Weapon.Range, way)) { Strikes = glides ? stands => stands : null, Pattern = new(lists[k], lists[Math.Max(0, k - patterns[k].Excludes)..k]) });
         }
         if (glides) return true;
@@ -239,7 +239,7 @@ public sealed partial class InstanceSessionPoe2
                 struck[next] = struck.GetValueOrDefault(next) + 1;
                 var cell = MonsterCell(next, t);
                 CarryPlayer(use.Way, DashEnd(from, cell, use), t);
-                _skillHits.Add(new(t + each * share, cell, next, StrikeRadius + AreaSlack, true, min, max, stun, null, reach, Use: use, Set: 0));
+                _skillHits.Add(new(t + each * share, cell, next, StrikeRadius + StrikeSlack, true, min, max, stun, null, reach, Use: use, Set: 0));
             }, cancellable: true);
         return more * each;
     }

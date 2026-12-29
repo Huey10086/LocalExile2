@@ -108,6 +108,7 @@ public sealed partial class InstanceSessionPoe2
         if (GemOf(skillId)?.Gem.Is("Plant") != true || _spellChannel?.SkillId == skillId) return;   // a channel goes on as it began
         _overgrownUse = BagStat(OvergrowsNext) != 0 && _manaForPlants >= OvergrowMana ? skillId : 0;
         if (_overgrownUse != 0) _manaForPlants = 0;
+        else if (BloomOvergrows && _inBloom) _overgrownUse = skillId;
     }
 
     // Whether what a skill's last use grows is Overgrown from the start.

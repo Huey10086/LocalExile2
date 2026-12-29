@@ -8,17 +8,17 @@ namespace GameServer.Core.Tests;
 public class ProtocolAuditPoe2Tests
 {
     static IReadOnlyList<string> SplitWire(string hex, out int rest) =>
-        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client055f).Select(Convert.ToHexString)];
+        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client).Select(Convert.ToHexString)];
 
     // ---- C→S: the Genesis Tree's requests ----
 
     [Fact]
-    public void The_genesis_trees_allocate_and_refund_are_wire_0x364_and_0x365()
+    public void The_genesis_trees_allocate_and_refund_are_wire_0x392_and_0x393()
     {
-        // 0x1409a5390 sends wire 0x364 with 0x46's class (u8 route, u16, u16) and wire 0x365 with 0x47's (u8 route, u16).
-        var ids = Poe2WireIds.Client055f;
-        Assert.Equal(0x364, ids.ToWire(InstancePassivesPoe2.GenesisAllocateId));
-        Assert.Equal(0x365, ids.ToWire(InstancePassivesPoe2.GenesisRefundId));
+        // 0x1409a5390 sends the first with 0x46's class (u8 route, u16, u16) and the second with 0x47's (u8 route, u16).
+        var ids = Poe2WireIds.Client;
+        Assert.Equal(0x392, ids.ToWire(InstancePassivesPoe2.GenesisAllocateId));
+        Assert.Equal(0x393, ids.ToWire(InstancePassivesPoe2.GenesisRefundId));
         Assert.Equal(7, InstancePassivesPoe2.OtherAllocateLength);
         Assert.Equal(5, InstancePassivesPoe2.OtherRefundLength);
     }
@@ -26,17 +26,17 @@ public class ProtocolAuditPoe2Tests
     [Fact]
     public void An_allocate_then_a_refund_then_a_heartbeat_split_at_their_own_lengths()
     {
-        var messages = SplitWire("036400" + "3455" + "66B9" + "036500" + "3455" + "001C00ABA73B2B", out int rest);
+        var messages = SplitWire("039200" + "3455" + "66B9" + "039300" + "3455" + "002100ABA73B2B", out int rest);
 
         Assert.Equal(["0361003455" + "66B9", "0362003455", "001C00ABA73B2B"], messages);
         Assert.Equal(19, rest);
     }
 
     [Fact]
-    public void Wire_0x363_has_no_client_builder_and_is_not_framed()
+    public void Wire_0x391_has_no_client_builder_and_is_not_framed()
     {
-        // Before wave 93 code 0x360 (wire 0x363) was framed as the 7-byte allocate; the client never sends it.
-        Assert.Empty(SplitWire("036300345566B9", out int rest));
+        // Before wave 93 code 0x360 was framed as the 7-byte allocate; the client never sends it.
+        Assert.Empty(SplitWire("039100345566B9", out int rest));
         Assert.Equal(0, rest);
     }
 
@@ -87,7 +87,7 @@ public class ProtocolAuditPoe2Tests
     public void An_actor_animation_is_a_u32_then_a_u16()
     {
         // 0x1fc, reader 0x141f796c0: header, u32, u16.
-        Assert.Equal(Poe2Build.Is100 ? 20 : 19, StunPoe2.ActorAnimation(0x1000, 0.4f, StunPoe2.TakeHitAnimation).Length);
+        Assert.Equal(20, StunPoe2.ActorAnimation(0x1000, 0.4f, StunPoe2.TakeHitAnimation).Length);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class ProtocolAuditPoe2Tests
         byte[] m = InstanceBuffsPoe2.AddBuff(0x1000, 7, 9, seconds: 2f, rate: 1f, stacks: 3);
         string tail = Convert.ToHexString(m, 13, m.Length - 13);
 
-        Assert.Equal("0007" + "0009" + "00000000" + "0000" + (Poe2Build.Is100 ? "0000" : "") + "0086" + "40000000" + "3F800000" + "0003" + "00000000", tail);
+        Assert.Equal("0007" + "0009" + "00000000" + "0000" + "0000" + "0086" + "40000000" + "3F800000" + "0003" + "00000000", tail);
     }
 
     [Fact]

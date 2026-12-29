@@ -128,10 +128,10 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    // A minion with so many casts begins one: after the last it disperses.
+    // A minion with so many casts begins one: after the last it disperses, once that has struck.
     private static void CountCast(Minion m)
     {
-        if (m.CastsLeft > 0 && --m.CastsLeft == 0) m.Expires = Math.Min(m.Expires, Math.Max(m.FreeAt, (m.Hit ?? m.FreeAt) + 0.1));
+        if (m.CastsLeft > 0 && --m.CastsLeft == 0) (m.Expires, m.LastCast) = (Math.Min(m.Expires, Math.Max(m.FreeAt, m.Hit ?? m.FreeAt)), true);
     }
 
     // ---- Skyfall ----

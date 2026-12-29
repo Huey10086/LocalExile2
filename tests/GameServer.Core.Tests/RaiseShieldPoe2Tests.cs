@@ -135,7 +135,7 @@ public class RaiseShieldPoe2Tests
     // ---- Turning, walking and the gem tab (client 1.0.1, read statically) ----
 
     const uint Player = 0x42;
-    static bool Checked => Poe2Build.Is101;   // the record's stats, the orientation message and the nested gem are read on 1.0.1 only
+    static bool Checked => true;   // the record's stats, the orientation message and the nested gem are read on 1.0.1 only
 
     static byte[] ReAim(int x, int y) => new LoginWriter().U16(0x1a8).U8(0).U32((uint)x).U32((uint)y).U32(Grant).ToArray();
     static byte[] ReAimAt(uint monster) => new LoginWriter().U16(0x1aa).U8(0).U32(monster).U32(Grant).ToArray();
@@ -170,7 +170,7 @@ public class RaiseShieldPoe2Tests
         Assert.Equal(((float)Math.PI, 0), Read(0, 3));
         Assert.Equal(((float)(1.5 * Math.PI), 0), Read(-3, 0));
         Assert.Equal(((float)(1.75 * Math.PI), 0), Read(-3, -3));                                        // never negative
-        Assert.Equal(0x1f4, Poe2WireIds.Client101.ToWire(InstanceMovementPoe2.OrientationId));
+        Assert.Equal(0x1f4, Poe2WireIds.Client.ToWire(InstanceMovementPoe2.OrientationId));
 
         static (float, int) Read(int dx, int dy)
         {
@@ -184,11 +184,11 @@ public class RaiseShieldPoe2Tests
     {
         if (!Checked) return;
         var stats = Assert.Single(World(Shield).PlayerSkills, s => s.Id == Grant).RecordStats!;
-        Assert.Contains((Poe2Build.Stat(0x4615), 1), stats);         // can_perform_skill_while_moving
-        Assert.Contains((Poe2Build.Stat(0x460e), -50), stats);       // movement_speed_+%_final_while_performing_action
-        Assert.Contains((Poe2Build.Stat(0x4650), 160), stats);       // its acceleration per second
-        if (Poe2Build.Is101) Assert.Contains((Poe2Build.Stat(0x45a8), 100), stats);       // the turn's duration
-        Assert.DoesNotContain(stats, e => e.Key == Poe2Build.Stat(0x4d0b));
+        Assert.Contains((0x4616u, 1), stats);         // can_perform_skill_while_moving
+        Assert.Contains((0x460fu, -50), stats);       // movement_speed_+%_final_while_performing_action
+        Assert.Contains((0x4651u, 160), stats);       // its acceleration per second
+        Assert.Contains((0x45a9u, 100), stats);       // the turn's duration
+        Assert.DoesNotContain(stats, e => e.Key == 0x4d0du);
         Assert.Equal(stats.Count, stats.Select(e => e.Key).Distinct().Count());
     }
 

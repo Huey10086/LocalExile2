@@ -7,8 +7,12 @@ using static GameServer.Core.Tests.SkillsEastWorldPoe2;
 namespace GameServer.Core.Tests;
 
 /// <summary>An arrow meets a rod, a crystal of ice or a tornado in its way when it touches it, not at the next beat (InstanceSessionPoe2.FrameSync.cs).</summary>
-public class ArrowMeetsObjectPoe2Tests(ITestOutputHelper output)
+[Collection(SharedState.Name)]
+public sealed class ArrowMeetsObjectPoe2Tests(ITestOutputHelper output) : IDisposable
 {
+    readonly bool _onBeats = InstanceSessionPoe2.ArrowsOnBeats;
+    public void Dispose() => InstanceSessionPoe2.ArrowsOnBeats = _onBeats;
+
     const double Beat = InstanceSessionPoe2.FrameMs / 1000.0, Shot = 4;
     const string Arrow = "LightningArrowPlayer";
 
@@ -49,7 +53,8 @@ public class ArrowMeetsObjectPoe2Tests(ITestOutputHelper output)
     [InlineData("TornadoShotPlayer")]
     public void An_arrow_meets_what_stands_in_its_way_when_it_touches_it(string placed)
     {
-        if (!Ready || !Protocol.Poe2Build.Is100) return;
+        if (!Ready) return;
+        InstanceSessionPoe2.ArrowsOnBeats = false;
         double touch = Assert.NotNull(Ends(placed, 0, gateway: false));
         var late = new List<double>();
         foreach (double phase in new[] { 0.001, 0.008, 0.015, 0.022, 0.029 })

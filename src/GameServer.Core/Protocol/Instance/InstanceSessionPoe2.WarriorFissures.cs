@@ -48,7 +48,7 @@ public sealed partial class InstanceSessionPoe2
         AreaCells(use.Value(set, "active_skill_base_area_of_effect_radius") is > 0 and var own ? own : FissureHalfWidth) * use.Modifiers.RadiusMultiplier;
 
     // One use's fissure: its lines, and until when it stays.
-    private sealed class FissureOf(AttackUse use, double until)
+    internal sealed class FissureOf(AttackUse use, double until)
     {
         public readonly AttackUse Use = use;
         public double Until = until;
@@ -61,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A line something runs along, from Origin (cells from its start) to both ends.
-    private sealed record FissureLine(double X, double Y, double Ux, double Uy, double Length)
+    internal sealed record FissureLine(double X, double Y, double Ux, double Uy, double Length)
     {
         public (int X, int Y) At(double cells) => ((int)Math.Round(X + Ux * cells), (int)Math.Round(Y + Uy * cells));
     }
@@ -80,7 +80,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private readonly List<FissureRun> _fissureRuns = [];
-    private readonly List<FissureOf> _moltenFissures = [];
+    internal readonly List<FissureOf> _moltenFissures = [];
     internal readonly List<(AttackUse Use, (int X, int Y) At, double Until)> _pillars = [];
 
     /// <summary>The Molten Fissures and the Earthen pillars that stand.</summary>
@@ -113,7 +113,7 @@ public sealed partial class InstanceSessionPoe2
         return own + chance / 100 + (chance % 100 > mt.Range(0, 99) ? 1 : 0);
     }
 
-    private List<(double Share, double Angle)> BranchesOf(AttackUse use) => FissureBranches(BranchCount(use.Value(0, "number_of_branching_fissures"),
+    private List<(double Share, double Angle)> BranchesOf(AttackUse use) => FissureBranches(BranchCount(use.Value(0, "number_of_branching_fissures") + OvergrownBranches(use),
         use.Value(0, Poe2PassiveStats.FissureBranch) + use.Modifiers.Stat(Poe2PassiveStats.FissureBranch), use.Sequence, PlayerId), use.Sequence, PlayerId);
 
     // How many of a skill's fissures or pillars may stand.
@@ -139,7 +139,8 @@ public sealed partial class InstanceSessionPoe2
             double delay = (use.Value(0, "aftershock_delay_ms") is > 0 and var own ? own : AftershockDelayMs) / 1000.0;
             double again = Math.Max(0, 1 + use.Value(0, "active_skill_aftershock_damage_+%_final") / 100.0) * (1 + use.Aftershocks.More / 100.0);
             // From where the clip has carried him by now, still to the aimed place (0x141e7ddd0, 0x141fe7030).
-            var stands = Walk.Cell(t);
+            // An ancestor's stay where it strikes (InstanceSessionPoe2.MetaTotems.cs).
+            var stands = use.Actor is null ? Walk.Cell(t) : from;
             double left = far - ((stands.X - from.X) * ux + (stands.Y - from.Y) * uy);
             var start = (X: stands.X + ux * reach, Y: stands.Y + uy * reach);
             foreach (var way in Ways(Math.Max(0, Math.Min(left, MaximumAction(use)) - reach)))

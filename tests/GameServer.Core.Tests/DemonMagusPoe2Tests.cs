@@ -142,7 +142,7 @@ public class DemonMagusPoe2Tests : SpiritKitPoe2
         uint bomb = InstanceGemsPoe2.SocketedSkillId(1, 0);
         Assert.NotNull(WornStats.Call(s, "MagusWith", bomb));
         var at = ((MonsterWalk)magus.GetType().GetField("Walk")!.GetValue(magus)!).Cell(6);
-        s.Walk.Place(at.X - (int)(metres * 10 * 0.92), at.Y, 6);
+        s.Walk.Place(at.X - (int)(metres * 10), at.Y, 6);
         int before = s.Infusions(InfusionPoe2.Fire);
         s.LeaveInfusion(InfusionPoe2.Fire, (at.X + 60, at.Y), bomb, 6);
         s.Tick(6.01);

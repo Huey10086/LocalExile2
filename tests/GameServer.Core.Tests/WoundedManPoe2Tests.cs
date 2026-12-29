@@ -109,7 +109,7 @@ public class WoundedManPoe2Tests
         Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(id)));
         Assert.Contains(sent, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(0)));
         Assert.Contains(sent, m => m.SequenceEqual(InstanceMovementPoe2.Teleport(s.PlayerId, 200, 192)));
-        Assert.Contains(sent, m => m.SequenceEqual(StunPoe2.ActorAnimation(s.PlayerId, 6, GameServer.Core.Protocol.Poe2Build.Animation(797))));
+        Assert.Contains(sent, m => m.SequenceEqual(StunPoe2.ActorAnimation(s.PlayerId, 6, 798)));
 
         // Held for six seconds, then free.
         var move = Convert.FromHexString($"01A500200029090400FF00{0:X8}{unchecked((uint)-20):X8}");
@@ -141,6 +141,45 @@ public class WoundedManPoe2Tests
 
         for (double t = 6.4; t < 10; t += .05) s.Tick(t);
         Assert.Equal(0, s.PlayerLife);
+    }
+
+    // Official, 28 Dec, 1.0.1 (one visit): the call within 90 cells, a line as the scene begins, the weapon with the last line 5.575 s
+    // later, and "Find Clearfell" about 10.1 s after his talk was closed, not before.
+    [Fact]
+    public void Find_Clearfell_waits_for_his_words()
+    {
+        var quests = new Poe2Quests(["Visited-G1_1", Poe2WoundedMan.DyingWords, Seen], []);
+        var saved = new List<string>();
+        InstanceSessionPoe2 Enter(string[] flags, int y = 80)
+        {
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, y, 58), weapon: Club, walkSpeed: 10,
+                itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Club.Id] = Club }, serverObjects: [Man()], questFlags: flags,
+                quests: quests, area: Poe2Areas.ById("G1_1"), onQuestFlags: f => saved = [.. f]) { DropFlight = true, Barks = true };
+            s.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+            return s;
+        }
+        static List<int> Lines(IEnumerable<byte[]> sent) =>
+            [.. sent.Where(m => (m[0] << 8 | m[1]) == InstanceNpcsPoe2.TextAudioId).Select(m => m[15] << 8 | m[16])];
+
+        Assert.Empty(Lines(Enter([]).Tick(0.1)));                                  // 120 cells away
+        var s = Enter([], 115);
+        int[] call = Poe2WoundedMan.Speaks ? [Poe2WoundedMan.CallLine] : [];
+        Assert.Equal(call, Lines(s.Tick(0.1)));
+        Assert.DoesNotContain(Poe2WoundedMan.DyingWords, s.QuestFlags);
+
+        int[] stab = Poe2WoundedMan.Speaks ? [Poe2WoundedMan.StabLine] : [], last = Poe2WoundedMan.Speaks ? [Poe2WoundedMan.LastLine] : [];
+        Assert.Equal(stab, Lines(Talk(s)));                                        // at 31
+        Assert.Empty(Lines(s.Tick(36.5)));
+        Assert.Empty(s.GroundItems);
+        Assert.Equal(last, Lines(s.Tick(36.6)));
+        Assert.Single(s.GroundItems);
+        s.Tick(41);
+        Assert.DoesNotContain(Poe2WoundedMan.DyingWords, s.QuestFlags);
+        s.Tick(41.2);
+        Assert.Contains(Poe2WoundedMan.DyingWords, s.QuestFlags);
+
+        // Left during the scene: the quest is there on the return.
+        Assert.Contains(Poe2WoundedMan.DyingWords, Enter(["Visited-G1_1", Seen]).QuestFlags);
     }
 
     [Fact]

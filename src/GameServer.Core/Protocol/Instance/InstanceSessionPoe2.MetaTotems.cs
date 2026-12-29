@@ -67,6 +67,26 @@ public sealed partial class InstanceSessionPoe2
         return [.. _socketedSkills.Keys.Where(id => (id & ~0xf00u) == metaSkill && SocketedGemOf(id)?.Gem.Effect is { } e && Fits(e)).Order()];
     }
 
+    // "Spells Cast by Totems have {0}% increased Cast Speed", "Attacks used by Totems have {0}% increased Attack Speed": beside the skill's
+    // other increases (skill_used_by_totem in intermediary_combined_cast_speed_+% and the attack speed's sum, Poe2OffenceConditions100).
+    private int TotemSpeed(SkillModifiers m, bool attack) => TotemStat(m, attack ? "totem_skill_attack_speed_+%" : "totem_skill_cast_speed_+%") + TotemStat(m, "totem_skill_skill_speed_+%");
+
+    // What it makes of the time the skill takes the player.
+    private double TotemTime(SkillModifiers m, bool attack)
+    {
+        int increase = attack ? m.AttackSpeedIncrease : m.CastSpeedIncrease;
+        return Math.Max(0.01, 1 + increase / 100.0) / Math.Max(0.01, 1 + (increase + TotemSpeed(m, attack)) / 100.0);
+    }
+
+    // A socketed spell's record for the totem, which the client times its cast with.
+    private GrantedSkillPoe2 AtTotemSpeed(uint id)
+    {
+        var record = _socketedSkills[id];
+        if (SocketedGemOf(id)?.Gem.Effect.Is("Attack") != false || record.SkillStats is not { } stats || TotemSpeed(GemModifiers(id), attack: false) is not (not 0 and var more)) return record;
+        int own = stats.Where(s => s.Item1 == InstanceGemsPoe2.CombinedCastSpeedStat).Sum(s => s.Item2);
+        return record with { SkillStats = [.. stats.Where(s => s.Item1 != InstanceGemsPoe2.CombinedCastSpeedStat).Append((InstanceGemsPoe2.CombinedCastSpeedStat, own + more)).OrderBy(s => s.Item1)] };
+    }
+
     private int MetaTotemStat(uint metaSkill, string stat) => GemOf(metaSkill)?.Gem.MetaStats.GetValueOrDefault(stat) ?? 0;
 
     // The totem's own cooldown.
@@ -99,13 +119,13 @@ public sealed partial class InstanceSessionPoe2
         var m = GemModifiers(skillId);
         double Per(string stat, int charges) => 1 + stats.GetValueOrDefault(stat) * charges / 100.0;
         type = type with { Object = type.Object with { Life = (uint)Math.Round(type.Object.Life * Per("spell_totem_maximum_life_+%_final_per_endurance_charge_consumed", endurance)
-            * (100 + m.Stat("support_totem_life_+%_final")) / 100.0, MidpointRounding.AwayFromZero), Skills = [.. TotemSkills(skillId).Select(id => _socketedSkills[id])] } };
+            * (100 + m.Stat("support_totem_life_+%_final")) / 100.0, MidpointRounding.AwayFromZero), Skills = [.. TotemSkills(skillId).Select(AtTotemSpeed)] } };
         int duration = SupportMechanicsPoe2.ScaleMs(stats.GetValueOrDefault("base_totem_duration", DefaultTotemMs), Math.Max(0, 100 + TotemStat(m, "totem_duration_+%") + m.DurationIncrease) / 100.0
             * m.DurationMore * Per("spell_totem_totem_duration_+%_final_per_endurance_charge_consumed", endurance));
         double range = stats.GetValueOrDefault("base_totem_range") * (100 + TotemStat(m, "totem_range_+%")) / 100.0;
         _totemAt = now;
         foreach (var msg in RageFor("gain_x_rage_when_you_summon_a_totem", now)) yield return msg;
-        int limit = (m.Stat("number_of_totems_allowed_is_1") != 0 ? 1 : Math.Max(1, kind.Combat.MinionLimit)) * TotemLimitFactor;
+        int limit = TotemLimit(m, kind.Combat, kind.Gem, kind.Gem.Effect.Sets is [var main, ..] ? main : null);     // the passives' too (Spell Totem)
         if (stats.GetValueOrDefault("non_modifiable_totem_limit") is > 0 and var most) limit = most;
         int leaving = Math.Max(0, _minions.Count(t => SharesLimit(t, skillId, totem: true)) + 1 - limit);
         if (TotemSpirit > 0 && SpiritReserved + (1 - leaving) * TotemSpirit > SpiritMaximum) yield break;
@@ -150,8 +170,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (cast.Combat is not { Hits: { Count: > 0 } hits } combat || AttackPoe2.Of(record) is not { } weapon || AttacksPoe2.ShapeOf(inner.Gem, combat) is not { } shape
                 || shape is AttackShapePoe2.Ammo or AttackShapePoe2.Rain || !AttacksPoe2.WeaponAllows(inner.Gem, WieldedClass()) || !SpendMana(id, out var paid, TotemUseCost(id))) return null;
-            seconds = PlayerAttackClock(id, weapon, combat, cast.Sequence).Seconds;
-            var use = WithPlayerDamage(new AttackUse(id, inner.Gem, combat, weapon, GemModifiers(id), false) { ByTotem = true }, now) with { Sequence = cast.Sequence, Actor = totem.Id };
+            seconds = PlayerAttackClock(id, weapon, combat, cast.Sequence).Seconds * TotemTime(GemModifiers(id), attack: true);
+            var use = Overgrew(WithPlayerDamage(new AttackUse(id, inner.Gem, combat, weapon, GemModifiers(id), false) { ByTotem = true }, now) with { Sequence = cast.Sequence, Actor = totem.Id }, body);
             StrikeFor(use, inner.Gem, combat, hits, weapon, shape, target, at, now, seconds);
             totem.Next = now + seconds * (100 + kindStats().GetValueOrDefault("ancestral_warrior_totem_total_use_time_%_as_idle_after_animation")) / 100.0;
             return [Started(), .. paid];
@@ -162,7 +182,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { DamageMore = cast.DamageMore * totem.DamageMore, MoreBeforeSupports = (cast.MoreBeforeSupports ?? cast.DamageMore) * totem.DamageMore };
         if (SpellDefOf(cast) is not { Main: { } main } def || Distance(at, aimed) > SpellActionRange(def) || !SpendMana(id, out var spent, TotemUseCost(id))) return null;
         def = SupportMechanicsPoe2.WithDuration(def, cast.DurationMore);
-        seconds = Math.Max(0.05, cast.Seconds) * 100 / (100 + MetaTotemStat(totem.Skill, "support_spell_totem_cast_speed_+%_final"));
+        seconds = Math.Max(0.05, cast.Seconds * TotemTime(ModifiersOf(cast), attack: false)) * 100 / (100 + MetaTotemStat(totem.Skill, "support_spell_totem_cast_speed_+%_final"));
         var (more, area) = SpellSupports(cast);
         var spell = new SpellCast(cast, def, more, area);
         Schedule(now + seconds * ContactPoint, t =>
@@ -187,15 +207,26 @@ public sealed partial class InstanceSessionPoe2
         if (shape == AttackShapePoe2.Projectile) { ShootFrom(use.Actor ?? PlayerId, side, use, gem, combat, aimed, now, contact, seconds); return; }
         var stands = Toward(aimed, (side.X - aimed.X, side.Y - aimed.Y), Math.Min(Distance(side, aimed), weapon.Range / UnitsPerCell));
         var way = (X: aimed.X - stands.X, Y: aimed.Y - stands.Y);
-        if (shape == AttackShapePoe2.Slam && (AddCascade(use, stands, way, contact) || AddFissure(use, stands, way, contact))) return;
+        if (shape == AttackShapePoe2.Slam && (AddCascade(use, stands, way, contact) || AddFissure(use, stands, way, contact) || AddFissures(use, stands, way, 0, contact))) return;
         for (int k = 0; k < hits.Count; k++)
         {
             var (hit, set) = (hits[k], use.SetOfHit(k));
             var (min, max) = use.Damage(set, hit.Multiplier);
             bool quake = use.ByTotem && k == 0 && use.Count > 1 && use.Id(1) == EarthquakeAftershock;
-            Schedule(HitTime(null, k, hits.Count, now, seconds, gem.Effect.Id), t => hit.Radius > 0
-                ? [.. AttackArea(use, set, aimed, SetRadius(use, set), t), .. quake ? AttackFollowUps(use, aimed, null, way, t) : []]
-                : MonsterAlive(target) ? HitMonster(target, min, max, hit.Stun, stands, melee: false, t, use, set) : []);
+            Schedule(HitTime(null, k, hits.Count, now, seconds, gem.Effect.Id), t =>
+            {
+                if (hit.Radius <= 0) return MonsterAlive(target) ? StrikeOf(t) : [];
+                double radius = SetRadius(use, set);
+                if (use.Overgrown && use.Gem.Effect.Is("Slam") && Chance(OvergrownAftershockChance))
+                    ScheduleAftershock(use, new SkillHit(t, aimed, null, radius, false, min, max, hit.Stun, null, 0, Use: use, Set: set), aimed, t + AftershockDelayMs / 1000.0);
+                return [.. AttackArea(use, set, aimed, radius, t), .. quake ? AttackFollowUps(use, aimed, null, way, t) : []];
+            });
+
+            IEnumerable<byte[]> StrikeOf(double t)
+            {
+                var beside = use.Overgrown ? SplashOf(use, [target], t) : [];
+                return [.. HitMonster(target, min, max, hit.Stun, stands, melee: false, t, use, set), .. beside.SelectMany(i => HitMonster(i, min, max, hit.Stun, stands, melee: false, t, use, set))];
+            }
         }
     }
 }

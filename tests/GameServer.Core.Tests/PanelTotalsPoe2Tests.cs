@@ -6,7 +6,8 @@ using GameServer.Core.Protocol.Instance;
 namespace GameServer.Core.Tests;
 
 /// <summary>The rows of the client's character panel that the server fills (InstanceSessionPoe2.SheetTotals.cs, .SheetDefences.cs), against
-/// Data/poe2-panel-vectors.json: each row's stats and conditions, and what the 1.0 client's own calculators make of the same character
+/// Data/poe2-panel-vectors.json: each row's stats and conditions, and what the client's own calculators (build 27491293, the keys are
+/// 27643583's) make of the same character
 /// (scripts/re/poe2/panel_vectors.py), for a tester's Deadeye and for a level 1 character without anything.</summary>
 [Collection(SharedState.Name)]
 public sealed class PanelTotalsPoe2Tests
@@ -75,7 +76,7 @@ public sealed class PanelTotalsPoe2Tests
             foreach (var stat in row.GetProperty("shows").EnumerateArray())
             {
                 string name = stat[0].GetString()!;
-                uint key = Protocol.Poe2Build.Stat(stat[1].GetUInt32());   // the vectors are of client 1.0.0
+                uint key = stat[1].GetUInt32();
                 if (!client.TryGetValue(name, out int expected)) continue;
                 rows++;
                 if (!sent.TryGetValue(key, out int value) || value != expected) wrong.Add($"{id}: {name} {(sent.ContainsKey(key) ? value : "not sent")}, the client's formula {expected}");
@@ -94,7 +95,7 @@ public sealed class PanelTotalsPoe2Tests
         Assert.Contains(InstanceSessionPoe2.PanelKeys.ManaRecovery, sent.Keys);
         Assert.NotEqual(0, file.RootElement.GetProperty("notSent").GetArrayLength());
         foreach (var stat in file.RootElement.GetProperty("notSent").EnumerateArray())
-            Assert.False(sent.ContainsKey(Protocol.Poe2Build.Stat(stat.GetProperty("key").GetUInt32())), stat.GetProperty("stat").GetString());
+            Assert.False(sent.ContainsKey(stat.GetProperty("key").GetUInt32()), stat.GetProperty("stat").GetString());
     }
 
     [Fact]

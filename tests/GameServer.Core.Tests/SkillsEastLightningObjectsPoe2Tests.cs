@@ -1,4 +1,6 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using static GameServer.Core.Tests.SkillsEastWorldPoe2;
 
 namespace GameServer.Core.Tests;
@@ -49,6 +51,24 @@ public class SkillsEastLightningObjectsPoe2Tests
         Assert.False(Shocked(s, 0, 4));
         Assert.Equal([(225, 200 + apart * chains)], Rods(s, 4));
         Assert.Empty(Rods(s, 4 + Data(Chain, level, 0, "base_skill_effect_duration") / 1000.0));
+    }
+
+    // "always_pierce_non_shocked_enemies_if_targeting_shocked_enemy" (0x141d0dc65).
+    [Theory]
+    [Trait("Confirms", Chain)]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void The_arrow_goes_through_others_only_to_a_shocked_enemy(int level)
+    {
+        if (!Ready) return;
+        List<int> Struck(bool shocked)
+        {
+            var s = InFight(Chain, level, 1, Still(215, 200), Still(245, 200));
+            if (shocked) Shock(s, 1, 30);
+            return [.. Use(s, 1, 4, target: 1, monsters: 2).OrderBy(l => l.At).Select(l => l.Monster).Distinct()];
+        }
+        Assert.Equal([0], Struck(false));
+        Assert.Equal([0, 1], Struck(true));
     }
 
     [Fact]
@@ -176,8 +196,8 @@ public class SkillsEastLightningObjectsPoe2Tests
     {
         if (!Ready) return;
         double every = Data(Lance, level, 1, "overcharged_spear_base_frequency_ms") / 1000.0, seconds = Data(Lance, level, 1, "base_skill_effect_duration") / 1000.0;
-        int far = 200 + (int)Radius(Lance, level, 0, "secondary_") - 1;   // reached by the detonation alone
-        var s = Spear(level, 1, true, (225, far));
+        int far = 200 + (int)Radius(Lance, level, 0, "secondary_") - 1;   // reached by the detonation alone: the spear lodges at (228, 199)
+        var s = Spear(level, 1, true, (228, far));
         var lost = Use(s, 1, 5, x: 25, monsters: 1);
         Assert.Equal(0, s.Charges(ChargeTypePoe2.Frenzy, 1.5));
         Assert.Single(lost);
@@ -195,7 +215,7 @@ public class SkillsEastLightningObjectsPoe2Tests
     public void A_Detonator_skill_sets_it_off_and_a_fourth_spear_takes_the_firsts_place(int level)
     {
         if (!Ready) return;
-        var s = Spear(level, 1, false, (225, 200 + (int)Radius(Lance, level, 0, "secondary_") - 1));
+        var s = Spear(level, 1, false, (228, 200 + (int)Radius(Lance, level, 0, "secondary_") - 1));
         Use(s, 1, 2.6, x: 25);
         Assert.Single(s.StormLances(2.6));
         var lost = Use(s, 2.6, 6, x: 25, monsters: 1, skill: Second);
@@ -222,6 +242,34 @@ public class SkillsEastLightningObjectsPoe2Tests
         int near = 200 + (int)Radius(Lance, 1, 0) - 2, far = 200 + (int)Radius(Lance, 1, 0, "secondary_") - 1;
         DealsItsShare(Lance, 0, (level, k) => Use(Spear(level, k, false, (212, 200)), 1, 1.9, x: 45, monsters: 1).First().Life);
         Grows(2, level => Fights(level, false, (225, near)).Average());
-        Grows(3, level => Fights(level, true, (225, far)).Average());
+        Grows(3, level => Fights(level, true, (228, far)).Average());
+    }
+
+    /// <summary>In the real client the mirage of a thrown spear was made and gone in the next frame: a spear's own strike is no projectile.</summary>
+    [Fact]
+    public void A_projected_mirage_throws_the_spear_attack_socketed_in_it()
+    {
+        if (!Ready) return;
+        const string Projected = "MetaMirageArcherPlayer";
+        var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Huntress, [new(Gem(Projected).Hash, 20, 0), new(Gem(Lance).Hash, 20, 0, 1)], [Still(225, 200)], new Random(1));
+        s.PlayerClips = PresetWorldPoe2.Clips;
+        s.Arrange("wear", 0.01, Best(17));
+        s.Arrange("free", 0.01);
+        s.Handle(PresetWorldPoe2.UseAt(Skill, 0, 0), 0.1);
+        s.Handle(Release, 0.12);
+        for (double t = 0.14; t < 2; t += 0.02) s.Tick(t);
+        int before = s.MonsterLife(0);
+        s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.DodgeRollId, 0, 10), 2);
+        s.Handle(Release, 2.02);
+        s.Tick(2.1);
+        Assert.NotNull(s.Mirage);
+        // Its record is the player's own: without the frequency the client's lodged spear never leaves its loop.
+        uint frequency = Poe2FurtherSetStats.KeyOf("overcharged_spear_base_frequency_ms")!.Value;
+        Assert.Contains(s._mirage!.Skill.SkillStats!, x => x.Key == frequency && x.Value > 0);
+        for (double t = 2.12; t < 6; t += 0.02) s.Tick(t);
+        Assert.True(s.Mirage!.Value.Shots > 1);
+        Assert.True(s.MonsterLife(0) < before);
+        for (double t = 6; t < 9; t += 0.02) s.Tick(t);
+        Assert.Null(s.Mirage);
     }
 }

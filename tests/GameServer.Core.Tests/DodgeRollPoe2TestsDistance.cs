@@ -44,9 +44,9 @@ public class DodgeRollPoe2TestsDistance
     static byte[] RollAt(int x, int y) => Convert.FromHexString("01A5" + "00" + Poe2StartingSkills.DodgeRollId.ToString("X8") + "0400FF00" + x.ToString("X8") + y.ToString("X8"));
 
     static byte[] Record(int start, int travel) => InstanceGemsPoe2.ActorSkills(0x1000, [Poe2StartingSkills.For(Warrior).Single(s => s.Id == Poe2StartingSkills.DodgeRollId) with
-        { Stats = [.. Poe2Build.Is100 ? [(InstanceSessionPoe2.UsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>(),
-            (InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), .. Poe2Build.Is100 ? [(InstanceSessionPoe2.RollPushinessStat, 5)] : Array.Empty<(uint, int)>(), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel),
-            .. Poe2Build.Is100 ? [(InstanceSessionPoe2.VirtualUsesAnimationLengthStat, 1)] : Array.Empty<(uint, int)>()] }]);
+        { Stats = [(InstanceSessionPoe2.UsesAnimationLengthStat, 1),
+            (InstanceSessionPoe2.DodgeRollBaseTravelDistanceStat, start), (InstanceSessionPoe2.RollPushinessStat, 5), (InstanceSessionPoe2.DodgeRollTravelDistanceStat, travel),
+            (InstanceSessionPoe2.VirtualUsesAnimationLengthStat, 1)] }]);
 
     // Rolls east: the cells it goes, and what goes to the client before the roll's own action.
     static (int Cells, List<byte[]> Before) Roll(InstanceSessionPoe2 session, double now)
@@ -56,7 +56,7 @@ public class DodgeRollPoe2TestsDistance
         var sent = session.Handle(RollAt(1, 0), now).ToList();
         // The number of the roll among the player's actions is in the message too.
         Assert.Contains(Enumerable.Range(0x8001, 9), n => sent[^1].AsSpan().SequenceEqual(
-            InstanceSkillsPoe2.ActionStarted(0x1000, from, 200, from + 1, 200, Poe2StartingSkills.DodgeRollId, 0x0400, sequence: (ushort)n)));
+            InstanceSkillsPoe2.ActionStarted(0x1000, from, 200, from + 1, 200, Poe2StartingSkills.DodgeRollId, 0x8400, sequence: (ushort)n)));
         Assert.Equal(200, session.RollEnd!.Value.Y);
         return (session.RollEnd!.Value.X - from, sent[..^1]);
     }
@@ -150,9 +150,9 @@ public class DodgeRollPoe2TestsDistance
     [InlineData(5, 20, 0, 51)]
     [InlineData(4, 20, 0, 46)]
     [InlineData(6, 20, 0, 51)]
-    [InlineData(5, 27, 0, 51)]                                              // three metres are 27.6 cells
-    [InlineData(4, 28, 0, 46)]
-    [InlineData(5, 28, 0, 46)]                                              // one of the five, a cell nearer, is inside
+    [InlineData(5, 30, 0, 51)]                                              // three metres are 30 cells
+    [InlineData(4, 31, 0, 46)]
+    [InlineData(5, 31, 0, 46)]                                              // one of the five, a cell nearer, is inside
     [InlineData(3, 20, -2, 51)]
     [InlineData(2, 20, -2, 46)]
     [InlineData(1, 20, -9, 51)]                                             // never none

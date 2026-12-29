@@ -12,7 +12,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     private const string WildwoodPerCharm = "gain_wildwood_empowerment_bonus_per_charm", WildwoodBuffs = "wildwood_empowerment_";
-    private static readonly (string Stat, ChargeTypePoe2 Type)[] TimedCharges =
+    internal static readonly (string Stat, ChargeTypePoe2 Type)[] TimedCharges =
         [("body_armour_implicit_gain_power_charge_every_x_ms", ChargeTypePoe2.Power), ("body_armour_implicit_gain_frenzy_charge_every_x_ms", ChargeTypePoe2.Frenzy)];
 
     private string _wildwoodHeld = "";

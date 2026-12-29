@@ -101,8 +101,8 @@ public sealed partial class InstanceSessionPoe2
         var use = zone.Done == 0 ? zone.Use : Weaker(zone.Use, 1 + zone.Done * zone.Use.Value(0, "skill_kill_zone_damage_+%_final_per_flicker") / 100.0);
         var (min, max) = use.Damage(0);
         double contact = ZoneContact(zone);
-        _skillHits.Add(new(now + contact, cell, next, StrikeRadius + AreaSlack, true, min, max, use.Combat?.Hits is [var hit, ..] ? hit.Stun : 0, null,
-            use.Weapon.Range + AreaSlack, Use: use, Set: 0));
+        _skillHits.Add(new(now + contact, cell, next, StrikeRadius + StrikeSlack, true, min, max, use.Combat?.Hits is [var hit, ..] ? hit.Stun : 0, null,
+            use.Weapon.Range + StrikeSlack, Use: use, Set: 0));
         zone.Struck.Add(next);
         (zone.Last, zone.Left, zone.Done) = (next, zone.Left - 1, zone.Done + 1);
         double end = now + zone.Each;

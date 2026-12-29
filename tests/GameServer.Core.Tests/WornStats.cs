@@ -81,6 +81,7 @@ static class WornStats
     internal static MethodInfo OneOf(string method, BindingFlags flags, object?[] args)
     {
         var named = Named[method].Where(m => flags.HasFlag(m.IsPublic ? BindingFlags.Public : BindingFlags.NonPublic)).ToList();
+        if (named.Count == 0) named = [.. Named[method]];      // it has become public since the test was written
         return named.Count == 1 ? named[0] : named.SingleOrDefault(m => Takes(m.GetParameters(), args)) ?? throw new MissingMethodException(nameof(InstanceSessionPoe2), $"{method} of {args.Length} ({named.Count} of that name)");
     }
 

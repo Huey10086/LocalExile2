@@ -105,14 +105,17 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
 
     static bool Same(double a, double b, double slack) => double.IsNaN(a) && double.IsNaN(b) || Math.Abs(a - b) <= slack;
 
-    [Fact]
+    [Theory]
+    [InParts(17)]
     [Trait("Speed", "Slow")]
-    public void A_ring_put_on_in_play_does_what_a_node_does_and_nothing_once_it_is_off()
+    public void A_ring_put_on_in_play_does_what_a_node_does_and_nothing_once_it_is_off(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
+        bool whole = Environment.GetEnvironmentVariable("LE2_AUDIT_OUT") is { Length: > 0 };
+        if (whole && part > 0) return;                   // the first part writes the whole
         ConcurrentBag<string> all = [], wrong = [];
         var without = new Played<(double Value, bool Reached)>();
-        Parallel.ForEach(Cases(), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Cases(), part, parts, whole), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
         {
             string name = $"{c.Stat}\t{c.Value}\t{c.Probe}\t{c.Scene}";
             string step = "without it";
@@ -126,13 +129,14 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
                 if (!reached || c.Probe == "slam and its aftershocks") { all.Add($"{name}\tnot reached"); return; }
                 // Else the three below agree about nothing.
                 if (Same(node, plain, 1e-9) && !Same(c.Expected(plain), plain, c.Slack)) { wrong.Add(FormattableString.Invariant($"{name}: {plain} with the node as without it, expected {c.Expected(plain)}")); return; }
-                step = "from a ring";
-                double ring = With(c, scene, null, (s, t) => PutOn(s, t, c.Stat, c.Value), ref reached);
-                step = "after the ring was taken off";
-                double off = With(c, scene, null, (s, t) => { PutOn(s, t, c.Stat, c.Value); Ask(s, t); ItemWorldPoe2.TakeOff(s, Poe2Equipment.Ring1Row, t); }, ref reached);
-                step = "from half of each";
+                // One stat takes as long as fifty others: its worlds are played side by side.
+                step = "from a ring, after it was taken off, or from half of each";
                 int half = c.Value / 2;
-                double split = half == 0 ? node : With(c, scene, One(c.Stat, half), (s, t) => PutOn(s, t, c.Stat, c.Value - half), ref reached);
+                double ring = 0, off = 0, split = node;
+                bool ringThere = true, offThere = true, splitThere = true;
+                Parallel.Invoke(() => ring = With(c, scene, null, (s, t) => PutOn(s, t, c.Stat, c.Value), ref ringThere),
+                    () => off = With(c, scene, null, (s, t) => { PutOn(s, t, c.Stat, c.Value); Ask(s, t); ItemWorldPoe2.TakeOff(s, Poe2Equipment.Ring1Row, t); }, ref offThere),
+                    () => { if (half != 0) split = With(c, scene, One(c.Stat, half), (s, t) => PutOn(s, t, c.Stat, c.Value - half), ref splitThere); });
                 all.Add(FormattableString.Invariant($"{name}\tplain {plain}\tnode {node}\tring {ring}\tsplit {split}\toff {off}\tslack {c.Slack}"));
                 if (!Same(ring, node, c.Slack)) wrong.Add(FormattableString.Invariant($"{name}: {plain} -> {node} from a node, {ring} from a ring"));
                 if (!Same(split, node, c.Slack)) wrong.Add(FormattableString.Invariant($"{name}: {plain} -> {node} from a node, {split} from half of each"));
@@ -215,14 +219,17 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
         Report("marks", all, wrong);
     }
 
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void Increases_add_up_and_more_multiplies()
+    public void Increases_add_up_and_more_multiplies(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
+        bool file = Environment.GetEnvironmentVariable("LE2_AUDIT_OUT") is { Length: > 0 };
+        if (file && part > 0) return;                   // the first part writes the whole
         ConcurrentBag<string> all = [], wrong = [];
         var without = new Played<double>();
-        Parallel.ForEach(Cases(), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Cases(), part, parts, file), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
         {
             string kind = c.Amount.Split(' ')[0], name = $"{c.Stat}\t{c.Value}\t{c.Probe}\t{c.Scene}";
             if (kind is not ("increased" or "increasedby" or "faster" or "fasterby" or "area") || Companion(c) is not { } other || other == c.Stat) return;
@@ -274,15 +281,18 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
     }
 
     // A support with the very stat in the gem's own socket: the node's and the ring's share join its increase in one sum, each once.
-    [Fact]
+    [Theory]
+    [InParts(3)]
     [Trait("Speed", "Slow")]
-    public void A_supports_a_nodes_and_a_rings_increase_are_one_sum()
+    public void A_supports_a_nodes_and_a_rings_increase_are_one_sum(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
+        bool whole = Environment.GetEnvironmentVariable("LE2_AUDIT_OUT") is { Length: > 0 };
+        if (whole && part > 0) return;                   // the first part writes the whole
         var pairs = Cases().SelectMany(c => PresetWorldPoe2.Gems.Gems.Where(g => g.Kind == Poe2Gems.SupportKind && SupportStats(g.Effect.Id).GetValueOrDefault(c.Stat) != 0)
             .Select(g => (Case: c, g.Name, Own: SupportStats(g.Effect.Id)[c.Stat], Maximum: SupportStats(g.Effect.Id).GetValueOrDefault("totem_maximum_all_elemental_resistances_%")))).ToList();
         ConcurrentBag<string> all = [], wrong = [];
-        Parallel.ForEach(pairs, new ParallelOptions { MaxDegreeOfParallelism = 4 }, pair =>
+        Parallel.ForEach(InPartsAttribute.Of(pairs, part, parts, whole), new ParallelOptions { MaxDegreeOfParallelism = 4 }, pair =>
         {
             var (c, support, own, maximum) = pair;
             string kind = c.Amount.Split(' ')[0], name = $"{c.Stat}\t{c.Value}\t{c.Probe}\t{c.Scene}\t{support}";
@@ -322,13 +332,16 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
     static Dictionary<string, int> SupportStats(string effect) => Supports.Value.GetValueOrDefault(effect) ?? [];
 
     // What the client is told of each skill (its record: speed, cost, cooldown, area ...) is the same whether a stat comes from a node or from a ring.
-    [Fact]
+    [Theory]
+    [InParts(6)]
     [Trait("Speed", "Slow")]
-    public void A_skills_record_is_the_same_from_a_ring_as_from_a_node()
+    public void A_skills_record_is_the_same_from_a_ring_as_from_a_node(int part, int parts)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
+        bool whole = Environment.GetEnvironmentVariable("LE2_AUDIT_OUT") is { Length: > 0 };
+        if (whole && part > 0) return;                   // the first part writes the whole
         ConcurrentBag<string> all = [], wrong = [];
-        Parallel.ForEach(Cases().GroupBy(c => c.Stat).Select(g => g.First()), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(Cases().GroupBy(c => c.Stat).Select(g => g.First()), part, parts, whole), new ParallelOptions { MaxDegreeOfParallelism = 4 }, c =>
         {
             foreach (var (gem, weapon) in new[] { ("LightningArrowPlayer", 6), ("SparkPlayer", 5), ("SeismicCryPlayer", 5), ("ExplosiveGrenadePlayer", 18) })
             {
@@ -374,7 +387,7 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
     [InlineData("stun_threshold_+%_when_not_stunned_recently", "stun threshold", "stunned")]
     public void Nothing_happens_where_the_texts_condition_is_not_met(string stat, string probe, string where)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         var scene = where != "stunned" ? Bench.Scenes[where] : Bench.Plain with { Before = (s, t) =>
         {
             var attack = new Poe2Monsters.Attack(1, 1, 1000, 7, 21391, 26777);
@@ -401,7 +414,7 @@ public class StatAuditPoe2Tests(ITestOutputHelper output)
     [InlineData("minion_attack_and_cast_speed_+%", "SummonSkeletalFrostMagesPlayer", 2)]
     public void Minions_deal_as_much_more_as_they_are_faster(string stat, string gem, double more)
     {
-        if (!PresetWorldPoe2.Ready || !Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         double Dealt(IReadOnlyDictionary<string, int>? stats)
         {
             var (s, t) = Bench.Enter(Bench.Plain, stats, gem);

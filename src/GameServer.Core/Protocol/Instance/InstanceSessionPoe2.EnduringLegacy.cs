@@ -23,9 +23,16 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The reservations of the banners the player carries, each with its reach in cells.</summary>
     internal IReadOnlyList<(string Reservation, double Radius)> CarriedBanners { get { lock (_lock) return [.. _carried.Select(b => (b.Rule.Reservation, b.Radius))]; } }
 
-    // Whether a granted skill's socket takes this gem beside supports.
-    private static bool SocketsInto(Poe2Gems.Gem skill, Poe2Gems.Gem inner) =>
-        skill.Effect.Id == EnduringLegacyEffect && HandRules.Any(r => r.Banner is not null && r.Reservation == inner.Effect.Id);
+    /// <summary>The meta skills of items that take skill gems and are played with them (<see cref="PlaysGranted"/>).</summary>
+    internal static readonly string[] ItemMetas = [EnduringLegacyEffect, "MetaCastOnBlockPlayer", "MetaCastOnCharmUsePlayer", "MetaSpellslingerPlayer"];
+
+    // Whether a granted skill's socket takes this gem beside supports: Enduring Legacy banners, the others what their triggers
+    // use (TriggeredSpells). No meta gem goes into another.
+    private static bool SocketsInto(Poe2Gems.Gem skill, Poe2Gems.Gem inner) => skill.Effect.Id switch
+    {
+        "MetaCastOnBlockPlayer" or "MetaCastOnCharmUsePlayer" or "MetaSpellslingerPlayer" => !inner.Effect.Is("Meta") && inner.Effect.Is("Spell") && !inner.Effect.Is("Channel"),
+        _ => skill.Effect.Id == EnduringLegacyEffect && HandRules.Any(r => r.Banner is not null && r.Reservation == inner.Effect.Id),
+    };
 
     private List<CarriedBanner> BannersCarried()
     {
@@ -78,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
     // The carried banners that reach this ally and are not covered by the placed one it stands in.
     private IEnumerable<CarriedBanner> CarriedOver(Minion m, double now)
     {
-        if (_carried.Count == 0) yield break;
+        if (_carried.Count == 0 || AurasSpareAllies) yield break;
         double away = Distance(MinionCell(m, now), Walk.Cell(now));
         foreach (var b in _carried)
             if (away <= b.Radius && !(_banner?.Rule == b.Rule && InBanner(m, now))) yield return b;

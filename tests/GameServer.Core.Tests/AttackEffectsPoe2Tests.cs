@@ -406,7 +406,7 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
             int damage = Lost(RulesStrike(0, support: support), 0, 500);
             Assert.Equal(damage, Lost(RulesStrike(0, rules: false, support: support), 0, 500));
             double left = 1 - Poe2CombatRules.ArmourReduction(5000, damage, Poe2CombatRules.MonsterMaxPhysicalReduction);
-            Assert.Equal((int)Math.Round(damage * left, MidpointRounding.AwayFromZero), Lost(RulesStrike(0, armour: 5000, support: support), 0, 500));
+            Assert.Equal((int)Math.Floor(damage * left + 1e-6), Lost(RulesStrike(0, armour: 5000, support: support), 0, 500));
         }
     }
 

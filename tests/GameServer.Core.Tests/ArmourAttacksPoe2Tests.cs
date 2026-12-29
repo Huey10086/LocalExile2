@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 [Collection(SharedState.Name)]
 public class ArmourAttacksPoe2Tests : SharedState
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     const int Full = 100_000_000;
     static readonly uint Guillotine = InstanceSessionPoe2.ModSkillId(Poe2Equipment.BodyArmourRow);
 
@@ -169,7 +169,7 @@ public class ArmourAttacksPoe2Tests : SharedState
         var rare = Wave(0.09, MonsterRarity.Rare);
         Assert.InRange(normal.Damage, mean * nova * 1.1 * 0.95, mean * nova * 1.1 * 1.05);
         Assert.InRange(rare.Damage, mean * nova * 1.5 * 0.95, mean * nova * 1.5 * 1.05);             // a rare one has a power of 5
-        // 30 units are 27.6 cells: 28.3 with 5 % more area, 30.9 with 25 %, and as much slack to both.
+        // 30 cells: 30 with 5 % more area (30.7, cut), 33 with 25 %.
         Assert.InRange(normal.Reach, 28, 35);
         Assert.InRange(rare.Reach - normal.Reach, 2, 3);
     }

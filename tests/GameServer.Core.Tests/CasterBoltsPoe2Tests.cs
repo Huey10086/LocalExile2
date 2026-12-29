@@ -18,7 +18,7 @@ public sealed class CasterBoltsPoe2Tests(ITestOutputHelper output) : IDisposable
     static readonly string[] Files = ["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json", "monster-varieties-strongbox.json"];
 
     static Poe2Monster Of(string id, Poe2Monsters.Variety v, int speed) => new(id, v.Row, 9, new MonsterObjectPoe2(200, 200, 500, MonsterObjectPoe2.BaseComponents),
-        v with { MovementSpeed = speed, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, Level, Poe2Monsters.AttackOf(v, Level), Poe2Monsters.RangedOf(v, Level));
+        v with { MovementSpeed = speed, MinAgroRange = 105, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, Level, Poe2Monsters.AttackOf(v, Level), Poe2Monsters.RangedOf(v, Level));
 
     // What a caster does in ten seconds to a player so many cells off: the bolts it lets go, the hits he takes, and those of them that are a bolt's.
     static (int Bolts, int Hits, int BoltHits) Fight(string id, int cells, double? aside = null, int speed = 0)
@@ -65,10 +65,10 @@ public sealed class CasterBoltsPoe2Tests(ITestOutputHelper output) : IDisposable
     public void Beyond_its_bolts_range_nothing_hits(string id)
     {
         if (!SkillsWestWorldPoe2.Ready) return;
-        // 50 cells less 30 % are 35; its MaximumAttackDistance is 55. It cannot walk here, so it waits.
-        Assert.Equal((0, 0, 0), Fight(id, 45));
+        // 100 cells less 30 % are 70, and the client's test allows two more. It cannot walk here (it creeps a cell a second), so it waits.
+        Assert.Equal((0, 0, 0), Fight(id, 90));
         // On its feet it comes nearer first and casts then.
-        var (bolts, hits, boltHits) = Fight(id, 45, speed: 11);
+        var (bolts, hits, boltHits) = Fight(id, 90, speed: 11);
         Assert.True(bolts >= 1 && boltHits == hits, $"{bolts} bolts, {hits} hits, {boltHits} of bolts");
     }
 

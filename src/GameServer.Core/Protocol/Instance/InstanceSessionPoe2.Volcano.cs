@@ -65,15 +65,17 @@ public static class VolcanoPoe2
 public sealed partial class InstanceSessionPoe2
 {
     // A volcano that stands: its cast, its place, the projectiles its action has thrown and the slams it has taken.
-    private sealed class VolcanoState(SpellCast cast, (int X, int Y) centre)
+    internal sealed class VolcanoState(SpellCast cast, (int X, int Y) centre, int stages, double until)
     {
         public SpellCast Cast => cast;
         public (int X, int Y) Centre => centre;
+        public int Stages => stages;
+        public double Until => until;
         public int Thrown, Slams;
         public bool Ended;
     }
 
-    private readonly List<VolcanoState> _volcanoes = [];
+    internal readonly List<VolcanoState> _volcanoes = [];
 
     /// <summary>The cells of the player's volcanoes, oldest first (tests).</summary>
     public IReadOnlyList<(int X, int Y)> Volcanoes { get { lock (_lock) return [.. _volcanoes.Select(v => v.Centre)]; } }
@@ -94,14 +96,14 @@ public sealed partial class InstanceSessionPoe2
         // The client ends the oldest over the limit when a new one stands (0x141c14e90).
         int limit = Math.Max(1, first.Stat("volcano_base_number_of_geysers_allowed"));
         while (_volcanoes.Count >= limit) VolcanoEnd(_volcanoes[0]);
-        var volcano = new VolcanoState(c, at);
+        double ends = now + first.DurationMs / 1000.0;
+        var volcano = new VolcanoState(c, at, stages, ends);
         _volcanoes.Add(volcano);
         double more = c.More * (1 + (stages - 1) * first.Stat("volcano_initial_explosion_damage_+%_final_per_additional_stage") / 100.0);
         var sent = SpellHitArea(c with { More = more }, channel.Def.Main!, at, SpellRadius(first.Radius, c), now).ToList();
         if (PartOf(c, "VolcanoProjectilePlayer") is { } thrown)
             VolcanoSpray(volcano, thrown, 0, 0, SpellProjectileCount(c, thrown)
                 + (stages - 1) * first.Stat("volcano_initial_explosion_number_of_additional_projectiles_per_additional_stage"), now);
-        double ends = now + first.DurationMs / 1000.0;
         double interval = first.Stat("volcano_fires_projectiles_every_x_ms", 500) / 1000.0 / Math.Max(1, SpellProjectileCount(c, first));
         VolcanoNext(volcano, now + interval, interval, ends);
         return sent;
@@ -132,6 +134,7 @@ public sealed partial class InstanceSessionPoe2
         double radius = SpellRadius(part.Radius, c);
         int farthest = (int)(c.Def.First.Stat("active_skill_base_secondary_area_of_effect_radius") * CellsPerRadiusUnit * c.Area);
         var (cells, speed) = VolcanoPoe2.Landing(c.Cast.Sequence, clone, PlayerId, thrown, count, farthest);
+        MonsterTrace?.Invoke($"lab-spray {part.Id} {cells.Count} {farthest}");      // lab only: a stone that lands beside everybody leaves no other line
         foreach (var (x, y) in cells)
         {
             var at = (volcano.Centre.X + x, volcano.Centre.Y + y);

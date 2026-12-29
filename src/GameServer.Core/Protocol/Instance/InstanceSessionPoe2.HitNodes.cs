@@ -93,7 +93,7 @@ public sealed partial class InstanceSessionPoe2
             if (k != i && MonsterAlive(k) && InArea(k, at, AreaCells(15), now)) sent.AddRange(ShockWith(k, shock, seconds, skillId, now));
     }
 
-    private IEnumerable<byte[]> ShockWith(int i, double shock, double seconds, uint skillId, double now)
+    internal IEnumerable<byte[]> ShockWith(int i, double shock, double seconds, uint skillId, double now)
     {
         LayShock(i, shock, seconds, now, TwoShocks(null, now), skillId);
         return ShowShock(i, now, skillId);

@@ -18,8 +18,7 @@ public class DeatheaterPoe2Tests
     public void Each_corpse_near_gives_a_hundredth_of_life_and_mana(int level, int near, bool with)
     {
         if (!Ready) return;
-        const double cells = 10 / 10.869565217391305;
-        int inside = (int)(50 * cells) - 1, outside = (int)(50 * cells) + 2;
+        int inside = 50 - 1, outside = 50 + 2;
         var gem = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id is "ShroudPlayer" or "StealthReservationPlayer" or "ShadowstepPlayer" or "BloodstalkerPlayer");
         List<SavedGem> gems = [new(gem.Hash, level, 0)];
         if (with) gems.Add(new(PresetWorldPoe2.Gems.Gems.First(g => g.Name == "Deatheater").Hash, 1, 0, 0));

@@ -31,7 +31,7 @@ public class SkillPanelPoe2Tests
     [Fact]
     public void Mirage_Deadeye_is_on_for_the_client_by_its_own_buff()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         uint mirage = PresetWorldPoe2.Skill("Mirage Deadeye");
         var (s, sent) = World();
         Assert.Contains("lingering_mirage_deadeye_reservation", s.BuffsOn(s.PlayerId));
@@ -47,7 +47,7 @@ public class SkillPanelPoe2Tests
     [Fact]
     public void The_client_gets_the_skill_socketed_in_a_meta_gem_for_the_panel_only()
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         uint mirage = PresetWorldPoe2.Skill("Mirage Deadeye");
         var (s, sent) = World();
         var inner = Enumerable.Range(0, InstanceGemsPoe2.MaximumSupportSockets).Select(n => InstanceGemsPoe2.SocketedSkillId((int)InstanceGemsPoe2.SlotOf(mirage), n)).ToList();
@@ -69,7 +69,7 @@ public class SkillPanelPoe2Tests
     [InlineData("Wind Dancer")]
     public void A_switched_skills_record_goes_out_before_its_buff_changes(string name)
     {
-        if (!PresetWorldPoe2.Ready || !GameServer.Core.Protocol.Poe2Build.Is100) return;
+        if (!PresetWorldPoe2.Ready) return;
         uint skill = PresetWorldPoe2.Skill(name);
         var (s, _) = World();
         foreach (var (on, buff, at) in new[] { (false, InstanceBuffsPoe2.RemoveBuffId, 1.0), (true, InstanceBuffsPoe2.AddBuffId, 2.0) })

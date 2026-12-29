@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Grown = GrowingRadius(c, main.Radius > 0 ? main.Radius : first.Radius),
             Way = StormWay(m, c, at),
-            Storm = c.Def.Types.Contains("Storm"),
+            Storm = c.Def.Types.Contains("Storm"), Laid = (c, main),
         };
         var sent = SpellAddGround(ground, first.Stat(TornadoLimit) + m.Stat(TornadoLimit), now);
         var whirl = new Whirl(ground, first.Stat("tornado_slow_%_at_max_range"));
@@ -83,14 +83,16 @@ public sealed partial class InstanceSessionPoe2
         List<byte[]> Absorb(double t)
         {
             var (x, y) = ground.CentreAt(t);
-            foreach (var g in _grounds)
+            var discharges = new List<byte[]>();
+            foreach (var g in _grounds.ToList())
                 if (ElementOfGround(g.Ailment) is { } element && !whirl.Absorbed.ContainsKey(g.Ailment)
                     && Math.Sqrt(Math.Pow(g.Spec.Centre.X - x, 2) + Math.Pow(g.Spec.Centre.Y - y, 2)) <= g.Radius(t) + ground.RadiusAt(t))
                 {
                     whirl.Absorbed[g.Ailment] = g;
                     dot.Add((element, elemental * SpellDotMore(c, element)));
+                    if (ElementOf(g.Spec.Type) is { } boost) discharges.AddRange(CatalysingDischarge(c.SkillId, ((int)x, (int)y), boost, t));
                 }
-            return [];
+            return discharges;
         }
 
         void Pull(int i, double t)

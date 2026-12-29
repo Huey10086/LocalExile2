@@ -268,7 +268,7 @@ public class CombatRulesPoe2Tests
     [Fact]
     public void A_hit_met_without_evasion_keeps_the_sequence_running()
     {
-        // Accuracy 1 against evasion 7: 40 % a swing. One swing every 2 s; the sequence would start anew after 3.33 s without one.
+        // Accuracy 1 against evasion 7: 39.5 % a swing, cut off to 39 as the client does. One swing every 2 s; the sequence would start anew after 3.33 s without one.
         var s = Defending(new Poe2Monsters.LevelStats(2, 20, 10, 10, Accuracy: 1, Evasion: 0, Armour: 0));
         var entropy = (EvasionEntropy)typeof(InstanceSessionPoe2).GetField("_playerEvasion", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(s)!;
         int value = -1, swings = 0;
@@ -284,7 +284,7 @@ public class CombatRulesPoe2Tests
             bool landed = s.PlayerLife < life;
             if (was >= 0)
             {
-                int sum = was + (bare ? 100 : 40);
+                int sum = was + (bare ? 100 : 39);
                 Assert.Equal((sum % 100, sum >= 100), (entropy.Value, landed));
             }
             value = entropy.Value;

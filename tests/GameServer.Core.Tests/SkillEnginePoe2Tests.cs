@@ -40,7 +40,7 @@ public class SkillEnginePoe2Tests
             Skills: [.. WitchSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WitchSkills))]);
         var monsters = zombies.Select(z => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(z.X, z.Y, 100, MonsterObjectPoe2.BaseComponents))).ToList();
-        var session = new InstanceSessionPoe2(player, monsters: monsters, random: new Random(1), gems: gems, gemTable: table);
+        var session = new InstanceSessionPoe2(player, monsters: monsters, random: new Random(1), gems: gems, gemTable: table) { CostOverTime = false };   // its own tests: InputAnswersPoe2Tests
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -71,7 +71,8 @@ public class SkillEnginePoe2Tests
         session.OverrideSkill("spark", Bolt(held: false));
 
         var sent = session.Handle(UseAt(SparkId, 30, 0), 0);
-        Assert.Equal(["01C8", "01CF"], Ids(sent));                     // the action, then the mana (40 − 5)
+        Assert.Equal(["01C8"], Ids(sent));
+        Assert.Equal(["01CF"], Ids(session.Handle(InstanceCombatPoe2Tests.Release, 0)));   // the action, and in the frame after it the mana (40 − 5)
         Assert.Equal(35, session.PlayerMana);
 
         Assert.DoesNotContain("01CD", Ids(session.Tick(0.4)));          // not released yet (0.467 s)
@@ -87,7 +88,8 @@ public class SkillEnginePoe2Tests
         var session = InWorld(null, false, (201, 200));
         // No behaviour for "spark" in the registry (K1 adds it): the gem skill swings as a weapon at the ground.
         if (InstanceSessionPoe2.Skills.Find("spark") is not null) return;
-        Assert.Equal(["01C8", "01CF"], Ids(session.Handle(UseAt(SparkId, 1, 0), 0)));
+        Assert.Equal(["01C8"], Ids(session.Handle(UseAt(SparkId, 1, 0), 0)));
+        Assert.Equal(["01CF"], Ids(session.Handle(InstanceCombatPoe2Tests.Release, 0)));
     }
 
     [Fact]
@@ -125,9 +127,11 @@ public class SkillEnginePoe2Tests
 
         Assert.NotEmpty(session.Handle(UseAt(SparkId, 10, 0), 0));
         Assert.NotEmpty(session.Handle(UseAt(SparkId, 10, 0), 0.8));
+        session.Handle(InstanceCombatPoe2Tests.Release, 1.6);       // the cost of the use before
         Assert.Empty(session.Handle(UseAt(SparkId, 10, 0), 1.6));       // both uses spent
         Assert.Equal(2.0, session.CooldownEnds(SparkId));
         Assert.NotEmpty(session.Handle(UseAt(SparkId, 10, 0), 2.1));     // the first came back at 2 s
+        session.Handle(InstanceCombatPoe2Tests.Release, 3.0);       // the cost of the use before
         Assert.Empty(session.Handle(UseAt(SparkId, 10, 0), 3.0));       // the second comes back at 4 s
     }
 
@@ -174,7 +178,7 @@ public class SkillEnginePoe2Tests
 
         var sent = session.Handle(UseAt(SparkId, 10, 0), 0);
         var add = Assert.Single(sent, m => Convert.ToHexString(m, 0, 2) == "01EB");
-        Assert.Equal(InstanceBuffsPoe2.AddBuff(zombie, 1, 1, Player, 0, seconds: 2, skillId: SparkId, values: [-30], extra: 0), add);
+        Assert.Equal(InstanceBuffsPoe2.AddBuff(zombie, 1, 1, Player, 0, seconds: 2, values: [-30], extra: 0), add);     // an ailment names no skill
         Assert.Equal(["chilled"], session.BuffsOn(zombie));
 
         Assert.DoesNotContain("01EC", Ids(session.Tick(1.9)));
@@ -189,8 +193,9 @@ public class SkillEnginePoe2Tests
         session.OverrideSkill("spark", new SkillBehaviourPoe2((s, cast) => { s.DamageOverTime(0, 20, 2, cast.Now); return []; }) { Held = false });
 
         session.Handle(UseAt(SparkId, 10, 0), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);        // the cost
         var first = session.Tick(0.25);
-        Assert.Equal(["01CF"], Ids(first));                               // no action hit
+        Assert.Equal(["01CF", "02FF"], Ids(first));                       // no action hit; the fight's task, once
         for (double t = 0.5; t <= 2.01; t += 0.25) session.Tick(t);
         Assert.Equal(60, session.MonsterLife(0));                        // 20 a second for 2 s
     }
@@ -244,8 +249,8 @@ public class SkillEnginePoe2Tests
         byte[] m = InstanceBuffsPoe2.AddBuff(0x1001, 7, 91, 0x1000, 0, seconds: 4, stacks: 3, skillId: 0x112, values: [25], extra: 0);
         Assert.Equal(0x01EB, BinaryPrimitives.ReadUInt16BigEndian(m));
         // header (11), instance 7, row 91, source 0x1000, skill 0, flags bit1|bit2|bit3
-        int extra = Poe2Build.Is100 ? 2 : 0;
-        Assert.Equal("0007" + "005B" + "00001000" + "0000" + (Poe2Build.Is100 ? "0000" : "") + "000E", Convert.ToHexString(m, 13, 12 + extra));
+        int extra = 2;
+        Assert.Equal("0007" + "005B" + "00001000" + "0000" + "0000" + "000E", Convert.ToHexString(m, 13, 12 + extra));
         Assert.Equal(BitConverter.SingleToUInt32Bits(4f), BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(25 + extra)));
         Assert.Equal("0003" + "0000" + "00000112" + "00" + "0000" + "00000019" + "00000000", Convert.ToHexString(m, 29 + extra, m.Length - 29 - extra));
         Assert.Equal("01EC" + "00001001" + "00000000" + "00" + "0000" + "0007", Convert.ToHexString(InstanceBuffsPoe2.RemoveBuff(0x1001, 7)));
@@ -285,18 +290,8 @@ public class SkillEnginePoe2Tests
             Sets: [new Poe2Gems.StatSet("IceNovaPlayer", [], new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 32 })]);
         var cast = new SkillCastPoe2(SparkId, "ice_nova", new GrantedSkillPoe2(SparkId, 0, 0), null, 1, effect, null, [], null, 0, null, null,
             (0, 0), (1, 0), 0, 0, 0.7);
-        // 0.92 cells a radius unit (InstanceSessionPoe2.AreaCells: 10 units a metre, a cell 250/23 world units).
-        Assert.Equal(32 * 0.92, cast.RadiusCells(), 3);
-        Assert.Equal(48 * 0.92, (cast with { AreaMore = 1.5 }).RadiusCells(), 3);
-    }
-
-    // One convention for every skill radius (skills merge): 10 units a metre, a cell 250/23 world units.
-    [Fact]
-    public void Area_radius_units_are_0_92_cells()
-    {
-        Assert.Equal(0.92, InstanceSessionPoe2.CellsPerAreaUnit, 3);
-        Assert.Equal(9.2, InstanceSessionPoe2.AreaCells(10), 3);
-        Assert.Equal(InstanceSessionPoe2.CellsPerAreaUnit, InstanceSessionPoe2.CellsPerRadiusUnit, 6);   // K1's alias
+        Assert.Equal(32, cast.RadiusCells(), 3);
+        Assert.Equal(48, (cast with { AreaMore = 1.5 }).RadiusCells(), 3);
     }
 
     // A stat with both a constant and a per-level value adds them (Frost Bomb's radius had 0 at level 1 from the level's

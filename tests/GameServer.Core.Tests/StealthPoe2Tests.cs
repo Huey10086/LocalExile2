@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Stealth and Ambushing (InstanceSessionPoe2.Stealth.cs), and the Assassin's nodes on them.</summary>
 public class StealthPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static readonly (string, int) NoCrit = ("critical_strike_chance_+%", -1000);
 

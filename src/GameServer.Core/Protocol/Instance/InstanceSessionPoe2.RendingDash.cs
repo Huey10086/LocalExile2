@@ -47,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
                 (int X, int Y) at = k == Steps ? end : ((int)Math.Round(from.X + (end.X - from.X) * part), (int)Math.Round(from.Y + (end.Y - from.Y) * part));
                 Schedule(start + seconds * part, now =>
                 {
-                    Walk.Place(at.X, at.Y, now);
+                    SetDown(at, now);
                     var sent = new List<byte[]>();
                     var (min, max) = use.Damage(0);
                     for (int i = 0; i < _monsters.Count; i++)

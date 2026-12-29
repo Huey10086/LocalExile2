@@ -104,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Storm Lance ----
 
-    private sealed class LodgedSpear(AttackUse use, (int X, int Y) cell, double until, double every)
+    internal sealed class LodgedSpear(AttackUse use, (int X, int Y) cell, double until, double every)
     {
         public AttackUse Use { get; } = use;
         public (int X, int Y) Cell { get; } = cell;
@@ -112,7 +112,7 @@ public sealed partial class InstanceSessionPoe2
         public double Every { get; } = every;
     }
 
-    private readonly List<LodgedSpear> _spears = [];
+    internal readonly List<LodgedSpear> _spears = [];
 
     /// <summary>The Storm Lances in the ground.</summary>
     public IReadOnlyList<(int X, int Y)> StormLances(double now) { lock (_lock) return [.. _spears.Where(s => now < s.Until).Select(s => s.Cell)]; }
@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
         double seconds = use.Value(set, "base_skill_effect_duration") / 1000.0 * (set == 0 ? use.Modifiers.DurationMultiplier : 1), every = use.Value(set, "overcharged_spear_base_frequency_ms") / 1000.0;
         if (every <= 0) return;
         var own = _spears.Where(s => s.Use.SkillId == use.SkillId).ToList();
-        foreach (var old in own.Take(own.Count - Math.Max(1, use.Value(0, "base_number_of_overcharged_spears_allowed")) + 1)) _spears.Remove(old);
+        foreach (var old in own.Take(own.Count - Math.Max(1, WithFurtherSets(use, "base_number_of_overcharged_spears_allowed")) + 1)) _spears.Remove(old);
         _spears.Add(new(use, cell, now + seconds, every) { Next = now + every });
     }
 
@@ -171,13 +171,13 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in HitMonster(i, min, max, 0, spear.Cell, melee: false, now, use, set)) yield return m;
         if (use.Frenzied)
             foreach (var m in AddGround(new("ShockedGround", 0, spear.Cell, AreaCells(use.Value(1, "active_skill_base_tertiary_area_of_effect_radius"), use.Modifiers.RadiusMultiplier),
-                use.Value(1, "base_secondary_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier, Hostile: false, Dot: [], Key: $"lance:{use.SkillId}"), now)) yield return m;
+                use.Value(1, "base_secondary_skill_effect_duration") / 1000.0 * GroundDuration(use.Modifiers), Hostile: false, Dot: [], Key: $"lance:{use.SkillId}") { Grows = GroundGrowth(use.Modifiers, 0, 0) }, now)) yield return m;
     }
 
     // A Detonator skill's area.
     private IEnumerable<byte[]> DetonateSpears((int X, int Y) centre, double radius, double now)
     {
-        var hit = _spears.Where(s => now < s.Until && Distance(s.Cell, centre) <= radius + 1).ToList();
+        var hit = _spears.Where(s => now < s.Until && Distance(s.Cell, centre) <= radius + ObjectSlack).ToList();
         _spears.RemoveAll(hit.Contains);
         return hit.SelectMany(s => SpearVolley(s, now, detonated: true)).ToList();
     }

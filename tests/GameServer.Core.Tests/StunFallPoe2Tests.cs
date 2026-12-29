@@ -34,8 +34,9 @@ public sealed class StunFallPoe2Tests
                 Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), walkable: open, random: new Random(1),
             monsters: [new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(190, 200, 20, MonsterObjectPoe2.BaseComponents), variety, null,
                 new Poe2Monsters.Attack(1, 1, 2000, 7, 21391, 26777))])
-            { StunMessages = true, PlayerHeavyStunnableOverride = true, PlayerClips = Clips };
+            { StunMessages = true, WalkRecords = true, PlayerHeavyStunnableOverride = true, PlayerClips = Clips };
         s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        s.Walk.ByRecords = true;      // her client has shown on an earlier key that it repeats a held direction
         return s;
     }
 
@@ -50,12 +51,12 @@ public sealed class StunFallPoe2Tests
         _ = ((IEnumerable<byte[]>)WornStats.Call(s, "DamagePlayer", new Poe2Monsters.Attack(damage, damage, 2000, 7, 21391, 26777), Stun, 0, true)!).ToList();
 
     // She taps the way she is to face, and stands.
-    static InstanceSessionPoe2 Standing(int dx, Func<int, int, bool>? open = null)
+    static InstanceSessionPoe2 Standing(int dx, Func<int, int, bool>? open = null, double before = Stun)
     {
         var s = InWorld(open);
         s.Handle(Move(dx, 0, (200, 200)), 0.1);
         s.Handle(Move(0, 0, (200, 200)), 0.12);
-        s.Tick(Stun);
+        s.Tick(before);
         return s;
     }
 
@@ -109,6 +110,27 @@ public sealed class StunFallPoe2Tests
         Assert.InRange(At(s, 3.5).X - from.X, 250 / Cell + 10, 250 / Cell + 25);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_light_stun_in_mid_roll_ends_the_roll_where_it_is(bool ends)
+    {
+        const double Pressed = Stun - 0.3;
+        var s = Standing(180, before: Pressed);
+        (s.StunEndsRoll, s.PlayerHeavyStunnableOverride, s.StunRandom) = (ends, false, new ItemWorldPoe2.Always(0));
+        Assert.NotEmpty(s.Handle(Convert.FromHexString("01A500" + Poe2StartingSkills.DodgeRollId.ToString("X8") + "0400FF00" + "00000014" + "00000000"), Pressed));
+        for (double t = Pressed; t < Stun; t += 0.05) s.Tick(t);
+        s.Tick(Stun);
+        var struck = s.Walk.Cell(Stun);
+        Assert.InRange(struck.X, 205, 235);       // on her way
+        Hit(s, 450);
+        Assert.True(s.PlayerStunned(Stun + 0.1));
+        Assert.False(s.PlayerHeavyStunned(Stun + 0.1));
+        int further = At(s, 1.2).X - struck.X;
+        if (ends) Assert.Equal(0, further);
+        else Assert.InRange(further, 10, 45);
+    }
+
     [Fact]
     public void An_action_has_turned_her_to_its_aim()
     {
@@ -147,4 +169,53 @@ public sealed class StunFallPoe2Tests
         Assert.Equal(from, At(s, 1));
     }
 
+    // Recorded: her client walked on for some 50 ms and stood 5 to 7 cells ahead for the whole of the stun.
+    [Fact]
+    public void A_light_stun_out_of_a_walk_takes_the_steps_her_client_still_made()
+    {
+        var s = InWorld();
+        s.PlayerHeavyStunnableOverride = false;
+        s.Handle(Move(180, 0, (200, 200)), 0.5);
+        s.Tick(Stun);
+        var from = s.Walk.Cell(Stun);
+        int lead = (int)(s.Walk.Speed * InstanceSessionPoe2.ClientTrailSeconds);
+        Assert.True(lead > 1);
+        var seen = new List<InstanceSessionPoe2.WalkRecord>();
+        s.WalkRecordSeen = seen.Add;
+        Hit(s, 700);
+        Assert.True(s.PlayerStunned(Stun + 0.06));
+        Assert.False(s.PlayerHeavyStunned(Stun + 0.06));
+        s.Handle(Move(180, 0, (from.X + lead, from.Y)), Stun + 0.06);
+        Assert.Equal((from.X + lead, from.Y), s.Walk.Cell(Stun + 0.06));
+        s.Handle(Move(180, 0, (from.X + lead + 4, from.Y)), Stun + 0.1);        // further than she can have come
+        s.Handle(Move(180, 0, (from.X + lead, from.Y + 6)), Stun + 0.12);       // beside her way
+        Assert.Equal((from.X + lead, from.Y), s.Walk.Cell(Stun + 0.12));
+        Assert.Equal([InstanceSessionPoe2.WalkRecordResult.Taken, InstanceSessionPoe2.WalkRecordResult.Held, InstanceSessionPoe2.WalkRecordResult.Held],
+            seen.Select(r => r.Result));
+    }
+
+    [Fact]
+    public void Her_clients_cells_on_that_way_are_taken_and_no_others()
+    {
+        var s = Standing(-180);
+        var from = s.Walk.Cell(Stun);
+        var seen = new List<InstanceSessionPoe2.WalkRecord>();
+        s.WalkRecordSeen = seen.Add;
+        Hit(s, 700);
+        s.Handle(Move(127, 127, from), Stun + 0.01);       // the key goes down in the stun
+        // The client's frames, a message's time behind; it comes to rest two cells before the clip's end.
+        for (double t = 0.05; t < 2.95; t += 0.05)
+        {
+            s.Tick(Stun + t - 0.02);
+            int gone = (int)Math.Min(9, 100 * (t - 0.05) / Cell);
+            s.Handle(Move(127, 127, (from.X + gone, from.Y)), Stun + t);
+            Assert.Equal((from.X + gone, from.Y), s.Walk.Cell(Stun + t));
+        }
+        Assert.All(seen, r => Assert.Equal(InstanceSessionPoe2.WalkRecordResult.Taken, r.Result));
+
+        s.Handle(Move(127, 127, (from.X + 5, from.Y + 9)), Stun + 2.96);       // beside it
+        s.Handle(Move(127, 127, (from.X + 20, from.Y)), Stun + 2.97);          // further than the clip goes
+        Assert.Equal((from.X + 9, from.Y), s.Walk.Cell(Stun + 2.97));
+        Assert.Equal([InstanceSessionPoe2.WalkRecordResult.Held, InstanceSessionPoe2.WalkRecordResult.Held], seen[^2..].Select(r => r.Result));
+    }
 }

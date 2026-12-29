@@ -17,6 +17,10 @@ public sealed record WorldItemObjectPoe2(int GridX, int GridY, Item Item)
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/WorldItem";
 
+    /// <summary>The quest flag that picking it up sets (a source's one-time item, <see cref="World.Poe2GemRewards"/>), kept with it between the entries
+    /// into its area; null while it lies in a session, which knows the flag itself.</summary>
+    public string? Once { get; init; }
+
     /// <summary>WorldItem's flag for an item that falls now. 0x142238060 plays the item model's animation "drop" either way:
     /// with the bit from its start and with the sounds of the drop, without it at once at its end, where the item lies.</summary>
     public const byte Falling = 1;

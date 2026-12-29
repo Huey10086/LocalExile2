@@ -6,7 +6,8 @@ using static GameServer.Core.Tests.WarriorWorldPoe2;
 namespace GameServer.Core.Tests;
 
 /// <summary>Infernal, Fortifying and Seismic Cry in a fight, by the amounts their texts give (InstanceSessionPoe2.WarriorCries.cs).</summary>
-public class WarriorCriesPoe2Tests
+[Collection(SharedState.Name)]
+public class WarriorCriesPoe2Tests : SharedState
 {
     const string Infernal = "InfernalCryPlayer", Fortifying = "FortifyingCryPlayer", Seismic = "SeismicCryPlayer",
         Boneshatter = "BoneshatterPlayer", Rolling = "RollingSlamPlayer", Charge = "ShieldChargePlayer";
@@ -14,6 +15,23 @@ public class WarriorCriesPoe2Tests
     static void Near(double expected, double actual, double part = 0.02) => Assert.InRange(actual, expected * (1 - part), expected * (1 + part));
 
     static int Stat(string effect, int level, string stat) => Gem(effect).Effect.Stat(Gem(effect).At(level)!.Combat, 0, stat);
+
+    [Fact]
+    public void Seismic_Cry_tells_the_lab_what_it_hits_and_of_which_type()
+    {
+        if (!Ready) return;
+        var s = Fight(Seismic, 20, 0, [Still(206, 200)], wear: [Base(5)]);
+        var lines = new List<string>();
+        s.MonsterTrace = lines.Add;
+        double lost = Assert.Single(Hits(s, 1, 3, 1, aim: (1, 0))).Life;
+        string hit = Assert.Single(lines, l => l.StartsWith("lab-hit ", StringComparison.Ordinal));
+        Assert.StartsWith($"lab-hit {s.MonsterId(0)} by {Seismic} actor {s.PlayerId} ", hit);
+        string part = Assert.Single(lines, l => l.StartsWith("lab-part ", StringComparison.Ordinal));
+        double[] types = [.. part.Split(' ')[2..7].Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture))];
+        Assert.InRange(types.Sum(), lost - 1, lost + 1);
+        Assert.InRange(types[0], lost - 1, lost + 1);      // all of it physical
+        Assert.True(lines.IndexOf(part) < lines.IndexOf(hit));
+    }
 
     [Theory]
     [InlineData(1, 0, 30)]
@@ -167,6 +185,26 @@ public class WarriorCriesPoe2Tests
         Assert.Equal(0, empowered.EmpoweredAttacks);
         Assert.Equal(2 * free.Count, shaken.Count);
         Near(free.Sum(h => h.Life) * (2 + quality * 0.5 / 100), shaken.Sum(h => h.Life));
+    }
+
+    // A Sunder's wave hits an enemy once, whichever of its pieces reach it, and so does its aftershock. Beside it without the rule. From ten
+    // cells on: nearer ones are behind her when the slam's step is over, for nothing stops her here.
+    [Fact]
+    public void The_aftershock_of_a_wave_hits_each_enemy_once()
+    {
+        if (!Ready) return;
+        double Struck(int away, int chance)
+        {
+            var s = Fight("SunderPlayer", 20, 0, [Still(200 + away, 200, life: 100_000_000)], wear: [Base(5)]);
+            s.BonusPlayerStats["your_slam_aftershock_chance_%"] = chance;
+            return Hits(s, 1, 6, 1, target: 0).Sum(h => h.Life);
+        }
+        string Table() => string.Join(" ", Enumerable.Range(5, 11).Select(k => (Plain: Struck(2 * k, 0), Again: Struck(2 * k, 100), Twice: Struck(2 * k, 200)))
+            .Select(x => FormattableString.Invariant($"{x.Again / x.Plain:0.0}/{x.Twice / x.Plain:0.0}")));
+        string with = Table();
+        InstanceSessionPoe2.WaveAftershockOnce = false;
+        try { string without = Table(); if (without == with || with.Split(' ').Any(x => x != "2.0/3.0")) Assert.Fail($"{with} | without {without}"); }
+        finally { InstanceSessionPoe2.WaveAftershockOnce = true; }
     }
 
     [Fact]

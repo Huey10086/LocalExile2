@@ -37,19 +37,16 @@ public class GamepadSkillBarPoe2Tests
     internal const ulong PunchSlots = (1UL << 2) | (1UL << 14) | (1UL << 17);
     internal static byte[] UnarmedList(IEnumerable<uint> skills, bool moveBound = false)
     {
-        var rows = skills.Select(id => (id, id != Poe2StartingSkills.PunchId ? 0UL : Poe2Build.Is101 ? PunchSlots : moveBound ? 0UL : 1UL)).ToList();
-        rows.Add((0x20002909u, moveBound || Poe2Build.Is101 ? 1UL : 0UL));
-        if (Poe2Build.Is101)
+        var rows = skills.Select(id => (id, id != Poe2StartingSkills.PunchId ? 0UL : PunchSlots)).ToList();
+        rows.Add((0x20002909u, 1UL));
+        for (uint row = 2; row <= 27; row++)
         {
-            for (uint row = 2; row <= 27; row++)
+            if (row == 12) continue; // Interact has its own message.
+            ulong mask = row switch
             {
-                if (row == 12) continue; // Interact has its own message.
-                ulong mask = row switch
-                {
-                    2 => 1UL << 21, 3 => 1UL << 23, 4 => 1UL << 19, 5 => 1UL << 22, 6 => 1UL << 24, _ => 0
-                };
-                rows.Add((0x80080000u | row << 8, mask));
-            }
+                2 => 1UL << 21, 3 => 1UL << 23, 4 => 1UL << 19, 5 => 1UL << 22, 6 => 1UL << 24, _ => 0
+            };
+            rows.Add((0x80080000u | row << 8, mask));
         }
         return InstanceProtocolPoe2.SkillList([.. rows.OrderBy(row => row.Item1)]);
     }
@@ -58,7 +55,6 @@ public class GamepadSkillBarPoe2Tests
     public void A_new_character_can_attack_dodge_and_interact_with_a_gamepad()
     {
         var (slots, interact) = Bar(Session([]).EnterWorld());
-        if (!Poe2Build.Is101) { Assert.Equal([(0, Poe2StartingSkills.WeaponAttackId)], slots.Select(s => (s.Key, s.Value))); Assert.Null(interact); return; }
         Assert.Equal(Poe2StartingSkills.WeaponAttackId, slots[2]);
         Assert.Equal(Poe2StartingSkills.WeaponAttackId, slots[FirstPadSlot + (int)PadButton.X]);
         Assert.Equal(0x80080400u, slots[FirstPadSlot + (int)PadButton.B]);
@@ -74,25 +70,15 @@ public class GamepadSkillBarPoe2Tests
         Assert.Equal(0x104u, slots[5]);
         Assert.DoesNotContain(2, slots.Keys);
         Assert.Empty(saved);
-        if (Poe2Build.Is101)
-        {
-            Assert.Equal((byte)7, button);
-            Assert.Equal(0x104u, slots[14]);
-            Assert.Empty(session.Handle([0x00, 0x5d, 0, 24], 1));
-            Assert.Empty(session.Handle([0x00, 0x5c, 0, 37, 0, 0, 1, 4], 2));
-            Assert.Empty(saved);
-            Assert.Single(session.Handle([0x00, 0x5d, 0, 6], 3));
-            var restored = Bar(Session([], saved).EnterWorld());
-            Assert.Equal((byte)6, restored.Interact);
-            Assert.Equal(slots, restored.Slots);
-        }
-        else
-        {
-            Assert.Null(button);
-            Assert.Single(slots);
-            Assert.Empty(session.Handle([0x00, 0x5d, 0, 6], 1));
-            Assert.Empty(saved);
-        }
+        Assert.Equal((byte)7, button);
+        Assert.Equal(0x104u, slots[14]);
+        Assert.Empty(session.Handle([0x00, 0x5d, 0, 24], 1));
+        Assert.Empty(session.Handle([0x00, 0x5c, 0, 37, 0, 0, 1, 4], 2));
+        Assert.Empty(saved);
+        Assert.Single(session.Handle([0x00, 0x5d, 0, 6], 3));
+        var restored = Bar(Session([], saved).EnterWorld());
+        Assert.Equal((byte)6, restored.Interact);
+        Assert.Equal(slots, restored.Slots);
     }
 
     [Fact]
@@ -105,14 +91,13 @@ public class GamepadSkillBarPoe2Tests
         Assert.Equal([0x05000104, 0x13fd0004, 0x3f000007], saved);
         var (slots, interact) = Bar(Session([], saved).EnterWorld());
         Assert.Equal(0x104u, slots[5]);
-        Assert.Equal(Poe2Build.Is101, slots.ContainsKey(19));
-        Assert.Equal(Poe2Build.Is101 ? (byte)7 : (byte?)null, interact);
+        Assert.True(slots.ContainsKey(19));
+        Assert.Equal((byte)7, interact);
     }
 
     [Fact]
     public void A_changed_bar_is_saved_and_comes_back()
     {
-        if (!Poe2Build.Is101) return;
         var saved = new List<int>();
         var session = Session(saved);
         session.EnterWorld();
@@ -140,7 +125,6 @@ public class GamepadSkillBarPoe2Tests
         var session = Session(saved);
         Assert.Empty(TargetingSent(session.Handle(Generated, 0)));                      // none chosen: the client starts at 0 itself
         Assert.Empty(session.Handle(Targeting(value), 1));
-        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
         Assert.Contains(0x3e000000 | value, saved);
         for (int entry = 0; entry < 2; entry++)                                          // the next area, and the character opened again
             Assert.Equal([Targeting(value)], TargetingSent(Session(saved, [.. saved]).Handle(Generated, 0)));
@@ -149,7 +133,6 @@ public class GamepadSkillBarPoe2Tests
     [Fact]
     public void Gamepad_targeting_leaves_the_bar_alone_and_can_be_turned_off_again()
     {
-        if (!Poe2Build.Is101) return;
         var saved = new List<int>();
         var session = Session(saved);
         var before = Bar(session.Handle(Generated, 0));
@@ -188,7 +171,6 @@ public class GamepadSkillBarPoe2Tests
         var session = Session(saved);
         Assert.Equal(0, FlagsOf(session.Handle(Generated, 0), Poe2StartingSkills.WeaponAttackId));
         session.Handle(Configure(Poe2StartingSkills.WeaponAttackId, flags), 1);
-        if (!Poe2Build.Is101) { Assert.Empty(saved); return; }
         // A change of the bar sends the skill's entry again.
         Assert.Equal(flags, FlagsOf(session.Handle(Bind(5, Poe2StartingSkills.WeaponAttackId), 2), Poe2StartingSkills.WeaponAttackId));
         for (int entry = 0; entry < 2; entry++)

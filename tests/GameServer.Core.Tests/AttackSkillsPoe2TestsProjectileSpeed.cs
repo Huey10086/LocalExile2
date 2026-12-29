@@ -86,7 +86,7 @@ public class AttackSkillsPoe2TestsProjectileSpeed
         public void Socket(bool place)
         {
             string at = SkillSlots.ToString("X8") + Session.SkillSlots.Single().Id.ToString("X8") + "00000000";
-            string message = place == Poe2Build.Is100 ? "003900" + at + "FF0000" : "003800" + at + "00FF0000";
+            string message = place ? "003900" + at + "FF0000" : "003800" + at + "00FF0000";
             Assert.NotEmpty(Session.Handle(Convert.FromHexString(message), _now));
         }
     }

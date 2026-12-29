@@ -28,7 +28,7 @@ public class MysticAvalanchePoe2Tests : SkillSurveyKitPoe2
     {
         if (!HitSupports) return;
         var s = WithMana(Leveled("Ice Nova", support, 1, Pack(200)));
-        if (notable) s.BonusPlayerStats[InstanceSessionPoe2.MysticAvalanche] = 1;
+        if (notable) s.BonusPlayerStats[InstanceSessionPoe2.FinalEchoCascades] = 1;
         s.Handle(PresetWorldPoe2.UseAt(First, 1, 0), 0.5);
         s.Handle(Release, 0.52);
         double? first = null;
@@ -41,7 +41,7 @@ public class MysticAvalanchePoe2Tests : SkillSurveyKitPoe2
             {
                 if (s.MonsterLife(k + 1) >= Many || !hit.Add(k)) continue;
                 Assert.NotNull(first);
-                Assert.InRange(Math.Abs(t - first.Value - (finalEcho * 0.5 + 0.25)), 0, 2 * Frame);
+                Assert.InRange(Math.Abs(t - first.Value - finalEcho * 0.5), 0, 2 * Frame);     // with the last echo itself
             }
         }
         Assert.NotNull(first);
@@ -57,7 +57,7 @@ public class MysticAvalanchePoe2Tests : SkillSurveyKitPoe2
         if (!HitSupports) return;
         var s = WithMana(Leveled("Enfeeble", null, 1, Pack(220)));
         s.BonusPlayerStats[InstanceSessionPoe2.EchoChance] = 100;
-        if (notable) s.BonusPlayerStats[InstanceSessionPoe2.MysticAvalanche] = 1;
+        if (notable) s.BonusPlayerStats[InstanceSessionPoe2.FinalEchoCascades] = 1;
         SkillsWestWorldPoe2.Use(s, 1, 6, 20);
         Assert.True(s.MonsterDamageMore(0, 6) < 1);
         var hit = Enumerable.Range(0, Count).Where(k => s.MonsterDamageMore(k + 1, 6) < 1).ToHashSet();

@@ -8,12 +8,12 @@ namespace GameServer.Core.Tests;
 /// <summary>Monsters that have not noticed her wander about their place, slowly, and notice her from their variety's MinAgroRange (InstanceSessionPoe2.Wander.cs).</summary>
 public class WanderPoe2Tests
 {
-    static InstanceSessionPoe2 Session(int cells, Func<int, int, bool>? walkable, int least = 40)
+    static InstanceSessionPoe2 Session(int cells, Func<int, int, bool>? walkable, int least = 40, string id = "Metadata/Monsters/Test", MonsterKit? kit = null)
     {
         var kind = new Poe2Monsters.Variety("Metadata/Monsters/Test", 1, MonsterObjectPoe2.BaseComponents, MovementSpeed: 20, MaxAgroRange: 105, MinAgroRange: least, MaximumAttackDistance: 6);
         return new(new PlayerObjectPoe2(GridX: 1000 - cells, GridY: 1000, Life: 100_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [new("Metadata/Monsters/Test", 1, 3, new MonsterObjectPoe2(1000, 1000, 1000, MonsterObjectPoe2.BaseComponents), kind,
-                Attack: new Poe2Monsters.Attack(1, 1, 1000, 6, 1, 1))], walkable: walkable, random: new Random(7));
+            monsters: [new(id, 1, 3, new MonsterObjectPoe2(1000, 1000, 1000, MonsterObjectPoe2.BaseComponents), kind,
+                Attack: new Poe2Monsters.Attack(1, 1, 1000, 6, 1, 1)) { Kit = kit }], walkable: walkable, random: new Random(7));
     }
 
     static (List<(double At, double X, double Y)> Way, List<byte[]> Sent) Run(InstanceSessionPoe2 s, double seconds)
@@ -43,6 +43,27 @@ public class WanderPoe2Tests
         var told = sent.Where(m => BinaryPrimitives.ReadUInt16BigEndian(m) == InstanceCombatPoe2.StatsUpdateId && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == s.MonsterId(0))
             .Select(GearSpiritPoe2Tests.StatsOf).Where(x => x.ContainsKey(0xed)).ToList();
         Assert.Equal(-3000, Assert.Single(told)[0xed]);
+    }
+
+    // Recorded, 1,341 walks: none under 4 cells, where the client may stay standing.
+    [Fact]
+    public void None_is_shorter_than_the_recorded_ones()
+    {
+        var s = Session(80, (_, _) => true);
+        var (way, _) = Run(s, 1500);
+        var stands = new List<(double X, double Y)>();
+        foreach (var (a, b) in way.Zip(way.Skip(1))) if ((a.X, a.Y) == (b.X, b.Y) && (stands.Count == 0 || stands[^1] != (a.X, a.Y))) stands.Add((a.X, a.Y));
+        Assert.InRange(stands.Count, 60, 400);
+        Assert.All(stands.Zip(stands.Skip(1)), p => Assert.True(Math.Sqrt(Math.Pow(p.First.X - p.Second.X, 2) + Math.Pow(p.First.Y - p.Second.Y, 2)) >= 4));
+    }
+
+    // Recorded: kinds whose Pathfinding is immobile (20) and the bloom serpents in the ground begin none.
+    [Fact]
+    public void Those_that_keep_their_place_do_not_wander()
+    {
+        var kit = new MonsterKit("Metadata/Monsters/Test", true, null, false, false, 0, [], [], [], null, null);
+        Assert.Single(Run(Session(80, (_, _) => true, kit: kit), 200).Way.Select(w => (w.X, w.Y)).Distinct());
+        Assert.Single(Run(Session(80, (_, _) => true, id: "Metadata/Monsters/SnakeFlowerMan/BloomSerpentEmerge1"), 200).Way.Select(w => (w.X, w.Y)).Distinct());
     }
 
     [Theory]

@@ -74,13 +74,14 @@ public class VolleyHitsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     // Two projectiles more and no other change: close by, more than one of the three reaches the target.
     [Theory]
     [Trait("Speed", "Slow")]
-    [InlineData("SnipePlayer")]         // an attack
-    [InlineData("FrostboltPlayer")]     // a spell, decided ahead at the cast
-    public void Three_projectiles_of_one_volley_hit_one_target_once(string effect)
+    [InParts(6)]
+    public void Three_projectiles_of_one_volley_hit_one_target_once(int part, int parts)
     {
         if (!Ready) return;
-        double most = 0;
-        for (int far = 2; far <= 8; far++)
+        string[] effects = ["SnipePlayer", "FrostboltPlayer"];      // an attack; a spell, decided ahead at the cast
+        var cases = effects.SelectMany((e, i) => Enumerable.Range(2, 7).Select(far => (Effect: e, Far: far, At: i * 7 + far - 2))).ToList();
+        var times = new double[cases.Count];
+        foreach (var (effect, far, at) in InPartsAttribute.Of(cases, part, parts))
         {
             double Hits(int added) => Enumerable.Range(1, 20).Sum(seed =>
             {
@@ -93,10 +94,11 @@ public class VolleyHitsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             if (one == 0) continue;   // it starts beyond the target
             double before = With(false, () => Hits(2)) / one, after = With(true, () => Hits(2)) / one;
             output.WriteLine($"{effect} {far}: {before:0.00} -> {after:0.00}");
-            most = Math.Max(most, before);
+            times[at] = before;
             Assert.InRange(after, 0.97, 1.03);
         }
-        Assert.InRange(most, 2.9, 3.1);
+        if (InPartsAttribute.Together(nameof(Three_projectiles_of_one_volley_hit_one_target_once), part, parts, times) is { } all)
+            foreach (var most in all.Chunk(7).Select(of => of.Max())) Assert.InRange(most, 2.9, 3.1);
     }
 
     // "Multiple Projectiles can hit the same enemy": they leave one by one.

@@ -209,7 +209,7 @@ public class LifeDrainPoe2Tests
     [Fact]
     public void The_rate_is_the_clients_stat()
     {
-        Assert.Equal(Poe2Build.Is101 ? 0x4d7fu : Poe2Build.Is100 ? 0x4d7du : 0, InstanceSessionPoe2.LifeLostPerMinuteNonlethal);
+        Assert.Equal(0x4d7fu, InstanceSessionPoe2.LifeLostPerMinuteNonlethal);
         Assert.Equal(InstanceCombatPoe2.LifeUpdate(7, 300, 0, 1), InstanceCombatPoe2.LifeUpdate(7, 300, 0, 1, 0));
     }
 }

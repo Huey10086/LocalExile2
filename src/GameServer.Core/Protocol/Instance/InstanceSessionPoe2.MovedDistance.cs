@@ -33,10 +33,11 @@ public sealed partial class InstanceSessionPoe2
 
     private bool Channels(uint skillId) => _channel is { Until: null } on && on.Skill == skillId;
 
-    // A use of the skill begins: its way, null without Momentum. The last use's ends.
+    // A use of the skill begins: its way, null without Momentum. The last use's ends. A channel is one use, but it may have begun in this moment, before its
+    // attack is made (Shield Charge).
     private UseWay? OpenUseWay(uint skillId, double now)
     {
-        if (Channels(skillId)) return WayOf(skillId);
+        if (Channels(skillId) && (_channel?.From < now || WayOf(skillId) is { Ended: null })) return WayOf(skillId);
         if (_useWay is { } last) last.Ended ??= MovedBy(now);
         int more = TakeOverchannel(skillId, now);
         return _useWay = more != 0 || GemModifiers(skillId).Stat(MomentumDistance) > 0 ? new(skillId) { More = more } : null;
@@ -49,17 +50,23 @@ public sealed partial class InstanceSessionPoe2
         if (way is null || way.From is not null) return;
         if (start <= now) way.From = MovedBy(now);
         else ScheduleAction(start, t => way.From ??= MovedBy(t));
-        ScheduleAction(start + seconds, t => { if (!Channels(skillId)) way.Ended ??= MovedBy(t); });
+        ScheduleAction(start + seconds, t => { if (!Channels(skillId) && WayOf(skillId) == way) EndUseWay(skillId, t); });
     }
 
-    private void EndUseWay(uint skillId, double now) { if (WayOf(skillId) is { } way) way.Ended ??= MovedBy(now); }
+    // A Shield Charge that was let go runs on to its end: that is still its use.
+    private void EndUseWay(uint skillId, double now) { if (_charging?.Use.SkillId != skillId && WayOf(skillId) is { } way) way.Ended ??= MovedBy(now); }
+
+    // Momentum: "Teleportation does not count towards the distance travelled." These two "teleport to" those they strike, by their own texts; the jumps of
+    // the others (Leap Slam) are travelled.
+    private bool Teleports(uint skillId) => GemOf(skillId)?.Gem.Effect.Id is FlickerStrike or EviscerateEffect;
 
     // An attack takes the player along: that is part of its use.
     private void CarryPlayer(UseWay? way, (int X, int Y) to, double now)
     {
         double before = MovedBy(now);
-        Walk.Place(to.X, to.Y, now);
-        if (way?.Ended is { } ended) way.Ended = ended + Walk.Moved - before;
+        SetDown(to, now);
+        if (way is not null && Teleports(way.SkillId)) { if (way.Ended is null) way.From += Walk.Moved - before; }
+        else if (way?.Ended is { } ended) way.Ended = ended + Walk.Moved - before;
     }
 
     private T WithWay<T>(UseWay? way, Func<T> hit)

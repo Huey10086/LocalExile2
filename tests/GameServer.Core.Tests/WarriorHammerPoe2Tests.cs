@@ -70,8 +70,8 @@ public class WarriorHammerPoe2Tests
         Assert.Equal(0, s.MoltenFissures(hit.At + 8.2));
 
         var far = Fight(Hammer, level, 0, [Still(262, 200)], others: (Cry, 1));
-        Hits(far, 1, 3, 1, aim: (40, 0));
+        Hits(far, 1, 3, 1, aim: (45, 0));
         Hits(far, 3, 6, 1, aim: (1, 0), slot: 1);
-        Assert.True(far.HammerLodged(6));       // past the warcry's 36 cells
+        Assert.True(far.HammerLodged(6));       // past the warcry's 40 cells
     }
 }

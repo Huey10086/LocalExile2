@@ -7,7 +7,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Ground effects (PORTING-POE2.md, wave 81): the table, the object's creation blob, the grounds' damage over
 /// time, buffs and ailments on the player and the monsters, their end, and the spells' and bosses' grounds.</summary>
-public class GroundEffectsPoe2Tests
+[Collection(SharedState.Name)]
+public class GroundEffectsPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -131,12 +132,12 @@ public class GroundEffectsPoe2Tests
             "0A000000" + "14000000" + "00000000" + "0100" + "000000" +   // Positioned
             "01" + "04000000" + "61002E0061006F00" +          // Animated: the .ao
             // GroundEffect: row 174, flags, 10 s (1.0: and the rate 1), radius 14, animation 0 at 0
-            "AE00" + (Poe2Build.Is100 ? "0101" + "00002041" + "0000803F" : "41" + "00002041") + "0E" + "00" + "00000000" +
+            "AE00" + ("0101" + "00002041" + "0000803F") + "0E" + "00" + "00000000" +
             "0000" +                                          // Buffs
-            (Poe2Build.Is100 ? "00000000000000" : "") +       // Stats, new in 1.0's .ot: none (its client read past the end without)
+            "00000000000000" +       // Stats, new in 1.0's .ot: none (its client read past the end without)
             "00"), o.Blob());                                 // tasks
         string[] old = ["Positioned", "BaseEvents", "Animated", "GroundEffect", "Buffs"];
-        Assert.Equal(Poe2Build.Is100 ? [.. old, "Stats"] : old, GroundEffectObjectPoe2.Components);
+        Assert.Equal([.. old, "Stats"], GroundEffectObjectPoe2.Components);
         Assert.Equal(255, new GroundEffectObjectPoe2(0, 0, 1, 900, 1).RadiusByte);
         Assert.Equal(1, new GroundEffectObjectPoe2(0, 0, 1, 0.2, 1).RadiusByte);
     }
@@ -151,6 +152,26 @@ public class GroundEffectsPoe2Tests
         Run(s, 0.05, 1.0);
         Assert.Equal(life, s.PlayerLife);
         Assert.InRange(s.NightguardReserved(1.0), 7, 9);
+    }
+
+    // Recorded on the official server (28 Dec, 1.0.1): 122 grounds of 5 s were there for 5.02 to 5.07 s.
+    [Theory]
+    [InlineData(true, 2.0, 2.15)]
+    [InlineData(false, 2.9, 3.15)]
+    public void A_grounds_object_goes_with_its_end(bool atOnce, double from, double to)
+    {
+        bool before = InstanceSessionPoe2.GroundEndsAtOnce;
+        try
+        {
+            InstanceSessionPoe2.GroundEndsAtOnce = atOnce;
+            var s = Player(objects: true);
+            byte[] id = Assert.Single(s.LayGround(new GroundSpecPoe2("CausticCloud", 1000, (200, 200), 10, 2, Hostile: true, PerSecond: 8, Key: "test"), 0))[2..6];
+            double gone = double.NaN;
+            for (int n = 1; n < 100 && double.IsNaN(gone); n++)
+                if (s.Tick(n * 0.05).Any(m => Is(m, 0x2fa) && m.AsSpan(2, 4).SequenceEqual(id))) gone = n * 0.05;
+            Assert.InRange(gone, from, to);
+        }
+        finally { InstanceSessionPoe2.GroundEndsAtOnce = before; }
     }
 
     [Fact]
@@ -265,7 +286,7 @@ public class GroundEffectsPoe2Tests
             Assert.Equal("ChilledGround", g.Type);
             Assert.False(g.Hostile);
             Assert.Equal((200.0, 200.0), g.Centre);
-            Assert.InRange(g.RadiusCells, 29, 32);                              // 32 units, 0.92 cells a unit, the slack
+            Assert.Equal(32, g.RadiusCells, 0.01);
             Assert.InRange(g.Ends, 8.4, 8.6);                                   // released at 2/3 of 700 ms, 8 s
             Assert.Contains(sent, m => Is(m, 0x2f7));
             Assert.Equal(InstanceSessionPoe2.GroundChillSlow, s.MonsterChillSlow(0, 1.5), 3);

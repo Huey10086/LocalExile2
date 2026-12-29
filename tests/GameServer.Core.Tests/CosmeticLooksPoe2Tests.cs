@@ -140,11 +140,11 @@ public class CosmeticLooksPoe2Tests : SharedState
 
         // The otter adds its StateMachine (one state, no timers) and InteractionAction after PetAi.
         var otter = new PetObjectPoe2(10, 20, 0x0102, Otter.Components, SharedStates: [0]).Blob();
-        Assert.Equal("02010000" + "00000000" + "0100" + "0002" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(otter[^14..]));
+        Assert.Equal("02010000" + "00000000" + "0100" + "0002" + "01" + "00", Convert.ToHexString(otter[^14..]));
 
         // One with a shared timer (the Pet Rocks) sends its count and a u32 and a u8 for it.
         var rock = new PetObjectPoe2(10, 20, 0x0102, Otter.Components, SharedStates: [0], SharedTimers: 1).Blob();
-        Assert.Equal("02010000" + "00000000" + "0101" + "0002" + "0000000000" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(rock[^19..]));
+        Assert.Equal("02010000" + "00000000" + "0101" + "0002" + "0000000000" + "01" + "00", Convert.ToHexString(rock[^19..]));
     }
 
     [Fact]

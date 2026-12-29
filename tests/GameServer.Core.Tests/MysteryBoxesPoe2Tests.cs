@@ -95,7 +95,7 @@ public class MysteryBoxesPoe2Tests
     public void Split_measures_the_open_request()
     {
         byte[] open = Open(0x40000000), balance = Convert.FromHexString("014400");
-        var messages = InstanceSessionPoe2.Split([.. open, .. balance], out int rest, Poe2WireIds.Client055f);
+        var messages = InstanceSessionPoe2.Split([.. Poe2WireIds.Client.ToWire(open), .. Poe2WireIds.Client.ToWire(balance)], out int rest, Poe2WireIds.Client);
         Assert.Equal([open, balance], messages);
         Assert.Equal(open.Length + balance.Length, rest);
     }
@@ -299,7 +299,7 @@ public class MysteryBoxesPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
             var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
