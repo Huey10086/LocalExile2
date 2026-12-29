@@ -1481,8 +1481,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · Live on Steam build 27643583 with main 1b5ccd15, seed 1, default switches, no mods (Agents/docs/poe2-1.0.md, 'Live Clearfell route'): Renly's reward, both exits by a click, no transfer after 14 and 8 seconds beside them, two item drops, gold taken without a click, and items, gold and experience kept after the return and a reconnect. 7 orbs held at a reconnect came back once: into the bag with room, on the cursor with 60 full cells. Nothing lost, doubled or blocked. Not repeated: crossing an exit with a stack held."
   },
   {
     "id": "WORLD-03",
