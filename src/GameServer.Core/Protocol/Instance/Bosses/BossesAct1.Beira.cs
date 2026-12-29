@@ -1,7 +1,7 @@
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// Beira's fight as one recording of the official server shows it (one fight of 66 s, 27 Dec 2026, build 1.0.1; PORTING-POE2.md, "Beira as recorded").
+/// Beira's fight as two recordings of the official server show it (27 and 28 Dec 2026, build 1.0.1; PORTING-POE2.md, "Beira as recorded").
 /// <c>Game_POE2_BEIRA_RECORDED=0</c>: the script from the guides, as before.
 /// </summary>
 public static class BeiraRecordedPoe2
@@ -16,16 +16,17 @@ public static partial class Act1BossScripts
         // Recorded: one action follows the other at once (18 of 19), and she never walked, with the player up to 86 cells off: so the arena reaches that far (ours).
         Rest = _ => 0,
         Arena = new BossArenaPoe2 { RadiusCells = 95, ResetAfterSeconds = 8 },
-        // The life each was seen first at: at the latest from there; her data names no threshold.
+        // The life each was seen first at: at the latest from there; her data names no threshold. The wolves were her first action below it in both fights (87.1 and
+        // 85.6 %; the actions before had begun at 100 and 97.2), and again one action after they were ready: three choices of four, which the weight 40 gives.
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = BeiraRecordedMoves },
-            new BossPhasePoe2("wolves", EnterBelow: 0.87) { States = [("raising_wolves", 1)], Moves = [.. BeiraRecordedMoves, BeiraWolfSummon with { Weight = 3 }] },
+            new BossPhasePoe2("wolves", EnterBelow: 0.87) { States = [("raising_wolves", 1)], Moves = [.. BeiraRecordedMoves, BeiraWolfSummon with { Weight = 40 }] },
             new BossPhasePoe2("spikes", EnterBelow: 0.81)
             {
                 Moves =
                 [
-                    .. BeiraRecordedMoves, BeiraWolfSummon with { Weight = 3 },
+                    .. BeiraRecordedMoves, BeiraWolfSummon with { Weight = 40 },
                     BeiraRunes("GTCarrionCroneIceSpikeField", around: BossAim.Self, count: 18, spreadCells: 32, cooldown: 15, weight: 2),
                     // Seen once, at 51 % and from 49 cells; from 80 % as before.
                     BossMovePoe2.Custom("GTCarrionCroneFrostWaves", BeiraFrostWaves, weight: 1, cooldown: 11, maxCells: 50),

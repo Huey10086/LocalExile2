@@ -11,6 +11,7 @@ namespace GameServer.Core.Tests;
 /// enters every phase in its order and takes up nothing of the phase before. Skipped without the generated data (data/poe2). What each change
 /// does is written to the file that Game_POE2_BOSS_PHASES names (the table over all bosses).</summary>
 [Collection(SharedState.Name)]
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossPhaseChangesPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -38,9 +39,9 @@ public class BossPhaseChangesPoe2Tests
     sealed class World(string data)
     {
         string In(string file) => Path.Combine(data, file);
-        public readonly Poe2AnimationClips Clips = Poe2AnimationClips.Load(Path.Combine(data, "animation-clips.json"));
-        public readonly Poe2Bosses Table = Poe2Bosses.Load(Path.Combine(data, "bosses.json"));
-        readonly IReadOnlyDictionary<string, Poe2BossesLate.Boss> _late = Poe2BossesLate.Load(Path.Combine(data, "bosses-late.json"));
+        public readonly Poe2AnimationClips Clips = TablesPoe2.Clips(Path.Combine(data, "animation-clips.json"));
+        public readonly Poe2Bosses Table = TablesPoe2.Bosses(Path.Combine(data, "bosses.json"));
+        readonly IReadOnlyDictionary<string, Poe2BossesLate.Boss> _late = TablesPoe2.Late(Path.Combine(data, "bosses-late.json"));
         readonly List<Poe2Monsters.LevelStats> _levels = [.. Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10))];
         Dictionary<string, Poe2Monsters.Variety>? _kinds;
 
@@ -51,7 +52,7 @@ public class BossPhaseChangesPoe2Tests
             var kinds = new Dictionary<string, Poe2Monsters.Variety>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
                 if (File.Exists(In(name)))
-                    foreach (var (id, v) in Poe2Monsters.Load(In(name))) kinds.TryAdd(id, v);
+                    foreach (var (id, v) in TablesPoe2.Varieties(In(name))) kinds.TryAdd(id, v);
             return kinds;
         }
 
@@ -85,7 +86,7 @@ public class BossPhaseChangesPoe2Tests
             monsters.AddRange(forms.SelectMany(f => f.Script.Adds).Where(a => Kinds.ContainsKey(a.Variety) && forms.All(f => f.Boss.Id != a.Variety))
                 .SelectMany(a => Enumerable.Repeat(a.Variety, Math.Min(a.Count, 6))).Select(a => Made(a, X, true)));
             var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 10, GridY: Y, Life: 500_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-                monsters: monsters, random: new Random(seed)) { AreaPushes = false, AnimationClips = Clips, MonsterSkillsEnabled = true, BossTable = Table, GroundEffectsEnabled = true };
+                monsters: monsters, random: new Random(seed)) { BossTapers = false, AreaPushes = false, AnimationClips = Clips, MonsterSkillsEnabled = true, BossTable = Table, GroundEffectsEnabled = true };
             foreach (var (boss, script) in forms) s.OverrideBoss(boss.Id, script);
             s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
             return s;
@@ -565,7 +566,7 @@ public class BossPhaseChangesPoe2Tests
             var attack = new Poe2Monsters.Attack(1000, 1000, 1000, 9, 1, 1);
             var beast = new Poe2Monster(Beast, 1, 10, new MonsterObjectPoe2(X, Y, Life, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
                 SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"]), kind, new Poe2Monsters.LevelStats(10, 100, 10, 10, 10, 10, 10), attack);
-            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 5, GridY: Y, Life: 1_000_000), monsters: [beast], random: new Random(1)) { AreaPushes = false, PhaseFlow = flow };
+            var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: X - 5, GridY: Y, Life: 1_000_000), monsters: [beast], random: new Random(1)) { BossTapers = false, AreaPushes = false, PhaseFlow = flow };
             s.OverrideBoss(Beast, new BossScriptPoe2
             {
                 Phases = [new("one") { Moves = [strike] }, new("two", 0.5) { OnEnter = change ? (b, now) => { b.Busy(now + 1); return []; } : null }],

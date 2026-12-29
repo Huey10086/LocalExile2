@@ -52,12 +52,13 @@ public class BossesPoe2Tests : SharedState
             v, Level2, attack) { Dormant = dormant };
     }
 
+    // (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
     static InstanceSessionPoe2 InWorld(BossScriptPoe2? script, int bossX = 230, int wolves = 0, uint life = 1000)
     {
         var monsters = new List<Poe2Monster> { Monster(BeiraVariety, bossX, 200, life) };
         for (int n = 0; n < wolves; n++) monsters.Add(Monster(WolfVariety, bossX, 200, 50, dormant: true));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000, Skills: WarriorSkills),
-            monsters: monsters, random: new Random(1)) { BossTable = Table };
+            monsters: monsters, random: new Random(1)) { BossTapers = false, BossTable = Table };
         if (script is not null) session.OverrideBoss(Beira, script);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -173,7 +174,7 @@ public class BossesPoe2Tests : SharedState
         {
             string[] components = [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Preload", "ControlZone", "Transitionable"];
             MonsterObjectPoe2.AllowNoDataExtras = false;
-            Assert.Equal(GameServer.Core.Protocol.Poe2Build.Is100, MonsterObjectPoe2.CanSerialize(components));    // pack monsters have them too
+            Assert.True(MonsterObjectPoe2.CanSerialize(components));    // pack monsters have them too
             MonsterObjectPoe2.AllowNoDataExtras = true;
             Assert.True(MonsterObjectPoe2.CanSerialize(components));
             Assert.False(MonsterObjectPoe2.CanSerialize([.. MonsterObjectPoe2.BaseComponents, "Chest"]));
@@ -181,7 +182,7 @@ public class BossesPoe2Tests : SharedState
             var with = new MonsterObjectPoe2(1, 2, 10, components, SharedStates: ["a"]);
             var without = new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Transitionable"], SharedStates: ["a"]);
             Assert.Equal(without.Blob(), with.Blob());
-            int built = GameServer.Core.Protocol.Poe2Build.Is100 ? 1 : 0;     // 0.5.5's client builds no Preload, 1.0's does
+            int built = 1;     // 0.5.5's client builds no Preload, 1.0's does
             Assert.Equal(13 + built, with.ComponentIndex("ControlZone"));
             Assert.Equal(14 + built, with.ComponentIndex("Transitionable"));
         }
@@ -363,6 +364,7 @@ public class BossesPoe2Tests : SharedState
         Assert.Equal(0, session.MonsterLife(0));
         Assert.Contains("G1_2UrchinHagBossKilled", session.QuestFlags);
         Assert.Contains("ExtraFlag", session.QuestFlags);
+        Assert.Contains(Poe2InstanceFlags.BossDefeated, session.QuestFlags);
         Assert.Equal(1, session.BossStateValue(0, "dead"));
         Assert.Equal(Beira, killed);
     }
@@ -410,8 +412,9 @@ public class BossesPoe2Tests : SharedState
             monsters: [Monster(BeiraVariety, 205, 200, 100)], random: new Random(1));
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Assert.False(session.IsBoss(0));
+        session.ChaseByOrder = true;
         var swing = MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(BossId, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)), swing);
+        Assert.Equal(InstanceSessionPoe2.Decided(BossId, InstanceSkillsPoe2.ActionStarted(BossId, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
+            InstanceSessionPoe2.AttackOrderFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1), InstanceSessionPoe2.OrderLast)), swing);
     }
 }

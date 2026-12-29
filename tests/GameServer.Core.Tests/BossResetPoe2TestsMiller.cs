@@ -7,6 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The Bloated Miller's fight reset in the middle of his roar, by the player's death and by the timeout of an arena (his
 /// own script has none: he follows the player): the Drowned already risen go, those still due do not rise, and the next roar raises all ten again, killed ones too.</summary>
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossResetPoe2TestsMiller
 {
     const string Miller = Act1BossScripts.Miller, Drowned = Act1BossScripts.MillerDrowned, Roar = "GTSwollenMillerZombieSummon";
@@ -52,7 +53,7 @@ public class BossResetPoe2TestsMiller
         {
             var script = Act1BossScripts.MillerScript;
             var roar = script.Phases.SelectMany(p => p.Moves).First(m => m.Effect == Roar);
-            Assert.Equal((Drowned, Count), Assert.Single(script.Adds));
+            Assert.Contains((Drowned, 2 * Count), script.Adds);     // two calls of ten; the scene holds one, all of the kind that stands in for the others
             var table = Poe2Bosses.Parse(Json);
             Poe2Monster Monster(string id, ushort row, uint life, bool dormant)
             {
@@ -68,7 +69,7 @@ public class BossResetPoe2TestsMiller
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500_000,
                     Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
                 monsters: [Monster(Miller, 1, 100_000, false), .. Enumerable.Range(0, Count).Select(_ => Monster(Drowned, 2, 50, true))],
-                random: new Random(3)) { BossTable = table, AnimationClips = Clips };
+                random: new Random(3)) { BossTapers = false, BossTable = table, AnimationClips = Clips };
             Session.OverrideBoss(Miller, new BossScriptPoe2 { Intro = script.Intro, Phases = [new BossPhasePoe2("one") { Moves = [roar] }],
                 Arena = arena });
             if (bossAdds) Session.OverrideBoss(Drowned, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one")] });

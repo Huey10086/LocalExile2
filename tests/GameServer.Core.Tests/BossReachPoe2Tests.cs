@@ -54,7 +54,10 @@ public sealed class BossReachPoe2Tests : SharedState
 
     static InstanceSessionPoe2 World(params Poe2Monster[] monsters) => new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 1_000_000_000,
         Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: monsters, random: new Random(1))
-        { AreaPushes = false, BossTable = Table.Value, AnimationClips = Clips.Value, MonsterSkillsEnabled = true };
+        {
+            AreaPushes = false, BossTable = Table.Value, AnimationClips = Clips.Value, MonsterSkillsEnabled = true,
+            BossMarkers = [new(Act1BossScripts.SwampMarker, null, null, 280, 200, 0)],     // the Rotten Druid goes there; his room places it
+        };
 
     /// <summary>Each move of each boss alone, of those the client can play (ScriptFor). A move that needs a farther player is no question of reach.</summary>
     [Fact]
@@ -85,7 +88,8 @@ public sealed class BossReachPoe2Tests : SharedState
 
     // His hand ends at 44 cells, where he stops; whether this shape takes her from there or nearer is open.
     // Beira's corpses burst only where a corpse lies near her, and none does here.
-    static readonly string[] Open = ["VaalStatueBossMAP2 GSVaalStatueBossRectangleCascades", "UrchinHagBossCampaignSTANDALONE EGCarrionCroneCorpseDetonate"];
+    // The Executioner's leap is one from 58 cells on (recorded once from 61), and she stands nearer; his taunt waits for soldiers on the walls.
+    static readonly string[] Open = ["GuillotineExecutionerCampaignSTANDALONE EAAExecutionerLeapSlam", "GuillotineExecutionerCampaignSTANDALONE EAAExecutionerSummonTaunt", "VaalStatueBossMAP2 GSVaalStatueBossRectangleCascades", "UrchinHagBossCampaignSTANDALONE EGCarrionCroneCorpseDetonate"];
 
     // Whose shape or radius takes nobody from as near as the two bodies let it come (or, the Chimera Creature and the Flying Mage, only from
     // farther off than it swings from); and two with a longer range than their swing's, used on the way there if a decision falls in between.
@@ -100,7 +104,9 @@ public sealed class BossReachPoe2Tests : SharedState
         "VaalSavageGiant GABogGiantBoneWallShatter",
         "RootSerpent RootSerpentButtSlam",      // it slams behind itself (Poe2AnimationClips.StrikesAhead)
         "GladiatorPitbullArmour GAGladiatorPitbullSandToss",      // takes nobody nearer than 14 cells, and it stands at 9: only on the way in
+        "AnimatedWeaponPlayerSummoned GAAnimateWeaponQuarterstaffSweep",      // a player's weapon has it by its clip (Poe2CompanionMoves), which this sweep of the monsters does not read
         "KaruiSoulCasterHalls MPSKaruiCasterProjectile", "PaleCrawler_ GSPaleCrawlerExplode",
+        "SkeletalReaper GASkeletalReaperEmergeReap",      // only at the end of its hidden approach, which its Submerge begins (ChaseShotsPoe2Tests)
     ];
 
     /// <summary>The same for the moves of the other monsters, a rare one's too: each beside the plain swing it has.</summary>

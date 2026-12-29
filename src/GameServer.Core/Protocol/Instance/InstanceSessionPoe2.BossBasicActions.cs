@@ -85,6 +85,11 @@ public sealed partial class InstanceSessionPoe2
     // that clip (else BasicActionSeconds).
     private IEnumerable<byte[]> BossIntroStanceChange(int i, BossState b, double now)
     {
+        if (CrowbellOf(i) is { } crowbell)
+        {
+            foreach (var m in CrowbellRises(crowbell, b, now)) yield return m;
+            yield break;
+        }
         if (BossBasicActionsPoe2.StanceNumber(CreationStance(i)) is not > 1) yield break;
         double seconds = AnimationClips.KeyLengthMs(_monsters[i].VarietyId, "ChangeToStance1") is int ms ? ms / 1000.0 : BasicActionSeconds;
         if (b.Data?.SkillId(IntroStanceEffect) is uint skill)
@@ -121,6 +126,7 @@ public sealed partial class InstanceSessionPoe2
         double facing = _monsters[i].Object.Rotation - Math.PI / 2;
         (int X, int Y) aim = (at.X + (int)Math.Round(Math.Cos(facing) * TurnCells), at.Y + (int)Math.Round(Math.Sin(facing) * TurnCells));
         StartClipMove(i, "ChangeToStance1", at, aim, (int)Math.Round(seconds * 1000), NoActionSequence, 1, now);
+        EntersOntoPath(i, b);
         if (_monsterStates[i].ClipMove is not null) b.MayDiffer = true;     // brought to the server's cell once he stands
     }
 
@@ -192,14 +198,17 @@ public sealed partial class InstanceSessionPoe2
         if (_bosses.ContainsKey(k) || StandsInItsStance(k) || CreationStance(k) is not { } stance || BossBasicActionsPoe2.StanceNumber(stance) is not > 1
             || BossBasicActionsPoe2.ToStance(_monsters[k].VarietyId, stance) is not { } action) return [];
         double risen = _monsterStates[k].FreeAt;
-        if (risen <= now) return PlayBasicAction(k, action, now, AfterStanceSeconds);
-        BossBusy(k, risen + AfterStanceSeconds);
-        Schedule(risen, t => _dormant[k] || !MonsterAlive(k) ? [] : PlayBasicAction(k, action, t, AfterStanceSeconds));
+        if (risen <= now) return Changes(now);
+        Schedule(risen, t => _dormant[k] || !MonsterAlive(k) ? [] : Changes(t));
         return [];
-    }
 
-    // Ours: the time a stance change without a clip is given before the next action (the client starts none in the first 0.03 s of another, 0x141e4f922).
-    private const double AfterStanceSeconds = 0.1;
+        // Without a clip it is over at once, but the client starts no other action in the first 0.03 s of one (0x141e4f922).
+        IEnumerable<byte[]> Changes(double t)
+        {
+            _monsterStates[k].FrameFrom = FrameBegins() + ActionStartLockout;
+            return PlayBasicAction(k, action, t, 0);
+        }
+    }
 
     /// <summary>Whether every summoned monster whose type has an Emerge plays it (env <c>Game_POE2_SUMMON_EMERGE</c>, on unless
     /// "0"), not only the bosses' table.</summary>

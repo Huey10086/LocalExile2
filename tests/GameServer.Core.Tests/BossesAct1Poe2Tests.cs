@@ -7,6 +7,7 @@ namespace GameServer.Core.Tests;
 /// <summary>The Act 1 boss scripts (PORTING-POE2.md, wave 76): every boss registered, its moves among its own variety's
 /// GrantedEffects (build 26744644), its phases in order, its quest flags, and the fights run on the framework (Beira's
 /// phase 2, Count Geonor's transformation into the Putrid Wolf).</summary>
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossesAct1Poe2Tests
 {
     // MonsterVarieties.GrantedEffects of each scripted variety, as GrantedEffects Ids (dat.py, build 26744644).
@@ -98,13 +99,16 @@ public class BossesAct1Poe2Tests
     }
 
     [Theory]
-    [InlineData(Act1BossScripts.Draven, 0.9)]          // poe-vault: the souls at 90 % (maxroll: about 75 %)
-    [InlineData(Act1BossScripts.Asinia, 0.9)]
     [InlineData(Act1BossScripts.KingInTheMists, 0.25)] // the treant at 25 %
     [InlineData(Act1BossScripts.Geonor, 0.5)]          // web:poe2wiki.net/wiki/Count_Geonor: the Putrid Wolf at 50 %
     [InlineData(Act1BossScripts.PutridWolf, 0.25)]     // web:poe2wiki.net/wiki/Count_Geonor: the Blood Moonbeam at 25 %
     public void Phase_thresholds_follow_the_guides(string boss, double threshold) =>
         Assert.Equal(threshold, Scripts()[boss].Phases[1].EnterBelow);
+
+    // poe-vault: the souls at 90 % (maxroll: about 75 %). (As recorded they come by an attack's own share: BossAttackStepsPoe2.)
+    [Fact]
+    public void The_Praetor_and_his_consort_by_the_guides_change_at_nine_tenths() =>
+        Assert.Equal((0.9, 0.9), (Act1BossScripts.DravenByGuides.Phases[1].EnterBelow, Act1BossScripts.AsiniaByGuides.Phases[1].EnterBelow));
 
     // The tail joins at about 75 %. (Recorded on the official server it comes and goes by the clock: DevourerRecordedPoe2Tests.)
     [Fact]
@@ -530,7 +534,7 @@ public class BossesAct1Poe2Tests
     // Row 110 "Kill the Mad Wolf" needs IronCountSeen, row 95 "Defeat the King in the Mists" CanopyQuestBossAltarSeen.
     [Theory]
     [InlineData(Act1BossScripts.Geonor, Act1BossScripts.PutridWolf, new[] { "IronCountSeen", "IronCountArenaEntered" })]
-    [InlineData(Act1BossScripts.KingInTheMists, Act1BossScripts.KingInTheMistsTreant, new[] { "CanopyQuestBossAltarSeen" })]
+    [InlineData(Act1BossScripts.KingInTheMists, Act1BossScripts.KingInTheMistsTreant, new[] { "CanopyQuestBossAltarSeen", "DisableAreaTransitions" })]
     [InlineData(Act1BossScripts.GeonorMap, Act1BossScripts.PutridWolfMap, new string[0])]
     public void The_quest_has_seen_a_boss_when_his_first_forms_fight_starts(string first, string last, string[] seen)
     {
@@ -551,16 +555,18 @@ public class BossesAct1Poe2Tests
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [Monster(Act1BossScripts.KingInTheMists, 1, [.. BossBase, "emerge"], 205, 9000),
-                Monster(Act1BossScripts.KingInTheMistsTreant, 2, BossBase, 205, 12000, dormant: true)], random: new Random(1)) { BossTable = Table };
+                Monster(Act1BossScripts.KingInTheMistsTreant, 2, BossBase, 205, 12000, dormant: true)], random: new Random(1)) { BossTapers = false, BossTable = Table };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Run(session, 0, 0.3);
         Assert.Equal((1, true), (session.BossStateValue(0, "emerge"), session.IsDormant(1)));
 
         Damage(session, 0, 8000, 0.4);
         Run(session, 0.45, 8);
-        Assert.Equal((0, true, false), (session.BossStateValue(0, "emerge"), session.IsDormant(0), session.IsDormant(1)));
+        Assert.Equal((false, false), (session.IsDormant(0), session.IsDormant(1)));   // both are there for 10.5 s, as recorded
+        Run(session, 8.05, 22);
+        Assert.Equal((true, false), (session.IsDormant(0), session.IsDormant(1)));
 
-        var back = DieAndResurrect(session, 9);
+        var back = DieAndResurrect(session, 23);
         Assert.Single(back, m => Creates(m, 0x1001));
         Assert.Equal((false, true), (session.IsDormant(0), session.IsDormant(1)));
     }
@@ -580,11 +586,12 @@ public class BossesAct1Poe2Tests
             Damage(session, 0, 9000, t + 1.95);
         }
         Assert.False(session.IsDormant(1));
-        // He has gone (his clip's unhighlightable, at once without the clips), not died: no credit yet.
+        // He goes 10.5 s after the change began, and has not died: no credit yet.
+        Run(session, 60, 72);
         Assert.True(session.IsDormant(0));
         Assert.Empty(kills.In("a"));
 
-        for (double t = 60; t < 120 && session.MonsterLife(1) > 0; t += 2)
+        for (double t = 74; t < 134 && session.MonsterLife(1) > 0; t += 2)
         {
             Run(session, t, t + 1.9);
             Damage(session, 1, 50000, t + 1.95);
@@ -643,7 +650,7 @@ public class BossesAct1Poe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 205, 9000) with { Placement = Act1BossScripts.Geonor + "#1" },
                 Monster(Act1BossScripts.PutridWolf, 1546, [.. BossBase], 205, 12000, dormant: true)],
-            random: new Random(1)) { BossTable = Table, OnBossKilled = killed };
+            random: new Random(1)) { BossTapers = false, BossTable = Table, OnBossKilled = killed };
         session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
         session.OverrideBoss(Act1BossScripts.PutridWolf, Act1BossScripts.PutridWolfScript);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
@@ -697,7 +704,7 @@ public class BossesAct1Poe2Tests
         string[] human = [.. BossBase, "sitting", "big_wolf_time", "removed"];
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
             monsters: [Monster(Act1BossScripts.GeonorMap, 1577, human, 205, 9000), Monster(Act1BossScripts.PutridWolfMap, 1581, [.. BossBase], 205, 12000, dormant: true)],
-            random: new Random(1)) { BossTable = Table };
+            random: new Random(1)) { BossTapers = false, BossTable = Table };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Run(session, 0, 0.3);
         Damage(session, 0, 8000, 0.4);
@@ -813,9 +820,9 @@ public class BossesAct1Poe2Tests
     public void Boss_spells_take_the_monster_spell_formula_not_the_attack()
     {
         Assert.Equal(3.885209, Act1BossScripts.SpellBase(1), 6);
-        Assert.Equal((3.885209 + 0.3885 * 46) * Math.Pow(1.0175, 46), Act1BossScripts.SpellBase(47), 9);
+        Assert.Equal(3.885209 * (1 + 0.1 * 46) * Math.Pow(1.0175, 46), Act1BossScripts.SpellBase(47), 9);
         // Beira's Ice Spear at level 2: 4.25 × 4.2737 × 1.0175 × 0.65 × the damage scale, 0.8–1.2 of it.
-        double hit = 4.25 * (3.885209 + 0.3885) * 1.0175 * 0.65 * Poe2Monsters.DamageScalePercent / 100.0;
+        double hit = 4.25 * 3.885209 * 1.1 * 1.0175 * 0.65 * Poe2Monsters.DamageScalePercent / 100.0;
         Assert.Equal(((int)Math.Round(hit * 0.8), (int)Math.Round(hit * 1.2)), Act1BossScripts.SpellDamage(2, 4.25));
         // The spears are the barrage's (HagBossIceSpearBarrage has the Animation; HagBossIceSpear is its part): one per
         // contact of its clip, at her own projectile's speed.
@@ -844,7 +851,7 @@ public class BossesAct1Poe2Tests
     {
         string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
-            monsters: [Monster(Act1BossScripts.Beira, 237, states, 205, 1000)], random: new Random(1)) { BossTable = Table };
+            monsters: [Monster(Act1BossScripts.Beira, 237, states, 205, 1000)], random: new Random(1)) { BossTapers = false, BossTable = Table };
         session.OverrideBoss(Act1BossScripts.Beira, Act1BossScripts.BeiraByGuides);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Run(session, 0, 0.3);

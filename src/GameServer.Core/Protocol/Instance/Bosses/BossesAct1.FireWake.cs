@@ -25,8 +25,8 @@ public readonly record struct FireWakePiece((double X, double Y) Centre, (double
     {
         double dx = p.X - Centre.X, dy = p.Y - Centre.Y;
         double along = Math.Abs(dx * Along.X + dy * Along.Y), aside = Math.Abs(dx * Along.Y - dy * Along.X);
-        return along <= HalfLongCells + InstanceSessionPoe2.AreaSlack && aside <= far + InstanceSessionPoe2.AreaSlack
-            && aside >= far - deep - InstanceSessionPoe2.AreaSlack;
+        return along <= HalfLongCells + InstanceSessionPoe2.AreaToPlayer && aside <= far + InstanceSessionPoe2.AreaToPlayer
+            && aside >= far - deep - InstanceSessionPoe2.AreaToPlayer;
     }
 }
 

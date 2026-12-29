@@ -25,11 +25,19 @@ public static partial class Act1BossScripts
     // Recorded: no burrow was shorter (54 to 118 cells).
     const double LeastBurrowCells = 54;
 
+    // The farthest the client lets him go: MinotaurBurrow's longest distance (1.0.1 client, table 0x1438917c0, slot +0x278, 0x141d6ed10) is 125 cells for the
+    // skill's art variation 6, else 100, less the one cell a place needs. His is the 125: officially the longest of 16 was 118. Told 130 the client drops the action and
+    // he slides over in his idle clip (our client, 29 Dec).
+    const double MostBurrowCells = 124;
+
+    /// <summary>Whether his burrow stays within what the client plays (env <c>Game_POE2_BURROW_REACH</c>, on unless "0").</summary>
+    public static bool BurrowReach { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BURROW_REACH") != "0";
+
     // What a fight has had so far.
     sealed class DevourerFight
     {
         /// <summary>Where the bodies of his burrows stick out of the ground, the oldest first.</summary>
-        public readonly Queue<((int X, int Y) At, uint Id)> Bodies = new();
+        public readonly Queue<((int X, int Y) At, uint Id, double Made)> Bodies = new();
         /// <summary>The holes in the ground.</summary>
         public readonly List<((int X, int Y) At, uint Id)> Holes = [];
         public double NextTail = double.NaN;
@@ -55,8 +63,9 @@ public static partial class Act1BossScripts
     {
         if (!HasPlaces(b)) return null;
         var all = middle ? PlacesOf(b).Middle! : PlacesOf(b).Edge!;
-        var far = all.Where(p => CellsBetween(p, at) >= LeastBurrowCells).ToList();
-        return far.Count > 0 ? far[b.Random.Next(far.Count)] : all.MaxBy(p => CellsBetween(p, at));
+        var near = BurrowReach && all.Where(p => CellsBetween(p, at) <= MostBurrowCells).ToList() is { Count: > 0 } played ? played : all;
+        var far = near.Where(p => CellsBetween(p, at) >= LeastBurrowCells).ToList();
+        return far.Count > 0 ? far[b.Random.Next(far.Count)] : near.MaxBy(p => CellsBetween(p, at));
     }
 
     static BossScriptPoe2 DevourerRecorded => DevourerByGuides with
@@ -78,7 +87,7 @@ public static partial class Act1BossScripts
     // choices, the Eruption in half, the spray in half. Never recorded and as they were: the bite, the left cleave and the head's slam (she stayed away).
     static BossMovePoe2[] DevourerRecordedMoves =>
     [
-        BossMovePoe2.Melee("MeleeMudBurrowerBite", weight: 3),
+        BossMovePoe2.Melee("MeleeMudBurrowerBite", weight: 3) with { Use = (b, cast) => BodiesPlay(b, "bite", BiteSeconds, cast.Start) },
         BossMovePoe2.Melee("MeleeMudBurrowerLeftCleave", weight: 2),
         BossMovePoe2.Melee("MeleeMudBurrowerRightCleave", weight: 2),
         // His main attack (33 of 57): from 39 to 93 cells, the shot 120 to 130 cells a second.
@@ -121,7 +130,7 @@ public static partial class Act1BossScripts
                 {
                     b.Schedule(cast.HitAt, t => b.MonsterAlive(b.Index)
                         ? [.. Hole(b, b.Cell(t), DevourerHole, HoleClears, t), .. b.Session.BossPutsPlayerOut(b.Index, t), .. Grubs(b, b.Cell(t), "MudBurrowerMaggotSummon", t)] : []);
-                    return [];
+                    return BodiesPlay(b, "submerge_emerge", EruptionSeconds, cast.Start);
                 },
             };
 
@@ -131,6 +140,11 @@ public static partial class Act1BossScripts
     // The acid spray: 49 balls in 1.6 s, one a contact of the clip, each the way its contact lies from him (projectile_uses_contact_direction), from
     // 55 degrees on one side of her to 63 on the other. Inferred: a ball comes down as far off as she is (projectile_ballistic_angle_from_target_distance)
     // and bursts there (GAMudBurrowerSpraySmallImpact, 8 cells). The client draws the balls with the action. Recorded: 150 cells a second.
+    // One spray hurts who stands in it once: of 9 balls that touched her and of 2 (28 Dec, 1.0.1, the two sprays that reached her) only the first
+    // burst on her with a hit; all are clones of one action, where each ball of the Goop is its own. SPRAY_ONCE off: every ball strikes.
+    /// <summary>Env <c>Game_POE2_SPRAY_ONCE</c>, on unless "0".</summary>
+    public static bool SprayOnce { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPRAY_ONCE") != "0";
+
     static IEnumerable<byte[]> SpraysAcid(BossContextPoe2 b, BossMoveCastPoe2 cast)
     {
         if (b.SkillData(SpraySplash) is not { } splash || b.SkillEventSeconds(Spray, BossBodyMovesPoe2.Contact) is not { } times
@@ -138,6 +152,7 @@ public static partial class Act1BossScripts
         double rate = b.Session.MonsterActionSpeed(b.Index, cast.Start) * b.Session.MonsterAttackSpeed(b.Index, effect: cast.Move.Effect), more = 1 + splash.Multiplier / 10000.0;
         (int, int) damage = ((int)Math.Round(b.Hit.Min * more), (int)Math.Round(b.Hit.Max * more));
         var goesOn = b.Session.StillActs(b.Index, cast.Start);
+        bool struck = false;
         for (int n = 0; n < times.Count; n++)
         {
             if (places[n] is not { } place) continue;
@@ -149,7 +164,7 @@ public static partial class Act1BossScripts
                 if (!goesOn(t)) return [];
                 double cells = CellsBetween(cast.From, b.PlayerCell(t));
                 (int X, int Y) down = ((int)Math.Round(cast.From.X + (from.X - cast.From.X) / out_ * cells), (int)Math.Round(cast.From.Y + (from.Y - cast.From.Y) / out_ * cells));
-                b.HitAs(splash.Id, () => { b.HitGeometry(splash, down, down, damage, t + Math.Max(0, cells - out_) / 150); return []; });
+                b.HitAs(splash.Id, () => { b.HitGeometry(splash, down, down, damage, t + Math.Max(0, cells - out_) / 150, takes: _ => { bool first = !struck || !SprayOnce; struck = true; return first; }); return []; });
                 return [];
             });
         }
@@ -192,24 +207,59 @@ public static partial class Act1BossScripts
     }
 
     // The body lies from its middle back to where he dived: its model's far end is ahead of it (aux_offset_02, 21 cells). It turns as long as he is under way
-    // and lies still then. Its type file says so (state "forward": the time to his destination, always the whole clip); that the server gives it with the
-    // clips instead of the state is ours, as the state's speed comes from a variable the file does not declare. Whether it blocks the way is open:
-    // the recorded player came no nearer than 9 cells; ours does not.
+    // and lies still then. Its type file says so (state "forward": the time to his destination, always the whole clip); with DevourerBodyStates off the
+    // server gives it with the clips instead of the state.
     static (uint Id, IEnumerable<byte[]> Sent) Body(BossContextPoe2 b, (int X, int Y) at, (int X, int Y) dived, double seconds, double now)
     {
         if (!DevourerBodies) return (0, []);
         var (id, made) = b.StandProp(new ServerObjectPoe2(DevourerBody, at.X, at.Y, BodyComponents,
             Rotation: (float)(Math.Atan2(dived.Y - at.Y, dived.X - at.X) + Math.PI / 2), SharedStates: new int[BodyStates.Length])
         {
-            StateDefaults = [.. BodyStates.Select(s => (s, 0))], Clip = (BodyTurns, 0, (float)(BodyTurnSeconds / Math.Max(0.5, seconds))), ClipThen = BodyStands,
+            StateDefaults = [.. BodyStates.Select(s => (s, 0))], Clip = DevourerBodyStates ? null : (BodyTurns, 0, (float)(BodyTurnSeconds / Math.Max(0.5, seconds))), ClipThen = DevourerBodyStates ? null : BodyStands,
         }, now);
         return (id, [made]);
+    }
+
+    /// <summary>His bodies move by their states and stand in the way, as recorded (env <c>Game_POE2_DEVOURER_BODY_STATES=0</c>: by clips given with the creation, and
+    /// she walks through them).</summary>
+    public static bool DevourerBodyStates { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_DEVOURER_BODY_STATES") != "0";
+
+    // Recorded on the official server (28 Dec 2026, 1.0.1; seven bodies, seven burrows): 0.03 to 0.07 s after a body is made it and every older one get the variable
+    // its type file turns it by, 2 s (the clip) over the time under way, and "forward"; 0.07 to 0.10 s after it was made its blockage goes on; as he comes up "forward" ends
+    // and "emerge" begins, for 1.02 s. "submerge_emerge" is on in all of them for the Eruption (three of three, 4.5 s), "bite" for his bite (once, 1.49 s).
+    const string TurnSpeed = "forward_loop_anim_speed", BodyModel = "Metadata/Monsters/MudBurrower/MudBurrowerBodyBoss.ao";
+    const double BodyTurnsAfter = 0.067, BodyBlocksAfter = 0.1, BodyEmergeSeconds = 1.02, EruptionSeconds = 4.5, BiteSeconds = 1.49;
+
+    // The tail takes a body: its blockage off and over into its transition, removed 0.03 to 0.06 s later (five of five).
+    const double BodyGoesAfter = 0.034;
+
+    static IEnumerable<byte[]> BodiesBecome(BossContextPoe2 b, string state, int value) => PlacesOf(b).Bodies.SelectMany(p => b.PropState(p.Id, state, value)).ToList();
+
+    static IEnumerable<byte[]> BodiesPlay(BossContextPoe2 b, string state, double seconds, double now)
+    {
+        if (!DevourerBodyStates || PlacesOf(b).Bodies.Count == 0) return [];
+        b.Schedule(now + seconds, _ => BodiesBecome(b, state, 0));
+        // (An Eruption begins as the rising of the burrow before ends: recorded in one update, 991.615.)
+        return PlacesOf(b).Bodies.SelectMany(p => b.PropStates(p.Id, ("emerge", 0), (state, 1))).ToList();
+    }
+
+    static void BodiesTurn(BossContextPoe2 b, uint made, double underWay, double up, double now)
+    {
+        b.Schedule(now + BodyTurnsAfter, _ => b.MonsterAlive(b.Index) ? [.. PlacesOf(b).Bodies.SelectMany(p => (IEnumerable<byte[]>)
+            [InstanceGealPoe2.SetValues(p.Id, (TurnSpeed, InstanceGealPoe2.Value.Number((float)(BodyTurnSeconds / Math.Max(0.1, underWay))))), .. b.PropState(p.Id, "forward", 1)])] : []);
+        b.Schedule(now + BodyBlocksAfter, t => b.PropBlocks(made, BodyModel, t));
+        b.Schedule(up, _ => PlacesOf(b).Bodies.SelectMany(p => b.PropStates(p.Id, ("forward", 0), ("emerge", 1))).ToList());
+        b.Schedule(up + BodyEmergeSeconds, _ => BodiesBecome(b, "emerge", 0));
     }
 
     // ---- The tail ----
 
     // Recorded: each of the six tails came up where the oldest stretch of his body was, which went in the same moment. WHAT BRINGS A TAIL IS OPEN: the first came 25.4 s after the first body, the others 10.4 to 31.4 s after the one before.
-    const double FirstTailAfter = 25.4, TailLeast = 10.4, TailMost = 31.4;
+    // The second fight: the first 28.5 s after the first body, the other four 9.2 to 14.0 s after the one before. Of all eleven five came in the very moment a burrow began.
+    const double FirstTailAfter = 25.4, TailLeast = 9.2, TailMost = 31.4;
+
+    // The stretch it took had lain there 19.0 to 63.6 s (all eleven): none younger is taken.
+    const double BodyLiesLeast = 19;
 
     // Recorded: down again 5.6 to 9.3 s after it came up, never before its one slam was over. How long it waits for her is open: ours 12 s, its slams' cooldown.
     const double TailStaysLeast = 5.6, TailStaysMost = 8.0, TailWaitsAtMost = 12, TailLooks = 0.1;
@@ -227,7 +277,8 @@ public static partial class Act1BossScripts
             {
                 if (!b.MonsterAlive(b.Index)) return [];
                 var (made, shown) = Body(b, On(BodyCells), cast.From, up - t, t);
-                fight.Bodies.Enqueue((On(BodyCells), made));
+                fight.Bodies.Enqueue((On(BodyCells), made, t));
+                if (DevourerBodyStates && made != 0) BodiesTurn(b, made, up - cast.Start - InstanceSessionPoe2.BurrowDiveSeconds, up, t);
                 return [.. Hole(b, On(BodyHoleCells), DevourerBodyHole, BodyHoleClears, t), .. shown];
             });
             b.Schedule(up + InstanceSessionPoe2.BurrowContactSeconds, t => b.MonsterAlive(b.Index) ? Hole(b, cast.At, DevourerHole, HoleClears, t) : []);
@@ -241,7 +292,7 @@ public static partial class Act1BossScripts
     static IEnumerable<byte[]> TailComes(BossContextPoe2 b, DevourerFight fight, double now)
     {
         if (!b.MonsterAlive(b.Index)) return [];
-        if (fight.Bodies.Count == 0)
+        if (fight.Bodies.Count == 0 || now < fight.Bodies.Peek().Made + BodyLiesLeast)
         {
             b.Schedule(now + TailLooks, t => TailComes(b, fight, t));
             return [];
@@ -254,7 +305,13 @@ public static partial class Act1BossScripts
             b.Session.BossAnew(k);
             b.Schedule(t + TailLooks, at => TailGoes(b, fight, k, t, leaves, at));
             return b.BasicAction(k, "Emerge", t, b.KeySeconds(k, "Emerge") ?? 1);
-        }), .. b.PropGone(body.Id) is { } gone ? new[] { gone } : []];
+        }), .. BodyGoes(b, body.Id, now)];
+    }
+
+    static IEnumerable<byte[]> BodyGoes(BossContextPoe2 b, uint id, double now)
+    {
+        if (DevourerBodyStates) return [.. b.PropOpens(id) is { } open ? new[] { open } : [], .. b.PropFades(id, now, BodyGoesAfter)];
+        return b.PropGone(id) is { } gone ? [gone] : [];
     }
 
     static IEnumerable<byte[]> TailGoes(BossContextPoe2 b, DevourerFight fight, int k, double came, double leaves, double now)
@@ -280,7 +337,8 @@ public static partial class Act1BossScripts
     }
 
     // One slam a visit, as soon as she is near enough: recorded within 46 cells the round one, else the long one as she came within 70 to 76 of it
-    // (at 78 to 120 it waited). No sweep in six visits, though she stood within its 46 cells after two of the slams: left out.
+    // (at 78 to 120 it waited). In eleven visits one sweep, 4.65 s after the slam with her at 36 cells
+    // (she stood within its 46 cells after four of the slams): what brings it is open, so it is left out.
     static BossScriptPoe2 DevourerTailRecorded => new()
     {
         ShowBar = false,

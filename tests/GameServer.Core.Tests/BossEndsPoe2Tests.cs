@@ -7,7 +7,9 @@ namespace GameServer.Core.Tests;
 
 /// <summary>What the bosses past Act 1 do beside their moves: where they stand, their quest items, the boss that cannot die,
 /// the groups a GeometryTrigger summons one by one, and the force field of an arena.</summary>
-public partial class BossEndsPoe2Tests
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
+[Collection(SharedState.Name)]
+public partial class BossEndsPoe2Tests : SharedState
 {
     const string M = "Metadata/Monsters/", RisenKing = M + "PerennialKingHumanBoss", Rootdredge = M + "TwigMonsters/DredgeFiendShamanBoss",
         TorGul = M + "GiantSnakeSkeletonBoss/GiantSkeletonSnakeBoss_", Beetle = M + "EtchedBeetles/MediumEtchedBeetleSummon",
@@ -39,7 +41,8 @@ public partial class BossEndsPoe2Tests
 
     static InstanceSessionPoe2 Fight(string boss, string skills, int x = 215, string? add = null, int adds = 0, int speed = 30, string[]? states = null,
         string[]? flags = null, IReadOnlyDictionary<string, Poe2Items.ItemType>? items = null, BossScriptPoe2? script = null,
-        IReadOnlyList<ServerObjectPoe2>? objects = null, List<string>? kills = null, int dropDelay = 0, bool unique = false)
+        IReadOnlyList<ServerObjectPoe2>? objects = null, List<string>? kills = null, int dropDelay = 0, bool unique = false, IReadOnlyList<Poe2DoorGround>? grounds = null,
+        IReadOnlyList<Poe2FieldGround>? fields = null)
     {
         var table = Poe2Bosses.Parse($$"""{"bosses":[{"id":"{{boss}}","row":1,"name":"B","areas":[],"killFlag":"BossKilled","bar":true,"skills":[{{skills}}]}]}""");
         if (dropDelay > 0) table = new([table.Find(boss)! with { DropDelayMs = dropDelay }]);
@@ -49,7 +52,7 @@ public partial class BossEndsPoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000,
             Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: monsters, itemTypes: items, random: new Random(3),
             questFlags: flags, serverObjects: objects)
-        { BossTable = table, LaterActsTravel = true, OnBossKilled = id => kills?.Add(id) };
+        { BossTapers = false, BossTable = table, LaterActsTravel = true, OnBossKilled = id => kills?.Add(id), DoorGrounds = grounds ?? [], FieldGrounds = fields ?? [] };
         if (script is not null) session.OverrideBoss(boss, script);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -348,5 +351,74 @@ public partial class BossEndsPoe2Tests
         // TriggerableBlockage is one byte, 0: not blocked (client reader 0x142236b30).
         var without = door with { Components = [.. door.Components.SkipLast(1)] };
         Assert.Equal([.. without.Blob(), 0], door.Blob());
+    }
+
+    // Recorded five of five (28 Dec, 1.0.1): fight and field begin with the player inside. Without the rule he fights at once and only the field waits.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void A_field_shuts_only_behind_the_player(bool on, bool hitFromOutside)
+    {
+        // As in G4_1_2: he notices her at 135 cells, the field stands 86 from him. She stands 100 away, before it.
+        Poe2ArenaDoors.ShutsInside = on;
+        const int wide = 340, high = 220;
+        var cells = new byte[wide * high];
+        for (int y = 195; y <= 205; y++) for (int x = 150; x <= 330; x++) cells[y * wide + x] = 5;
+        string[] parts = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"];
+        var field = Poe2FieldGround.Of((214, 200), -MathF.PI / 2, 20, wide, [cells], shut =>
+        {
+            for (int y = 195; y <= 205; y++) for (int x = 212; x <= 216; x++) shut[0][y * wide + x] = 0;
+        });
+        var s = Fight(Rootdredge, "", x: 300, speed: 0, states: ["door_type"], script: new BossScriptPoe2 { Intro = new() { TriggerCells = 135 }, Phases = [new BossPhasePoe2("one") { Moves = [] }] },
+            objects: [new(InstanceSessionPoe2.BossForceFieldDoor, 214, 200, parts)], fields: [field]);
+        s.WalkArea = Poe2Pathfinder.Area.FromGrid(cells, wide, high);
+        Run(s, 0, 1);
+        Assert.Equal((!on, 1, false), (s.BossFighting(0), s.ServerObjects[0].TransitionState, field.Closed));
+        if (hitFromOutside)
+        {
+            typeof(InstanceSessionPoe2).GetMethod("Provoke", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(s, [0, null]);   // (as every hit does)
+            Run(s, 1, 2);
+            Assert.True(s.BossFighting(0));
+            Assert.False(field.Closed);      // he fights, the way in stays open
+        }
+        s.Walk.Place(225, 200, 3);
+        Run(s, 3, 4);
+        Assert.Equal((true, 2, true), (s.BossFighting(0), s.ServerObjects[0].TransitionState, field.Closed));
+        Damage(s, 1_000_000, 4.1);
+        Assert.False(field.Closed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_doors_of_an_arena_close_the_ground_on_both_sides(bool on)
+    {
+        // Recorded, 28 Dec, 1.0.1: 0x1f1 "09 01 00" for the field at the start, "0e 00" for it and for StageBlocking at his death, each before the 0x2f9.
+        bool before = Poe2ArenaDoors.Enabled;
+        try
+        {
+            Poe2ArenaDoors.Enabled = on;
+            string[] parts = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"];
+            const int wide = 320;
+            byte[] cells = [.. Enumerable.Repeat((byte)5, wide * 220)];
+            int fieldCell = 200 * wide + 230, stageCell = 200 * wide + 240, otherCell = 10 * wide + 10;
+            cells[stageCell] = 0;       // (StageBlocking stands shut)
+            Poe2FieldGround Field(int x, int y, int cell) => Poe2FieldGround.Of((x, y), 0, 10, wide, [cells], shut => shut[0][cell] = 0);
+            var (field, other) = (Field(230, 200, fieldCell), Field(10, 10, otherCell));
+            var stage = new Poe2DoorGround(Poe2ArenaDoors.StageBlocking, [(cells, stageCell, 5, 0)]) { At = (240, 200) };
+            (int, int, int) Now() => (cells[fieldCell], cells[stageCell], cells[otherCell]);
+            var s = Fight(Act1BossScripts.Executioner, "", states: ["door_type"], script: new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [] }] },
+                objects: [new(InstanceSessionPoe2.BossForceFieldDoor, 230, 200, parts), new(Poe2ArenaDoors.StageBlocking, 240, 200, parts) { Shut = true, TransitionState = 1 }], grounds: [stage], fields: [field, other]);
+            List<string> Blockages(IEnumerable<byte[]> sent) => [.. sent.Where(m => m[0] == 0x01 && m[1] == 0xf1).Select(Convert.ToHexString)];
+            string Told(int o, bool shut) => Convert.ToHexString(ChestObjectPoe2.BlockageMessage(s.ServerObjectId(o), shut));
+            var sent = Run(s, 0, 1);
+            Assert.Equal(on ? [Told(0, true)] : [], Blockages(sent));
+            Assert.Equal(on ? (0, 0, 5) : (5, 0, 5), Now());
+            sent = Damage(s, 1_000_000, 1.1);
+            Assert.Equal(on ? [Told(0, false), Told(1, false)] : [], Blockages(sent));
+            Assert.Equal(on ? (5, 5, 5) : (5, 0, 5), Now());
+        }
+        finally { Poe2ArenaDoors.Enabled = before; }
     }
 }

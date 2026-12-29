@@ -8,6 +8,7 @@ namespace GameServer.Core.Tests;
 /// change of a boss created in its pre-emerge stance (BossBase.ot introsequence, CTS1BossFightStart), the big bar hidden
 /// by disable_life_bar after the player's death, the fight's states, adds and pending hits cleared, and a barrage hit at
 /// each contact of its clip.</summary>
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossResetPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -72,7 +73,7 @@ public class BossResetPoe2Tests
         var monsters = new List<Poe2Monster> { Monster(Beira, 237, States, 215, 1000) };
         for (int n = 0; n < wolves; n++) monsters.Add(Monster(Wolf, 300, null, 215, 50, dormant: true));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
-            monsters: monsters, random: new Random(1)) { BossTable = Table, AnimationClips = Clips };
+            monsters: monsters, random: new Random(1)) { BossTapers = false, BossTable = Table, AnimationClips = Clips };
         session.OverrideBoss(Beira, script);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;

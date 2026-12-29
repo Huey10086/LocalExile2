@@ -102,23 +102,24 @@ public class Act1BossDataPoe2Tests : SharedState
     }
 
     [Fact]
-    public void The_King_in_the_Mists_is_shown_when_his_fight_starts_and_hidden_again_by_a_reset()
+    public void The_King_in_the_Mists_is_drawn_from_his_creation_and_his_light_comes_with_the_fight_and_goes_with_a_reset()
     {
-        // VoodooKingBoss2.ot: on_or_create_state_emerge_0 DisableRendering, on_state_emerge_1 EnableRendering.
+        // VoodooKingBoss2.ot: on_or_create_state_emerge_0 DisableRendering, on_state_emerge_1 EnableRendering. Recorded on the official server
+        // (28 Dec, 1.0.1, once): emerge 1 in his first state message, light 1 as his start clip ends.
         const string king = Act1BossScripts.KingInTheMists;
-        var session = Fight(Table(king, Melee), king, 260, speed: 0, states: ["emerge"]);
+        var session = Fight(Table(king, Melee), king, 260, speed: 0, states: ["emerge", "light"]);
         Run(session, 0, 1);
         Assert.False(session.BossFighting(0));
-        Assert.Equal(0, session.BossStateValue(0, "emerge"));
+        Assert.Equal((1, 0), (session.BossStateValue(0, "emerge"), session.BossStateValue(0, "light")));
 
-        session = Fight(Table(king, Melee), king, 240, speed: 0, states: ["emerge"]);
-        Assert.Equal(0, session.BossStateValue(0, "emerge"));
+        session = Fight(Table(king, Melee), king, 240, speed: 0, states: ["emerge", "light"]);
+        Assert.Equal((1, 0), (session.BossStateValue(0, "emerge"), session.BossStateValue(0, "light")));
         Run(session, 0, 1);
         Assert.True(session.BossFighting(0));
-        Assert.Equal(1, session.BossStateValue(0, "emerge"));
+        Assert.Equal((1, 1), (session.BossStateValue(0, "emerge"), session.BossStateValue(0, "light")));
         _ = ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("ResetBosses",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(session, [1.1])!).ToList();
-        Assert.Equal(0, session.BossStateValue(0, "emerge"));
+        Assert.Equal((1, 0), (session.BossStateValue(0, "emerge"), session.BossStateValue(0, "light")));
     }
 
     // The tail's attacks as bosses.py writes them (GrantedEffects 1934, 1936, 1938; GeometryAttack rows 1013, 1015, 1029).

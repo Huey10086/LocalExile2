@@ -32,7 +32,7 @@ public class DravenFireWakePoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: [monster], random: new Random(3), walkable: walkable) { BossTable = table, AnimationClips = clips, GroundEffectsEnabled = true };
         var lance = Act1BossScripts.DravenScript.Phases[0].Moves.First(m => m.Effect == Act1BossScripts.BlazingLance);
-        session.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [lance with { CooldownSeconds = 1000 }] }] });
+        session.OverrideBoss(id, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [lance with { CooldownSeconds = 1000, MinCells = 0 }] }] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
@@ -100,7 +100,7 @@ public class DravenFireWakePoe2Tests
     public void A_piece_is_a_box_that_runs_to_both_sides()
     {
         var piece = new FireWakePiece((100, 100), (1, 0));
-        double half = FireWakePiece.HalfLongCells, slack = InstanceSessionPoe2.AreaSlack;
+        double half = FireWakePiece.HalfLongCells, slack = InstanceSessionPoe2.AreaToPlayer;
         Assert.Equal(7.82, half, 2);
         Assert.Equal((85.0, 1275.0), (FireWakePiece.UnitsAt(0), FireWakePiece.UnitsAt(FireWakePiece.Most - 1)));
         foreach (int side in new[] { 1, -1 })

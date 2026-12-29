@@ -20,12 +20,12 @@ public class ArenaExitPoe2Tests : SharedState
         [new(Animated, null, Gate, 250, 200, 0, Way: way)], [], roomTags: new Dictionary<string, string>()));
 
     // The gate at x 250, its ground up to 248 as the room has it; the player at `x`, his boss (none: 0) far to the west.
-    static InstanceSessionPoe2 Village(int x, uint bossLife = 1000)
+    static InstanceSessionPoe2 Village(int x, uint bossLife = 1000, bool freed = true)
     {
         var variety = new Poe2Monsters.Variety(Act1BossScripts.Executioner, 1736, MonsterObjectPoe2.BaseComponents);
         Poe2Monster[] monsters = bossLife == 0 ? [] : [new(variety.Id, 1736, 13, new MonsterObjectPoe2(20, 200, bossLife, MonsterObjectPoe2.BaseComponents), variety, null, null)];
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: x, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, exits: [Exit("G1_13_2", "entrance2disabled")],
-            monsters: monsters, walkable: (cx, _) => cx is >= 0 and <= 248);
+            monsters: monsters, walkable: (cx, _) => cx is >= 0 and <= 248, questFlags: freed ? ["ExecutionerSlain", "ExecutionerFemaleNPCFreed"] : ["ExecutionerSlain"]);
         s.Handle(AreaGenerated, 0);
         s.Tick(0);
         return s;
@@ -100,6 +100,10 @@ public class ArenaExitPoe2Tests : SharedState
     // On a later visit the boss is not placed again (Poe2Bosses.Place).
     [Fact]
     public void The_gate_is_open_when_the_boss_was_killed_before() => Assert.True(Walks(Village(220, bossLife: 0), WalkEast, 0, 4));
+
+    // Recorded on the official server (28 Dec, 1.0.1): the way on is there from Leitis' release, 30 s after his death.
+    [Fact]
+    public void The_gate_is_shut_until_the_captive_is_free() => Assert.False(Walks(Village(220, bossLife: 0, freed: false), WalkEast, 0, 4));
 
     // The canyon, the Beast's second arena: the way ends in the same area.
     [Fact]

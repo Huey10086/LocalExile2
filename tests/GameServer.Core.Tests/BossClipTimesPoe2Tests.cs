@@ -371,7 +371,7 @@ public class BossClipTimesPoe2Tests
         }
     }
 
-    static bool Ready => PresetWorldPoe2.Ready && GameServer.Core.Protocol.Poe2Build.Is100 && Poe2AnimationClips.Enabled;
+    static bool Ready => PresetWorldPoe2.Ready && Poe2AnimationClips.Enabled;
 
     static string Data(string file)
     {
@@ -401,7 +401,7 @@ public class BossClipTimesPoe2Tests
         if (!Ready) return;
         const string geonor = "Metadata/Monsters/Baron/BaronBossHumanForm";
         var move = new BossMovePoe2("combo") { Effect = "MeleeAtAnimationSpeedBoss", Shape = BossShape.Melee };
-        InstanceSessionPoe2 Combo() => Fight(Poe2Bosses.Load(Data("bosses.json")), geonor, move, Always(geonor, "combo_01"), x: 208, reach: 10);
+        InstanceSessionPoe2 Combo() => Fight(TablesPoe2.Bosses(Data("bosses.json")), geonor, move, Always(geonor, "combo_01"), x: 208, reach: 10);
         var stays = Losses(Combo());
         Assert.Equal([0.8, 0.8, 0.8, 0.8], stays.Select(l => l.Share));
         Assert.Equal([0.8], Losses(Combo(), leaves: 0).Select(l => l.Share));
@@ -416,7 +416,7 @@ public class BossClipTimesPoe2Tests
         InstanceSessionPoe2 Combo()
         {
             var v = new Poe2Monsters.Variety(warrior, 1, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 1500, MaximumAttackDistance: 8,
-                MovementSpeed: 10, ObjectSize: 2, MaxAgroRange: 105, AttackEffect: GameServer.Core.Protocol.Poe2Build.Is101 ? 1614 : 1611);
+                MovementSpeed: 10, ObjectSize: 2, MaxAgroRange: 105, AttackEffect: 1614);
             var m = new Poe2Monster(warrior, 1, 4, new MonsterObjectPoe2(206, 200, 20, MonsterObjectPoe2.BaseComponents), v, null,
                 new Poe2Monsters.Attack(100, 100, 1500, 8, 1, 1));
             var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000), monsters: [m], random: new Random(1))
@@ -436,8 +436,8 @@ public class BossClipTimesPoe2Tests
     public void One_dash_of_Azmadi_hits_a_player_who_stays_in_it_once(string dash)
     {
         if (!Ready) return;
-        var s = Fight(Poe2Bosses.Load(Data("bosses.json")), "Metadata/Monsters/Conquerors/Bosses/FaridunOlrothConquerorsBoss",
-            Circle(dash, 1), Poe2AnimationClips.Load(Data("animation-clips.json")), x: 206);
+        var s = Fight(TablesPoe2.Bosses(Data("bosses.json")), "Metadata/Monsters/Conquerors/Bosses/FaridunOlrothConquerorsBoss",
+            Circle(dash, 1), TablesPoe2.Clips(Data("animation-clips.json")), x: 206);
         Assert.Single(Losses(s));
     }
 
@@ -447,7 +447,7 @@ public class BossClipTimesPoe2Tests
     public void Every_scripted_shape_can_strike_a_player_ahead()
     {
         if (!Ready) return;
-        var (table, clips) = (Poe2Bosses.Load(Data("bosses.json")), Poe2AnimationClips.Load(Data("animation-clips.json")));
+        var (table, clips) = (TablesPoe2.Bosses(Data("bosses.json")), TablesPoe2.Clips(Data("animation-clips.json")));
         var never = new SortedSet<string>(StringComparer.Ordinal);
         int measured = 0;
         foreach (string id in JsonNode.Parse(File.ReadAllText(Data("bosses.json")))!["bosses"]!.AsArray().Select(b => (string)b!["id"]!).Distinct())

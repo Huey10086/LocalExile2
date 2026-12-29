@@ -44,8 +44,8 @@ public class BossShownPartsPoe2Tests : IDisposable
     {
         if (Root() is not { } data) return;
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
-        var late = Poe2BossesLate.Load(Path.Combine(data, "bosses-late.json"));
-        var table = Poe2Bosses.Load(Path.Combine(data, "bosses.json"));
+        var late = TablesPoe2.Late(Path.Combine(data, "bosses-late.json"));
+        var table = TablesPoe2.Bosses(Path.Combine(data, "bosses.json"));
         string? Part(string id, string effect) => BossShownPartsPoe2.Of(table.Find(id)!,
             InstanceSessionPoe2.LateScript(late[id], levels).Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect))?.Id;
         Assert.Null(Part("Metadata/Monsters/VaalMonsters/ViperNapuatzi/ViperNapuatziMAP", "EASViperNapuatziProjectileBarrage"));
@@ -70,25 +70,25 @@ public class BossShownPartsPoe2Tests : IDisposable
     sealed record Seen(double At, string Kind, string Skill, (int X, int Y) Cell);
 
     // One use of a move of a boss's script against a player so many cells away who stands still: the actions sent and when he was hit.
-    static (List<Seen> Sent, List<double> Hits)? Use(string id, string effect, int cells, bool mayWait = false, string? stance = null)
+    static (List<Seen> Sent, List<double> Hits)? Use(string id, string effect, int cells, bool mayWait = false, string? stance = null, BossScriptPoe2? of = null)
     {
         if (Root() is not { } data) return null;
         string In(string file) => Path.Combine(data, file);
-        var table = Poe2Bosses.Load(In("bosses.json"));
+        var table = TablesPoe2.Bosses(In("bosses.json"));
         if (table.Find(id) is not { } boss) return null;
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
-        var script = InstanceSessionPoe2.BossScripts.Find(id) ?? (Poe2BossesLate.Load(In("bosses-late.json")).TryGetValue(id, out var late)
+        var script = of ?? InstanceSessionPoe2.BossScripts.Find(id) ?? (TablesPoe2.Late(In("bosses-late.json")).TryGetValue(id, out var late)
             ? InstanceSessionPoe2.Act5(late, InstanceSessionPoe2.LateScript(late, levels)) : BossScriptPoe2.FromData(boss));
         var move = script.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect) with { CooldownSeconds = 1000, FollowUp = null };
         var kind = ((string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"]).Where(f => File.Exists(In(f)))
-            .Select(f => Poe2Monsters.Load(In(f)).GetValueOrDefault(id)).OfType<Poe2Monsters.Variety>().First();
+            .Select(f => TablesPoe2.Varieties(In(f)).GetValueOrDefault(id)).OfType<Poe2Monsters.Variety>().First();
         var attack = new Poe2Monsters.Attack(1000, 1000, 1000, kind.MaximumAttackDistance, 1, 1);
         var monster = new Poe2Monster(id, 1, 10, new MonsterObjectPoe2(400, 400, 100_000, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
             SharedStates: ["boss_life_bar", "disable_life_bar", "first_aggro", "dead"], Skills: Poe2Bosses.SkillsFor(boss, 10, attack)),
             kind with { MaxAgroRange = 1000, Components = MonsterObjectPoe2.BaseComponents, SharedStates = null }, levels[9], attack);
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 400 - cells, GridY: 400, Life: 5_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
-            monsters: [monster], random: new Low()) { AreaPushes = false, AnimationClips = Poe2AnimationClips.Load(In("animation-clips.json")), BossTable = table };
-        s.OverrideBoss(id, script with { Phases = [new BossPhasePoe2("one") { Moves = [move with { OpensBelow = 1 }] }], OnAggro = null, Intro = null });
+            monsters: [monster], random: new Low()) { AreaPushes = false, AnimationClips = TablesPoe2.Clips(In("animation-clips.json")), BossTable = table };
+        s.OverrideBoss(id, script with { Phases = [new BossPhasePoe2("one") { Moves = [move with { OpensBelow = 1 }], EnterBasicAction = of is null ? null : stance }], OnAggro = null, Intro = null });
         s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         var (sent, hits, life, start) = (new List<Seen>(), new List<double>(), s.PlayerLife, -1.0);
         for (double t = 0; t < (start < 0 ? 60 : start + 8); t += 0.02)
@@ -101,7 +101,7 @@ public class BossShownPartsPoe2Tests : IDisposable
                 if (type == InstanceSkillsPoe2.ActionStartedId && start < 0 && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7)) == boss.SkillId(effect)) start = t;
                 if (type == 0x2f7 && start >= 0) sent.Add(new(Math.Round(t - start, 2), "object", "", default));
                 if (type != InstanceSkillsPoe2.TriggeredActionId) continue;
-                int at = 21 + (Protocol.Poe2Build.Is100 ? 4 : 0);     // id, object header, skill, sequence, flags (no target object, no start)
+                int at = 21 + 4;     // id, object header, skill, sequence, flags (no target object, no start)
                 Assert.True(InstanceMovementPoe2.TryReadCompactInt(m, ref at, out int x) & InstanceMovementPoe2.TryReadCompactInt(m, ref at, out int y));
                 sent.Add(new(Math.Round(t - start, 2), "triggered", boss.Skills[(int)(BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)) - ActorSkillsPoe2.FirstSkillId)].Id, (x, y)));
             }
@@ -116,8 +116,7 @@ public class BossShownPartsPoe2Tests : IDisposable
     /// <summary>His vine cascade hit without anything to see (films of 2026-12-27). Its row fires thirty waves in 1.2 s along a line and names no part:
     /// the vines go up at each of them, the big ones at the last, and he who stands on the line is hit once, by one that is shown.</summary>
     [Theory]
-    [InlineData(MapKing)]
-    [InlineData(King)]
+    [InlineData(MapKing)]   // the campaign's runs in five bursts, as recorded: KingRecordedPoe2Tests
     public void The_King_s_vine_cascade_runs_along_its_line_and_strikes_where_it_is_shown(string king)
     {
         if (Use(king, "GTVoodooKingVineCascade", 20) is not var (sent, hits)) return;
@@ -279,6 +278,23 @@ public class BossShownPartsPoe2Tests : IDisposable
         for (int n = 0; n < slams.Length; n++) Assert.InRange(hits[n], slams[n] - 0.05, slams[n] + 0.3);
     }
 
+    /// <summary>In his own arenas each of the Crowbell's slams sets off the parts recorded on the official server (28 Dec, 1.0.1), at its clip's events:
+    /// the bell's one blow has both of its parts, each of the five enraged ones the second slam's and a wave.</summary>
+    [Theory]
+    [InlineData("CrowbellDoubleSlamEAA", null, new[] { 0.803, 1.267 }, new[] { "CrowbellDoubleSlamTriggerGA1", "CrowbellDoubleSlamTriggerGA2" }, false)]
+    [InlineData("CrowbellSlamWaveEAA", "ChangeToStance2", new[] { 1.009 }, new[] { "CrowbellLeapSlamTriggerGA" }, false)]
+    [InlineData("CrowbellDoubleSlamEAAEnraged", "ChangeToStance2", new[] { 1.734, 2.216, 2.674, 3.121, 3.6 }, new[] { "CrowbellDoubleSlamTriggerGA2", "CrowbellSlamWave" }, true)]
+    [InlineData("CrowbellBellSlamEAA", "ChangeToStance3", new[] { 0.9 }, new[] { "CrowbellBellSlamTriggerGA1", "CrowbellBellSlamTriggerGA2" }, true)]
+    [InlineData("CrowbellMeleeBellCombo", "ChangeToStance3", new[] { 1.804 }, new[] { "CrowbellBellSlamTriggerGA1", "CrowbellBellSlamTriggerGA2" }, true)]
+    public void The_Crowbell_s_arena_slams_have_the_recorded_parts(string effect, string? stance, double[] times, string[] parts, bool together)
+    {
+        if (Use("Metadata/Monsters/CrowBell/CrowBellBoss_", effect, 12, stance: stance, of: Act1BossScripts.CrowbellArenaScript) is not var (sent, _)) return;
+        var expected = together ? times.SelectMany(t => parts.Select(p => (t, p))).ToList() : [.. times.Zip(parts)];
+        var seen = sent.Where(p => p.Kind == "triggered").OrderBy(p => p.At).ThenBy(p => p.Skill, StringComparer.Ordinal).ToList();
+        Assert.True(seen.Select(p => p.Skill).SequenceEqual(expected.Select(e => e.Item2)), $"{effect}: {string.Join(", ", seen)}");
+        for (int n = 0; n < seen.Count; n++) Assert.InRange(seen[n].At, expected[n].Item1 - 0.03, expected[n].Item1 + 0.05);
+    }
+
     /// <summary>The combos of the campaign's bosses strike with each blow their clips give them, by when those begin (ms). Not shown here, and open: of a
     /// player who stands before them the Crowbell's second blow, the Forsaken Son's turns, Zalmarath's sweeps and two of the Husband's five miss
     /// (he is struck once, as before, or by the other three), and Viper Napuatzi does not begin hers in this scene.</summary>
@@ -366,14 +382,14 @@ public class BossShownPartsPoe2Tests : IDisposable
         BossShownPartsPoe2.Enabled = false;
         if (Root() is not { } data) return;
         string In(string file) => Path.Combine(data, file);
-        var table = Poe2Bosses.Load(In("bosses.json"));
+        var table = TablesPoe2.Bosses(In("bosses.json"));
         var boss = table.Find(king)!;
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
-        var script = king == MapKing ? InstanceSessionPoe2.LateScript(Poe2BossesLate.Load(In("bosses-late.json"))[king], levels)
+        var script = king == MapKing ? InstanceSessionPoe2.LateScript(TablesPoe2.Late(In("bosses-late.json"))[king], levels)
             : Act1BossScripts.KingInTheMistsScript;
-        var clips = Poe2AnimationClips.Load(In("animation-clips.json"));
+        var clips = TablesPoe2.Clips(In("animation-clips.json"));
         var kind = ((string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"]).Where(f => File.Exists(In(f)))
-            .Select(f => Poe2Monsters.Load(In(f)).GetValueOrDefault(king)).OfType<Poe2Monsters.Variety>().First();
+            .Select(f => TablesPoe2.Varieties(In(f)).GetValueOrDefault(king)).OfType<Poe2Monsters.Variety>().First();
         var attack = new Poe2Monsters.Attack(1000, 1000, 1000, kind.MaximumAttackDistance, 1, 1);
         var log = new List<string> { "moves: " + string.Join(" ", script.Phases.SelectMany(p => p.Moves).Select(m => $"{m.Effect}[{m.MinCells}-{m.MaxCells},cd{m.CooldownSeconds},w{m.Weight}]")) };
         var slow = new List<string>();

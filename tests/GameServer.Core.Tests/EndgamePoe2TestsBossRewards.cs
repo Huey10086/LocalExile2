@@ -102,7 +102,7 @@ public class EndgamePoe2TestsBossRewards
 
     static (List<uint> Drops, uint Experience) Kill(int seed, Poe2Waystones.MapRun? run, bool rewards = true, bool next = false)
     {
-        var variety = new Poe2Monsters.Variety(Boss, 1736, [.. MonsterObjectPoe2.BaseComponents], ExperienceMultiplier: 850);
+        var variety = new Poe2Monsters.Variety(Boss, 1736, [.. MonsterObjectPoe2.BaseComponents], ExperienceMultiplier: 850) { OwnExperience = 100 };
         var rolled = new Poe2MonsterRarity.Rolled(MonsterRarity.Unique, [], [],
             new Dictionary<string, int> { [SlainExperience] = 750, ["monster_dropped_item_quantity_+%"] = 2400 });
         var boss = new Poe2Monster(Boss, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents) { Rarity = MonsterRarity.Unique },

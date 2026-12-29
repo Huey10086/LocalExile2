@@ -83,7 +83,11 @@ public class BossesAct2And3Poe2TestsKetzuli
             var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, weapon), Poe2StartingSkills.WeaponSetOneSource);
             return new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Mana: 1000, ClassRow: 6,
                     Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]),
-                monsters: monsters, random: new Random(3), gems: gems, gemTable: table) { BossTable = Bosses };
+                monsters: monsters, random: new Random(3), gems: gems, gemTable: table)
+            {
+                BossTable = Bosses,
+                BossTapers = false,     // the scenes take his whole life with one blow as he wakes; the taper has its own tests (BossSharedPoe2Tests)
+            };
         }
 
         public void Step()

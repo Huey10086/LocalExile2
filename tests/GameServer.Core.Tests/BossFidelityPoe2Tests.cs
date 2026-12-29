@@ -33,7 +33,11 @@ public class BossFidelityPoe2Tests
         var beira = new Poe2Monster(Beira, 237, 2, new MonsterObjectPoe2(205, 200, 1000, BeiraVariety.Components,
             SharedStates: BeiraVariety.SharedStates, Skills: Poe2Bosses.SkillsFor(Table.Find(Beira)!, 2, attack)), BeiraVariety, Level2, attack);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5000, Skills: WarriorSkills),
-            monsters: [beira], random: new Random(1)) { BossTable = Table, BossBasicActions = basicActions };
+            monsters: [beira], random: new Random(1))
+        {
+            BossTable = Table, BossBasicActions = basicActions,
+            BossTapers = false,     // these count the life each hit leaves within the fight's first seconds; the taper has its own tests (BossSharedPoe2Tests)
+        };
         session.OverrideBoss(Beira, script);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -124,9 +128,9 @@ public class BossFidelityPoe2Tests
         Assert.Equal("ChangeToStance2", Act1BossScripts.MillerByGuides.Phases[1].EnterBasicAction);
         // The Executioner's stance2 is his pre-emerge stance (GuillotineExecutioner.act): "impatient" is no stance change,
         // nor his EASExecutionerChangeTo2h, whose clip lets the axe hang beside him. The Crowbell's bell is stance3 (CrowBell.act "with bell").
-        Assert.Equal(BossPhasePoe2.NoBasicAction, Act1BossScripts.ExecutionerScript.Phases[1].EnterBasicAction);
-        Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Executioner, Act1BossScripts.ExecutionerScript.Phases[1]));
-        Assert.Null(Act1BossScripts.ExecutionerScript.Phases[1].EnterEffect);
+        Assert.Equal(BossPhasePoe2.NoBasicAction, Act1BossScripts.ExecutionerByGuides.Phases[1].EnterBasicAction);
+        Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Executioner, Act1BossScripts.ExecutionerByGuides.Phases[1]));
+        Assert.Null(Act1BossScripts.ExecutionerByGuides.Phases[1].EnterEffect);
         Assert.Equal(["ChangeToStance2", "ChangeToStance3"], Act1BossScripts.CrowbellScript.Phases.Skip(1).Select(p => p.EnterBasicAction!));   // the rage, the bell
         foreach (var (keys, script) in Act1BossScripts.All)
             foreach (var p in script.Phases.Where(p => !string.IsNullOrEmpty(p.EnterBasicAction)))
@@ -184,7 +188,7 @@ public class BossFidelityPoe2Tests
         Assert.Equal(1.4, MoveOf(Act1BossScripts.Crowbell, "CrowbellBellCharge", 2).DamageMore);
         Assert.Equal(3.0, MoveOf(Act1BossScripts.Devourer, "MudBurrowerEpicBurrowNoRetarget").DamageMore);
         Assert.Equal(1.25, MoveOf(Act1BossScripts.Brambleghast, "GTAzmeriCarnivorousPlantVineCascade").DamageMore);
-        Assert.Equal(0.75, MoveOf(Act1BossScripts.KingInTheMists, "GTVoodooKingVineCascade").DamageMore);
+        Assert.Equal(0.75, Act1BossScripts.KingInTheMistsScript.Phases[0].Moves.First(m => m.Effect == "GTVoodooKingVineCascade").DamageMore);   // (his recorded script: KingRecordedPoe2Tests)
         // Act 2/3: attacks are 1 + their BaseMultiplier, not one spell's ratio shared by the boss.
         const string torGul = "Metadata/Monsters/GiantSnakeSkeletonBoss/GiantSkeletonSnakeBoss_";
         Assert.Equal(2.0, MoveOf(torGul, "MAASGiantSnakeBossSweepLeft").DamageMore);

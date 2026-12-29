@@ -186,13 +186,13 @@ public partial class BossEndsPoe2Tests
         Assert.True(hall.Value(at.X, at.Y) >= 4, $"{at} {hall.Value(at.X, at.Y)}");
     }
 
-    // Most bosses past Act 1 notice the player from outside their door.
+    // Most bosses past Act 1 notice the player from outside their door. Recorded five of five: the fight begins with the player inside (Poe2ArenaDoors.ShutsInside).
     [Fact]
-    public void The_field_waits_for_a_player_who_is_still_outside()
+    public void The_fight_and_the_field_wait_for_a_player_who_is_still_outside()
     {
         var hall = Enter(player: 225, boss: 310);
         var sent = Run(hall.Session, 0, 1);
-        Assert.Equal(1, hall.Session.BossStateValue(0, "first_aggro"));     // the fight is on
+        Assert.False(hall.Session.BossFighting(0));
         Assert.False(hall.Up);
         Assert.Equal(1, hall.Session.ServerObjects[0].TransitionState);
         Assert.Empty(Blockages(sent));

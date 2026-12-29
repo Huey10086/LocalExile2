@@ -123,7 +123,7 @@ public class BossesLatePoe2Tests : SharedState
               {"id":"Flower","baseEffectiveness":4.25,"incrementalEffectiveness":0.0175,"dotPerMinute":{"chaos":1},
                "shape":{"active_skill_base_area_of_effect_radius":24}}]}]}]
             """)["Rose"];
-        Assert.Equal(24 / Poe2BossesLate.RadiusUnitsPerCell, Assert.Single(Poe2BossesLate.Moves(b)).RadiusCells, 6);
+        Assert.Equal(24, Assert.Single(Poe2BossesLate.Moves(b)).RadiusCells, 6);
     }
 
     [Fact]

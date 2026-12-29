@@ -14,6 +14,7 @@ namespace GameServer.Core.Tests;
 /// client reads them from, and the Act 1 hand-overs that play the old form's transform action with the new form's Emerge.
 /// </summary>
 [Collection(SharedState.Name)]
+// (BossTapers = false: three scenes here kill in one blow or bring Geonor to half his life with one, within the first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : SharedState
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -116,7 +117,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         };
         var skill = new Poe2Bosses.Skill(6938, "SwollenMillerChargeMediumNear", "shield_charge", 1000, [[1, 0, 0]], Stats: stats);
         var record = skill.RecordStats();
-        Assert.Contains((Poe2Build.Is100 ? 0xedu : 0xecu, 6900), record);    // movement_velocity_+permyriad
+        Assert.Contains((0xedu, 6900), record);    // movement_velocity_+permyriad
         Assert.Contains((Poe2SkillStatKeys.ByName["shield_charge_extra_distance"], 25), record);     // shield_charge_extra_distance
     }
 
@@ -134,8 +135,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         IReadOnlyList<(uint, int)> record, swing;
         try { (record, swing) = (skill.RecordStats(), new Poe2Bosses.Skill(1, "Melee", "melee", 1000, [[1, 0, 0]], Stats: stats).RecordStats()); }
         finally { Poe2SkillRecordStats.BossDistance = told; }
-        (uint walk, uint leap) = Poe2Build.Is101 ? (0x179au, 0x29bau)
-            : Poe2Build.Is100 ? (0x1799u, 0x29b9u) : (0x17e5u, 0x2a81u);
+        (uint walk, uint leap) = (0x179au, 0x29bau);
         Assert.Equal([(walk, -15), (leap, 25)], record);   // sorted by key; a 0 is not sent
         Assert.Empty(swing);
         try
@@ -291,7 +291,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             monsters: [Monster(table, id, 1, 200, 10000)], random: new Random(2),
             walkable: (x, _) => x != wall)
         {
-            BossTable = table, StunBar = true,
+            BossTapers = false, BossTable = table, StunBar = true,
             HitTypes = new Poe2HitTypes([.. Enumerable.Repeat((100, 50), 20)],
                 new Dictionary<string, Poe2HitTypes.VarietyHits>()),
         };
@@ -782,7 +782,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             []);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
             monsters: [Monster(table, geonor, 1542, 205, 9000), Monster(table, Wolf, 1546, 205, 12000, dormant: true)],
-            random: new Random(1)) { BossTable = table, AnimationClips = clips };
+            random: new Random(1)) { BossTapers = false, BossTable = table, AnimationClips = clips };
         session.OverrideBoss(geonor, Act1BossScripts.GeonorScript);
         session.OverrideBoss(Wolf, Act1BossScripts.PutridWolfScript);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
@@ -824,7 +824,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             []);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
             monsters: [Monster(table, geonor, 1542, 205, 9000), Monster(table, Wolf, 1546, 205, 12000, dormant: true)],
-            random: new Random(1)) { BossTable = table, AnimationClips = clips };
+            random: new Random(1)) { BossTapers = false, BossTable = table, AnimationClips = clips };
         session.OverrideBoss(geonor, Act1BossScripts.GeonorScript);
         session.OverrideBoss(Wolf, Act1BossScripts.PutridWolfScript);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);

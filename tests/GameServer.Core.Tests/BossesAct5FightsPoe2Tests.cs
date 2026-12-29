@@ -7,6 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The fights of Act 5 (PORTING-POE2.md, "Act 5, boss by boss") on hand-made records: Odyg's opening and the way his
 /// charge burns, Ursea's cuts and The Unwanted, the Vermin Lord, who strikes where he faces, and the blows of the others.</summary>
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class BossesAct5FightsPoe2Tests
 {
     const string Odyg = "Metadata/Monsters/TwilightOrder/TwilightOrderHarbourGuard/HarbourGuardBoss";
@@ -49,7 +50,7 @@ public class BossesAct5FightsPoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             monsters: monsters, random: new Random(seed))
         {
-            BossTable = table, GroundEffectsEnabled = true, AllClipMoves = true, LaserSpots = true,
+            BossTapers = false, BossTable = table, GroundEffectsEnabled = true, AllClipMoves = true, LaserSpots = true,
             AnimationClips = new(new Dictionary<string, Poe2AnimationClips.Variety>
                 { [id] = new([Ao], false, true, acts.ToDictionary(a => a.Key, a => new Poe2AnimationClips.Key([new Poe2AnimationClips.Entry(a.Value)]))) },
                 new Dictionary<string, Poe2AnimationClips.Rig> { [Ao] = new(null, clips) }, [])
@@ -421,7 +422,7 @@ public class BossesAct5FightsPoe2Tests
             new("GAHarborBossChargeStomp", "geometry_attack", Geometry: Shape(1, 4, 13, 13, 0, 10, 0)),
             new("GAHarborBossChargeBash", "geometry_attack", Geometry: Shape(1, 4, 13, 13, 0, 25, 0)),
             new("CGEHarborBossChargeBurningGround", "monster_cast_ground_effect_location",
-                Stats: """{"ground_fire_art_variation":1040,"active_skill_area_of_effect_radius_+%_final":-18,"base_skill_effect_duration":3000}"""),
+                Stats: """{"ground_fire_art_variation":1040,"active_skill_area_of_effect_radius_+%_final":-40,"base_skill_effect_duration":3000}"""),
         ],
         new() { ["flail_slam_01"] = new(4800), ["flame_wall_01"] = new(2500), ["charge_start"] = new(2133), ["swing"] = new(1266, new() { ["contact"] = [600] }),
             ["charge_end"] = new(1333, new() { ["fire_foot"] = [173, 267], ["charge_bash"] = [255] }) },
@@ -434,6 +435,7 @@ public class BossesAct5FightsPoe2Tests
         for (int seed = 1; seed <= 12; seed++) Assert.Equal(2, Watch(OdygFight(seed), 0, 8)[0].Skill);
     }
 
+    // (His own ground is 18 % smaller, 16.4 cells; 40 % here, 12 cells, so that two lie on the 18 cells of this charge.)
     [Fact]
     public void His_charge_leaves_burning_ground_on_its_way_for_three_seconds()
     {

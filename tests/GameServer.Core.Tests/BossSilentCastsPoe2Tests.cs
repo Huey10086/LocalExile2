@@ -40,19 +40,22 @@ public class BossSilentCastsPoe2Tests : IDisposable
         : own.Trigger is not null ? "trigger"
         : BossShownPartsPoe2.Of(boss, move) is { } part ? $"part {part.Id}" : null;
 
-    [Fact]
-    public void Every_cast_that_owes_something_sends_it()
+    [Theory]
+    [InParts(4)]
+    public void Every_cast_that_owes_something_sends_it(int part, int parts)
     {
         if (Root() is not { } data) return;
+        string? file = Environment.GetEnvironmentVariable("Game_POE2_SILENT_CASTS") is { Length: > 0 } named ? named : null;
+        if (file is not null && part > 0) return;        // the first part writes the whole
         string In(string file) => Path.Combine(data, file);
-        var (clips, table, late) = (Poe2AnimationClips.Load(In("animation-clips.json")), Poe2Bosses.Load(In("bosses.json")), Poe2BossesLate.Load(In("bosses-late.json")));
+        var (clips, table, late) = (TablesPoe2.Clips(In("animation-clips.json")), TablesPoe2.Bosses(In("bosses.json")), TablesPoe2.Late(In("bosses-late.json")));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
         var kinds = new Dictionary<string, Poe2Monsters.Variety>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
             if (File.Exists(In(name)))
-                foreach (var (id, v) in Poe2Monsters.Load(In(name))) kinds.TryAdd(id, v);
+                foreach (var (id, v) in TablesPoe2.Varieties(In(name))) kinds.TryAdd(id, v);
         var (silent, never, played) = (new SortedDictionary<string, List<string>>(StringComparer.Ordinal), new SortedDictionary<string, List<string>>(StringComparer.Ordinal), 0);
-        foreach (var boss in table.All.Where(b => kinds.ContainsKey(b.Id)))
+        foreach (var boss in InPartsAttribute.Of(table.All.Where(b => kinds.ContainsKey(b.Id)), part, parts, whole: file is not null))
         {
             var script = DaemonPathPoe2.WithDaemons(InstanceSessionPoe2.BossScripts.Find(boss.Id) is { } own ? own
                 : late.TryGetValue(boss.Id, out var record) && InstanceSessionPoe2.Act5(record, InstanceSessionPoe2.LateScript(record, levels)) is var made
@@ -82,7 +85,7 @@ public class BossSilentCastsPoe2Tests : IDisposable
                         {
                             ushort id = BinaryPrimitives.ReadUInt16BigEndian(m);
                             if (start < 0 && id == InstanceSkillsPoe2.ActionStartedId && BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(m.Length - 7)) == boss.SkillId(move.Effect!)) start = t;
-                            came |= start >= 0 && (id == InstanceSkillsPoe2.TriggeredActionId || id == 0x2f7);
+                            came |= start >= 0 && (id is InstanceSkillsPoe2.TriggeredActionId or InstanceSkillsPoe2.TriggeredAtEventId or 0x2f7);
                         }
                     began |= start >= 0;
                     if (came) break;
@@ -96,7 +99,7 @@ public class BossSilentCastsPoe2Tests : IDisposable
         }
         string told = string.Join("\n", silent.Select(x => $"{x.Key}: {string.Join(",", x.Value.Distinct())}"));
         string not = string.Join("\n", never.Select(x => $"{x.Key}: {string.Join(",", x.Value.Distinct())}"));
-        if (Environment.GetEnvironmentVariable("Game_POE2_SILENT_CASTS") is { Length: > 0 } to) File.WriteAllText(to, told + "\n--- never began\n" + not);
+        if (file is not null) File.WriteAllText(file, told + "\n--- never began\n" + not);
         Assert.True(silent.Keys.All(Known.Contains), $"{played} played, {silent.Count} silent:\n{told}\nnever began:\n{not}");
     }
 
@@ -106,6 +109,8 @@ public class BossSilentCastsPoe2Tests : IDisposable
         // The object loops: its row gives no time of life, and the states that end it have not been read.
         "SODoryaniHumanBossSolarOrb [object]",
         "SOFissureSlamSpike [object]",
+        // The Executioner of the maps: his script gives the move no shape, so no blade falls. His fight is not recorded; it was the same before the part had a name here.
+        "EASExecutionerGuillotineDrop [part GAExecutionerGuillitineDrop]",
         // Triggers that send no part of theirs yet.
         "GTBaronBossIcicles [trigger]",
         "GTBoneStormSingle [trigger]",

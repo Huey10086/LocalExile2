@@ -237,7 +237,7 @@ public sealed class BossCadencePoe2Tests : SharedState
     {
         if (Data() is not { } data) return;
         var wrong = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var boss in Poe2Bosses.Load(Path.Combine(data, "bosses.json")).All)
+        foreach (var boss in TablesPoe2.Bosses(Path.Combine(data, "bosses.json")).All)
             foreach (var move in InstanceSessionPoe2.BossScripts.Find(boss.Id)?.Phases.SelectMany(p => p.Moves) ?? [])
                 if (boss.Skills.FirstOrDefault(k => k.Id == move.Effect) is { CooldownMs: > 0 } skill && Math.Abs(skill.CooldownMs / 1000.0 - move.CooldownSeconds) > 1e-6)
                     wrong.Add($"{boss.Name}: {move.Effect} {move.CooldownSeconds} s, the data {skill.CooldownMs / 1000.0} s");
@@ -251,10 +251,10 @@ public sealed class BossCadencePoe2Tests : SharedState
         if (Data() is not { } data || Environment.GetEnvironmentVariable("Game_POE2_BOSS_CADENCE") is not { Length: > 0 } to) return;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         string In(string file) => Path.Combine(data, file);
-        var (clips, table, late) = (Poe2AnimationClips.Load(In("animation-clips.json")), Poe2Bosses.Load(In("bosses.json")), Poe2BossesLate.Load(In("bosses-late.json")));
+        var (clips, table, late) = (TablesPoe2.Clips(In("animation-clips.json")), TablesPoe2.Bosses(In("bosses.json")), TablesPoe2.Late(In("bosses-late.json")));
         var kinds = new Dictionary<string, Poe2Monsters.Variety>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
-            if (File.Exists(In(name))) foreach (var (id, v) in Poe2Monsters.Load(In(name))) kinds.TryAdd(id, v);
+            if (File.Exists(In(name))) foreach (var (id, v) in TablesPoe2.Varieties(In(name))) kinds.TryAdd(id, v);
         int seed = int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_BOSS_CADENCE_SEED"), out int given) ? given : 1;
         string only = Environment.GetEnvironmentVariable("Game_POE2_BOSS_CADENCE_ONLY") ?? "";
         using var o = new StreamWriter(to);

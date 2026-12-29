@@ -22,7 +22,6 @@ public static class BossAttackStepsPoe2
         [("CarnivorousPlantEaterOldForest_", "EASCarnivorousPlantBossHammerSlam")] = 0.85, // Volatile Slam
         [("CarnivorousPlantEaterOldForest_", "EASAzmeriCarnivorousPlantScreechVines")] = 0.85,   // Summon Vines
         [("CarnivorousPlantEaterOldForest_", "GTCarnivorousPlantBossVolatileTrees")] = 0.7,      // Volatile Vines
-        [("TheRustKingBoss", "RustKingSwordRainEAA")] = 0.9,                               // Summon Swords
         [("TheRustKingBoss", "RustKingHurricaneProjectile")] = 0.75,                       // Shard Volley
         [("TheRustKingBoss", "RustKingBossSummonSkeletonsGT")] = 0.65,                     // Summon Army
         [("FungusBehemoth", "EASFungusBehemothBarrage")] = 0.9,                            // Barrage
@@ -84,6 +83,26 @@ public static class BossAttackStepsPoe2
         [("DoryaniPast", "EASDoryaniHumanBossActivateMechanism")] = 0.75,                  // the altar (the same)
         [("DoryaniMech", "GSDoryaniCrabFrostLaserCorrupt")] = 0.4,                         // Vaal Ice Beam
     };
+
+    // Where one recording of the official server (28 Dec 2026, 1.0.1, one fight each) says otherwise than the guide: the share lies between the last action that
+    // was not it although it was ready, and the first time it came at once. Null: the recorded script has no such move or no such step.
+    static BossAttackStepsPoe2()
+    {
+        Recorded(FungusRecordedPoe2.Enabled, "FungusBehemoth",
+            ("EASFungusBehemothBarrage", 0.75),         // not at 87.6 %, at 69.9
+            ("EASFungusBehemothBackup", 0.6),           // the vines: not at 60.1, at 57.3
+            ("SSMFungusBehemothVine", null),            // (what that action sets off)
+            ("GPSFungusBehemothTreeTrunk", 0.4));       // not at 40.4, at 33.7
+        Recorded(PraetorsRecordedPoe2.Enabled, "HusbandMonster", ("EASHusbandCallSpirits", 0.9) /* not at 98.1, at 86.9 */, ("HusbandMonsterCleaveEmpowered", null));
+        Recorded(PraetorsRecordedPoe2.Enabled, "WifeMonster", ("EASWifeSummon90", 0.9));    // not at 91.2, at 75.4; its own name says 90
+        Recorded(LachlannRecordedPoe2.Enabled, "BitterGuyBoss", ("BitterGuyBrutusSlam", null));   // the fifth of his fixed row
+        static void Recorded(bool on, string variety, params (string Effect, double? Share)[] steps)
+        {
+            if (!on) return;
+            foreach (var (effect, share) in steps) if (share is { } from) Opens[(variety, effect)] = from; else Opens.Remove((variety, effect));
+        }
+    }
+
     // Left out, no single move fits: the Devourer's Poison Barrage (30), the Rust King's Whip Combo (50), Lachlann's Spirit Eruption (85) and Stomp (75),
     // the King's two Rituals (75), Rudja's Explosive Frail (90) and Cluster Grenade (75),
     // Silverfist's Combo Attack (90), Xyclucian's Frostwall (90), Ketzuli's second black hole (30), the Triumph's own steps at 90, 70 and 60.

@@ -216,7 +216,7 @@ public class Act1BossDeliveryPoe2Tests : SharedState
             + Trigger(492, 1848, "SSMMillerZombieHoardSpawn", 10, 2000, 4, 2, 70, 25, 0, 7, 2, 2, 1, 1, retry: true) + "}") + "]}";
         var clips = Clips(Act1BossScripts.Miller, "Metadata/Monsters/SwollenMiller/SwollenMiller.ao", "SummonMinion", "get_angry_01", 2500, [928]);
         var move = MoveOf(Act1BossScripts.MillerScript, "GTSwollenMillerZombieSummon");
-        Assert.Equal(10, Act1BossScripts.MillerScript.Adds.Single().Count);
+        Assert.Equal(20, Act1BossScripts.MillerScript.Adds.Single(a => a.Variety == Act1BossScripts.MillerDrowned).Count);           // two calls of ten
         var session = Fight(json, Act1BossScripts.Miller, move, clips, Act1BossScripts.MillerDrowned, adds: 12);
         Run(session, 0, 0.9);
         Assert.All(Enumerable.Range(1, 12), k => Assert.True(session.IsDormant(k)));   // none before the contact (928 ms)

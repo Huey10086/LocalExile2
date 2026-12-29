@@ -17,7 +17,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// maxroll's act 2 / act 3 boss guides). A phase's moves are the previous phase's plus the GrantedEffects the guides
 /// tie to it (each exists on the variety; BossesAct2And3Poe2Tests checks the names).</item>
 /// <item>A spell move (one whose stat set, or its triggered hit's, has spell_minimum/maximum_base_*_damage float stats)
-/// deals B3's monster spell damage (PORTING-POE2.md wave 78: float × BaseEffectiveness × (3.885209 + c (L − 1)) ×
+/// deals B3's monster spell damage (PORTING-POE2.md wave 78: float × BaseEffectiveness × 3.885209 × (1 + IncrementalEffectiveness (L − 1)) ×
 /// (1 + DamageIncrementalEffectiveness)^(L − 1) × (1 + BaseMultiplier / 10000), no DamageMultiplier), written as
 /// <c>DamageMore</c> over the boss's attack (DefaultMonsterStats Damage × DamageMultiplier) at the boss's area level: the
 /// campaign places it only there. An attack action move (empty_action_*) carries the BaseMultiplier of the triggered
@@ -440,7 +440,7 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Melee("MAASTitanBossSwordThrustMidRight", weight: 2, cooldown: 4) with { DelaySeconds = 1.068, ActionSeconds = 1.674 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabLeft", radiusCells: 10, delaySeconds: 1.186, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.408 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabRight", radiusCells: 10, delaySeconds: 1.324, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.477 },
-                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.073 /* spell, L22 */, ActionSeconds = 4.672 },
+                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.217 /* spell, L22 */, ActionSeconds = 4.672 },
                     BossMovePoe2.Circle("EASTitanFissueSlam", radiusCells: 10, delaySeconds: 1.804, weight: 2, cooldown: 12.5, at: BossAim.Target) with { ActionSeconds = 1.804 },
                     BossMovePoe2.Circle("GATitanArmSlam", radiusCells: 12, delaySeconds: 1.16, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.16 },
                     BossMovePoe2.Circle("GATitanArmSlam2", radiusCells: 12, delaySeconds: 1.638, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.641 },
@@ -465,7 +465,7 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Melee("MAASTitanBossSwordThrustMidRight", weight: 2, cooldown: 4) with { DelaySeconds = 1.068, ActionSeconds = 1.674 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabLeft", radiusCells: 10, delaySeconds: 1.186, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.408 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabRight", radiusCells: 10, delaySeconds: 1.324, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.477 },
-                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.073 /* spell, L22 */, ActionSeconds = 4.672 },
+                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.217 /* spell, L22 */, ActionSeconds = 4.672 },
                     BossMovePoe2.Circle("EASTitanFissueSlam", radiusCells: 10, delaySeconds: 1.804, weight: 2, cooldown: 12.5, at: BossAim.Target) with { ActionSeconds = 1.804 },
                     BossMovePoe2.Circle("GATitanArmSlam", radiusCells: 12, delaySeconds: 1.16, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.16 },
                     BossMovePoe2.Circle("GATitanArmSlam2", radiusCells: 12, delaySeconds: 1.638, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.641 },
@@ -473,8 +473,8 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Circle("GATitanBossChiselSlam", radiusCells: 12, delaySeconds: 1.267, weight: 2, cooldown: 9, at: BossAim.Target) with { ActionSeconds = 1.284 },
                     BossMovePoe2.Projectile("MPWTitanBossRockThrow", weight: 2, cooldown: 10) with { DelaySeconds = 2.941, ActionSeconds = 3.262 },
                     BossMovePoe2.Circle("SOStationaryLaserTarget", radiusCells: 10, delaySeconds: 1.583, weight: 2, cooldown: 10, at: BossAim.Target) with { ActionSeconds = 5.675 },
-                    BossMovePoe2.Circle("EASTitanBossLaserBeamRoof", radiusCells: 10, delaySeconds: 2.604, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.073 /* spell, L22 */, ActionSeconds = 4.815 },
-                    BossMovePoe2.Circle("GSTitanBossMegaBlast", radiusCells: 10, delaySeconds: 5.8, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.158 /* spell, L22 */, ActionSeconds = 8.642 },
+                    BossMovePoe2.Circle("EASTitanBossLaserBeamRoof", radiusCells: 10, delaySeconds: 2.604, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.217 /* spell, L22 */, ActionSeconds = 4.815 },
+                    BossMovePoe2.Circle("GSTitanBossMegaBlast", radiusCells: 10, delaySeconds: 5.8, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.469 /* spell, L22 */, ActionSeconds = 8.642 },
                 ],
             },
             new BossPhasePoe2("Constructs", EnterBelow: 0.35)
@@ -493,7 +493,7 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Melee("MAASTitanBossSwordThrustMidRight", weight: 2, cooldown: 4) with { DelaySeconds = 1.068, ActionSeconds = 1.674 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabLeft", radiusCells: 10, delaySeconds: 1.186, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.408 },
                     BossMovePoe2.Circle("EASTitanBossMultiStabRight", radiusCells: 10, delaySeconds: 1.324, weight: 2, cooldown: 3, at: BossAim.Target) with { DamageMore = 2.25, ActionSeconds = 4.477 },
-                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.073 /* spell, L22 */, ActionSeconds = 4.672 },
+                    BossMovePoe2.Circle("EASTitanBossLaserBeam", radiusCells: 10, delaySeconds: 1.314, weight: 2, cooldown: 20, at: BossAim.Target) with { DamageMore = 0.217 /* spell, L22 */, ActionSeconds = 4.672 },
                     BossMovePoe2.Circle("EASTitanFissueSlam", radiusCells: 10, delaySeconds: 1.804, weight: 2, cooldown: 12.5, at: BossAim.Target) with { ActionSeconds = 1.804 },
                     BossMovePoe2.Circle("GATitanArmSlam", radiusCells: 12, delaySeconds: 1.16, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.16 },
                     BossMovePoe2.Circle("GATitanArmSlam2", radiusCells: 12, delaySeconds: 1.638, weight: 2, cooldown: 8, at: BossAim.Target) with { ActionSeconds = 1.641 },
@@ -501,8 +501,8 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Circle("GATitanBossChiselSlam", radiusCells: 12, delaySeconds: 1.267, weight: 2, cooldown: 9, at: BossAim.Target) with { ActionSeconds = 1.284 },
                     BossMovePoe2.Projectile("MPWTitanBossRockThrow", weight: 2, cooldown: 10) with { DelaySeconds = 2.941, ActionSeconds = 3.262 },
                     BossMovePoe2.Circle("SOStationaryLaserTarget", radiusCells: 10, delaySeconds: 1.583, weight: 2, cooldown: 10, at: BossAim.Target) with { ActionSeconds = 5.675 },
-                    BossMovePoe2.Circle("EASTitanBossLaserBeamRoof", radiusCells: 10, delaySeconds: 2.604, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.073 /* spell, L22 */, ActionSeconds = 4.815 },
-                    BossMovePoe2.Circle("GSTitanBossMegaBlast", radiusCells: 10, delaySeconds: 5.8, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.158 /* spell, L22 */, ActionSeconds = 8.642 },
+                    BossMovePoe2.Circle("EASTitanBossLaserBeamRoof", radiusCells: 10, delaySeconds: 2.604, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.217 /* spell, L22 */, ActionSeconds = 4.815 },
+                    BossMovePoe2.Circle("GSTitanBossMegaBlast", radiusCells: 10, delaySeconds: 5.8, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.469 /* spell, L22 */, ActionSeconds = 8.642 },
                     BossMovePoe2.Summon("EGTitanBossSpawnWisps", "Metadata/Monsters/Wisp/TitanBossWisp", count: 4, cooldown: 20),
                 ],
             },
@@ -576,8 +576,8 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Projectile("MPWRudjaTarGrenade", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.945, ActionSeconds = 0.945 },
                     BossMovePoe2.Projectile("MPWRudjaFlashbang", weight: 2, cooldown: 3) with { DamageMore = 1 /* attack MPWRudjaFlashbang */, DelaySeconds = 0.878, ActionSeconds = 0.878 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenade", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
-                    BossMovePoe2.Circle("EASRudjaFlamethrowerLeft", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.127 /* spell, L18 */, ActionSeconds = 5.033 },
-                    BossMovePoe2.Circle("EASRudjaFlamethrowerRight", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.127 /* spell, L18 */, ActionSeconds = 5.033 },
+                    BossMovePoe2.Circle("EASRudjaFlamethrowerLeft", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.36 /* spell, L18 */, ActionSeconds = 5.033 },
+                    BossMovePoe2.Circle("EASRudjaFlamethrowerRight", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.36 /* spell, L18 */, ActionSeconds = 5.033 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeUnderhand", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.945, ActionSeconds = 0.945 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeTargetLocationLow", weight: 2, cooldown: 8) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeTargetLocationHigh", weight: 2, cooldown: 8) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
@@ -596,8 +596,8 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Projectile("MPWRudjaTarGrenade", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.945, ActionSeconds = 0.945 },
                     BossMovePoe2.Projectile("MPWRudjaFlashbang", weight: 2, cooldown: 3) with { DamageMore = 1 /* attack MPWRudjaFlashbang */, DelaySeconds = 0.878, ActionSeconds = 0.878 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenade", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
-                    BossMovePoe2.Circle("EASRudjaFlamethrowerLeft", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.127 /* spell, L18 */, ActionSeconds = 5.033 },
-                    BossMovePoe2.Circle("EASRudjaFlamethrowerRight", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.127 /* spell, L18 */, ActionSeconds = 5.033 },
+                    BossMovePoe2.Circle("EASRudjaFlamethrowerLeft", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.36 /* spell, L18 */, ActionSeconds = 5.033 },
+                    BossMovePoe2.Circle("EASRudjaFlamethrowerRight", radiusCells: 10, delaySeconds: 1.265, weight: 2, cooldown: 12.5, at: BossAim.Target) with { DamageMore = 0.36 /* spell, L18 */, ActionSeconds = 5.033 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeUnderhand", weight: 2, cooldown: 6.5) with { DelaySeconds = 0.945, ActionSeconds = 0.945 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeTargetLocationLow", weight: 2, cooldown: 8) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
                     BossMovePoe2.Projectile("MPWRudjaExplosiveGrenadeTargetLocationHigh", weight: 2, cooldown: 8) with { DelaySeconds = 0.878, ActionSeconds = 0.878 },
@@ -627,7 +627,7 @@ public sealed partial class InstanceSessionPoe2
                     BossMovePoe2.Circle("EASPerennialKingBeaconOrbitStart", radiusCells: 10, delaySeconds: 0.48, weight: 2, cooldown: 30, at: BossAim.Target) with { DamageMore = 0.669 /* spell GSPerennialKingBeaconOrbitLightningBeam, L31 */, ActionSeconds = 0.48, Shown = "GSPerennialKingBeaconOrbitLightningBeam" },
                     BossMovePoe2.Projectile("MPWPerennialKingGlassSpearToss", weight: 2, cooldown: 18) with { DamageMore = 1 /* attack MPWPerennialKingGlassSpearToss */, DelaySeconds = 1.769, ActionSeconds = 1.769 },
                     BossMovePoe2.Circle("GAPerennialKingGlassSwordSlam", radiusCells: 12, delaySeconds: 2.482, weight: 2, cooldown: 18, at: BossAim.Target) with { DamageMore = 4.5 /* attack GAPerennialKingGlassSwordSlam */, ActionSeconds = 2.482 },
-                    BossMovePoe2.Circle("EAAPerennialKingGlassSwordFence", radiusCells: 10, delaySeconds: 2.421, weight: 2, cooldown: 17, at: BossAim.Target) with { DamageMore = 0.185 /* spell GSPerennialKingGlassSwordFenceZap, L31 */, ActionSeconds = 2.68 },
+                    BossMovePoe2.Circle("EAAPerennialKingGlassSwordFence", radiusCells: 10, delaySeconds: 2.421, weight: 2, cooldown: 17, at: BossAim.Target) with { DamageMore = 0.123 /* spell GSPerennialKingGlassSwordFenceZap, L31 */, ActionSeconds = 2.68 },
                     BossMovePoe2.Circle("GAPerennialKingAxeCleave", radiusCells: 12, delaySeconds: 1.85, weight: 2, cooldown: 26, at: BossAim.Target) with { DamageMore = 4 /* attack GAPerennialKingAxeCleave */, ActionSeconds = 1.85 },
                     BossMovePoe2.Circle("MDPerennialKingObsidianStorm", radiusCells: 10, delaySeconds: 0.8, weight: 2, cooldown: 40, at: BossAim.Target) with { DamageMore = 1 /* attack GAPerennialKingObsidianStormImpact */, ActionSeconds = 3.472 },
                     BossMovePoe2.Circle("MDPerennialKingTornado", radiusCells: 10, delaySeconds: 0.8, weight: 2, cooldown: 42, at: BossAim.Target) with { DamageMore = 0.313 /* spell, L31 */, ActionSeconds = 2.863 },

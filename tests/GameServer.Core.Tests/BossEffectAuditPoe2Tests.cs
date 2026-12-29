@@ -43,12 +43,12 @@ public class BossEffectAuditPoe2Tests
     static List<Row> Audit(string data, List<Fight> fights, Func<string, bool>? only = null, Func<Poe2Bosses.Boss, BossMovePoe2, bool>? moves = null)
     {
         string In(string file) => Path.Combine(data, file);
-        var (clips, table, late) = (Poe2AnimationClips.Load(In("animation-clips.json")), Poe2Bosses.Load(In("bosses.json")), Poe2BossesLate.Load(In("bosses-late.json")));
+        var (clips, table, late) = (TablesPoe2.Clips(In("animation-clips.json")), TablesPoe2.Bosses(In("bosses.json")), TablesPoe2.Late(In("bosses-late.json")));
         var levels = Enumerable.Range(1, 100).Select(l => new Poe2Monsters.LevelStats(l, 100, 10, 10, 10, 10, 10)).ToList();
         var kinds = new Dictionary<string, Poe2Monsters.Variety>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in (string[])["monster-varieties.json", "monster-varieties-later.json", "monster-varieties-endgame.json"])
             if (File.Exists(In(name)))
-                foreach (var (id, v) in Poe2Monsters.Load(In(name))) kinds.TryAdd(id, v);
+                foreach (var (id, v) in TablesPoe2.Varieties(In(name))) kinds.TryAdd(id, v);
         var rows = new List<Row>();
         foreach (var boss in table.All.Where(b => only?.Invoke(b.Id) != false))
         {
@@ -150,21 +150,25 @@ public class BossEffectAuditPoe2Tests
     }
 
     // Each move alone against a player who stands still, with the switch off and on. (Whether it hits from any of the tried distances, not from each.)
-    [Fact]
-    public void No_move_that_hits_a_standing_player_misses_with_its_part_shown()
+    [Theory]
+    [InParts(15)]
+    public void No_move_that_hits_a_standing_player_misses_with_its_part_shown(int part, int parts)
     {
         if (Root() is not { } data) return;
         // (Only the moves that the switch changes: those with a part, another skill's hit, or an object.)
         static bool Changed(Poe2Bosses.Boss boss, BossMovePoe2 move) => BossShownPartsPoe2.Of(boss, move) is not null || move.HitEffect is { } hit && hit != move.Effect
             || boss.Skills.Any(k => k.Id == move.Effect && k.Spawn is not null);
+        // (The bosses are dealt out.)
+        var mine = InPartsAttribute.Of(TablesPoe2.Bosses(Path.Combine(data, "bosses.json")).All.Select(b => b.Id), part, parts).ToHashSet(StringComparer.Ordinal);
         var (steps, shown) = (BossAttackStepsPoe2.Enabled, BossShownPartsPoe2.Enabled);
-        List<Row> Played(bool on) { BossShownPartsPoe2.Enabled = on; return Audit(data, [], moves: Changed); }
+        List<Row> Played(bool on) { BossShownPartsPoe2.Enabled = on; return Audit(data, [], only: mine.Contains, moves: Changed); }
         try
         {
             BossAttackStepsPoe2.Enabled = false;
             var (off, with) = (Played(false), Played(true));
             Assert.Equal(off.Select(r => (r.Boss, r.Phase, r.Move)), with.Select(r => (r.Boss, r.Phase, r.Move)));
-            Assert.True(off.Count(r => r.Hits.Count > 0) > 100, $"{off.Count(r => r.Hits.Count > 0)} of {off.Count} moves hit");
+            if (InPartsAttribute.Together(nameof(No_move_that_hits_a_standing_player_misses_with_its_part_shown), part, parts, off.Count(r => r.Hits.Count > 0), off.Count) is { } all)
+                Assert.True(all[0] > 100, $"{all[0]} of {all[1]} moves hit");
             var lost = off.Zip(with).Where(p => p.First.Hits.Count > 0 && p.Second.Hits.Count == 0).Select(p => $"{p.First.Boss} {p.First.Phase} {p.First.Move}").ToList();
             Assert.True(lost.Count == 0, $"{lost.Count} lost: {string.Join("; ", lost)}");
         }

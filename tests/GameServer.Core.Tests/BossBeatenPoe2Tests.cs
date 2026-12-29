@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// case beside the same hit on him while he fights.</summary>
 public class BossBeatenPoe2Tests
 {
-    static bool Data => Ready && Protocol.Poe2Build.Is100;
+    static bool Data => Ready;
 
     internal static InstanceSessionPoe2 Boss(InstanceSessionPoe2 s, bool beaten)
     {
