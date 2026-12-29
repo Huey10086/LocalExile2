@@ -151,6 +151,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>A live minion's variety, or null.</summary>
     public string? MinionVariety(uint id) { lock (_lock) return FindMinion(id)?.Monster.VarietyId; }
+    internal MonsterObjectPoe2 MinionObject(uint id) { lock (_lock) return _minions.Single(m => m.Id == id).Monster.Object; }
 
     // A use of a wave 64 skill (C→S 0x1a5): handled here, or null for the other skills (which also note the use: its
     // elements for the curses, Raging Spirits' trigger, a warcry's empowered attacks).
