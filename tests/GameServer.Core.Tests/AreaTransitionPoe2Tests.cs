@@ -84,9 +84,9 @@ public class AreaTransitionPoe2Tests
 
         var sent = session.Handle(AreaGenerated, 0);
 
-        Assert.Equal(Poe2Build.Is101 ? 11 : 10, sent.Count);
+        Assert.Equal(11, sent.Count);
         Assert.Equal(InstanceProtocolPoe2.CreateObject(session.ExitId(0),
-            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), new AreaTransitionObjectPoe2(220, 200, Clearfell).Blob()), sent[^2]);
+            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), new AreaTransitionObjectPoe2(220, 200, Clearfell).Blob()), sent[^4]);   // both near: before enter area
         Assert.Equal(session.PlayerId + 2, session.ExitId(1));
     }
 
@@ -138,7 +138,9 @@ public class AreaTransitionPoe2Tests
         session.Handle(AreaGenerated, 0);
 
         Assert.Equal((0x3533F5D5u, 0x3A64F181u), session.ClientAreaHashes);
+        Assert.False(session.Leaving.IsCompleted);
         Assert.Equal(InstanceProtocolPoe2.ChangeArea(Clearfell), session.LeaveFor(Clearfell));
+        Assert.True(session.Leaving.IsCompleted);            // the Gateway's read loop wakes for it
         Assert.Equal(Clearfell, session.LeavingTo);
         Assert.Null(session.LeavingBy);
         Assert.False(session.LeavingAtWaypoint);

@@ -6,7 +6,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 drops (PORTING-POE2.md, wave 67): the count, the kinds, the currency, gear rarity, uncut gem tiers, gold,
 /// the rarities' guarantees. Distribution tests run on fixed seeds.</summary>
-public class DropsPoe2Tests
+[Collection(SharedState.Name)]
+public class DropsPoe2Tests : RulesBeforeTheRecording
 {
     static Poe2Items.ItemType Currency(string file, int row, string name, int dropLevel, int stack = 20) =>
         new("Metadata/Items/Currency/" + file, row, name, (uint)(0x10000000 + row), 1, 1, dropLevel, (ushort)row, ["Base", "Usable", "Stack"], stack);

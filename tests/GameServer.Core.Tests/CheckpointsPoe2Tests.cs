@@ -69,6 +69,24 @@ public class CheckpointsPoe2Tests
         Assert.Empty(notes);
     }
 
+    // An area's edge asks where she is once a tick: a walk by records reaches it, too.
+    [Fact]
+    public void Walking_up_to_a_checkpoint_by_records_lights_it()
+    {
+        var saved = new Saved();
+        var session = Session(saved, objects: Checkpoint(230, 200));
+        session.WalkRecords = true;
+        for (int k = 0; k <= 200 && saved.Checkpoints is null; k++)
+        {
+            var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+            foreach (int v in new[] { 180, 0, 200 + k / 6, 200 }) InstanceProtocol.CompactInt(w, v);
+            session.Handle(w.U8(0).ToArray(), k / 60.0);
+            session.Tick(k / 60.0 + 0.008);
+        }
+        Assert.NotNull(saved.Checkpoints);
+        Assert.Equal(0, session.WalkRecordsRefused);
+    }
+
     [Fact]
     public void The_server_refuses_no_cell_the_client_lets_her_stand_on_at_a_checkpoint()
     {

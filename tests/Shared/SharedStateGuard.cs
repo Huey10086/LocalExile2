@@ -21,6 +21,8 @@ public class SharedStateGuard
         "Fingerprint.Known", "NavSim.s_ids",
         // From where a shape reaches, worked out once from what is in the key: the same whoever asks first.
         "Poe2GeometryAttack.Starts",
+        // The names and hashes of the monsters' types, worked out from variety, row and level alone.
+        "MonsterTypeNamesPoe2.Paths", "MonsterTypeNamesPoe2.ByHash",
         // What a gem takes of its supports, worked out once from the gem and these supports alone; and how often, a count of each thread's own.
         "SupportsPoe2.Fits", "SupportsPoe2._fitsMade"];
 
@@ -43,7 +45,7 @@ public class SharedStateGuard
         var faults = code.TestClasses.Where(t => !RunsAlone(t) && suspects.Contains(t)).SelectMany(t => code.Reaches(t, code.SharedWrite)
             .Select(w => $"{t.FullName}: {w}")).ToList();
         Assert.True(faults.Count == 0, "These change process-wide state while other tests run. Put the class in "
-            + $"[Collection(SharedState.Name)] and derive it from SharedState:\n{string.Join("\n", faults)}");
+            + $"[Collection(SharedState.Name)] and derive it from SharedState: {string.Join("; ", faults)}");
     }
 
     [Fact]

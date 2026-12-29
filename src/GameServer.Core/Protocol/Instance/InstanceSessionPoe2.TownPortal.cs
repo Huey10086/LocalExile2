@@ -14,8 +14,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// the portal back, and the portal back leads into the same instance, arriving at the portal, which closes.</item>
 /// <item>Entering the portal's own area and instance again (by waypoint, by an exit) shows it standing.</item>
 /// </list>
-/// The 0xb2 list goes <see cref="ListSeconds"/> after the create and again <see cref="RelistSeconds"/> later: the client
-/// handles a list at once while a create waits for its world frame, so a list in the same read as the create is lost
+/// The 0xb2 list goes into the client's frame behind the one that creates the portal: a list in the same read as the create is lost
 /// (PoE1's 0x8f, live 2026-11-12). A portal that already stands is listed once before its create too, so it shows idle
 /// instead of playing its opening.
 /// </summary>
@@ -56,8 +55,6 @@ public sealed partial class InstanceSessionPoe2
     /// the cell to arrive at (null: by the town's portal back).</summary>
     public sealed record PortalTravel(ulong Instance, (int X, int Y)? ArriveAt);
 
-    public const double ListSeconds = 0.1, RelistSeconds = 0.6;
-
     /// <summary>PortalBase.ot's Positioned object_size and its InteractionAction's interaction_distance_override.</summary>
     public const int PortalObjectSize = 1, PortalInteractionDistance = 20;
 
@@ -71,7 +68,6 @@ public sealed partial class InstanceSessionPoe2
     private double? _portalContactAt;
     private double _portalCastUntil;   // presses before this are ignored (the cast's lock_cancelling end)
     private bool _portalEntered;
-    private readonly List<(double At, uint Id)> _portalLists = [];
     // Started: the 0x1c8 the client walks by, as the exit's (PendingExit).
     private (uint Id, GroundWay Way, byte[] Started)? _portalWalk;
 
@@ -85,7 +81,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!TownPortalOn) return null;
         if (TownPortalPoe2.IsCreate(message)) return BeginTownPortal(now, scroll: null);
-        if (InstanceFlasksPoe2.ReadUseFlask(message) is { } use && use.InventoryId == _mainInventory.InventoryId
+        if (InstanceFlasksPoe2.ReadUseFlask(message) is { } use && IsBag(use.InventoryId)
             && _mainInventory.Find(use.ItemId) is { } item
             && _itemTypesByHash.GetValueOrDefault(item.Item.TypeHash)?.Id == TownPortalPoe2.PortalScrollType)
             return BeginTownPortal(now, scroll: item.Id);
@@ -164,13 +160,6 @@ public sealed partial class InstanceSessionPoe2
             _portalContactAt = null;
             foreach (var m in OpenTownPortal(now)) yield return m;
         }
-        for (int i = _portalLists.Count - 1; i >= 0; i--)
-        {
-            if (now < _portalLists[i].At) continue;
-            uint id = _portalLists[i].Id;
-            _portalLists.RemoveAt(i);
-            if (_portal is { } p && p.Id == id) yield return ListPortal(p);
-        }
         if (_portalWalk is not { } w) yield break;
         if (_playerLife <= 0 || PlayerStunBlocks(now))
         {
@@ -205,8 +194,7 @@ public sealed partial class InstanceSessionPoe2
         yield return ListPortal(p);   // before its create: it shows idle, not opening
         yield return InstanceProtocolPoe2.CreateObject(p.Id, InstanceEntities.ObjectTypeHash(PortalObjectPoe2.MetadataPath),
             new PortalObjectPoe2(p.X, p.Y, TownPortalType, rotation).Blob());
-        _portalLists.Add((now + ListSeconds, p.Id));
-        _portalLists.Add((now + ListSeconds + RelistSeconds, p.Id));
+        ScheduleBehindThis(() => _portal == p ? [ListPortal(p)] : []);
     }
 
     // The cast's contact: the portal beside the player (3 cells east when walkable, as PoE1's), the old one closed.
@@ -231,8 +219,7 @@ public sealed partial class InstanceSessionPoe2
         PortalLog?.Invoke($"town portal 0x{p.Id:x} opens at ({x}, {y}) of {_area.Id} instance {PortalInstance}, to {town.Id}");
         yield return InstanceProtocolPoe2.CreateObject(p.Id, InstanceEntities.ObjectTypeHash(PortalObjectPoe2.MetadataPath),
             new PortalObjectPoe2(x, y, TownPortalType, Look: PortalObjectPoe2.Opening).Blob());
-        _portalLists.Add((now + ListSeconds, p.Id));
-        _portalLists.Add((now + ListSeconds + RelistSeconds, p.Id));
+        ScheduleBehindThis(() => _portal == p ? [ListPortal(p)] : []);
     }
 
     private byte[] ListPortal(StandingPortal p) => TownPortalPoe2.List([new(p.Id, p.LeadsTo, PortalCharacter ?? "", Style: 0)]);

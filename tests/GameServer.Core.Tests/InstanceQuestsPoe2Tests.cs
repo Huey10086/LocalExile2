@@ -33,8 +33,8 @@ public class InstanceQuestsPoe2Tests
         Assert.Equal(PlayerObjectPoe2.BlobLength, none.Length);
         Assert.Equal(PlayerObjectPoe2.BlobLength + 2 * 9, withFlags.Length);
         // 1.0 adds a u64 before the first set as well as a short pool in Life.
-        int at = Poe2Build.Is100 ? 207 : 185;
-        Assert.Equal(PlayerObjectPoe2.PlayerOffset + 4 + 1 + 4 + 12 + (Poe2Build.Is100 ? 8 : 0), at);
+        int at = 207;
+        Assert.Equal(PlayerObjectPoe2.PlayerOffset + 4 + 1 + 4 + 12 + 8, at);
         Assert.Equal(none[..at], withFlags[..at]);
         Assert.Equal("0000" + "0000", Convert.ToHexString(none[at..(at + 4)]));
         Assert.Equal("0200" + "00" + "0200000000000000" + "2D" + "0004000000000000" + "0000",

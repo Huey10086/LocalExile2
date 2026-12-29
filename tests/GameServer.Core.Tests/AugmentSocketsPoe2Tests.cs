@@ -44,8 +44,7 @@ public class AugmentSocketsPoe2Tests
 
     static uint[] Filled(InstanceSessionPoe2 s, uint inventory) => [.. Host(s, inventory).Item.Sockets.Select(k => k.Gem?.TypeHash ?? 0)];
 
-    static IReadOnlyList<byte[]> Put(InstanceSessionPoe2 s, uint inventory, uint socket) => s.Handle(Convert.FromHexString(Poe2Build.Is100
-        ? $"003900{inventory:X8}{Host(s, inventory).Id:X8}{socket:X8}FF0000" : $"003800{inventory:X8}{Host(s, inventory).Id:X8}{socket:X8}00FF0000"), 0);
+    static IReadOnlyList<byte[]> Put(InstanceSessionPoe2 s, uint inventory, uint socket) => s.Handle(Convert.FromHexString($"003900{inventory:X8}{Host(s, inventory).Id:X8}{socket:X8}FF0000"), 0);
 
     /// <summary>The client's reader keeps byte &gt;&gt; 1 as the kind (0x1429101ff) and takes an augment into kind 3 only
     /// (0x14290fa61).</summary>
@@ -95,10 +94,34 @@ public class AugmentSocketsPoe2Tests
         Refused(Holding(Hand, [0], Iron), uint.MaxValue, 0);
     }
 
+    // The client's checks of a Masterwork Rune (0x142b6f900), with the game's own runes.
+    [Theory]
+    [InlineData(1, 100, "Desert Rune", "Greater Desert Rune")]
+    [InlineData(1, 100, "Lesser Desert Rune", "Desert Rune")]
+    [InlineData(0, 100, "Desert Rune", null)]                      // "missing an Augment to upgrade"
+    [InlineData(1, 100, "Perfect Desert Rune", null)]              // no next tier
+    [InlineData(1, 29, "Desert Rune", null)]                       // the Greater one is of level 30
+    [InlineData(1, 30, "Desert Rune", "Greater Desert Rune")]
+    public void A_masterwork_rune_makes_the_next_tier_of_the_rune_in_the_clicked_socket(uint socket, int level, string there, string? made)
+    {
+        if (!ItemWorldPoe2.Ready) return;
+        Poe2Items.ItemType Rune(string name) => ItemWorldPoe2.Types.Values.First(t => t.Name == name && t.Socketable is not null);
+        var sword = ItemWorldPoe2.Types.Values.First(t => t.ClassName == "Body Armour" && t.RuneSockets > 0);
+        foreach (uint inventory in new[] { Main, ItemWorldPoe2.Inventory(Poe2Equipment.BodyArmourRow) })
+        {
+            var s = ItemWorldPoe2.World([new(inventory, 0, 0, sword.Hash, 1, Craft: new(Sockets: [0, Rune(there).Hash])), new(Main, 8, 0, Rune("Masterwork Rune").Hash, 2)],
+                craftingData: ItemWorldPoe2.Crafting.Value, level: level);
+            Poe2Inventory.Entry At() => (inventory == Main ? s.MainInventory : s.Worn[Poe2Equipment.BodyArmourRow]).Single(e => e.Item.TypeHash == sword.Hash);
+            s.Handle(ItemWorldPoe2.PickUp(Main, s.MainInventory.Single(e => e.Item.TypeHash == Rune("Masterwork Rune").Hash).Id), 1);
+            s.Handle(Convert.FromHexString($"003900{inventory:X8}{At().Id:X8}{socket:X8}FF0000"), 1.1);
+            Assert.Equal([0u, Rune(made ?? there).Hash], At().Item.Sockets.Select(k => k.Gem?.TypeHash ?? 0));
+            Assert.Equal(made is null ? 2 : 1, s.Held!.Item.StackSize);
+        }
+    }
+
     [Fact]
     public void An_augment_does_not_come_out_again()
     {
-        if (!Poe2Build.Is100) return;
         var session = Enter([new(Hand, 0, 0, Sword.Hash, 1, Craft: new(Sockets: [Iron.Hash]))]);
         Assert.Empty(session.Handle(Convert.FromHexString($"003800{Hand:X8}{Host(session, Hand).Id:X8}0000000000FF0000"), 0));
         Assert.Null(session.Held);

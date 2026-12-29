@@ -23,13 +23,13 @@ public static class InstanceCheckpointsPoe2
     public static byte[] CurrentCheckpoint(uint objectId) =>
         new LoginWriter().U16(CurrentCheckpointId).U8(0).U32(objectId).ToArray();
 
-    /// <summary>S→C wire 0x355, code 0x352 (<see cref="Poe2WireIds.Client055f"/>): the area's travel destinations.</summary>
+    /// <summary>S→C wire 0x382, code 0x352 (<see cref="Poe2WireIds.Client"/>): the area's travel destinations.</summary>
     public const ushort ListId = 0x352;
 
-    /// <summary>C→S wire 0x354, code 0x351: the client asks for <see cref="ListId"/> (route only).</summary>
+    /// <summary>C→S wire 0x381, code 0x351: the client asks for <see cref="ListId"/> (route only).</summary>
     public const ushort ListRequestId = 0x351;
 
-    /// <summary>C→S wire 0x356, code 0x353: a destination picked on the area map.</summary>
+    /// <summary>C→S wire 0x383, code 0x353: a destination picked on the area map.</summary>
     public const ushort TravelId = 0x353;
 
     /// <summary>The length of a C→S <see cref="TravelId"/>: id, route, u8 number.</summary>
@@ -48,7 +48,7 @@ public static class InstanceCheckpointsPoe2
     public readonly record struct Destination(byte Number, bool Boss, int X, int Y);
 
     /// <summary>
-    /// S→C wire 0x355 (factory 0x142180510 → class size 0x30, vtable <c>0x143521078</c>, reader <c>0x14217b230</c>, writer
+    /// S→C wire 0x382 (factory 0x142180510 → class size 0x30, vtable <c>0x143521078</c>, reader <c>0x14217b230</c>, writer
     /// <c>0x14217b130</c>): u8 route, u8 n, n × (u8 = boss flag in bit 7 | number in bits 0–6, u16 BE x, u16 BE y). The
     /// reader keeps each as <c>tuple&lt;u8 number, bool boss, Location&gt;</c> (16 bytes: x +0, y +4, boss +8, number +0xc).
     /// The instance dispatcher's case (<c>0x142134ba6</c>) sorts and dedups them (<c>0x14213ac30</c>), stores them at
@@ -79,14 +79,14 @@ public static class InstanceCheckpointsPoe2
         InstanceWaypointsPoe2.OpenUi(OpenMapUi, checkpointObject, number);
 
     /// <summary>
-    /// Reads a C→S wire 0x356 (builder <c>0x140d05970</c>, the area map node's click; class vtable <c>0x14339fd58</c>,
+    /// Reads a C→S wire 0x383 (builder <c>0x140d05970</c>, the area map node's click; class vtable <c>0x14339fd58</c>,
     /// writer "u16 id, u8 route, u8"): the node's number (node +0x588, from <see cref="List"/>), else null. The client
     /// checks nothing before it sends (only that the screen has an instance), then flushes.
     /// </summary>
     public static byte? ReadTravel(ReadOnlySpan<byte> m) =>
         m.Length == TravelLength && m[0] == TravelId >> 8 && m[1] == (TravelId & 0xff) ? m[3] : null;
 
-    /// <summary>Whether this is a C→S wire 0x354 (code 0x351; builder <c>0x140f28e30</c>, CheckPointQuickTravelTutorial's
+    /// <summary>Whether this is a C→S wire 0x381 (code 0x351; builder <c>0x140f28e30</c>, CheckPointQuickTravelTutorial's
     /// start, sent right after it subscribes to the instance's +0x1cf0 event): the request for <see cref="List"/>.</summary>
     public static bool IsListRequest(ReadOnlySpan<byte> m) =>
         m.Length == 3 && m[0] == ListRequestId >> 8 && m[1] == (ListRequestId & 0xff);

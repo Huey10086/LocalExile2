@@ -22,7 +22,6 @@ public class NpcReachPoe2Tests
     [InlineData(45)]
     public void A_gamepad_player_talks_from_farther_away(int mouseDistance)
     {
-        if (!Poe2Build.Is101) return;
         double Stop(byte device)
         {
             var npc = Npc("Una", 300) with { Interaction = new(4, mouseDistance) };

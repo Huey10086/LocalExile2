@@ -116,7 +116,8 @@ public sealed partial class ChaseCadencePoe2Tests
         var attack = Poe2Monsters.AttackOf(v, Level);
         var m = new Poe2Monster(v.Id, v.Row, 38, new MonsterObjectPoe2(x, y, 100_000, v.Components, SharedStates: v.SharedStates,
             Skills: Table.Value.Find(v.Id) is { } boss ? Poe2Bosses.SkillsFor(boss, 38, attack) : null) { Rarity = rarity }, v, Level, attack, Poe2Monsters.RangedOf(v, Level));
-        return Script(v.Id) is null ? Kits.Value.Equip(m, clips: Clips.Value)! : m;
+        // (One without a skill of its own, a totem, stays as it is, as on the server.)
+        return Script(v.Id) is null ? Kits.Value.Equip(m, clips: Clips.Value) ?? m : m;
     }
 
     // One of the data, or six of it, behind her on the round through the rooms: she runs 26 s and then stands for four.
@@ -129,11 +130,17 @@ public sealed partial class ChaseCadencePoe2Tests
         return Follow(s, t => room.At(t, speed, 0.5, 26), 30, many, 3, strikes, line);
     }
 
-    /// <summary>LE2_CHASE_ROOMS names a file for the table.</summary>
-    [Fact]
-    public void Nobody_is_held_at_a_door_or_a_corner_longer_than_before()
+    /// <summary>One who is held stands far from her, and goes less far: that is compared for all. The mean distance to her is compared only for one
+    /// alone. Her way is a round, on which one slower than she who stands meets her again sooner than one who runs after her, and in a pack a single
+    /// cell at the first leap decides who gets through a door first: over twelve starts the packs' mean changed by -0.6 to 1.4 cells, while they stood
+    /// far from her 16 % of the time instead of 24 % and went 19 cells a second instead of 17, at every start. LE2_CHASE_ROOMS names a file for the table.</summary>
+    [Theory]
+    [InParts(8)]
+    public void Nobody_is_held_at_a_door_or_a_corner_longer_than_before(int part, int parts)
     {
         if (!SkillsWestWorldPoe2.Ready) return;
+        string? path = Environment.GetEnvironmentVariable("LE2_CHASE_ROOMS") is { Length: > 0 } named ? named : null;
+        if (path is not null && part > 0) return;        // the first part writes the whole
         var cases = new List<(string Kind, Poe2Monsters.Variety V)>();
         int n = 0, b = 0;
         foreach (var v in Varieties.Value.Values.Where(v => v.MovementSpeed > 0).OrderBy(v => v.Id, StringComparer.Ordinal))
@@ -143,26 +150,28 @@ public sealed partial class ChaseCadencePoe2Tests
         }
         var rows = new ConcurrentBag<(string Kind, Poe2Monsters.Variety V, Told Old, Told New)>();
         var failed = new ConcurrentBag<string>();
-        Parallel.ForEach(cases, new ParallelOptions { MaxDegreeOfParallelism = 6 }, c =>
+        Parallel.ForEach(InPartsAttribute.Of(cases, part, parts, whole: path is not null), new ParallelOptions { MaxDegreeOfParallelism = 6 }, c =>
         {
             try { rows.Add((c.Kind, c.V, InRooms(c.Kind, c.V, false, Rooms.Value, RunSpeed), InRooms(c.Kind, c.V, true, Rooms.Value, RunSpeed))); }
-            catch (Exception e) { failed.Add($"{c.Kind} {c.V.Id}: {e.GetType().Name} {e.Message}"); }
+            catch (Exception e) { failed.Add($"{c.Kind} {c.V.Id}: {e}"); }
         });
-        if (Environment.GetEnvironmentVariable("LE2_CHASE_ROOMS") is { Length: > 0 } path)
-            File.WriteAllLines(path, ["kind\tid\tspeed\tsize\tstops\tnow\tstarts\tnow\tmessages\tnow\tfar\tnow\tactions\tnow\theld\tnow\tbehind\tnow\thits\tnow",
+        if (path is not null)
+            File.WriteAllLines(path, ["kind\tid\tspeed\tsize\tstops\tnow\tstarts\tnow\tmessages\tnow\tfar\tnow\tactions\tnow\theld\tnow\tbehind\tnow\thits\tnow\tstood\tnow\twalked\tnow",
                 .. rows.OrderBy(r => r.Kind).ThenByDescending(r => r.New.Held).Select(r => FormattableString.Invariant(
-                    $"{r.Kind}\t{r.V.Id}\t{r.V.MovementSpeed}\t{r.V.ObjectSize}\t{r.Old.Stops:0.00}\t{r.New.Stops:0.00}\t{r.Old.Starts:0.00}\t{r.New.Starts:0.00}\t{r.Old.Messages:0.00}\t{r.New.Messages:0.00}\t{r.Old.Far:0.000}\t{r.New.Far:0.000}\t{r.Old.Actions}\t{r.New.Actions}\t{r.Old.Held:0.0}\t{r.New.Held:0.0}\t{r.Old.Behind:0.0}\t{r.New.Behind:0.0}\t{r.Old.Hits}\t{r.New.Hits}")), .. failed]);
-        Assert.Empty(failed);
-        foreach (var kind in rows.GroupBy(r => r.Kind))
+                    $"{r.Kind}\t{r.V.Id}\t{r.V.MovementSpeed}\t{r.V.ObjectSize}\t{r.Old.Stops:0.00}\t{r.New.Stops:0.00}\t{r.Old.Starts:0.00}\t{r.New.Starts:0.00}\t{r.Old.Messages:0.00}\t{r.New.Messages:0.00}\t{r.Old.Far:0.000}\t{r.New.Far:0.000}\t{r.Old.Actions}\t{r.New.Actions}\t{r.Old.Held:0.0}\t{r.New.Held:0.0}\t{r.Old.Behind:0.0}\t{r.New.Behind:0.0}\t{r.Old.Hits}\t{r.New.Hits}\t{r.Old.StoodFar:0.000}\t{r.New.StoodFar:0.000}\t{r.Old.Walked:0.0}\t{r.New.Walked:0.0}")), .. failed]);
+        Assert.True(failed.IsEmpty, string.Join("\n", failed));
+        foreach (var kind in Means(nameof(Nobody_is_held_at_a_door_or_a_corner_longer_than_before), part, parts, path is not null, rows.Select(r => (r.Kind, r.Old, r.New))))
         {
-            double Mean(Func<Told, double> of, bool now) => kind.Average(r => of(now ? r.New : r.Old));
-            string told = string.Join(", ", new (string, Func<Told, double>)[] { ("starts", t => t.Starts), ("messages", t => t.Messages), ("far", t => t.Far), ("held", t => t.Held), ("behind", t => t.Behind) }
-                .Select(p => FormattableString.Invariant($"{kind.Key} {p.Item1} {Mean(p.Item2, false):0.000} to {Mean(p.Item2, true):0.000}")));
+            double Mean(Func<Told, double> of, bool now) => of(now ? kind.New : kind.Old);
+            string told = string.Join(", ", new (string, Func<Told, double>)[] { ("starts", t => t.Starts), ("messages", t => t.Messages), ("far", t => t.Far), ("held", t => t.Held), ("behind", t => t.Behind), ("stood far", t => t.StoodFar), ("walked", t => t.Walked) }
+                .Select(p => FormattableString.Invariant($"{kind.Kind} {p.Item1} {Mean(p.Item2, false):0.000} to {Mean(p.Item2, true):0.000}")));
             Assert.True(Mean(t => t.Starts, true) <= Mean(t => t.Starts, false), told);
             Assert.True(Mean(t => t.Far, true) <= Mean(t => t.Far, false) + 0.01, told);
             Assert.True(Mean(t => t.Held, true) <= Mean(t => t.Held, false) + 0.1, told);
+            Assert.True(Mean(t => t.StoodFar, true) <= Mean(t => t.StoodFar, false), told);
+            Assert.True(Mean(t => t.Walked, true) >= Mean(t => t.Walked, false), told);
             // (A boss who strikes out of his walk acts one time in six more often in the same time, and hits her more: he is that much farther behind who runs on.)
-            Assert.True(Mean(t => t.Behind, true) <= Mean(t => t.Behind, false) + (kind.Key == "boss" ? 4 : 1), told);
+            if (kind.Kind != "pack") Assert.True(Mean(t => t.Behind, true) <= Mean(t => t.Behind, false) + (kind.Kind == "boss" ? 4 : 1), told);
         }
     }
 

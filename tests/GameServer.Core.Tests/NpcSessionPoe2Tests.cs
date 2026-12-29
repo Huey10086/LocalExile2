@@ -70,16 +70,16 @@ public class NpcSessionPoe2Tests
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
     [Fact]
-    public void Entering_a_town_sets_its_visit_and_granted_flags_activates_its_waypoint_and_sends_both_after_the_objects()
+    public void Entering_a_town_sets_its_visit_and_granted_flags_activates_its_waypoint_and_sends_both()
     {
         var saved = new Saved();
         var session = Session(Town, saved, objects: [Una(210, 200), Waypoint(200, 260)]);
 
         var sent = session.Handle(AreaGenerated, 0);
 
-        Assert.Equal([.. InstanceSessionPoe2Tests.EntryMessages, "02F7", "02F7", "02F9", "005A"], Ids(sent));
-        Assert.Equal(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [0, 7, 8]), sent[^2]);
-        Assert.Equal(InstanceWaypointsPoe2.Waypoints([0]), sent[^1]);
+        Assert.Equal(InstanceSessionPoe2Tests.EntryWith(["005A"], "02F9", "02F7", "02F7"), Ids(sent));
+        Assert.Equal(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [0, 7, 8]), sent[^5]);
+        Assert.Equal(InstanceWaypointsPoe2.Waypoints([0]), sent[^7]);
         Assert.Equal(["MillerDefeated", "Visited-G1_1", "Visited-G1_town"], saved.Flags!.Order());
         Assert.Equal(["G1_town"], saved.Waypoints);
         Assert.Equal((uint)0x1001, session.ServerObjectId(0));
@@ -96,8 +96,8 @@ public class NpcSessionPoe2Tests
         // The entry flag is added (saved), the town's waypoint kept; Clearfell's own is not active yet.
         Assert.Equal(["UnaIntroduced", "Visited-G1_2"], saved.Flags!.Order());
         Assert.Null(saved.Waypoints);
-        Assert.Equal(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [1, 6]), sent[^2]);
-        Assert.Equal(InstanceWaypointsPoe2.Waypoints([0]), sent[^1]);
+        Assert.Equal(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [1, 6]), sent[^3]);
+        Assert.Equal(InstanceWaypointsPoe2.Waypoints([0]), sent[^5]);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class NpcSessionPoe2Tests
         session.Tick(1);
         var picked = session.Handle(Option(0), 1);
 
-        Assert.Equal([.. InstanceSessionPoe2Tests.EntryMessages, "02F7"], Ids(sent));
+        Assert.Equal(InstanceSessionPoe2Tests.EntryWith([], "02F7"), Ids(sent));
         Assert.Equal([InstanceNpcsPoe2.Talk(0x1001, 0)], picked);
         Assert.Contains("UnaIntroduced", session.QuestFlags);
         Assert.Equal(["UnaIntroduced"], saved.Flags);
@@ -128,7 +128,7 @@ public class NpcSessionPoe2Tests
         session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
-        int range = Protocol.Poe2Build.Is100 ? 24 : 20;
+        int range = 24;
         Assert.Empty(session.Tick(0.5));                                   // at 10 cells/s
         Assert.Equal([InstanceNpcsPoe2.Talk(0x1001)], session.Tick(1.1));
         Assert.Equal((230 - range, 200), session.Walk.Cell(1.1));
@@ -278,8 +278,9 @@ public class NpcSessionPoe2Tests
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
         Assert.Empty(session.Tick(1.3));                                   // 40 cells off, in range from 22 (1.0: 26), at 10 cells/s
-        Assert.Equal([InstanceWaypointsPoe2.Waypoints([1]), InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, 0x1001)],
-            session.Tick(3.5));
+        var there = session.Tick(3.5);
+        Assert.Equal([FlagsMessage(session), InstanceWaypointsPoe2.Waypoints([1]), InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, 0x1001)], there);
+        Assert.Contains(Poe2InstanceFlags.NearWaypoint, session.QuestFlags);
         Assert.Equal(["G1_2"], saved.Waypoints);
         Assert.Equal(["G1_2"], session.Waypoints);
         // A second click only opens the panel.
@@ -298,7 +299,8 @@ public class NpcSessionPoe2Tests
         session.Handle(WalkEast, 0);
 
         Assert.Empty(session.Tick(1));                                     // at 210: 30 cells away
-        Assert.Equal([InstanceWaypointsPoe2.Waypoints([1])], session.Tick(2));   // at 220: 20 cells away
+        var near = session.Tick(2);                                       // at 220: 20 cells away
+        Assert.Equal([FlagsMessage(session), InstanceWaypointsPoe2.Waypoints([1])], near);
         Assert.Empty(session.Tick(3));
         Assert.Equal(["G1_2"], saved.Waypoints);
     }

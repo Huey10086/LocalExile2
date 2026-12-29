@@ -38,7 +38,7 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<ObeliskFight> _obeliskFights = [];
 
-    private bool ObeliskFightsAt(int i) => _obeliskFights.Any(f => f.Object == i);
+    internal bool ObeliskFightsAt(int i) => _obeliskFights.Any(f => f.Object == i);
 
     // The last one that nobody fights at waits for the others' fights: it calls the Rust King, who comes to no other.
     private bool ObeliskWaits(int i) => _obeliskFights.Count > 0

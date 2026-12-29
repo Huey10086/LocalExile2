@@ -114,10 +114,18 @@ public class SpiritQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         var s = At(20, () => PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, CharacterClass.Warrior, [new(Gem("AlchemistsBoonPlayer").Hash, level, 1), .. QualityOf("AlchemistsBoonPlayer", 1)], [Low(202)],
             items: [new SavedItem(InstanceFlasksPoe2.FlaskInventoryId, 0, 0, life.Hash, 1)]));
         Run(s, 1, 2);
-        var flask = Assert.Single(s.Flasks);
-        flask.Item.GetType().GetProperty("Charges")!.SetValue(flask.Item, 0);
-        Run(s, 2, 62);
-        Assert.InRange(Assert.Single(s.Flasks).Item.Charges, perMinute + 5, perMinute + 6);
+        // One charge at a time by chance, a sixtieth of the number a second (Poe2FlaskRules.AnyFlaskOne: recorded on the official server,
+        // 28 Dec, 1.0.1, the drawing rule ours): ten minutes, the flask emptied each minute.
+        s.ChargeRandom = new Random(1);
+        int gained = 0;
+        for (int minute = 0; minute < 10; minute++)
+        {
+            var flask = Assert.Single(s.Flasks);
+            flask.Item.GetType().GetProperty("Charges")!.SetValue(flask.Item, 0);
+            Run(s, 2 + 60 * minute, 62 + 60 * minute);
+            gained += Assert.Single(s.Flasks).Item.Charges;
+        }
+        Assert.InRange(gained, (perMinute + 6) * 10 - 29, (perMinute + 6) * 10 + 29);   // without the quality: 210
     }
 
     [Theory]
@@ -206,6 +214,7 @@ public class SpiritQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         static Poe2Monster Standing(int x, int y) { var m = Still(x, 1_000_000); return m with { Object = m.Object with { GridY = y } }; }
         var s = At(20, () => Fight("ArmourBreakerPlayer", 1, "HeraldOfPlaguePlayer", level, monsters:
             [.. Enumerable.Range(0, Kills).Select(k => Standing(205 + 40 * (k % 20), 200 + 40 * (k / 20))), .. Enumerable.Range(0, Kills).Select(k => Standing(210 + 40 * (k % 20), 200 + 40 * (k / 20)))]));
+        SceneSetup.SeesAll(s, 1);       // 400 kills at once lie wider than her sight
         for (int k = 0; k < Kills; k++) { s.PoisonMonster(k, 500, 4, 1); s.LeaveMonsterLife(k, 1); }
         Run(s, 1, 1.5);
         int hindered = Enumerable.Range(Kills, Kills).Count(k => s.MonsterHindered(k, 1.5) < 1);
@@ -476,6 +485,55 @@ public class SpiritQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.InRange(plain, bare * 1.25 - 1, bare * 1.25 + 0.5);
         Assert.InRange(best, bare * 1.30 - 1, bare * 1.30 + 0.5);
         Assert.True(best > plain);
+    }
+
+    // Its second quality gives a quarter of a percent of maximum block chance for each of the 20: 55 where 50 is the most.
+    [Fact]
+    [Trait("Confirms", "MagmaBarrierPlayer")]
+    public void Magma_Barriers_second_quality_raises_the_most_she_can_block()
+    {
+        if (!Ready) return;
+        int Most(bool second)
+        {
+            var s = Fight("RollingSlamPlayer", 1, "MagmaBarrierPlayer", 20);
+            WearOffHand(s, RaisesShield);
+            if (second) Assert.True(s.Arrange("altquality", 0.9, "MagmaBarrierPlayer").Result.Ok);
+            Assert.True(s.Arrange("quality", 0.9, "1", "20").Result.Ok);
+            s.BonusPlayerStats["additional_block_%"] = 90;
+            WornStats.Call(s, "BuiltUpChanged", 1.0);
+            Run(s, 1, 1.5);
+            return s.PlayerBlockChance(1.5);
+        }
+        Assert.Equal((50, 55), (Most(false), Most(true)));
+    }
+
+    // Mana Remnants' second quality: 2 % more of her own mana regeneration for each of the 20, while it is on.
+    [Fact]
+    [Trait("Confirms", "ManaRemnantsPlayer")]
+    public void Mana_Remnants_second_quality_brings_her_mana_back_faster()
+    {
+        if (!Ready) return;
+        int Rate(bool second)
+        {
+            var s = Fight("RollingSlamPlayer", 1, "ManaRemnantsPlayer", 20);
+            if (second) Assert.True(s.Arrange("altquality", 0.9, "ManaRemnantsPlayer").Result.Ok);
+            Assert.True(s.Arrange("quality", 0.9, "1", "20").Result.Ok);
+            Run(s, 1, 1.5);
+            return ((Dictionary<string, int>)WornStats.Call(s, "CombatStatsLocked", 1.5)!).GetValueOrDefault("mana_regeneration_rate_+%");
+        }
+        Assert.Equal(40, Rate(true) - Rate(false));
+    }
+
+    // The buff of a skill that is on carries that skill's own stats.
+    [Theory]
+    [Trait("Confirms", "GhostDancePlayer")] [InlineData("GhostDancePlayer", "ghost_dance_reserve")]
+    [Trait("Confirms", "HeraldOfPlaguePlayer")] [InlineData("HeraldOfPlaguePlayer", "herald_of_agony_reservation")]
+    public void The_reservations_own_buff_is_on(string effect, string buff)
+    {
+        if (!Ready) return;
+        var s = Fight("RollingSlamPlayer", 1, effect, 20);
+        Run(s, 1, 1.5);
+        Assert.True((bool)WornStats.Call(s, "HasBuff", s.PlayerId, buff, 1.5)!, buff);
     }
 
     [Theory]

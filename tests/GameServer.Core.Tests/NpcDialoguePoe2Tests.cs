@@ -244,21 +244,20 @@ public class NpcDialoguePoe2Tests
             new(13, "Quests", Start: ["TreeOfSoulsQuestReceived"], Finish: "TreeOfSoulsQuestReceived", Voiced: true), new(21, "BuyItems")];
         var session = AtPosting(una);
         uint npc = session.ServerObjectId(0);
-        double now = 1;
-        foreach (var (index, flag) in new[] { (0, "UnaIntroduced"), (13, "TreeOfSoulsQuestReceived") })
-        {
-            var opened = session.Tick(now);
-            Assert.Contains(InstanceNpcsPoe2.Talk(npc, (byte)index), opened);
-            Assert.DoesNotContain(InstanceNpcsPoe2.Talk(npc), opened);
-            Assert.Equal(index == 0, session.QuestFlags.Contains(flag));      // a quest is received at its accept
-            Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Handle(Convert.FromHexString("00A400"), now + 1));     // Continue: the options
-            Assert.Contains(flag, session.QuestFlags);
-            Assert.Contains(InstanceNpcsPoe2.Talk(0), session.Handle(Convert.FromHexString("00A400"), now + 2));       // Goodbye
-            session.Handle(Click(npc), now + 3);
-            session.Handle(InstanceCombatPoe2Tests.Release, now + 3);
-            now += 5;
-        }
-        Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Tick(now));
+        var opened = session.Tick(1);
+        Assert.Contains(InstanceNpcsPoe2.Talk(npc, 0), opened);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(npc), opened);
+        Assert.Contains("UnaIntroduced", session.QuestFlags);
+        var next = session.Handle(Convert.FromHexString("00A400"), 2);                                             // Continue: the next one by itself
+        Assert.Contains(InstanceNpcsPoe2.Talk(npc, 13), next);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(npc), next);
+        Assert.DoesNotContain("TreeOfSoulsQuestReceived", session.QuestFlags);                                     // a quest is received at its accept
+        Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Handle(Convert.FromHexString("00A400"), 3));           // then the options
+        Assert.Contains("TreeOfSoulsQuestReceived", session.QuestFlags);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0), session.Handle(Convert.FromHexString("00A400"), 4));             // Goodbye
+        session.Handle(Click(npc), 5);
+        session.Handle(InstanceCombatPoe2Tests.Release, 5);
+        Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Tick(7));
     }
 
     [Fact]

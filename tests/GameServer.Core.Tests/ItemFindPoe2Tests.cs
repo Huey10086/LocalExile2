@@ -6,7 +6,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Item rarity and item quantity (<see cref="Poe2ItemFind"/>): what the player, the monster and the area add, and what
 /// many seeded drops then are.</summary>
-public sealed class ItemFindPoe2Tests
+[Collection(SharedState.Name)]
+public sealed class ItemFindPoe2Tests : RulesBeforeTheRecording
 {
     static Dictionary<string, int> Stats(params (string Id, int Value)[] stats) => stats.ToDictionary(s => s.Id, s => s.Value);
 

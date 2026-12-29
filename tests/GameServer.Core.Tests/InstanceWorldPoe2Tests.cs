@@ -68,6 +68,6 @@ public class InstanceWorldPoe2Tests
     {
         // World-group factory 0x142186c20: 0x2f4 builds an id-only message, 0x2f5 one with a u8 at +0x10.
         Assert.Equal("02F5" + "21", Convert.ToHexString(InstanceProtocolPoe2.FrameLength(33)));
-        Assert.Equal(Poe2Build.Is100 ? "02F401" : "02F4", Convert.ToHexString(InstanceProtocolPoe2.FrameEnd()));
+        Assert.Equal("02F401", Convert.ToHexString(InstanceProtocolPoe2.FrameEnd()));
     }
 }

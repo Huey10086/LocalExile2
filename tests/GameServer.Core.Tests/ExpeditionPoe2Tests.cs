@@ -36,9 +36,9 @@ public class ExpeditionPoe2Tests
         Assert.Equal(new InstanceExpeditionPoe2.Input(1, 0, null), InstanceExpeditionPoe2.ReadInput(TakeBack));
         Assert.Null(InstanceExpeditionPoe2.ReadInput(Place(1, 1)[..^1]));
         Assert.Null(InstanceExpeditionPoe2.ReadInput([3, 0x10]));
-        // The 1.0 client's own numbers.
-        Assert.Equal([0x25, 0x336, 0x337], new[] { InstanceExpeditionPoe2.AddRulesetId, InstanceExpeditionPoe2.RulesetDataId, InstanceExpeditionPoe2.RulesetInputId }
-            .Select(id => (int)Poe2WireIds.Client100.ToWire(id)));
+        // The client's own numbers.
+        Assert.Equal([0x25, 0x337, 0x338], new[] { InstanceExpeditionPoe2.AddRulesetId, InstanceExpeditionPoe2.RulesetDataId, InstanceExpeditionPoe2.RulesetInputId }
+            .Select(id => (int)Poe2WireIds.Client.ToWire(id)));
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// Ghost Dance. Each is compared with the same fight without the gem or without its condition.</summary>
 public class HeraldsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static Poe2Monster Still(int x, uint life, int y = 200) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 60,
         new MonsterObjectPoe2(x, y, life, MonsterObjectPoe2.BaseComponents)) { LevelStats = new(60, 1000, 0, 0, 0, 0, 0) };
@@ -235,15 +235,18 @@ public class HeraldsPoe2Tests
     static int Shown(IEnumerable<byte[]> sent, string model) => sent.Count(m => m.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(model)) >= 0);
 
     [Fact]
-    public void Herald_of_Thunder_shows_a_bolt_on_each_enemy_it_hits()
+    public void Herald_of_Thunder_shows_one_bolt_a_release_where_it_struck_and_sounds_as_it_gets_ready()
     {
         if (!Ready || !SkillObjectPoe2.Enabled) return;
         // Within 10 units of (210, 202): the second and the third; the fourth is not, the first is dead.
         var s = Fight("HeraldOfThunderPlayer", 1, Still(205, 1), Still(205, 1_000_000, 202), Still(214, 1_000_000, 202), Still(224, 1_000_000, 202));
         s.ShockMonster(0, 10);
         Strike(s, 1, 2.5);
+        var ready = ((IEnumerable<byte[]>)WornStats.Call(s, "RemoveBuff", s.PlayerId, "herald_of_thunder_active")!).Concat((IEnumerable<byte[]>)WornStats.Call(s, "ArmThunder", 2.8)!).ToList();
+        Assert.Equal(1, Shown(ready, InstanceSessionPoe2.ThunderReadySound));
+        Assert.Equal(0, Shown((IEnumerable<byte[]>)WornStats.Call(s, "ArmThunder", 2.9)!, InstanceSessionPoe2.ThunderReadySound));   // it is ready already
         WornStats.Set(s, "_thunderHits", 1);
-        Assert.Equal(2, Shown((IEnumerable<byte[]>)WornStats.Call(s, "ReleaseThunder", (210, 202), 3.0)!, InstanceSessionPoe2.ThunderBoltModel));
+        Assert.Equal(1, Shown((IEnumerable<byte[]>)WornStats.Call(s, "ReleaseThunder", (210, 202), 3.0)!, InstanceSessionPoe2.ThunderBoltModel));
         Assert.Equal(0, Shown((IEnumerable<byte[]>)WornStats.Call(s, "ReleaseThunder", (210, 202), 3.1)!, InstanceSessionPoe2.ThunderBoltModel));
     }
 
@@ -300,7 +303,7 @@ public class HeraldsPoe2Tests
     [Trait("Confirms", "HeraldOfPlaguePlayer")]
     [InlineData(1)]
     [InlineData(20)]
-    public void Herald_of_Plague_spreads_each_poison_to_the_nearest_enemy_and_never_back(int level)
+    public void Herald_of_Plague_spreads_each_poison_to_the_enemies_near_and_never_back(int level)
     {
         if (!Ready) return;
         InstanceSessionPoe2 Killed(string? herald)
@@ -315,13 +318,27 @@ public class HeraldsPoe2Tests
         var none = Killed(null);
         Assert.Equal(0, none.MonsterSpellDot(1));
         var on = Killed("HeraldOfPlaguePlayer");
-        Assert.Equal((500, 0, 0), ((int)on.MonsterSpellDot(1), (int)on.MonsterSpellDot(2), (int)on.MonsterSpellDot(3)));
+        Assert.Equal((500, 500, 0), ((int)on.MonsterSpellDot(1), (int)on.MonsterSpellDot(2), (int)on.MonsterSpellDot(3)));
         on.LeaveMonsterLife(1, 1);
         Run(on, 1.5, 2);
         Assert.Equal(0, on.MonsterLife(1));
-        Assert.Equal(500, on.MonsterSpellDot(2), 3);
+        Assert.Equal(500, on.MonsterSpellDot(2), 3);                            // it had this one: no second
         Run(on, 2, 7);
-        Assert.InRange(1_000_000 - on.MonsterLife(2), 1950, 2050);              // its 4 s anew
+        Assert.InRange(1_000_000 - on.MonsterLife(2), 1950, 2050);              // its 4 s
+    }
+
+    // skill_spreads_each_poison_X_times_across_available_targets_when_spreading_poisons: 3 at level 1, 5 at level 20.
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(20, 5)]
+    public void Herald_of_Plague_spreads_each_poison_to_so_many(int level, int spread)
+    {
+        if (!Ready) return;
+        var s = Fight("HeraldOfPlaguePlayer", level, [Still(205, 1_000_000), .. Enumerable.Range(0, 7).Select(k => Still(212, 1_000_000, 197 + k))]);
+        s.PoisonMonster(0, 500, 4, 1);
+        s.LeaveMonsterLife(0, 1);
+        Run(s, 1, 1.5);
+        Assert.Equal(spread, Enumerable.Range(1, 7).Count(i => s.MonsterSpellDot(i) > 0));
     }
 
     [Theory]
@@ -335,6 +352,7 @@ public class HeraldsPoe2Tests
         const int Kills = 400;
         var s = Fight("HeraldOfPlaguePlayer", level, [.. Enumerable.Range(0, Kills).Select(k => Still(205 + 40 * (k % 20), 1_000_000, 200 + 40 * (k / 20))),
             .. Enumerable.Range(0, Kills).Select(k => Still(210 + 40 * (k % 20), 1_000_000, 200 + 40 * (k / 20)))]);
+        SceneSetup.SeesAll(s, 1);       // 400 kills at once lie wider than her sight
         for (int k = 0; k < Kills; k++) { s.PoisonMonster(k, 500, 4, 1); s.LeaveMonsterLife(k, 1); }
         Run(s, 1, 1.5);
         for (int k = Kills; k < 2 * Kills; k++) if (s.MonsterHindered(k, 1.5) < 1) { hindered++; Assert.Equal(0.7, s.MonsterHindered(k, 1.5), 3); }

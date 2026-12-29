@@ -92,6 +92,7 @@ public class ShroudPoe2Tests
         if (!Ready) return;
         // The cooldown waits while he is hidden, and a kill then gives nothing.
         var s = Dashed(1, 40, Still(400, 400), Still(410, 400), Still(420, 400));
+        SceneSetup.SeesAll(s, 2);       // the kills are far away, so that nothing breaks his Stealth
         Assert.Equal(0, s.SkillUsesLeft(Slot(), 2));
         WornStats.Call(s, "OnMonsterKilled", 0, 0, 2.0);
         Assert.True(s.InStealth);

@@ -61,6 +61,34 @@ public class LunarBlessingPoe2Tests
         Assert.Equal(0, s.EmpoweredAttacks);
     }
 
+    // "bonus Cold damage for yourself and any Wolf Minions you have from Wolf Pack"; the same fight, in which the blessing gives 0 once.
+    [Theory]
+    [InlineData("WolfPackPlayer", 1, 40)]
+    [InlineData("WolfPackPlayer", 20, 59)]
+    [InlineData("WerewolfPackPlayer", 20, 59)]
+    [InlineData("SummonAzmerianWolfPlayer", 20, 0)]
+    public void The_wolves_of_the_pack_gain_as_much(string pack, int level, int cold)
+    {
+        if (!Ready) return;
+        double Bitten(bool blessed)
+        {
+            var s = Fight(Blessing, level, [Still(208, 200, 1_000_000_000)], CharacterClass.Druid, null, pack);
+            s.BonusSpirit = 1000;
+            s.BonusPlayerStats["minion_damage_+%"] = 100_000;      // the pack is of level 1: whole points of damage would hide the share
+            s.CombatRules = true;
+            Run(s, 0.1, 6);
+            Use(s, 6, 6.5, 5);
+            int before = s.MonsterLife(0);
+            var on = Private<(uint, double, int)>(s, "_blessing");
+            if (!blessed) WornStats.Set(s, "_blessing", (on.Item1, on.Item2, 0));
+            Run(s, 6.5, on.Item2);
+            return before - s.MonsterLife(0);
+        }
+        double without = Bitten(false);
+        Assert.True(without > 0, "no wolf bit");
+        Assert.Equal(1 + cold / 100.0, Bitten(true) / without, 2);
+    }
+
     // Blood's talisman suffix, "Lunar Blessing works in all Shapeshifted forms" (0x14245e1f0); without it the wolf's alone.
     [Theory]
     [InlineData(0, Poe2ShapeShiftForm.Bear, false)]
@@ -191,6 +219,7 @@ public class LunarBlessingPoe2Tests
     {
         if (!Ready) return;
         var s = World(20, Still(205, 200));
+        SceneSetup.SecondTalisman(s, 0, 0.92);
         s.GainRageNow(25, 0.95);
         Use(s, 1, 2.6, 5);
         Use(s, 2.6, 5, 5, slot: 2, target: 0);

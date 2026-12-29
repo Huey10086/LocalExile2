@@ -6,7 +6,8 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>The PoE2 camp vendors (PORTING-POE2.md, wave 41): the buy window's stock and buying for gold.</summary>
-public class ShopPoe2Tests
+[Collection(SharedState.Name)]
+public class ShopPoe2Tests : RulesBeforeTheRecording
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] Goodbye = Convert.FromHexString("00A400");
@@ -343,7 +344,7 @@ public class ShopPoe2Tests
         var window = opened.Single(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.ShopWindowId);
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 14, [0x400, InstanceNpcsPoe2.BuybackTabId],
             [new(0, "", ClientString: Poe2Shops.GambleTabArmour)]), window);
-        Assert.EndsWith("0001" + "00" + (Poe2Build.Is100 ? "0000232A" : "00002323") + "0000" + "01", Convert.ToHexString(window));   // row 9002, 8995 before 1.0
+        Assert.EndsWith("0001" + "00" + "0000232A" + "0000" + "01", Convert.ToHexString(window));   // row 9002, 8995 before 1.0
     }
 
     // "a 50% chance of costing no Gold and not consuming this Omen": free and kept, or paid and spent.
@@ -412,7 +413,7 @@ public class ShopPoe2Tests
         // 1.0 sends the buy as wire 0xb6, as it does the reward pick (live 2026-12-20).
         var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
         byte[] wire = [0x00, 0xb6, .. Buy(0x10000, 4, 2)[2..]];
-        byte[] pick = Assert.Single(InstanceSessionPoe2.Split(wire, out _, Poe2WireIds.Client100));
+        byte[] pick = Assert.Single(InstanceSessionPoe2.Split(wire, out _, Poe2WireIds.Client));
         var lines = new List<string>();
         session.VendorLog = lines.Add;
 
@@ -431,7 +432,6 @@ public class ShopPoe2Tests
     [Fact]
     public void A_1_0_quantity_is_bought_whole_or_not_at_all()
     {
-        if (!Poe2Build.Is100) return;
         var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
         var lines = new List<string>();
         session.VendorLog = lines.Add;
@@ -455,7 +455,6 @@ public class ShopPoe2Tests
     [InlineData(3)]
     public void A_1_0_ctrl_click_buys_the_line_once_whatever_its_tab(byte tab)
     {
-        if (!Poe2Build.Is100) return;
         var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
 
         // Without Shift the count is 0. The byte before the flags is the tab: read as the count, the first tab sold nothing.

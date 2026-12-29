@@ -44,7 +44,7 @@ public sealed class ShrinePoe2Tests
         if (!Ready) return;
         Assert.Equal(12, Table.Value.Shrines.Count);
         Assert.All(Table.Value.Shrines, s => Assert.Equal(45, s.Seconds));
-        Assert.Equal([("skill_speed_+%", Poe2Build.Stat(19624), 60), ("base_movement_velocity_+%", 173u, 40), ("has_shrine_effect", Poe2Build.Stat(5396), 1)], Of("AccelerationShrine").Stats);
+        Assert.Equal([("skill_speed_+%", 19626u, 60), ("base_movement_velocity_+%", 173u, 40), ("has_shrine_effect", 5397u, 1)], Of("AccelerationShrine").Stats);
         Assert.DoesNotContain(Table.Value.Shrines, s => s.Id is "GoldShrine" or "CorruptShrine");
         Assert.All(Table.Value.Shrines, s => Assert.NotNull(Buffs.Value.Find(s.Buff)));
     }
@@ -97,7 +97,7 @@ public sealed class ShrinePoe2Tests
         Assert.Equal("B5" + "00" + "00" + "03000000" + "02010000", Convert.ToHexString(new ShrinePart(53, true, []).Update(0x102)));   // the update: who used it
         if (!Ready) return;
         string blob = Convert.ToHexString(Poe2Shrines.ObjectOf(Table.Value, new(0, 1, 2, Of("ColdShrine")), used: true)!.Blob());
-        Assert.Contains((Of("ColdShrine").Row | 0x80).ToString("X2") + "00" + "00" + "03000000" + "02" + (Poe2Build.Is101 ? "01" : "00") + "00", blob);     // then MinimapIcon, InteractionAction, tasks
+        Assert.Contains((Of("ColdShrine").Row | 0x80).ToString("X2") + "00" + "00" + "03000000" + "02" + "01" + "00", blob);     // then MinimapIcon, InteractionAction, tasks
     }
 
     [Fact]

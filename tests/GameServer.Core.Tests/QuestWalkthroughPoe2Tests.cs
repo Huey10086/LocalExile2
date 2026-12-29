@@ -171,15 +171,12 @@ public class QuestWalkthroughPoe2Tests
         Assert.Same(without, Poe2MentorController.WithController(without));
     }
 
-    // The client's world factory 0x142197070 builds this message (case 0x142198815, reader 0x141f7b4c0) for wire id 0x301:
-    // its jump table at 0x142198cf4, indexed by id - 0x2e7. As 0x307, which the main factory builds as another message,
-    // the client lost the stream on entering the Grelwood ("Unable to deserialise packet", live 2026-12-09).
+    // The client's world factory (build 27491293) makes this message in its case 0x142572d75, for wire id 0x322. As another id, which the
+    // main factory builds as another message, the client lost the stream on entering the Grelwood ("Unable to deserialise packet", live 2026-12-09).
     [Fact]
-    public void Set_variables_goes_out_as_the_world_factorys_0x301()
+    public void Set_variables_goes_out_as_the_world_factorys_0x322()
     {
-        Assert.Equal(0x301, Poe2WireIds.Client055f.ToWire(InstanceGealPoe2.SetVariablesId));
-        // 1.0's world factory (build 27491293) makes the same class in its case 0x142572d75, for wire id 0x322.
-        Assert.Equal(0x322, Poe2WireIds.Client100.ToWire(InstanceGealPoe2.SetVariablesId));
+        Assert.Equal(0x322, Poe2WireIds.Client.ToWire(InstanceGealPoe2.SetVariablesId));
         byte[] m = InstanceGealPoe2.SetVariables(0x1003, ("x", 1));
         Assert.Equal(InstanceGealPoe2.SetVariablesId, BinaryPrimitives.ReadUInt16BigEndian(m));
     }
@@ -217,7 +214,7 @@ public class QuestWalkthroughPoe2Tests
         int b = sent.ToList().FindIndex(m => m.AsSpan().SequenceEqual(toController));
         Assert.True(a >= 0 && b >= 0, "both links sent");
         // On 1.0 too, as its world factory's 0x322.
-        Assert.All([sent[a], sent[b]], m => Assert.Equal(0x322, Poe2WireIds.Client100.ToWire(BinaryPrimitives.ReadUInt16BigEndian(m))));
+        Assert.All([sent[a], sent[b]], m => Assert.Equal(0x322, Poe2WireIds.Client.ToWire(BinaryPrimitives.ReadUInt16BigEndian(m))));
         // The controller type writes: Positioned, BaseEvents (none), Transitionable, StateMachine (0 states, 0 timers).
         Assert.True(ServerObjectPoe2.CanSerialize(Controller.Components));
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, objects[0].Blob()[19..23]);

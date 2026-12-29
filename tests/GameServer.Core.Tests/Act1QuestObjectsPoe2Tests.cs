@@ -145,7 +145,8 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Contains("OminousAltarsQuestRewardTaken", session.QuestFlags);
         Assert.Equal(Types[Sapphire].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
         Assert.Empty(session.RewardChoices);
-        Assert.Contains(InstanceNpcsPoe2.Talk(0), claimed);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0), claimed);      // the dialogue goes on (TalkGoesOn)
+        Assert.Contains(InstanceNpcsPoe2.Talk(session.TalkingTo), claimed);
     }
 
     [Fact]
@@ -536,8 +537,39 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Contains(Poe2QuestObjects.SpikedFlags[1], session.QuestFlags);
         Assert.Equal(1, session.ServerObjects[0].State("stabbed"));
         Assert.DoesNotContain("TreeOfSoulsMentorReleased", session.QuestFlags);
+        // Official, 28 Dec, 1.0.1 (once): released 4.1 s after the last stake, the way open 0.8 s later.
         Use(session, 0x1003, 10);
-        Assert.Contains("TreeOfSoulsMentorReleased", session.QuestFlags);
+        Assert.Contains(Poe2QuestObjects.SpikedFlags[2], session.QuestFlags);
+        double stabbed = Enumerable.Range(0, 2000).Select(i => 10 + i * .01).First(t => { session.Tick(t); return session.QuestFlags.Contains("TreeOfSoulsMentorReleased"); });
+        Assert.DoesNotContain("UnaWalkUnblock", session.QuestFlags);
+        session.Tick(stabbed + .75);
+        Assert.DoesNotContain("UnaWalkUnblock", session.QuestFlags);
+        session.Tick(stabbed + .85);
+        Assert.Contains("UnaWalkUnblock", session.QuestFlags);
+
+        // Gone before the release: it is over at the next entry.
+        var back = Session(["TreeOfSoulsRunesTakenFromRenly", .. Poe2QuestObjects.SpikedFlags], [StakeType(0), StakeType(1), StakeType(2)]);
+        Assert.Contains("TreeOfSoulsMentorReleased", back.QuestFlags);
+        Assert.Contains("UnaWalkUnblock", back.QuestFlags);
+    }
+
+    // Official, 28 Dec, 1.0.1 (once): the tools lay by Renly's toolbox and were there before the Blacksmith's Chest was opened, which
+    // gave a rune and an orb, each with its own flag.
+    [Fact]
+    public void Renlys_tools_lie_by_his_toolbox()
+    {
+        var triggers = Poe2QuestObjects.ToolsTriggers([new Poe2Areas.PlacedObject(Poe2QuestObjects.ToolsPlace, null, null, 230, 200, 0)]).ToList();
+        Assert.Single(triggers);
+        var session = Session([], [], triggers: triggers);
+        session.Handle(AreaGenerated, 0);
+        session.Tick(1);
+        Assert.Equal(Types[Poe2QuestObjects.BenchTools].Hash, Assert.Single(session.GroundItems).Value.Item.TypeHash);
+        var had = Session(["CraftingBenchToolsHeld"], [], triggers: triggers);
+        had.Handle(AreaGenerated, 0);
+        had.Tick(1);
+        Assert.Empty(had.GroundItems);
+        Assert.Null(Poe2QuestObjects.Chests[Poe2QuestObjects.BlacksmithChest].Drop);
+        Assert.Equal(["OghamVillageSoulCorePickedUp", "OghamVillageArtificerOrbPickedUp"], Poe2GemRewards.Items.Where(r => r.Source == Poe2QuestObjects.BlacksmithChest).Select(r => r.Flag));
     }
 
     [Fact]
@@ -801,7 +833,7 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Contains(StatesSent(session, 1), first);
         Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1002), first);
         Use(session, 0x1004, 5);
-        var released = Use(session, 0x1005, 10);
+        List<byte[]> released = [.. Use(session, 0x1005, 10), .. session.Tick(18)];   // 4.1 s after the last stake (TreeTimes)
         // on_state_walk_1: UnaNewWildMentorReleased and her walk to the kneeling Una.
         Assert.Equal(1, session.ServerObjects[1].State("walk"));
         Assert.Contains(StatesSent(session, 1), released);
@@ -825,6 +857,7 @@ public class Act1QuestObjectsPoe2Tests
         Assert.True(session.QuestBlocked(240, 200));
         Assert.DoesNotContain(Free, session.QuestFlags);
         Use(session, 0x1003, 10);
+        session.Tick(20);
         Assert.Contains(Free, session.QuestFlags);
         Assert.False(session.QuestBlocked(240, 200));
 
@@ -1073,6 +1106,7 @@ public class Act1QuestObjectsPoe2Tests
 
         public List<byte[]> ClickOn(uint id) => Use(Session, id, _now += 10);
         public List<byte[]> ClickObject(int i) => ClickOn((uint)(0x1001 + i));
+        public void Wait(double seconds) => Session.Tick(_now += seconds);
         public void TakeDrop() => ClickOn(Assert.Single(Session.GroundItems).Key);
 
         // An option of Renly's, with the Continue after its talk and the Goodbye.
@@ -1081,7 +1115,13 @@ public class Act1QuestObjectsPoe2Tests
             ClickObject(0);
             Assert.Equal(0x1001u, Session.TalkingTo);
             var sent = Session.Handle(Option(option), _now += 4).ToList();
-            while (Session.TalkingTo != 0) sent.AddRange(Session.Handle(Convert.FromHexString("00A400"), ++_now));
+            for (int left = 20; Session.TalkingTo != 0 && left > 0; left--)
+            {
+                // The spikes are taken in the reward window.
+                if (Session.RewardChoices.Count > 0 && Session.RewardChoices.First() is var choice)
+                    sent.AddRange(Session.Handle(Convert.FromHexString($"00A900{choice:X8}{InstanceInventoriesPoe2.InventoryId(0):X8}0000000000"), ++_now));
+                else sent.AddRange(Session.Handle(Convert.FromHexString("00A400"), ++_now));
+            }
             return sent;
         }
 
@@ -1094,10 +1134,10 @@ public class Act1QuestObjectsPoe2Tests
         public bool Has(string flag) => Session.QuestFlags.Contains(flag);
     }
 
-    static int InventoryChanges(IEnumerable<byte[]> sent) => sent.Count(m => m[0] == 0 && m[1] == 0xde);
+    static int InventoryChanges(IEnumerable<byte[]> sent) => sent.Count(m => m[0] == 0 && m[1] == 0xde && m[3] == 0);   // not the reward window's (manager 1)
 
     // The item ids the inventory changes (S→C 0xde) take away.
-    static uint[] Removed(IEnumerable<byte[]> sent) => [.. sent.Where(m => m[0] == 0 && m[1] == 0xde).SelectMany(m =>
+    static uint[] Removed(IEnumerable<byte[]> sent) => [.. sent.Where(m => m[0] == 0 && m[1] == 0xde && m[3] == 0).SelectMany(m =>
         Enumerable.Range(0, (int)BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(12))).Select(i => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(16 + 4 * i))))];
 
     // Una's options at the tree go by the count: "Gather more Runes" until all three are held, then "Forge the Runes".
@@ -1207,7 +1247,8 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Equal([Spikes], walker.Backpack);
 
         uint spikes = Assert.Single(walker.Session.MainInventory).Id;
-        Assert.Equal([spikes], Removed(walker.ClickObject(third)));
+        Assert.Equal([spikes], Removed(walker.ClickObject(third)));   // with the last stake; the release follows
+        walker.Wait(10);
         Assert.True(walker.Has(Released));
         Assert.False(walker.Has(SpikesHeld));
         Assert.Empty(walker.Backpack);

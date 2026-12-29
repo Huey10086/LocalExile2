@@ -221,7 +221,7 @@ public class DruidAttacksPoe2Tests
     }
 
     static int Given(InstanceSessionPoe2 s) => ((IEnumerable<KeyValuePair<string, (string Id, uint Key, int Value)[]>>)Field(s, "_spiritStats")!)
-        .Where(g => g.Key == "wyvern_devour_empowered").SelectMany(g => g.Value).Where(v => v.Key == Protocol.Poe2Build.Stat(0x442b)).Sum(v => v.Value);
+        .Where(g => g.Key == "wyvern_devour_empowered").SelectMany(g => g.Value).Where(v => v.Key == 0x442cu).Sum(v => v.Value);
 
     // The use that spends the charge is a plain one; the next is the second set's, slower and with the lightning.
     [Theory]
@@ -265,6 +265,7 @@ public class DruidAttacksPoe2Tests
         double Shred(int charges) => Mean(k =>
         {
             var s = Wyvern(20, k, charges, Still(206, 200));
+            SceneSetup.SecondTalisman(s, 1, 0.95);
             Use(s, 1, 3, target: 0);
             double hit = Dealt(Use(s, 3, 3.9, target: 0, monsters: 1, skill: InstanceGemsPoe2.GemSkillId(1)));
             Assert.Equal(Poe2ShapeShiftForm.Wolf, s.Form);

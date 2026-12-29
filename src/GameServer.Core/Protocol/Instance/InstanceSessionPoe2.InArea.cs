@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
         if (use.SkillId != ClickMoveSkill || use.TargetId is not uint target || ExitIndex(target) is not int i) return null;
         // The move button held over a way out of the area is the walk it was: only a press leaves.
         if (_exits[i].InAreaTarget is null && InstanceHeldPoe2.IsContinuation(use)) return null;
-        if (LeavingTo is not null) return [];
+        if (LeavingTo is not null || !_exits[i].Open(_questFlags, _openers)) return [];
         var goal = ExitTrigger(_exits[i]);
         bool trialExit = TrialRoutesOn && _exits[i].InAreaTarget is null && _area?.Id is (Foyer or World.Poe2ChaosTrial.Airlock);
         var orders = FollowClick(goal.X, goal.Y, now, absoluteCell: true, trialExit: trialExit);

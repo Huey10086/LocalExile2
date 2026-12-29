@@ -52,5 +52,5 @@ public sealed partial class InstanceSessionPoe2
         ? ShrineEffectsAre([.. _shrineEffects.Where(s => HasBuff(PlayerId, s.Buff, now))], now) : [];
 
     // "You cannot be Damaged" (the Divine Shrine).
-    private bool CannotBeDamaged => S(PassiveStatBag(), "base_cannot_be_damaged") > 0;
+    internal bool CannotBeDamaged => S(PassiveStatBag(), "base_cannot_be_damaged") > 0;
 }

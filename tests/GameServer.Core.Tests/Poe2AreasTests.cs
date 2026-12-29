@@ -51,12 +51,12 @@ public class Poe2AreasTests
 
         var exits = Poe2Areas.Exits(Area("G1_town"), town, []);
 
-        Assert.Equal(["G1_1", "G1_2"], exits.Select(e => Poe2Areas.ByHash(e.DestinationHash16)!.Id));
-        Assert.Equal([0, 1], exits.Select(e => e.Index));
+        Assert.Equal("G1_2", Poe2Areas.ByHash(Assert.Single(exits).DestinationHash16)!.Id);
+        Assert.Equal(1, exits[0].Index);      // the lumbermill's, which is not served, keeps 0
     }
 
     [Fact]
-    public void Of_the_camps_three_gates_to_Clearfell_only_the_east_one_is_an_exit()
+    public void The_camps_three_gates_lead_to_Clearfell_and_one_arrives_at_the_east_one()
     {
         // The camp's exits as captured (seed 1): the lumbermill's and the north, east and south gates.
         Placed[] town =
@@ -70,9 +70,11 @@ public class Poe2AreasTests
 
         var exits = Poe2Areas.Exits(Area("G1_town"), town, notes);
 
-        Assert.Equal([(115, 376), (453, 284)], exits.Select(e => (e.GridX, e.GridY)));
-        Assert.Equal([0, 2], exits.Select(e => e.Index));
-        Assert.Equal(2, notes.Count);
+        // The official town has no way back to the Riverbank (28 Dec, 1.0.1).
+        Assert.Equal([(453, 284), (324, 189), (383, 398)], exits.Select(e => (e.GridX, e.GridY)));
+        Assert.Equal([2, 1, 3], exits.Select(e => e.Index));
+        Assert.All(exits, e => Assert.Equal((Animate, new AreaTransitionObjectPoe2(e.GridX, e.GridY, e.DestinationHash16, e.Index, Model: Cylinder).Blob().Length + 2), (e.TypePath, e.Blob().Length)));
+        Assert.Single(notes);
         // Coming back from Clearfell the player appears by that gate.
         var (x, y) = Poe2Areas.Arrival(Area("G1_2").Hash, exits, town, null)!.Value;
         Assert.Equal((461, 284), (x, y));

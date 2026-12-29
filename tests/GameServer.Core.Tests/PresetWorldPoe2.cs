@@ -56,7 +56,23 @@ static class PresetWorldPoe2
 
     public static Poe2Monster? Minion(string variety, byte level) =>
         Poe2Monsters.InArea([new(variety, null, null, 0, 0, 0)], Varieties.Value.Varieties, level, Varieties.Value.Levels, [], minion: true).FirstOrDefault() is { } made
-            ? Poe2SkillKinds.CarriesItsSkills(variety, made.Variety) ? Kits.Value.Equip(made, minion: true) ?? made : made : null;
+            ? Kits.Value.EquipMinion(made) : null;
+
+    static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Later = new(() => Poe2Monsters.Load(Table("monster-varieties-later.json")));
+
+    static readonly Lazy<IReadOnlyDictionary<ushort, Poe2Monsters.Variety>> Bound = new(() =>
+        Poe2Monsters.Beasts(Varieties.Value.Varieties.Concat(Later.Value).DistinctBy(v => v.Key).ToDictionary(v => v.Key, v => v.Value)));
+
+    /// <summary>What a tamed beast's or a spectre's gem calls, by the number it keeps.</summary>
+    public static Poe2Monsters.Variety? TamedAs(ushort number) => Bound.Value.GetValueOrDefault(number);
+
+    /// <summary><see cref="Minion"/>, of the later acts' monsters too, as the Gateway has them.</summary>
+    public static Poe2Monster? AnyMinion(string variety, byte level) => Minion(variety, level) ??
+        (Poe2Monsters.InArea([new(variety, null, null, 0, 0, 0)], Later.Value, level, Varieties.Value.Levels, [], minion: true).FirstOrDefault() is { } made ? Kits.Value.EquipMinion(made) : null);
+
+    /// <summary>An ordinary monster of the later acts' areas, which the first table does not hold.</summary>
+    public static Poe2Monster? LaterMonster(string variety, byte level) =>
+        Poe2Monsters.InArea([new(variety, null, null, 0, 0, 0)], Later.Value, level, Varieties.Value.Levels, []).FirstOrDefault();
 
     /// <summary>The server's own warm-up on the real tables.</summary>
     public static Poe2WarmUp.Tables WarmUp => new(Items, Gems, ModTable.Value, Nodes.Value, Varieties.Value.Varieties, Varieties.Value.Levels,
@@ -79,8 +95,8 @@ static class PresetWorldPoe2
         IReadOnlyList<string> flags = [];
         var session = Session(1, [], [], [], [], [], earlier ?? [], g => gems = [.. g], p => passives = [.. p], f => flags = [.. f], i => items = i, s => slots = s, @class, onSwitches: s => switches = s);
         session.Handle(AreaGenerated, 0);
-        var (result, _) = session.Arrange("build", 1, preset, "G1_town");
-        return new(gems, items, passives, flags, slots, result.Text, switches, @class);
+        string text = session.Arrange("build", 1, preset, "G1_town").Result.Text;
+        return new(gems, items, passives, flags, slots, text, switches, @class);
     }
 
     // The preset's class; the Ranger's for a text that is no preset or names no class of ours: the build then says what is wrong.
@@ -132,7 +148,8 @@ static class PresetWorldPoe2
 
     /// <summary>A level 90 character of the class with these gems of this table and nothing else, at (200, 200).</summary>
     public static InstanceSessionPoe2 Bare(Poe2Gems table, CharacterClass @class, IReadOnlyList<SavedGem> gems, IReadOnlyList<Poe2Monster> monsters,
-        Random? random = null, IEnumerable<SavedItem>? items = null, IReadOnlyDictionary<string, int>? made = null)
+        Random? random = null, IEnumerable<SavedItem>? items = null, IReadOnlyDictionary<string, int>? made = null,
+        IEnumerable<int>? skillSlots = null, Action<IReadOnlyList<int>>? onSkillSlots = null)
     {
         var row = Poe2Classes.Of(@class);
         var starts = Enumerable.Range(0, 100).Select(l => (uint)(l * 1000)).ToList();
@@ -145,7 +162,7 @@ static class PresetWorldPoe2
             Skills: [.. Poe2StartingSkills.For(row, null), .. InstanceGemsPoe2.Skills(table, Poe2SavedGems.ToRows(table, gems, out _), InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, null)))]);
         var session = new InstanceSessionPoe2(player, objectType: row.ObjectType, monsters: monsters, random: random ?? new Random(1), levelStarts: starts,
             itemTypes: ItemTypes.Value, passives: passives, passiveNodes: nodes, savedGems: gems, gemTable: table, mods: ModTable.Value, items: items,
-            minionAt: level => Minion(Poe2Monsters.UnearthMinion, level))
+            skillSlots: skillSlots, onSkillSlots: onSkillSlots, minionAt: level => Minion(Poe2Monsters.UnearthMinion, level))
         { RefusesClientEnders = false, Buffs = BuffTable.Value, MinionOf = Minion, AilmentRandom = random ?? new Random(1), BonusSpirit = 1000, ChargeRandom = random ?? new Random(1), StunRandom = random ?? new Random(1) };
         session.BonusPlayerStats["global_no_attribute_requirements"] = 1;   // the tests give it weapons its class has no attributes for
         session.Handle(AreaGenerated, 0);

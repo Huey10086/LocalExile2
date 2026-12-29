@@ -37,7 +37,7 @@ public class DropHeldPoe2Tests
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
     static IReadOnlyList<string> SplitWire(string hex, out int rest) =>
-        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client055f).Select(Convert.ToHexString)];
+        [.. InstanceSessionPoe2.Split(Convert.FromHexString(hex), out rest, Poe2WireIds.Client).Select(Convert.ToHexString)];
 
     static InstanceSessionPoe2 Holding(Poe2Items.ItemType type, int stack, List<IReadOnlyList<SavedItem>>? saved = null,
         Poe2Areas.Area? area = null, Poe2Quests? quests = null)
@@ -53,7 +53,7 @@ public class DropHeldPoe2Tests
     [Fact]
     public void The_drop_is_framed_at_three_bytes_and_the_split_goes_on_past_it()
     {
-        Assert.Equal(["002B00", "001C0082249463"], SplitWire("002B00" + "001C0082249463", out int rest));
+        Assert.Equal(["002B00", "001C0082249463"], SplitWire("003000" + "00210082249463", out int rest));
         Assert.Equal(10, rest);
         Assert.True(InstanceSessionPoe2.CanFrame(Poe2ClientMessages.DropHeldId));
     }
@@ -61,9 +61,9 @@ public class DropHeldPoe2Tests
     [Fact]
     public void The_leave_message_carries_its_client_report()
     {
-        // Live 2026-11-30 (gateway.log 18:43:41): wire 0x358, n 0x362 (u16 6 and the 0x360-byte report), then a heartbeat.
+        // Live 2026-11-30 (gateway.log 18:43:41): n 0x362 (u16 6 and the 0x360-byte report), then a heartbeat.
         string report = "0600" + new string('A', 0x360 * 2);
-        var messages = SplitWire("035800" + "0362" + report + "001C00CBAB823F", out int rest);
+        var messages = SplitWire("038500" + "0362" + report + "002100CBAB823F", out int rest);
 
         Assert.Equal(2, messages.Count);
         Assert.Equal(871, messages[0].Length / 2);
@@ -71,29 +71,14 @@ public class DropHeldPoe2Tests
         Assert.Equal("001C00CBAB823F", messages[1]);
         Assert.Equal(871 + 7, rest);
         // Cut off: wait for the rest.
-        Assert.Empty(SplitWire("035800" + "0362" + "0600AAAA", out int cut));
+        Assert.Empty(SplitWire("038500" + "0362" + "0600AAAA", out int cut));
         Assert.Equal(0, cut);
-    }
-
-    [Theory]
-    [InlineData("03620000021018")]       // live 2026-11-30 17:01:36
-    [InlineData("0362000003101818")]     // live 18:47:14
-    [InlineData("036200000111")]         // live 17:08:09
-    public void The_shop_event_log_is_framed_by_its_count_and_answered_with_nothing(string hex)
-    {
-        if (Poe2Build.Is100) return;     // live bytes of 0.5.5f; 1.0 has another layout (ClientLayoutsPoe2Tests)
-        var messages = SplitWire(hex + "01FF0001", out _);
-
-        Assert.Equal(2, messages.Count);
-        Assert.Equal("035F", messages[0][..4]);   // code 0x35f
-        Assert.Equal("01FF0001", messages[1]);
-        Assert.Empty(InWorld([]).Handle(Convert.FromHexString(messages[0]), 1));
     }
 
     [Fact]
     public void A_chat_command_is_framed_by_its_wide_string_and_read()
     {
-        Assert.Equal(["001700090000", "001C00ABA73B2B"], SplitWire("001700090000" + "001C00ABA73B2B", out _));
+        Assert.Equal(["001700090000", "001C00ABA73B2B"], SplitWire("001C00090000" + "002100ABA73B2B", out _));
         Assert.Equal(((byte)9, ""), Poe2ClientMessages.ReadCommand(Command(9)));
         // /whois Bob: command 10, "Bob".
         Assert.Equal(((byte)10, "Bob"), Poe2ClientMessages.ReadCommand(Convert.FromHexString("0017000A0003426F62")));

@@ -94,6 +94,7 @@ public class SpellActionsPoe2Tests
     public void A_frost_bomb_lands_as_far_away_as_its_action_reaches()
     {
         var s = InWorld(FrostBomb, 100, (500, 200));
+        SceneSetup.SeesAll(s, 0);       // its reach is 300 cells here, wider than her sight
 
         Cast(s, 300, 0, 0);
         Run(s, 0.033, 5);
@@ -553,16 +554,14 @@ public class SpellActionsPoe2Tests
     public void The_record_of_a_spell_cast_on_the_move_carries_its_slowdown()
     {
         var record = InstanceGemsPoe2.Skill(Spark, 1, 0)!;
-        (uint, int)[] slowdown = [(Protocol.Poe2Build.Stat(0x460e), -70), (Protocol.Poe2Build.Stat(0x4650), 160), (Protocol.Poe2Build.Stat(0x4d0b), 50)];
+        (uint, int)[] slowdown = [(0x460fu, -70), (0x4651u, 160), (0x4d0du, 50)];
 
-        if (Poe2Build.Is100) Assert.All(slowdown, s => Assert.Contains(s, record.RecordStats!));
-        else Assert.DoesNotContain(record.RecordStats!, s => slowdown.Contains(s));
+        Assert.All(slowdown, s => Assert.Contains(s, record.RecordStats!));
     }
 
     [Fact]
     public void The_player_walks_slower_during_a_cast_on_the_move()
     {
-        if (!Poe2Build.Is100) return;
         var s = InWorld(Spark, 100);
         s.Handle(Convert.FromHexString("00630080B400000000"), 0);
         Cast(s, 100, 0, 0);

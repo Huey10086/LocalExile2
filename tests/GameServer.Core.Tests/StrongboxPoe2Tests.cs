@@ -13,8 +13,88 @@ public sealed class StrongboxPoe2Tests : IDisposable
     // As the server is played (Game_POE2_BOSSES=1): without it three groups have members it does not write.
     readonly bool _extras = MonsterObjectPoe2.AllowNoDataExtras;
     readonly ITestOutputHelper _output;
-    public StrongboxPoe2Tests(ITestOutputHelper output) => (_output, MonsterObjectPoe2.AllowNoDataExtras) = (output, true);
-    public void Dispose() => MonsterObjectPoe2.AllowNoDataExtras = _extras;
+    // The tests of what a visit leaves kill pack by pack, so they wait for each (Game_POE2_STRONGBOX_TIMER=0); the recorded clock has its own.
+    public StrongboxPoe2Tests(ITestOutputHelper output)
+    {
+        (_output, MonsterObjectPoe2.AllowNoDataExtras) = (output, true);
+        (InstanceSessionPoe2.StrongboxTimer, Poe2DropCells.OneCell, InstanceSessionPoe2.DropsInTurn) = (false, false, false);
+    }
+    public void Dispose()
+    {
+        MonsterObjectPoe2.AllowNoDataExtras = _extras;
+        (InstanceSessionPoe2.StrongboxTimer, Poe2DropCells.OneCell, InstanceSessionPoe2.DropsInTurn) = (true, true, true);
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1, three boxes: the packs 0.8 to 1.3 s apart whatever was killed, the guards 12 to 78 cells
+    // from the box, the items on one cell and 0.1 s apart after the last guard.
+    [Fact]
+    public void The_packs_come_by_the_clock_and_the_items_one_by_one_after_the_last_guard()
+    {
+        if (!Ready) return;
+        (InstanceSessionPoe2.StrongboxTimer, Poe2DropCells.OneCell, InstanceSessionPoe2.DropsInTurn) = (true, true, true);
+        var box = Box(5, rarities: [1]);
+        List<Poe2Strongboxes.State> saved = [];
+        var s = World(box, saved);
+        s.DropFlight = true;
+        int guards = box.Drawn.Sum(p => p.Members.Count), before = 0;
+        s.Handle(Click(s), 0);
+        List<double> came = [];
+        double now = 0, opened = -1;
+        for (; now < 30 && came.Count < box.Packs.Count; now += 0.02)
+        {
+            s.Tick(now);
+            if (opened < 0 && s.Chests[0].Started) opened = now;
+            if (Awake(s, guards) is var up && up > before) { came.Add(now); before = up; }
+        }
+        Assert.Equal(box.Packs.Count, came.Count);
+        Assert.Equal(box.Packs.Sum(p => p.Members.Count), before);
+        Assert.InRange(came[0] - opened, 0.38, 0.45);
+        Assert.All(came.Zip(came.Skip(1), (a, b) => b - a), gap => Assert.InRange(gap, 0.78, 1.34));
+        for (double end = now + 3; now < end; now += 0.05) s.Tick(now);
+        Assert.Empty(OfBox(s));
+        Assert.False(s.Chests[0].Opened);
+        s.Arrange("killall", now);
+        List<int> fell = [];
+        for (double end = now + 3; now < end; now += 0.02)
+            if (s.Tick(now).Count(m => s.StrongboxItems.Any(i => s.GroundItems.TryGetValue(i, out var g) && m.SequenceEqual(DropFlightPoe2Tests.Created(i, g, falling: true)))) is > 0 and var n) fell.Add(n);
+        Assert.True(s.Chests[0].Opened);
+        Assert.Equal(OfBox(s).Count, fell.Sum());
+        Assert.All(fell, n => Assert.Equal(1, n));
+        Assert.True(saved.Single().Done);
+    }
+
+    // The three recorded boxes (G1_8, G1_9, G1_13_1: 28 Dec, 1.0.1) had the Ezomytes' group; the later acts' areas name their own cultures.
+    [Theory]
+    [InlineData("G1_8", "1")]
+    [InlineData("G1_9", "1")]
+    [InlineData("G1_13_1", "1")]
+    [InlineData("G2_3", "4")]
+    [InlineData("G3_3", "2")]
+    [InlineData("G4_2_1", "9")]
+    [InlineData("G5_1", "12")]
+    public void The_area_s_culture_says_which_guards_come(string area, string group)
+    {
+        if (!Ready) return;
+        Poe2Strongboxes.ByCulture = true;
+        var row = Table.Value.Areas[area];
+        IEnumerable<string> Groups() => Enumerable.Range(0, 50).Select(seed => Poe2Strongboxes.Roll(Table.Value, Level, Weights, (230, 200), 0, new Random(seed), row)!.Group);
+        Assert.All(Groups(), g => Assert.Equal(group, g));
+        // Without the area's row, or without the switch, any group.
+        Assert.True(Enumerable.Range(0, 50).Select(seed => Box(seed).Group).Distinct().Count() > 5);
+        Poe2Strongboxes.ByCulture = false;
+        Assert.True(Groups().Distinct().Count() > 5);
+    }
+
+    [Fact]
+    public void Two_cultures_of_an_area_share_its_boxes_by_their_weights()
+    {
+        if (!Ready) return;
+        Poe2Strongboxes.ByCulture = true;
+        var row = new Poe2Strongboxes.AreaChance(100, 0, Weights) { Guards = [("4", 60), ("1", 40)] };
+        var drawn = Enumerable.Range(0, 1000).Select(seed => Poe2Strongboxes.Roll(Table.Value, Level, Weights, (230, 200), 0, new Random(seed), row)!.Group).ToList();
+        Assert.Equal(["1", "4"], drawn.Distinct().Order());
+        Assert.InRange(drawn.Count(g => g == "4"), 540, 660);
+    }
 
     static readonly bool Ready = PresetWorldPoe2.Ready && File.Exists(PresetWorldPoe2.Table("strongboxes.json")) && File.Exists(PresetWorldPoe2.Table("monster-packs-strongbox.json"));
     static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Varieties = new(() => Poe2Monsters.Load(PresetWorldPoe2.Table("monster-varieties-strongbox.json")));

@@ -8,7 +8,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>The click sets the box's shared state <c>started</c> (Strongbox.ot: the lid opens a quarter, and it takes no further
 /// click), the end the chest's opening (0x1e4) with <c>opened</c>.</item>
 /// <item>The guards are made with the area and kept back (<see cref="Poe2Monster.StrongboxGuard"/>), so opening only wakes them.</item>
-/// <item>The packs come one after another: from the user, who knows the official game. A first pack <see cref="FirstPackSeconds"/>
+/// <item>The packs come one after another by the clock (<see cref="StrongboxTimer"/>): recorded on the official server, 28 Dec, 1.0.1, at three
+/// boxes with twelve packs: the first 0.4 s after the box's effect, the next 0.8 to 1.3 s apart whatever was killed, the packs' middles
+/// about 20 to 70 cells from the box (its 42 guards 12 to 78), the items 0.1 s apart from the last guard's death on.</item>
+/// <item>Without it they wait for deaths, from a player of the official game. A first pack <see cref="FirstPackSeconds"/>
 /// after the click (a public page names about two seconds: allthings.how/path-of-exile-2-strongboxes). Ours, the mildest reading:
 /// the next once <see cref="NextPackAt"/> or fewer guards are left and one of the newest pack is dead (a pack of two would call the next at once), <see cref="GuardsFromPlayer"/> cells or more from the player, and only with the player alive and
 /// within <see cref="StrongboxReach"/> cells of the box. The items come under the same condition, so that none are lost.</item>
@@ -25,6 +28,16 @@ public sealed partial class InstanceSessionPoe2
 {
     public const double FirstPackSeconds = 2;
     public const int NextPackAt = 2, GuardsFromPlayer = 10, StrongboxReach = 80, GuardRing = 14, ClosesAgainAfter = 2;
+
+    /// <summary>Env <c>Game_POE2_STRONGBOX_TIMER</c>, on unless "0": the packs, their places and the items as recorded (above).</summary>
+    public static bool StrongboxTimer { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_STRONGBOX_TIMER") != "0";
+    public const double RecordedFirstPackSeconds = 0.4, PackGapSeconds = 0.8, PackGapMost = 1.3;
+    public const int PackNearest = 20, PackFarthest = 70;
+
+    /// <summary>What part of the kind's items a box gives up to <see cref="Poe2MonsterRarity.RecordedToLevel"/> (percent): three, two and one item with
+    /// gold where the kinds say 5, 5 and 7 with 19, 0 and 38 % more (three boxes, levels 8 to 12, 28 Dec, 1.0.1). Above it nothing was
+    /// recorded, and the kind's number holds.</summary>
+    public const int RecordedItemShare = 34;
 
     /// <summary>The boxes opened on earlier visits.</summary>
     public IReadOnlyList<Poe2Strongboxes.State> StrongboxStates { get; init; } = [];
@@ -93,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
             ItemsChanged();
             yield return omen;
         }
-        _strongboxes![i] = RunOf(i, _chests[i].Strongbox!, now + FirstPackSeconds);
+        _strongboxes![i] = RunOf(i, _chests[i].Strongbox!, now + (StrongboxTimer ? RecordedFirstPackSeconds : FirstPackSeconds));
         _chests[i] = _chests[i].Start();
         SaveStrongbox(_strongboxes![i]);
         int machine = _chests[i].ComponentIndex("StateMachine");
@@ -158,12 +171,14 @@ public sealed partial class InstanceSessionPoe2
                 if (MonsterDead(k)) changed |= run.Killed.Add(GuardNumber(k));
                 else left++;
             if (changed) SaveStrongbox(run);
-            if (_playerLife <= 0 || now < run.At || left > NextPackAt || run.Next > 0 && run.Next <= run.Packs.Count && run.Packs[run.Next - 1].All(k => !MonsterDead(k) && run.Awake.Contains(k))) continue;
+            bool allCame = run.Next >= run.Packs.Count;
+            if (_playerLife <= 0 || now < run.At && !(StrongboxTimer && allCame) || !StrongboxTimer && (left > NextPackAt || run.Next > 0 && run.Next <= run.Packs.Count && run.Packs[run.Next - 1].All(k => !MonsterDead(k) && run.Awake.Contains(k)))) continue;
             var player = Walk.Cell(now);
             if (Distance(player, (run.Box.X, run.Box.Y)) > StrongboxReach) continue;
             while (run.Next < run.Packs.Count && run.Packs[run.Next].All(k => run.Killed.Contains(GuardNumber(k)))) run.Next++;
             if (run.Next < run.Packs.Count)
             {
+                if (StrongboxTimer) run.At = now + PackGapSeconds + _random.NextDouble() * (PackGapMost - PackGapSeconds);
                 foreach (var m in WakeGuards(run, run.Packs[run.Next++], player, now)) yield return m;
                 continue;
             }
@@ -172,7 +187,7 @@ public sealed partial class InstanceSessionPoe2
             bool again = _openAgain.Remove(run.Chest);
             // Saved as closed before it shows so: nothing is lost when the player leaves in between.
             if (again) SaveClosedStrongbox(run.Chest); else SaveStrongbox(run);
-            foreach (var m in FinishStrongbox(run)) yield return m;
+            foreach (var m in FinishStrongbox(run, now)) yield return m;
             if (again) Schedule(now + ClosesAgainAfter, t => CloseStrongbox(run, t));
         }
     }
@@ -191,6 +206,16 @@ public sealed partial class InstanceSessionPoe2
     {
         (int X, int Y) box = (run.Box.X, run.Box.Y), centre = box;
         double from = _random.NextDouble() * Math.Tau, farthest = -1;
+        // Only where the player has a straight way to: a guard behind a wall would keep the items back for good. Without such ground: the ring.
+        if (StrongboxTimer)
+            for (int n = 0; n < 40; n++)
+            {
+                double far = PackNearest + _random.NextDouble() * (PackFarthest - PackNearest), angle = _random.NextDouble() * Math.Tau;
+                var at = (X: box.X + (int)Math.Round(Math.Cos(angle) * far), Y: box.Y + (int)Math.Round(Math.Sin(angle) * far));
+                if (!WalkableCell(at.X, at.Y) || Distance(at, player) < GuardsFromPlayer || LineBlockedAt(player, at, _playerWalkable) is not null) continue;
+                foreach (var m in WakeSpread(run, pack, at, now)) yield return m;
+                yield break;
+            }
         for (int n = 0; n < 12; n++)
         {
             double angle = from + n * Math.Tau / 12;
@@ -213,10 +238,33 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // The members round their pack's middle, as any pack's (Poe2MonsterPacks.SpreadRadius).
+    private IEnumerable<byte[]> WakeSpread(StrongboxRun run, List<int> pack, (int X, int Y) centre, double now)
+    {
+        List<(int X, int Y)> stand = [];
+        foreach (int k in pack)
+        {
+            if (run.Killed.Contains(GuardNumber(k))) continue;
+            var cell = centre;
+            for (int n = 0; n < 30; n++)
+            {
+                double far = _random.NextDouble() * Poe2MonsterPacks.SpreadRadius, angle = _random.NextDouble() * Math.Tau;
+                var at = (X: centre.X + (int)Math.Round(Math.Cos(angle) * far), Y: centre.Y + (int)Math.Round(Math.Sin(angle) * far));
+                if (!WalkableCell(at.X, at.Y) || LineBlockedAt(centre, at, _playerWalkable) is not null || stand.Any(o => Distance(o, at) < Poe2MonsterPacks.MembersApart)) continue;
+                cell = at;
+                break;
+            }
+            cell = StandingCell(k, cell, now);
+            stand.Add(cell);
+            run.Awake.Add(k);
+            foreach (var m in WakeDormant(k, cell, now)) yield return m;
+        }
+    }
+
     /// <summary>What came out of strongboxes on this visit (the tests': guards' drops can lie among it).</summary>
     internal List<uint> StrongboxItems { get; } = [];
 
-    private IEnumerable<byte[]> FinishStrongbox(StrongboxRun run)
+    private IEnumerable<byte[]> FinishStrongbox(StrongboxRun run, double now)
     {
         int i = run.Chest;
         var closed = _chests[i];
@@ -224,13 +272,14 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in ChestOpenedMessages(ChestId(i), closed, _chests[i], PlayerId)) yield return m;
         var drops = StrongboxDrops(run.Box);
         LogDrops(closed.TypePath, $"strongbox, {(MonsterRarity)run.Box.Rarity}", ChestLevel, drops);
+        int turn = 0;
         foreach (var (drop, cell) in drops.Zip(DropCells((run.Box.X, run.Box.Y), drops)))
         {
             var ground = new WorldItemObjectPoe2(cell.X, cell.Y, drop);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
             StrongboxItems.Add(id);
-            foreach (var m in GroundItemMessage(id, ground)) yield return m;
+            foreach (var m in FallInTurn(id, ground, turn++, now)) yield return m;
         }
     }
 
@@ -241,7 +290,7 @@ public sealed partial class InstanceSessionPoe2
         var context = new Poe2DropContext(ChestLevel, (MonsterRarity)box.Rarity, Source: Poe2DropSource.Chest, ItemLevelBonus: box.ItemLevelBonus,
             ItemRarity: Poe2ItemFind.Together(1, box.ItemRarity, MapRun?.ItemRarity ?? 0));
         LastChestDrop = context;
-        int count = Poe2Drops.Count(box.Kind.Items * 100, box.ItemQuantity, _random);
+        int count = Poe2Drops.Count(box.Kind.Items * (StrongboxTimer && ChestLevel <= Poe2MonsterRarity.RecordedToLevel ? RecordedItemShare : 100), box.ItemQuantity, _random);
         List<Item> drops = [.. Poe2Drops.RollOnly(tables, context, count, Poe2Strongboxes.OnlyOf(box.Kind), Poe2Strongboxes.GearOf(box.Kind), _random)];
         if (box.AdditionalRunes > 0) drops.AddRange(Poe2Drops.RollOnly(tables, context with { Rarity = MonsterRarity.Normal }, box.AdditionalRunes, Poe2Drops.Kind.Rune, null, _random));
         return box.DropsIdentified ? [.. drops.Select(d => d with { Identified = true })] : drops;

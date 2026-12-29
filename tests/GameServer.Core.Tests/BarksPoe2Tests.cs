@@ -5,16 +5,20 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>The NPC barks the server plays: S→C 0x1f2 and the Tree of Souls' Hooded One (Poe2Barks).</summary>
-public class BarksPoe2Tests
+[Collection(nameof(BarksPoe2Tests)), CollectionDefinition(nameof(BarksPoe2Tests), DisableParallelization = true)]
+public sealed class BarksPoe2Tests : IDisposable
 {
+    public BarksPoe2Tests() => Poe2Barks.TreeCries = true;   // off by default: the older lines stay testable
+    public void Dispose() => Poe2Barks.TreeCries = false;
+
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] WalkEast = Convert.FromHexString("00630080B400000000");
     static readonly Poe2Areas.Area Grelwood = Poe2Areas.ById("G1_4")!;
     static readonly string[] NpcComponents = ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable"];
 
     // His NPCs row and his lines (HoodedOneHelpWild1-3): 1.0's tables have them elsewhere, and Balbala's lines at 7704-7706.
-    static int Row => Poe2Build.Is100 ? 299 : 300;
-    static int[] Lines => Poe2Build.Is100 ? [7624, 7625, 7626] : [7704, 7705, 7706];
+    static int Row => 299;
+    static int[] Lines => [7624, 7625, 7626];
 
     static ServerObjectPoe2 HoodedOne(int x, int y) => new(Poe2Barks.HoodedOneInTree.TypePath, x, y, NpcComponents) { NpcRow = Row };
 
@@ -76,6 +80,9 @@ public class BarksPoe2Tests
     [Fact]
     public void Only_the_types_with_a_server_bark_have_one()
     {
+        Poe2Barks.TreeCries = false;
+        Assert.Null(Poe2Barks.Of("metadata/npc/four_act1/hoodedmentoroldforestintree"));   // official, 28 Dec, 1.0.1: 9 approaches, no line
+        Poe2Barks.TreeCries = true;
         Assert.Same(Poe2Barks.HoodedOneInTree, Poe2Barks.Of("metadata/npc/four_act1/hoodedmentoroldforestintree"));
         Assert.Null(Poe2Barks.Of("Metadata/NPC/Four_Act1/HoodedMentor"));
         Assert.Null(Poe2Barks.Of("Metadata/NPC/Four_Act1/ExecutionerFemaleNPC"));   // Leitis' shout is her .ot's own

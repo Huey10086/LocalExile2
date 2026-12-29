@@ -11,7 +11,7 @@ static class SkillsWestWorldPoe2
     public const int Life = 100_000_000;
     public static readonly byte[] Release = Convert.FromHexString("01AC00");
 
-    public static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    public static bool Ready => PresetWorldPoe2.Ready;
 
     public static Poe2Gems.Gem Gem(string effect) => PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == effect);
     public static int Last(Poe2Gems.Gem gem) => gem.Levels.Where(l => l.GemLevel <= 20).Max(l => l.GemLevel);

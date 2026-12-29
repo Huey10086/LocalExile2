@@ -14,9 +14,9 @@ static class ItemWorldPoe2
     // Game_POE2_TEST_DATA: another whole data/poe2 folder, as in PresetWorldPoe2.
     internal static string Table(string name) => Environment.GetEnvironmentVariable("Game_POE2_TEST_DATA") is { Length: > 0 } other ? Path.Combine(other, name) : Path.Combine(FindRoot(), "data", "poe2", name);
 
-    public static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100 && File.Exists(Table("uniques.json"));
+    public static bool Ready => PresetWorldPoe2.Ready && File.Exists(Table("uniques.json"));
 
-    static readonly Lazy<Poe2CraftingData> Crafting = new(() => Poe2CraftingData.Load(Table("crafting.json")));
+    internal static readonly Lazy<Poe2CraftingData> Crafting = new(() => Poe2CraftingData.Load(Table("crafting.json")));
     static readonly Lazy<Poe2ModTable> ModTable = new(() =>
     {
         var table = Poe2ModTable.Load(Table("mods.json"));
@@ -94,7 +94,7 @@ static class ItemWorldPoe2
     /// requirements do not count unless <paramref name="requirements"/>.</summary>
     public static InstanceSessionPoe2 World(IEnumerable<SavedItem> items, CharacterClass @class = CharacterClass.Warrior, IReadOnlyList<Poe2Monster>? monsters = null,
         IReadOnlyList<SavedGem>? gems = null, double roll = 0.999999, bool requirements = false, int level = 100, ushort? node = null,
-        IReadOnlyList<ServerObjectPoe2>? serverObjects = null, IEnumerable<string>? flags = null, Random? random = null, Action<IReadOnlyList<SavedItem>>? onItems = null, Poe2CraftingData? craftingData = null)
+        IReadOnlyList<ServerObjectPoe2>? serverObjects = null, IEnumerable<string>? flags = null, Random? random = null, Action<IReadOnlyList<SavedItem>>? onItems = null, Poe2CraftingData? craftingData = null, IReadOnlyList<int>? switches = null, Func<int, int, bool>? walkable = null)
     {
         var row = Poe2Classes.Of(@class);
         var starts = Enumerable.Range(0, 100).Select(l => (uint)(l * 1000)).ToList();
@@ -103,10 +103,10 @@ static class ItemWorldPoe2
         var player = new PlayerObjectPoe2(200, 200, Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana, EnergyShield: (uint)sheet.MaximumEnergyShield,
             Stats: sheet.Stats, ClassRow: row.Index, Experience: starts[level - 1],
             Skills: [.. Poe2StartingSkills.For(row, null), .. InstanceGemsPoe2.Skills(table, Poe2SavedGems.ToRows(table, gems ?? [], out _), InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, null)))]);
-        var session = new InstanceSessionPoe2(player, objectType: row.ObjectType, monsters: monsters, random: random ?? new Always(roll), levelStarts: starts,
+        var session = new InstanceSessionPoe2(player, objectType: row.ObjectType, monsters: monsters, random: random ?? new Always(roll), levelStarts: starts, walkable: walkable,
             itemTypes: Types, passives: [.. requirements ? [] : new int[] { NoRequirements }, .. node is { } n ? new int[] { n } : []], passiveNodes: Nodes(node), savedGems: gems ?? [], gemTable: table, items: items, mods: Mods, onItems: onItems, craftingData: craftingData ?? CraftingOf(items),
-            serverObjects: serverObjects ?? [], questFlags: flags ?? [], area: serverObjects is null ? null : Poe2Areas.ById("G1_town"))
-        { Buffs = BuffTable.Value, MinionOf = PresetWorldPoe2.Minion, CombatRules = true, RefusesClientEnders = false, CombatRandom = new Always(roll), AilmentRandom = new Always(roll),
+            serverObjects: serverObjects ?? [], questFlags: flags ?? [], minionAt: at => PresetWorldPoe2.Minion(Poe2Monsters.UnearthMinion, at), area: serverObjects is null ? null : Poe2Areas.ById("G1_town"))
+        { SkillSwitches = switches, Buffs = BuffTable.Value, MinionOf = PresetWorldPoe2.AnyMinion, TamedAs = PresetWorldPoe2.TamedAs, CombatRules = true, RefusesClientEnders = false, CombatRandom = new Always(roll), AilmentRandom = new Always(roll),
             ChargeRandom = new Always(roll), StunRandom = new Always(roll), PlayerClips = PresetWorldPoe2.Clips };
         session.Handle(AreaGenerated, 0);
         return session;

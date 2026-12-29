@@ -8,7 +8,7 @@ namespace GameServer.Core.Tests;
 /// <summary>Which bodies are corpses (KeywordPopups Corpse), and when a fire spell calls Raging Spirits.</summary>
 public class CorpsesAndSpiritsPoe2Tests
 {
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100;
+    static bool Ready => PresetWorldPoe2.Ready;
 
     static InstanceSessionPoe2 World(string[] gems, params Poe2Monster[] monsters)
     {

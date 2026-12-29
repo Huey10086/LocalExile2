@@ -22,16 +22,22 @@ public sealed class SupplyCampsPoe2Tests
     [Fact]
     public void A_supply_camp_has_its_guards_and_a_pack_with_its_rare()
     {
+        int rares = 0;
         for (int seed = 0; seed < 50; seed++)
         {
             var camp = Draw(Place(), seed);
             Assert.InRange(camp.Count(m => m.At.Type == Guard && m.Pack == 0), 3, 4);
             Assert.InRange(camp.Count(m => m.At.Type == Wolf && m.Pack == 1), 4, 5);
-            var rare = Assert.Single(camp, m => m.Rare);
-            Assert.Equal((Prowler, 1), (rare.At.Type, rare.Pack));
-            Assert.InRange(Math.Sqrt(Math.Pow(rare.At.X - 100, 2) + Math.Pow(rare.At.Y - 100, 2)), 0, Poe2SupplyCamps.RareSpread);
+            Assert.InRange(camp.Count(m => m.Rare), 0, 1);
+            foreach (var rare in camp.Where(m => m.Rare))
+            {
+                rares++;
+                Assert.Equal((Prowler, 1), (rare.At.Type, rare.Pack));
+                Assert.InRange(Math.Sqrt(Math.Pow(rare.At.X - 100, 2) + Math.Pow(rare.At.Y - 100, 2)), 0, Poe2SupplyCamps.RareSpread);
+            }
             Assert.All(camp, m => Assert.InRange(Math.Sqrt(Math.Pow(m.At.X - 100, 2) + Math.Pow(m.At.Y - 100, 2)), 0, Poe2SupplyCamps.Spread));
         }
+        Assert.InRange(rares, 13, 37);   // five of ten recorded camps had theirs
         Assert.DoesNotContain(Draw(Place(), 1, known: v => v != Prowler), m => m.Rare);
         Assert.DoesNotContain(Draw(Place(Poe2SupplyCamps.SkeletonCamp), 1), m => m.Rare);
     }

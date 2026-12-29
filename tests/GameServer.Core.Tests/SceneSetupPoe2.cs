@@ -16,6 +16,23 @@ internal static class SceneSetup
     public static (int X, int Y) CellOnTheWay(InstanceSessionPoe2 session, double now) =>
         session._talk?.Way is { Walks: true } way ? session.WayCell(way, now) : session.Walk.Peek(now).Cell;
 
+    /// <summary>For a scene wider than the player's sight: from now on every monster is there, however far it stands (InstanceSessionPoe2.Sight.cs).</summary>
+    public static void SeesAll(InstanceSessionPoe2 session, double now)
+    {
+        session.SightRange = false;
+        for (int i = 0; i < session._monsters.Count; i++) if (session.OutOfSight(i)) session.PlaceMonster(i, session.MonsterCell(i, now), now);
+    }
+
+    /// <summary>Puts a second talisman in weapon set II and chooses its form (0 bear, 1 wolf, 2 wyvern): a talisman takes only its own.</summary>
+    public static void SecondTalisman(InstanceSessionPoe2 session, byte form, double at)
+    {
+        var type = PresetWorldPoe2.Items["Metadata/Items/Weapons/TwoHandWeapons/Talismans/Talisman1"];
+        var sent = new List<byte[]>();
+        Xunit.Assert.True(PutOn(session, Poe2Items.Create(type), type, Poe2Equipment.Weapon2Row, sent));
+        Dressed(session, sent);
+        session.Handle([0x03, 0x23, 0x00, 1, form], at);
+    }
+
     /// <summary>Puts one item on, whatever the character's level and attributes; false when it is not for that place.</summary>
     public static bool PutOn(InstanceSessionPoe2 session, Item item, Poe2Items.ItemType type, byte row, List<byte[]> sent) => For(session).PutOn(item, type, row, sent);
     public static void Undress(InstanceSessionPoe2 session, double now, List<byte[]> sent) => For(session).Undress(now, sent);
@@ -74,7 +91,7 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
     {
         string Arg(int i) => i < args.Length ? args[i].Trim() : "";
         int Number(int i) => int.Parse(Arg(i), NumberStyles.Integer, CultureInfo.InvariantCulture);
-        if (what is "sheet" or "effects" or "active") return what switch { "sheet" => new(true, what, Sheet(now)), "effects" => new(true, what, Effects(now)), _ => Active() };
+        if (what is "sheet" or "effects" or "active") return what switch { "sheet" => new(true, what, Sheet(now)), "effects" => new(true, what, (List<object>)[.. EffectsNow(now), .. Grounds(now)]), _ => Active() };
         if (!it.InWorld) return Fail("the player is not in the world yet");
         switch (what)
         {
@@ -108,7 +125,7 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
             case "flag": return Flag(Arg(0), Arg(1), sent);
             case "gems": return Gems(args, now, sent);
             case "wear": return Wear(string.Join(' ', args).Trim(), now, sent);
-            default: throw new ArgumentException($"no step {what}");
+            default: return DoState(what, args, now, sent) ?? throw new ArgumentException($"no step {what}");
         }
     }
 
@@ -235,7 +252,9 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
                 if ((long)(mx - px) * (mx - px) + (long)(my - py) * (my - py) > (long)radius * radius) continue;
             }
             int k = i;
-            sent.AddRange(it.AsPlayer(() => it.DamageMonster(k, it._monsterLife[k], now, pastShield: true, kill: true)));
+            it._beyondSight = true;
+            try { sent.AddRange(it.AsPlayer(() => it.DamageMonster(k, it._monsterLife[k], now, pastShield: true, kill: true))); }
+            finally { it._beyondSight = false; }
             hit++;
             if (it._monsterLife[i] <= 0) killed++;
         }
@@ -335,6 +354,7 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
         SetGems([.. chosen.SelectMany((c, slot) => (int[])[Poe2Gems.Encode(c.Gem.Row, c.Level, slot), .. c.Supports.Select((s, i) => Poe2Gems.EncodeSupport(s.Gem.Row, s.Level, slot, i))])],
             [], now, sent);
         for (int slot = 0; slot < chosen.Count; slot++) PutOnBar(InstanceGemsPoe2.GemSkillId(slot), sent);
+        sent.AddRange(it.ChooseTalismanFormOf(chosen.Select(c => c.Gem)));
         return new(true, string.Join(" and ", chosen.Select(c =>
             $"{c.Gem.Name} level {c.Level}{(c.Supports.Count == 0 ? "" : $" with {string.Join(", ", c.Supports.Select(s => s.Gem.Name))}")}")) + ", no other gem");
     }
@@ -405,6 +425,10 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
         return null;
     }
 
+    // What a minion takes from its gem when it is summoned: the skill and its supports with their levels and qualities.
+    private List<(int Row, int Level, int Quality)> GemAsSummoned(byte slot) =>
+        [.. new[] { it._gems[slot] }.Concat(it._supports.GetValueOrDefault(slot)?.Values ?? []).Select(g => (g.Gem.Row, g.Level, g.Gem.Quality))];
+
     // The character's gems become the encoded ones: their items, the skills with the bar's list, and the save.
     private void SetGems(IReadOnlyList<int> encoded, IReadOnlyList<SavedGem> whole, double now, List<byte[]> sent)
     {
@@ -416,15 +440,20 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
         foreach (var entry in it._ascendancySkills.Items.ToList())
             if (it._ascendancySkills.Remove(entry.Id) is { } removed) sent.Add(removed);
         // As by hand (PlaceGem): a gem that goes takes its buff and minions along. Left on, a persistent skill put in its slot
-        // counted as on under the old gem's buff and sent none of its own (the lab, 2026-12-26).
+        // counted as on under the old gem's buff and sent none of its own (2026-12-26).
         var kept = encoded.Where(g => !Poe2Gems.IsSupport(g)).Select(Poe2Gems.Decode).Select(g => (g.Slot, g.Row)).ToHashSet();
         foreach (var (slot, row) in it._gems.Select(g => ((int)g.Key, g.Value.Gem.Row)).ToList())
             if (!kept.Contains((slot, row))) sent.AddRange(it.LeaveSlot((byte)slot));
+        var before = it._gems.Keys.ToDictionary(slot => slot, GemAsSummoned);
         it.OwnKept();
         it._gems.Clear();
         it._supports.Clear();
         it._gemItems.Clear();
         sent.AddRange(it.LoadGems(encoded, whole));
+        foreach (byte slot in it._gems.Keys.ToList()) it.EnterSlot(slot);
+        // The same skill with other supports, level or quality: its minions that are out were summoned without them.
+        foreach (var (slot, was) in before)
+            if (it._gems.ContainsKey(slot) && !was.SequenceEqual(GemAsSummoned(slot))) it.GemChanged(slot);
         var old = (it._player.Skills ?? []).Where(s => InstanceGemsPoe2.IsGemSkill(s.Id)).Select(s => s.Id).ToList();
         var hand = it.HandOf(it._player.Skills);
         var skills = it._gems.Keys.ToList().Select(slot => it.GemSkill(InstanceGemsPoe2.GemSkillId(slot), hand)).OfType<GrantedSkillPoe2>().ToList();
@@ -493,6 +522,8 @@ internal sealed partial class SceneSetupPoe2(InstanceSessionPoe2 it)
         Undress(now, sent);
         bool done = chosen.Count(w => PutOn(w.Unique ?? Poe2Items.Create(w.Type) with { Mods = [] }, w.Type, w.Row, sent)) == chosen.Count;
         Dressed(sent);
+        // A talisman takes only its form's skills: the player has clicked the first animal's.
+        sent.AddRange(it.ChooseTalismanFormOf(it._gems.OrderBy(g => g.Key).Select(g => g.Value.Gem)));
         return done ? new(true, $"only {names} worn") : Fail($"wear: {names} could not be put on");
     }
 

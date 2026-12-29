@@ -59,17 +59,17 @@ public class SkillsWestLevelsPoe2Tests
     [InlineData("WolfCrossSlashPlayer", 1, 1, 1.3)]
     [InlineData("WolfCrossSlashPlayer", 0, 20, 2.35)]
     [InlineData("WolfCrossSlashPlayer", 1, 20, 5.31)]
-    [InlineData("CyclonePlayer", 0, 1, 0.18, 0.23)]
+    [InlineData("CyclonePlayer", 0, 1, 0.23)]
     [InlineData("CyclonePlayer", 1, 1, 0.1)]
     [InlineData("CyclonePlayer", 2, 1, 0.7)]
-    [InlineData("CyclonePlayer", 0, 20, 0.56, 0.72)]
+    [InlineData("CyclonePlayer", 0, 20, 0.72)]
     [InlineData("CyclonePlayer", 1, 20, 0.31)]
     [InlineData("CyclonePlayer", 2, 20, 2.18)]
     [InlineData("RendingDashPlayer", 0, 1, 0.6)]
     [InlineData("RendingDashPlayer", 0, 20, 2.17)]
-    [InlineData("WorldcutterPlayer", 0, 1, 0.8, 0.92)]
+    [InlineData("WorldcutterPlayer", 0, 1, 0.92)]
     [InlineData("WorldcutterPlayer", 2, 1, 0.12)]
-    [InlineData("WorldcutterPlayer", 0, 20, 2.9, 3.33)]
+    [InlineData("WorldcutterPlayer", 0, 20, 3.33)]
     [InlineData("WorldcutterPlayer", 2, 20, 0.37)]
     [InlineData("RainOfSteelPlayer", 0, 1, 1)]
     [InlineData("RainOfSteelPlayer", 0, 20, 3.62)]
@@ -157,10 +157,9 @@ public class SkillsWestLevelsPoe2Tests
     [InlineData("PestilentVolleyPlayer", 3, 1, 2.2)]
     [InlineData("PestilentVolleyPlayer", 0, 20, 0.62)]
     [InlineData("PestilentVolleyPlayer", 3, 20, 8.98)]
-    public void Each_stat_set_deals_its_share_of_the_weapons_damage(string effect, int set, int level, double share, double on101 = 0)
+    public void Each_stat_set_deals_its_share_of_the_weapons_damage(string effect, int set, int level, double share)
     {
         if (!Ready) return;
-        if (on101 > 0) share = ClientNumbers.By(share, on101);
         double Mean(string of, int at)
         {
             object use = UseOf(World(of, level), of);

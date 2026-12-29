@@ -8,7 +8,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 chests and breakables: the blob, the placement, the click that opens, the attack that breaks, the drops
 /// (PORTING-POE2.md, wave 68).</summary>
-public class ChestsPoe2Tests
+[Collection(SharedState.Name)]
+public class ChestsPoe2Tests : SharedState
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] WalkEast = Convert.FromHexString("00630080B400000000");
@@ -49,7 +50,7 @@ public class ChestsPoe2Tests
 
     static string Hex(byte[] b) => Convert.ToHexString(b);
 
-    static string Interaction => Poe2Build.Is101 ? "01" : "00";
+    static string Interaction => "01";
 
     [Fact]
     public void A_chest_blob_is_positioned_its_model_the_chest_bytes_and_empty_stats_and_magic_properties()
@@ -142,11 +143,11 @@ public class ChestsPoe2Tests
         var (barrel, statue) = (Mossy with { Id = "Barrel", Breakable = true }, Boulder with { Id = "Statue" });
         var table = Poe2Chests.Parse([Mossy, Boulder, barrel, statue], [new Poe2Chests.Cluster("MossyBoulders", [Boulder.Id], Min: 3, Max: 3)],
         [
-            new("G1_13_2", [Mossy.Id, barrel.Id], [0, 10], ["MossyBoulders", statue.Id], [0, 1]),
+            new("G1_15", [Mossy.Id, barrel.Id], [0, 10], ["MossyBoulders", statue.Id], [0, 1]),
             new("G1_12", [Mossy.Id], [1], [], []),
         ]);
 
-        var village = Scattered(table, "G1_13_2");
+        var village = Scattered(table, "G1_15");
         Assert.Equal(Poe2Chests.MaximumChests, village.Count(c => c.TypePath == barrel.Id));
         Assert.Equal(Poe2Chests.MaximumClusters, village.Count(c => c.TypePath == statue.Id));   // a type that stands alone, once per place
         Assert.Equal(Poe2Chests.MaximumChests + Poe2Chests.MaximumClusters, village.Count);
@@ -155,6 +156,50 @@ public class ChestsPoe2Tests
         // A chests.json without the areas keeps the five pools.
         Assert.NotEmpty(Scattered(table with { Areas = null }, "G1_2"));
         Assert.Empty(Scattered(table with { Areas = null }, "G1_12"));
+    }
+
+    static readonly Poe2Chests.Table Crypt = Poe2Chests.Parse([Mossy, Boulder], [new Poe2Chests.Cluster("Urns", [Boulder.Id], Min: 5, Max: 5, Spread: 7)],
+        [.. Poe2Chests.Seen.Keys.Append("G1_15").Select(id => new Poe2Chests.AreaKinds(id, [Mossy.Id], [1], ["Urns"], [1]))]);
+
+    // As many for the walkable ground as were seen on the official server; no area's least or most.
+    [Theory]
+    [InlineData("G1_2", 660_000, 2, 4)]
+    [InlineData("G1_3", 190_000, 1, 0)]
+    [InlineData("G1_5", 525_000, 8, 8)]
+    [InlineData("G1_11", 953_000, 0, 1)]
+    [InlineData("G1_13_1", 1_106_000, 2, 3)]
+    [InlineData("G1_13_2", 838_000, 2, 0)]
+    [InlineData("G1_4", 900_000, 1, 2)]
+    [InlineData("G1_15", 900_000, Poe2Chests.MaximumChests, Poe2Chests.MaximumClusters)]     // not recorded: ours
+    public void A_recorded_area_has_as_many_for_its_ground_as_were_seen(string area, int cells, int chests, int clusters)
+    {
+        var all = Poe2Chests.InArea(area, [], Crypt, (x, y) => x is >= 0 and < 1000 && y is >= 0 and < 1000, 1000, 1000, cells, [(0, 0)], new Random(5));
+        Assert.Equal((chests, clusters * 5), (all.Count(c => c.TypePath == Mossy.Id), all.Count(c => c.TypePath == Boulder.Id)));
+    }
+
+    [Theory]
+    [InlineData("G1_6", 22, 37)]
+    [InlineData("G1_7", 57, 25)]
+    [InlineData("G1_8", 22, 45)]
+    [InlineData("G1_9", 36, 77)]
+    [InlineData("G1_12", 100, 0)]
+    public void Where_rooms_name_places_the_recorded_share_of_them_is_filled_but_none_beside_an_exit(string area, int chests, int clusters)
+    {
+        Poe2Chests.Room far = new(100, 0, 900, 1000), entrance = new(0, 0, 100, 1000);
+        List<Poe2Chests.Place> places = [new(50, 50, 0, Poe2Chests.ChestList, entrance), new(50, 90, 0, Poe2Chests.ClusterList, entrance), new(555, 555, 0, 0, far),
+            .. Enumerable.Range(0, 100).SelectMany(k => new Poe2Chests.Place[]
+            {
+                new(120 + k % 10 * 80, 20 + k / 10 * 90, 1.5f, Poe2Chests.ChestList, far), new(160 + k % 10 * 80, 60 + k / 10 * 90, 0, Poe2Chests.ClusterList, far),
+            })];
+        List<ChestObjectPoe2> Roll(int seed) => Poe2Chests.InArea(area, [], Crypt, (x, y) => x is >= 0 and < 1000 && y is >= 0 and < 1000, 1000, 1000, 800_000,
+            [(10, 10)], new Random(seed), places: places);
+        var all = Roll(5);
+        var (boxes, pots) = (all.Where(c => c.TypePath == Mossy.Id).ToList(), all.Where(c => c.TypePath == Boulder.Id).ToList());
+
+        Assert.Equal((chests, clusters * 5), (boxes.Count, pots.Count));
+        Assert.All(boxes, c => Assert.Contains(places, p => p.List == Poe2Chests.ChestList && p.Room == far && (p.X, p.Y, p.Angle) == (c.GridX, c.GridY, c.Rotation)));
+        Assert.All(pots, c => Assert.Contains(places, p => p.List == Poe2Chests.ClusterList && p.Room == far && Math.Abs(p.X - c.GridX) <= 7 && Math.Abs(p.Y - c.GridY) <= 7));
+        Assert.Equal(all.Select(c => (c.GridX, c.GridY)), Roll(5).Select(c => (c.GridX, c.GridY)));
     }
 
     [Fact]
@@ -228,10 +273,18 @@ public class ChestsPoe2Tests
         Assert.DoesNotContain(opened, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)));
         Assert.True(opened.Count > 1);                                // then the drops
         var cells = session.GroundItems.OrderBy(g => g.Key).Select(g => (X: g.Value.GridX, Y: g.Value.GridY)).ToList();
-        Assert.Equal((230, 200), cells[0]);
-        Assert.Equal(cells.Count, cells.Distinct().Count());
-        Assert.All(cells, c => Assert.InRange(Math.Sqrt((c.X - 230) * (c.X - 230) + (c.Y - 200) * (c.Y - 200)), 0, Poe2DropCells.Radius));
-        Assert.All(session.GroundItems, g => Assert.Contains(opened, m => m.SequenceEqual(DropFlightPoe2Tests.Created(g.Key, g.Value, falling: true))));
+        Assert.Contains((230, 200), cells);
+        Assert.All(cells, c => Assert.InRange(Math.Sqrt((c.X - 230) * (c.X - 230) + (c.Y - 200) * (c.Y - 200)), 0, Poe2DropCells.GoldRadius));
+        // One after the other, 0.1 s apart (recorded on the official server, 28 Dec, 1.0.1).
+        var fallen = new List<byte[]>(opened);
+        int Fell() => session.GroundItems.Count(g => fallen.Any(m => m.SequenceEqual(DropFlightPoe2Tests.Created(g.Key, g.Value, falling: true))));
+        Assert.Equal(1, Fell());
+        for (int n = 1; n < session.GroundItems.Count; n++)
+        {
+            fallen.AddRange(session.Tick(2.7 + n * InstanceSessionPoe2.DropTurnSeconds + 0.001));
+            Assert.Equal(n + 1, Fell());
+        }
+        Assert.All(session.GroundItems, g => Assert.Contains(fallen, m => m.SequenceEqual(DropFlightPoe2Tests.Created(g.Key, g.Value, falling: true))));
         Assert.All(session.GroundItems.Keys, id => Assert.True(id >= 0x1002));
         Assert.Equal([0], saved.Opened);
         Assert.True(session.Chests[0].Opened);
@@ -243,6 +296,7 @@ public class ChestsPoe2Tests
     [Fact]
     public void Chests_opened_beside_each_other_put_every_item_on_a_cell_of_its_own()
     {
+        using var scattered = new DropCellsPoe2Tests.Scattered();
         var session = Session(new(), [.. Enumerable.Range(0, 6).Select(k => Poe2Chests.Of(Mossy, 210, 200 + k % 2))]);
         session.LayDown(Poe2Items.Create(Wisdom, 1), 210, 200);
         for (uint k = 0; k < 6; k++) { session.Handle(Click(0x1001 + k), 3 * k); session.Tick(3 * k + 2.9); }

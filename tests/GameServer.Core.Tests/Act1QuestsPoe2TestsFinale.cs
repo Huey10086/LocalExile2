@@ -76,7 +76,7 @@ public class Act1QuestsPoe2TestsFinale : SharedState
         public string[] Flags = ["Met-Renly", BurrowerDone], Waypoints = ["G1_town"];
         public IReadOnlyList<SavedItem> Items = [];
         public int FlagSaves, WaypointSaves;
-        public string[] Quest => [.. Flags.Where(f => !f.StartsWith("Visited-") && f != "Met-Renly").Order()];
+        public string[] Quest => [.. Flags.Where(f => !Poe2InstanceFlags.Gone.Contains(f) && !f.StartsWith("Visited-") && f != "Met-Renly").Order()];
     }
 
     sealed class Visit

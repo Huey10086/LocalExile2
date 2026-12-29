@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// <summary>What the timeless jewels' own passives do: tribute, Heroic Tragedy's keystones, Sacrifice of Blood.</summary>
 public class AbyssalKeystonesPoe2Tests
 {
-    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready || !Protocol.Poe2Build.Is100;
+    static bool Off => !PresetWorldPoe2.Ready || !ItemWorldPoe2.Ready;
     static Dictionary<string, int> Stats(params (string, int)[] stats) => stats.ToDictionary(s => s.Item1, s => s.Item2);
     static (InstanceSessionPoe2 S, double At) Fresh(params (string, int)[] stats) => Bench.Enter(Bench.Plain, Stats(stats));
     static object? Call(InstanceSessionPoe2 s, string name, params object?[] args) => WornStats.Call(s, name, args);

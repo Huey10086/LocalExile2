@@ -69,9 +69,9 @@ public static class Poe2QuestMarkers
             ["GrimTangleRootsSeen", "GrimTangleRootsUnblocked"],
             "the roots' own blockers (no marker of their own); QuestStates 51/55; web:poe2wiki.net 'The Mysterious Shade'"),
         Seen(A1 + "1_7/Objects/TombProximityTrigger", "BitterGuyTombNearby",
-            "Cemetery marker by the Tomb of the Consort's entrance; QuestStates 75/90 'Search the Tomb of the Consort'; web:poe2wiki.net 'Sorrow Among Stones'"),
+            "Cemetery marker by the Tomb of the Consort's entrance; QuestStates 75/90 'Search the Tomb of the Consort'; radius: her distance when the flag came, official server, 28 Dec, 1.0.1, seen once (54.5)", radius: 55),
         Seen(A1 + "1_7/Objects/MausoleumProximityTrigger", "BitterGuyMausoleumNearby",
-            "Cemetery marker by the Mausoleum's entrance; QuestStates 80/85 'Search the Mausoleum'; web:poe2wiki.net 'Sorrow Among Stones'"),
+            "Cemetery marker by the Mausoleum's entrance; QuestStates 80/85 'Search the Mausoleum'; radius: as the Tomb's, seen once (63.6)", radius: 64),
         Seen(A1 + "1_15/Objects/CountFirstSighting", "ManorSeenCountBelow",
             "Ogham Manor's first sighting marker (hole_upper.arm); QuestStates 111 'You have spotted the Mad Wolf. Find your way into the pit below'; Count Geonor's client Function first_encounter is that scene"),
         // ---- Act 2 ----

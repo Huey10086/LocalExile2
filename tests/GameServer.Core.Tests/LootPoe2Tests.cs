@@ -6,7 +6,8 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 monster drops on the ground (PORTING-POE2.md, wave 25).</summary>
-public class LootPoe2Tests
+[Collection(SharedState.Name)]
+public class LootPoe2Tests : RulesBeforeTheRecording
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -250,7 +251,7 @@ public class LootPoe2Tests
         var blob = new WorldItemObjectPoe2(210, 200, Poe2Items.Create(Wisdom)).Blob();
 
         Assert.Equal("02" + "00" + "D2000000" + "C8000000" + "00000000" + "0000" + "000000" + "00" + "00000000" + "00" + "00000000"
-            + "AF0B8850" + "0000" + "2308" + "00000000" + "00" + "0100" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(blob));
+            + "AF0B8850" + "0000" + "2308" + "00000000" + "00" + "0100" + "01" + "00", Convert.ToHexString(blob));
     }
 
     [Fact]
@@ -269,7 +270,7 @@ public class LootPoe2Tests
         Assert.Equal("619F4802" + "0000" + "B1ED" + "00" + "00" + "0000" + "00" + "0100", Convert.ToHexString(head.Payload()));
         var blob = new WorldItemObjectPoe2(1142, 1037, head).Blob();
         Assert.Equal(46, blob.Length);                                       // as every currency drop's (64-byte 0x2f7)
-        Assert.Equal(Poe2Build.Is101 ? "01000100" : "01000000", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
+        Assert.Equal("01000100", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
     }
 
     [Fact]
@@ -322,7 +323,7 @@ public class LootPoe2Tests
         // at once without a step (live 2026-11-29 a first click beside an item took nothing).
         var taken = session.Tick(2.01);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, start.X, start.Y, 210, 200, 0x2000C266, 0x0400, id, 0x8002),
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, start.X, start.Y, 210, 200, 0x2000C266, 0x8400, id, 0x8002),
             echo.Single());
         var entry = session.MainInventory.Single();
         Assert.Equal((0, 0), (entry.X, entry.Y));
@@ -351,9 +352,9 @@ public class LootPoe2Tests
         var echo = session.Handle(Pick(id), 2);
         session.Handle(InstanceCombatPoe2Tests.Release, 2);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 240, 200, 210, 200, 0x2000C266, 0x0400, id, 0x8002),
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 240, 200, 210, 200, 0x2000C266, 0x8400, id, 0x8002),
             echo.Single());
-        int walked = Protocol.Poe2Build.Is100 ? 6 : 10;
+        int walked = 6;
         Assert.Empty(session.Tick(2 + walked / 37.0 - 0.05));   // at 37 cells/s: on the way
         var taken = session.Tick(2.3);
         Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), taken[0]);
@@ -644,7 +645,7 @@ public class LootPoe2Tests
         session.Handle(InstanceCombatPoe2Tests.Release, 3.25);
         session.Tick(5);
 
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 233, 200, 235, 200, Punch, 0x0400, sequence: 0x8002), start);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 233, 200, 235, 200, Punch, 0x8400, sequence: 0x8002), start);
         Assert.Equal((2, 0), (session.GroundItems.Count, session.MainInventory.Count));
     }
 
@@ -671,6 +672,25 @@ public class LootPoe2Tests
         Assert.Contains(InstanceProtocolPoe2.RemoveObject(first), session.Tick(3.05));
 
         Assert.Single(session.Handle(HeldAt(Punch, 2, 0), 3.2), Starts);   // another key, down all along
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1, seven of seven: "no room" and the item falls again on its cell, as a new object.
+    [Fact]
+    public void An_item_without_room_falls_again_as_a_new_object()
+    {
+        InstanceSessionPoe2.FullBagFalls = true;
+        var (session, id, saves) = FullBagOverFiveScrolls();
+        var ground = session.GroundItems[id];
+        var sent = ClickAndWait(session, id, 2);
+        Assert.Contains(sent, m => Convert.ToHexString(m) == "012B00");
+        Assert.Contains(sent, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(id)));
+        Assert.DoesNotContain(id, session.GroundItems.Keys);
+        var again = Assert.Single(session.GroundItems, g => g.Value.Item.TypeHash == ground.Item.TypeHash && (g.Value.GridX, g.Value.GridY) == (ground.GridX, ground.GridY));
+        Assert.Equal(5, (int)again.Value.Item.StackSize);
+        Assert.Empty(saves);
+        ClearLastCell(session, 6);
+        ClickAndWait(session, again.Key, 7);
+        Assert.Empty(session.GroundItems);
     }
 
     [Fact]

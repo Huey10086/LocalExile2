@@ -92,7 +92,7 @@ public class QuestRewardWindowPoe2Tests
         Assert.True(window > 0);
         Assert.Single(session.RewardChoices);
         Assert.Empty(session.MainInventory);
-        Assert.Contains("MillerRewardSeen", session.QuestFlags);
+        Assert.DoesNotContain("MillerRewardSeen", session.QuestFlags);            // official, 28 Dec, 1.0.1: when the window ends
         Assert.DoesNotContain("MillerRewardTaken", session.QuestFlags);
     }
 
@@ -110,9 +110,11 @@ public class QuestRewardWindowPoe2Tests
         Assert.Equal((3, 2), ((int)entry.X, (int)entry.Y));
         Assert.Contains("MillerRewardTaken", session.QuestFlags);
         Assert.Empty(session.RewardChoices);
-        // The window's grid emptied (manager 1), then the dialogue ends.
+        Assert.Contains("MillerRewardSeen", session.QuestFlags);
+        // The window's grid emptied (manager 1), then the options again, and the window's inventory goes (official, 28 Dec, 1.0.1).
         Assert.Contains(InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.RewardInventoryId, 2, [gem], [], InstanceNpcsPoe2.ShopManager), claimed);
-        Assert.Contains(InstanceNpcsPoe2.Talk(0), claimed);
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001), InstanceInventoriesPoe2.RemoveInventory(InstanceNpcsPoe2.RewardInventoryId, InstanceNpcsPoe2.ShopManager)],
+            claimed.TakeLast(2));
         // Picked once: the same id again buys nothing.
         session.Handle(Buy(gem, MainInventoryId, 5, 2), 6);
         Assert.Single(session.MainInventory);
@@ -151,8 +153,12 @@ public class QuestRewardWindowPoe2Tests
         session.Handle(Option(1), 4);
         uint gem = Assert.Single(session.RewardChoices);
 
-        session.Handle(Goodbye, 5);
+        var left = session.Handle(Goodbye, 5);
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001), InstanceInventoriesPoe2.RemoveInventory(InstanceNpcsPoe2.RewardInventoryId, InstanceNpcsPoe2.ShopManager)],
+            left.TakeLast(2));                                                    // official, 28 Dec, 1.0.1: the options again
+        Assert.Contains("MillerRewardSeen", session.QuestFlags);
         Assert.Empty(session.RewardChoices);
+        session.Handle(Goodbye, 5.5);
         session.Handle(Buy(gem, MainInventoryId, 0, 0), 6);
         Assert.Empty(session.MainInventory);
         Assert.DoesNotContain("MillerRewardTaken", session.QuestFlags);
@@ -165,12 +171,16 @@ public class QuestRewardWindowPoe2Tests
     }
 
     [Fact]
-    public void A_direct_offer_hands_its_quest_item_over_without_the_window()
+    public void A_single_quest_item_is_taken_in_the_window_too()
     {
+        // Official, 28 Dec, 1.0.1: Una's book in the window of row 3 (twice), the Rune Spikes in that of row 2.
         var session = Session(["UnaLuteQuestDeliveredLute"], UnaType);
         var sent = session.Handle(Option(17), 4);
 
-        Assert.DoesNotContain(sent, m => m[0] == 0 && m[1] == InstanceNpcsPoe2.QuestRewardWindowId);
+        Assert.Contains(InstanceNpcsPoe2.QuestRewardWindow(InstanceNpcsPoe2.RewardInventoryId, 3), sent);
+        Assert.Empty(session.MainInventory);
+        Assert.DoesNotContain("UnaSkillBookHeld", session.QuestFlags);
+        session.Handle(Buy(Assert.Single(session.RewardChoices), MainInventoryId, 0, 0), 5);
         Assert.Empty(session.RewardChoices);
         Assert.Equal(Types[Book].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
         Assert.Contains("UnaLuteQuestRewardTaken", session.QuestFlags);
@@ -232,11 +242,11 @@ public class QuestRewardWindowPoe2Tests
 
         Assert.Contains(InstanceNpcsPoe2.QuestRewardWindow(InstanceNpcsPoe2.RewardInventoryId, 0), sent);
         Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001), sent);               // not the list
-        Assert.Superset(new HashSet<string> { "BurrowerCompleted", "MillerRewardSeen" }, session.QuestFlags.ToHashSet());
+        Assert.Contains("BurrowerCompleted", session.QuestFlags);
         session.Handle(Buy(Assert.Single(session.RewardChoices), MainInventoryId, 0, 0), 5);
         Assert.Single(session.MainInventory);
         Assert.Contains("MillerRewardTaken", session.QuestFlags);
-        Assert.Equal(0u, session.TalkingTo);
+        Assert.Equal(0x1001u, session.TalkingTo);                                  // the options, until she leaves
     }
 
     [Fact]
@@ -258,6 +268,7 @@ public class QuestRewardWindowPoe2Tests
 
         // "Choose Later": the next click lists the options (MillerRewardSeen), the reward among them.
         session.Handle(Goodbye, 4);
+        session.Handle(Goodbye, 4.5);
         session.Handle(Click(0x1001), 5);
         session.Handle(Release, 5);
         var again = session.Tick(8).ToList();
@@ -267,9 +278,9 @@ public class QuestRewardWindowPoe2Tests
     }
 
     [Fact]
-    public void A_quest_item_is_handed_over_at_the_end_of_the_speech_and_the_options_follow()
+    public void A_quest_item_is_offered_at_the_end_of_the_speech_and_the_options_follow_the_pick()
     {
-        // Una's rows 16 and 17: she takes the lute, then gives the Book of Specialisation (direct: no window).
+        // Una's rows 16 and 17: she takes the lute, then gives the Book of Specialisation (official, 28 Dec, 1.0.1, 6121.78 to 6128.68).
         Poe2ServerObjects.ObjectType una = new("Metadata/NPC/Four_Act1/Una", NpcComponents,
             Talk:
             [
@@ -281,10 +292,43 @@ public class QuestRewardWindowPoe2Tests
 
         var sent = session.Handle(Goodbye, 4);
 
-        Assert.Equal(Types[Book].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
-        Assert.False(OpensWindow(sent));
-        Assert.Equal(InstanceNpcsPoe2.Talk(0x1001), sent[^1]);
+        Assert.True(OpensWindow(sent));
         Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001, 17), sent);           // no text to play
+        Assert.DoesNotContain("UnasLuteRewardSeen", session.QuestFlags);
+
+        // Left without taking it: the options, the reward among them; picked there, the window again.
+        var left = session.Handle(Goodbye, 5);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), left);
+        Assert.False(OpensWindow(left));
+        Assert.Contains("UnasLuteRewardSeen", session.QuestFlags);
+        Assert.True(OpensWindow(session.Handle(Option(17), 6)));
+        var claimed = session.Handle(Buy(Assert.Single(session.RewardChoices), MainInventoryId, 0, 0), 7);
+        Assert.Equal(Types[Book].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), claimed);
+        Assert.Contains("UnaSkillBookHeld", session.QuestFlags);
+    }
+
+    [Fact]
+    public void The_next_unheard_talk_follows_by_itself()
+    {
+        // Official, 28 Dec, 1.0.1: Una's Introduction, then "Secrets in the Dark"; Renly's gem, then "The Devourer"; then the options.
+        Poe2ServerObjects.ObjectType renly = new("Metadata/NPC/Four_Act1/Renly", NpcComponents,
+            Talk:
+            [
+                new(0, "Quests", Excludes: ["Introduced"], Start: ["Introduced"], Finish: "Introduced", Voiced: true),
+                new(1, "QuestReward", Requires: ["Introduced"], Excludes: ["MillerRewardTaken"], Start: ["MillerRewardSeen"], Offer: "TheMiller"),
+                new(16, "Quests", Requires: ["MillerRewardTaken"], Excludes: ["BurrowerDone"], Start: ["BurrowerReceived"], Finish: "BurrowerReceived", Voiced: true),
+                new(25, "BuyItems"),
+            ], NpcRow: 275);
+        var session = Session([], renly);
+        Assert.True(OpensWindow(session.Handle(Goodbye, 4)));                     // the reward after the first talk
+        var claimed = session.Handle(Buy(Assert.Single(session.RewardChoices), MainInventoryId, 0, 0), 5);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001, 16), claimed);              // the next talk after the pick
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001), claimed);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), session.Handle(Goodbye, 6)); // nothing unheard: the options
+        Assert.Equal(0x1001u, session.TalkingTo);
+        session.Handle(Goodbye, 7);
+        Assert.Equal(0u, session.TalkingTo);
     }
 
     [Fact]

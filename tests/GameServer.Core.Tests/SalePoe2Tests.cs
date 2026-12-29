@@ -7,7 +7,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Selling to a PoE2 camp vendor (PORTING-POE2.md, wave 44): the sell window (S→C 0xd9 / 0xda), the offer
 /// (C→S 0xd3, 0xd4), Accept (0xd7) for gold and Cancel (0xd2).</summary>
-public class SalePoe2Tests
+[Collection(SharedState.Name)]
+public class SalePoe2Tests : RulesBeforeTheRecording
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly byte[] Goodbye = Convert.FromHexString("00A400");

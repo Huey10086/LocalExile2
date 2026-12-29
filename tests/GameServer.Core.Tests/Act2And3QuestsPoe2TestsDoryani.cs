@@ -7,6 +7,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The end of Act 3's story in the Black Chambers as one session: Doryani with his registered scripts, his mech, the
 /// conversations after the fight, and the character's next visit with the flags that were saved.</summary>
+// (BossTapers = false: these scenes count the life each hit leaves, or kill in one blow, within a fight's first six seconds; the taper has its own tests, BossSharedPoe2Tests.)
 public class Act2And3QuestsPoe2TestsDoryani
 {
     const string Human = "Metadata/Monsters/Doryani/DoryaniInThePast/DoryaniPast", Mech = "Metadata/Monsters/DoryaniMechSuit/DoryaniMech";
@@ -61,11 +62,11 @@ public class Act2And3QuestsPoe2TestsDoryani
                 monsters: [Boss(Human, 1, HumanLife, false), Boss(Mech, 2, MechLife, true)],
                 serverObjects: [Poe2ServerObjects.Of(DoryaniTalk, 210, 200), Poe2ServerObjects.Of(Alva, 211, 200)],
                 questFlags: flags, quests: Quests, area: BlackChambers, random: new Random(3), onQuestFlags: f => Saves.Add([.. f]))
-            { BossTable = Bosses, LaterActsTravel = true, OnBossKilled = Kills.Add };
+            { BossTapers = false, BossTable = Bosses, LaterActsTravel = true, OnBossKilled = Kills.Add };
             Session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
         }
 
-        public string[] Flags => [.. Session.QuestFlags.Where(f => !f.StartsWith("Visited-")).Order()];
+        public string[] Flags => [.. Session.QuestFlags.Where(f => !Poe2InstanceFlags.Gone.Contains(f) && !f.StartsWith("Visited-")).Order()];
         public bool MechAwake => !Session.IsDormant(1) && Session.MonsterLife(1) > 0;
 
         public void Until(Func<bool> done, double limit = 15)
@@ -165,7 +166,7 @@ public class Act2And3QuestsPoe2TestsDoryani
         visit.Leave();
         string[] all = [AlvaTalked, Defeated, DoryaniTalked, Seen];
         Assert.Equal(all, visit.Flags);
-        Assert.Equal(all, visit.Saves[^1].Where(f => !f.StartsWith("Visited-")).Order());
+        Assert.Equal(all, visit.Saves[^1].Where(f => !Poe2InstanceFlags.Gone.Contains(f) && !f.StartsWith("Visited-")).Order());
         saves = visit.Saves.Count;
         for (int again = 0; again < 2; again++)
         {

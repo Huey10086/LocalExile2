@@ -118,9 +118,9 @@ public class CheckpointTravelPoe2Tests
     [Fact]
     public void The_client_wire_ids_split_into_the_list_request_and_the_pick()
     {
-        // Wire 0x354 and 0x356 (build 26744644) are code 0x351 and 0x353; the pick is 4 bytes.
-        var messages = InstanceSessionPoe2.Split(Convert.FromHexString("035400" + "03560002" + "035400"), out int rest,
-            Poe2WireIds.Client055f);
+        // Wire 0x381 and 0x383 are code 0x351 and 0x353; the pick is 4 bytes.
+        var messages = InstanceSessionPoe2.Split(Convert.FromHexString("038100" + "03830002" + "038100"), out int rest,
+            Poe2WireIds.Client);
 
         Assert.Equal(["035100", "03530002", "035100"], messages.Select(Convert.ToHexString));
         Assert.Equal(10, rest);

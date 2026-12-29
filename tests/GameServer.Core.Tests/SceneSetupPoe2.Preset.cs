@@ -264,47 +264,6 @@ internal sealed partial class SceneSetupPoe2
             .Where(t => use.TypedOf(k)!.Maximum[t] > 0).Select(t => $"{t} {use.TypedOf(k)!.Minimum[t]:0}-{use.TypedOf(k)!.Maximum[t]:0}")));
     }
 
-    // What the character's skills have in the world now: kind, where, on which object, the seconds left (null: until it is
-    // taken away) and what is left of its count (a rod's chains, a tornado's arrows, a buff's stacks).
-    private List<object> Effects(double now)
-    {
-        var list = new List<object>();
-        void Add(string kind, uint on, (int X, int Y) at, double until, int left, (int X, int Y)? end = null) => list.Add(new
-        {
-            kind, on, x = at.X, y = at.Y, seconds = double.IsInfinity(until) ? (double?)null : Math.Round(until - now, 2), left, endX = end?.X, endY = end?.Y,
-        });
-        foreach (var r in it._rods) Add("rod", r.Id, r.Cell, r.Until, r.ChainsLeft);
-        if (it._mirage is { } mirage) Add("mirage", mirage.Id, mirage.Cell, mirage.Until, mirage.Shots);
-        foreach (var t in it._tornados) Add("tornado", t.Id, t.Cell, t.Until, t.HitsLeft);
-        foreach (var storm in it._spellStorms) Add(it.GemOf(storm.SkillId)?.Gem.Effect.Id ?? "storm", 0, storm.Centre(now), double.PositiveInfinity, 0);
-        // A fissure of Entangle: from where to where it grows, the time its last piece has left; 1 if it has become overgrown.
-        foreach (var f in it._vineFissures.Where(f => f.Pieces.Count > 0)) Add(it.GemOf(f.Skill)?.Gem.Effect.Id ?? "fissure", f.Index, f.Pieces[0].From, now + f.Pieces.Max(p => p.Left), f.Overgrew ? 1 : 0, f.Pieces[^1].To);
-        foreach (var f in it._forests) Add(InstanceSessionPoe2.ThrashingVinesEffect, 0, f.Centre, double.PositiveInfinity, 0);
-        foreach (var r in it._fireRunes) if (now >= r.From) Add("fire_rune", 0, r.At, r.Until, 0);
-        foreach (var s in it._sigils) Add("sigil", s.Id, s.Cell, s.Until, s.Stage);
-        foreach (var r in it._remnants) Add($"remnant_{r.Look.Kind}", 0, r.Cell, r.Until, 0);
-        foreach (var p in it._pillars) if (p.Until > now) Add("pillar", it.PlayerId, p.At, p.Until, 1);
-        // Counts of the player, no effects: what a rotation goes by and the client shows in its own places.
-        var here = it.Walk.Cell(now);
-        void Count(string kind, int left) { if (left > 0) Add(kind, it.PlayerId, here, double.PositiveInfinity, left); }
-        Count("rage", it._rage);
-        Count("empowered_attacks", it._empowered);
-        if (new[] { Poe2Equipment.MainRow(1), Poe2Equipment.OffRow(1) }.Any(row => it.Equipment[row].Items.Any())) Count("weapon_set", it._weaponSet + 1);
-        foreach (var (skill, way) in it._movedSince) Count("cells_to_move:" + it.GemOf(skill)?.Gem.Name, (int)Math.Ceiling(way.Least - (it.MovedBy(now) - way.From)));
-        for (int i = 0; i < it._monsters.Count; i++)
-            if (it._monsterLife[i] > 0)
-            {
-                foreach (var d in it.DebuffsOn(i, now)) Add(d.EffectId, it.MonsterId(i), it.MonsterCell(i, now), d.Until, 0);
-                // What the player sees as the shine of a primed enemy and as its lying down.
-                if (it.MonsterHeavyStunned(i, now)) Add("heavy_stunned", it.MonsterId(i), it.MonsterCell(i, now), double.PositiveInfinity, 1);
-                else if (it.MonsterPrimedForStun(i)) Add("primed_for_stun", it.MonsterId(i), it.MonsterCell(i, now), double.PositiveInfinity, 1);
-            }
-        foreach (var ((on, row), b) in it._buffs)
-            if (b.Ends > now && (on == it.PlayerId || it.MonsterSlot(on) is int m && it._monsterLife[m] > 0))
-                Add(it.Buffs.FindRow(row)?.Id ?? it._unknownBuffs.FirstOrDefault(u => u.Value == row).Key ?? row.ToString(), on, on == it.PlayerId ? it.Walk.Cell(now) : it.MonsterCell(it.MonsterSlot(on)!.Value, now), b.Ends, b.Stacks);
-        return list;
-    }
-
     // The character sheet as the server's own rules see it, to compare a preset with the tool it came from.
     private object Sheet(double now)
     {

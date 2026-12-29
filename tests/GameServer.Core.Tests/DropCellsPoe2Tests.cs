@@ -4,9 +4,64 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Each drop lies on a free, reachable cell of its own round the place (<see cref="Poe2DropCells"/>).</summary>
+/// <summary>Where drops lie (<see cref="Poe2DropCells"/>): together as recorded, or, switched off, each on a free, reachable cell of its own round
+/// the place.</summary>
+[Collection(SharedState.Name)]
 public class DropCellsPoe2Tests
 {
+    /// <summary>Game_POE2_DROP_ONE_CELL off for a test.</summary>
+    internal sealed class Scattered : IDisposable
+    {
+        public Scattered() => Poe2DropCells.OneCell = false;
+        public void Dispose() => Poe2DropCells.OneCell = true;
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1: 41 of 47 sources with two or more items.
+    [Fact]
+    public void A_kills_items_lie_on_one_cell_and_its_gold_as_far_from_it_as_recorded()
+    {
+        int items = 0, gold = 0;
+        for (int seed = 0; seed < 160; seed++)
+        {
+            var s = Killed(seed, (x, y) => x != 233, (230, 200));
+            foreach (var g in s.GroundItems.OrderBy(g => g.Key).Skip(1).Select(g => g.Value))
+                if (g.Item.TypeHash == Coin.Hash) { gold++; Assert.InRange(Far((g.GridX, g.GridY), (230, 200)), 0, Poe2DropCells.GoldRadius); Assert.True(g.GridX < 233); }
+                else { items++; Assert.Equal((230, 200), (g.GridX, g.GridY)); }
+        }
+        Assert.True(items > 20 && gold > 20, $"{items} items, {gold} heaps");
+    }
+
+    // Recorded there, 50 heaps: 11 on the items' cell, none at one cell, 12 beyond four.
+    [Fact]
+    public void Gold_lies_on_the_place_or_two_to_four_and_a_half_cells_off()
+    {
+        var far = Enumerable.Range(0, 2000).Select(n => (X: 100 + n * 37 % 911, Y: 100 + n * 53 % 877)).Select(p => Far(Poe2DropCells.Together(p, [true])[0], p)).ToList();
+        Assert.DoesNotContain(far, d => d is > 0 and < 2 or > Poe2DropCells.GoldRadius);
+        Assert.InRange(far.Count(d => d == 0) / 2000.0, 0.17, 0.27);        // 0.22
+        Assert.InRange(far.Count(d => d > 4) / 2000.0, 0.19, 0.29);         // 0.24
+        Assert.Equal((200, 200), Poe2DropCells.Together((200, 200), [true], (_, _) => false)[0]);
+    }
+
+    // Recorded there, seven of seven: the item lies there again as another object, and still can be had.
+    [Fact]
+    public void With_a_full_bag_the_item_falls_again_on_its_cell()
+    {
+        SavedItem[] full = [.. from x in Enumerable.Range(0, 12) from y in Enumerable.Range(0, 5) select new SavedItem(1, (byte)x, (byte)y, Wisdom.Hash, 40)];
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            random: new Random(1), items: full, itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom, [Coin.Id] = Coin });
+        s.DropFlight = true;
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        uint id = s.LayDown(Poe2Items.Create(Wisdom, 3), 205, 200);
+        List<byte[]> sent = [.. s.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + 205.ToString("X8") + 200.ToString("X8")), 1)];
+        for (double now = 1; now < 3; now += 0.05) sent.AddRange(s.Tick(now));
+        var (again, ground) = Assert.Single(s.GroundItems);
+        Assert.NotEqual(id, again);
+        Assert.Equal((205, 200, 3), (ground.GridX, ground.GridY, (int)ground.Item.StackSize));
+        int At(byte[] m) => sent.FindIndex(x => x.SequenceEqual(m));
+        Assert.InRange(At(InstanceSessionPoe2.InventoryFull()), 0, At(DropFlightPoe2Tests.Created(again, ground, falling: true)) - 1);
+        Assert.True(At(InstanceProtocolPoe2.RemoveObject(id)) > 0);
+    }
+
     static readonly (int X, int Y) Place = (200, 200);
 
     static double Far((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
@@ -94,6 +149,7 @@ public class DropCellsPoe2Tests
     [Fact]
     public void A_kills_items_and_gold_each_have_their_cell_and_the_place_changes_nothing_of_what_drops()
     {
+        using var scattered = new Scattered();
         int many = 0;
         for (int seed = 0; seed < 160; seed++)
         {
@@ -116,6 +172,7 @@ public class DropCellsPoe2Tests
     [Fact]
     public void A_drop_does_not_fall_on_what_lies_there()
     {
+        using var scattered = new Scattered();
         for (int seed = 0; seed < 20; seed++)
         {
             var s = Killed(seed, null, (230, 200), (232, 203));

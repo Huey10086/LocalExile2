@@ -42,7 +42,7 @@ public class MonsterNpcPoe2Tests
         Assert.True(o.IsNpc);
         Assert.Equal(1, o.SharedTimers);
         // Preload has an index on 1.0 only; SectorEvents is before it, after ControlZone.
-        bool built = GameServer.Core.Protocol.Poe2Build.Is100;
+        bool built = true;
         Assert.Equal(built, o.ComponentIndex("Preload") >= 0);
         Assert.Equal(18, o.ComponentIndex("SectorEvents"));
         Assert.Equal(12, o.ComponentIndex("StateMachine"));
@@ -56,13 +56,13 @@ public class MonsterNpcPoe2Tests
         var o = Placed([]);
         byte[] blob = o.Blob();
         // The base list up to Functions as MonsterObjectPoe2 writes a normal monster without skills on the player's team.
-        var monster = new MonsterObjectPoe2(1330, 1544, 90, MonsterObjectPoe2.BaseComponents, Model: o.Model, Team: 0).Blob();
+        var monster = new MonsterObjectPoe2(1330, 1544, 90, MonsterObjectPoe2.BaseComponents, Model: o.Model, Team: 0) { CorpseUnusable = true }.Blob();   // an NPC cannot die
         Assert.Equal(monster[..^1], blob[..(monster.Length - 1)]);
         // Then StateMachine (4 states, 1 timer), NPC, Transitionable 1, MinimapIcon, InteractionAction; ControlZone,
         // SectorEvents and Preload write nothing; the tasks byte.
         var rest = new BlobWriter().U8(4).U8(1);
         foreach (int v in new[] { 1, 0, 0, 0 }) rest.CompactI(v).U8(0x02);
-        rest.U32(0).U8(0).U8(1).U8(0xff).U8(1).U8(0x02).U8(Poe2Build.Is101 ? (byte)1 : (byte)0).U8(0);
+        rest.U32(0).U8(0).U8(1).U8(0xff).U8(1).U8(0x02).U8((byte)1).U8(0);
         Assert.Equal(rest.ToArray(), blob[(monster.Length - 1)..]);
     }
 

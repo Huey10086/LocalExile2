@@ -71,9 +71,9 @@ public class TownPortalPoe2Tests
     {
         var session = Session("PortalBytes" + Guid.NewGuid());
         var action = Assert.Single(session.Handle(Create, 1));
-        // 0x1c8, the player, header, flags 0x0408, from (200, 200), target (200, 200), skill 0x20009759, sequence 0x8001, 00.
+        // 0x1c8, the player, header, flags 0x8408, from (200, 200), target (200, 200), skill 0x20009759, sequence 0x8001, 00.
         string cell = Convert.ToHexString(Compact(200));
-        Assert.Equal("01C8" + session.PlayerId.ToString("X8") + "00000000" + "00" + "0000" + "0408"
+        Assert.Equal("01C8" + session.PlayerId.ToString("X8") + "00000000" + "00" + "0000" + "8408"
             + cell + cell + cell + cell + "20009759" + "8001" + "00", Convert.ToHexString(action));
     }
 
@@ -110,13 +110,9 @@ public class TownPortalPoe2Tests
     {
         var blob = new PortalObjectPoe2(10, 20, PortalObjectPoe2.PlayerPortal).Blob();
         Assert.Equal("02" + "00" + "0A000000" + "14000000" + "00000000" + "0000" + "000000"   // flags, base data, Positioned
-            + (GameServer.Core.Protocol.Poe2Build.Is100
-                // 1.0: Animated, then StateMachine with portal, map_device_index, map_device_large, is_interactable, portal_state
-                // and the comment after it (the client's sixth state)
-                ? "00" + "0600" + Convert.ToHexString([.. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2, .. Compact(1), 2, .. Compact(2), 2,
-                    .. Compact(0), 2])
-                : "0400" + Convert.ToHexString([.. Compact(1), 2, .. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2]) + "00")
-            + "01" + "01" + "02" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(blob));   // Portal, Transitionable, MinimapIcon, InteractionAction, tasks
+            + ("00" + "0600" + Convert.ToHexString([.. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2, .. Compact(1), 2, .. Compact(2), 2,
+                    .. Compact(0), 2]))
+            + "01" + "01" + "02" + "01" + "00", Convert.ToHexString(blob));   // Portal, Transitionable, MinimapIcon, InteractionAction, tasks
     }
 
     static byte[] Compact(int v)
@@ -141,14 +137,33 @@ public class TownPortalPoe2Tests
         var opened = Run(session, 2.5, 3.4);
         var create = Assert.Single(opened, m => Is(m, InstanceProtocolPoe2.CreateObjectId));
         Assert.Equal(PortalType, BinaryPrimitives.ReadUInt32BigEndian(create.AsSpan(13)));
-        var lists = opened.Where(m => Is(m, TownPortalPoe2.ListId)).ToList();
-        Assert.Equal(2, lists.Count);   // after the create, and once more
-        Assert.True(opened.IndexOf(create) < opened.IndexOf(lists[0]));
-        Assert.Equal(TownPortalPoe2.List([new(ObjectOf(create), Camp, who)]), lists[0]);
+        var list = Assert.Single(opened, m => Is(m, TownPortalPoe2.ListId));
+        Assert.True(opened.IndexOf(create) < opened.IndexOf(list));
+        Assert.Equal(TownPortalPoe2.List([new(ObjectOf(create), Camp, who)]), list);
 
         var open = Poe2TownPortals.Of(who)!;
         Assert.Equal(new Poe2TownPortals.Open(Clearfell, 7, 203, 200, Camp), open);
         Assert.Equal((ObjectOf(create), 203, 200, Camp), session.TownPortal);
+    }
+
+    // In the same read as the create it would be lost.
+    [Fact]
+    public void The_list_goes_into_the_clients_frame_behind_the_create()
+    {
+        var session = Session("PortalFrame" + Guid.NewGuid());
+        var clock = new Poe2FrameClock(1);
+        session.FramesReach = () => clock.WorldEnd;
+        session.Handle(Create, 1);
+        double created = double.NaN, listed = double.NaN;
+        for (double t = 1.033; t < 4; t += 0.033)
+        {
+            double begins = clock.WorldEnd;
+            var sent = session.Tick(t);
+            clock.End(t);
+            if (sent.Any(m => Is(m, InstanceProtocolPoe2.CreateObjectId))) created = begins;
+            if (sent.Any(m => Is(m, TownPortalPoe2.ListId))) listed = begins;
+        }
+        Assert.InRange(listed - created, 0.03, 0.04);
     }
 
     [Fact]
@@ -575,9 +590,7 @@ public class TownPortalPoe2Tests
             session.Handle(Convert.FromHexString("006C0000"), died + 3);
             Assert.True(session.PlayerLife > 0);
             Assert.Null(session.TownPortal);
-            Assert.Equal(2, Scrolls());
-            session.Handle(Use(), died + 3.1);
-            Assert.Equal(1, Scrolls());
+            Assert.Equal(2, Scrolls());                                               // the area is loaded again: this session ends
         }
         Assert.True(deaths > 0);
     }

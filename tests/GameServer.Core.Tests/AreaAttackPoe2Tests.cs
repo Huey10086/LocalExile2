@@ -18,9 +18,7 @@ public class AreaAttackPoe2Tests
     // second at 150 % (radius 18).
     static readonly Poe2Gems.Gem RollingSlam = new("Metadata/Items/Gems/SkillGemRollingSlam", 589, "Rolling Slam", 984173153, 440, 204, 1,
         Poe2Gems.SkillKind, 1, 100, 0, 0, new Poe2Gems.Effect(175, "RollingSlamPlayer", 840600159, "rolling_slam", "Rolling Slam"),
-        // Radii of 2 units (1.84 cells, InstanceSessionPoe2.AreaCells) keep the geometry below; the real gem's 14 / 18 are
-        // about 13 / 17 cells since the radius units were settled (skills merge).
-        [new Poe2Gems.Level(1, 6113, [7797, 7837, 7877], new Poe2Gems.Combat(1000, 20, [new(-2500, 2), new(5000, 2)]))]);
+        [new Poe2Gems.Level(1, 6113, [7797, 7837, 7877], new Poe2Gems.Combat(1000, 20, [new(-2500, 14), new(5000, 18)]))]);
     static readonly Poe2Gems Table = new([RollingSlam], []);
 
     // The Warrior, unarmed (2–8 damage, 606 ms, reach 8), at (200, 200) with Rolling Slam in slot 0, and zombies of 100
@@ -46,12 +44,12 @@ public class AreaAttackPoe2Tests
     [Fact]
     public void Rolling_slam_at_the_ground_slams_twice_and_carries_the_player()
     {
-        var session = InWorld((203, 200), (208, 200), (200, 210));
+        var session = InWorld((203, 200), (221, 200), (200, 230));
 
         Assert.Equal(["01C8"], Ids(session.Handle(UseAt(SlamId, 8, 0), 0)));
 
-        // 1606 ms in all: the first slam at a third, around (201, 200) with 3.3 cells; the second at two thirds,
-        // around (206, 200) with 3.7 cells.
+        // 1606 ms in all: the first slam at a third, around (201, 200) with 14 cells; the second at two thirds,
+        // around (206, 200) with 18 cells; both and the zombies' own size.
         Assert.DoesNotContain("01CF", Ids(session.Tick(0.5)));
         Assert.Contains("01CF", Ids(session.Tick(0.6)));
         Assert.InRange(session.MonsterLife(0), 94, 98);                  // 75 %: 2–6
@@ -285,12 +283,12 @@ public class AreaAttackPoe2Tests
     public void A_gamepad_attacks_where_the_player_stands_instead_of_running_to_its_far_aim()
     {
         var session = WithClip();
-        Assert.Equal(Protocol.Poe2Build.Is101 ? 0x0440 : 0x0401, Flags(session.Handle(PadUseAt(SlamId, 0, 80), 0)[0]));
-        Assert.Equal(0x0400, Flags(WithClip().Handle(UseAt(SlamId, 0, 80), 0)[0]));
+        Assert.Equal(0x8440, Flags(session.Handle(PadUseAt(SlamId, 0, 80), 0)[0]));
+        Assert.Equal(0x8400, Flags(WithClip().Handle(UseAt(SlamId, 0, 80), 0)[0]));
 
         // A basic attack stays too, and strikes what is within the weapon's reach (8 cells) on the way.
         session = InWorld((206, 200), (212, 200));
-        Assert.Equal(Protocol.Poe2Build.Is101 ? 0x0440 : 0x0401, Flags(session.Handle(PadUseAt(Poe2StartingSkills.PunchId, 60, 0, 1), 0)[0]));
+        Assert.Equal(0x8440, Flags(session.Handle(PadUseAt(Poe2StartingSkills.PunchId, 60, 0, 1), 0)[0]));
         session.Tick(0.4);
         Assert.Equal((200, 200), session.Walk.Cell(0.4));
         Assert.InRange(session.MonsterLife(0), 92, 98);

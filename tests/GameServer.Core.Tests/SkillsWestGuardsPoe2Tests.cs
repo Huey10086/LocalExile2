@@ -14,7 +14,7 @@ public class SkillsWestGuardsPoe2Tests
         Seismic = "SeismicCryPlayer", Prowess = "GladiatorsProwessPlayer", Perforate = "PerforatePlayer", Cyclone = "CyclonePlayer", Vortex = "BladeVortexPlayer";
     const int Much = 1_000_000_000;
 
-    static double Cells(double tenths) => tenths * 10 / 10.87;
+    static double Cells(double tenths) => tenths;     // a unit of radius is a cell, a metre 10
 
     // How much of an enemy counts beside its middle.
     static double Body
@@ -134,6 +134,7 @@ public class SkillsWestGuardsPoe2Tests
     {
         if (!Ready) return;
         var s = Fight(Howl, level, [Still(208, 200, Much)], CharacterClass.Druid, others: ["SummonSkeletalWarriorsPlayer", "FuriousSlamPlayer"]);
+        SceneSetup.SecondTalisman(s, 0, 0.05);     // the howl is the wolf's, Furious Slam the bear's
         s.GroundEffectsEnabled = true;
         s.BonusSpirit = 1000;
         Use(s, 0.1, 2, 5, slot: 1);
@@ -390,21 +391,29 @@ public class SkillsWestGuardsPoe2Tests
         double share = 1 + Gem(Prowess).At(level)!.Combat!.Sets!.First(x => x.Set == 1).Multiplier / 10_000.0;
         string sword = Base(Gem(Prowess).Weapons![0]);
         int reach = (int)(Cells(15) + Body);
-        foreach (bool parried in new[] { true, false })
+        // She glides up to the enemy; the circle of 200 units (18 cells) her swords swing in may hold the neighbour too: the burst is what it
+        // loses more when the enemy was Parried.
+        double unparried = 0;
+        foreach (bool parried in new[] { false, true })
         {
-            var s = Fight(Prowess, level, [Still(210, 200, Much), Still(210 + reach - 1, 200, Much), Still(210, 200 + reach + 4, Much)], CharacterClass.Duelist, [sword, sword]);
+            var s = Fight(Prowess, level, [Still(216, 200, Much), Still(216 + reach - 1, 200, Much), Still(216 + reach + 4, 200, Much)], CharacterClass.Duelist, [sword, sword]);
             s.BonusPlayerStats["damage_+%"] = 99_900;
             s.BonusPlayerStats["critical_strike_chance_+%"] = -100;
             if (parried) WornStats.Call(s, "ParryMonster", 0, 0.9, 0u, 30.0);
-            s.Handle(PresetWorldPoe2.UseOn(Slot(), s.MonsterId(0), 210, 200), 1);
+            s.Handle(PresetWorldPoe2.UseOn(Slot(), s.MonsterId(0), 216, 200), 1);
             s.Handle(Release, 1.02);
             var losses = Losses(s, 1.03, 4, 3);
             Assert.Contains(losses, l => l.I == 0);
             Assert.DoesNotContain(losses, l => l.I == 2);
             var beside = losses.Where(l => l.I == 1).ToList();
-            Assert.Equal(parried, beside.Count > 0);
-            if (!parried) continue;
-            Assert.InRange(beside[0].Loss, WeaponMean(sword) * share * 0.6, WeaponMean(sword) * share * 1.4);
+            if (!parried)
+            {
+                Assert.True(beside.Count <= 1);
+                unparried = beside.Sum(l => l.Loss);
+                Assert.False(s.HasBuff(s.MonsterId(1), "bleeding", losses.First(l => l.I == 0).At + 0.1));
+                continue;
+            }
+            Assert.InRange(beside[0].Loss - unparried, WeaponMean(sword) * share * 0.6, WeaponMean(sword) * share * 1.4);
             Assert.True(s.HasBuff(s.MonsterId(1), "bleeding", beside[0].At + 0.1));
         }
     }
@@ -751,7 +760,7 @@ public class SkillsWestGuardsPoe2Tests
     public void After_the_channel_its_end_holds_the_player_up(string effect, int level, double speed, double share, bool two)
     {
         if (!Ready) return;
-        if (effect == Cyclone) share = ClientNumbers.By(share, 0);      // client 1.0.1 took the end off Cyclone's channel
+        if (effect == Cyclone) share = 0;      // client 1.0.1 took the end off Cyclone's channel
         string weapon = two ? Base(Gem(effect).Weapons![0]) : Blade(effect);
         var s = Held(effect, level, two ? [weapon, weapon] : [weapon]);
         double stroke = PresetWorldPoe2.Items[weapon].Weapon!.AttackMs / 1000.0 / speed;

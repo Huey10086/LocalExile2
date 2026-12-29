@@ -98,8 +98,14 @@ static class SkillsEastWorldPoe2
     {
         var gem = Gem(effects[0]);
         if (Resisted is { } r) monsters = [.. monsters.Select(m => Resisting(m, r))];
-        // A skill for every weapon goes with a spear here.
+        // A skill for every weapon goes with a spear here, and one that asks for a shield alone with a shield beside it.
         int[] hands = effects.Select(e => SkillsWestWorldPoe2.Hands(Gem(e))).FirstOrDefault(h => h.Length > 0) ?? [17];
+        string shield = "";
+        if (hands.Length == 1 && !PresetWorldPoe2.Items.Values.Any(t => t.Wieldable == hands[0] && t.Weapon is not null))
+        {
+            shield = " + " + PresetWorldPoe2.Items.Values.Where(t => t.Wieldable == hands[0] && t.Id.Contains("/Four") && Item.CanSerialize(t.Components)).OrderBy(t => t.Row).First().Id;
+            hands = [17];
+        }
         int wield = hands[0];
         var @class = wield switch { 6 => CharacterClass.Ranger, 17 => CharacterClass.Huntress, 18 => CharacterClass.Mercenary, _ => CharacterClass.Monk };
         var s = PresetWorldPoe2.Bare(PresetWorldPoe2.Gems, @class, [.. effects.Select((e, slot) => new SavedGem(Gem(e).Hash, level, slot)),
@@ -107,7 +113,7 @@ static class SkillsEastWorldPoe2
             .. (support?.Split('+') ?? []).Select((id, n) => new SavedGem(PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == id).Hash, 1, 0, n + 1))], monsters, Dice(seed));
         s.PlayerClips = PresetWorldPoe2.Clips;
         s.GroundEffectsEnabled = true;
-        s.Arrange("wear", 0.01, string.Join(" + ", hands.Select(Best)));
+        s.Arrange("wear", 0.01, string.Join(" + ", hands.Select(Best)) + shield);
         s.Arrange("mana", 0.01, "on");
         if (Resisted is not null) { s.BonusPlayerStats["critical_strike_chance_+%"] = -100; s.CombatRules = true; }
         return s;
@@ -140,7 +146,8 @@ static class SkillsEastWorldPoe2
     /// <summary>Each loss of life of a monster, by frame.</summary>
     public sealed record Loss(double At, int Monster, int Life);
 
-    public static List<Loss> Use(InstanceSessionPoe2 s, double at, double until, int? target = null, int x = 10, int y = 0, int monsters = 0, Action<double>? each = null, uint? skill = null)
+    public static List<Loss> Use(InstanceSessionPoe2 s, double at, double until, int? target = null, int x = 10, int y = 0, int monsters = 0, Action<double>? each = null, uint? skill = null,
+        Func<bool>? enough = null)
     {
         var lost = new List<Loss>();
         var lives = Enumerable.Range(0, monsters).Select(i => (int)s.MonsterLife(i)).ToArray();
@@ -154,6 +161,7 @@ static class SkillsEastWorldPoe2
             each?.Invoke(t);
             for (int i = 0; i < monsters; i++)
                 if ((int)s.MonsterLife(i) is var left && left != lives[i]) { lost.Add(new(t, i, lives[i] - left)); lives[i] = left; }
+            if (enough?.Invoke() == true) break;
         }
         return lost;
     }

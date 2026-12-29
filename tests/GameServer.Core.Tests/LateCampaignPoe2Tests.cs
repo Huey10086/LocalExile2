@@ -52,6 +52,26 @@ public class LateCampaignPoe2Tests
         }
     }
 
+    // His row has a TalkDialogue (1064), and such talks are said (recorded of ten others on the official server, 28 Dec, 1.0.1).
+    [Fact]
+    public void The_Hooded_Ones_words_before_the_cocoon_start_by_themselves_and_end_with_Continue()
+    {
+        const string seen = "A6HoodedOneFirstDreamSeen";
+        var row = new NpcTalk(0, "Quests", Excludes: [seen], Start: [seen], Finish: seen, Script: "triggerer.FinishNPCChat(); DirtyStateMachine();", Voiced: true, Text: "");
+        var npc = Poe2ServerObjects.Of(Type(Poe2QuestObjects.HoodedMentorCocoon, Npc), 210, 200) with { Talks = new Dictionary<int, NpcTalk> { [0] = row } };
+        var s = Session([], [npc], []);
+        s.Handle(AreaGenerated, 0);
+        s.Tick(0);
+        s.Handle(Click(s.ServerObjectId(0)), 0.1);
+        s.Handle(InstanceCombatPoe2Tests.Release, 0.1);
+        var sent = new List<string>();
+        for (double t = 0.1; t < 3; t += 0.05) sent.AddRange(s.Tick(t).Select(Convert.ToHexString));
+        Assert.Contains(Convert.ToHexString(InstanceNpcsPoe2.Talk(s.ServerObjectId(0), 0)), sent);
+        var ended = s.Handle(Convert.FromHexString("00A400"), 3).Select(Convert.ToHexString).ToList();
+        Assert.Contains(Convert.ToHexString(InstanceNpcsPoe2.Talk(0)), ended);
+        Assert.Contains(seen, s.QuestFlags);
+    }
+
     [Fact]
     public void The_Sea_Gates_lever_opens_the_gate_once_Magnus_is_dead()
     {

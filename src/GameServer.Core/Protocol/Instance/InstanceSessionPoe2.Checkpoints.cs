@@ -27,11 +27,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// keeps them with the area instance until the next login (<see cref="World.Poe2LitCheckpoints"/>); nothing is saved.</item>
 /// <item>Travel (<see cref="CheckpointTravel"/>; the client's own mechanism, PORTING-POE2.md wave 86, "The client's
 /// checkpoint travel"): the server keeps the client's list of the area's destinations, the activated waypoint (number 0)
-/// and each lit checkpoint (its position among the area's checkpoints + 1), S→C wire 0x355
-/// (<see cref="InstanceCheckpointsPoe2.List"/>): on entering, when it changes, and when the client asks (C→S wire 0x354).
+/// and each lit checkpoint (its position among the area's checkpoints + 1), S→C wire 0x382
+/// (<see cref="InstanceCheckpointsPoe2.List"/>): on entering, when it changes, and when the client asks (C→S wire 0x381).
 /// A click on a lit checkpoint walks up to it and opens the area map (S→C 0x98 kind 0x2a,
 /// <see cref="InstanceCheckpointsPoe2.OpenMap"/>) with that checkpoint as "You are here"; the map's nodes are the list. A
-/// node clicked sends C→S wire 0x356 with its number; standing at a lit checkpoint, the server puts the player beside the
+/// node clicked sends C→S wire 0x383 with its number; standing at a lit checkpoint, the server puts the player beside the
 /// destination (S→C 0x1dd) and makes a checkpoint the current one.</item>
 /// <item>Each checkpoint blocks the server's walk estimate over its footprint (<see cref="CheckpointFootprint"/>), as the
 /// .ot's Positioned (<c>object_size = 2</c>, <c>blocking = true</c>) makes the client's walk stop there.</item>
@@ -305,7 +305,7 @@ public sealed partial class InstanceSessionPoe2
         yield return DestinationList();
     }
 
-    // C→S wire 0x354 (the list asked for) and 0x356 (a node of the area map picked): the answer, or null for any other
+    // C→S wire 0x381 (the list asked for) and 0x383 (a node of the area map picked): the answer, or null for any other
     // message.
     private IReadOnlyList<byte[]>? HandleCheckpointMessage(ReadOnlySpan<byte> message, double now)
     {

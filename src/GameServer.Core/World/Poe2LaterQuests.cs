@@ -221,6 +221,8 @@ public static class Poe2LaterQuests
         ["BlankTattoo4Held"] = ["HallsOfDeadContinueForward"],
         ["A4Tattoo4Used"] = ["Tattoo4Used"],
         ["UltimatumQuestKeyHeld"] = ["UltimatumKeyHeldBefore"],
+        // Recorded in one message with it (28 Dec 2026, 1.0.1).
+        ["ConquerorsReforgingHammerHeld"] = ["ConquerorsReforgingHammerHeldBefore"],
         // QuestStates 456 "Use the runed Verisium spikes to free Freya Hartlin" follows her talk about them, which sets the first. Ours.
         ["ImposterWomanShoutAboutSpikesSeen"] = ["Act4FreyaSpokenToWithRuneSpikes"],
         // The Cradle: a player who meets Essie before the ceremony has ended has passed its step. Act5CradleTransferSeen, which

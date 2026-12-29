@@ -144,11 +144,21 @@ public static class Poe2Areas
 
     /// <summary>Where only one of several ways to an area is taken: the cell of the one to keep. The camp has three gates to
     /// Clearfell, but the server draws none, and walking into the north or south one looks like walking through a wall
-    /// (live 2026-11-29); the east one (seed 1) is kept. The capture's gate nearest the cell is taken.</summary>
+    /// (live 2026-11-29); the east one (seed 1) is kept. The capture's gate nearest the cell is taken. With <see cref="AllGates"/>
+    /// it is only the gate one arrives at.</summary>
     static readonly Dictionary<(string Area, string Destination), (int X, int Y)> MainExit = new()
     {
         [("G1_town", "G1_2")] = (453, 284),
     };
+
+    /// <summary>All three gates of the camp lead to Clearfell, as in all 31 visits recorded on the official server (27 and 28 Dec, 1.0.1; she left by
+    /// the north one twice). At which one she arrives from Clearfell was not recorded. <c>Game_POE2_ALL_TOWN_GATES=0</c>: the east one only.</summary>
+    public static bool AllGates { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ALL_TOWN_GATES") != "0";
+
+    /// <summary>Clearfell Encampment has no exit to the Riverbank: in all 31 visits recorded on the official server (27 and 28 Dec, 1.0.1)
+    /// its exits were the three gates only. She still arrives from there, at the room's "entrance1" (Gateway Poe2Spawn; recorded
+    /// (143, 369), twice). <c>Game_POE2_NO_WAY_TO_RIVERBANK=0</c>: the exit, for which the client shows no name, as until then.</summary>
+    public static bool NoWayBackToRiverbank { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_NO_WAY_TO_RIVERBANK") != "0";
 
     /// <summary>How far an exit's "entranceK" point can be (<see cref="Exits"/>): 14–32 cells in the camps of Acts 1 and 3.</summary>
     public const int EntrancePointReach = 40;
@@ -304,16 +314,27 @@ public static class Poe2Areas
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
             // There it is the connection's, as the caravan's exits have it (Poe2Travel.CaravanDoors), where the line names one.
             exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? EntranceIndex(o.Way) - 1 ?? exits.Count : null,
-                Rotation: o.Rotation, Model: o.Model, OpenFlag: o.OpenFlag, Way: o.Way, OpenedBy: o.OpenedBy)
-                { Height = o.Height, Pose = o.Pose });
+                Rotation: o.Rotation, Model: o.Model, OpenFlag: o.OpenFlag, Way: o.Way, OpenedBy: o.OpenedBy) { Height = o.Height, Pose = o.Pose, Type = o.Type });
         }
         // The client's exit index stays the one it had among all the ways out, the unused ones included.
+        if (NoWayBackToRiverbank && area.Id == "G1_town" && ById("G1_1") is { } riverbank)
+            foreach (var back in exits.Where(e => e.DestinationHash16 == riverbank.Hash).ToList())
+            {
+                exits.Remove(back);
+                notes.Add($"exit to G1_1 at ({back.GridX}, {back.GridY}): the official town has none, not created");
+            }
         foreach (var ((areaId, destination), (x, y)) in MainExit)
         {
             if (areaId != area.Id || ById(destination) is not { } to) continue;
             var ways = exits.Where(e => e.DestinationHash16 == to.Hash).ToList();
             if (ways.Count < 2) continue;
             var kept = ways.MinBy(e => Math.Max(Math.Abs(e.GridX - x), Math.Abs(e.GridY - y)))!;
+            if (AllGates)
+            {
+                exits.Remove(kept);
+                exits.Insert(0, kept);
+                continue;
+            }
             foreach (var unused in ways.Where(e => e != kept))
             {
                 exits.Remove(unused);

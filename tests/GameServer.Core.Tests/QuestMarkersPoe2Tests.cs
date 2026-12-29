@@ -73,7 +73,7 @@ public class QuestMarkersPoe2Tests
         Assert.All(Poe2QuestMarkers.All, m => Assert.False(string.IsNullOrWhiteSpace(m.Evidence)));
         Assert.Equal(80, Poe2QuestMarkers.Of(Volcanic)!.Radius);      // the marker's own client ProximityTrigger
         Assert.Equal(50, Poe2QuestMarkers.Of(InTree)!.Radius);        // the Hooded One's title-card trigger
-        Assert.Equal(Poe2QuestMarkers.TitleCardRadius, Poe2QuestMarkers.Of(Tomb)!.Radius);
+        Assert.Equal(55, Poe2QuestMarkers.Of(Tomb)!.Radius);
         Assert.Equal(["BitterGuyTombNearby"], Poe2QuestMarkers.Of(Tomb.ToUpperInvariant())!.Sets);
         Assert.Null(Poe2QuestMarkers.Of("Metadata/MiscellaneousObjects/Checkpoint"));
     }
@@ -91,7 +91,7 @@ public class QuestMarkersPoe2Tests
         var triggers = Poe2QuestMarkers.Triggers(placed).ToList();
 
         Assert.Equal(3, triggers.Count);
-        Assert.Equal((1380, 449, 50), (triggers[0].X, triggers[0].Y, triggers[0].Radius));
+        Assert.Equal((1380, 449, 55), (triggers[0].X, triggers[0].Y, triggers[0].Radius));
         Assert.Equal(["BitterGuyTombNearby"], triggers[0].Sets);
         Assert.Equal(["GrimTangleRootsSeen"], triggers[1].Sets);
         Assert.Contains("GrimTangleRootsUnblocked", triggers[1].Excludes);

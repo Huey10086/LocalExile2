@@ -6,7 +6,8 @@ namespace GameServer.Core.Tests;
 
 /// <summary>The PoE2 vendors' stock by vendor, the gamble, the refresh at a level up and the disenchant (PORTING-POE2.md,
 /// wave 71). Fixed seeds throughout.</summary>
-public class VendorsPoe2Tests
+[Collection(SharedState.Name)]
+public class VendorsPoe2Tests : RulesBeforeTheRecording
 {
     static Poe2Items.ItemType Gear(string id, int row, string cls, int drop, int gold, bool weapon = false) =>
         new(id, row, id[(id.LastIndexOf('/') + 1)..], (uint)(0x1000 + row), 1, 1, drop, (ushort)row, ["Base", "Mods"],
@@ -122,7 +123,7 @@ public class VendorsPoe2Tests
 
         // ClientStrings GambleTabNameWeapons to GambleTabNameAugments: rows 9001 to 9005 on 1.0, where 8994 to 8998 are the
         // Freeze, Electrocute and Pin buildup's texts and two of the gamepad's.
-        uint first = Poe2Build.Is100 ? 9001u : 8994u;
+        uint first = 9001u;
         Assert.Equal([(uint?)first, first + 1, first + 2, first + 3, first + 4], tabs.Select(t => t.ClientString));
         Assert.Equal(["Weapons", "Armour", "Off-Hands", "Jewellery", "Augments"], tabs.Select(t => t.Name));
         string Short(Poe2Shops.Offer o) => o.TypeId[(o.TypeId.LastIndexOf('/') + 5)..^"Gamble".Length];

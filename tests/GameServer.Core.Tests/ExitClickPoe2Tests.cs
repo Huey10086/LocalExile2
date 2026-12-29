@@ -26,7 +26,7 @@ public class ExitClickPoe2Tests
     }
 
     // Object size 5 + 13, the target's size less one, and in 1.0 the player's 4.
-    static int Range => 22 + (Protocol.Poe2Build.Is100 ? 4 : 0);
+    static int Range => 22 + 4;
 
     static byte[] Move(int dx, int dy) => (dx, dy) switch
     {
@@ -78,7 +78,7 @@ public class ExitClickPoe2Tests
         var exit = Exit();
         var s = Session((At.X - 60, At.Y), exits: [exit]);
 
-        var started = InstanceSkillsPoe2.ActionStarted(s.PlayerId, At.X - 60, At.Y, At.X, At.Y, InstanceNpcsPoe2.InteractSkillId, 0x0408, 0x1001, 0x8001);
+        var started = InstanceSkillsPoe2.ActionStarted(s.PlayerId, At.X - 60, At.Y, At.X, At.Y, InstanceNpcsPoe2.InteractSkillId, 0x8408, 0x1001, 0x8001);
         Assert.Equal([started], s.Handle(Click(), 0));
 
         var (left, cells) = Run(s, 10);

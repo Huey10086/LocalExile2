@@ -238,7 +238,7 @@ public class GemLevelStatsPoe2Tests
     public void The_stats_for_all_and_elemental_skills_are_known_by_name()
     {
         var stats = Poe2GemLevelStats.Of(Tables);
-        if (Poe2Build.Is101) Assert.Equal((0x3770u, 0x4f57u), (stats.Key("all_skill_gem_level_+"), stats.Key("elemental_skill_gem_level_+")));
+        Assert.Equal((0x3770u, 0x4f57u), (stats.Key("all_skill_gem_level_+"), stats.Key("elemental_skill_gem_level_+")));
         Assert.True(stats.Raises("all_skill_gem_level_+", [Sword]));
         Assert.True(stats.Raises("elemental_skill_gem_level_+", [Spell, Fire]));
         Assert.False(stats.Raises("elemental_skill_gem_level_+", [Spell, Chaos]));

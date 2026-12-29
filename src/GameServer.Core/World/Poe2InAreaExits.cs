@@ -27,6 +27,8 @@ public static class Poe2InAreaExits
         public float? Height { get; init; }
         /// <inheritdoc cref="Height"/>
         public Poe2Pose? Pose { get; init; }
+        /// <summary>The transition's object type.</summary>
+        public string? Type { get; init; }
 
         public override string ToString() =>
             $"{Tag}: ({X}, {Y}) {Path.GetFileName(Room)} → ({ToX}, {ToY}) {Path.GetFileName(ToRoom)}";
@@ -44,7 +46,7 @@ public static class Poe2InAreaExits
     {
         var ends = objects.Where(o => o.Target is not null && o.Room is not null && Poe2Areas.IsExit(o))
             .DistinctBy(o => (o.X, o.Y, o.Target))
-            .Select(o => new End(o.Way!, o.X, o.Y, o.Target!.Value.X, o.Target.Value.Y, o.Room!, "telepad", o.Rotation, o.Model, o.OpenFlag, o.OpenedBy)).ToList();
+            .Select(o => new End(o.Way!, o.X, o.Y, o.Target!.Value.X, o.Target.Value.Y, o.Room!, "telepad", o.Rotation, o.Model, o.OpenFlag, o.OpenedBy) { Type = o.Type }).ToList();
         var tagged = objects.Where(o => o.Way is null)
             .Where(o => TransitionTypes.Contains(o.Type) && o.Room is not null && roomTags.TryGetValue(o.Room, out var t) && IsWayTag(t))
             .Select(o => (Object: o, Tag: roomTags[o.Room!])).ToList();
@@ -57,8 +59,8 @@ public static class Poe2InAreaExits
                 continue;
             }
             var (a, b) = (two[0], two[1]);
-            ends.Add(new(a.Tag, a.Object.X, a.Object.Y, b.Object.X, b.Object.Y, a.Object.Room!, b.Object.Room!, a.Object.Rotation, a.Object.Model) { Height = a.Object.Height, Pose = a.Object.Pose });
-            ends.Add(new(b.Tag, b.Object.X, b.Object.Y, a.Object.X, a.Object.Y, b.Object.Room!, a.Object.Room!, b.Object.Rotation, b.Object.Model) { Height = b.Object.Height, Pose = b.Object.Pose });
+            ends.Add(new(a.Tag, a.Object.X, a.Object.Y, b.Object.X, b.Object.Y, a.Object.Room!, b.Object.Room!, a.Object.Rotation, a.Object.Model) { Height = a.Object.Height, Pose = a.Object.Pose, Type = a.Object.Type });
+            ends.Add(new(b.Tag, b.Object.X, b.Object.Y, a.Object.X, a.Object.Y, b.Object.Room!, a.Object.Room!, b.Object.Rotation, b.Object.Model) { Height = b.Object.Height, Pose = b.Object.Pose, Type = b.Object.Type });
         }
         return ends;
     }
@@ -68,5 +70,5 @@ public static class Poe2InAreaExits
     /// (<see cref="AreaTransitionObjectPoe2.Index"/>); no connection is theirs, so 0.</summary>
     public static IEnumerable<AreaTransitionObjectPoe2> Exits(Poe2Areas.Area area, IEnumerable<End> ends) =>
         ends.Select(e => new AreaTransitionObjectPoe2(e.X, e.Y, area.Hash, Index: area.Town ? 0 : null, Rotation: e.Rotation,
-            Model: e.Model, InAreaTarget: (e.ToX, e.ToY), OpenFlag: e.OpenFlag, OpenedBy: e.OpenedBy) { Height = e.Height, Pose = e.Pose });
+            Model: e.Model, InAreaTarget: (e.ToX, e.ToY), OpenFlag: e.OpenFlag, OpenedBy: e.OpenedBy) { Height = e.Height, Pose = e.Pose, Type = e.Type });
 }

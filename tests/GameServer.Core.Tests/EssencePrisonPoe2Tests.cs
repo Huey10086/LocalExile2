@@ -33,7 +33,7 @@ public sealed class EssencePrisonPoe2Tests
         var s = new InstanceSessionPoe2(new PlayerObjectPoe2(225, 200, Life: 1_000_000, Skills: Poe2StartingSkills.For(row, null)), random: new Random(3),
             monsters: Poe2MonsterRarity.Apply(Mods.Value, made, _ => 0, [MonsterRarity.Rare], new Random(2)), itemTypes: PresetWorldPoe2.Items, gemTable: PresetWorldPoe2.Gems,
             mods: PresetWorldPoe2.Mods, questFlags: flags, levelStarts: [.. Enumerable.Range(0, 100).Select(l => (uint)l * 40_000_000)],
-            serverObjects: [.. prisons.Select(p => Poe2EssencePrisons.ObjectOf(Table.Value, p, emptied.Contains(p.Number))!)])
+            serverObjects: [.. prisons.SelectMany(p => Poe2EssencePrisons.SmallOf(Table.Value, p, emptied.Contains(p.Number)).Prepend(Poe2EssencePrisons.ObjectOf(Table.Value, p, emptied.Contains(p.Number))!))])
         { EssencePrisons = prisons, OnPrisonEmptied = n => emptied.Add(n) };
         entered = [.. s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds)];
         return s;
@@ -161,13 +161,13 @@ public sealed class EssencePrisonPoe2Tests
             var sent = entered.ToList();
             int monster = sent.FindIndex(m => Created(m, id)), stone = sent.FindIndex(m => Created(m, crystal));
             byte[] link = InstanceGealPoe2.SetValues(crystal, ("monster", InstanceGealPoe2.Value.Object(id)));
-            int linked = sent.FindIndex(m => m.SequenceEqual(link));
+            int linked = sent.FindIndex(m => AtFramesEndPoe2.Same(m, link));
             Assert.True(monster < stone && stone < linked, $"{monster} {stone} {linked}");
             Assert.Equal((0x1234, id), (s.ServerObject(0).Monolith!.Variety, s.ServerObject(0).Monolith!.MonsterId));
             Assert.Contains(Convert.ToHexString(s.ServerObject(0).Monolith!.Data()), Convert.ToHexString(sent[stone]));
             var o = s.CurrentObject(rare);
             Assert.Equal(MonsterRarity.Rare, o.Rarity);
-            Assert.EndsWith(Convert.ToHexString((o with { GridX = 230, GridY = 200, ExtraStats = [.. o.ExtraStats, (0x365, 1), (GameServer.Core.Protocol.Poe2Build.Stat(0x126e), 1)] }).Blob()), Convert.ToHexString(sent[monster]));
+            Assert.EndsWith(Convert.ToHexString((o with { GridX = 230, GridY = 200, ExtraStats = [.. o.ExtraStats, (0x365, 1), (0x126fu, 1)] }).Blob()), Convert.ToHexString(sent[monster]));
             Assert.True(s.IsDormant(rare));
 
             double now = 0;
@@ -180,10 +180,84 @@ public sealed class EssencePrisonPoe2Tests
             }
             Assert.Equal(4, Awake(s));
             Assert.DoesNotContain(later, m => Created(m, id));
-            Assert.Contains(later, m => m.SequenceEqual(InstanceCombatPoe2.StatsUpdate(id, [(0x365, 0), (GameServer.Core.Protocol.Poe2Build.Stat(0x126e), 0)])));
+            Assert.Contains(later, m => m.SequenceEqual(InstanceCombatPoe2.StatsUpdate(id, [(0x365, 0), (0x126fu, 0)])));
             Assert.All(Enumerable.Range(0, 4).Where(k => k != rare), k => Assert.Single(later, m => Created(m, s.MonsterId(k))));
         }
         finally { Poe2EssencePrisons.NamesEnabled = was; }
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1, once (a Lesser Essence of Ice): the helper in the breaking's frame, its trigger 3.41 s later, two orbs 40 to 45
+    // cells round it half a second apart, thirty shots out of the first 0.86 s after it came; all over with the rare's death, but the orbs.
+    [Fact]
+    public void A_cold_essence_brings_its_helper_with_orbs_and_a_nova()
+    {
+        if (!Ready) return;
+        var kits = Poe2MonsterSkills.Load(PresetWorldPoe2.Table("monster-skills.json"));
+        var helper = Assert.Single(Poe2ModHelper.OfEssences(["MonsterLesserEssenceModCold1"], 12, Varieties.Value, kits));
+        Assert.Empty(Poe2ModHelper.OfEssences(["MonsterLesserEssenceModFire1"], 12, Varieties.Value, kits));
+        var pack = Varieties.Value.Values.Where(v => MonsterObjectPoe2.CanSerialize(v.Components) && v.AttackEffect >= 0).OrderBy(v => v.Id, StringComparer.Ordinal).First().Id;
+        var rare = Poe2MonsterRarity.Apply(Mods.Value, [.. Poe2Monsters.InArea([new(pack, null, null, 230, 200, 0)], Varieties.Value, 12, Levels.Value, [])], _ => 0, [MonsterRarity.Rare], new Random(2))
+            .Select(m => m with { Dormant = true, EssencePrison = 0, Helpers = [helper], Object = m.Object with { Life = 1_000_000 } }).ToList();
+        var prisons = OfRoom();
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(225, 200, Life: 1_000_000, Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior), null)), random: new Random(3),
+            monsters: rare, serverObjects: [Poe2EssencePrisons.ObjectOf(Table.Value, prisons[0], false)!]) { EssencePrisons = prisons };
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        double now = 0;
+        for (int click = 0; click < 2; click++) { s.Handle(Click(s.ServerObjectId(0), 230, 200), now); Run(s, ref now, 1.5); }
+        static uint Id(byte[] m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2));
+        static int Code(byte[] m) => m[0] << 8 | m[1];
+        static uint TypeOf(byte[] m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13));
+        uint ghost = InstanceEntities.ObjectTypeHash(helper.Monster.TypePath), orb = InstanceEntities.ObjectTypeHash(helper.Orbs!.Orb.Type);
+        double broke = now;
+        List<(double At, byte[] M)> all = [.. s.Handle(Click(s.ServerObjectId(0), 230, 200), now).Select(m => (0.0, m))];
+        for (; now < broke + 6.3; now += InstanceSessionPoe2.FrameMs / 1000.0) all.AddRange(s.Tick(now).Select(m => (now - broke, m)));
+        var came = Assert.Single(all, x => Code(x.M) == InstanceProtocolPoe2.CreateObjectId && TypeOf(x.M) == ghost);
+        var woke = all.First(x => Code(x.M) == InstanceProtocolPoe2.CreateObjectId && Id(x.M) == s.MonsterId(0));
+        Assert.Equal(woke.At, came.At);
+        uint id = Id(came.M);
+        Assert.InRange(all.Count(x => Code(x.M) == InstanceMovementPoe2.TeleportId && Id(x.M) == id), 150, 195);       // every frame
+        var acts = all.Where(x => Code(x.M) == InstanceSkillsPoe2.TriggeredActionId && Id(x.M) == id).ToList();
+        uint Skill(byte[] m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13));
+        Assert.Equal([helper.Orbs.TriggerId, helper.Orbs.SpawnId, helper.Orbs.SpawnId, helper.Orbs.NovaId, helper.Orbs.NovaId], acts.Select(x => Skill(x.M)));
+        double[] times = [3.41, 3.44, 3.94, 4.30, 4.80];
+        Assert.All(acts.Zip(times), x => Assert.InRange(x.First.At - came.At, x.Second - 0.05, x.Second + 0.08));
+        var orbs = all.Where(x => Code(x.M) == InstanceProtocolPoe2.CreateObjectId && TypeOf(x.M) == orb).ToList();
+        Assert.Equal(2, orbs.Count);
+        Assert.True(orbs.All(x => x.M.Length - 18 == 50 - 11), string.Join(" ", orbs.Select(x => Convert.ToHexString(x.M))));       // recorded: 50 bytes; 11 are taken for a script variable's
+        Assert.Equal(2, all.Count(x => Code(x.M) == ChestObjectPoe2.ClipId && Id(x.M) == Id(orbs[0].M) && x.M[13] == 0));
+
+        // The rare's death takes the helper with it.
+        s.Arrange("killall", now);
+        Run(s, ref now, 1);
+        Assert.Equal(0, s.ModHelperCount);
+    }
+
+    // Recorded on the official server, 28 Dec, 1.0.1, once: the small crystal's creation has 50 bytes; ours has 39, as the 11 bytes of the
+    // script variable "monster" (in the recording part of the creation, seen in the big one's bytes) go out here in a message of their own.
+    // Its monster stands in it, and each click cracks it on the same tick as the big one, until all are free where they stood.
+    [Fact]
+    public void The_small_crystals_hold_the_others_and_crack_with_the_big_one()
+    {
+        if (!Ready || !Table.Value.Objects.ContainsKey(Poe2EssencePrisons.SmallPath)) return;
+        var stood = Enumerable.Range(0, 4).Select(n => (238 + 2 * n, 206)).ToList();
+        var s = World([.. OfRoom().Select(p => p with { Small = stood })], [], 0x1234, out var entered);
+        var small = Enumerable.Range(1, 4).ToList();
+        Assert.All(small, i => Assert.Equal(Poe2EssencePrisons.SmallPath, s.ServerObject(i).TypePath));
+        Assert.All(small, i => Assert.Equal(50 - 11, s.ServerObject(i).Blob().Length));
+        // The rare one's own cell has a crystal here too, without a monster: the Gateway makes none there.
+        var held = small.Where(i => s.ServerObject(i).Monolith!.MonsterId != 0).ToList();
+        Assert.Equal(3, held.Count);
+        Assert.Equal(4, Enumerable.Range(0, 4).Count(k => entered.Any(m => (m[0] << 8 | m[1]) == InstanceProtocolPoe2.CreateObjectId
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == s.MonsterId(k))));
+        double now = 0;
+        for (int stage = 2; stage <= 4; stage++)
+        {
+            Assert.Equal(0, Awake(s));
+            s.Handle(Click(s.ServerObjectId(0), 230, 200), now);
+            Run(s, ref now, 1.5);
+            Assert.All(small.Append(0), i => Assert.Equal(stage, s.ServerObject(i).TransitionState));
+        }
+        Assert.Equal(4, Awake(s));
     }
 
     [Fact]

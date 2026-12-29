@@ -607,6 +607,18 @@ public class Act2And3QuestsPoe2Tests
         Assert.True(Poe2NpcTargets.Clickable(won.ServerObjects[1]));
     }
 
+    // Before, he stood there from Rudja's death on; his talk there hid him in the Mine, and his cage could not be finished any more.
+    [Theory, InlineData("RisuCaravan"), InlineData("RisuCouncil")]
+    public void Risu_is_in_the_caravan_only_once_he_was_freed(string place)
+    {
+        var he = Poe2ServerObjects.Of(new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act2/" + place, NpcComponents), 10, 10);
+        Assert.False(he.Present(new HashSet<string> { "RudjaFoundryDefeated" }));
+        Assert.True(he.Present(new HashSet<string> { "RudjaFoundryDefeated", Poe2QuestObjects.RisuFreed }));
+        // A save that has his talk there without the one at the cage.
+        Assert.Contains(Poe2QuestObjects.RisuFreed, Poe2QuestTriggers.Implied(new HashSet<string> { "RudjaFoundryDefeated", "DefectorQuestGiveSeen" }));
+        Assert.DoesNotContain(Poe2QuestObjects.RisuFreed, Poe2QuestTriggers.Implied(new HashSet<string> { "RudjaFoundryDefeated" }));
+    }
+
     [Theory]
     [InlineData("Water", "MentorG3WaterLevelSeen", "MakeTimePortalVisible")]
     [InlineData("NearTimePortal", "MakeTimePortalVisible", "TimePortalEntered")]

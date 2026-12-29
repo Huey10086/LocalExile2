@@ -10,7 +10,7 @@ public class ArcticHowlPoe2Tests
 {
     const int Life = 4000;         // its freeze threshold too, without the variety's poise in the test data
 
-    static bool Ready => PresetWorldPoe2.Ready && Protocol.Poe2Build.Is100
+    static bool Ready => PresetWorldPoe2.Ready
         && Howl is { } howl && howl.At(20)?.Combat?.Sets?[0].Stats?.ContainsKey("wolf_warcry_empowered_attack_cold_damage_min_per_5_power_up_to_cap") == true;
 
     static Poe2Gems.Gem? Howl => PresetWorldPoe2.Gems.Gems.FirstOrDefault(g => g.Name == "Arctic Howl" && g.Kind == Poe2Gems.SkillKind);
@@ -27,6 +27,7 @@ public class ArcticHowlPoe2Tests
         s.StunBar = s.GroundEffectsEnabled = true;
         s.Arrange("wear", 0.01, PresetWorldPoe2.Items.Values.Where(t => t.Wieldable == 26 && Poe2Items.IsGearBase(t) && Item.CanSerialize(t.Components))
             .OrderBy(t => t.DropLevel).ThenBy(t => t.Row).First().Id);
+        SceneSetup.SecondTalisman(s, 0, 0.01);     // the howl is the wolf's, Furious Slam the bear's
         s.Arrange("mana", 0.01, "on");
         return s;
     }
