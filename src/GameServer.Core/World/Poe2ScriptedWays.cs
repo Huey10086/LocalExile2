@@ -30,6 +30,14 @@ public static class Poe2ScriptedWays
         [BeastArenaDoor] = "open", [SluiceLever] = "lever_pulled",
     };
 
+    /// <summary>The ways out, by area and destination, that lie wholly in a room's <c>hide_teleports</c> sector, each with the boss of
+    /// that arena. 1_13/Rooms/Unique/exit_manor_*.arm (three): the sector reaches past the exit, the ground ends before both. On the
+    /// boss's death the client deletes the sector (BossBase.ot, arena_sector_destruction).</summary>
+    public static readonly IReadOnlyDictionary<(string Area, string Destination), string> HiddenInArena = new Dictionary<(string, string), string>
+    {
+        [("G1_13_2", "G1_14")] = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner",
+    };
+
     /// <summary>What opens a way: a quest flag, or (<paramref name="By"/>) this object's use or this monster variety's death
     /// in the same instance.</summary>
     /// <param name="Sets">Quest flags that taking the way sets.</param>

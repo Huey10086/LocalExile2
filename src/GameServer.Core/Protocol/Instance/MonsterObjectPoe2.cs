@@ -131,9 +131,10 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     public IReadOnlyList<int>? StateValues { get; init; }
 
     /// <summary>The states the server set (<see cref="WithState"/>), the only ones sent with flag 0x02. Any other goes
-    /// with flag 0, for which the StateMachine reader (0x141e3f4a0) takes the type's .ot default: BossBase's
-    /// <c>arena_sector_id = 1</c>, <c>am_final_boss_in_fight = 1</c>, <c>bb_visible = 1</c> ... (they were all sent as a
-    /// set 0 once any state was set).</summary>
+    /// with flag 0, for which the StateMachine readers (1.0.1: 0x142118720, the update's 0x142118290) take the type's .ot
+    /// default only where a test of that state passes (slot +0x18 of the object at +0x18), and else the value sent, a 0. At
+    /// least one of <c>arena_sector_id</c> and <c>am_final_boss_in_fight</c> was such a 0 (live 2026-12-29): a script sends
+    /// what must not be 0 (<see cref="BossScriptPoe2.FixedStates"/>).</summary>
     public IReadOnlySet<int> ServerSet { get; init; } = new HashSet<int>();
 
     /// <summary>A shared state's value by its .ot name (0 when not set), or null when the type has no such state.</summary>

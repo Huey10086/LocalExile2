@@ -1238,6 +1238,9 @@ public static partial class Act1BossScripts
 
     public static BossScriptPoe2 ExecutionerScript => new()
     {
+        // BossBase.ot, Life on_death: with these at 1 the client deletes the arena's hide_teleports sector, and the gate to the Manor
+        // shows. Sent unset (0) it did not, on two kills; set, the gate had its name and was clicked (live 2026-12-29).
+        FixedStates = [("arena_sector_id", 1), ("am_final_boss_in_fight", 1)],
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 2 },
         Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
         Adds = [(ExecutionerMinionAxe, 6), (ExecutionerMinionCrossbow, 4)],

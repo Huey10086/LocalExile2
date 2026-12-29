@@ -372,6 +372,31 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
         Assert.Contains(seen, c => Math.Max(Math.Abs(c.X - decree.X), Math.Abs(c.Y - decree.Y)) <= InstanceSessionPoe2.TalkReach);
     }
 
+    // Its room hides the gate to the Manor from the client up to the last cell of the ground (InstanceSessionPoe2.ArenaExits.cs).
+    [LocalWorldTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(19)]
+    public void Ogham_Villages_gate_to_the_Manor_is_walked_into(uint seed)
+    {
+        var (village, manor) = (Poe2Areas.ById("G1_13_2")!, Poe2Areas.ById("G1_14")!);
+        var layout = ServerLevelsPoe2.From(bundles.Generate(village.Id, seed));
+        var walkable = layout.Walkable!;
+        var (exits, _) = Program.Poe2Layout("local-test", village.Hash, seed, layout);
+        var gate = Assert.Single(exits, e => e.ArenaBoss is not null);
+        Assert.Equal((manor.Hash, Act1BossScripts.Executioner), (gate.DestinationHash16, gate.ArenaBoss));
+
+        var step = InstanceSessionPoe2.ExitTrigger(gate.GridX, gate.GridY, walkable);
+        int From((int X, int Y) c) => Math.Max(Math.Abs(c.X - step.X), Math.Abs(c.Y - step.Y));
+        Assert.True(walkable(step.X, step.Y));
+        // Who comes back from the Manor arrives outside its reach, and walks from there into it.
+        var start = Poe2Areas.Arrival(manor.Hash, exits, layout.Objects!, walkable,
+            [.. layout.Points.Select(p => new Poe2Bosses.RoomPoint(p.Name, p.X, p.Y, p.Angle, p.Room))]);
+        Assert.NotNull(start);
+        Assert.InRange(From(start.Value), InstanceSessionPoe2.ArenaExitReach + 1, 40);
+        output.WriteLine($"gate ({gate.GridX}, {gate.GridY}), taken round {step}, arrival {start}");
+    }
+
     [LocalWorldFact]
     public async Task Ogham_Manors_elevator_and_the_bosses_rooms()
     {

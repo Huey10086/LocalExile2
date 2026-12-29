@@ -11784,7 +11784,19 @@ in `scripts/re/poe2` still carry the older addresses.
     stands in a sector named `hide_teleports` (name hash `0xb149`); if so, `0x14190a180` hides all its area transitions.
     `boss.arm` lays that sector over the arena. The same objects are drawn at the top and not in the arena (live). The
     server creates the lift up all the same; the town portal leads out of the arena. No message that lifts the rule, for
-    example after the fight, was found.
+    example after the fight, was found. In 1.0.1 (build 27643583) the check is `0x1418deb10`, run as a player enters or
+    leaves a sector (`0x1418df770`, `0x1418df7c0`) and when a transition is made (`0x1418debb0`).
+  - *Ogham Village's gate to the Manor has the same rule, and nothing else leads on.* Its three rooms
+    (`1_13/Rooms/Unique/exit_manor_01.arm`, `_01_nocrop`, `_02`) lay `hide_teleports` over the Executioner's arena and
+    past the exit; the ground ends 1 or 2 cells before the exit, so the player never stands outside it there. No other
+    exit room of Act 1 does this. `BossBase.ot` says how it ends: `on_death` and `on_spawned_dead`, with
+    `am_final_boss_in_fight` 1, trigger the bracket `arena_sector_destruction`, which deletes the sector
+    `arena_sector_id` names. Both states went out unset, as 0, and after two kills the gate had no name. Sent as set
+    (`BossScriptPoe2.FixedStates`), it had its name after the next kill and was clicked (live 2026-12-29). On a later
+    visit to the instance the boss is not placed, so the server takes the exit when the player walks into the gate
+    (`Poe2ScriptedWays.HiddenInArena`, `ArenaExitTick`; the 10 cells are ours). The official server probably places
+    the dead body there, which `on_spawned_dead` is for; not tried. Other bosses still send both states as 0; in a
+    fight of several bosses only the last may have `am_final_boss_in_fight` 1.
 
 **To check live.**
 1. `Game_POE2_CHECKPOINT_CURRENT=1`, Clearfell: activate two checkpoints; the log shows `0x2f9`, then `0x6b`; the
@@ -13184,8 +13196,10 @@ trigger; BossBase's Actor has `leveled_starting_effects = "CTS1BossFightStart"`,
 `bb_visible`, and the checkpoint state `dead` ("saved to the character checkpoint"). Its Render has
 `hide_mini_life_bar = true`, Monster `is_boss = true`, Stats `set_additional_life_scaling_index = 6` (BossLifeScalingPerLevel).
 The server sets these with the StateMachine component update (`0x2f9`, the creation layout; flag 0x02 only on the
-states the server set, flag 0 on the others so the reader `0x141e3f4a0` keeps the .ot default: `arena_sector_id = 1`,
-`am_final_boss_in_fight = 1`, `bb_visible = 1` were all sent as a set 0 before 2026-12-01): `boss_life_bar` 1 and
+states the server set, flag 0 on the others. For those the readers (1.0.1: `0x142118720` at the creation, `0x142118290` in
+the update) take the .ot default only where a test of the state passes, the call of slot `+0x18` of the object at `+0x18`,
+not traced; else the value sent stays, a 0. So it did for `arena_sector_id` or `am_final_boss_in_fight`, see the gate to
+Ogham Manor above): `boss_life_bar` 1 and
 `first_aggro` 1 when the fight starts, `door_type` when the script has one, `dead` 1 at the death. **A reset hides the bar
 with `disable_life_bar` 1** (`on_state_disable_life_bar_1` → `SetStaticLifeBarVisibilty( False )`): BossBase.ot has no
 handler for `boss_life_bar` 0, so the bar stayed on screen after the player's death (live 2026-12-01, Beira); the next
