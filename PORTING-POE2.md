@@ -12415,15 +12415,52 @@ Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders
   tile files Clearfell's and the Grelwood's captured generations use under the names that match their .tdt. The walk-map
   recorder hooks room lines only, so tile chests come with the generator's objects (`Poe2Chests.FromLevel` takes any
   `Poe2Areas.PlacedObject` list, `Poe2Chests.InArea` also the generator's rooms).
-- *Scattered by the server (ours).* No table ties chests to areas: WorldAreas, MonsterPacks, Environments have no such
-  column, `SpawnAdditionalChestsOrClusters` is stat-driven (maps), and the woods' `.ddt` doodad tables and Clearfell's
-  rooms hold no chest. The pools (`Poe2Chests.Pools`): Act 1's outdoor areas (G1_2, G1_4–G1_7) get the mossy chests and
-  trunks (one in five their `MagicAndRare` twin: magic 70 %, rare 30 %), and the MossyBoulders and FigurineGreen clusters;
-  one chest per 100 000 walkable cells (at most 8) and one cluster per 40 000 (at most 16), on open ground 40 cells from
+- *Scattered by the server.* The kinds are the client's own, area by area ("The kinds of an area" below). How many there
+  are is ours: one chest per 100 000 walkable cells (at most 8), one in five its `MagicAndRare` twin (magic 70 %,
+  rare 30 %) where the area does not name the twins itself, and one cluster per 40 000 (at most 16), on open ground 40 cells from
   the arrival and the exits and 20 from each other, clear of the monsters and server objects. Clearfell (520 562
   walkable cells) gets 5 chests and 13 clusters. The cells are those of the level that is served, a capture's or a generated one's
   (until 2026-12-26 a capture's only, so a generated level had none). The first entry's list is kept for the instance
   (`Program.Poe2InstanceChests`): rolled again it would differ, as the arrival and the monsters do.
+
+**The kinds of an area (2026-12-29, 1.0.1; the earlier "no table ties chests to areas" was wrong).** No `.datc64` table does,
+but a terrain file does: `WorldAreas.Topologies` → the graph's `MasterFile` → the `ChestData` line of that `master.tsi` →
+a `.cht`. There are 312 in the bundles. Each lists Chests and ChestClusters rows with weights, and every name in them is a row
+of one of the two tables. All graphs of an Act 1 area lead to one file; the Riverbank (G1_1), the camp and the world map have
+none. `chests.py` writes them as `areas` in `chests.json`, for Act 1 (`G1_`) only, and `Poe2Chests` scatters by them. A
+`chests.json` without `areas` keeps the pool of before (`Poe2Chests.Pools`: the seven mossy chests, MossyBoulders and
+FigurineGreen in G1_2 and G1_4–G1_7), so the file has to be written again to get them.
+
+Kinds and weights as served, and what seeds 1 / 2 / 3 hold in all. "Own" are the chests the rooms and tiles place. "Before" and
+"now" are scattered chests + single breakables, clusters included, counted without the arrival, the exits and the monsters to
+keep clear of:
+
+| Area | `Gallows/Act1/…/chests.cht` | Chests (weight of the line) | Breakables beside them (weight) | Own | Before | Now |
+|---|---|---|---|---|---|---|
+| G1_2 | 1_2 | 2 seven mossy; 2 MuddyChest1–2; 1 EzomyteChest_05–06 | 1 EzomytePots | 1/1/1 | 41/46/43 | 27/33/32 |
+| G1_3 | 1_3 | 8 MudBones01–03; 4 MuddyChest1–2 | none | 12/12/12 | 0/0/0 | 1/1/2 |
+| G1_4 | 1_4 | 3 ForestCache01–03; 1 EzomyteChest_01–04; 1 four mossy twins | 5 EzomyteStatueGreen6, 8–11; 3 ForestBoulder1–6; 3 FigurineGreen; 2 MossyBoulders | 2/2/2 | 48/55/58 | 30/32/51 |
+| G1_5 | 1_5 | 6 RedvaleChest4, 15, 16, 18, 22; 5 EzomyteChest_01–04 | 5 EzomytePots; 3 MossyBoulders | 10/10/10 | 51/42/45 | 44/39/44 |
+| G1_6 | 1_6 | 1 four mossy | 1 MossyBoulders | 36/30/32 | 25/27/23 | 17/16/17 |
+| G1_7 | 1_7 | 1 GraveyardChest1–3 | 1 GraveyardDungeonUrns | 7/7/6 | 42/56/45 | 90/103/95 |
+| G1_8 | 1_8 | 1 MausoleumChest1–3 | 1 GraveyardDungeonUrns | 1/1/1 | 0/0/0 | 51/55/57 |
+| G1_9 | 1_9 | 1 GraveyardChest1–3; 2 GraveyardDungeonChest1 | 1 GraveyardDungeonUrns | 5/6/12 | 0/0/0 | 24/25/24 |
+| G1_10 | 1_4a | 1 four mossy and their twins | 1 MossyBoulders | 15/15/23 | 0/0/0 | 6/3/5 |
+| G1_11 | 1_11 | 1 PictChest1–2, TwigChest1–2 | 1 EzomyteStatueGreen6, 8–11; 5 FigurineGreen; 2 MossyBoulders | 0/0/0 | 0/0/0 | 63/49/58 |
+| G1_12 | 1_12 | 1 EzomyteChest_04, ForestCache03–04; 1 four mossy twins; 3 CarverTribeWickerBasket01–03 | EzomytePots, off | 29/41/23 | 0/0/0 | 3/3/3 |
+| G1_13_1 | 1_13_1 | 10 GenericBarrel_01; 4 seven mossy | 10 EzomytePots | 0/0/0 | 0/0/0 | 54/62/55 |
+| G1_13_2 | 1_13 | 10 GenericBarrel_01; 4 seven mossy | 10 EzomytePots | 21/12/16 | 0/0/0 | 56/58/52 |
+| G1_14 | 1_14 | 15 ManorChest1–4; 8 ManorChest5_1–5_2: not scattered | 1 ManorUrns; 2 ManorBottles | 0/0/0 | 0/0/0 | 60/54/63 |
+| G1_15 | 1_15 | as G1_14: not scattered | 1 ManorUrns; 2 ManorBottles | 1/1/1 | 0/0/0 | 69/56/52 |
+
+- *Read from the files, not from a program.* The client keeps the `.cht`'s name (`0x142404bf0`, the master reader's callback) and has
+  no reader for it. That a line's weight is shared by its kinds, that a later list goes with the clusters, and that the header's first two numbers belong to
+  the chests and the clusters is a reading. Of the 30 files whose second number is 0, 19 list no cluster; of the 282 others, 34.
+- *The densities stay ours.* The first two numbers run from 0 to 1 (Clearfell 0.025 and 0.01, the Mausoleum 0.5 and 0.5), so they are no count, and
+  nothing found says per what. Two or three more numbers follow, 0 to 100 (0.01 0.1 0 60): unknown.
+- *Left out.* The lists for a named ground (Clearfell's `WoodsTrim`, the Cemetery's `FirePots`, the farmlands' `ScarecrowChest_01`), because the
+  level does not say which ground that is. The files of rooms with a master of their own (`1_7_subarea`, G1_9's `Necropolis`). Ogham Manor's
+  chests, which are walls (`closesGround`): the server closes the ground under the level's own chests only.
 
 **The flow (the click as the NPCs', medium confidence; the open itself unverified).**
 - A click is C→S `0x1a5` with the interaction `0x2000C266` and the chest as target (as an NPC's or a ground item's):

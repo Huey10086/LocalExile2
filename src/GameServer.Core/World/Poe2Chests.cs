@@ -14,11 +14,10 @@ namespace GameServer.Core.World;
 /// tiles hold a few more as .tmd records (the Grim Tangle's boulders, the canopy's wicker baskets and Ezomyte chests),
 /// which the capture does not record (it hooks room lines only) and the generator will give
 /// (<see cref="FromLevel"/>).</item>
-/// <item><b>Scattered by the server</b>: no table ties a chest or a ChestClusters row to an area (WorldAreas, MonsterPacks
-/// and Environments have no such column; the woods' .ddt doodad tables hold no chest), so the real server picks them
-/// itself. Ours (<see cref="Scatter"/>): the area's <see cref="Pools"/>, one chest per <see cref="CellsPerChest"/> and
-/// one breakable cluster per <see cref="CellsPerCluster"/> walkable cells, on open ground away from the arrival and the
-/// exits.</item>
+/// <item><b>Scattered by the server</b> (<see cref="Scatter"/>): the kinds are the client's, from the .cht that the master
+/// file of the area's graphs names (<see cref="Table.Areas"/>, Act 1). How many there are is ours, as the unit of that file's numbers is
+/// not known: one chest per <see cref="CellsPerChest"/> and one breakable cluster per <see cref="CellsPerCluster"/> walkable cells, on open ground
+/// away from the arrival and the exits.</item>
 /// </list>
 /// </summary>
 public static class Poe2Chests
@@ -55,12 +54,17 @@ public static class Poe2Chests
     /// <summary>A ChestClusters row: between Min and Max of its chests (by weight, equal without), within Spread cells.</summary>
     public sealed record Cluster(string Id, string[] Chests, int[]? Weights = null, int Min = 1, int Max = 1, int Spread = 8);
 
-    public sealed record Table(IReadOnlyDictionary<string, ChestType> Types, IReadOnlyDictionary<string, Cluster> Clusters)
+    /// <summary>An area's scattered kinds as chests.py reads them from its .cht (<paramref name="Source"/>), with their weights.</summary>
+    public sealed record AreaKinds(string Id, string[] Chests, int[] ChestWeights, string[] Clusters, int[] ClusterWeights, string? Source = null);
+
+    /// <summary>The chests.json: <paramref name="Areas"/> is null in a file written before 2026-12-29 (<see cref="Pools"/> then).</summary>
+    public sealed record Table(IReadOnlyDictionary<string, ChestType> Types, IReadOnlyDictionary<string, Cluster> Clusters,
+        IReadOnlyDictionary<string, Pool>? Areas = null)
     {
         public static readonly Table Empty = new(new Dictionary<string, ChestType>(), new Dictionary<string, Cluster>());
     }
 
-    sealed record File_(ChestType[] Types, Cluster[] Clusters);
+    sealed record File_(ChestType[] Types, Cluster[] Clusters, AreaKinds[]? Areas = null);
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -69,12 +73,13 @@ public static class Poe2Chests
     {
         if (!File.Exists(path)) return Table.Empty;
         var f = JsonSerializer.Deserialize<File_>(File.ReadAllText(path), JsonOptions);
-        return f is null ? Table.Empty : Parse(f.Types, f.Clusters);
+        return f is null ? Table.Empty : Parse(f.Types, f.Clusters, f.Areas);
     }
 
-    public static Table Parse(IEnumerable<ChestType> types, IEnumerable<Cluster> clusters) => new(
+    public static Table Parse(IEnumerable<ChestType> types, IEnumerable<Cluster> clusters, IEnumerable<AreaKinds>? areas = null) => new(
         types.GroupBy(t => t.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase),
-        clusters.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First()));
+        clusters.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First()),
+        areas?.ToDictionary(a => a.Id, a => new Pool(a.Chests, a.Clusters, a.ChestWeights, a.ClusterWeights)));
 
     /// <summary>The chest of a type at a cell: its model the placed one when given, else the type's.</summary>
     public static ChestObjectPoe2 Of(ChestType type, int x, int y, float rotation = 0, string? model = null, byte rarity = 0) =>
@@ -146,18 +151,20 @@ public static class Poe2Chests
     /// <summary>A room of the generated level (cells), to scatter in: the generator's .arm rooms when it gives them.</summary>
     public sealed record Room(int X, int Y, int Width, int Height);
 
-    /// <summary>An area's scatter pool (ours): the chests clicked open, and the breakable clusters.</summary>
-    public sealed record Pool(IReadOnlyList<string> Chests, IReadOnlyList<string> Clusters);
+    /// <summary>An area's scatter pool: the chests, and the breakable clusters (a ChestClusters row, or a chest type that stands alone), equally
+    /// likely without weights.</summary>
+    public sealed record Pool(IReadOnlyList<string> Chests, IReadOnlyList<string> Clusters,
+        IReadOnlyList<int>? ChestWeights = null, IReadOnlyList<int>? ClusterWeights = null);
 
     /// <summary>The Act 1 outdoor pool: the mossy chests and trunks (their *MagicAndRare twins one time in five), the
-    /// mossy boulders and the green Ezomyte figurines (ChestClusters MossyBoulders, FigurineGreen). Ours: no table names
-    /// what spawns where.</summary>
+    /// mossy boulders and the green Ezomyte figurines (ChestClusters MossyBoulders, FigurineGreen). Ours, for a chests.json
+    /// without the areas' own kinds.</summary>
     public static readonly Pool Woods = new(
         ["Metadata/Chests/MossyChest11", "Metadata/Chests/MossyChest13", "Metadata/Chests/MossyChest14", "Metadata/Chests/MossyChest17",
          "Metadata/Chests/MossyChest20", "Metadata/Chests/MossyChest21", "Metadata/Chests/MossyChest26"],
         ["MossyBoulders", "FigurineGreen"]);
 
-    /// <summary>The pools by WorldAreas Id (towns and areas not listed get no scattered chests).</summary>
+    /// <summary>The pools by WorldAreas Id without <see cref="Table.Areas"/> (areas not listed get no scattered chests).</summary>
     public static readonly IReadOnlyDictionary<string, Pool> Pools = new Dictionary<string, Pool>
     {
         ["G1_2"] = Woods, ["G1_4"] = Woods, ["G1_5"] = Woods, ["G1_6"] = Woods, ["G1_7"] = Woods,
@@ -169,12 +176,13 @@ public static class Poe2Chests
     /// <summary>How far a scattered chest stays from the arrival and the exits, and from another one (cells).</summary>
     public const int ClearOfArrival = 40, ClearOfChests = 20;
 
-    /// <summary>The chance (percent) of a scattered chest being its *MagicAndRare twin (ours).</summary>
+    /// <summary>The chance (percent) of a scattered chest being its *MagicAndRare twin (ours), where the area's kinds do not name the twin themselves.</summary>
     public const int MagicTwinPercent = 20;
 
     /// <summary>Scatters an area's pool over its walkable ground (inside <paramref name="rooms"/> when given): chests and
     /// breakable clusters, clear of <paramref name="clear"/> (the arrival, the exits) and of <paramref name="taken"/>
-    /// (the level's own chests, the monsters).</summary>
+    /// (the level's own chests, the monsters). A kind that is a wall (Ogham Manor's chests) is left out: the server closes the ground under the
+    /// level's own chests only.</summary>
     public static List<ChestObjectPoe2> Scatter(Pool pool, Table table, Func<int, int, bool> walkable, int width, int height,
         int walkableCells, IReadOnlyList<(int X, int Y)> clear, Random random, IReadOnlyList<Room>? rooms = null,
         IReadOnlyList<(int X, int Y)>? taken = null)
@@ -182,8 +190,9 @@ public static class Poe2Chests
         var placed = new List<ChestObjectPoe2>();
         if (width <= 0 || height <= 0) return placed;
         var others = new List<(int X, int Y)>(taken ?? []);
-        var chestTypes = pool.Chests.Select(id => table.Types.GetValueOrDefault(id)).OfType<ChestType>().Where(Writable).ToList();
-        var clusters = pool.Clusters.Select(id => table.Clusters.GetValueOrDefault(id)).OfType<Cluster>().ToList();
+        ChestType? Loose(string id) => table.Types.GetValueOrDefault(id) is { ClosesGround: false } t && Writable(t) ? t : null;
+        var chestTypes = Weighted(pool.Chests, pool.ChestWeights, Loose);
+        var clusters = Weighted(pool.Clusters, pool.ClusterWeights, id => table.Clusters.GetValueOrDefault(id) ?? (Loose(id) is null ? null : new Cluster(id, [id])));
 
         (int X, int Y)? Spot(int radius, int clearOfOthers)
         {
@@ -207,8 +216,9 @@ public static class Poe2Chests
         for (int i = 0; i < chests; i++)
         {
             if (Spot(2, ClearOfChests) is not { } c) break;
-            var type = chestTypes[random.Next(chestTypes.Count)];
-            if (random.Next(100) < MagicTwinPercent && table.Types.GetValueOrDefault(type.Id + "MagicAndRare") is { } twin && Writable(twin))
+            var type = Pick(chestTypes, random);
+            if (random.Next(100) < MagicTwinPercent && table.Types.GetValueOrDefault(type.Id + "MagicAndRare") is { } twin && Writable(twin)
+                && !pool.Chests.Contains(twin.Id))
                 type = twin;
             placed.Add(Of(type, c.X, c.Y, (float)(random.NextDouble() * Math.Tau), rarity: RarityOf(type, random)));
             others.Add(c);
@@ -216,8 +226,9 @@ public static class Poe2Chests
         int count = clusters.Count == 0 ? 0 : Math.Clamp(walkableCells / CellsPerCluster, 1, MaximumClusters);
         for (int i = 0; i < count; i++)
         {
-            var cluster = clusters[random.Next(clusters.Count)];
-            var members = cluster.Chests.Select(id => table.Types.GetValueOrDefault(id)).OfType<ChestType>().Where(Writable).ToList();
+            var cluster = Pick(clusters, random);
+            // A member left out loses its weight.
+            var members = Weighted(cluster.Chests, cluster.Weights, Loose);
             if (members.Count == 0 || Spot(2, ClearOfChests) is not { } c) continue;
             others.Add(c);
             int n = random.Next(Math.Max(1, cluster.Min), Math.Max(cluster.Min, cluster.Max) + 1);
@@ -226,7 +237,7 @@ public static class Poe2Chests
             {
                 var at = (X: c.X + random.Next(-spread, spread + 1), Y: c.Y + random.Next(-spread, spread + 1));
                 if (!Open(walkable, at, 1) || placed.Any(p => Math.Abs(p.GridX - at.X) < 2 && Math.Abs(p.GridY - at.Y) < 2)) continue;
-                var type = Pick(members, cluster, random);
+                var type = Pick(members, random);
                 placed.Add(Of(type, at.X, at.Y, (float)(random.NextDouble() * Math.Tau), rarity: RarityOf(type, random)));
                 m++;
             }
@@ -234,17 +245,18 @@ public static class Poe2Chests
         return placed;
     }
 
-    static ChestType Pick(IReadOnlyList<ChestType> members, Cluster cluster, Random random)
+    /// <summary>What <paramref name="ids"/> stand for, with the weights that line up with them (1 without); one that stands for nothing is left out.</summary>
+    static List<(T Item, int Weight)> Weighted<T>(IReadOnlyList<string> ids, IReadOnlyList<int>? weights, Func<string, T?> find) where T : class =>
+        [.. ids.Select((id, k) => (Item: find(id)!, Weight: weights is { Count: > 0 } && k < weights.Count ? Math.Max(0, weights[k]) : 1)).Where(e => e.Item is not null)];
+
+    static T Pick<T>(IReadOnlyList<(T Item, int Weight)> of, Random random)
     {
-        // Weights line up with the cluster's chest list; a member left out (not writable) loses its weight.
-        var weights = members.Select(t => cluster.Weights is { Length: > 0 } w && Array.IndexOf(cluster.Chests, t.Id) is int k && k >= 0 && k < w.Length
-            ? Math.Max(0, w[k]) : 1).ToList();
-        int total = weights.Sum();
-        if (total <= 0) return members[random.Next(members.Count)];
+        int total = of.Sum(e => e.Weight);
+        if (total <= 0) return of[random.Next(of.Count)].Item;
         int roll = random.Next(total);
-        for (int i = 0; i < members.Count; i++)
-            if ((roll -= weights[i]) < 0) return members[i];
-        return members[^1];
+        foreach (var (item, weight) in of)
+            if ((roll -= weight) < 0) return item;
+        return of[^1].Item;
     }
 
     static bool Open(Func<int, int, bool> walkable, (int X, int Y) c, int r)
@@ -266,7 +278,7 @@ public static class Poe2Chests
         IReadOnlyList<Room>? rooms = null, IReadOnlyList<(int X, int Y)>? taken = null, List<string>? notes = null, bool scatter = true)
     {
         var chests = FromLevel(objects, table, random, notes);
-        if (scatter && walkable is not null && Pools.TryGetValue(areaId, out var pool))
+        if (scatter && walkable is not null && (table.Areas ?? Pools).TryGetValue(areaId, out var pool))
             chests.AddRange(Scatter(pool, table, walkable, width, height, walkableCells, clear, random, rooms,
                 [.. taken ?? [], .. chests.Select(c => (c.GridX, c.GridY))]));
         return chests;

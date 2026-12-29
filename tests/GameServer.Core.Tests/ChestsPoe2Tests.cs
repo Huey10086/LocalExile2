@@ -133,6 +133,49 @@ public class ChestsPoe2Tests
         Assert.Equal(chests.Select(c => (c.TypePath, c.GridX, c.GridY)), again.Select(c => (c.TypePath, c.GridX, c.GridY)));
     }
 
+    static List<ChestObjectPoe2> Scattered(Poe2Chests.Table table, string area) => Poe2Chests.InArea(area, [], table, (x, y) => x is >= 0 and < 1000 && y is >= 0 and < 1000,
+        1000, 1000, 800_000, [(0, 0)], new Random(5));
+
+    [Fact]
+    public void An_area_scatters_the_kinds_of_its_own_chest_file_by_their_weights()
+    {
+        var (barrel, statue) = (Mossy with { Id = "Barrel", Breakable = true }, Boulder with { Id = "Statue" });
+        var table = Poe2Chests.Parse([Mossy, Boulder, barrel, statue], [new Poe2Chests.Cluster("MossyBoulders", [Boulder.Id], Min: 3, Max: 3)],
+        [
+            new("G1_13_2", [Mossy.Id, barrel.Id], [0, 10], ["MossyBoulders", statue.Id], [0, 1]),
+            new("G1_12", [Mossy.Id], [1], [], []),
+        ]);
+
+        var village = Scattered(table, "G1_13_2");
+        Assert.Equal(Poe2Chests.MaximumChests, village.Count(c => c.TypePath == barrel.Id));
+        Assert.Equal(Poe2Chests.MaximumClusters, village.Count(c => c.TypePath == statue.Id));   // a type that stands alone, once per place
+        Assert.Equal(Poe2Chests.MaximumChests + Poe2Chests.MaximumClusters, village.Count);
+        Assert.All(Scattered(table, "G1_12"), c => Assert.Equal(Mossy.Id, c.TypePath));
+        Assert.Empty(Scattered(table, "G1_2"));                                                  // its file is not in the table
+        // A chests.json without the areas keeps the five pools.
+        Assert.NotEmpty(Scattered(table with { Areas = null }, "G1_2"));
+        Assert.Empty(Scattered(table with { Areas = null }, "G1_12"));
+    }
+
+    [Fact]
+    public void A_chest_that_is_a_wall_is_not_scattered()
+    {
+        var manor = Mossy with { Id = "ManorChest", ClosesGround = true };
+        var table = Poe2Chests.Parse([Mossy, manor], [], [new("G1_15", [manor.Id, Mossy.Id], [1000, 1], [manor.Id], [1])]);
+        Assert.Equal(Poe2Chests.MaximumChests, Scattered(table, "G1_15").Count(c => c.TypePath == Mossy.Id));
+        Assert.DoesNotContain(Scattered(table, "G1_15"), c => c.TypePath == manor.Id);
+    }
+
+    [Fact]
+    public void A_magic_twin_the_area_names_itself_has_only_the_weight_it_has_there()
+    {
+        var twin = Mossy with { Id = Mossy.Id + "MagicAndRare", Rarity = "MagicOrRare" };
+        List<ChestObjectPoe2> Chests(string[] ids, int[] weights) =>
+            Scattered(Poe2Chests.Parse([Mossy, twin], [], [new("G1_10", ids, weights, [], [])]), "G1_10");
+        Assert.DoesNotContain(Chests([Mossy.Id, twin.Id], [1, 0]), c => c.TypePath == twin.Id);
+        Assert.Contains(Chests([Mossy.Id], [1]), c => c.TypePath == twin.Id);
+    }
+
     [Fact]
     public void A_chest_can_give_a_unique_that_no_monster_alone_drops()
     {
