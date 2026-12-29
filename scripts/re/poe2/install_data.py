@@ -1,4 +1,4 @@
-"""Generate PoE2 1.0 server-side JSON into a fresh local stage. Never install it over live data.
+"""Generate PoE2 server-side JSON into a fresh local stage. Never install it over live data.
 
 From the repository root, build the two tools in Release and run npm ci in Tools/ooz first.
     python scripts/re/poe2/install_data.py --check
@@ -10,7 +10,8 @@ Use --bundles or POE2_BUNDLES for a different Steam library. POE2_STEAMDUMP and
 POE2_LEVELGEN override the built executables. Review the stage's manifest and logs
 before using any output. Extracted files are local to this installation.
 
-buff-lists.json fits one client (now Steam build 27643583, 1.0.1). For another one measure it first and name the file:
+Only the supported client is read (1.0.1, Steam build 27643583); a stage of another build is refused.
+buff-lists.json fits that client too. To measure it again and name the file:
     python scripts/re/poe2/buffs.py --lists-only artifacts/buff-lists.json      (POE2_BUNDLES, POE2_EXE)
     python scripts/re/poe2/install_data.py --stage artifacts/full --buff-lists artifacts/buff-lists.json
 """
@@ -33,6 +34,7 @@ REPO = HERE.parents[2]
 OOZ = REPO / "Tools/ooz"
 SCHEMA = REPO / "data/schema/schema.min.json"
 BOSSES = REPO / "src/GameServer.Core/Protocol/Instance/Bosses"
+FORMATS = REPO / "src/GameServer.Gateway/data-formats.json"
 # Dependencies run first. server_objects uses the same private cache and extractor.
 STEPS = ["experience_levels", "passives", "mods", "mod_skills", "buffs", "quests", "chests", "stash_layouts", "item_types", "arrow_looks", "side_stream", "gems",
          "bosses", "monster_tags", "monster_varieties", "monster_mods", "monster_skills", "monster_heals", "monster_weapons", "monster_resistances", "monster_speeds",
@@ -60,13 +62,17 @@ EXTRA_OUTPUTS = {"monster_varieties_later": ["monster-packs-later"],
                  "monster_varieties_endgame": ["monster-packs-endgame"],
                  "passives": ["gold-respec-prices", "flat-physical-damage"], "mods": ["words", "mod-experiments"],
                  "monster_varieties": ["default-monster-stats", "monster-packs"]}
+PROGRAM_STEPS = ["side_stream", "client_constants"]
 # What the steps import and is no step itself.
-HELPERS = ["dat", "extractor", "geometry_attacks", "spawned_objects", "variety_files", "room_monster_names", "cooldowns", "projectile_art", "install_data"]
+HELPERS = ["dat", "extractor", "geometry_attacks", "spawned_objects", "variety_files", "room_monster_names", "cooldowns", "projectile_art", "spell_growth", "install_data"]
 # No game table has the shop's bundles and box contents: both come from the catalogue the client caches when its shop is
 # opened. Without one, mtx writes no mtx-bundles.json and mystery_boxes does not run.
 SHOP_DATA = Path(os.getenv("LOCALAPPDATA", "")) / "Path of Exile 2/ShopData"
 SHOP_STEP = "mystery_boxes"
 SHOP_OUTPUTS = {"mtx": ["mtx-bundles"]}
+# The one supported client (Agents/ClientBuild.md), and the SHA-256 of its unchanged Bundles2/_.index.bin.
+PROFILE, BUILD = "1.0.1", "27643583"
+INDEX = "54e351e41af084d7a425dd2566285ece5ff8f0ceed04c5207e1c4e489e69e59f"
 
 
 def tool(name, project):
@@ -113,6 +119,10 @@ def preflight(args, steps, steamdump, levelgen):
 
 
 def steam_build(bundles):
+    """The Steam build of an installation: by its index, which a copy has too, else what Steam lists for the folder."""
+    index = bundles / "_.index.bin"
+    if index.is_file() and sha256(index) == INDEX:
+        return BUILD
     manifest = bundles.parent.parent.parent / "appmanifest_2694490.acf"
     if manifest.is_file():
         text = manifest.read_text(encoding="utf-8", errors="replace")
@@ -121,37 +131,40 @@ def steam_build(bundles):
         # A copy kept beside the Steam installation is not the build Steam lists.
         if match and (not folder or folder[1].casefold() == bundles.parent.name.casefold()):
             return match[1]
-    return "unknown"
+    # A test copy has no manifest of its own: its folder names version and build (PoE2-1.0.1-27643583).
+    copy = re.fullmatch(r"PoE2-[\d.]+-(\d{8})", bundles.parent.name, re.I)
+    return copy[1] if copy else "unknown"
 
 
-def selected_profile(build, *, verifying=False):
-    """The frozen client build (Agents/ClientBuild.md) needs no explicit profile, a build known as 1.0 gets that one."""
+def check_setting():
+    """Game_POE2_BUILD may name the supported client or be unset, as for the servers."""
     value = os.getenv("Game_POE2_BUILD", "").strip()
-    if value in {"1.0", "1.0.0"}:
-        return "1.0"
-    if value == "1.0.1":
-        return value
-    if not value and build in ("27347227", "27353744", "27491293"):
-        return "1.0"
-    if not value and (verifying or build == "27643583"):
-        return "1.0.1"
-    raise SystemExit("Set Game_POE2_BUILD=1.0 or 1.0.1 to match the installation before staging.")
+    if value not in ("", PROFILE):
+        raise SystemExit(f"Game_POE2_BUILD={value}: only client {PROFILE} (Steam build {BUILD}) is supported. "
+                         f"Set it to {PROFILE} or leave it unset.")
 
 
-def without_client(steps, profile, bundles):
-    """The steps this installation can run: client_constants reads the 1.0.1 program, which a copy of the bundles lacks."""
-    if "client_constants" not in steps:
+def check_build(build, bundles):
+    if build != BUILD:
+        found = "cannot be told" if build == "unknown" else f"is Steam build {build}"
+        raise SystemExit(f"The client in {bundles} {found}. Only client {PROFILE} (Steam build {BUILD}) is supported: "
+                         "name its Bundles2 with --bundles or POE2_BUNDLES.")
+
+
+def without_client(steps, bundles):
+    """The steps this installation can run: PROGRAM_STEPS read the client's program, which a copy of the bundles lacks."""
+    if not any(step in steps for step in PROGRAM_STEPS):
         return steps
     from client_constants import beside
-    if profile == "1.0.1" and beside(bundles):
+    if beside(bundles):
         return steps
-    print("client_constants left out: it needs the 1.0.1 client's program beside Bundles2. "
+    print(f"{' and '.join(PROGRAM_STEPS)} left out: they need the client's program beside Bundles2. "
           "Only the client's F1 network graph depends on it.", flush=True)
-    return [step for step in steps if step != "client_constants"]
+    return [step for step in steps if step not in PROGRAM_STEPS]
 
 
 def verify_stage(stage, build):
-    """Check a finished stage against the installed Steam build. Returns what could be compared, exits on a mismatch.
+    """Check a finished stage against the supported and the installed Steam build. Returns what could be compared, exits on a mismatch.
 
     The Gateway tests' LocalStage applies the same rules before a private route.
     """
@@ -164,17 +177,17 @@ def verify_stage(stage, build):
         raise SystemExit(f"Unreadable manifest.json in {stage}: {exc}. {again}") from None
     if not isinstance(manifest, dict) or not all(isinstance(manifest.get(k), list) for k in ("steps", "files")):
         raise SystemExit(f"The manifest.json in {stage} lists no steps or files. {again}")
-    expected = selected_profile(build, verifying=True)
-    if manifest.get("profile") != expected:
-        raise SystemExit(f"The stage's profile is {manifest.get('profile')}, expected {expected}. {again}")
+    check_setting()
+    if manifest.get("profile") != PROFILE:
+        raise SystemExit(f"The stage's profile is {manifest.get('profile')}, expected {PROFILE}. {again}")
     if manifest.get("partial") is not False:
         raise SystemExit(f"The stage is partial ({len(manifest['steps'])} steps). Run the generator without --through.")
     missing = [name for name in manifest["files"] if not (stage / "data" / name).is_file()]
     if missing or not manifest["files"]:
         raise SystemExit(f"The stage misses {len(missing)} of its {len(manifest['files'])} files: {', '.join(missing[:3])}. {again}")
     staged = manifest.get("steamBuild")
-    if not isinstance(staged, str) or not staged.isdigit():
-        return f"The stage does not name its Steam build. Installed: {build}. Not compared."
+    if staged != BUILD:
+        raise SystemExit(f"The stage's Steam build is {staged}, only {BUILD} is supported. {again}")
     if build == "unknown":
         return f"The stage is from Steam build {staged}. The installation's build is not available. Not compared."
     if staged != build:
@@ -190,12 +203,20 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def stamp(data, profile, build, bundles, files):
-    """Leaves poe2/stage.json with the data: what it was made from. It goes along when the data is copied, and the Gateway
-    compares it at its start with the client files it opens (Program.Poe2Stage.cs). Returns its name."""
+def formats():
+    """The format number of each file of poe2/ whose content has changed since numbers were kept (data-formats.json; any other file has 1).
+    A change to what a generator writes raises its file's number there and says what goes wrong in play with the older file."""
+    return {f"poe2/{name}": entry["format"] for name, entry in json.loads(FORMATS.read_text(encoding="utf-8")).items()}
+
+
+def stamp(data, build, bundles, files):
+    """Leaves poe2/stage.json with the data: what it was made from, and in which format each file is. It goes along when the data is
+    copied, and the Gateway compares it at its start with the client files it opens and the formats it was built for
+    (Program.Poe2Stage.cs). Returns its name."""
     name = "poe2/stage.json"
-    made = {"profile": profile, "steamBuild": build, "index": sha256(bundles / "_.index.bin"),
-            "files": {relative: sha256(data / relative) for relative in files}}
+    made = {"profile": PROFILE, "steamBuild": build, "index": sha256(bundles / "_.index.bin"),
+            "files": {relative: sha256(data / relative) for relative in files},
+            "formats": {relative: number for relative, number in formats().items() if relative in files}}
     (data / name).parent.mkdir(exist_ok=True)
     (data / name).write_text(json.dumps(made, indent=1) + "\n", encoding="utf-8")
     return name
@@ -321,9 +342,10 @@ def main():
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
-    profile = selected_profile(build)
-    steps = without_client(steps, profile, args.bundles)
-    print(f"Profile {profile}, Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)
+    check_setting()
+    check_build(build, args.bundles)
+    steps = without_client(steps, args.bundles)
+    print(f"Profile {PROFILE}, Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)
     if args.check:
         return
     if args.stage:
@@ -344,12 +366,12 @@ def main():
         for key in list(os.environ):
             if key.startswith(("POE2_", "LEVELGEN_")) or key == "QUEST_OBJECTS_OUT":
                 del os.environ[key]
-        os.environ.update(Game_POE2_BUILD=profile, POE2_BUNDLES=str(args.bundles), POE2_STEAMDUMP=str(steamdump), POE2_LEVELGEN=str(levelgen),
+        os.environ.update(Game_POE2_BUILD=PROFILE, POE2_BUNDLES=str(args.bundles), POE2_STEAMDUMP=str(steamdump), POE2_LEVELGEN=str(levelgen),
                           POE2_CACHE=str((stage if args.keep else root) / "cache"), POE2_STRICT_GENERATION="1",
                           LEVELGEN_POE2_BUNDLES=str(args.bundles), LEVELGEN_OOZ=str(OOZ / "ooz_worker.mjs"))
         outputs = generate(root, stage, steps, build)
-        outputs.append(stamp(root / "data", profile, build, args.bundles, outputs))
-        manifest = {"profile": profile, "steamBuild": build, "partial": not full, "steps": steps, "files": outputs}
+        outputs.append(stamp(root / "data", build, args.bundles, outputs))
+        manifest = {"profile": PROFILE, "steamBuild": build, "partial": not full, "steps": steps, "files": outputs}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         (root / "data").rename(stage / "data")
     print(f"Staged {len(outputs)} files in {stage / 'data'}. Live data is unchanged.")

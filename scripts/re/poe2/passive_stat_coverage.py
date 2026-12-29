@@ -38,7 +38,7 @@ CASES = os.path.join(REPO, "tests", "GameServer.Core.Tests", "Data", "player-sta
 # stat -> where its sight in the real client is written down.
 CLIENT = {}
 # Where a stat's name says something about the server: all of the source but the tables that list every name of the client's.
-TABLES = {"Poe2SkillStatKeys.cs", "Poe2SkillStatKeys100.cs", "Poe2StatCalculatorTable.cs", "Poe2StatCalculatorTable100.cs"}
+TABLES = {"Poe2SkillStatKeys.cs", "Poe2StatCalculatorTable.cs"}
 CONSUMERS = sorted(os.path.relpath(p, CORE).replace(os.sep, "/") for p in glob.glob(os.path.join(CORE, "**", "*.cs"), recursive=True)
                    if os.path.basename(p) not in TABLES and os.sep + "obj" + os.sep not in p and os.sep + "bin" + os.sep not in p)
 # SkillStats (Poe2PassiveStats) hands these to SupportsPoe2.ApplyStat under their own name.
@@ -57,37 +57,23 @@ REASONS = [(re.compile(rx), why) for rx, why in [
     (r"^minion_critical_strike_multiplier_\+$", "built with the minions' critical hits, no case yet"),
     (r"^base_stun_recovery_\+%$", "no calculator but the block recovery's reads its sum: what it changes on the server is not known"),
     (r"enemies_you_blind", "a further effect of the player's Blind that is not built"),
-    (r"rearm_surpassing|additional_fissure|fissures_to_branch", "built on other branches (fix/item-stats, fix/supports-batch-b), not merged here yet"),
-    (r"^spell_skills_fire_2_additional_projectiles", "built; the bench cannot count the projectiles of a spell's volley"),
-    (r"^companions_in_presence_have_onslaught", "waits for companions"),
-    (r"^parry_area_of_effect", "the server's Parry strikes the one monster whose blow it met: it has no area"),
-    (r"^active_block_maximum_distance", "the dash of a parry to a monster farther off is not ported"),
-    (r"^movement_speed_penalty_\+%_while_performing_ready_stance$", "no calculator of the client reads it: how it joins the skill's penalty is not known"),
-    (r"^chance_to_fork_extra_projectile_%$", "the client rolls it itself (its sum 0x142826750) and the seed of its roll is not read yet"),
+    (r"^cannot_be_leeched_from_while_totem_active$", "the server's monsters leech nothing from the player: there is nothing to keep off"),
+    (r"^allies_in_presence_accuracy_rating$", "no ally's hit on the server rolls accuracy: there is nothing for it to raise"),
+    (r"^allies_in_presence_glory_generation", "no ally on the server has Glory"),
+    (r"^enemies_near_marked_enemy_are_blinded$", "neither the texts, GameConstants nor the client's code (no reader of the stat) says how near"),
+    (r"^block_recovery", "the client only sums it (virtual_block_recovery_+%): no code of it reads the sum, so what a block has to recover from is not known"),
     (r"^regenerate_%_life_over_1_second_when_stunned$", "read, but no stun of the bench's player showed it"),
     (r"shapeshift|reverted|wolf|bear_|wyvern", "a rule of the animal forms that is not built or not measured"),
-    (r"shade", "the server has no Shades"),
-    (r"(^|_)ward(_|$)", "the server has no Runic Ward yet (in work)"),
-    (r"companion", "waits for companions"),
     (r"^chance_%_to_gain_archon_of_undeath_on_using_command_skill$", "built (ArchonOnCommand); the server has no use of a Command skill yet that calls it"),
     (r"archon", "Archon is there; this effect of it is not built or has no case"),
     (r"^enemies_from_which_you_extract_impale_life_regen", "the server's monsters regenerate no life"),
-    (r"parry|parried", "Parry is there; this effect of it is not built"),
     (r"impale", "Impale is there; this effect of it is not built"),
     (r"combo", "Combo is there; this effect of it is not built"),
-    (r"fissure$|additional_fissure", "only Earthrend's one fissure is there: no more and no branches of it"),
-    (r"puppet", "the server has no Puppet Master"),
-    (r"heat_is", "Heat is there; no case yet"),
     (r"ancestral", "the boost is there; this effect of it is not built"),
     (r"blade_pillar|buried_blade", "Buried Blades are there; this effect of them is not built"),
-    (r"sand_disk", "the server has no Sand Disks"),
     (r"aftershock", "this source of an Aftershock is not built"),
-    (r"convergence", "the server has no Convergence"),
-    (r"coating", "the server has no Coatings"),
     (r"invocation|invoked|invocated", "Invocations are there; this effect of them is not built"),
-    (r"ballista", "ballistas are not told from other totems"),
     (r"readied|ready_stance", "Ready Stance is there; this effect of it is not built"),
-    (r"ambushing", "the server does not know Ambushing skills"),
 ]]
 
 STRING = re.compile(r'(\$?)"([^"\n]*)"')
@@ -185,6 +171,10 @@ def main():
         return "open", ""
 
     measured, marked = cases(), marks()
+    for rx in [m for m in marked if m.startswith("/")]:   # /regular expression/, as in item-stat-marks.tsv
+        proofs = marked.pop(rx)
+        for stat in [s for s in count if re.fullmatch(rx[1:-1], s)]:
+            marked[stat] += proofs
     unknown = sorted((set(measured) | set(marked)) - set(count))
     if unknown:
         print("cases of stats on no node:", ", ".join(unknown), file=sys.stderr)

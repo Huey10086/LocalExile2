@@ -127,7 +127,8 @@ def starting_weapons(bases):
             out[row] = {"itemClass": bases[row]["ItemClass"], "stance": classes[bases[row]["ItemClass"]]["ItemStance"],
                         "wieldable": wieldable.get(bases[row]["ItemClass"]),
                         "weapon": w and {"minimumDamage": w["DamageMin"], "maximumDamage": w["DamageMax"],
-                                         "attackMs": w["Speed"], "range": w["RangeMax"], "critical": w["CritChance"]},
+                                         "attackMs": w["Speed"], "range": w["RangeMax"], "critical": w["CritChance"],
+                                         **({"reloadMs": w["ReloadTime"]} if w["ReloadTime"] else {})},
                         "startingClasses": [c["_row"]], "attack": attack}
     return out
 

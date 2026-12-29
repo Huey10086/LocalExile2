@@ -1,72 +1,198 @@
 {
  "BearFuryOfTheMountainPlayer": {
-  "open": "built after the client's class; not seen in the client; the client's roll of the way into a gap; the step towards the enemy; audit"
+  "server": [
+   "MountainFuryPoe2Tests.A_fissure_runs_to_its_enemy_and_aftershocks_at_the_next_pound",
+   "MountainFuryPoe2Tests.Four_fifths_of_the_damage_are_fire",
+   "MountainFuryPoe2Tests.Fissures_seek_the_enemies_ahead_and_then_the_gaps",
+   "MountainFuryPoe2Tests.A_fissure_looks_fifty_cells_far",
+   "MountainFuryPoe2Tests.Twelve_fissures_lie_for_twelve_seconds",
+   "MountainFuryPoe2Tests.A_pound_and_its_fissure_strike_within_a_metre",
+   "MountainFuryPoe2Tests.Letting_go_ends_it",
+   "MountainFuryPoe2Tests.Each_hit_gives_rage",
+   "MountainFuryPoe2Tests.The_widest_gap"
+  ],
+  "open": "built after the client's class; not seen in the client; the client's roll of the way into a gap; the step towards the enemy"
  },
  "BearRampagePlayer": {
+  "server": [
+   "BearRampagePoe2Tests.A_held_Rampage_is_one_action_of_55_cells_a_second",
+   "BearRampagePoe2Tests.The_paws_hit_twice_a_round_at_the_clips_contacts",
+   "BearRampagePoe2Tests.Let_go_she_runs_her_shortest_time_and_slows_down",
+   "BearRampagePoe2Tests.She_follows_the_cursor",
+   "BearRampagePoe2Tests.She_goes_round_what_is_in_her_way",
+   "BearRampagePoe2Tests.A_pause_moves_the_run_on",
+   "BearRampagePoe2Tests.Another_skill_or_death_leaves_no_run_behind",
+   "DruidAttacksPoe2Tests.Rampage_owes_no_Rage_at_first_and_then_four_a_second_until_there_is_none",
+   "DruidAttacksPoe2Tests.Rampage_starts_without_Rage_and_lasts_its_shortest_time",
+   "DruidAttacksPoe2Tests.A_pause_uses_up_none_of_the_time_Rampage_owes_no_Rage",
+   "DruidAttacksPoe2Tests.No_Rage_is_gained_while_it_runs"
+  ],
   "client": "seen",
   "note": "lab: visible as a bear"
  },
  "BladeOfNightPlayer": {
+  "server": [
+   "AmbushStrikesPoe2Tests.Blade_of_Night_deals_its_share_and_engulfs",
+   "AmbushStrikesPoe2Tests.Blade_of_Night_sweeps_a_wide_swathe_from_Stealth",
+   "AmbushStrikesPoe2Tests.Blade_of_Nights_ambush_has_its_own_speed"
+  ],
   "client": "seen",
   "note": "lab: strikes, faint",
-  "open": "built at levels 1 and 20 with its Ambushing strike, no finished test run yet; the width of the swathe is ours until its clips are in player-clips.json; the Ambushing strike is not seen in the client"
+  "open": "the width of the swathe is ours; the Ambushing strike is not seen in the client"
  },
  "BladePlungePlayer": {
+  "server": [
+   "BladePlungePoe2Tests.Three_fissures_share_the_turn_and_seek_blades",
+   "BladePlungePoe2Tests.The_plunge_leaves_three_blades_that_explode_when_the_channel_ends",
+   "BladePlungePoe2Tests.A_longer_channel_makes_the_explosion_far_stronger",
+   "BladePlungePoe2Tests.It_lets_go_by_itself_after_four_seconds"
+  ],
   "open": "blood ground and Sand Disks of its explosions from the stances (their maker was not found in the client), the lightning share of a charged blade; not seen in the client"
  },
  "BladeVortexPlayer": {
-  "open": "the blades' message is not seen in the client (the lab's animated_knife.ao error is of the dagger EtherealBlade1 it wore); Electrified, Spectral and poisoned blades; two weapons; audit"
+  "server": [
+   "BladeVortexPoe2Tests.Every_attack_time_an_Impale_becomes_a_blade",
+   "BladeVortexPoe2Tests.Without_an_Impale_it_strikes_only_what_its_weapon_circles_into",
+   "BladeVortexPoe2Tests.A_blade_lasts_for_its_hits",
+   "BladeVortexPoe2Tests.Each_further_Impale_doubles_the_blade",
+   "BladeVortexPoe2Tests.A_blade_has_the_kind_of_its_Impale",
+   "BladeVortexPoe2Tests.Without_a_new_blade_the_storm_ends_after_30_seconds",
+   "BladeVortexPoe2Tests.The_first_blade_comes_an_attack_after_the_start_clips_contact"
+  ],
+  "open": "the blades' message is not seen in the client (the lab's animated_knife.ao error is of the dagger EtherealBlade1 it wore); Electrified, Spectral and poisoned blades; two weapons"
  },
  "ChannelledBloodiedBladePlayer": {
   "client": "seen",
   "note": "lab: sword strikes, dust; small"
  },
  "ChannelledSandScourPlayer": {
+  "server": [
+   "SandDisksPoe2Tests.Sand_Scour_flings_three_disks_for_a_Frenzy_Charge",
+   "SandDisksPoe2Tests.Disks_fly_side_by_side"
+  ],
   "client": "seen",
   "note": "lab: sparks, a burst of sand light",
-  "open": "its Sand Disks are built and tested at levels 1 and 20, not seen in the client; audit"
+  "open": "its Sand Disks are not seen in the client"
  },
  "ChargedSlashPlayer": {
+  "server": [
+   "BuriedBladesPoe2Tests.A_charged_blade_fires_at_three_enemies_for_four_seconds",
+   "BuriedBladesPoe2Tests.An_uncharged_blade_and_a_plain_hit_fire_nothing"
+  ],
   "client": "seen",
   "note": "lab: lightning on the struck",
   "open": "the bolt of a spin's hit at a blade charged for a second"
  },
  "ClusterTrapThrowPlayer": {
-  "open": "built and tested on the server at levels 1 and 20; its Impale and the bombs' bounces are not. Lab (4fc43b98): the burst was at the player and the bombs' explosions were not seen; the burst's place is corrected since, not seen again"
+  "open": "the bombs' bounces are not built: they lie at once where they end. Lab (4fc43b98): the burst was at the player and the bombs' explosions were not seen; the burst's place is corrected since, not seen again",
+  "server": [
+   "TrapsPoe2Tests.The_bombs_of_a_cluster_trap_burst_after_their_fuse",
+   "TrapsPoe2Tests.A_cluster_traps_explosion_impales_three_times_and_each_bomb_once"
+  ]
+ },
+ "CobraLashPlayer": {
+  "server": [
+   "ProjectileKnivesPoe2Tests.Cobra_Lash_chains_six_times_from_a_poisoned_target",
+   "ProjectileKnivesPoe2Tests.Cobra_Lash_strikes_one_target_that_is_not_poisoned"
+  ],
+  "open": "tested on the server at level 20 only"
  },
  "ConcussiveTrapThrowPlayer": {
+  "server": [
+   "TrapsPoe2Tests.A_concussive_trap_shatters_a_frozen_monster_and_ends_its_freeze",
+   "TrapsPoe2Tests.A_concussive_trap_blows_embers_from_an_ignited_monster",
+   "TrapsPoe2Tests.A_concussive_trap_blows_gas_clouds_up"
+  ],
   "client": "seen",
   "note": "lab: trap lies, bursts (65503405)",
-  "open": "the embers message (0x30e) is not seen in the client, a grown gas cloud is not told to it; audit"
+  "open": "the embers message (0x30e) is not seen in the client, a grown gas cloud is not told to it"
  },
  "ContingencyPlanPlayer": {
+  "server": [
+   "TrapsPoe2Tests.Contingency_Plan_throws_two_traps_a_use_each_lets_nine_lie_and_hastens_their_cooldown"
+  ],
   "open": "tested on the server; its stats go as the player's (our reading), not seen in the client"
  },
  "CyclonePlayer": {
+  "server": [
+   "CyclonePoe2Tests.A_stroke_deals_the_gems_share_of_the_weapons_damage",
+   "CyclonePoe2Tests.With_two_swords_both_hit",
+   "CyclonePoe2Tests.Armour_takes_of_it_and_a_critical_hit_adds_to_it",
+   "CyclonePoe2Tests.It_can_miss",
+   "CyclonePoe2Tests.Its_fire_meets_the_fire_resistance_and_ignites",
+   "CyclonePoe2Tests.The_copys_Perforate_hits_as_the_owners_does",
+   "CyclonePoe2Tests.It_takes_on_the_element_of_the_ground_it_overlaps",
+   "CyclonePoe2Tests.It_can_have_several_elements_at_once",
+   "CyclonePoe2Tests.It_keeps_the_element_for_six_seconds",
+   "CyclonePoe2Tests.Over_Blood_Ground_it_sends_waves_of_blood",
+   "CyclonePoe2Tests.The_hit_names_the_spinning_action_unless_the_switch_says_0",
+   "CyclonePoe2Tests.The_hit_names_the_spinning_action_only_when_switched_on",
+   "CyclonePoe2Tests.After_a_freeze_it_spins_in_a_new_action",
+   "BloodSlashesPoe2Tests.Cyclone_sends_waves_from_Blood_Stance",
+   "BloodSlashesPoe2Tests.Cyclones_waves_hit_with_both_weapons",
+   "SandDisksPoe2Tests.Cyclone_from_Sand_Stance_throws_disks_for_six_seconds",
+   "SandDisksPoe2Tests.Cyclones_disks_hit_with_both_weapons"
+  ],
   "client": "seen",
   "note": "lab: two swords whirl (prep-11)",
   "open": "its blood waves and Sand Disks from the stances are built, not seen in the client"
  },
  "DetonatePlayer": {
+  "server": [
+   "TrapsPoe2Tests.Detonate_sets_off_every_trap_at_once_with_its_area",
+   "TrapsPoe2Tests.Detonate_from_stealth_ambushes_with_the_darkness_it_uses",
+   "TrapsPoe2Tests.Detonate_without_a_trap_leaves_stealth_alone",
+   "TrapsPoe2Tests.Detonate_does_nothing_without_an_armed_trap"
+  ],
   "open": "that its ambush expends the Darkness is inferred; the client's stat for setting traps off is our reading; neither was seen from Stealth",
   "client": "seen",
   "note": "lab: visible (prep-11)"
  },
  "DuplicityPlayer": {
+  "server": [
+   "DuplicityPoe2Tests.The_hit_is_the_Shades_and_the_player_stands_behind_in_Stealth",
+   "DuplicityPoe2Tests.The_Shade_strikes_with_its_share_of_the_weapon",
+   "DuplicityPoe2Tests.It_baits_two_metres_away_and_shots_at_three",
+   "DuplicityPoe2Tests.A_heavy_stun_ends_it_without_a_Shade",
+   "DuplicityPoe2Tests.Its_heavy_stun_buildup_stays_for_six_seconds",
+   "DuplicityPoe2Tests.A_Shade_that_dies_of_the_hit_does_not_strike",
+   "DuplicityPoe2Tests.Let_go_it_baits_nothing",
+   "DuplicityPoe2Tests.Where_the_player_goes"
+  ],
   "open": "built from the text, the .geal and the clips; not seen in the client; the Shade's strike is withheld (duplicity_shade_strike)"
  },
  "EarthrendPlayer": {
+  "server": [
+   "BuriedBladesPoe2Tests.Earthrends_fissure_runs_sixty_cells_and_hits_what_is_on_its_line",
+   "BuriedBladesPoe2Tests.Earthrend_is_used_from_where_he_stands_and_not_walked_up_with",
+   "BuriedBladesPoe2Tests.Earthrends_fissure_branches_to_one_side_and_the_branch_leaves_no_blade",
+   "BuriedBladesPoe2Tests.The_far_end_is_hit_half_a_second_after_the_near_one",
+   "BuriedBladesPoe2Tests.A_wall_ends_the_fissure",
+   "BuriedBladesPoe2Tests.A_chance_for_an_additional_fissure_opens_more_thirty_degrees_apart"
+  ],
   "client": "seen",
   "note": "lab: sparks along the ground"
  },
  "EchoingStrikesPlayer": {
-  "open": "no server code; refused by the server until the client was seen to take its record with stat 0x66bc, without which it ended (0x141cab309)"
+  "open": "built and tested on the server; refused until the client was seen to take its record with stat 0x66bc, without which it ended (0x141cab309); the spawn delay of an afterimage"
  },
  "EclipsePlayer": {
-  "open": "built and tested at levels 1 and 20; its attacks ambush once the branch with Stealth is merged; the audit's check and the client are still to come"
+  "server": [
+   "EclipsePoe2Tests.Its_action_has_her_as_its_target",
+   "EclipsePoe2Tests.Darkness_gained_is_its_Glory_and_it_needs_a_hundred",
+   "EclipsePoe2Tests.The_Darkness_drains_faster_and_faster_after_three_seconds",
+   "EclipsePoe2Tests.It_ends_with_the_last_Darkness",
+   "EclipsePoe2Tests.An_ambush_takes_nothing_and_counts_as_the_maximum",
+   "EclipsePoe2Tests.Shades_outlast_their_time",
+   "EclipsePoe2Tests.Quality_may_keep_a_part_of_the_Glory"
+  ],
+  "open": "not seen in the client"
  },
  "ElectrocutionTrapThrowPlayer": {
-  "open": "built and tested on the server at levels 1 and 20; the Electrified Impale is not",
+  "server": [
+   "TrapsPoe2Tests.An_electrocution_trap_electrocutes_a_weak_monster"
+  ],
+  "open": "the Electrified Impale is not built",
   "client": "seen",
   "note": "lab: visible (prep-11)"
  },
@@ -75,39 +201,96 @@
   "note": "lab: strike with a pale flash, very faint"
  },
  "EntanglePlayer": {
-  "open": "built after the client's class and tested at levels 1 and 20; the fissure's and the vines' messages are not seen in the client; the path is straight, the client's winds; audit",
+  "server": [
+   "EntanglePoe2Tests.The_fissure_runs_eight_metres_and_stays_eight_seconds",
+   "EntanglePoe2Tests.It_strikes_what_is_in_its_path_and_its_vines_what_is_near",
+   "EntanglePoe2Tests.Three_vines_hold_an_enemy_and_slow_it",
+   "EntanglePoe2Tests.A_limit_of_fissures",
+   "EntanglePoe2Tests.Quality_may_open_a_further_fissure",
+   "EntanglePoe2Tests.In_the_rain_it_is_overgrown",
+   "EntanglePoe2Tests.Its_message_lists_the_pieces",
+   "EntanglePoe2Tests.A_flask_overgrows_what_grows_in_the_presence",
+   "EntanglePoe2Tests.Plants_overgrow_at_once_by_their_chance"
+  ],
+  "open": "the fissure's and the vines' messages are not seen in the client; the path is straight, the client's winds",
   "client": "seen",
   "note": "lab: vines lie along the ground through the targets (09534a44)"
  },
  "EtherealKnivesPlayer": {
+  "server": [
+   "ShadowKnivesPoe2Tests.Knives_of_a_throw",
+   "ShadowKnivesPoe2Tests.A_knife_seeks_the_enemy_in_its_wedge",
+   "ShadowKnivesPoe2Tests.Ethereal_Knives_from_Stealth_leave_spectral_Impales_alone",
+   "ShadowKnivesPoe2Tests.The_fan_is_tighter_from_Stealth",
+   "ShadowKnivesPoe2Tests.The_record_says_it",
+   "ShadowKnivesPoe2Tests.An_ambush_throws_a_knife_more_for_each_Darkness"
+  ],
   "client": "seen",
   "note": "lab: somersault, thin knives fly",
-  "open": "the knives from Stealth and the count with two daggers are built, no finished test run yet; the backflip's way and projectile_target_location_forward_variance are missing"
+  "open": "the backflip's way and projectile_target_location_forward_variance are missing"
  },
  "EvisceratePlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; the order in which its enemies are rolled for is ours"
+  "server": [
+   "EvisceratePoe2Tests.It_strikes_three_times_for_each_charge_ever_harder",
+   "EvisceratePoe2Tests.A_kill_prolongs_it",
+   "EvisceratePoe2Tests.Its_zone_grows_with_each_kill",
+   "EvisceratePoe2Tests.A_rarer_enemy_is_struck_more_often_and_each_strike_makes_it_less_likely",
+   "EvisceratePoe2Tests.It_needs_a_charge_gains_none_and_ends_where_it_began"
+  ],
+  "open": "not seen in the client; the order in which its enemies are rolled for is ours"
  },
  "FerociousRoarMetaPlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; the socketed warcry's cost and missing cooldown are ours"
+  "server": [
+   "FerociousRoarPoe2Tests.It_gains_Rage_for_each_enemy_Power_in_range",
+   "FerociousRoarPoe2Tests.It_empowers_an_attack_for_each_eight_Power_up_to_sixty_four",
+   "FerociousRoarPoe2Tests.An_empowered_attack_breaks_armour",
+   "FerociousRoarPoe2Tests.Its_cooldown_is_eight_seconds_and_an_endurance_charge_passes_it",
+   "FerociousRoarPoe2Tests.A_warcry_in_its_socket_is_triggered_instead_with_more_damage_and_area",
+   "FerociousRoarPoe2Tests.Attacks_empowered_by_the_warcry_in_its_socket_deal_more_damage"
+  ],
+  "open": "not seen in the client; the socketed warcry's cost and missing cooldown are ours"
  },
  "FireTrapThrowPlayer": {
-  "open": "tested on the server at levels 1 and 20 only; not seen in the client; audit"
+  "open": "not seen in the client"
  },
  "FlameWallPlayer": {
-  "open": "the damage it adds to projectiles is built on fix/flame-wall (afd2f98d, FlameWallShotsPoe2Tests), not merged here; its quality has no test; its pieces and that damage are not yet seen in the client",
-  "server": [],
+  "open": "its quality has no test; its pieces and the damage it adds are not yet seen in the client",
+  "server": [
+   "FlameWallShotsPoe2Tests.Sparks_through_the_wall_deal_its_added_fire",
+   "FlameWallShotsPoe2Tests.The_added_fire_grows_with_the_players_increases_and_not_with_a_second_wall",
+   "FlameWallShotsPoe2Tests.An_infused_balls_explosion_deals_the_walls_fire",
+   "FlameWallShotsPoe2Tests.An_infused_wall_adds_lightning_too",
+   "FlameWallShotsPoe2Tests.Arrows_through_the_wall_deal_it_too",
+   "FlameWallShotsPoe2Tests.A_crossbows_bolt_through_the_wall_deals_it_once",
+   "FlameWallShotsPoe2Tests.An_allys_shots_through_the_wall_deal_it_too",
+   "FlameWallShotsPoe2Tests.An_allys_shot_that_flies_on_keeps_the_walls_damage",
+   "FlameWallShotsPoe2Tests.A_snipers_gas_arrow_takes_the_walls_damage",
+   "FlameWallShotsPoe2Tests.A_splits_projectiles_keep_the_walls_damage_and_the_hit_list",
+   "FlameWallShotsPoe2Tests.A_forks_projectiles_keep_what_the_parent_flew_through"
+  ],
   "client": ""
  },
  "FreezingTrapThrowPlayer": {
   "client": "seen",
-  "note": "lab: thrown, lies on the ground, ice burst, targets frozen (65503405)",
-  "open": "tested on the server at levels 1 and 20 only; audit"
+  "note": "lab: thrown, lies on the ground, ice burst, targets frozen (65503405)"
  },
  "FuriousSlamPlayer": {
+  "server": [
+   "DruidAttacksPoe2Tests.Its_clip_takes_it_back_and_then_on",
+   "DruidAttacksPoe2Tests.Ten_Rage_make_the_slam_stronger_and_nine_do_not",
+   "DruidAttacksPoe2Tests.It_spends_the_Rage_once_for_its_two_shockwaves",
+   "DruidAttacksPoe2Tests.Its_stronger_shockwaves_are_wider_and_leave_jagged_ground_for_four_seconds",
+   "DruidAttacksPoe2Tests.A_slam_broken_off_before_it_lands_costs_no_Rage"
+  ],
   "client": "seen",
   "note": "lab: she turns into the bear and slams"
  },
  "HaemorrhagePlayer": {
+  "server": [
+   "BloodyStrikesPoe2Tests.Haemorrhage_ruptures_twice_its_physical_damage_of_the_bleeding",
+   "BloodyStrikesPoe2Tests.A_small_bleeding_is_gone_at_once",
+   "BloodyStrikesPoe2Tests.The_blood_of_a_bleeding_target_explodes_once"
+  ],
   "client": "seen",
   "note": "lab: red burst on the target"
  },
@@ -116,7 +299,7 @@
   "note": "lab: turns into the bear? (dark beast), ice at the strike"
  },
  "NightmarePlayer": {
-  "open": "built and tested at levels 1 and 20; ours: when Darkness infuses the demonic Shades and that the strike hits its target alone; the client is still to come",
+  "open": "ours: when Darkness infuses the demonic Shades and that the strike hits its target alone; not seen in the client",
   "server": [
    "NightmarePoe2Tests.Ten_Shades_fill_its_Glory_and_a_use_spends_it",
    "NightmarePoe2Tests.It_makes_a_Shade_and_turns_all_of_them_into_demons_for_fifteen_seconds",
@@ -126,36 +309,69 @@
  },
  "NullTrapThrowPlayer": {
   "client": "seen",
-  "note": "lab (4fc43b98): the trap is seen",
-  "open": "built and tested on the server at levels 1 and 20; its remnant is not"
+  "note": "lab (4fc43b98): the trap is seen; its remnant gives Darkness to a character who has a skill of Shades",
+  "open": "the real client ended with a fault once: cause not found",
+  "server": [
+   "TrapsPoe2Tests.A_monster_that_dies_in_the_grasp_of_darkness_explodes",
+   "TrapsPoe2Tests.The_exploded_grasp_of_darkness_leaves_a_remnant_that_gives_Darkness"
+  ]
  },
  "PerforatePlayer": {
+  "server": [
+   "BloodyStrikesPoe2Tests.Perforates_final_strike_drills_on",
+   "BloodyStrikesPoe2Tests.Only_the_final_strike_has_the_drill",
+   "BloodSlashesPoe2Tests.The_drill_makes_a_Blood_Nova_from_Blood_Stance",
+   "BloodSlashesPoe2Tests.The_drill_makes_two_Sand_Disks_from_Sand_Stance"
+  ],
   "open": "the second drill with two weapons; the Blood Nova and Sand Disks are built, not seen in the client",
   "client": "seen",
   "note": "lab: visible (prep-11)"
  },
  "PestilentVolleyPlayer": {
   "client": "seen",
-  "note": "lab: yellow-green burst"
+  "note": "lab: yellow-green burst",
+  "server": [
+   "ProjectileKnivesPoe2Tests.Pestilent_Volley_explodes_late_and_wider_in_a_poisoned_target"
+  ],
+  "open": "tested on the server at level 20 only; a knife that lodges in nothing does not explode; the late explosion not seen in the client"
  },
  "PoisonTrapThrowPlayer": {
-  "open": "tested on the server at levels 1 and 20 only",
+  "server": [
+   "TrapsPoe2Tests.The_gas_of_a_poison_trap_poisons_and_a_fire_trap_sets_it_off"
+  ],
   "client": "seen",
   "note": "lab: trap and gas (prep-11)"
  },
  "RainOfSteelPlayer": {
+  "server": [
+   "RainOfSteelPoe2Tests.The_swords_fall_in_the_wedge_nearest_first",
+   "RainOfSteelPoe2Tests.Fifteen_swords_hit_and_leave_fifteen_blades",
+   "RainOfSteelPoe2Tests.They_come_down_over_half_a_second_at_the_gems_attack_speed"
+  ],
   "client": "seen",
   "note": "lab: visible (prep-11)"
  },
  "RollingMagmaPlayer": {
+  "server": [
+   "RollingMagmaPoe2Tests.A_leg_follows_from_the_one_before",
+   "RollingMagmaPoe2Tests.The_ball_comes_down_once_more_than_it_chains",
+   "RollingMagmaPoe2Tests.It_is_thrown_as_far_whatever_the_aim",
+   "RollingMagmaPoe2Tests.Its_impacts_slam_a_Volcano"
+  ],
   "client": "seen",
   "note": "lab: she becomes a wyvern, magma balls"
  },
  "SandblastPlayer": {
-  "open": "built after the client's class and tested at levels 1 and 20; not seen in the client; audit"
+  "server": [
+   "SandDisksPoe2Tests.A_sand_disk_stays_round_the_player",
+   "SandDisksPoe2Tests.Quality_makes_it_last_longer",
+   "SandDisksPoe2Tests.It_needs_a_hundred_Glory",
+   "SandDisksPoe2Tests.Other_disks_lengthen_it"
+  ],
+  "open": "not seen in the client"
  },
  "ShadowAssaultPlayer": {
-  "open": "built and tested at levels 1 and 20; the second hit of the Shade with two daggers and the client are still to come; the Ambushing final strike has no finished test run yet",
+  "open": "the second hit of the Shade with two daggers is still to come; not seen in the client",
   "server": [
    "ShadowAssaultPoe2Tests.The_final_strike_leaves_a_Shade_that_dashes_through_what_stands_behind",
    "ShadowAssaultPoe2Tests.The_other_Shades_repeat_the_dash_at_the_target",
@@ -163,7 +379,7 @@
   ]
  },
  "ShadowExtractionPlayer": {
-  "open": "built and tested at levels 1 and 20; the spin's way forward, a Shade's second hit with two daggers and the client are still to come",
+  "open": "the spin's way forward and a Shade's second hit with two daggers are still to come; not seen in the client",
   "server": [
    "ShadowExtractionPoe2Tests.A_stronger_enemys_darkness_can_be_consumed_more_often",
    "ShadowExtractionPoe2Tests.Darkness_on_the_enemy_becomes_a_Shade_that_backstabs_it",
@@ -173,30 +389,83 @@
   ]
  },
  "ShockAndAwePlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come"
+  "server": [
+   "SwordBuffsPoe2Tests.Shock_and_Awe_gives_attacks_lightning_damage_for_ten_seconds_and_takes_its_Glory",
+   "SwordBuffsPoe2Tests.Shock_and_Awe_fires_a_bolt_that_chains_with_each_melee_hit",
+   "SwordBuffsPoe2Tests.The_bolts_have_three_uses_and_get_one_back_in_a_tenth_of_a_second"
+  ],
+  "open": "not seen in the client"
  },
  "ShroudPlayer": {
+  "server": [
+   "ShroudPoe2Tests.It_dashes_to_the_aimed_cell_but_45_at_most",
+   "ShroudPoe2Tests.The_goal_is_the_aim_cut_to_the_distance",
+   "ShroudPoe2Tests.It_hides_and_leaves_a_Shade_of_the_gem_levels_life_where_he_was",
+   "ShroudPoe2Tests.The_enemies_near_the_Shade_take_its_share_of_the_weapon_and_are_blinded",
+   "ShroudPoe2Tests.A_unique_monster_is_blinded_within_8_metres_and_not_hit_there",
+   "ShroudPoe2Tests.A_kill_out_of_Stealth_gives_the_empty_cooldown_back",
+   "ShroudPoe2Tests.Nine_seconds_out_of_Stealth_give_it_back_too",
+   "ShroudPoe2Tests.The_kill_of_its_own_hit_does_not_give_it_back"
+  ],
   "client": "seen",
   "note": "lab: dark smoke round her"
  },
  "SlicingWindsPlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come"
+  "server": [
+   "SwordBuffsPoe2Tests.Slicing_Winds_turns_every_Frenzy_Charge_into_a_stack_and_time",
+   "SwordBuffsPoe2Tests.Slicing_Winds_adds_physical_damage_to_sword_attacks",
+   "SwordBuffsPoe2Tests.Slicing_Winds_sends_a_wave_with_each_sword_attack",
+   "SwordBuffsPoe2Tests.Slicing_Winds_makes_sword_attacks_apply_Wind_Blades",
+   "SwordBuffsPoe2Tests.The_client_gets_Slicing_Winds_wave_only_when_it_is_opened"
+  ],
+  "open": "not seen in the client"
  },
  "ThrashingVinesPlayer": {
-  "open": "built after the client's class; the vines' message is not seen in the client; audit"
+  "server": [
+   "ThrashingVinesPoe2Tests.Two_vines_a_cast_time_grow_for_eight_seconds",
+   "ThrashingVinesPoe2Tests.A_vine_hits_what_it_falls_on",
+   "ThrashingVinesPoe2Tests.Vines_turn_to_an_enemy_once_in_half_a_second",
+   "ThrashingVinesPoe2Tests.Vines_in_the_rain_are_overgrown",
+   "ThrashingVinesPoe2Tests.A_second_growth_area_ends_the_first",
+   "ThrashingVinesPoe2Tests.A_flask_overgrows_the_vines_that_stand"
+  ],
+  "open": "built after the client's class; the vines' message is not seen in the client"
  },
  "ThunderstormPlayer": {
-  "open": "built and tested at levels 1 and 20 (strikes, Drenched, overgrown plants); the wet buff is not seen in the client; audit"
+  "open": "the wet buff is not seen in the client"
  },
  "TornadoPlayer": {
+  "server": [
+   "TornadoPoe2Tests.It_hurts_who_stands_in_it",
+   "TornadoPoe2Tests.It_stays_for_its_duration",
+   "TornadoPoe2Tests.There_is_one",
+   "TornadoPoe2Tests.It_sucks_enemies_in",
+   "TornadoPoe2Tests.It_slows_who_is_in_it",
+   "TornadoPoe2Tests.It_absorbs_elemental_ground",
+   "TornadoPoe2Tests.It_absorbs_each_kind_once"
+  ],
   "client": "seen",
   "note": "lab: visible, moves about",
-  "open": "tested at levels 1 and 20; how much the slow grows towards the middle is not read, the client is not sent it; audit"
+  "open": "how much the slow grows towards the middle is not read, the client is not sent it"
  },
  "ViperStrikePlayer": {
+  "server": [
+   "AmbushStrikesPoe2Tests.Viper_Strike_stabs_and_poisons",
+   "AmbushStrikesPoe2Tests.Viper_Strike_dashes_and_triggers_Virulent_Burst",
+   "AmbushStrikesPoe2Tests.An_Ambushing_Viper_Strike_empowers_the_next_attacks",
+   "AmbushStrikesPoe2Tests.A_Viper_Strike_in_the_open_empowers_nothing"
+  ],
   "client": "seen",
   "note": "lab: green poison on the struck",
-  "open": "built at levels 1 and 20 with Virulent Burst and the empowered attacks, no finished test run yet; needs gems.json and player-clips.json regenerated; the burst is not seen in the client, nor is there a buff for the attacks left"
+  "open": "the burst is not seen in the client, nor is there a buff for the attacks left"
+ },
+ "VipersBitePlayer": {
+  "server": [
+   "VipersBitePoe2Tests.A_heavily_poisoned_target_lures_a_serpent_that_bites_twice",
+   "VipersBitePoe2Tests.A_lightly_poisoned_target_lures_none",
+   "VipersBitePoe2Tests.The_serpent_grows_with_each_enemy_it_kills"
+  ],
+  "open": "tested on the server at level 20 only; the second serpent of its quality is not tested"
  },
  "VolcanoPlayer": {
   "open": "not seen in the client since it was rebuilt; the projectiles' time in the air is inferred",
@@ -209,7 +478,15 @@
   "client": ""
  },
  "WalkingCalamityPlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; where the meteors fall is ours"
+  "server": [
+   "WalkingCalamityPoe2Tests.Rage_beyond_the_maximum_is_its_Glory",
+   "WalkingCalamityPoe2Tests.A_bear_regenerates_Rage_and_gains_fire_damage_for_ten_seconds",
+   "WalkingCalamityPoe2Tests.Meteors_fall_more_often_the_more_enemies_are_near",
+   "WalkingCalamityPoe2Tests.A_large_meteor_hits_harder_and_wider",
+   "WalkingCalamityPoe2Tests.A_large_meteor_does_not_aim_at_the_same_enemy_for_two_seconds",
+   "WalkingCalamityPoe2Tests.It_goes_on_in_the_forms_it_is_allowed_in"
+  ],
+  "open": "not seen in the client; where the meteors fall is ours"
  },
  "WeaverTrapThrowPlayer": {
   "server": [
@@ -219,7 +496,7 @@
   "client": ""
  },
  "WhispersOfTheDamnedPlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come",
+  "open": "not seen in the client",
   "server": [
    "LinkedFatesPoe2Tests.An_empowered_attacks_chaos_takes_a_quarter_of_it_from_each_linked_monster",
    "LinkedFatesPoe2Tests.Chaos_damage_over_time_is_shared_and_fire_is_not",
@@ -229,24 +506,48 @@
  },
  "WingBlastPlayer": {
   "client": "seen",
-  "note": "lab: wyvern, gust"
+  "note": "lab: wyvern, gust",
+  "server": [
+   "WingBlastPoe2Tests.A_primed_enemy_sends_out_a_shockwave"
+  ],
+  "open": "tested on the server at level 20 only; the shockwave not seen in the client"
  },
  "WolfArcticHowlPlayer": {
   "server": [
    "ArcticHowlPoe2Tests.On_herself_the_howl_is_aimed_at_her_own_cell"
   ],
-  "open": "the client has not shown its howl yet (aim repaired after the lab's run); at level 1 the cold it adds to a slam is not tested; audit"
+  "open": "the client has not shown its howl yet (aim repaired after the lab's run); at level 1 the cold it adds to a slam is not tested"
+ },
+ "WolfCrossSlashPlayer": {
+  "server": [
+   "CrossSlashPoe2Tests.A_marked_enemy_hit_by_both_sends_out_a_shockwave_and_uses_the_mark_up",
+   "CrossSlashPoe2Tests.Each_gouge_hits_whom_it_crosses",
+   "CrossSlashPoe2Tests.The_second_gouge_pulls_fragments_through_the_crossing",
+   "CrossSlashPoe2Tests.A_pulled_fragment_goes_off_at_the_first_enemy_on_its_way"
+  ],
+  "note": "inferred: of Fragments fired together still one alone can damage an enemy; ours: a pulled Fragment's flight takes no time"
  },
  "WolfLunarBlessingPlayer": {
-  "open": "built and tested at levels 1 and 20; the audit's check and the client are still to come; its bonus for the wolves of Wolf Pack and Predator's Mark is not built"
+  "server": [
+   "LunarBlessingPoe2Tests.The_wolves_of_the_pack_gain_as_much"
+  ],
+  "open": "not seen in the client",
+  "note": "the wolves of Wolf Pack and Werewolf Pack gain the same; those Predator's Mark calls gain nothing by any text; inferred: as long as it works for the player"
  },
  "WolfPouncePlayer": {
   "client": "seen",
   "note": "lab: wolf leaps, hits all"
  },
  "WorldcutterPlayer": {
+  "server": [
+   "WorldcutterPoe2Tests.It_strikes_once_at_the_contact_after_it_is_let_go",
+   "WorldcutterPoe2Tests.Each_further_stage_is_more_damage_and_each_stage_a_longer_line",
+   "WorldcutterPoe2Tests.From_sand_stance_a_wall_of_wind_stands_along_its_line",
+   "WorldcutterPoe2Tests.From_blood_stance_it_lays_blood_ground_along_its_line"
+  ],
   "client": "seen",
-  "note": "lab: a wave of fire along the ground"
+  "open": "the Blood Ground, the wall of wind and the end of the channel 1 second after the last stage are not seen in the client yet",
+  "note": "inferred: the stages raise the wall's damage and not the pools'; ours: both come whole with the blow; lab: a wave of fire along the ground"
  },
  "WyvernDevourPlayer": {
   "server": [
@@ -255,7 +556,29 @@
   ],
   "client": ""
  },
+ "OilBarragePlayer": {
+  "server": [
+   "OilBarragePoe2Tests.A_group_leaves_in_the_start_and_lays_oil",
+   "OilBarragePoe2Tests.Its_oil_slows_exposes_and_burns_with_the_attack",
+   "OilBarragePoe2Tests.Held_without_charges_it_is_used_again",
+   "OilBarragePoe2Tests.Power_Charges_make_it_a_channel",
+   "OilBarragePoe2Tests.The_empowered_shots_deal_their_own_damage",
+   "OilBarragePoe2Tests.Only_a_plain_shot_chains",
+   "OilBarragePoe2Tests.Let_go_the_channel_ends_with_its_group",
+   "OilBarragePoe2Tests.Only_the_channel_costs_mana_by_the_minute",
+   "OilBarragePoe2Tests.Its_shots_spread_about_an_aim_that_is_not_near"
+  ],
+  "open": "its secondary explosions (at most 10): what sets them off is not found in the client's code; that a shot lands where it was aimed, and that a channel let go ends with its group, are not read from the client; not seen in the client"
+ },
  "WyvernFlameBreathPlayer": {
+  "server": [
+   "FlameBreathPoe2Tests.A_held_breath_burns_each_attack_time_along_its_jet",
+   "FlameBreathPoe2Tests.Let_go_it_ends_after_its_shortest_time",
+   "FlameBreathPoe2Tests.Rage_prolongs_it_and_a_Power_Charge_empowers_it",
+   "FlameBreathPoe2Tests.A_turn_burns_what_the_jet_goes_over",
+   "FlameBreathPoe2Tests.Its_ignites_compound_within_one_use"
+  ],
+  "open": "the pace of the attack's clip, on which the jet's start hangs, is inferred",
   "client": "seen",
   "note": "lab: fire breath (prep-11)"
  }

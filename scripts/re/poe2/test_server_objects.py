@@ -205,12 +205,16 @@ class NpcRules(unittest.TestCase):
         self.assertEqual(["CanopyQuestReceived"], option["sets"])
         self.assertTrue(option["voiced"])
         self.assertEqual(("FinnHuntingGroundIntroduced", ["FinnHuntingGroundIntroduced"]), (option["finish"], option["start"]))
+        # NPCTalk 88 (Renly's Tools): _18 holds league flags, of which the known ones take the option away.
+        self.assertEqual(["CanopyQuestReceived", "CraftingBenchToolsUsed"], so.talk_option(dict(row, _18=[4026, 112]), ["Quests"], flags, [])["excludes"])
         # A story glyph: start and finish NEVER_SET, its Read flag only in _5; no NPCTextAudio, no "voiced".
         glyph = dict(row, _4=[], _5=[1], QuestFlags1=[0], QuestFlag2=0, Script="", NPCTextAudioKeys=[])
         option = so.talk_option(glyph, ["Gossip"], flags, [])
         self.assertEqual((None, [], ["CanopyQuestReceived"]), (option["finish"], option["start"], option["sets"]))
         self.assertNotIn("voiced", option)
         self.assertEqual("", option["text"])
+        # NPCTalk 1627 (the wounded man), whose words are a TalkDialogue.
+        self.assertTrue(so.talk_option(dict(glyph, TalkDialogue=[494]), ["Quests"], flags, [])["voiced"])
 
     def test_an_option_names_the_areas_it_is_offered_in(self):
         row = {"_1": 1, "_3": [], "_4": [], "_5": [], "QuestFlags1": [], "QuestFlag2": None, "Category": 0, "Script": "",

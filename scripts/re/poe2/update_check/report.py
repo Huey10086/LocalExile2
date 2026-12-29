@@ -46,6 +46,8 @@ def markdown(res):
             out.append(f"- {n} (`{c['used']}`): {c['old']} -> **{c['new']}**; {c['places']} places agree.")
     for b, p in res['patches'].items():
         if p['all']: out.append(f'- Client patches: every site of build {b} in `patch_position.py` matches exactly once.')
+    walk = res['walkRecord']
+    if walk['all']: out.append(f"- Optional walk record patch: every place of build {walk['build']} in `patch_walk_record.py` is where it was.")
     if res['loginKeys']['status'] == 'fits': out.append('- Login key blobs: a known layout fits.')
     if off:
         out.append(f"- {off['replay']['same']} offence calculators give the committed results ({off['replay']['cases']} cases of {', '.join(off['replay']['vectors'])}).")
@@ -65,6 +67,7 @@ def markdown(res):
     if not any(p['all'] for p in res['patches'].values()):
         near = max(res['patches'].items(), key=lambda kv: sum(v.startswith('found once') for v in kv[1]['sites'].values()))
         other.append(f'- Client patches: no known set matches. The nearest is {near[0]}: ' + ', '.join(f'{k}: {v}' for k, v in near[1]['sites'].items()) + '.')
+    if not walk['all']: other.append("- Optional walk record patch: " + ', '.join(f'{k}: {v}' for k, v in walk['sites'].items()) + '.')
     if off:
         r = off['replay']
         if r['different']: other.append(f"- {len(r['different'])} offence calculators give other results: {', '.join(r['different'])}.")
@@ -100,9 +103,6 @@ def markdown(res):
     more = [f"- {n}: {'; '.join(c['evidence']) if isinstance(c['evidence'], list) else 'its places disagree: ' + str(c['evidence'])}."
             for n, c in constants.items() if c['status'] == 'unknown']
     if res['loginKeys']['status'] != 'fits': more.append('- Login key blobs: ' + ' '.join(res['loginKeys']['lines']))
-    if keys and keys['constants']:
-        more.append('- Other per-build numbers in the server code that this tool does not check: '
-                    + ', '.join(sorted({f"{c['file'].split('/')[-1]} `{c['name']}` {c['value']}" for c in keys['constants']})) + '.')
     out += more + ['', 'Ids of the new build that no old message has as its pair or only place (the new messages are among them):', '']
     out += table([(r['new'], '; '.join(f'{k}: {v}' for k, v in r['layouts'].items())) for r in m['notPaired'] if not r['candidateOf']], ['New wire', 'Layout'])
     return '\n'.join(out)

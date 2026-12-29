@@ -52,8 +52,8 @@ import monster_varieties  # noqa: E402  (fetch and load of .ot chains from the S
 from server_objects import body  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "chests.json")
-# The chest of the Conquerors league's supply camps: its TriggerableBlockage is written as a strongbox's (Poe2SupplyCamps.cs).
-SUPPLIES = {"Metadata/Chests/Conquerors/SuppliesChestCampaign"}
+# The two chests of the Conquerors league's supply camps: their TriggerableBlockage is written as a strongbox's (Poe2SupplyCamps.cs).
+SUPPLIES = {"Metadata/Chests/Conquerors/SuppliesChestCampaign", "Metadata/Chests/Conquerors/SmallChest"}
 # The components ChestObjectPoe2 writes.
 WRITABLE = {"Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction",
             "StateMachine", "MinimapIcon", "Transitionable"}

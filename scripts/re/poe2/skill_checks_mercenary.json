@@ -15,7 +15,7 @@
    "GrenadeSeriesPoe2Tests.A_series_ends_with_the_last_use"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "open": "not seen in the real client",
   "note": ""
  },
  "FragmentationRoundsAmmoPlayer": {
@@ -38,7 +38,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "not modelled: the pellets' speed variation and distance variance"
  },
  "ArmourPiercingBoltsAmmoPlayer": {
@@ -54,7 +53,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "PermafrostBoltsAmmoPlayer": {
@@ -78,7 +76,6 @@
    "MercenaryFightsPoe2Tests.Permafrost_Bolts_cone_behind_the_final_enemy_is_two_metres_and_seventy_long"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "FlashGrenadePlayer": {
@@ -97,7 +94,6 @@
    "GrenadeSeriesPoe2Tests.A_grenade_with_one_use_is_thrown_once_whatever_the_support_adds"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "HighVelocityRoundsAmmoPlayer": {
@@ -117,7 +113,6 @@
    "MercenaryFightsPoe2Tests.High_Velocity_Rounds_break_no_armour_whatever_else_would"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "inferred: a hit on fully broken armour is the further set's"
  },
  "IncendiaryShotAmmoPlayer": {
@@ -140,7 +135,6 @@
    "MercenaryFightsPoe2Tests.Incendiary_Shots_cone_is_two_metres_long"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "ToxicGrenadePlayer": {
@@ -162,7 +156,7 @@
    "MercenaryFightsPoe2Tests.The_gas_poisons_for_the_texts_share"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "open": "not seen in the real client",
   "note": "inferred: the explosion covers the cloud as large as it is then"
  },
  "RapidShotAmmoPlayer": {
@@ -181,7 +175,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "IceShardsAmmoPlayer": {
@@ -201,7 +194,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "GalvanicRoundsAmmoPlayer": {
@@ -236,7 +228,6 @@
    "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "a salvo hits each enemy in the area as often as it has bolts (web: patch 0.3.0 text on poe2db); inferred: which enemy the ballista picks"
  },
  "ShockGrenadePlayer": {
@@ -256,7 +247,7 @@
    "MercenaryFightsPoe2Tests.Three_throws_spend_three_uses"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "open": "not seen in the real client",
   "note": ""
  },
  "ExplosiveShotAmmoPlayer": {
@@ -277,7 +268,6 @@
    "MercenaryFightsPoe2Tests.Explosive_Shots_second_explosion_reaches_as_far_as_the_text_says"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "inferred: the secondary explosion takes the ignites of before the hit, the strongest first"
  },
  "GlacialBoltAmmoPlayer": {
@@ -312,7 +302,6 @@
    "MercenaryFightsPoe2Tests.A_totem_has_the_gems_level_and_resistances_and_the_second_takes_the_firsts_place"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "inferred: which enemy the ballista picks"
  },
  "OilGrenadePlayer": {
@@ -335,7 +324,7 @@
    "MercenaryFightsPoe2Tests.Three_throws_spend_three_uses"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "open": "not seen in the real client",
   "note": "inferred: the cover lasts as long as the ground. The lab saw the burst; the oil on the ground is not visible"
  },
  "ShockburstShardsAmmoPlayer": {
@@ -354,7 +343,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "HailstormRoundsAmmoPlayer": {
@@ -375,7 +363,6 @@
    "AmmunitionPoe2Tests.Hailstorm_Rounds_reload_one_bolt_each_reload_time_and_never_by_hand"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "StormblastBoltsAmmoPlayer": {
@@ -394,7 +381,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "EmergencyReloadPlayer": {
@@ -404,7 +390,6 @@
    "MercenaryTextPoe2Tests.A_use_costs_the_texts_mana"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": "inferred: the clips are those of the ammunition used so far"
  },
  "MetaMortarCannonPlayer": {
@@ -417,7 +402,6 @@
    "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "SiegeCascadeAmmoPlayer": {
@@ -432,7 +416,6 @@
    "MercenaryTextPoe2Tests.A_reload_takes_the_texts_share_of_the_crossbows_reload_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "PlasmaBlastAmmoPlayer": {
@@ -453,12 +436,11 @@
    "MercenaryFightsPoe2Tests.Plasma_Blasts_bolt_leaves_two_seconds_after_the_crossbows_attack_time"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
   "note": ""
  },
  "ClusterGrenadePlayer": {
   "server": [
-   "SkillsEastSpiralVolleyPoe2Tests.The_grenade_bursts_and_its_ring_of_small_ones_three_seconds_later",
+   "SkillsEastSpiralVolleyPoe2Tests.The_grenade_bursts_and_the_small_ones_three_seconds_later",
    "SkillsEastSpiralVolleyPoe2Tests.The_grenade_and_the_small_ones_have_their_levels_share",
    "MercenaryTextPoe2Tests.The_first_hit_deals_the_texts_share_of_the_crossbows_damage",
    "MercenaryTextPoe2Tests.A_grenade_bursts_when_its_fuse_is_through",
@@ -478,7 +460,7 @@
    "MercenaryFightsPoe2Tests.The_record_has_what_the_clients_action_reads"
   ],
   "client": "",
-  "open": "every part is built and tested; waits for audit-gems' check of these tests",
+  "open": "not seen in the real client",
   "note": "inferred: the small grenades are the client's volley all round without a target (150 units, spread by their two variances)"
  }
 }

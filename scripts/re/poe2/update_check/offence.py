@@ -9,14 +9,12 @@ import os
 
 from index import digest
 
-VECTORS = 'poe2-offence-vectors', 'poe2-stat-sum-vectors'
+VECTORS = 'poe2-offence-vectors-100.json', 'poe2-stat-sum-vectors-100.json'
 
 
-def vectors(repo, base):
-    """The committed files with the base build's results: 1.0 has its own."""
-    folder = os.path.join(repo, 'tests', 'GameServer.Core.Tests', 'Data')
-    later = [os.path.join(folder, f'{v}-100.json') for v in VECTORS]
-    return later if base != '26744644' and all(map(os.path.exists, later)) else [os.path.join(folder, f'{v}.json') for v in VECTORS]
+def vectors(repo):
+    """The committed files, with the results of build 27491293."""
+    return [os.path.join(repo, 'tests', 'GameServer.Core.Tests', 'Data', v) for v in VECTORS]
 
 
 def registry(functions):

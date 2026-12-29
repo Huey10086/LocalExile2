@@ -55,7 +55,7 @@
     "CulturalBannerEzomytePlayer": "inferred: where the banner and Blasphemy both reach, Blasphemy's curse is the one applied; the banner's curse is not drawn on the ground",
     "WindDancerPlayer": "Gale Force's cooldown (250 ms, one use) is not read: a stage takes 1.12 s at least, so it can never hold a gale back",
     "AlignFatePlayer": "inferred: the spell is chosen at random, the visage costs no mana, stands with the player and takes the nearest enemy; the client shows no visage yet",
-    "BriarpatchPlayer": "inferred: the patch lies where the spell goes; Overgrown ground is not built",
+    "BriarpatchPlayer": "inferred: the patch lies where the spell goes, and what is left of an overgrown one's time runs at half the rate; the stored amount is not on a buff",
     "SeethingMetalReservationPlayer": "inferred: which blade goes first, and that the swords go to the enemies before the player in the presence, one after another; the client has only their count",
     "ArcaneParryPlayer": "inferred: the wave goes round the player, and the imbuing starts anew after it",
     "MagmaBarrierPlayer": "inferred: Magma Spray goes the way the player faces, and the imbuing starts anew after it",

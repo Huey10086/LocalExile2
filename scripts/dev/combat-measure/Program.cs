@@ -86,7 +86,7 @@ string Case(string label, bool enabled)
             hash.AppendData(message);
         }
     }
-    void Input(byte[] bytes, double t) => Record(session.Handle(bytes, t));
+    void Input(byte[] bytes, double t) => Record(session.Answer(bytes, t));
     Input(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
     var usePunch = Convert.FromHexString("01A500000001020400FF0800001001000000D2000000C8");
     void Cast(char letter, double t)

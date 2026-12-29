@@ -45,9 +45,9 @@ def own_texts(gems):
     return out
 
 
-def keys100():
-    """{stat id: key} of the 1.0 skill record keys (Poe2SkillStatKeys100.cs, skill_stat_keys.py)."""
-    text = open(os.path.join(ROOT, "src/GameServer.Core/World/Poe2SkillStatKeys100.cs"), encoding="utf-8-sig").read()
+def skill_keys():
+    """{stat id: key} of the skill record keys (Poe2SkillStatKeys.cs, skill_stat_keys.py)."""
+    text = open(os.path.join(ROOT, "src/GameServer.Core/World/Poe2SkillStatKeys.cs"), encoding="utf-8-sig").read()
     return {m[1]: int(m[2], 16) for m in re.finditer(r'\["([^"]+)"\] = 0x([0-9a-fA-F]+)', text)}
 
 
@@ -153,9 +153,9 @@ def words(name, texts):
     return re.sub(r"\{\d*(:\+?d)?\}", "#", text) or f"`{name}`"
 
 
-def checks(effects):
-    """{effect id: {"server": [test], "client": str, "open": str, "note": str}} of every team's file. Refuses an effect that is
-    not surveyed, one in two files, an unknown field, and a test that is not in the test project."""
+def checks(effects, known=()):
+    """{effect id: {"server": [test], "client": str, "open": str, "note": str}} of every team's file, without the known gems
+    that no uncut gem gives (a weapon's, a trigger's). Refuses an effect that is neither, one in two files, an unknown field, and a test that is not in the test project."""
     tests = set()
     for path in glob.glob(os.path.join(ROOT, "tests/GameServer.Core.Tests/*.cs")):
         text = open(path, encoding="utf-8-sig").read()
@@ -170,7 +170,7 @@ def checks(effects):
             where = f"{os.path.basename(path)}: {effect}"
             if effect in out:
                 errors.append(f"{where}: also in another file")
-            if effect not in effects:
+            if effect not in effects and effect not in known:
                 errors.append(f"{where}: not a surveyed gem")
             if extra := set(c) - {"server", "client", "open", "note"}:
                 errors.append(f"{where}: unknown {sorted(extra)}")
@@ -178,7 +178,7 @@ def checks(effects):
             out[effect] = c
     if errors:
         sys.exit("\n".join(errors))
-    return out
+    return {e: c for e, c in out.items() if e in effects}
 
 
 def state(c):
@@ -233,7 +233,7 @@ def main():
     p.add_argument("--out")
     a = p.parse_args()
     rows = json.load(open(a.survey, encoding="utf-8"))
-    level, of, keys = levels(), classes(), keys100()
+    level, of, keys = levels(), classes(), skill_keys()
     gems = {g["id"]: g for g in json.load(open(os.path.join(ROOT, "data/poe2/gems.json"), encoding="utf-8-sig"))["skills"]}
     own = own_texts([gems[r["id"]] for r in rows])
     gap = {}
@@ -257,7 +257,7 @@ def main():
             client.insert(0, "no stats in the record")
         out.append((level.get((r["kind"], r["tier"]), 0), "/".join(of[g["skillGemsRow"]]) or "-", r, v, missing, client))
     out.sort(key=lambda x: (x[0], x[1], x[2]["name"]))
-    marks = checks({r["effect"] for r in rows})
+    marks = checks({r["effect"] for r in rows}, {g["effect"]["id"] for g in gems.values() if g.get("effect")})
     lines = ["| Level | Class | Skill | State | Server | Client | Open | Verdict | Missing | Checked | Client: record lacks |", "|---" * 11 + "|"]
     for lv, cls, r, v, missing, client in out:
         # Without code for the skill everything is missing.

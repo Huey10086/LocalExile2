@@ -20,12 +20,15 @@
  "ExplosiveSpearPlayer": {
   "server": [
    "SkillsEastAct1Poe2Tests.Explosive_Spear_waits_for_its_fuse_or_bursts_at_once_in_a_cross_with_a_frenzy_charge",
+   "SkillsEastAct1Poe2Tests.A_waiting_Explosive_Spear_is_set_off_by_a_detonator_and_only_once",
+   "SkillsEastAct1Poe2Tests.One_Explosive_Spear_over_the_limit_takes_the_oldest_away_without_a_blast",
+   "SkillsEastAct1Poe2Tests.The_ground_of_a_charged_Explosive_Spear_ignites_who_comes_onto_it",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed",
    "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts"
   ],
   "client": "",
-  "open": "Ignited Ground does not ignite monsters (amount not in the data); a waiting spear is not set off by detonators; its limit",
+  "open": "",
   "note": "inferred: the cross's arm and width"
  },
  "LightningSpearPlayer": {
@@ -75,7 +78,6 @@
    "SkillsEastUseRulesPoe2Tests.An_attack_that_always_hits_never_misses"
   ],
   "client": "",
-  "open": "audit-gems has not measured its tests again yet",
   "note": "ours: one attack time between two dashes"
  },
  "RakePlayer": {
@@ -151,11 +153,12 @@
    "SkillsEastBowPoe2Tests.Ice_Shot_sprays_seven_shards_twenty_degrees_apart",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed",
-   "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts"
+   "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts",
+   "SkillsEastBowPoe2Tests.Ice_Shots_arrow_and_a_shard_have_their_levels_share"
   ],
   "client": "",
-  "open": "the shards' damage is not measured",
-  "note": "inferred: the shards are fanned by the client's function for volleys, 300 wide, which gives 20 degrees between two at any range they fly"
+  "open": "",
+  "note": "inferred: the shards are fanned by the client's function for volleys, 300 wide, which gives 20 degrees between two at any range they fly; the shards' set has BaseMultiplier 0 at every level: read as the arrow's own share"
  },
  "ElectrocutingArrowPlayer": {
   "server": [
@@ -179,13 +182,15 @@
    "SkillsEastWhirlwindsPoe2Tests.Whirling_Slash_leaves_a_whirlwind_that_blinds_slows_and_grows_to_three_stages",
    "SkillsEastWhirlwindsPoe2Tests.Leaving_the_whirlwind_deals_its_sets_damage_and_150_percent_more_for_each_additional_stage",
    "SkillsEastWhirlwindsPoe2Tests.A_whirlwind_over_ignited_ground_gains_half_its_damage_as_fire",
+   "SkillsEastWhirlwindsPoe2Tests.A_whirlwind_takes_on_blood_ground_and_every_element_at_once",
+   "SkillsEastWhirlwindsPoe2Tests.An_elemental_whirlwind_leaves_its_grounds_debuff_for_eight_seconds",
    "SkillsEastClientObjectsPoe2Tests.A_whirlwind_is_made_anew_when_it_grows_and_bursts_when_it_collapses",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
   ],
   "client": "seen",
-  "open": "the collapse's knockback is not tested and does not grow with the stages; Blood Ground is not built; the client's object plays the first stage's clip at every stage",
-  "note": "one element at a time: the first ground found; lab: drawn on prep-9"
+  "open": "the client's object plays the first stage's clip at every stage",
+  "note": "inferred: the knockback's 10 % is for each additional stage; lab: drawn on prep-9"
  },
  "WhirlwindLancePlayer": {
   "server": [
@@ -195,7 +200,7 @@
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
   ],
   "client": "seen",
-  "open": "the collapse's knockback is not tested and does not grow with the stages; Blood Ground is not built; the client's object plays the first stage's clip at every stage; its burst is not seen in the client yet",
+  "open": "the client's object plays the first stage's clip at every stage; its burst is not seen in the client yet",
   "note": "inferred: it lands at the monster it strikes; lab: whirl drawn where the lance lands on prep-10, 2 of 7 hit and Blinded; on prep-11 it stands, grows wide as she walks through it, 5 of 5 hit and Blinded"
  },
  "StormcallerArrowPlayer": {
@@ -276,7 +281,7 @@
    "ClipMovesPoe2Tests.Every_strike_steps_to_its_monster_as_far_as_the_client_does"
   ],
   "client": "seen",
-  "open": "audit-gems has not measured its tests again yet; that its stabs reach six cells further is not tested",
+  "open": "that its stabs reach six cells further is not tested",
   "note": "inferred: a spearhead explodes when its monster is hit by a skill of the type Detonator; lab: drawn on prep-9"
  },
  "FreezingSalvoPlayer": {
@@ -316,7 +321,7 @@
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
   ],
   "client": "",
-  "open": "audit-gems has not measured its tests again yet; its quality is not tested in a fight",
+  "open": "its quality is not tested in a fight",
   "note": "inferred: the explosion covers the cloud as large as it is then, and a Detonator projectile that flies through it sets it off"
  },
  "SnipersMarkPlayer": {
@@ -360,10 +365,11 @@
    "SkillsEastLightningObjectsPoe2Tests.The_arrow_and_its_shockwave_have_their_levels_share",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed",
-   "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts"
+   "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts",
+   "SkillsEastLightningObjectsPoe2Tests.The_arrow_goes_through_others_only_to_a_shocked_enemy"
   ],
   "client": "seen",
-  "open": "that the arrow homes in on Shocked enemies is not built; the pierce of others on the way has no test",
+  "open": "that the arrow homes in on Shocked enemies is not built: how far it looks and how it turns is in no table, and the arrow's own code in the client has none of it",
   "note": "inferred: the rod bursts with the shockwave's set; lab (680d905d, scene shockchain-3, 2026-12-26): from a Shocked enemy the four in reach were hit, the control 43 cells on was not, and the rod stood; its damage was not compared with the data there"
  },
  "MagneticSalvoPlayer": {
@@ -403,7 +409,7 @@
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
   ],
   "client": "seen",
-  "open": "that the player moves on as he spins is not built; how the client picks each arrow's target is not read",
+  "open": "how the client picks each arrow's target is not read",
   "note": "needs player-clips.json with \"volley\"; inferred: all charges are consumed and the two \"more\" multiply; lab: drawn on prep-11, 7 of 7 hit"
  },
  "ToxicGrowthPlayer": {
@@ -413,11 +419,14 @@
    "SkillsEastToxicGrowthPoe2Tests.Another_skills_poison_reaches_it_and_its_own_does_not",
    "SkillsEastToxicGrowthPoe2Tests.The_impact_and_the_burst_have_their_levels_share",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
-   "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
+   "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed",
+   "SkillsEastToxicGrowthPoe2Tests.A_spells_poison_reaches_a_pustule",
+   "SkillsEastToxicGrowthPoe2Tests.A_projectile_ends_at_a_pustule_and_poisons_it",
+   "SkillsEastToxicGrowthPoe2Tests.The_poison_of_a_pustule_does_not_end"
   ],
   "client": "",
-  "open": "a spell, a minion and an arrow that only flies through one do not poison it",
-  "note": "inferred: the burst damage grows by the same share as its radius, one over the limit goes without a burst, its own poison does not count; the lab saw the older code, not this"
+  "open": "poison from a minion, and from spells that hit no circle or flight (cones, rings, chains), does not reach one; an arrow that ends at a pustule is not seen in the real client",
+  "note": "inferred: the burst damage grows by the same share as its radius, one over the limit goes without a burst, its own poison does not count; the lab saw the older code, not this; its object (Poisonbloom.ot) is an enemy one cell in size that projectiles collide with, and its poisons do not expire"
  },
  "RainOfArrowsPlayer": {
   "server": [
@@ -443,25 +452,29 @@
    "ArrowRainSpeedPoe2Tests.Vine_Arrow_and_Lightning_Rod_land_when_the_clients_do",
    "ArrowRainSpeedPoe2Tests.The_record_has_the_rains_speed",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
-   "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
+   "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed",
+   "OvergrownPlantsPoe2Tests.Vine_Arrows_plant_deals_half_as_much_again_and_reaches_further"
   ],
   "client": "",
-  "open": "Wet plants are not built",
-  "note": "inferred: a vine latches on within the radius and lets go beyond the secondary radius; how a poisoned plant's damage counts"
+  "open": "not seen in the real client: an overgrown plant, several poisons at once",
+  "note": "inferred: a vine latches on within the radius and lets go beyond the secondary radius; how a poisoned plant's damage counts. Its object (VineArrowBloom.ot): projectiles fly through it and its poisons stack without a limit"
  },
  "TwisterPlayer": {
   "server": [
+   "SkillsEastTwisterPoe2Tests.It_goes_to_one_side_and_the_other_and_on_the_whole_straight_on",
+   "SkillsEastTwisterPoe2Tests.A_wall_turns_it_back",
    "SkillsEastTwisterPoe2Tests.It_runs_for_its_time_and_hits_and_blinds_what_it_passes_once_a_second",
    "SkillsEastTwisterPoe2Tests.A_whirlwind_gives_a_twister_and_80_percent_more_damage_for_each_stage",
    "SkillsEastTwisterPoe2Tests.An_elemental_whirlwind_gives_it_half_its_damage_as_that_element",
+   "SkillsEastTwisterPoe2Tests.Blood_ground_gives_it_half_its_damage_as_physical",
    "SkillsEastTwisterPoe2Tests.Twister_has_its_levels_share",
    "SkillsEastQualityPoe2Tests.Twister_sends_a_second_one_in_a_fifth_of_its_uses",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
    "SkillsEastTextPoe2Tests.A_use_takes_its_weapons_time_at_the_gems_speed"
   ],
   "client": "",
-  "open": "its erratic way is not built: it goes straight on; its speed is inferred",
-  "note": "inferred: twister_base_movement_speed counts as a monster's; ours: a wall turns it back as a mirror does"
+  "open": "its bends are of the client's kind and not the very same ones: which clone index each twister has there is not known",
+  "note": "ours: a wall turns it back as a mirror does"
  },
  "ElementalSunderingPlayer": {
   "server": [
@@ -558,6 +571,7 @@
   "server": [
    "SkillsEastSolarisPoe2Tests.With_all_its_Glory_the_spear_lands_and_pulses_twenty_times_over_growing_ignited_ground",
    "SkillsEastSolarisPoe2Tests.The_impact_and_the_pulses_have_their_levels_share",
+   "SkillsEastSolarisPoe2Tests.The_throw_carries_the_player_back_as_far_as_its_clip_goes",
    "SkillsEastSolarisPoe2Tests.Each_ignite_and_shock_gives_one_Glory",
    "SkillsEastQualityPoe2Tests.Spear_of_Solaris_keeps_two_fifths_of_its_Glory_in_a_quarter_of_its_uses",
    "SkillsEastTextPoe2Tests.A_use_takes_its_levels_mana",
@@ -565,7 +579,7 @@
    "SkillsEastConversionPoe2Tests.Every_blow_has_the_share_its_set_converts"
   ],
   "client": "",
-  "open": "the jump backwards is not built: its length is in no stat; the client's ground object keeps its first size",
+  "open": "the client's ground object keeps its first size",
   "note": "ours: how long the spear falls; inferred: the first pulse comes one delay after the impact"
  }
 }

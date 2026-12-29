@@ -74,5 +74,16 @@ class Moves(unittest.TestCase):
         self.assertEqual(len(pc.moves_of([{**event, "position": [0, -80, 0]}], "way", ("lean", 1000), 0, 1000)[0]), 6)
 
 
+class Melee(unittest.TestCase):
+    def test_a_whole_view_has_the_patterns_of_what_it_views(self):
+        anims = {"source": {**anim(), "melee": {"damage_patterns": [1]}}, "view": anim(of="source"), "again": anim(of="view"),
+                 "part": anim(of="source", begin=100), "own": {**anim(of="source"), "melee": {"damage_patterns": [2]}}, "ring": anim(of="ring")}
+        self.assertEqual(pc.melee_of(anims, "view"), {"damage_patterns": [1]})
+        self.assertEqual(pc.melee_of(anims, "again"), {"damage_patterns": [1]})
+        self.assertEqual(pc.melee_of(anims, "own"), {"damage_patterns": [2]})
+        self.assertEqual(pc.melee_of(anims, "part"), {})
+        self.assertEqual(pc.melee_of(anims, "ring"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

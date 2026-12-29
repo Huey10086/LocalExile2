@@ -43,7 +43,7 @@ class PositionTests(unittest.TestCase):
                 self.assertEqual(data, backup.read_bytes())
 
     def test_partial_upgrade_keeps_both_rollback_points(self):
-        sites = position.BUILDS["27491293"]
+        sites = position.SITES
         before = Path(str(self.copy) + ".before-position")
         before.write_bytes(fixture(sites))
         self.copy.write_bytes(fixture(sites, 4))
@@ -53,7 +53,7 @@ class PositionTests(unittest.TestCase):
         self.assertEqual(fixture(sites, 4), Path(str(before) + "-upgrade").read_bytes())
 
     def test_missing_or_ambiguous_site_leaves_file_alone(self):
-        sites = position.BUILDS["27491293"]
+        sites = position.SITES
         for data in (fixture(sites[:-1]), fixture(sites + sites[-1:])):
             self.copy.write_bytes(data)
             with self.assertRaises(SystemExit):

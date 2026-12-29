@@ -20,7 +20,7 @@ Per boss variety:
   outside the stances and in each stance with one of its own, with all its named events (the times of a move's parts) and
   where on the boss they are ("at"),
   GrantedEffectsPerLevel's cooldown and stored uses, the stat sets' BaseEffectiveness and
-  DamageIncrementalEffectiveness, their float damage stats (spell_minimum/maximum_base_<type>_damage,
+  DamageIncrementalEffectiveness ("growth": the IncrementalEffectiveness where it is not the usual one), their float damage stats (spell_minimum/maximum_base_<type>_damage,
   base_<type>_damage_to_deal_per_minute) and the shape stats (radius, duration, action distance, projectiles,
   conversion, more damage), GESSPL's BaseMultiplier (more damage, 1/10000) and the varieties its minion stats name
   through SummonedSpecificMonsters (the adds);
@@ -42,6 +42,7 @@ if len(sys.argv) > 1:
 sys.path.insert(0, HERE)
 import cooldowns  # noqa: E402
 import dat  # noqa: E402
+from spell_growth import growth  # noqa: E402
 sys.argv = sys.argv[:1] + ([os.environ["POE2_BUNDLES"]] if "POE2_BUNDLES" in os.environ else [])
 import animation_clips  # noqa: E402  (act_keys)
 import monster_varieties as mvs  # noqa: E402  (fetch, read_text, act_clips, clip_events)
@@ -286,7 +287,7 @@ def main():
             floats = dict(zip(map(sid, rows[0]["FloatStats"] or []), rows[0]["FloatStatsValues"] or [])) if rows else {}
             added = dict(zip(map(sid, rows[0]["AdditionalStats"] or []), rows[0]["AdditionalStatsValues"] or [])) if rows else {}
             entry = {"id": st["Id"], "baseEffectiveness": round(st["BaseEffectiveness"], 4),
-                     "incrementalEffectiveness": round(st["DamageIncrementalEffectiveness"], 5)}
+                     "incrementalEffectiveness": round(st["DamageIncrementalEffectiveness"], 5), **growth(st)}
             # A stat set may give only one end (the other then equals it).
             hitd = {}
             for t in TYPES:

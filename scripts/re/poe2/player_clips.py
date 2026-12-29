@@ -43,10 +43,13 @@ Out:
   channel ends with; also the basic actions MountMinion and DismountMinion),
   "stances": [ItemStances rows: [Id, off-hand flag (+8), alternative row (+9) or null]],
   "classes": {Characters Id: ACT file},
+  "contactScale": {Characters Id or a form's ACT file: its .ao's AnimationController contact_position_scale} (parser 0x142096f40, 1.0.1; the
+            contact event's place is multiplied by it, 0x142090340; one without it has 1 and is not written),
   "characters": {ACT file: {stance: {key: index into "chains"}}},
   "chains": [[[{"clip": "timeline|clip", "min_duration", ..., "hand": 1|2|3 when the part names one}, ...] per chain
   part (`then`)], ...],
-  (a key "Melee|moving" or "MeleeSword|moving" is its moving_animation MeleeWithStep; the other skills' are not written)
+  (a key "Melee|moving" or "MeleeSword|moving" is its moving_animation MeleeWithStep, of "DoubleSlam|moving" and
+  "LightningStrike|moving" the slam's own moving animation; the other skills' are not written)
   "stanceParents": {ACT file: {stance: parent stance}},
   "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...], "contactAt": [x, y, z],
   "repeatZone": [from ms, to ms], "slowZone": [from ms, to ms], "perfect": [leeway ms, max_stage ms],
@@ -98,6 +101,9 @@ MODIFIER_ARGS = {"timeline": 1, "tag": 1, "replace": 2, "base_layer_override": 2
 # The hand modifiers and the part's +0x224 they set (0x1429364e7, 0x14293652b, 0x14293656e -> 0x141d35f50).
 # The animation of a weapon's own strike out of a walk: it glides on towards the enemy.
 STEP = "MeleeWithStep"
+# The slams whose moving clip no moving_animation names: Animation.dat lists it with them (its column _10), and the action takes it by itself
+# (Rolling Slam in 17 of 17 recorded uses, by the distance: InstanceSessionPoe2.SlamPlaysItsMovingClip).
+MOVING_SLAMS = {"DoubleSlam": "DoubleSlamMoving", "LightningStrike": "LightningStrikeMoving"}
 HANDS = {"with_main_hand": 1, "with_off_hand": 2, "with_both_hands": 3}
 
 
@@ -563,6 +569,20 @@ def patterns_of(melee):
     return out
 
 
+def melee_of(anims, clip):
+    """The melee_data of a timeline animation, or of the one it is a view of: Rapid Assault's clips are whole views of the
+    multistab's, whose six patterns lie at its six contacts. (A view of a part has none: the key frames are shares of the whole.)"""
+    seen = set()
+    while (a := anims.get(clip)) and clip not in seen:
+        if a["melee"]:
+            return a["melee"]
+        if a["begin"] is not None or a["end"] is not None or not a["of"]:
+            return {}
+        seen.add(clip)
+        clip = a["of"]
+    return {}
+
+
 def clip_timing(timeline, clip, unnamed=False):
     """{"length", "contact"} of a clip in a timeline, or a gap reason; unnamed: also of a rig clip the timeline does not name."""
     t = atl(timeline)
@@ -602,6 +622,10 @@ def clip_timing(timeline, clip, unnamed=False):
     for e in events:
         if e.get("name") == "lock_cancelling" and not isinstance(e.get("end_time"), (int, float)):
             GAPS.append({"where": f"{timeline}|{clip}", "reason": "a lock_cancelling event without an end_time"})
+    # The start_target_update windows, in which the client's action turns to a new aim: [from ms, to ms, degrees a second, how much more at the end].
+    aim = sorted([int(round(e["time"] * 1000)), int(round(e["end_time"] * 1000)), *(float(x) for x in e["data"].split()[:2])]
+                 for e in events if e.get("type") == "StartTargetUpdateEventType" and isinstance(e.get("data"), str) and len(e["data"].split()) >= 2
+                 and isinstance(e.get("time"), (int, float)) and isinstance(e.get("end_time"), (int, float)))
     # The windows an attack that Barrage empowers repeats in (0x141d7ca50): a bow clip's first barrage_repeat_zone, which
     # the client plays again for each repeat (event types 0x27 / 0x28), or a spear clip's unleashed_slow_zone, over which it
     # spreads them (0x25 / 0x26). Later zones of a clip are not used (the state is 3 by then).
@@ -665,14 +689,22 @@ def clip_timing(timeline, clip, unnamed=False):
                    if e.get("type") == "ActiveDodgeEventType" and number(e.get("time")) and number(e.get("end_time")))
     if dodge:
         zones["dodge"] = dodge
-    patterns = patterns_of(a["melee"])
+    patterns = patterns_of(melee_of(anims, clip) or a["melee"])
     travel = travel_of(anims, amd, clip)
-    return {"length": end - begin, **({"patterns": patterns} if patterns else {}), **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}),
+    return {"length": end - begin, **({"patterns": patterns} if patterns else {}), **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}), **({"aim": aim} if aim else {}),
             **({"contactAt": contact_at} if contact_at is not None else {}),
             **({"travel": travel} if travel else {}), **zones}, None
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------
+
+def contact_scale_of(ao):
+    """The contact_position_scale of an .ao, its own before its parents'; None without."""
+    for _, text in ac.ao_chain(ao):
+        if m := re.search(r"^\s*contact_position_scale\s*=\s*([-\d.]+)", text, re.M):
+            return float(m[1])
+    return None
+
 
 def main():
     animation = dat.table("Animation")
@@ -683,9 +715,9 @@ def main():
            "animations": {r["Id"]: [i, bool(r["_5"])] for i, r in enumerate(animation)},
            "effects": {}, "forms": {}, "stances": [[r["Id"], bool(r["_1"]), r["_2"]] for r in stance_rows],
            "classes": {c["Id"]: c["ACTFile"] for c in characters if c["ACTFile"]},
-           "characters": {}, "stanceParents": {}, "chains": [], "clips": {}, "gaps": GAPS}
+           "characters": {}, "stanceParents": {}, "chains": [], "clips": {}, "contactScale": {}, "gaps": GAPS}
     chain_index = {}
-    wanted = {"Melee"}
+    wanted = {"Melee", *MOVING_SLAMS.values()}
     skills = dat.table("ActiveSkills")
     forms = dat.table("ShapeShiftForms")
     for e in effects:
@@ -702,6 +734,11 @@ def main():
                     if key + name in out["animations"]:
                         out["effects"][e["Id"] + "|" + suffix] = key + name
                         wanted.add(key + name)
+    # What a parry's blow back plays: ParryChannel ends with PerfectParryEnd, the one of its two ends that a character has a clip for.
+    for effect, key in list(out["effects"].items()):
+        if key == "ParryChannel" and "PerfectParryEnd" in out["animations"]:
+            out["effects"][effect + "|end"] = "PerfectParryEnd"
+            wanted.add("PerfectParryEnd")
     # What the dagger strikes play when they dash to their target, and Viper Strike from Stealth (0x142002eb0, 0x141fe50a0).
     for effect in ("MeleeDaggerPlayer", "MeleeDaggerDaggerPlayer", "BladeOfNightPlayer", "ShadowAssaultPlayer", "ViperStrikePlayer"):
         for suffix, name in (("dash", "Dash"), ("hidden", "Hidden"), ("dashhidden", "DashHidden")):
@@ -794,11 +831,17 @@ def main():
                 for k in list(keys):
                     if (s["keys"].get(k) or [None])[0] and s["keys"][k][0].moving == STEP:
                         keys[k + "|moving"] = keys[STEP]
+            for k, moving in MOVING_SLAMS.items():
+                if k in keys and moving in keys:
+                    keys[k + "|moving"] = keys[moving]
             table[name] = keys
         out["characters"][act] = table
         out["stanceParents"][act] = parents
         print(f"{act}: {len(table)} stances", file=sys.stderr)
     out["clips"] = {k: v for k, v in out["clips"].items() if v}
+    for who in [*out["classes"], *sorted(set(out["forms"].values()))]:
+        if (scale := contact_scale_of(re.sub(r"\.\w+$", "", who) + ".ao")) is not None:
+            out["contactScale"][who] = scale
     unique = {json.dumps(g, sort_keys=True) for g in GAPS}
     out["gaps"] = [json.loads(g) for g in sorted(unique)]
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

@@ -78,22 +78,20 @@ def compare(args):
     step('constants, patches, login keys')
     _, res['constants'], functions = mod.sites.follow(index, old['sites'])
     from pe2 import data
+    res['walkRecord'] = mod.sites.walk_record(data)
     res['patches'], res['loginKeys'] = mod.sites.patches(data), mod.sites.login_keys(REPO, os.path.abspath(args.exe))
     tables = read_tables(mod, args, sorted(old.get('tables') or {}))
     if tables and old.get('tables'):
         changed, same = mod.tables.compare(old['tables'], tables)
         res['tables'] = dict(changed=changed, same=same, notCompared=len(set(old['tables']) - set(tables)))
         if 'Stats' in tables:
-            # The server's code writes each inline key as a pair, 1.0's and 0.5.5's: both builds' stats tell a key from
-            # any other number.
-            both = [mod.reference.load(b)['tables']['Stats'] for b in ('26744644', '27491293')]
-            res['statKeys'] = mod.tables.stat_keys(REPO, *both, args.base != '26744644', tables['Stats'])
+            res['statKeys'] = mod.tables.stat_keys(REPO, old['tables']['Stats'], tables['Stats'])
         if not args.no_offence and {'stat registrar', 'stat lookup', 'stat get', 'stat flag'} <= set(functions):
             step('stat calculators')
             import offence
             names = stat_names()
             rows = offence.registry(functions)
-            res['offence'] = dict(replay=offence.replay(offence.vectors(REPO, args.base), functions, rows, names))
+            res['offence'] = dict(replay=offence.replay(offence.vectors(REPO), functions, rows, names))
             if old.get('registry'):
                 res['offence']['registry'] = offence.compare(old['registry'], offence.snapshot(index, rows, names), names)
     out = args.out or os.path.join(REPO, 'Tools', 're', 'out', 'update-check', args.build)

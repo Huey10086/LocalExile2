@@ -41,6 +41,23 @@ NAMED = {"SandstormSwipeStorm": ["WhirlingSlashPlayer", "WhirlwindLancePlayer"],
          "SoleraisSpiteOrb": ["SoleraisSpiteOrbPlayer"]}
 
 
+# The object that draws a curse's area; the client's code names it (preloaded with each curse) and gives it the curse's own model.
+CURSE_ZONE = "CurseZoneBase"
+
+
+def curse_zones(art, skills, effects):
+    """GrantedEffects Id of a curse -> the model (.ao) of its area and the radius (world units) the model is drawn for."""
+    clips, models, out = dat.table("MiscAnimatedArtVariations"), dat.table("MiscAnimated"), {}
+    for a in art:
+        for v in a["AnimatedArt"] or []:
+            if not clips[v]["Id"].endswith("_curse_zone"):
+                continue
+            model = models[clips[v]["Animation"][0]]
+            for e in (e for s in a["ActiveSkill"] or [] for e in effects.get(skills[s]["Id"], ())):
+                out.setdefault(e, (model["AOFile"], model["_4"]))
+    return dict(sorted(out.items()))
+
+
 def main():
     art, variations, objects = (dat.table(t) for t in ("SkillArtVariations", "MiscObjectsArtVariations", "MiscObjects"))
     skills, effects = dat.table("ActiveSkills"), gem_effects()
@@ -53,6 +70,10 @@ def main():
     for o in objects:
         if o["Id"] in NAMED:
             found.setdefault(o["EffectVirtualPath"], set()).update(NAMED[o["Id"]])
+    zones = curse_zones(art, skills, effects)
+    for o in objects:
+        if o["Id"] == CURSE_ZONE:
+            found.setdefault(o["EffectVirtualPath"], set()).update(zones)
     files = mv.load(found)
     rows = []
     for path in sorted(found):
@@ -85,7 +106,11 @@ def main():
                       f'            {text_list(r["components"])}, {states}, {r["timers"]}),']
     lines += ["    };", "", "    /// <summary>Types with no_serialise or client_only: the client makes them, they must not be sent.</summary>",
               "    public static readonly IReadOnlySet<string> MadeByTheClient = new HashSet<string>", "    {"]
-    lines += [f'        "{r["type"]}",' for r in rows if r["client"]] + ["    };", "}"]
+    lines += [f'        "{r["type"]}",' for r in rows if r["client"]] + ["    };"]
+    lines += ["", "    /// <summary>The model of each curse's area (by GrantedEffects Id) and the radius in world units it is drawn for",
+              "    /// (SkillArtVariations' ..._curse_zone, MiscAnimated).</summary>",
+              "    public static readonly IReadOnlyDictionary<string, (string Model, int Radius)> CurseZones = new Dictionary<string, (string, int)>", "    {"]
+    lines += [f'        ["{e}"] = ("{model}", {radius}),' for e, (model, radius) in zones.items()] + ["    };", "}"]
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(f"{OUT}: {len(rows)} types, {sum(not r['client'] for r in rows)} for the server to make")

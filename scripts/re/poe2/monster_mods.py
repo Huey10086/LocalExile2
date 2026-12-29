@@ -16,7 +16,7 @@ Words.datc64 and MonsterVarieties.datc64:
   BuffTemplate, or null);
 - words: the rare monster name parts, Words lists 3 (prefix) and 4 (suffix): [HASH32, text, spawnWeights];
 - tags: per variety in those files its MonsterVarieties Tags (Tags Ids);
-- drops: per variety in those files what its own mods (Mods, Special_Mods) say about its drops, summed by stat (DROP_STATS;
+- drops: per variety in those files what its own mods (Mods, Special_Mods) say about its drops and its block, summed by stat (DROP_STATS;
   zeros left out): MonsterUniqueT2Boss's rarity, MonsterUniqueAct1BonusDropPenalty's quantity, the guarantees, no drops;
 - areas: per WorldAreas row the fields that set its monsters' rarity (PORTING-POE2.md, wave 66; the columns are
   unnamed in the community schema, the meanings are ours and documented there): magicPacks (+0x1f6 / 1000) and
@@ -38,7 +38,8 @@ MONSTER_DOMAIN = 3
 KINDS = {1: "prefix", 2: "suffix"}
 DROP_STATS = ("monster_dropped_item_quantity_+%", "monster_dropped_item_rarity_+%", "monster_drop_higher_level_gear",
               "unique_monster_guarantee_one_rare", "unique_monster_guarantee_50%_magic_items",
-              "monster_no_drops", "monster_no_drops_or_experience")
+              "monster_no_drops", "monster_no_drops_or_experience",
+              "monster_base_block_%", "base_block_%_damage_taken", "additional_maximum_block_%")
 INNATE = {"magic": "MonsterMagic", "rare": "MonsterRare", "unique": "MonsterUnique"}
 
 

@@ -3,6 +3,7 @@
 The matching against the two stored builds, whose real id table was worked out by hand (EXPECTED), and with entries
 removed or altered on purpose. No client executable is needed.
 """
+import base64
 import copy
 import os
 import sys
@@ -11,10 +12,11 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
-sys.path[:0] = [HERE]
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import compare  # noqa: E402
 import match  # noqa: E402
 import reference  # noqa: E402
+import tables  # noqa: E402
 
 # Client 26744644 -> 27491293, read by hand from both executables (code id, shift). 0xa2, 0x313-0x315 and
 # 0x34b-0x350 could not be pinned by hand either.
@@ -124,6 +126,19 @@ class Parts(unittest.TestCase):
                 if f: self.assertLessEqual(set(f), {'n', 'l0', 'l1', 'l2', 'c0', 'c1', 'c2', 'sh'})
             for l in ref['cases'].values():
                 for c in l: self.assertLessEqual(set(c), {'at', 'ids', 'n', 'l0', 'sh', 'calls', 'strings'})
+
+    def test_stat_keys_are_moved_by_the_names_beside_them(self):
+        pack = lambda names: dict(ids=base64.b64encode(b''.join(map(tables.id_hash, names))).decode())  # noqa: E731
+        with tempfile.TemporaryDirectory() as repo:
+            world = os.path.join(repo, 'src', 'GameServer.Core', 'World')
+            os.makedirs(world)
+            filler = [f'filler_{i}' for i in range(0x20)]
+            with open(os.path.join(world, 'Poe2SkillStatKeys.cs'), 'w') as f: f.write('["fire_damage"] = 0x21,\n["old_stat"] = 0x22,\n')
+            with open(os.path.join(world, 'ThingPoe2.cs'), 'w') as f:
+                f.write('// cold_damage\nconst uint Cold = 0x23;\nconst uint Fire = 0x21; // fire_damage\nconst uint Other = 0x24; // fire_damage\n')
+            got = tables.stat_keys(repo, pack([*filler, 'fire_damage', 'old_stat', 'cold_damage']), pack(['new', *filler, 'fire_damage', 'cold_damage']))
+        self.assertEqual([('fire_damage', '0x21', '0x22'), ('old_stat', '0x22', None)], [(k['name'], k['old'], k['new']) for k in got['table']])
+        self.assertEqual([('cold_damage', '0x23', '0x23'), ('fire_damage', '0x21', '0x22')], [(k['name'], k['old'], k['new']) for k in got['inline']])
 
     def test_shift_table_round_trip(self):
         table = reference.parse_shifts('2f1:3')

@@ -81,6 +81,13 @@ def width(col):
 _tables = {}
 
 
+def check_client(stats=None):
+    """Stops unless the tables are the supported client's (1.0.1, Steam build 27643583): two stat keys that moved in it or before it."""
+    rows = {r["Id"]: i for i, r in enumerate(table("Stats") if stats is None else stats)}
+    if [rows.get(n, -1) + 1 for n in ("monster_projectile_variation", "geometry_attack_arc_angle")] != [0x328, 0x1915]:
+        raise SystemExit("Stats.datc64 is not client 1.0.1's (Steam build 27643583), the only one supported. Check POE2_CACHE and POE2_BUNDLES.")
+
+
 def table(name, folder="Data/Balance"):
     """The rows of a table, read once: the generators ask for the same few again and again (install_data.py runs them all
     in one process). The rows are shared: not to be changed."""

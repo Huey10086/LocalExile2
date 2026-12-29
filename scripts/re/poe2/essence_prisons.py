@@ -9,7 +9,7 @@
 - areas: WorldAreaLeagueChances by area: "chance" (+0x38, _10) and "repeat" (+0x3c, _11), in percent, as the client reads them for
   its CoreLeagues row 6, Essences (0x14225cd40).
 - varietyHashes: MonsterVarieties HASH16 by row, by which the crystal names its monster (0x141914fd0).
-- objects: the prison (Monolith) and the two that rooms place (Monolith_Landmark), as quest_objects.py writes a type. The component
+- objects: the prison (Monolith), the small one of each other monster round it (MiniMonolith) and the two that rooms place (Monolith_Landmark), as quest_objects.py writes a type. The component
   Monolith's creation data is in ServerObjectPoe2.cs, MonolithPart.
 """
 import json
@@ -24,7 +24,7 @@ import ot_components  # noqa: E402
 import quest_objects  # noqa: E402
 
 OUT = os.path.join(dat.REPO, "data", "poe2", "essence-prisons.json")
-OBJECTS = ["Metadata/MiscellaneousObjects/Monolith", "Metadata/Terrain/Gallows/Act2/2_6/Objects/QuestEssence",
+OBJECTS = ["Metadata/MiscellaneousObjects/Monolith", "Metadata/MiscellaneousObjects/MiniMonolith", "Metadata/Terrain/Gallows/Act2/2_6/Objects/QuestEssence",
            "Metadata/Terrain/Gallows/Act2/2_10_2/Objects/QuestEssence"]
 
 

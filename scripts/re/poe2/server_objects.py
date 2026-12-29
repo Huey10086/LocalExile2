@@ -71,8 +71,16 @@ LATER_OBJECTS = ("Metadata/MiscellaneousObjects/CheckpointBoss", "Metadata/Misce
 # The checkpoints before the bosses of MapUberBoss_Divinity and MapUberBoss_Monolith, and of RitualLeagueBoss: no MiscObjects row.
 BOSS_AREA_CHECKPOINTS = ("Metadata/MiscellaneousObjects/Checkpoints/CheckpointBoss_PinnacleAsh",
                          "Metadata/MiscellaneousObjects/Checkpoints/CheckpointBoss_VoodooKing")
-# The force field of a boss's arena: served though nothing interacts with it (BaseEvents server_only).
-ARENA_DOORS = ("Metadata/MiscellaneousObjects/BossForceFieldDoor",)
+# Served though nothing interacts with them (BaseEvents server_only): the force field of a boss's arena.
+ARENA_DOORS = ("Metadata/MiscellaneousObjects/BossForceFieldDoor",
+               # The Spirit of the Stag that waits beside Delwyn (G1_11; recorded 28 Dec 2026: created with the area).
+               "Metadata/MiscellaneousObjects/Torment/TormentedSpiritPlacedGrelwood",
+               # The medallions Draven and Asinia stand on: their clip's contact starts the fight (recorded 28 Dec 2026).
+               "Metadata/Terrain/Doodads/Woods/GraveyardDungeons/BossMedallions/BossMedallion",
+               "Metadata/Terrain/Doodads/Woods/GraveyardDungeons/BossMedallions/BossMedallionTomb",
+               # The fungal mushrooms that burst when someone comes near, and the pits of the Rotten Druid's swamp (as recorded there).
+               "Metadata/Monsters/FungusZombie/FungalBurstMushrooms/FungalBurstSpawner",
+               "Metadata/Monsters/FungusZombie/FungalBurstMushrooms/FungalBurstSpawnerFungusBehemothPit")
 
 
 def served(t, components):
@@ -244,6 +252,10 @@ def base_events(merged):
     return {"serialisationStartFlag": keys.get("serialisation_start_flag") or None, **boss}
 
 
+# League quest flags the server keeps under their names (Poe2Benches.LeagueFlagIds): the client's ids, which no table names.
+LEAGUE_FLAGS = {4026: "CraftingBenchToolsUsed", 4419: "ExpeditionAct1CraftingBenchUnlocked"}
+
+
 def talk_option(r, categories, flag_ids, offer_ids, area_ids=()):
     """One NPCTalk row as the server's option (quest_objects.py writes the same).
 
@@ -252,8 +264,12 @@ def talk_option(r, categories, flag_ids, offer_ids, area_ids=()):
       the Hunting Grounds' "Ominous Altars" (row 208) gives the quest, CanopyQuestReceived (as the camp Finn's row 202
       does through its QuestFlags1); the story glyphs set their Read* flag (row 235 ReadClearfellPosting1, whose start
       and finish are NEVER_SET); "Follow the Beast's trail" (286) TravelledToPlainsOfVastiri. Set with the finish flag.
-    - "voiced": the row has NPCTextAudio (its talk plays in the window). 64 rows have both NPCTextAudio and
+    - "voiced": the row has NPCTextAudio or TalkDialogue (its talk plays in the window; 812 and 1407 rows of 1.0.1, 9 with
+      both. Recorded on the official server: 10 talks with TalkDialogue alone were said there as the others). 64 rows have both NPCTextAudio and
       triggerer.FinishNPCChat() (Finn's "Ominous Altars" 208/209, 7638/7639): their talk is heard before the chat ends.
+    - Column _18 lists league quest flags that take the option away. Recorded on the official server, 28 Dec, 1.0.1 (once): Renly went on offering
+      "Renly's Tools" (row 88, _18 = 4026) after its talk, and no longer once flag 4026 was set with the tools' hand-in. Of the 256 rows
+      with the column only those of LEAGUE_FLAGS are written, among "excludes".
     - "areas": the areas the client offers the row in (WorldArea1, 141 rows of build 27491293): Varek's and Farrow's lines of
       one town, and Matiki's three "Eye of Hinekora" (1661-1663), which set another flag in each place he is freed in.
     """
@@ -265,12 +281,12 @@ def talk_option(r, categories, flag_ids, offer_ids, area_ids=()):
     option = {
         "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
         # NEVER_SET is the table's "no flag" (the story glyphs' QuestFlags1, the finish column's): never set.
-        "excludes": flags(r["_4"]), "start": start,
+        "excludes": flags(r["_4"]) + [LEAGUE_FLAGS[i] for i in r.get("_18") or [] if i in LEAGUE_FLAGS], "start": start,
         "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
     sets = [f for f in flags(r["_5"]) if f != "NEVER_SET" and f != finish and f not in start]
     if sets:
         option["sets"] = sets
-    if r["NPCTextAudioKeys"]:
+    if r["NPCTextAudioKeys"] or r.get("TalkDialogue"):
         option["voiced"] = True
     # The line the client writes for the option, without its markup ("<italic>{Lioneye}"); "" for a row without one.
     text = re.sub(r"<[^<>]*>\{([^{}]*)\}", r"\1", r.get("DialogueOption") or "").strip()

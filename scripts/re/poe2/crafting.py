@@ -102,6 +102,8 @@ def main():
     out_cores = [{"id": base(r["BaseItemType"]), "type": types[r["Type"]]["Id"] if r["Type"] is not None else "",
                   "level": r["RequiredLevel"], "unique": r["CanSocketInUniqueItems"], "jewellery": r["CanSocketInJewellery"],
                   "corrupted": r["CanSocketInCorruptedSanctified"], "bound": r["IsSocketBound"],
+                  # CanSocketInMartialArtistSlots: the Martial Artist's Runic Meridians; TierHigher: what a Masterwork Rune makes of it.
+                  "tattoo": r["CanSocketInMartialArtistSlots"], **({} if r["TierHigher"] is None else {"higher": base(cores[r["TierHigher"]]["BaseItemType"])}),
                   **({} if r["Limit"] is None else {"limit": [limits[r["Limit"]]["Id"], limits[r["Limit"]]["Limit"], limits[r["Limit"]]["_3"]]}),
                   "stats": core_stats.get(r["_row"], [])} for r in cores]
 
@@ -141,6 +143,11 @@ def main():
     legacy = dat.table("Expedition2OlrothsLegacyRuneClient")[0]
     for b, word, rune in zip(legacy["BaseItemType"], legacy["UniqueName"], legacy["_3"]):
         next(c for c in out_cores if c["id"] == base(rune)).setdefault("legacyOf", []).append([base(b), dat.table("Words")[word]["HASH32"]])
+    # What the four runes of Aldur make of an element's modifier (client 0x142b6ff60): HASH16 of the fire, cold, lightning and chaos rows
+    # (0: none), and whether the row is one of the resistances, which the runes leave alone.
+    mods_rows = dat.table("Mods")
+    conversions = [[*(0 if r[c] is None else mods_rows[r[c]]["HASH16"] for c in ("FireMod", "ColdMod", "LightningMod", "ChaosMod")), r["_5"]]
+                   for r in dat.table("Expedition2ElementalModConversions")]
     # Instilling (client 0x14212a8a0, 0x142b5fc80): three Distilled Emotions in their order give a passive skill (by its graph
     # id) through the modifiers GrantedPassive to GrantedPassive4; rows without a result are none for the client either.
     passives, words = dat.table("PassiveSkills"), dat.table("Words")
@@ -173,7 +180,7 @@ def main():
         json.dump({"shards": shards, "tiered": tiered, "essences": out_essences, "soulCores": out_cores, "chanceable": chanceable,
                    "abyssBones": bones, "liquidEmotions": emotions, "catalysts": catalysts, "qualityTags": quality_tags,
                    "threeToOne": three, "forgemarks": forgemarks, "uncutGold": uncut, "instilling": instil, "runeforging": forging,
-                   "corruptible": corruptible, "vaalUniqueMods": vaal, "tablets": tablets, "siphoner": siphoner, "unscalable": unscalable}, f, ensure_ascii=False, separators=(",", ":"))
+                   "corruptible": corruptible, "vaalUniqueMods": vaal, "tablets": tablets, "siphoner": siphoner, "unscalable": unscalable, "conversions": conversions}, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{len(tiered)} tiered, {len(out_essences)} essences, {len(out_cores)} soul cores, {len(chanceable)} chanceable classes, "
           f"{len(bones)} bones, {len(emotions)} emotions, {len(catalysts)} catalysts, "
           f"{len(three)} three to one recipes, {len(forgemarks)} forgemarks, {len(uncut)} uncut gem prices -> {OUT}", file=sys.stderr)

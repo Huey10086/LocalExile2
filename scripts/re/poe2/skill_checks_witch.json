@@ -169,7 +169,7 @@
  "RaiseHuskPlayer": {
   "server": [
    "MinionGapsPoe2Tests.A_spell_that_kills_a_minion_raises_a_husk",
-   "MinionGapsPoe2Tests.A_husk_loses_6_percent_a_second_and_half_as_much_more_each_second",
+   "MinionGapsPoe2Tests.A_husk_loses_6_percent_a_second_and_its_share_more_each_second",
    "MinionGapsPoe2Tests.At_most_ten_husks_stand",
    "MinionGapsPoe2Tests.A_killed_husk_leaves_a_poison_cloud",
    "MinionGapsPoe2Tests.A_husks_cloud_lasts_four_seconds",
@@ -333,9 +333,12 @@
    "BindSpectrePoe2Tests.The_Spirit_of_a_spectre_is_the_clients",
    "BindSpectrePoe2Tests.A_spectre_reserves_its_spirit_and_has_the_gems_level",
    "BindSpectrePoe2Tests.Its_damage_has_the_gems_own_factors",
-   "BindSpectrePoe2Tests.A_fallen_spectre_revives_after_eight_seconds"
+   "BindSpectrePoe2Tests.A_fallen_spectre_revives_after_eight_seconds",
+   "BindSpectrePoe2Tests.It_casts_its_projectile_spell_at_its_cooldown",
+   "BindSpectrePoe2Tests.Taking_the_gem_out_ends_a_cast_in_progress",
+   "BindSpectrePoe2Tests.A_monster_without_such_a_spell_has_its_attack_alone"
   ],
-  "note": "not seen in the real client"
+  "note": "not seen in the real client; of its other skills only projectile spells with a cooldown are built"
  },
  "TemporalChainsPlayer": {
   "note": "the pose of an electrocution is sent with its plain length",

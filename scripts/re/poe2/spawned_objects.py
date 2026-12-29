@@ -106,7 +106,8 @@ def trigger_beam(skill_id):
         return None
     row, x = rows[skill_id]
     i = lambda k: struct.unpack_from("<i", x, k)[0]
-    return {"row": row, "relocateMax": i(0x39), "relocateMin": i(0x3d), "targetsObject": bool(x[0x45])}
+    return {"row": row, "relocateMax": i(0x39), "relocateMin": i(0x3d), "targetsObject": bool(x[0x45]),
+            "cells": i(0x41)}   # its range, before spell_maximum_action_distance_+% (27643583: 0x141e155b0)
 
 
 def ot_components(type_path):

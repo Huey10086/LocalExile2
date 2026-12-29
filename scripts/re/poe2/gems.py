@@ -50,6 +50,8 @@ PREFIXES = ("Metadata/Items/Gems/", "Metadata/Items/Gem/")
 # Doom, Imminent Doom, Fiery Death and Elemental Discharge; Wasting Hex's and Reprieve's debuffs.
 TRIGGERED = ("TriggeredLivingLightningAttackPlayer", "TriggeredLivingLightningAttackPlayerTwo", "LivingLightningZapAttack",
              "LivingLightningZapAttackTwo", "TriggeredWindDancerPlayer", "WarBannerPlayer",
+             # Theirs when the supported skill is a spell.
+             "TriggeredLivingLightningSpellPlayer", "TriggeredLivingLightningSpellPlayerTwo", "LivingLightningZapSpell", "LivingLightningZapSpellTwo",
              "TriggeredIntimidateShockwavePlayer", "ShrapnelTrapPlayer", "FireTrapPlayer", "ConcussiveTrapPlayer",
              "FreezingTrapPlayer", "PoisonTrapPlayer", "ElectrocutionTrapPlayer", "NullTrapPlayer", "ClusterTrapPlayer",
              # Grasp of Darkness: of Null Trap, Blade of Night. Virulent Burst: of Viper Strike.
@@ -120,6 +122,10 @@ TRIGGERED = ("TriggeredLivingLightningAttackPlayer", "TriggeredLivingLightningAt
              "TriggeredSupportSplinteringIceIceFragmentAttackPlayer", "TriggeredVolatileShadesExplosionPlayer",
              "TriggeredExplosiveRetreatPlayer", "CloudOfVipersAttackPlayer", "CloudOfVipersSpellPlayer",
              "TriggeredCraterPlayer", "ConcussiveRunesPlayer", "TriggeredRuneforgedBladesPlayer", "TriggeredFistOfKalguurPlayer",
+             # The Wave of Justice of Honourbound Blade.
+             "HonourboundBladeShockwavePlayer",
+             # The Voltaic Beam of a projectile shot through Voltaic Barrier.
+             "VoltaicBarrierTriggeredChainLightningPlayer",
              # What the lineage supports trigger (InstanceSessionPoe2.LineageTriggers.cs and beside it).
              "TriggeredLightningDetonateDeadPlayer", "TriggeredXibaquasRendingPlayer", "TriggeredBloodNovaPlayer",
              "TriggeredBoneSpirePlayer", "TriggeredSevirasWrathBeamPlayer", "SoleraisSpiteOrbPlayer",
@@ -143,6 +149,8 @@ TRIGGERED = ("TriggeredLivingLightningAttackPlayer", "TriggeredLivingLightningAt
              "CommandSkeletalStormMagePlayer", "CommandSkeletalArsonistPlayer", "CommandSkeletalSniperPlayer",
              # Eternal Hunt, Mirror Breaker and Mad Flight: the Azmerian Wolf's, the Mist Raven's and the Spiralling Conspiracy's.
              "CommandPackleaderPlayer", "CommandMistRavenPlayer", "CommandMadFlightPlayer",
+             # Death From Above, of the Tactician's Supporting Fire.
+             "CommandDeathFromAbovePlayer",
              # Arcane Wave, of Arcane Parry.
              "ArcaneParryExplosionPlayer",
              # What the Squire does on Rapid Reposition, Bolstered Bulwark and Fervent Cry.
@@ -636,13 +644,16 @@ def main():
     item_of = {s["skillGemsRow"]: s["row"] for s in skills}
     weapon_attacks = [[r["MainHand"], r["OffHand"], [item_of[g] for g in r["SkillGems"] if g in item_of]]
                       for r in dat.table("CharacterMeleeSkills")]
+    # A talisman's basic attack by the form chosen for it (CharacterShapeShiftBasicSkills, by row): Maul, Shred, Rend.
+    form_attacks = [item_of.get(r["Skill"], -1) for r in dat.table("CharacterShapeShiftBasicSkills")]
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write('{"skills":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":"), ensure_ascii=False) for s in skills)
                 + '\n],"uncut":[\n' + ",\n".join(" " + json.dumps(u, separators=(",", ":"), ensure_ascii=False) for u in uncut)
                 + '\n],"triggered":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":"), ensure_ascii=False) for s in triggered)
                 + '\n],"starting":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in starting)
-                + '\n],"weaponAttacks":' + json.dumps(weapon_attacks, separators=(",", ":")) + "}\n")
+                + '\n],"weaponAttacks":' + json.dumps(weapon_attacks, separators=(",", ":"))
+                + ',"formAttacks":' + json.dumps(form_attacks, separators=(",", ":")) + "}\n")
     print(f"{len(skills)} gems, {len(uncut)} uncut, {len(starting)} starting -> {OUT}", file=sys.stderr)
 
 

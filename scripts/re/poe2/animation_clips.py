@@ -56,6 +56,7 @@ an ACT pool names, its length (ms) and:
   length, width, x_axis_scale, offset, local_offset (world units), key_frames [[clip fraction, sweep progress], ...],
   increment_damage_stage ("stage"), damage_statset_index ("set": the stat set the strike deals its damage by),
   previous_patterns_to_exclude_from ("excludes": how many patterns before it keep whom they struck from it),
+  push_targets ("push": [pushiness_modifier, push_distance_limit]: it takes those it struck along, 1.0.1 0x141d6a337),
   "stays" (move_with_initiator false, is_detached): its sweep does not go with an actor that the clip moves.
 
 "strikeShares": for each effect of a variety with further stat sets (GrantedEffects Id): "effect" (its row) and "shares",
@@ -77,7 +78,9 @@ view_end = 999`, ms; or the JSON "view": {"of", "begin", "end"}, seconds); both 
 
 "root" of a clip: its rig's root motion (units ahead, evenly spaced over it; not of a view); "turns": how it turns the object
 meanwhile ("kind", "data": rig); "aims": [from ms, to ms, degrees a second (0: at once), change], when it takes the action's
-aim along to the target as it turns (recorded on build 27491293; "90 0 0" left it); "tableCharges": how the table_charge skills run (table_charges).
+aim along to the target as it turns (recorded on build 27491293; "90 0 0" left it); "faces": [from ms, to ms, left, range, right],
+when a "face" event, or a target update whose second and third words are 0, turns the object alone (left and right in degrees a second, 0 at once, right -1 as left; range in cells, 0 any;
+the official server's 0x1fa, 28 Dec, 1.0.1: 27 of one clip within 3 degrees of it, up to 71 off without); "tableCharges": how the table_charge skills run (table_charges).
 A clip the data cannot resolve is listed in "gaps" with the reason; nothing is guessed.
 """
 import json
@@ -636,10 +639,16 @@ def table_charges():
     (2026-12-26): "start" plays ChargeStart first, "speed" is in world units a second (_1 over _2: 5.3 cells a frame of 1/30 s seen), "past" the cells past the target its
     aim lies. The run itself goes at the actor's own movement speed with "haste" percent more (_18), which grows by "hasteASecond" (_20) up to
     "hasteMost" (_19) (1.0 0x141c90130; recorded 59.5, 159 and 26 cells a second for 45 + 32 %, 32 + 400 % and 16 + 65 %); "speed" paces its clip. "near" and "far" are the least and the most distance its action starts from (byte 0x3e and 0x42 of the row, read by the
-    class in the 1.0 client, 0x14169e600 and 0x14169e620)."""
+    class in the 1.0 client, 0x14169e600 and 0x14169e620). "push": the direction its run pushes bodies in (_31, 1.0.1 0x141c9f5ed: 1 forward, 2 sideways;
+    without it straight away). "onward" (_13): past its goal the run goes on until its clip's loop is over (0x141c9fa30, 0x141c9f690, 0x141c9e8c0; the clip stood at its
+    end in 16 recorded runs); "through" (_12): a hit on its target does not stop it (0x141c9fb70); "passes" (_29 not set): no actor does (0x141c9f1b0); "reach" (_23): the
+    cells round it its hit takes (0x141c9fad0); "length" (_1, world units) and "takes" (_2): what its clip's pace is reckoned from (0x141ca00c0)."""
     return {str(r["_0"]): {"start": bool(r["_3"]), "speed": round(r["_1"] / r["_2"], 1), "past": r["_10"],
                               "near": r["_8"], "far": r["_9"],
-                              "haste": r["_18"], "hasteMost": r["_19"], "hasteASecond": r["_20"]} for r in dat.table("TableCharge")}
+                              "haste": r["_18"], "hasteMost": r["_19"], "hasteASecond": r["_20"],
+                              # (-1 and 3 are taken for 2, as 0x141c9f5f4 does.)
+                              **({"onward": True} if r["_13"] else {}), "through": bool(r["_12"]), **({} if r["_29"] else {"passes": True}), "reach": r["_23"], "length": round(r["_1"], 1), "takes": round(r["_2"], 3),
+                              **({"push": 2 if r["_31"] in (-1, 3) else r["_31"]} if r["_31"] else {})} for r in dat.table("TableCharge")}
 
 
 def amd_clips(amd):
@@ -865,7 +874,14 @@ def rig(ao):
                 # How many patterns before it keep whom they struck from this one.
                 **({"excludes": p["previous_patterns_to_exclude_from"]} if p.get("previous_patterns_to_exclude_from") else {}),
                 **({"set": p["damage_statset_index"]} if isinstance(p.get("damage_statset_index"), int) else {}),
-                **({"stays": True} if p.get("move_with_initiator") is False or p.get("is_detached") else {})})
+                # Whom it has struck it pushes along before it: [pushiness_modifier, push_distance_limit in cells, 0 none].
+                **({"push": [int(p.get("pushiness_modifier") or 0), int(p.get("push_distance_limit") or 0)]} if p.get("push_targets") else {}),
+                **({"stays": True} if p.get("move_with_initiator") is False or p.get("is_detached") else {}),
+                # When it begins, whether the swing's place and direction are taken anew (1.0.1, 0x141d67d50): 1 defer_damage_prediction, without
+                # which they stay the start's; 2 update_target_direction, also when he stands where he stood; 4 always_face_target_location,
+                # by the action's target cell and not by the way his body faces.
+                **({"anew": anew} if (anew := sum(n for k, n in (("defer_damage_prediction", 1), ("update_target_direction", 2),
+                                                                ("always_face_target_location", 4)) if p.get(k) is True)) else {})})
         clips[name] = {"length": clip_len, **({"events": events} if events else {}),
                        **({"contactAt": contact_at} if any(contact_at) else {}),
                        **({"contactUp": contact_up} if any(contact_up) else {}), **({"at": at_of} if at_of else {}),
@@ -873,9 +889,13 @@ def rig(ao):
                        **({"slow": slow} if slow else {}), **({"moves": sorted(moves, key=lambda m: m["from"])} if moves else {}),
                        **({"glides": sorted(glides, key=lambda g: g["from"])} if glides else {}),
                        **({"root": [round(u, 3) for u in root]} if root and name not in views else {}),
-                       # Where a target update takes the action's aim along to its target (its third word 1), for a clip that strikes.
+                       # Where a target update takes the action's aim along to its target (its third word 1). (Not only of a clip with a "contact":
+                       # a melee swing strikes by its patterns, a trigger by events of other names, and they turn alike.)
                        **({"aims": aims} if (aims := [[t["at"], t["end"], *(t["data"] + [0.0])[:2]] for t in turns
-                          if t["kind"] == "update" and len(t["data"]) > 2 and t["data"][2] == 1]) and "contact" in events else {}),
+                          if t["kind"] == "update" and len(t["data"]) > 2 and t["data"][2] == 1]) else {}),
+                       # Where it turns the object alone: [from ms, to ms, left, range, right] (a clip that moves its object has them in "turns").
+                       **({"faces": faces} if (faces := [[t["at"], t["end"], *((t["data"] + [0.0, -1.0][len(t["data"]) - 1:])[:3] if t["kind"] == "face" else [t["data"][0], 0.0, -1.0])]
+                          for t in turns if t["kind"] == "face" or t["kind"] == "update" and not any(t["data"][1:3])]) and not moves else {}),
                        # Only a clip that moves its object needs its turns.
                        **({"turns": turns} if moves and turns else {}), **({"patterns": patterns} if patterns else {})}
     return clips, amd, notes

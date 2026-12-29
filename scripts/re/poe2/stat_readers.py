@@ -30,7 +30,7 @@ The tables that only number stats (KEY_TABLES) are left out; the calculators' an
 """
 import argparse, collections, io, os, re, subprocess, sys, tarfile
 
-KEY_TABLES = re.compile(r'(StatReads100|StatKeys100|SetKeys100|MonsterSetStats100)\.cs$|/(obj|bin)/')
+KEY_TABLES = re.compile(r'(StatReads100|SkillStatKeys|SetKeys100|MonsterSetStats100)\.cs$|/(obj|bin)/')
 OK = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stat_readers_ok.tsv')
 REPEAT = 12
 STAT = re.compile(r'^[a-zA-Z0-9%+\-]+(_[a-zA-Z0-9%+\-]+)+$')

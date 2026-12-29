@@ -111,6 +111,8 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoorBlocker",
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaExitDoor",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController",
+    # Renly's toolbox in Ogham Village (1_13's blacksmith.arm): his tools lie by it.
+    "Metadata/Terrain/Gallows/Act1/1_13/Objects/RenlysTools",
     # Sekhemas approach and trial rooms. The real altar and the introduction dummy share one cell.
     # Not SanctumProxGoal, the goal of the gauntlets: the client makes that one itself.
     "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumRelicDevice",
@@ -149,6 +151,10 @@ TYPES = [
     # The secret doors of the Mausoleum of the Praetor and their switches (G1_8, tiles' objects).
     *(f"Metadata/Terrain/Maps/Crypt/Objects/CryptSecretDoor{t}" for t in ("", "Switch")),
     *(f"Metadata/Terrain/Gallows/Act1/1_8/Objects/MausoleumSecret{t}" for t in ("DoorSwitch", "Entrance")),
+    # The Crowbell's arenas (G1_11): his two gates, his bell, the way out of the last one (a tile's object).
+    *(f"Metadata/Terrain/Gallows/Act1/1_11/Objects/{t}" for t in ("EinharTrapGate1", "EinharTrapGate2", "BellCrowBell", "BossRootDoor")),
+    # The way out behind the Executioner (G1_13_2), shut until he falls.
+    "Metadata/Monsters/GuillotineExecutioner/Objects/StageBlocking",
     # The ballistas of the Prisoner's arena and their levers (G4_5_2): only their bolts end his phases.
     "Metadata/Terrain/Gallows/Act4/4_5_2/Objects/PrisonerBossArenaBallista",
     "Metadata/Terrain/Gallows/Act4/4_5_2/Objects/PrisonerBossArenaBallistaButton",
@@ -174,6 +180,9 @@ TYPES = [
     # Clicked once for a reward: the Gallows' hanged man (G1_14), the three urns of the Elemental Offering (G2_4_3), the
     # Trialmaster's Gift (G3_14).
     "Metadata/Terrain/Gallows/Act1/1_14/Objects/HangingBody",
+    # The Blood Basin of G1_8 (vampire_landmark.arm) and the coffin that opens when it is used.
+    "Metadata/Terrain/Gallows/Act1/1_8/Objects/BloodBasinLandmark",
+    "Metadata/Terrain/Gallows/Act1/1_8/Objects/CoffinLandmark",
     "Metadata/Terrain/Gallows/Act2/2_4_2/Objects/MarakethOfferingFire",
     "Metadata/Terrain/Gallows/Act2/2_4_2/Objects/MarakethOfferingCold",
     "Metadata/Terrain/Gallows/Act2/2_4_2/Objects/MarakethOfferingLightning",

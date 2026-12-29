@@ -1,7 +1,7 @@
 {
  "open": {
   "Cadence": [
-   "Sustained Skills gain Attack speed periodically while being used: not built"
+   "Sustained Skills gain Attack speed periodically while being used: the client reads the stacks again at each new round (0x141d95510), but when the server adds one is neither in its code nor in the data"
   ],
   "Biting Frost II": [
    "the Chill a consumed Freeze leaves: no magnitude in the data or the text"
@@ -13,13 +13,13 @@
    "the text names every enemy within 3 metres, the stat transfer_hexes_to_X_nearby_enemies_on_kill has the value 1"
   ],
   "Advancing Storm": [
-   "not with Mana Tempest (used on oneself) and Batwing Brume, which are not built; Tornado is not moved"
+   "Mana Tempest is aimed with it, but does not walk on: whether it does in the client is not read; not with Batwing Brume, which is not built; Tornado is not moved"
   ],
   "Fortress I": [
-   "not for Fangs of Agnar and Voltaic Barrier"
+   "not for Fangs of Agnar"
   ],
   "Fortress II": [
-   "not for Fangs of Agnar and Voltaic Barrier; the lowered area has no stat"
+   "not for Fangs of Agnar; the lowered area has no stat"
   ],
   "Danse Macabre": [
    "\"deal more Damage\": none of the three offerings deals damage in the data"
@@ -36,18 +36,12 @@
   "Minion Pact II": [
    "\"nearby\" has no distance in the data; the Presence is inferred"
   ],
-  "Decaying Hex": [
-   "Decay does nothing by itself; no skill on the server takes it away for more damage yet"
-  ],
-  "Frenzied Riposte": [
-   "\"cannot apply Parried\": the rule is there, but the skills that apply it come from items, and the server puts no support into those"
-  ],
   "Adhesive Grenades I": [
-   "the server's grenades never bounce, so they burst at the same place with and without it; its flight is not known to the server: the client takes the launch angle from an event of the player's animation (0x141d07911), with the hand's height and the terrain's"
+   "the client is told of it; the server hits at the aim with and without it, not where the grenade comes to rest"
   ],
   "Adhesive Grenades II": [
-   "when the grenade comes to rest: its flight is not known to the server: the client takes the launch angle from an event of the player's animation (0x141d07911), with the hand's height and the terrain's",
-   "the 1.0.0 notes and the gem text specify whole seconds despite the stat name. The bonus uses the server's estimated first landing"
+   "when the grenade comes to rest: the server counts from its estimated first landing to the burst",
+   "whole seconds are inferred; that it is each second is the client's text, the stat's name says 500 ms"
   ],
   "Stomping Ground": [
    "tested on a leap, a jump back, Stampede, Shield Charge and the four footsteps per round of Rampage. Other runs remain unverified",
@@ -60,26 +54,7 @@
    "not Molten Crash and Starborn Onslaught, whose own fissures are not built"
   ],
   "Crater": [
-   "its duration of 10 s and its limit of nine fissures do nothing: the fissures do not stay",
-   "the client is sent the fissures; not seen in the real client"
-  ],
-  "Brambleslam": [
-   "the client is sent the brambles; not seen in the real client"
-  ],
-  "Corrupting Cry I": [
-   "the corrupted blood buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
-  ],
-  "Corrupting Cry II": [
-   "the corrupted blood buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
-  ],
-  "Delayed Gratification": [
-   "its buff is withheld until Game_POE2_UNTRIED opens it; not seen in the real client"
-  ],
-  "Electromagnetism": [
-   "the client is shown the rift, and enemies are pulled in, with Game_POE2_SHOCKING_RIFT=1 only; not seen in the real client"
-  ],
-  "Cloud Of Vipers": [
-   "the client is shown the vipers with Game_POE2_CLOUD_OF_VIPERS=1 only; not seen in the real client"
+   "its duration of 10 s and its limit of nine fissures do nothing: neither a text nor the client's action says what a fissure of Crater that stands does (only Molten Fissures aftershock, and Crater's are not called so)"
   ],
   "Skitterbots": [
    "the client shows the trap lying where it landed: the Skitterbot is not sent"
@@ -93,26 +68,20 @@
   "Bone Shrapnel": [
    "the share of life its explosion deals is not in the data"
   ],
-  "Shattering Parry": [
-   "the rule is built, but no skill a player can have takes the support: the buckler's Parry has no sockets on this server and passes no supports on"
-  ],
-  "Styrn's Mountain": [
-   "only attacks and Refutation: the implicit Raise Shield and Parry have no sockets on this server"
-  ],
   "Chain Reaction": [
-   "the short delay between one trap and the next: not built, they go off together"
+   "the short delay between one trap and the next: neither in the data nor found in the client's code; they go off together"
   ],
   "Ahn's Citadel": [
-   "not for Fangs of Agnar and Voltaic Barrier"
+   "not for Fangs of Agnar"
   ],
   "Behead I": [
-   "a stolen modifier that is an effect and no stat gives nothing"
+   "stolen modifiers whose daemon deals damage or lays ground (grounds, beacons, mirages, walls, storms, plants, rocks, barrier, corpses, siphons, shrouds) give nothing: the player's daemons are in the client's data and not built; the size of the grounds behind a walker is in no file"
   ],
   "Behead II": [
-   "a stolen modifier that is an effect and no stat gives nothing"
+   "stolen modifiers whose daemon deals damage or lays ground (grounds, beacons, mirages, walls, storms, plants, rocks, barrier, corpses, siphons, shrouds) give nothing: the player's daemons are in the client's data and not built; the size of the grounds behind a walker is in no file"
   ],
   "Einhar's Beastrite": [
-   "a stolen modifier that is an effect and no stat gives nothing"
+   "stolen modifiers whose daemon deals damage or lays ground (grounds, beacons, mirages, walls, storms, plants, rocks, barrier, corpses, siphons, shrouds) give nothing: the player's daemons are in the client's data and not built; the size of the grounds behind a walker is in no file"
   ],
   "Amanamu's Tithe": [
    "the players' abyssal modifiers (Mods PlayerMonsterAbyss...) are effects without a stat, with no weight to choose by: not built"
@@ -121,7 +90,10 @@
    "\"nearby\" has no distance in the data: not built"
   ],
   "Olroth's Conviction": [
-   "Warcries, Barrage, Ice-Tipped Arrows and Primal Bounty are covered. Other skills with limited uses such as Unleash and Temper Weapon still need verification."
+   "not for Triskelion Cascade, which is not built"
+  ],
+  "Scattered Fragments": [
+   "the flight time comes from the fragment's projectile speed; that the speed's variation is rolled for each fragment is inferred"
   ]
  },
  "inferred": {
@@ -371,7 +343,8 @@
    "it crushes also where the hit ignores armour; an armour break counts three times on a normal and twice on a magic monster"
   ],
   "Styrn's Mountain": [
-   "\"Blocked a Hit with Supported Skills\": one blocked while the supported skill's action goes on"
+   "\"Blocked a Hit with Supported Skills\": one blocked while the supported skill's action goes on",
+   "that Raise Shield and Parry have support sockets, as the skills of the bases"
   ],
   "Innocence's Ambition": [
    "the children of a fork keep what their parent already pierced or forked from"
@@ -492,6 +465,31 @@
   ],
   "Olroth's Conviction": [
    "Barrage's cooldown begins with the last attack it empowers"
+  ],
+  "Toxic Residue": [
+   "a coated projectile keeps its first coat; only the clouds of the player's attacks, spells, corpses and Skeletal Snipers coat"
+  ],
+  "Morgana's Tempest": [
+   "Mana Tempest stands at the aim at once and does not travel"
+  ],
+  "Shattering Parry": [
+   "that a buckler's Parry has support sockets: no other skill takes this support; the gem in the item is what the client's skill panel lists (0x140bfae10)"
+  ],
+  "Stomping Ground": [
+   "a skill whose clip has no step event in the client's data (Pounce, Rending Dash, Skewer, Shroud) sends none"
   ]
+ },
+ "unseen": {
+  "Stomping Ground": "the shockwave is sent",
+  "Crater": "the fissures are sent",
+  "Brambleslam": "the brambles are sent",
+  "Corrupting Cry I": "the buff corrupted_blood is sent",
+  "Corrupting Cry II": "the buff corrupted_blood is sent",
+  "Delayed Gratification": "the buff of the further use is sent",
+  "Electromagnetism": "the rift is sent, and enemies are pulled in",
+  "Cloud Of Vipers": "the vipers are sent",
+  "Shattering Parry": "the buckler's Parry and the shield's Raise Shield with sockets, in the item",
+  "Styrn's Mountain": "the buckler's Parry and the shield's Raise Shield with sockets, in the item",
+  "Frenzied Riposte": "the buckler's Parry with sockets, in the item"
  }
 }

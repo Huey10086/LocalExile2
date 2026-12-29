@@ -21,7 +21,9 @@ The Mods.datc64 rows an item can get, each tagged with its source:
 - "veiled": the unrevealed desecrated placeholders VeiledPrefix / VeiledSuffix (Domain 27, GenerationType 1 / 2): what
   a desecration currency (the Abyss bones, AbyssBenchTicketTypes) puts on an item until the Well of Souls reveals it;
 - "liquid": rows a distilled emotion grants (LiquidEmotionOutcomes) that no other pool holds (the Concentrated Liquid
-  Isolation's maximum chaos resistance, the Potent emotions' crafted jewel rows).
+  Isolation's maximum chaos resistance, the Potent emotions' crafted jewel rows);
+- "converted": rows that no other pool holds and that a Breath, Passion, Ire or Betrayal of Aldur makes of another element's
+  (Expedition2ElementalModConversions).
 
     python scripts/re/poe2/mods.py --out DIR     writes DIR/mods.json and DIR/words.json instead
 
@@ -204,6 +206,7 @@ def main():
         for granted in ([e["Mod"]] if e["Mod"] is not None else []) + list(e["OutcomeMods"] or []):
             essences[rows[granted]["Id"]].add((essence, tuple(classes[c] for c in cat["ItemClasses"])))
     liquid = {rows[r[c]]["Id"] for r in dat.table("LiquidEmotionOutcomes") for c in LIQUID_COLUMNS if r[c] is not None}
+    converted = {rows[r[c]]["Id"] for r in dat.table("Expedition2ElementalModConversions") for c in ("FireMod", "ColdMod", "LightningMod", "ChaosMod") if r[c] is not None}
     weights_of = {k: agreed(by_page) for k, by_page in known.items()}
     weight_of = {k: w for k, (w, _) in weights_of.items()}
     by_mod = collections.defaultdict(list)
@@ -228,13 +231,15 @@ def main():
                 source = "instilled"
             elif m["Id"] in liquid and m["GenerationType"] in (1, 2):
                 source = "liquid"
+            elif m["Id"] in converted and m["GenerationType"] in (1, 2):
+                source = "converted"
             else:
                 continue
         weights = []
         for t, w in spawn_list(m):
             if source == "conqueror":
                 weights.append([t, w])
-            elif w <= 0 or source in ("essence", "veiled", "liquid", "instilled"):
+            elif w <= 0 or source in ("essence", "veiled", "liquid", "instilled", "converted"):
                 weights.append([t, w if source != "essence" and w <= 0 else 0])
             elif source == "coin":  # all alike in the table; no page shows others
                 weights.append([t, w])

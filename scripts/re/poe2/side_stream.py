@@ -61,9 +61,8 @@ def find(parts):
 
 def main():
     sys.path.insert(0, HERE)
-    from extractor import DEFAULT_BUNDLES
-    client = os.environ.get("POE2_EXE") or os.path.join(os.path.dirname(str(DEFAULT_BUNDLES).rstrip("\\/")), "PathOfExileSteam.exe")
-    with open(client, "rb") as f:
+    from client_constants import client     # the program beside POE2_BUNDLES, not beside the default installation's
+    with open(client(), "rb") as f:
         made = find(list(sections(f.read())))
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     # Beside the file and then in its place: other checkouts may have the same file by a hard link.

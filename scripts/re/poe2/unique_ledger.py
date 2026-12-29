@@ -30,8 +30,8 @@ IMPLICIT_SKILLS = {
     "BucklerImplicitDisplayParry1": ("Grants Skill: Parry", "server", "SkillsEastAct1Poe2Tests.Parry_blocks_a_blow_strikes_back_and_leaves_the_monster_Parried"),
     "SwordImplicitDisplayOffHandParry1": ("Grants Skill: Parry (in the off hand)", "server",
                                          "UniqueWeaponOthersPoe2Tests.A_sword_in_the_off_hand_parries_with_its_own_damage"),
-    "ShieldImplicitDisplayRaiseShield1": ("Grants Skill: Raise Shield", "open",
-                                          "only its action plays, it blocks nothing here; the block is on fix/skills-warrior and fix/spirit-confirm"),
+    "ShieldImplicitDisplayRaiseShield1": ("Grants Skill: Raise Shield", "server",
+                                          "UniqueGrantedSkillsPoe2Tests.A_raised_unique_shield_blocks_what_strikes_from_the_front"),
 }
 TEXT_ONLY = re.compile(r"^(display|dummy)_|_display(_|$)")
 # What only the client draws or handles for the item it has got: a colour, another model of a skill. rathpith_surge has no text, and
@@ -56,15 +56,14 @@ MISSING = {
 # ModSkillsPoe2Tests.Every_skill_a_unique_weapon_grants_plays_or_is_named_here keeps their list.
 UNPLAYED = {e + "Player": why for effects, why in (
     ("AzmerianSwarm BloodHarvestReservation CrossbowRequiemAmmo GravenStakesAmmo HarbingerOfMadness KineticOverload LightlessStalker"
-     " MetaCastLightningSpellOnHit MetaCastOnBlock NightfallSoaringMidnight SanguineRevelry StarbornOnslaught SummonSpiritOfNgamahu"
+     " MetaCastLightningSpellOnHit NightfallSoaringMidnight SanguineRevelry StarbornOnslaught SummonSpiritOfNgamahu"
      " TheStarsAnswer", "needs rules of its own: refused with a log line"),
-    ("ArcticCyclone BatwingBrume BlazingVortex FangsOfAgnarDivide InfernalStep MoltenCrash PerfectDraw PerfectSquall PhantasmalArrow"
-     " ShatteringSpite SiegeOfSands Stormhunt TasaliosCharge TearThroughReality",
+    ("BatwingBrume FangsOfAgnarDivide PerfectDraw ShatteringSpite SiegeOfSands TasaliosCharge TearThroughReality",
      "needs rules of its own beyond its hits, which GrantedSkillsPoe2Tests measures: refused until Game_POE2_UNTRIED opens it"),
-    ("RighteousDescent", "built (UniqueWeaponSurgesPoe2Tests, GrantedSkillsPoe2Tests), but no client has been sent it: refused until Game_POE2_UNTRIED opens it"),
+    ("RighteousDescent", "built (UniqueGrantedSkillsPoe2Tests uses it through the spear), but no client has been sent it: refused until Game_POE2_UNTRIED opens it"),
     ("BloodSacrifice", "built (BloodSacrificePoe2Tests), but no client has been sent it: refused until Game_POE2_UNTRIED opens it"),
-    ("AbyssalPact FlameEffigy GalvanicFieldBuff SummonSpiralingConspiracy", "needs rules of its own, which are on fix/weapon-spells"),
-    ("MirrorOfRefraction SigilOfPower", "needs rules of its own: the use is answered and does nothing"),
+    ("InfernalStep MoltenCrash Stormhunt", "needs rules of its own beyond its hits, which GrantedSkillsPoe2Tests measures"),
+    ("MirrorOfRefraction", "needs rules of its own: the use is answered and does nothing"),
     ("Unleash", "built, but no client has been sent it: refused until Game_POE2_UNTRIED opens it"),
 ) for e in effects.split()}
 UNTESTED = "grants an untested skill"
@@ -78,17 +77,25 @@ def skill_tests():
 
 
 def withheld():
-    """The stats whose triggered skill is off until a client has shown it (those of the server's ItemSkills that are in ItemSkillsUnseen)."""
-    path = os.path.join(gear.REPO, "src", "GameServer.Core", "Protocol", "Instance", "InstanceSessionPoe2.UniqueWeaponTriggers.cs")
-    with open(path, encoding="utf-8") as f:
-        code = f.read()
-    with open(os.path.join(os.path.dirname(path), "InstanceSessionPoe2.Untried.cs"), encoding="utf-8") as f:
-        unseen = set(re.findall(r'"(\w+)"', re.search(r"ItemSkillsUnseen = \[(.*?)\];", f.read(), re.S)[1]))
-    consts = dict(re.findall(r'const string (\w+) = "([^"]+)";', code))
-    pairs = re.findall(r'^\s*\((?:"([^"]+)"|(\w+)), "(\w+Player)"\),', code, re.M)
-    if len(pairs) != 14:   # the two that no stat names are not among them
-        raise SystemExit(f"{len(pairs)} triggered skills read from {path}, not 14")
-    return {text or consts[name] for text, name, effect in pairs if effect in unseen}
+    """The stats whose triggered skill is off until a client has shown it: those of the server's ItemSkills whose effect is in
+    ItemSkillsUnseen and not in ReadAgainstTheClient. A name in the lists is a text or a constant of any file of the session."""
+    folder = os.path.join(gear.REPO, "src", "GameServer.Core", "Protocol", "Instance")
+    files = {n: open(os.path.join(folder, n), encoding="utf-8-sig").read() for n in os.listdir(folder) if n.startswith("InstanceSessionPoe2")}
+    consts = dict(re.findall(r'(?:const string |, |^\s+)(\w+) = "([^"]*)"(?=[,;])', "\n".join(files.values()), re.M))
+
+    def names(code):
+        code = re.sub(r"//.*", "", code)
+        return [text if quoted else consts[name] for quoted, text, name in re.findall(r'(")([^"]*)"|\b(\w+)\b', code) if quoted or name in consts]
+
+    untried = files["InstanceSessionPoe2.Untried.cs"]
+    unseen = set(names(re.search(r"ItemSkillsUnseen = \[(.*?)\];", untried, re.S)[1]))
+    opened = set(names(re.search(r"ReadAgainstTheClient =\s*\[(.*?)\n    \];", untried, re.S)[1]))
+    table = re.search(r"\bAll =\s*\[(.*?)\n        \];", files["InstanceSessionPoe2.UniqueWeaponTriggers.cs"], re.S)[1]
+    entries = re.findall(r"^\s*(\(.*?\)),", table, re.M)
+    pairs = [names(e) for e in entries]
+    if not pairs or any(len(p) != 2 for p in pairs):
+        raise SystemExit(f"a triggered skill of InstanceSessionPoe2.UniqueWeaponTriggers.cs is not read: {[e for e, p in zip(entries, pairs) if len(p) != 2]}")
+    return {stat for stat, effect in pairs if stat and effect in unseen - opened}
 
 
 def main():

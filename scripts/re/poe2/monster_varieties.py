@@ -99,7 +99,11 @@ NAMED_RARES_ACT1 = ["Metadata/Monsters/" + t for t in (
     "BansheeRemake/WitchHutBanshee", "Wraith/WraithSpookyFireLANDMARK", "Werewolves/Conquerors/WerewolfProwlerLANDMARK",
     "RabidFeralDogMonster/RabidDog", "RabidFeralDogMonster/RabidDogLargeFarmlands",
     # The Dryadic Ritual of the Hunting Grounds, as well.
-    "LeagueRitual/DryadFaction/RootMonster/TwigMonsterCasterRitual_", "LeagueRitual/DryadFaction/RootMonster/RootBehemoth")]
+    "LeagueRitual/DryadFaction/RootMonster/TwigMonsterCasterRitual_", "LeagueRitual/DryadFaction/RootMonster/RootBehemoth",
+    # The Sanguar Acolyte that the Blood Basin of G1_8 calls (vampire_landmark.arm; the coffin's .ot preloads her).
+    "Conquerors/Vampire/AssassinConquerorsRARE",
+    # The burning pigs of Ogham Village (G1_13_2: ExplodingPigSpawner on its tiles; the client's TableMonsterSpawners, row 114; one recorded on 28 Dec 2026).
+    "KaruiBoar/ExplosivePigOnFire")]
 NAMED_RARES_LATER = ["Metadata/Monsters/" + t for t in (
     "Mutewind/MutewindWomanSpearCorrodedEliteRareName", "BoneCultists/BoneCultists_Savage/BoneCultistSavageLANDMARK",
     "BoneCultists/OgTheMangler/OgTheManglerLandmarkRare", "VultureZombie/GrimdropGrappleclawCold",
@@ -156,6 +160,8 @@ MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
            "Metadata/Monsters/Totems/FlameEffigyTotem",
            # Spiralling Conspiracy's flock (MinionType TangmazuDaemon).
            "Metadata/Monsters/Daemon/TangmazuRavensDaemon/TangmazuRavensDaemon",
+           # The Artillery Squad of the Tactician's Supporting Fire (MinionType ArtilleryDaemon).
+           "Metadata/Monsters/Daemon/ArtilleryPlayer/SummonArtilleryDaemon",
            # The offerings' spikes ("Offering Skills are themselves damageable Minions").
            "Metadata/Monsters/OfferingSpike/PainOfferingSpike", "Metadata/Monsters/OfferingSpike/BoneOfferingSpike",
            "Metadata/Monsters/OfferingSpike/PowerOfferingSpike",
@@ -512,6 +518,23 @@ def bosses(areas):
 # recorded on the official server on 27 Dec 2026, the data has no link to them).
 OBELISK_SOLDIERS = ["Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldier" + kind for kind in ("OneHandSwordQuest", "OneHandSwordShieldQuest", "BowQuest")]
 
+# Who stands at Freythorn's ritual altars, the league's own varieties (recorded on the official server on 28 Dec 2026; Poe2RitualAltars.cs).
+RITUAL_GUARDS = ["Metadata/Monsters/LeagueRitual/HumanoidFaction/CrazedCannibalPicts/Pict" + kind
+                 for kind in ("BigMale_", "FemaleBow", "FemaleDaggerDagger", "FemaleStaff", "MaleAxe", "MaleAxeShield")]
+# and what the ritual at one of them makes besides
+RITUAL_GUARDS += ["Metadata/Monsters/LeagueRitual/HumanoidFaction/PitifulFabrications/Canopy/PitifulFabrication0" + n for n in "12"]
+
+
+# What Lachlann's calls bring beside the varieties his skills name (his wife's ghost that hunts the player, the two children of the surge), the souls of
+# Draven's and Asinia's fights: recorded on the official server on 28 Dec 2026, no table links them.
+RECORDED_HELPERS = ["Metadata/Monsters/BitterGuy/BitterGuyWifeGhost", "Metadata/Monsters/BitterGuy/BitterGuyChild1Surge_",
+                    "Metadata/Monsters/BitterGuy/BitterGuyChild2Surge", "Metadata/Monsters/SummonedPhantasm/HusbandWifeSpirits",
+                    # what bursts out of the fungal spawners and the pits of the Rotten Druid's swamp (their .ot preloads it)
+                    "Metadata/Monsters/Daemon/FungalBurstDaemon"]
+# The tormented spirit of the Stag: the one that flees, the daemon in the monster it enters, the stag that one calls.
+TORMENTED = ["Metadata/Monsters/TormentedSpirits/" + n for n in ("TormentedSpiritoftheStagVividIntro", "TormentedSpiritoftheStagVivid",
+                                                                 "TormentedSpiritoftheStagVividPossesedDaemon", "Stag/SpiritStag")]
+
 
 def boss_varieties():
     """The bosses of every area that is not a map (WorldAreas Bosses_MonsterVarietiesKeys) and the varieties their
@@ -520,7 +543,7 @@ def boss_varieties():
     import bosses
     columns = dat.table("MonsterVarieties")
     out = {columns[b]["Id"] for a in dat.table("WorldAreas") if not a["IsMapArea"] for b in a["Bosses_MonsterVarietiesKeys"] or []}
-    return sorted(out | set(bosses.EXTRA_VARIETIES) | set(OBELISK_SOLDIERS))
+    return sorted(out | set(bosses.EXTRA_VARIETIES) | set(OBELISK_SOLDIERS) | set(RITUAL_GUARDS) | set(RECORDED_HELPERS) | set(TORMENTED))
 
 
 def boss_adds():
@@ -571,6 +594,11 @@ def bindable(row, without):
     return not row["NotSpectre"] and row["_row"] not in without
 
 
+# What an essence's modifier brings to the monster in the crystal (Mods MonsterMetadata of the Essences rows' MonsterMod): the one recorded on the official server
+# (once, 28 Dec 2026, 1.0.1: the Lesser Essence of Ice, whose modifier and the plain one's name the same monster).
+ESSENCE_HELPERS = {"Metadata/Monsters/EssenceModDaemons/MonsterEssenceModCold1"}
+
+
 def mod_helpers():
     """The invisible monsters that magic and rare monsters' modifiers bring (Mods MonsterMetadata of the monster domain's prefixes and
     suffixes that can spawn; monster_mods.py writes the same as "monster")."""
@@ -588,14 +616,13 @@ def mod_helpers():
     # Lightning Mirage's clones, one of each class (Monsters/Clone/<class>LightningClone): no table links them to the helper, but only
     # they have the modifier's own skills.
     clones = {v["Id"] for v in dat.table("MonsterVarieties") if any(effects[g]["Id"] == "GSMonsterModLightningMirageAOE" for g in v["GrantedEffects"] or [])}
-    return helpers | clones | {m for t in texts for m in re.findall(r'preload_monster_variety\s*=\s*"([^"]+)"', t)}
+    return helpers | ESSENCE_HELPERS | clones | {m for t in texts for m in re.findall(r'preload_monster_variety\s*=\s*"([^"]+)"', t)}
 
 
 # What Act 1's rooms place besides: the three dead guards of Clearfell's campsite, the guards of the Conquerors league at its bridge and at the supply
 # camps, and what comes out of the Mud Burrow's walls (Poe2RoomSpawners.cs; all recorded on the official server on 27 Dec 2026).
-# Ogham Village's Volatile Boar is from the client's TableMonsterSpawners (ExplodingPigSpawner), not from a recording.
 ROOMS_ACT1 = {"Metadata/Monsters/" + n for n in ("Zombies/CourtGuardZombieAxe", "Zombies/CourtGuardZombieUnarmed",
-    "Conquerors/Encounters/CourtGuardsClearfell", "Conquerors/Encounters/CourtGuards", "MudGolem/MudGolemWetEncased1", "KaruiBoar/ExplosivePigOnFire",
+    "Conquerors/Encounters/CourtGuardsClearfell", "Conquerors/Encounters/CourtGuards", "MudGolem/MudGolemWetEncased1",
     # supply_camps.py's: the rare of the Grelwood's supply camp, and the archers of the Red Vale's skeleton camp.
     "Werewolves/WerewolfProwlerRedConquerors", "Conquerors/Encounters/CourtGuardArcher")}
 
@@ -820,6 +847,9 @@ def main():
                      "sharedStates": [name for name, _ in m["shared_states"]],
                      **({"sharedTimers": len(m["shared_timers"])} if m["shared_timers"] else {}),
                      **({"weaponSets": True} if m["weapon_sets"] else {}),       # Stats' enable_weapon_sets (the Squire, Clone.ot)
+                     # Life's corpse_usable (default true) and prevent_corpse_sinking: its creation's last byte.
+                     **({"corpseUnusable": True} if m.get("life", {}).get("corpse_usable") is False else {}),
+                     **({"corpseStays": True} if m.get("life", {}).get("prevent_corpse_sinking") else {}),
                      **{k[0].lower() + k[1:]: columns[row][k] for k in COMBAT},
                      "damageSpread": types[columns[row]["MonsterType"]]["DamageSpread"],
                      "evasionRatio": types[columns[row]["MonsterType"]]["Evasion"],

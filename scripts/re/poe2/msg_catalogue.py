@@ -1,7 +1,7 @@
 """The PoE2 client's whole instance message catalogue, both directions, from the client's code
 (Agents/docs/poe2-client-messages.md, "The full catalogue"; PORTING-POE2.md, wave 110).
 
-    python scripts/re/poe2/msg_catalogue.py            # writes the JSON, the markdown section and the C# layouts
+    python scripts/re/poe2/msg_catalogue.py            # would write the JSON, the markdown section and the C# layouts
     python scripts/re/poe2/msg_catalogue.py --print    # prints the analysis only
 
 **C→S.** Every message class has a vtable whose slot 1 is its writer (the send helper 0x14212f0f0 calls `[rax+8]`), and
@@ -26,7 +26,9 @@ against the writer (the fixed byte count of a straight writer must match) and wr
 - `src/GameServer.Core/Protocol/Instance/Poe2ClientLayouts.g.cs`: code id → layout for every C→S message, which the
   Gateway's split uses for any id no handler frames itself.
 
-Addresses are Steam build 26744644's. Wire ids from 0x2f1 up are the code's + 3 (`Poe2WireIds.Client055f`).
+Addresses are Steam build 26744644's, and wire ids from 0x2f1 up are the code's + 3 there. The committed layouts are the supported
+client's (1.0.1): read from 27491293, with the ids of `Poe2WireIds.Client`. So this script only prints until its addresses and ids
+are those of 1.0.1.
 """
 import json
 import os
@@ -607,6 +609,8 @@ def analyse():
 
 
 def main():
+    if '--print' not in sys.argv:
+        sys.exit("The addresses here are Steam build 26744644's: writing would put its layouts and ids back. Use --print, or move them to 1.0.1 first.")
     cs, unresolved, sc = analyse()
     if '--print' in sys.argv:
         for mid, r in cs.items():

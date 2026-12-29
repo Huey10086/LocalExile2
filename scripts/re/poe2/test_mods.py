@@ -20,7 +20,7 @@ def mod(row, name, weight=0):
 
 
 class EssenceModTests(unittest.TestCase):
-    def generate(self, essence_mods):
+    def generate(self, essence_mods, converted=False):
         tables = {
             "Tags": [{"Id": "default"}], "Stats": [{"Id": "test_stat"}], "ModFamily": [{"Id": "TestFamily"}],
             "GoldModPrices": [], "Words": [],
@@ -28,6 +28,7 @@ class EssenceModTests(unittest.TestCase):
             "BaseItemTypes": [{"Id": "test/Essence"}], "Essences": [{"BaseItemType": 0}],
             "ItemClasses": [{"Id": "Ring"}, {"Id": "Amulet"}],
             "EssenceTargetItemCategories": [{"ItemClasses": [0]}, {"ItemClasses": [1]}], "EssenceMods": essence_mods, "LiquidEmotionOutcomes": [],
+            "Expedition2ElementalModConversions": [{"FireMod": 3, "ColdMod": 4, "LightningMod": None, "ChaosMod": None}] if converted else [],
         }
         with tempfile.TemporaryDirectory() as folder:
             out, none = Path(folder) / "mods.json", Path(folder) / "none.json"
@@ -38,6 +39,11 @@ class EssenceModTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()):
                 mods.main()
             return {m["id"]: m for m in json.loads(out.read_text(encoding="utf-8"))}
+
+    def test_what_a_rune_of_aldur_makes_is_in_the_table_and_never_rolls(self):
+        out = self.generate([], converted=True)
+        self.assertEqual({"Spawns": "regular", "Unused": "converted"}, {i: m["source"] for i, m in out.items()})
+        self.assertEqual([["default", 0]], out["Unused"]["spawnWeights"])
 
     def test_every_mod_an_essence_can_choose_is_in_the_table(self):
         out = self.generate([{"Essence": 0, "TargetItemCategory": 0, "Mod": 0, "OutcomeMods": []},

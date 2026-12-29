@@ -1,7 +1,6 @@
 {
  "ArcPlayer": {
   "note": "lab: the arc of an infused cast chains further",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSpellsPoe2Tests.Arc_hits_in_its_range_and_shocks_half_as_hard_again",
    "InfusionsPoe2Tests.Arc_deals_double_and_chains_six_times_more",
@@ -13,7 +12,6 @@
  },
  "BallLightningPlayer": {
   "client": "seen",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "InfusionsPoe2Tests.Ball_lightning_slows_burns_and_explodes",
    "CasterBasicsPoe2Tests.A_use_costs_its_mana_and_takes_its_cast_time",
@@ -28,7 +26,6 @@
  "CometPlayer": {
   "client": "seen",
   "note": "lab: the plain comet; its echo by quality and the infused one not seen",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSpellsPoe2Tests.Comet_strikes_its_radius",
    "InfusionsPoe2Tests.Comet_blasts_wider_with_fire_too",
@@ -39,7 +36,6 @@
   ]
  },
  "ElementalWeaknessPlayer": {
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSkillsPoe2Tests.A_curse_lands_late_on_its_area_for_its_time",
    "CasterReachPoe2Tests.Elemental_weakness_costs_its_mana_and_takes_its_cast_time",
@@ -57,7 +53,6 @@
  "EyeOfWinterPlayer": {
   "client": "seen",
   "note": "ours: an orb counts within 5 cells, the first shard after one interval. lab: hits fall where the shards are drawn; the Eye changes its look over burning ground and an Orb of Storms",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSkillsPoe2Tests.Eye_of_winter_throws_shards_all_round_and_its_first_hit_is_five_times_as_hard",
    "CasterSkillsPoe2Tests.Eye_of_winter_gains_half_its_damage_from_each_kind_of_ground",
@@ -71,7 +66,7 @@
  "FireballPlayer": {
   "client": "seen",
   "note": "lab: fireballs, bursts",
-  "open": "the audit's check has not passed on this state yet; that the struck enemy takes the projectile and the explosion is inferred from the stat sets, not traced",
+  "open": "that the struck enemy takes the projectile and the explosion is inferred from the stat sets, not traced",
   "server": [
    "CasterSkillsPoe2Tests.Fireball_bursts_on_impact",
    "InfusionsPoe2Tests.Fireballs_explosion_launches_a_ring",
@@ -82,7 +77,6 @@
   ]
  },
  "FirestormPlayer": {
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSpellsPoe2Tests.Firestorm_rains_for_six_seconds_within_its_radius",
    "InfusionsPoe2Tests.Firestorm_grows_with_each_type",
@@ -96,7 +90,6 @@
  "FlameblastPlayer": {
   "client": "seen",
   "note": "lab: the blast is drawn and hits; the stages not looked at",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterQualityPoe2Tests.Flameblast_grows_by_its_stages",
    "CasterQualityPoe2Tests.Flameblasts_quality_builds_its_stages_faster",
@@ -131,7 +124,6 @@
  },
  "FrostWallPlayer": {
   "note": "where the crystals stand (7 apart, from the middle outwards) is inferred from the client's old wall action, not read. that its length counts grid cells and grows with the area is taken over from Flame Wall",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "FrostWallPoe2Tests.A_wall_of_crystals_comes_up_and_melts",
    "FlameblastOrbPoe2Tests.A_frost_wall_stands_where_it_is_aimed_close_by",
@@ -163,7 +155,6 @@
  "IceNovaPlayer": {
   "client": "seen",
   "note": "lab: the plain nova; its push, the start from a Frostbolt and the infused one not seen. It takes one Frostbolt, the nearest: ice_nova_number_of_frost_bolts_to_cast_on is 1 at every level and nothing in the data raises it",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSkillsPoe2Tests.Ice_nova_knocks_the_near_back_further",
    "CasterSkillsPoe2Tests.Ice_nova_chills_more",
@@ -179,7 +170,7 @@
  },
  "LightningConduitPlayer": {
   "note": "ours: whole steps of 5 % shock, the extra bolts go round from the nearest on; the shock stays (the text does not take it). lab: extra bolts on a shocked pack, the shock icon stays",
-  "open": "the audit's check has not passed on this state yet; the lab saw the cast and the lost life, but no bolts",
+  "open": "the lab saw the cast and the lost life, but no bolts",
   "server": [
    "CasterSkillsPoe2Tests.Lightning_conduit_hits_shocked_enemies_harder",
    "CasterSkillsPoe2Tests.Lightning_conduit_adds_bolts_with_a_shocked_enemy_in_its_area",
@@ -191,7 +182,6 @@
   ]
  },
  "LightningWarpPlayer": {
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSpellsPoe2Tests.Lightning_warp_bursts_a_dying_enemy_and_shocks_the_ground",
    "InfusionsPoe2Tests.Lightning_warp_waits_for_the_culling_range",
@@ -212,7 +202,6 @@
  },
  "ManaTempestPlayer": {
   "note": "ours: the storm goes on for the linger time after the player left, its cooldown runs from its end, the split spark flies straight; the client's storm is not seen yet",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "ManaTempestPoe2Tests.A_spell_cast_in_the_storm_gains_lightning_damage",
    "ManaTempestPoe2Tests.Its_projectile_splits_to_more_targets_near_the_one_struck",
@@ -224,7 +213,6 @@
  },
  "OrbOfStormsPlayer": {
   "note": "which enemy a bolt takes first is ours",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSpellsPoe2Tests.Orb_of_storms_fires_a_chaining_bolt_every_four_seconds",
    "InfusionsPoe2Tests.Bombs_and_orbs_leave_an_infusion_taken_from_any_distance",
@@ -240,7 +228,7 @@
  },
  "SnapPlayer": {
   "note": "lab: no effect on healthy targets, as the text has it; 'less damage from a unique enemy' has no value in this data version (snap_damage_+%_final_if_created_from_unique), so nothing to build",
-  "open": "the audit's check has not passed on this state yet; client: needs a frozen, shocked or ignited target",
+  "open": "client: needs a frozen, shocked or ignited target",
   "server": [
    "CasterSkillsPoe2Tests.Snap_blasts_with_the_ailments_element",
    "InfusionsPoe2Tests.Snap_needs_an_ailment_and_leaves_its_element",
@@ -254,7 +242,6 @@
  "SparkPlayer": {
   "client": "seen",
   "note": "lab: thin blue sparks over the ground; the infused circle not seen",
-  "open": "the audit's check has not passed on this state yet",
   "server": [
    "CasterSkillsPoe2Tests.Sparks_of_one_cast_hit_a_target_once_a_second",
    "InfusionsPoe2Tests.Spark_fires_a_circle",

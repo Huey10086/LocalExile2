@@ -309,8 +309,27 @@ class ActStatementsAndViews(unittest.TestCase):
             clips.ao_chain, clips.amd_clips = chain, amd
         self.assertEqual([(t["at"], t["end"], t["kind"], t["data"]) for t in rig["attack_01"]["turns"]],
                          [(147, 303, "face", [30.0, 0.0, 120.0]), (1073, 1500, "face", [120.0, 0.0, 30.0])])
+        self.assertNotIn("faces", rig["attack_01"])
 
-    def test_a_target_update_that_takes_the_aim_along_is_kept_for_a_clip_that_strikes(self):
+    def test_a_face_event_is_kept_for_a_clip_that_moves_nobody(self):
+        ao = """AnimationController
+{
+	metadata = "king/rig.amd"
+	animations = '[ { "name": "sword_rain_01", "events": [
+		{ "type": "StartFaceEventType", "time": 0.314, "name": "start_face", "data": "100 0 -1" },
+		{ "type": "EndFaceEventType", "time": 0.978, "name": "end_face" } ] } ]'
+}
+"""
+        chain, amd = clips.ao_chain, clips.amd_clips
+        clips.ao_chain = lambda path: [(path, ao)]
+        clips.amd_clips = lambda path: {"sword_rain_01": (2500, [], [])}
+        try:
+            rig, _, _ = clips.rig("king.ao")
+        finally:
+            clips.ao_chain, clips.amd_clips = chain, amd
+        self.assertEqual(rig["sword_rain_01"]["faces"], [[314, 978, 100.0, 0.0, -1.0]])
+
+    def test_a_target_update_that_takes_the_aim_along_is_kept(self):
         ao = """AnimationController
 {
 	metadata = "tail/rig.amd"
@@ -331,7 +350,8 @@ class ActStatementsAndViews(unittest.TestCase):
             clips.ao_chain, clips.amd_clips = chain, amd
         self.assertEqual(rig["attack_01"]["aims"], [[0, 1200, 180.0, 0.0]])
         self.assertNotIn("turns", rig["attack_01"])
-        self.assertNotIn("aims", rig["idle_01"])
+        # (Without a "contact" too: a melee swing strikes by its patterns.)
+        self.assertEqual(rig["idle_01"]["aims"], [[0, 1200, 180.0, 0.0]])
 
 
 if __name__ == "__main__":

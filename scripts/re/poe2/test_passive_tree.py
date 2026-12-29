@@ -21,7 +21,7 @@ def skill(row, graph, expansion):
 
 TABLES = {
     "PassiveSkills": [skill(0, 100, False), skill(1, 101, True)], "QuestFlags": [], "Ascendancy": [],
-    "AscendancyPassiveSkillOverrides": [], "QuestStaticRewards": [],
+    "AscendancyPassiveSkillOverrides": [], "ClassPassiveSkillOverrides": [{"CharacterToOverrideFor": 1, "SkillToOverride": 0, "Override": 1}], "QuestStaticRewards": [],
     "GameConstants": [{"Id": "Other", "Value": 1, "Divisor": 1}, {"Id": "AscendancyRespecCost", "Value": 7, "Divisor": 1}],
 }
 
@@ -40,6 +40,7 @@ class RefundPrices(unittest.TestCase):
                 tree = json.load(f)
         self.assertEqual(7, tree["ascendancyRespecCost"])
         self.assertEqual({"101": 3}, {g: n["refundFactor"] for g, n in tree["nodes"].items() if "refundFactor" in n})
+        self.assertEqual({"1": {"100": 101}}, tree["classOverrides"])
 
 
 if __name__ == "__main__":

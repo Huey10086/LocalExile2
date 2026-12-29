@@ -140,6 +140,13 @@ def patches(data):
     return out
 
 
+def walk_record(data):
+    """The places of the optional patch_walk_record.py in this executable."""
+    import patch_walk_record
+    rows = patch_walk_record.places(data)
+    return dict(build=patch_walk_record.BUILD, sites=rows, all=all(v.startswith('found once') for v in rows.values()))
+
+
 def login_keys(repo, exe):
     """`GameServer.Auth probe`: whether a known layout of the login key blobs fits (it reads the file, nothing else)."""
     cmd = [os.environ.get('LE2_DOTNET', 'dotnet'), 'run', '--project', os.path.join(repo, 'src', 'GameServer.Auth'), '--', 'probe', exe]

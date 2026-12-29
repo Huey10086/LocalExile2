@@ -20,8 +20,6 @@ check an allocation the way the client does.
   Disabled; BaseAscendancy for a variant (Abyssal Lich).
 - "overrides": AscendancyPassiveSkillOverrides by Ascendancy row: the base ascendancy's node (its id stays the one on the
   wire) -> the node whose stats count instead (0x1422bde80).
-- "classOverrides": the same of ClassPassiveSkillOverrides by Characters row, for every node of the main tree that is another
-  one for some classes (0x1422d7900 looks here after the ascendancy's).
 - "ascendancyPointFlags": QuestStaticRewards column _5 by quest flag (AscendancyPoints1..4: 2 each, the trials').
 - "ascendancyRespecCost": GameConstants AscendancyRespecCost, how many times another's an ascendancy node's refund costs
   (0x1422cb420). A node with IsExpansion has a factor of its own, "refundFactor" (column _24, +0x92).
@@ -113,6 +111,7 @@ def main():
     overrides = {}
     for r in dat.table("AscendancyPassiveSkillOverrides"):
         overrides.setdefault(str(r["AscendancyToOverrideFor"]), {})[str(by_row[r["SkillToOverride"]])] = by_row[r["Override"]]
+    # A class's own version of a node of the main tree. The client looks an ascendancy's up first (0x1422d7900 on 1.0.1).
     class_overrides = {}
     for r in dat.table("ClassPassiveSkillOverrides"):
         class_overrides.setdefault(str(r["CharacterToOverrideFor"]), {})[str(by_row[r["SkillToOverride"]])] = by_row[r["Override"]]
@@ -120,8 +119,8 @@ def main():
     for r in dat.table("QuestStaticRewards"):
         if r.get("_5") and isinstance(r.get("QuestFlag"), int):
             points[flags[r["QuestFlag"]]] = r["_5"]
-    out = {"roots": root_rows, "nodes": nodes, "ascendancies": ascendancies, "overrides": overrides,
-           "classOverrides": class_overrides, "ascendancyPointFlags": points,
+    out = {"roots": root_rows, "nodes": nodes, "ascendancies": ascendancies, "overrides": overrides, "classOverrides": class_overrides,
+           "ascendancyPointFlags": points,
            "ascendancyRespecCost": next(r["Value"] for r in dat.table("GameConstants") if r["Id"] == "AscendancyRespecCost")}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:

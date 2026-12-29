@@ -31,7 +31,8 @@
       main hand is a bow, through the same table (ActiveSkills melee is in the row "default_ranged", whose stat is
       arrow_projectile_variation: none set gives Metadata/Projectiles/DefaultArrow, 3260 units/s, radius 1);
     - "spell": {"be", "inc", "min", "max"}: the main stat set's BaseEffectiveness, DamageIncrementalEffectiveness and
-      the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them);
+      the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them), and
+      "growth", its IncrementalEffectiveness, where that is not 0.1 ("inc" above 0) or 0.055 ("inc" 0); in "dot" too;
     - "dot": {"be", "inc", "perMinute": {type: factor}}: the same two columns with the stat set's float
       base_<type>_damage_to_deal_per_minute factors, a damage over time (the Undertaker's Soulrend has only this: cold
       1.0 and no hit damage);
@@ -65,7 +66,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import cooldowns  # noqa: E402
-import dat  # noqa: E402
+import dat  # noqa: E402
+from spell_growth import growth  # noqa: E402
 import variety_files  # noqa: E402
 import ot_components  # noqa: E402
 import spawned_objects  # noqa: E402
@@ -131,7 +133,7 @@ def spell_damage(floats, stat_set):
     lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)
     hi = sum(floats.get(f"spell_maximum_base_{t}_damage", floats.get(f"spell_minimum_base_{t}_damage", 0)) for t in TYPES)
     return {"be": round(stat_set["BaseEffectiveness"], 4), "inc": round(stat_set["DamageIncrementalEffectiveness"], 5),
-            "min": round(lo, 4), "max": round(hi, 4)} if hi > 0 else None
+            "min": round(lo, 4), "max": round(hi, 4), **growth(stat_set)} if hi > 0 else None
 
 
 def ot_text(path):
@@ -227,6 +229,8 @@ def main():
     soulrend = next((p for p in projectiles if p["Id"] == "Metadata/Projectiles/Soulrend"), None)
     variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
+    # Row byte +0x15: its range is the hand's, else 100 cells + spell_maximum_action_distance_+% (27643583: 0x141fa5430).
+    of_hand = {r["Id"]: bool(r["_3"]) for r in dat.table("MonsterProjectileAttack")}
     mortar_rows = {r["Id"]: r for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
     mortars = {k: r["Projectile"] for k, r in mortar_rows.items()}
     skill_types = [r["Id"] for r in dat.table("ActiveSkillType")]
@@ -337,6 +341,8 @@ def main():
                 out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
                                      "radius": projectiles[p]["CollisionRadius"],
                                      "useTarget": bool(projectiles[p]["UseTargetLocation"])}
+                if kind == "attack":
+                    out["projectile"]["hand"] = of_hand[constants.get("monster_projectile_variation", e["SkillID"])]
         if a in MORTARS:
             # The shell: the MonsterMortar row whose Id is the skill's skill_behaviour_variation (stat 0x1733: the skill stat
             # builder writes GrantedEffects +0x9b, schema SkillID, at 0x141e9699f; the MonsterMortar action reads it in
@@ -372,7 +378,7 @@ def main():
                          if floats.get(f"base_{t}_damage_to_deal_per_minute", 0) > 0}
             if over_time:
                 out["dot"] = {"be": round(set_rows[s]["BaseEffectiveness"], 4),
-                              "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5), "perMinute": over_time}
+                              "inc": round(set_rows[s]["DamageIncrementalEffectiveness"], 5), "perMinute": over_time, **growth(set_rows[s])}
         # The Undertaker has only cold damage over time. Retain its own art and
         # use the base Soulrend projectile for the server flight approximation.
         if (a == "monster_soulrend" and soulrend and floats.get("base_cold_damage_to_deal_per_minute", 0) > 0
@@ -380,7 +386,7 @@ def main():
             out["coldSoulrend"] = {"be": set_rows[s]["BaseEffectiveness"],
                                    "inc": set_rows[s]["DamageIncrementalEffectiveness"],
                                    "perMinute": floats["base_cold_damage_to_deal_per_minute"],
-                                   "speed": soulrend["ProjectileSpeed"], "radius": soulrend["CollisionRadius"]}
+                                   "speed": soulrend["ProjectileSpeed"], "radius": soulrend["CollisionRadius"], **growth(set_rows[s])}
         if shares := hit_shares(floats, constants):
             out["hitTypes"] = shares
         if constants.get("alternate_minion") in summoned:

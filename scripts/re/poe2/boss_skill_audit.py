@@ -10,8 +10,8 @@ disagrees:
   data has none is the server's pacing of the AI and is listed as "pacing", not as an error);
 - damage: where a move's hit comes from (its "source"), and what it should be:
   * the effect's own stat set has spell_minimum/maximum_base_*_damage floats: a spell, float × BaseEffectiveness ×
-    (3.885209 + 0.3885 (L − 1)) × (1 + DamageIncrementalEffectiveness)^(L − 1) × (1 + BaseMultiplier / 10000)
-    (B3's fit, Poe2BossesLate.SpellBase; 0.2137 per level for a stat set without incremental effectiveness);
+    3.885209 × (1 + IncrementalEffectiveness (L − 1)) × (1 + DamageIncrementalEffectiveness)^(L − 1) × (1 + BaseMultiplier / 10000)
+    (Poe2BossesLate.SpellBase);
   * the effect is an attack (melee, geometry_attack, any *attack* ActiveSkills, a leap or charge): 1 + its
     BaseMultiplier / 10000 over the boss's hit;
   * else (an empty action, a trigger, a daemon) the triggered effect of the same boss that shares the most words with
@@ -44,7 +44,7 @@ AILMENT = re.compile(r"(freeze|chill|ignite|shock|poison|bleed|maim|blind|electr
 MOVE = re.compile(r'(BossMovePoe2\.(Melee|Circle|Cone|Line|Projectile|Summon|Custom)|BeiraRunes)\("([A-Za-z0-9_]+)"')
 ATTACK_SKILLS = {"melee", "geometry_attack", "leap_slam", "dash_attack_to_target", "table_charge", "shield_charge",
                  "monster_projectile_weapon", "geometry_projectiles_attack", "effect_driven_attack"}
-SCALED, FLAT, BASE = 0.3885, 0.2137, 3.885209
+BASE = 3.885209
 # Word matches that pick the wrong triggered hit (checked by hand against the boss's effects, wave 89).
 UNSURE = {"GSSerpentCasterBossSnakeSwarm", "MDPerennialKingObsidianBall", "EASForsakenSonDoubleLacerate",
           "TeleportMastodonNecromancerBoss", "SOStationaryLaserTarget", "EASPerennialKingLightningSpray", "EAARathbreakerLacerateSlam"}
@@ -171,7 +171,7 @@ def main():
             hit = {k: v for k, v in floats.items() if k and k.startswith("spell_") and "_base_" in k}
             dot = {k: v for k, v in floats.items() if k and "per_minute" in k}
             sets.append({"id": st["Id"], "baseEffectiveness": round(st["BaseEffectiveness"], 4),
-                         "incremental": round(st["DamageIncrementalEffectiveness"], 5),
+                         "incremental": round(st["DamageIncrementalEffectiveness"], 5), "growth": st["IncrementalEffectiveness"],
                          "baseMultiplier": row["BaseMultiplier"] if row else 0, "hit": hit, "dot": dot,
                          "ailments": {k: v for k, v in {**const, **added}.items() if k and AILMENT.search(k)}
                          | {k: 1 for k in implicit if k and AILMENT.search(k)}})
@@ -181,7 +181,7 @@ def main():
 
     def spell_avg(s, level):
         l = max(1, level) - 1
-        base = s["baseEffectiveness"] * (BASE + (SCALED if s["incremental"] > 0 else FLAT) * l) * (1 + s["incremental"]) ** l
+        base = s["baseEffectiveness"] * BASE * (1 + s["growth"] * l) * (1 + s["incremental"]) ** l
         lo = sum(v for k, v in s["hit"].items() if "_minimum_" in k)
         hi = sum(v for k, v in s["hit"].items() if "_maximum_" in k)
         return (lo + hi) / 2 * base * (1 + s["baseMultiplier"] / 10000)

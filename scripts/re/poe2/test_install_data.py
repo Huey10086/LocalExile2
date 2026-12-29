@@ -28,20 +28,31 @@ class InstallDataTests(unittest.TestCase):
                 monster_varieties.load(["Metadata/Chests/Sample"])
             fetch.assert_called_once_with(["Metadata/Chests/Sample.ot"])
 
-    def test_verified_build_needs_no_profile_override_and_unknown_build_stops(self):
+    def test_only_the_supported_build_is_staged(self):
         with patch.dict(os.environ, Game_POE2_BUILD=""), \
                 patch.object(sys, "argv", ["install_data.py", "--check"]), \
                 patch.object(install_data, "preflight", return_value=[]), \
-                patch.object(install_data, "steam_build", side_effect=["27491293", "27643583", "unverified"]), \
+                patch.object(install_data, "steam_build", side_effect=["27643583", "27491293", "unknown"]), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             install_data.main()
-            install_data.main()
-            with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
+            with self.assertRaisesRegex(SystemExit, "is Steam build 27491293. Only client 1.0.1 .Steam build 27643583. is supported"):
                 install_data.main()
-        self.assertIn("Profile 1.0, Steam build 27491293", out.getvalue())
+            with self.assertRaisesRegex(SystemExit, "cannot be told. Only client 1.0.1"):
+                install_data.main()
         self.assertIn("Profile 1.0.1, Steam build 27643583", out.getvalue())
 
-    def verify(self, manifest, steam='"installdir" "poe2" "buildid" "200"', files=("poe2/a.json",), profile=""):
+    def test_an_installation_is_known_by_its_index_or_by_steams_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundles = Path(tmp) / "steamapps/common/poe2/Bundles2"
+            bundles.mkdir(parents=True)
+            (bundles / "_.index.bin").write_bytes(b"index")
+            self.assertEqual("unknown", install_data.steam_build(bundles))
+            (Path(tmp) / "steamapps/appmanifest_2694490.acf").write_text('"installdir" "poe2" "buildid" "200"')
+            self.assertEqual("200", install_data.steam_build(bundles))
+            with patch.object(install_data, "INDEX", hashlib.sha256(b"index").hexdigest()):
+                self.assertEqual("27643583", install_data.steam_build(bundles))
+
+    def verify(self, manifest, steam='"installdir" "poe2" "buildid" "27643583"', files=("poe2/a.json",), profile=""):
         """Runs --verify on a stage and an installation made of temporary files. Returns what it prints."""
         with tempfile.TemporaryDirectory() as tmp:
             stage, bundles = Path(tmp) / "stage", Path(tmp) / "steamapps/common/poe2/Bundles2"
@@ -65,18 +76,18 @@ class InstallDataTests(unittest.TestCase):
                     self.assertEqual(before, sorted(Path(tmp).rglob("*")))
             return out.getvalue()
 
-    STAGE = {"profile": "1.0.1", "steamBuild": "200", "partial": False, "steps": ["passives"], "files": ["poe2/a.json"]}
+    STAGE = {"profile": "1.0.1", "steamBuild": "27643583", "partial": False, "steps": ["passives"], "files": ["poe2/a.json"]}
 
     def test_verify_accepts_a_whole_stage_of_the_installed_build(self):
-        self.assertIn("both Steam build 200", self.verify(self.STAGE))
+        self.assertIn("both Steam build 27643583", self.verify(self.STAGE))
 
-    def test_explicit_profile_reaches_the_generator_and_manifest(self):
+    def test_the_profile_reaches_the_generator_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for value, expected in (("1.0.0", "1.0"), (" 1.0.1 ", "1.0.1")):
-                stage, bundles = Path(tmp) / expected, self.bundles(Path(tmp) / f"game{expected}")
+            for n, value in enumerate(("", " 1.0.1 ")):
+                stage, bundles = Path(tmp) / f"stage{n}", self.bundles(Path(tmp) / f"game{n}")
 
                 def generate(root, stage, steps, build):
-                    self.assertEqual(os.environ["Game_POE2_BUILD"], expected)
+                    self.assertEqual(os.environ["Game_POE2_BUILD"], "1.0.1")
                     (root / "data/poe2").mkdir(parents=True)
                     (root / "data/poe2/a.json").write_text("[1]")
                     return ["poe2/a.json"]
@@ -84,24 +95,22 @@ class InstallDataTests(unittest.TestCase):
                 with patch.dict(os.environ, Game_POE2_BUILD=value), \
                         patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), "--bundles", str(bundles)]), \
                         patch.object(install_data, "preflight", return_value=[]), \
-                        patch.object(install_data, "steam_build", return_value="200"), \
+                        patch.object(install_data, "steam_build", return_value="27643583"), \
                         patch.object(install_data, "generate", generate):
                     install_data.main()
                 manifest = json.loads((stage / "manifest.json").read_text())
-                self.assertEqual(expected, manifest["profile"])
-                self.assertIn("both Steam build 200", self.verify(manifest, files=manifest["files"], profile=value))
+                self.assertEqual("1.0.1", manifest["profile"])
+                self.assertIn("both Steam build 27643583", self.verify(manifest, files=manifest["files"], profile=value))
 
-    def test_matching_steam_ids_cannot_mix_profiles(self):
-        with self.assertRaisesRegex(SystemExit, "expected 1.0\."):
-            self.verify(self.STAGE, profile="1.0")
-        with self.assertRaisesRegex(SystemExit, "profile is 1.0, expected 1.0.1"):
-            self.verify(self.STAGE | {"profile": "1.0"})
-        with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
-            self.verify(self.STAGE, profile="1.1")
+    def test_another_build_setting_stops(self):
+        for value in ("1.0", "1.0.0", "0.5.5", "1.1"):
+            with self.subTest(value), self.assertRaisesRegex(SystemExit, f"Game_POE2_BUILD={value}: only client 1.0.1"):
+                self.verify(self.STAGE, profile=value)
 
     def test_verify_stops_on_a_stage_that_does_not_fit(self):
-        for change, message in (({"steamBuild": "100"}, "Steam build 100, the installation is build 200"),
-                                ({"profile": "0.5.5"}, "profile is 0.5.5"), ({"profile": None}, "profile is None"),
+        for change, message in (({"steamBuild": "27491293"}, "Steam build is 27491293, only 27643583"),
+                                ({"steamBuild": "unknown"}, "Steam build is unknown"), ({"steamBuild": None}, "Steam build is None"),
+                                ({"profile": "1.0"}, "profile is 1.0, expected 1.0.1"), ({"profile": None}, "profile is None"),
                                 ({"partial": True}, "partial"), ({"partial": None}, "partial"),
                                 ({"files": ["poe2/a.json", "poe2/gone.json"]}, "1 of its 2 files: poe2/gone.json"),
                                 ({"files": []}, "misses"), ({"steps": None}, "no steps")):
@@ -111,13 +120,19 @@ class InstallDataTests(unittest.TestCase):
             with self.subTest(manifest), self.assertRaisesRegex(SystemExit, message):
                 self.verify(manifest)
 
+    def test_verify_stops_on_another_installation(self):
+        with self.assertRaisesRegex(SystemExit, "the installation is build 27491293"):
+            self.verify(self.STAGE, '"installdir" "poe2" "buildid" "27491293"')
+
     def test_verify_says_when_a_build_cannot_be_compared(self):
         for steam in (None, '"installdir" "poe2"', '"installdir" "another copy" "buildid" "100"'):
             with self.subTest(steam):
                 self.assertIn("installation's build is not available", self.verify(self.STAGE, steam))
-        for staged in ("unknown", None):
-            with self.subTest(staged):
-                self.assertIn("does not name its Steam build", self.verify(self.STAGE | {"steamBuild": staged}))
+
+    def test_a_test_copy_is_the_build_its_folder_names(self):
+        for folder, build in (("PoE2-1.0.1-27643583", "27643583"), ("PoE2-copy", "unknown"), ("Path of Exile 2", "unknown")):
+            with self.subTest(folder), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(install_data.steam_build(Path(tmp) / "a/b" / folder / "Bundles2"), build)
 
     def test_every_script_a_step_imports_goes_into_the_stage(self):
         # Imported from the checkout instead, a helper reads and writes the checkout's data/poe2.
@@ -163,17 +178,28 @@ class InstallDataTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "not found"):
             client_constants.hnc_mask(exe)
 
-    def test_the_client_table_needs_the_1_0_1_program_beside_the_bundles(self):
+    def test_the_client_table_needs_the_program_beside_the_bundles(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
             bundles = Path(tmp) / "Bundles2"
-            rest = install_data.STEPS[:-1]
+            rest = [step for step in install_data.STEPS[:-1] if step != "side_stream"]
             self.assertEqual("client_constants", install_data.STEPS[-1])
-            self.assertEqual(rest, install_data.without_client(install_data.STEPS, "1.0.1", bundles))
+            self.assertEqual(rest, install_data.without_client(install_data.STEPS, bundles))
             self.assertIn("left out", out.getvalue())
             (Path(tmp) / "PathOfExileSteam.exe").touch()
-            self.assertEqual(install_data.STEPS, install_data.without_client(install_data.STEPS, "1.0.1", bundles))
-            self.assertEqual(rest, install_data.without_client(install_data.STEPS, "1.0", bundles))
-            self.assertEqual(["passives"], install_data.without_client(["passives"], "1.0", bundles))
+            self.assertEqual(install_data.STEPS, install_data.without_client(install_data.STEPS, bundles))
+            self.assertEqual(["passives"], install_data.without_client(["passives"], bundles))
+
+    def test_the_side_stream_reads_the_program_beside_the_bundles_named(self):
+        import side_stream
+        with tempfile.TemporaryDirectory() as tmp:
+            program, out = Path(tmp) / "PathOfExile.exe", Path(tmp) / "made.json"
+            program.write_bytes(b"named")
+            with patch.dict(os.environ, POE2_BUNDLES=str(Path(tmp) / "Bundles2")), patch.object(side_stream, "OUT", str(out)), \
+                    patch.object(side_stream, "sections", lambda exe: [exe]), contextlib.redirect_stderr(io.StringIO()), \
+                    patch.object(side_stream, "find", lambda found: {"mask": found[0].decode(), "swaps": []}):
+                os.environ.pop("POE2_EXE", None)
+                side_stream.main()
+            self.assertEqual("named", json.loads(out.read_text())["mask"])
 
     def test_client_tables_reject_reordered_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -237,7 +263,7 @@ class InstallDataTests(unittest.TestCase):
         (bundles / "_.index.bin").write_bytes(b"index")
         return bundles
 
-    BASE = [s for s in install_data.STEPS if s != "client_constants"]     # the steps of a 1.0 stage
+    BASE = [s for s in install_data.STEPS if s not in install_data.PROGRAM_STEPS]     # the steps without the client's program
 
     def staged_steps(self, shop, options=("--later-acts",)):
         steps = []
@@ -249,10 +275,11 @@ class InstallDataTests(unittest.TestCase):
                 (root / "data").mkdir()
                 return []
 
-            with patch.dict(os.environ, Game_POE2_BUILD="1.0"), \
+            with patch.dict(os.environ, Game_POE2_BUILD="1.0.1"), \
                     patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), *options,
                                                "--bundles", str(self.bundles(tmp))]), \
                     patch.object(install_data, "preflight", return_value=[]), \
+                    patch.object(install_data, "steam_build", return_value="27643583"), \
                     patch.object(install_data, "has_shop_catalogue", return_value=shop), \
                     patch.object(install_data, "generate", generate), contextlib.redirect_stdout(io.StringIO()):
                 install_data.main()
@@ -338,11 +365,11 @@ class InstallDataTests(unittest.TestCase):
                     (root / "data").mkdir()
                     return []
 
-                with patch.dict(os.environ, Game_POE2_BUILD="1.0", POE2_ENDGAME="1"), \
+                with patch.dict(os.environ, Game_POE2_BUILD="1.0.1", POE2_ENDGAME="1"), \
                         patch.object(sys, "argv", ["install_data.py", "--stage", str(stage), *args,
                                                    "--bundles", str(self.bundles(Path(tmp) / f"game{n}"))]), \
                         patch.object(install_data, "preflight", return_value=[]), \
-                        patch.object(install_data, "steam_build", return_value="unknown"), \
+                        patch.object(install_data, "steam_build", return_value="27643583"), \
                         patch.object(install_data, "generate", generate):
                     install_data.main()
 
@@ -359,19 +386,29 @@ class InstallDataTests(unittest.TestCase):
                 Path(os.environ.get("QUEST_OBJECTS_OUT", default)).write_text("staged")
                 return ["poe2/quest-objects.json"]
 
-            with patch.dict(os.environ, Game_POE2_BUILD="1.0", QUEST_OBJECTS_OUT=str(live)), \
+            with patch.dict(os.environ, Game_POE2_BUILD="1.0.1", QUEST_OBJECTS_OUT=str(live)), \
                     patch.object(sys, "argv", ["install_data.py", "--stage", str(stage),
                                                "--bundles", str(self.bundles(tmp))]), \
                     patch.object(install_data, "preflight", return_value=[]), \
+                    patch.object(install_data, "steam_build", return_value="27643583"), \
                     patch.object(install_data, "generate", generate):
                 install_data.main()
             self.assertEqual(live.read_text(), "original")
             self.assertEqual((stage / "data/poe2/quest-objects.json").read_text(), "staged")
             # What the Gateway compares at its start goes along with the data.
             made = json.loads((stage / "data/poe2/stage.json").read_text())
-            self.assertEqual(("1.0", "unknown", hashlib.sha256(b"index").hexdigest()), (made["profile"], made["steamBuild"], made["index"]))
+            self.assertEqual(("1.0.1", "27643583", hashlib.sha256(b"index").hexdigest()), (made["profile"], made["steamBuild"], made["index"]))
             self.assertEqual({"poe2/quest-objects.json": hashlib.sha256(b"staged").hexdigest()}, made["files"])
+            self.assertEqual({"poe2/quest-objects.json": install_data.formats()["poe2/quest-objects.json"]}, made["formats"])
             self.assertIn("poe2/stage.json", json.loads((stage / "manifest.json").read_text())["files"])
+
+    def test_every_format_number_is_of_a_file_the_stage_makes(self):
+        steps = [*install_data.STEPS, *install_data.OPTIONAL_STEPS]
+        made = {install_data.OUTPUTS.get(name) or f"poe2/{name.replace('_', '-')}.json" for name in steps}
+        made |= {f"poe2/{stem}.json" for stems in install_data.EXTRA_OUTPUTS.values() for stem in stems}
+        self.assertEqual(set(), set(install_data.formats()) - made)
+        listed = json.loads(install_data.FORMATS.read_text(encoding="utf-8"))
+        self.assertEqual([], [name for name, entry in listed.items() if entry["format"] < 2 or not entry["older"]])
 
     def test_the_clip_scripts_name_the_build_they_read(self):
         for name, build in (("animation_clips", "steam_build(Path(dat.BUNDLES))"), ("player_clips", "ac.BUILD")):

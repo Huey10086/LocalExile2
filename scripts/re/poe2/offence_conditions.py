@@ -290,7 +290,7 @@ def absent(classes, wanted):
 
 def write_cs(classes, wanted, path, off):
     q = oc.cs
-    table = open(os.path.join(HERE, '..', '..', '..', 'src', 'GameServer.Core', 'World', 'Poe2StatCalculatorTable100.cs'), encoding='utf-8').read()
+    table = open(os.path.join(HERE, '..', '..', '..', 'src', 'GameServer.Core', 'World', 'Poe2StatCalculatorTable.cs'), encoding='utf-8').read()
     new = {n: c for n, c in sorted(classes.items()) if c['kind'] in ('sum', 'more') and f'[{q(n)}] = [' not in table}
     one = lambda w: f'new({q(w[0])}, Need.{w[1].capitalize()}{"".join(f", {a}" for a in w[2])})'  # noqa: E731
     lines = [
@@ -299,7 +299,7 @@ def write_cs(classes, wanted, path, off):
         '/// <summary>The inputs of the client\'s offence calculators that count only under a condition: "with bows", a projectile\'s, for',
         '/// each frenzy charge, "recently" (scripts/re/poe2/offence_conditions.py; Agents/docs/poe2-damage-order.md). In a sum they are',
         '/// added to the rest, in a combiner each is one more factor. <see cref="Sums"/> and <see cref="Mores"/> are the calculators',
-        '/// that only such an input reaches (as in <see cref="Poe2StatCalculatorTable100"/>).</summary>',
+        '/// that only such an input reaches (as in <see cref="Poe2StatCalculatorTable"/>).</summary>',
         'public static class Poe2OffenceConditions100', '{',
         '    /// <summary>How the value of a condition counts: not 0; at least a; one of the values; once for every a of it; its share of a, cut;',
         '    /// once for every a, at most b in all; that percentage of it, to the nearest; once for every (the input\'s value) of it.</summary>',

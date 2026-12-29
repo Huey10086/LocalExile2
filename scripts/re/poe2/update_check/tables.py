@@ -10,7 +10,6 @@ import re
 import struct
 
 import dat
-from index import digest
 
 PREFIX, SUFFIX = 'Data_Balance_', '.datc64'
 
@@ -105,44 +104,40 @@ def compare(old, new):
 
 # ---------------------------------------------------------------------------------------------------------- stat keys
 
-PAIR = re.compile(r'(\w+)\s*(?:=>|=|\()\s*[^\n;]{0,40}?Is100\s*\?\s*(?:\(\w+\))?0x([0-9a-fA-F]+)u?\s*:\s*(?:\(\w+\))?0x([0-9a-fA-F]+)')
-TUPLES = re.compile(r'\[([\w.]+)\][^\n;]{0,40}?Is100\s*\?\s*\(0x([0-9a-f]+)u, 0x([0-9a-f]+)u\)\s*:\s*\(0x([0-9a-f]+)u, 0x([0-9a-f]+)u\)')
+INLINE = re.compile(r'\b0x([0-9a-f]{2,5})u?\b')
+WORD = re.compile(r'[a-zA-Z0-9%+\-]+(?:_[a-zA-Z0-9%+\-]+)+')
 NAMED = re.compile(r'\["([^"]+)"\]\s*=\s*0x([0-9a-f]+)')
 
 
-def stat_keys(repo, stats_055, stats_100, base_is_100, stats_new):
+def stat_keys(repo, stats_base, stats_new):
     """The stat keys written in the server's code, moved to a new build by the hashed names of their rows.
 
-    An inline pair (`Is100 ? a : b`) counts as a stat key when both values name the same stat in their builds; the other
-    pairs are listed as constants a person has to check. The named table is checked by name, so its result is exact."""
-    a, b, new = unpack(stats_055), unpack(stats_100), unpack(stats_new)
+    The code has the supported client's numbers (1.0.1, Steam build 27643583). The named table is checked by name, so its result is
+    exact with any base. An inline number counts as a stat key when its line, or the one above, names the stat that has this key in the
+    base build: that needs the supported client's own reference, and a key without its stat's name beside it is not found."""
+    base, new = unpack(stats_base), unpack(stats_new)
     where = {k: i + 1 for i, k in enumerate(new)}
-    out, constants = [], []
-
-    def row(l, key): return l[key - 1] if 0 < key <= len(l) else None
-
-    def moved(name, file, x, y):
-        if row(b, x) is None or row(b, x) != row(a, y):
-            constants.append(dict(name=name, file=file, value=f'{x if base_is_100 else y:#x}'))
-            return
-        key = x if base_is_100 else y
-        to = where.get(row(b, x))
-        out.append(dict(name=name, file=file, old=f'{key:#x}', new=f'{to:#x}' if to else None))
+    inline = []
     root = os.path.join(repo, 'src')
+    table = os.path.join(root, 'GameServer.Core', 'World', 'Poe2SkillStatKeys.cs')
     for folder, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in ('bin', 'obj')]
         for f in files:
-            if not f.endswith('.cs'): continue
-            with open(os.path.join(folder, f), encoding='utf-8') as h: text = h.read()
-            if 'Is100' not in text: continue
-            name = os.path.relpath(os.path.join(folder, f), repo).replace(os.sep, '/')
-            for x in PAIR.finditer(text): moved(x[1], name, int(x[2], 16), int(x[3], 16))
-            for x in TUPLES.finditer(text):
-                for i in (0, 1): moved(f'{x[1]}[{i}]', name, int(x[2 + i], 16), int(x[4 + i], 16))
-    table = os.path.join(root, 'GameServer.Core', 'World', 'Poe2SkillStatKeys100.cs' if base_is_100 else 'Poe2SkillStatKeys.cs')
+            path = os.path.join(folder, f)
+            if not f.endswith('.cs') or 'Poe2' not in f or path == table: continue
+            with open(path, encoding='utf-8') as h: lines = h.read().splitlines()
+            name = os.path.relpath(path, repo).replace(os.sep, '/')
+            for before, line in zip(['', *lines], lines):
+                keys = {int(k, 16) for k in INLINE.findall(line)}
+                if not keys: continue
+                for word in dict.fromkeys(WORD.findall(line) + WORD.findall(before)):
+                    row = id_hash(word)
+                    for key in sorted(k for k in keys if 0 < k <= len(base) and base[k - 1] == row):
+                        to = where.get(row)
+                        inline.append(dict(name=word, file=name, old=f'{key:#x}', new=f'{to:#x}' if to else None))
     named = []
     with open(table, encoding='utf-8') as h:
         for x in NAMED.finditer(h.read()):
             to = where.get(id_hash(x[1]))
             named.append(dict(name=x[1], old=f'0x{x[2]}', new=f'{to:#x}' if to else None))
-    return dict(inline=out, constants=constants, table=named, file=os.path.basename(table))
+    return dict(inline=inline, table=named, file=os.path.basename(table))
