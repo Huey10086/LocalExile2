@@ -1246,6 +1246,52 @@ public class EndgamePoe2Tests : SharedState
         Assert.Same(active, Poe2Endgame.OpenOf("Exile"));   // the map stays open: entries are not counted
     }
 
+    [Fact]
+    public void Replaying_a_stale_hub_return_after_a_replacement_run_leaves_the_new_run_intact_and_its_current_portal_works()
+    {
+        var node = Poe2Endgame.StateOf("Exile")!.Runnable.First(n => n.Area == Blooming.Id);
+        var first = Poe2Endgame.Activate("Exile", node.Id, new(1, 65)).Map!;
+        Assert.NotNull(Poe2Endgame.Entered("Exile", first.Hash, first.Seed, 42));
+
+        // Open a return portal from the first map run and capture its hub click interaction.
+        var field1 = Session(Blooming, run: first.Run, portalInstance: 42);
+        field1.Handle(Convert.FromHexString("00D000"), 0);
+        field1.Tick(2);
+        var staleHub = Session(Hub, flags: ["DoryaniGoToZigguratEndgameSeen"], portalInstance: 1);
+        staleHub.Tick(0);
+        var oldPortal = staleHub.TownPortal!.Value;
+        byte[] staleClick = Convert.FromHexString($"01A5002000C2660400FF08{oldPortal.Id:X8}{oldPortal.X:X8}{oldPortal.Y:X8}");
+
+        // Open a replacement run on a new instance (43) and cast a fresh return portal from it.
+        var activated = Poe2Endgame.Activate("Exile", node.Id, new(2, 66)).Map!;
+        var replacement = Poe2Endgame.Entered("Exile", activated.Hash, activated.Seed, 43)!;
+        var field2 = Session(Blooming, run: replacement.Run, portalInstance: 43);
+        field2.Handle(Convert.FromHexString("00D000"), 0);
+        field2.Tick(2);
+        var currentPortal = Poe2TownPortals.Of("Exile")!;
+
+        // Replaying the stale hub click does not transfer and leaves the replacement run and its portal intact.
+        staleHub.Handle(staleClick, 1);
+        staleHub.Tick(3);
+        Assert.Null(staleHub.LeavingTo);
+        Assert.Null(staleHub.EnteringMap);
+        Assert.Null(staleHub.LeavingByPortal);
+        Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
+        Assert.Same(currentPortal, Poe2TownPortals.Of("Exile"));
+
+        // A current hub portal into the replacement run still works cleanly.
+        var currentHub = Session(Hub, flags: ["DoryaniGoToZigguratEndgameSeen"], portalInstance: 1);
+        currentHub.Tick(0);
+        var livePortal = currentHub.TownPortal!.Value;
+        byte[] liveClick = Convert.FromHexString($"01A5002000C2660400FF08{livePortal.Id:X8}{livePortal.X:X8}{livePortal.Y:X8}");
+        currentHub.Handle(liveClick, 1);
+        currentHub.Tick(3);
+        Assert.Equal(replacement.Hash, currentHub.LeavingTo);
+        Assert.Same(replacement.Run, currentHub.EnteringMap!.Run);
+        Assert.Equal(43ul, currentHub.EnteringMap.Instance);
+        Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
+    }
+
     static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
 
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
