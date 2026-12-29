@@ -127,9 +127,15 @@ public sealed partial class InstanceSessionPoe2
         if (elemental) sums.Add("combined_elemental_damage");
         if (area) sums.Add("combined_all_area_damage");
         if (projectile) sums.Add("combined_all_projectile_damage");
-        if (spell) sums.Add("combined_spell_all_damage");
+        // A part that inherits spell damage also inherits type-specific spell modifiers. In particular,
+        // Ervig's Cane grants both Fungal Terrain and a more multiplier for its physical spore cloud.
+        if (spell)
+        {
+            sums.Add("combined_spell_all_damage");
+            sums.Add($"combined_spell_{name}_damage");
+            if (elemental) sums.Add("combined_spell_elemental_damage");
+        }
         double increase = sums.Sum(x => s[x + "_+%"]) + s["damage_over_time_+%"] + s[$"{name}_damage_over_time_+%"] + more;
-        if (spell && elemental) increase += s["combined_spell_elemental_damage_+%"] + s[$"combined_spell_{name}_damage_+%"];
         if (type == Poe2DamageType.Fire) increase += s["burn_damage_+%"];
         // Growing Peril: 1 % for each x % of chaos resistance (0x1426d5f20).
         if (type == Poe2DamageType.Chaos && s["chaos_damage_over_time_+%_per_x_capped_chaos_damage_resistance_for_growing_peril"] is > 0 and var each)

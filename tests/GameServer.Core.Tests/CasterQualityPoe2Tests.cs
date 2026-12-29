@@ -51,6 +51,25 @@ public class CasterQualityPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(1 + chains + more, Struck(quality));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public void Pure_power_changes_the_maximum_lightning_roll(int level)
+    {
+        if (!Ready) return;
+        double Hit(int more)
+        {
+            var s = Cast("LightningConduitPlayer", level, 0, Still(230, 200, Big, level: 1));
+            s.BonusPlayerStats["witch_passive_maximum_lightning_damage_+%_final"] = more;
+            Use(s, 1, 4, 30);
+            return Lost(s, 0, Big);
+        }
+        double plain = Hit(0);
+        Assert.True(plain > 0);
+        Assert.InRange(Hit(10) - plain * 1.1, -1, 1);
+        Assert.InRange(Hit(100) - plain * 2, -1, 1);
+    }
+
     // "{0}% more Lightning Damage": 20 % at 20 %.
     [Theory]
     [InlineData(1)]

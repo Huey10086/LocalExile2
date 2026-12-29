@@ -96,9 +96,10 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case CompanionMoveKind.Leap:
                 if (move.Parts.Count == 0) sent.AddRange(MoveHits(m, move.Skill.Id, Within(at, move.RadiusCells * MinionReach(m)), move.Damage, now));
-                // It faces the way it came.
-                var on = at == began ? (aim.X, aim.Y) : (at.X + (at.X - began.X), at.Y + (at.Y - began.Y));
-                foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, at, on, part.Damage, now);
+                // Facing follows the leap, but point 4 is the aimed cell. Using the facing as
+                // a new target puts a Mantis Rat's impact another full leap beyond its victim.
+                var facing = at == began ? (aim.X - at.X, aim.Y - at.Y) : (at.X - began.X, at.Y - began.Y);
+                foreach (var part in move.Parts) ShapeHits(m, part.Effect, part.Shape, at, aim, part.Damage, now, facing: facing);
                 break;
             case CompanionMoveKind.Roar:
                 foreach (int i in Within(at, move.RadiusCells * MinionReach(m)))
@@ -170,10 +171,10 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A part's hit in the client's shape: each monster once, at the first step that reaches it.
-    private void ShapeHits(Minion m, string effect, GeometrySkill shape, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double start, bool command = false)
+    private void ShapeHits(Minion m, string effect, GeometrySkill shape, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double start, bool command = false, (double X, double Y)? facing = null)
     {
         double scale = m.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
-        if (shape.Place(from, to, scale) is not { } cast) return;
+        if (shape.WithMoreArea(AllyAreaModifier(m, start)).Place(from, to, scale, facing: facing) is not { } cast) return;
         var hit = new HashSet<int>();
         foreach (var (seconds, band) in Poe2GeometryAttack.Steps(cast))
             Schedule(start + seconds, t => m.Held ? [] : MoveHits(m, effect, [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i)

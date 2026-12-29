@@ -195,7 +195,14 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>The share of its movement speed a hindered monster keeps.</summary>
-    public double MonsterHindered(int i, double now) => _hinderedUntil.TryGetValue(i, out double until) && now < until ? 1 - _hinderSlow.GetValueOrDefault(i, HinderPercent) / 100.0 * MonsterSlowShare(i) : 1;
+    public double MonsterHindered(int i, double now)
+    {
+        double slow = _hinderedUntil.TryGetValue(i, out double until) && now < until ? _hinderSlow.GetValueOrDefault(i, HinderPercent) : 0;
+        // A companion's Hinder is not the player's hit. It grants neither Daze nor "Hindered by you" bonuses
+        // and never extends the owner's timed debuff. Only the strongest Hinder changes movement.
+        if (InTamedHinder(i, now)) slow = Math.Max(slow, -Poe2MonsterModEffects.HinderMovementPercent);
+        return slow > 0 ? 1 - slow / 100 * MonsterSlowShare(i) : 1;
+    }
 
     private const string TornadoHits = "tornado_shot_number_of_hits_allowed";
 

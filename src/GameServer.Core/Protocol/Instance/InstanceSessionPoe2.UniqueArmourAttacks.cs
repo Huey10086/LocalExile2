@@ -39,6 +39,22 @@ public sealed partial class InstanceSessionPoe2
             (KnockbackReversed, Poe2Build.Stat(0xa0f)), ("extra_gore", Poe2Build.Stat(0x422)), ("blood_price_extra_blood", Poe2Build.Stat(0x6a95)), ("use_thunderfist_art_variation", Poe2Build.Stat(0x58b4)),
             ("cannon_ball_footsteps", Poe2Build.Stat(0x588c)), ("footstep_effect_variation", Poe2Build.Stat(0x54a)), ("lightning_coil_replace_damage_hit_effect_index", Poe2Build.Stat(0x595e)),
             ("has_gloomform_visuals", Poe2Build.Stat(0x6af6)), ("banished_knight_armour_break_art_variation", Poe2Build.Stat(0x2276)), ("unique_kingsguard_endurance_art_variation", Poe2Build.Stat(0x697b)),
+            // Global item visual selectors from Stats and Mods. Keep them in the hand update's
+            // removal list too, so swapping sets cannot leave an old effect on the character.
+            ("power_siphon_unique_elemental_art_variation", Poe2Build.Stat(0x56e4)),
+            ("visual_use_power_charges_elemental_epk", Poe2Build.Stat(0x56e5)),
+            ("bluetongue_sword_glows_blue", Poe2Build.Stat(0x69ab)),
+            ("mace_fire_skills_are_blue", Poe2Build.Stat(0x6405)),
+            ("discipline_art_variation", Poe2Build.Stat(0x620a)),
+            ("totem_art_variation_from_ancestral_commander_unique", Poe2Build.Stat(0x6bf6)),
+            ("base_is_floating", Poe2Build.Stat(0x4ce2)),
+            ("enable_unfettered_authority_roll_variation", Poe2Build.Stat(0x64f1)),
+            ("spotlight_marked_targets_and_self_while_not_in_stealth", Poe2Build.Stat(0x7250)),
+            ("use_unique_blackflame_ignite_effect", Poe2Build.Stat(0x301e)),
+            ("parry_skill_art_variation_from_item", Poe2Build.Stat(0x55b5)),
+            ("unique_reveal_weakness_art_variation", Poe2Build.Stat(0x6a48)),
+            ("rathpith_surge", Poe2Build.Stat(0x5562)),
+            ("feast_of_entropy_surge", Poe2Build.Stat(0x4cf3)),
             (LineageLimit, Poe2Build.Stat(0x4cfd)), (ConstantLifeFlasks, Poe2Build.Stat(0x60e3)),
             (Wayfarer, Poe2Build.Stat(0x6bf0)), (WaypointsVisited, Poe2Build.Stat(0x6b93)),
         ];
@@ -51,7 +67,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!Poe2PassiveStats.Enabled || !Poe2Build.Is100) return [];
         var bag = PassiveStatBag();
-        return [.. Shown.Stats.Select(s => (s.Key, S(bag, s.Stat))).Where(s => s.Item2 != 0)];
+        // Several independent lines of Rathpith Globe carry the same boolean selector.
+        return [.. Shown.Stats.Select(s => (s.Key, s.Stat == "rathpith_surge" ? Math.Min(1, S(bag, s.Stat)) : S(bag, s.Stat)))
+            .Where(s => s.Item2 != 0)];
     }
 
     // Where a hit's knockback moves the monster: the other way with "Knockback direction is reversed" (0x14222f5c7 negates both parts). The

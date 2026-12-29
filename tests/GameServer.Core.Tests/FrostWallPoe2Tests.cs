@@ -148,6 +148,62 @@ public class FrostWallPoe2Tests
     [InlineData(90, true)]
     public void Large_monsters_push_crystals(int pushiness, bool breaks) => Assert.Equal(breaks, Poe2Bodies.PushesIceCrystals(pushiness));
 
+    [Theory]
+    [InlineData(49, false)]
+    [InlineData(50, true)]
+    public void A_crystal_rising_under_a_stationary_large_body_breaks_once_at_its_own_start(int pushiness, bool breaks)
+    {
+        if (!Ready) return;
+        var monster = Still(230, 207, level: 1);
+        var s = World(1, monster with
+        {
+            Variety = new(monster.VarietyId, monster.Row, [.. MonsterObjectPoe2.BaseComponents], ObjectSize: 2)
+                { Pushiness = pushiness }
+        });
+        Use(s, 1, 3, 30);
+        var wall = s.FrostWallCrystals;
+        Assert.Equal(breaks ? 4 : 5, wall.Count);
+        Assert.Equal(!breaks, wall.Any(o => o.Cell == (230, 207)));
+        double expected = breaks ? Row(1, 0).Damage["cold"].Max * 0.2 : 0;
+        Assert.InRange(Lost(s, 0), expected - 1.01, expected + 1.01);
+        double after = Lost(s, 0);
+        Run(s, 3, 4);
+        Assert.Equal(after, Lost(s, 0));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Sparks_wear_down_an_ice_wall_on_their_path(bool geometry, bool paths)
+    {
+        if (!Ready) return;
+        var s = Fight("FrostWallPlayer", 20, [], CharacterClass.Sorceress, [], "SparkPlayer");
+        s.ProjectileGeometry = geometry;
+        s.SparkPaths = paths;
+        Use(s, 1, 3, 20);
+        var before = s.FrostWallCrystals;
+        Assert.NotEmpty(before);
+        Use(s, 3, 5, 50, slot: 1);
+        Assert.Equal(before.Count, s.FrostWallCrystals.Count);
+        Assert.True(s.FrostWallCrystals.Sum(o => o.Left) < before.Sum(o => o.Left));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ball_lightning_discharges_at_ice_and_keeps_travelling(bool geometry)
+    {
+        if (!Ready) return;
+        var s = Fight("FrostWallPlayer", 20, [Still(255, 200, level: 1)], CharacterClass.Sorceress, [], "BallLightningPlayer");
+        s.ProjectileGeometry = geometry;
+        Use(s, 1, 3, 20);
+        double before = s.FrostWallCrystals.Single(o => o.Cell == (220, 200)).Left;
+        Use(s, 3, 8, 60, slot: 1);
+        Assert.Contains(s.FrostWallCrystals, o => o.Left < before);
+        Assert.True(Lost(s, 0) > 0);
+    }
+
     // "80% less damage if destroyed within 0.5 seconds by something other than you", and in full by the player's own hit.
     [Theory]
     [InlineData(1)]

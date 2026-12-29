@@ -112,9 +112,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> HurtMinion(Minion m, int life, double now, bool damage = false)
     {
         if (m.DiesAt is not null || m.OnlyCommanded || m.SwarmReach > 0 || damage && Undamageable(m, now)) return [];
-        if (damage) m.DamagedAt = now;
         int before = m.Life;
-        LoseLife(m, life, now);
+        if (LoseLife(m, life, now) > 0 && damage) m.DamagedAt = now;
         if (m.Life > 0) return [InstanceCombatPoe2.LifeUpdate(m.Id, m.Life), .. Instability(m, before, now)];
         // Killed: "Minions are only Killed if they reach 0 life, though this can be caused by their summoner" (KeywordPopups MinionDeath).
         _minionKilledAt = now;
@@ -126,22 +125,29 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>"Reviving Minions will rapidly heal if they have not taken damage for 8 seconds" (KeywordPopups row 189).</summary>
     public const double UndamagedHealSeconds = 8;
 
-    /// <summary>The percent of its maximum life such a minion heals a second. 0: off, as the rate is not known: no table or program of the
-    /// client has it (BuffDefinitions 2358 minion_fast_regen_buff names only the stat). To be measured in the official game.</summary>
-    public double UndamagedHealPercent { get; set; }
+    // The client supplies the delay, but not the rate. This is a local tuning value (percent of max life
+    // per second). Leave it off unless the host supplies a valid rate.
+    internal static double RevivingHealRate(string? text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+            out var rate) && rate is >= 0 and <= 100 ? rate : 0;
 
-    private double _undamagedHealFrom = double.NaN;
+    public double UndamagedHealPercent { get; set; } =
+        RevivingHealRate(Environment.GetEnvironmentVariable("Game_POE2_REVIVING_HEAL_PERCENT"));
 
-    private List<byte[]> UndamagedHealTick(double now)
+    // Account only for the part of this tick after the last damage + 8s. Apply ordinary recovery modifiers
+    // once with other sources of healing, keeping a single fractional remainder and life update per tick.
+    private double RevivingRecovery(Minion m, double now, double elapsed)
     {
-        double from = double.IsNaN(_undamagedHealFrom) ? now : _undamagedHealFrom;
-        _undamagedHealFrom = now;
-        var sent = new List<byte[]>();
-        if (UndamagedHealPercent <= 0) return sent;
-        foreach (var m in _minions.Where(m => m is { Persistent: true, Life: > 0, TotemRadius: <= 0 }).ToList())
-            if (now - Math.Max(from, m.DamagedAt + UndamagedHealSeconds) is > 0 and var healing
-                && HealAlly(m, m.MaximumLife * UndamagedHealPercent / 100 * healing) is { } healed) sent.Add(healed);
-        return sent;
+        if (!m.Persistent || m.DiesAt is not null || m.Life >= m.MaximumLife || m.TotemRadius > 0 ||
+            !(UndamagedHealPercent > 0)) return 0;
+        // A newly raised minion has not earned any idle time. The first damage-over-time tick
+        // can fall after this frame's life tick, so an active ailment also suppresses the fast heal.
+        // Keep the escalating drain of an enraged Reaver. The out-of-combat heal would otherwise
+        // erase its opening life payments. This local rule leaves leech, recoup and regeneration intact.
+        if (!double.IsNaN(m.EnragedAt) || m.Ailments is { Dots.Count: > 0 }) return 0;
+        double seconds = Math.Min(elapsed, now - (Math.Max(m.SummonedAt, m.DamagedAt) + UndamagedHealSeconds));
+        if (seconds <= 0) return 0;
+        return m.MaximumLife * Math.Min(1, seconds * (UndamagedHealPercent / 100.0));
     }
 
     // ---- Minion Instability ----

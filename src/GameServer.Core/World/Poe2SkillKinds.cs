@@ -333,9 +333,13 @@ public static class Poe2SkillKinds
     }
 
     /// <summary>Whether a player's minion of this variety carries its variety's skills (<see cref="Poe2MonsterSkills.Equip"/>): those of <see cref="NeedsSkills"/>,
-    /// the companions, the raven flock and what can be tamed. The others have their attack alone.</summary>
+    /// the companions, the raven flock and monsters which can be tamed or bound.</summary>
     public static bool CarriesItsSkills(string varietyId, Poe2Monsters.Variety? variety) => NeedsSkills(varietyId) || variety is { Beast: not 0 }
-        || CompanionVarieties.Contains(varietyId);
+        || CompanionVarieties.Contains(varietyId) || (variety is { Spectre: not 0 } && !DedicatedMinions.Contains(varietyId));
+
+    // Some player-only rows (the hound, offerings, etc.) also have a Spectre hash. Their gems already
+    // define what skills they use. Do not change their Actor layout when enabling wild monster skills.
+    static readonly HashSet<string> DedicatedMinions = [.. Varieties, Poe2Monsters.UnearthMinion, Poe2Squire.Variety];
 
     static readonly HashSet<string> CompanionVarieties = [.. new[] { "SummonAzmerianWolfPlayer", "WolfPackPlayer", "HyenaCacklePlayer", "WerewolfPackPlayer", WildProtector,
         "SummonMistRavenPlayer", "RhoaMountPlayer", "SummonSpiralingConspiracyPlayer" }.Select(id => ById[id].Variety).OfType<string>()];

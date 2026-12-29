@@ -72,7 +72,15 @@ public static class Poe2SparkPath
 
     /// <summary>A spark's flight: its legs in order, its duration (seconds) and the time it ends (the duration, or
     /// when it passes <see cref="MaxDistanceCells"/>).</summary>
-    public sealed record Flight(IReadOnlyList<Leg> Legs, float Duration, double End);
+    public sealed record Flight(IReadOnlyList<Leg> Legs, float Duration, double End)
+    {
+        internal Trace? Path { get; init; }
+    }
+
+    // Retain only moving legs. Several consecutive attempts at a wall can have the same start time.
+    internal readonly record struct Turn(double Start, double End, double Length, float Speed,
+        sbyte Side, Poe2TinyMt.Cursor Random);
+    internal sealed record Trace(float Speed, Stats Stats, List<Turn> Turns);
 
     /// <summary>
     /// The legs of one spark from <paramref name="spawn"/> aimed at <paramref name="aim"/> (cells), at
@@ -96,6 +104,16 @@ public static class Poe2SparkPath
         if (dx * dx + dy * dy == 0) (dx, dy) = (1, 0);
         var leg = Scale(dx, dy, length / Length(dx, dy));
         var dest = (pos.X + leg.X, pos.Y + leg.Y);
+        float legSpeed = rng.Uniform(0.8f, 1.2f) * speed;
+        return TraceFrom(rng, stats, speed, duration, spawn, spawn, dest, (dx, dy), legSpeed, 0, 0, walkable);
+    }
+
+    private static Flight TraceFrom(Poe2TinyMt rng, Stats stats, float speed, float duration,
+        (int X, int Y) origin, (int X, int Y) pos, (int X, int Y) dest, (int X, int Y) direction,
+        float legSpeed, sbyte side, double t, Func<int, int, bool>? walkable)
+    {
+        var s = new State(rng, stats) { SideSum = side };
+        var (dx, dy) = direction;
         s.Heading = MathF.Atan2(dy, dx);
         s.Base = s.Heading;
         var a = Scale(dx, dy, NormalizeFactor(dx, dy, CorridorHalfLength));
@@ -103,18 +121,19 @@ public static class Poe2SparkPath
         s.AxisB = (pos.X + a.X, pos.Y + a.Y);
         s.AxisA = (pos.X + b.X, pos.Y + b.Y);
         s.Pathing = stats.PathingWidthBounds != 0;   // +0x6c4 (0x141bde372)
-        float legSpeed = rng.Uniform(0.8f, 1.2f) * speed;
-
         var legs = new List<Leg>();
-        double t = 0, end = duration;
+        var turns = new List<Turn>();
+        double end = duration;
         const int MaxLegs = 4096;
         while (t < duration && legs.Count < MaxLegs)
         {
             var to = Walk(pos, dest, walkable);
             double seconds = legSpeed > 0 ? Math.Sqrt(Sq(to.X - pos.X) + Sq(to.Y - pos.Y)) * UnitsPerCell / legSpeed : double.PositiveInfinity;
             var current = new Leg(pos, to, t, t + seconds);
+            if (seconds > 0 && legSpeed > 0)
+                turns.Add(new(t, t + seconds, Length(dest.X - pos.X, dest.Y - pos.Y), legSpeed, s.SideSum, rng.Save()));
             // The radial limit: the first point of the leg more than 150 cells from the start ends the flight.
-            if (Beyond(current, spawn) is double past) { legs.Add(current); end = Math.Min(end, past); break; }
+            if (Beyond(current, origin) is double past) { legs.Add(current); end = Math.Min(end, past); break; }
             legs.Add(current);
             t += seconds;
             pos = to;
@@ -122,7 +141,7 @@ public static class Poe2SparkPath
             // The next leg (0x141bdcd50 with mode 0).
             s.Position = pos;
             float heading = s.ChooseHeading();
-            length = s.SegmentLength();
+            float length = s.SegmentLength();
             int lx = (int)(MathF.Cos(heading) * length), ly = (int)(MathF.Sin(heading) * length);
             if (s.Pathing)
             {
@@ -139,7 +158,57 @@ public static class Poe2SparkPath
             dest = (pos.X + lx, pos.Y + ly);
             legSpeed = rng.Uniform(0.8f, 1.2f) * speed;
         }
-        return new Flight(legs, duration, end);
+        return new Flight(legs, duration, end) { Path = new(speed, stats, turns) };
+    }
+
+    // Continue from the contact's random state. A child keeps the launch clock and origin, but its
+    // heading, corridor, terrain and distance cutoff are its own. Inheriting the generator at the
+    // branch is a local rule until the client's child seed is known.
+    internal static Flight Redirect(Flight parent, double elapsed, (int X, int Y) origin, (int X, int Y) spawn,
+        (double X, double Y) direction, double directedDistance, Func<int, int, bool>? walkable)
+    {
+        if (parent.Path is { } trace && elapsed < parent.End)
+        {
+            foreach (var turn in trace.Turns)
+            {
+                if (turn.End < elapsed || turn.Start > elapsed) continue;
+                double remaining = turn.Length - (elapsed - turn.Start) * turn.Speed / UnitsPerCell;
+                // A targeted chain or split reaches the aimed cell before the next free turn.
+                double distance = directedDistance > 0 ? directedDistance : Math.Max(0, remaining);
+                double norm = Math.Sqrt(Sq(direction.X) + Sq(direction.Y));
+                if (norm == 0) break;
+                var unit = (X: direction.X / norm, Y: direction.Y / norm);
+                var dest = (spawn.X + (int)Math.Round(unit.X * distance), spawn.Y + (int)Math.Round(unit.Y * distance));
+                var bearing = ((int)Math.Round(unit.X * CorridorHalfLength), (int)Math.Round(unit.Y * CorridorHalfLength));
+                return TraceFrom(new Poe2TinyMt(turn.Random), trace.Stats, trace.Speed, parent.Duration,
+                    origin, spawn, dest, bearing, turn.Speed, turn.Side, elapsed, walkable);
+            }
+        }
+        // A recorded polyline without random state can only replay the remaining segments.
+        var legs = new List<Leg>();
+        double heading = Math.Atan2(direction.Y, direction.X), end = parent.End;
+        double? rotation = null;
+        var pos = spawn;
+        foreach (var leg in parent.Legs)
+        {
+            if (leg.End <= elapsed || leg.End <= leg.Start) continue;
+            double at = Math.Max(elapsed, leg.Start);
+            if (at >= end) break;
+            int dx = leg.To.X - leg.From.X, dy = leg.To.Y - leg.From.Y;
+            double length = Math.Sqrt(Sq(dx) + Sq(dy)) * ((leg.End - at) / (leg.End - leg.Start));
+            double angle = Math.Atan2(dy, dx);
+            if (rotation is null || directedDistance > 0) rotation = heading - angle;
+            angle += rotation.Value;
+            var to = Walk(pos, (pos.X + (int)Math.Round(Math.Cos(angle) * length),
+                pos.Y + (int)Math.Round(Math.Sin(angle) * length)), walkable);
+            var redirected = new Leg(pos, to, at, leg.End);
+            legs.Add(redirected);
+            if (Beyond(redirected, origin) is double past) { end = Math.Min(end, past); break; }
+            directedDistance -= length;
+            pos = to;
+        }
+        if (legs.Count == 0) { legs.Add(new Leg(spawn, spawn, elapsed, elapsed)); end = elapsed; }
+        return new Flight(legs, parent.Duration, end);
     }
 
     /// <summary>Where the spark is <paramref name="time"/> seconds after its spawn (on its legs; the last point once

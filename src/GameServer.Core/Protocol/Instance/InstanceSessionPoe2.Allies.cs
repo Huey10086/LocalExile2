@@ -50,7 +50,8 @@ public sealed partial class InstanceSessionPoe2
     private int AllyStat(Minion m, string stat, double now)
     {
         int sum = PresenceNames.GetValueOrDefault(stat) is { } name ? PresenceStat(m, name, now) : 0;
-        sum += m.Tamed?[stat] ?? 0;   // a tamed beast's own modifiers
+        sum += (m.Tamed?[stat] ?? 0) + TamedAuraOn(m, stat, now);
+        if (stat == "critical_strike_chance_+%") sum += HolyRareStat(m, now, stat);
         if (_presenceAuras.Length > 0 && InPresence(m, now)) sum += _presenceAuras.Where(a => a.Id == stat).Sum(a => a.Value);
         if (_banner is { } banner && InBanner(m, now)) sum += banner.Stats.Where(s => s.Id == stat).Sum(s => s.Value);
         if (_carried.Count > 0) sum += CarriedOver(m, now).SelectMany(b => b.Stats).Where(s => s.Id == stat).Sum(s => s.Value);
@@ -78,16 +79,18 @@ public sealed partial class InstanceSessionPoe2
         // Its type's own, as a monster's: a spectre and a minion at the normal rarity, a companion at the rare one (Path of Building's).
         int own = AllyBaseResistance(m, type, m.Companion ? MonsterRarity.Rare : MonsterRarity.Normal);
         if (type == Poe2DamageType.Chaos)
-            return Poe2CombatRules.CappedResistance(own + SquireResistance(m, type) + OwnStat(m, "minion_chaos_resistance_%", "totem_chaos_resistance_%")
+            return Poe2CombatRules.CappedResistance(own + HolyRareStat(m, now, "base_chaos_damage_resistance_%") + SquireResistance(m, type) + OwnStat(m, "minion_chaos_resistance_%", "totem_chaos_resistance_%")
                 + CompanionStat(m, "companion_chaos_resistance_%") + CompanionStatInPresence(m, "companions_in_presence_base_chaos_damage_resistance_%", now) + AllyStat(m, "base_chaos_damage_resistance_%", now));
         if (Array.Find(AllyResistances, r => r.Type == type) is not { Stat: { } stat } of) return 0;
-        int value = own + SquireResistance(m, type) + OwnStat(m, of.Minion) + OwnStat(m, "minion_elemental_resistance_%", "totem_elemental_resistance_%")
+        int value = own + HolyRareStat(m, now, stat) + HolyRareStat(m, now, "base_resist_all_elements_%")
+            + SquireResistance(m, type) + OwnStat(m, of.Minion) + OwnStat(m, "minion_elemental_resistance_%", "totem_elemental_resistance_%")
             + CompanionStat(m, "companion_elemental_resistance_%") + CompanionStatInPresence(m, "companions_in_presence_base_resist_all_elements_%", now)
             + (m.Supports?.Stat("minion_elemental_resistance_%") ?? 0) + (m.Supports?.Stat(of.Minion) ?? 0)
             + (m.Shade is { } shade ? GemModifiers(shade.SkillId).Stat("support_shade_all_elemental_resistance_%") : 0)
             + AllyStat(m, stat, now) + AllyStat(m, "base_resist_all_elements_%", now);
         int maximum = Poe2CombatRules.BaseMaxResistance + OwnStat(m, "minion_maximum_all_elemental_resistances_%", "totem_maximum_all_elemental_resistances_%")
             + OwnStat(m, of.Minion.Replace("minion_", "minion_base_maximum_")) + AllyStat(m, "additional_maximum_all_elemental_resistances_%", now) + (m.Tamed?[stat.Replace("base_", "base_maximum_")] ?? 0);
+        if (_holyLinks.Count > 0) maximum += HolyRareStat(m, now, stat.Replace("base_", "base_maximum_"));
         return Poe2CombatRules.CappedResistance(value, maximum);
     }
 
@@ -95,12 +98,16 @@ public sealed partial class InstanceSessionPoe2
         : v.ResistanceRows is not null ? v.BaseResistance(type, rarity, m.Monster.Level)
         : v.Resistances?[type switch { Poe2DamageType.Fire => 0, Poe2DamageType.Cold => 1, Poe2DamageType.Lightning => 2, _ => 3 }] ?? 0;
 
+    // As for the wild monster (BaseArmour, BaseEvasion), these are additions to the type ratio,
+    // before level scaling. The tamed beast has retained affixes but no wild rarity multipliers.
+    private int TamedRatio(Minion m, string stat) => MonsterTypeArmour ? m.Tamed?[stat] ?? 0 : 0;
+
     private double AllyArmour(Minion m, double now) => m.Monster is not { Variety: { ArmourRatio: { } ratio } v, LevelStats: { } level } || v.Resistances is null && !MonsterTypeArmour ? 0
-        : (Poe2Monsters.Armour(ratio, level.Level) + SquireArmour(m) + AllyStat(m, "base_physical_damage_reduction_rating", now) + ArmourGrantedTo(m, now))
+        : (Poe2Monsters.Armour(ratio + TamedRatio(m, "monster_additional_strength_ratio_%_for_armour") + HolyRareStat(m, now, "monster_additional_strength_ratio_%_for_armour"), level.Level) + SquireArmour(m) + AllyStat(m, "base_physical_damage_reduction_rating", now) + ArmourGrantedTo(m, now))
             * (1 + AllyStat(m, "armour_evasion_+%_final_from_defiance_banner", now) / 100.0) + ChampionStat(m, "base_total_armour_+", now);
 
     private double AllyEvasion(Minion m, double now) => m.Monster is not { Variety: { EvasionRatio: { } ratio } v, LevelStats: { } level } || v.Resistances is null && !MonsterTypeArmour ? 0
-        : (Poe2Monsters.Evasion(ratio, level.Level) + LineageEvasion(m, now) + SquireEvasion(m)) * Math.Max(0, 1 + OwnStat(m, "minion_evasion_rating_+%") / 100.0)
+        : (Poe2Monsters.Evasion(ratio + TamedRatio(m, "monster_additional_dexterity_ratio_%_for_evasion") + HolyRareStat(m, now, "monster_additional_dexterity_ratio_%_for_evasion"), level.Level) + LineageEvasion(m, now) + SquireEvasion(m)) * Math.Max(0, 1 + OwnStat(m, "minion_evasion_rating_+%") / 100.0)
             * (1 + AllyStat(m, "armour_evasion_+%_final_from_defiance_banner", now) / 100.0) + ChampionStat(m, "base_total_evasion_+", now);
 
     // The life a monster's hit takes from an ally; null: it evades or blocks it. Its energy shield is already less.
@@ -112,7 +119,12 @@ public sealed partial class InstanceSessionPoe2
         if (SquireBlock(m) is > 0 and var block && CombatRandom.Next(100) < block) return null;
         if (MonsterCriticals && HitTypes.CriticalChance(_monsters[monster].VarietyId, attack.Projectile is not null, attack.Effect) is > 0 and var critical
             && CombatRandom.NextDouble() * Poe2OffenceCalc.MaxCriticalChance < Poe2OffenceCalc.CriticalChance(critical, 0, ModAndAuraStat(monster, "critical_strike_chance_+%"), 0))
-            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(Poe2CombatRules.MonsterCriticalBonus), MidpointRounding.AwayFromZero);
+        {
+            // As in CriticalBonusOn, reduce the extra part only. An ordinary hit is unchanged.
+            int less = InheritedHitStat(m, now, "base_self_critical_strike_multiplier_-%");
+            int bonus = (int)Math.Round(Poe2CombatRules.MonsterCriticalBonus * Math.Max(0, 1 - less / 100.0), MidpointRounding.AwayFromZero);
+            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(bonus), MidpointRounding.AwayFromZero);
+        }
         damage = (int)Math.Round(damage * (1 + MinionShock(m, now)), MidpointRounding.AwayFromZero);
         double other = 0, chaos = 0;
         (m.HitRaw, m.HitLanded) = (default, default);
@@ -165,7 +177,8 @@ public sealed partial class InstanceSessionPoe2
     private int AllyMaximumShield(Minion m, double now)
     {
         int own = m.Monster is { Variety: { } v, LevelStats: { } level } ? Poe2Monsters.MinionEnergyShield(v, level) : 0;
-        double all = (own + SquireShield(m) + m.MaximumLife * (OwnStat(m, "minion_maximum_life_%_to_gain_as_maximum_energy_shield") + (m.Tamed?["base_maximum_life_%_to_gain_as_total_energy_shield"] ?? 0)) / 100.0)
+        double all = (own + SquireShield(m) + m.MaximumLife * (OwnStat(m, "minion_maximum_life_%_to_gain_as_maximum_energy_shield") + AllyStat(m, "base_maximum_life_%_to_gain_as_total_energy_shield", now)
+            + HolyRareStat(m, now, "base_maximum_life_%_to_gain_as_total_energy_shield")) / 100.0)
             * Math.Max(0, 1 + OwnStat(m, "minion_maximum_energy_shield_+%", "totem_energy_shield_+%") / 100.0);
         return (int)Math.Round(all, MidpointRounding.AwayFromZero) + AllyStat(m, "base_total_maximum_energy_shield_+", now);
     }

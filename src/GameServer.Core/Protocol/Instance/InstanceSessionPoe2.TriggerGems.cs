@@ -100,15 +100,30 @@ public sealed partial class InstanceSessionPoe2
     // client's text names no limit; the 1.0.0 patch notes do, for both (read in two copies on the web, not in the client).
     private static double ThresholdShare(double damage, double threshold) => Math.Min(1, damage / threshold);
 
-    // One of the player's Persistent Minions was Killed: Cast on Minion Death. The spells go to where it fell (inferred: "targets the cause of the
-    // trigger"). "Very underlevelled Minions will incur an Energy generation penalty" is not built: no stat or table has its size.
+    // Cast on Minion Death compares the summoning skill with the area, not the meta gem or player.
+    // The exact curve is not in the data. Our local rule allows two regular gem tiers behind the
+    // area's requirement table, then scales linearly. Level 20+ and areas without a level are exempt.
+    internal static double MinionDeathEnergyFactor(int summonLevel, int areaLevel)
+    {
+        if (summonLevel is <= 0 or >= 20 || areaLevel <= 0) return 1;
+        var thresholds = Poe2Gems.RegularRequiredLevel;
+        int tier = thresholds.Count;
+        while (tier > 1 && thresholds[tier - 1] > areaLevel) tier--;
+        return Math.Min(1, (double)summonLevel / Math.Max(1, tier - 2));
+    }
+
+    // One of the player's persistent minions was killed. The spells go to where it fell.
     private void GainMinionDeathEnergy(Minion m, double now)
     {
         if (!m.Persistent) return;
         var (at, from) = (MinionCell(m, now), Walk.Cell(now));
         foreach (uint skill in _activePersistent.Values.Select(a => a.SkillId).ToList())
             if (GemOf(skill)?.Gem.Effect.Is("Meta") == true && SkillStatBag(skill) is var stats && stats.GetValueOrDefault(EnergyOnMinionDeath) is > 0 and var per)
-                AddEnergy(skill, stats, (m.Monster.Variety?.LifeMultiplier ?? 100) * 100.0 / per, -1, now, (at.X - from.X, at.Y - from.Y));
+            {
+                int areaLevel = MapRun?.Level ?? _area?.Level ?? 0;
+                double factor = MinionDeathEnergyFactor(SkillKind(m.SkillId)?.Level ?? 0, areaLevel);
+                AddEnergy(skill, stats, (m.Monster.Variety?.LifeMultiplier ?? 100) * 100.0 * factor / per, -1, now, (at.X - from.X, at.Y - from.Y));
+            }
     }
 
     // An enemy's hit took `shield` energy shield: Barrier Invocation.

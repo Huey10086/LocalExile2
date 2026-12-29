@@ -165,7 +165,7 @@ public class MinionAilmentsPoe2Tests
         Assert.Equal(100_000, Life(other));
     }
 
-    static void Swing(InstanceSessionPoe2 s, object m, Poe2Monsters.Attack attack, double now)
+    internal static void Swing(InstanceSessionPoe2 s, object m, Poe2Monsters.Attack attack, double now)
     {
         var state = ((IList)SkillsEastWorldPoe2.Field(s, "_monsterStates")!)[0]!;
         state.GetType().GetField("SwingFrom", Any)!.SetValue(state, ((int, int))typeof(InstanceSessionPoe2).GetMethod("MinionCell", Any)!.Invoke(null, [m, now])!);
@@ -281,7 +281,55 @@ public class MinionAilmentsPoe2Tests
         if (ailments) Assert.InRange(s.MinionAilments(Id(m), 1.1).Dots["ignite"], 0.19 * (100_000 - Life(m)), 0.21 * (100_000 - Life(m)));
     }
 
-    // "Reviving Minions will rapidly heal if they have not taken damage for 8 seconds": the rate here is the test's, the game's is unknown (0: off).
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("", 0)]
+    [InlineData("invalid", 0)]
+    [InlineData("5.5", 5.5)]
+    [InlineData("0", 0)]
+    [InlineData("100", 100)]
+    [InlineData("NaN", 0)]
+    [InlineData("Infinity", 0)]
+    [InlineData("-1", 0)]
+    [InlineData("101", 0)]
+    public void Rapid_recovery_requires_an_explicit_valid_rate(string? input, double expected) =>
+        Assert.Equal(expected, InstanceSessionPoe2.RevivingHealRate(input));
+
+    [Fact]
+    public void A_new_summon_does_not_get_rapid_recovery_before_the_first_damage_tick()
+    {
+        if (!Ready) return;
+        var s = World(1);
+        s.UndamagedHealPercent = 10;
+        object m = Minions(s)[0]!;
+        Put(m, "Persistent", true);
+        Put(m, "Life", 50);
+        Run(s, 1.05, 2);
+        Assert.Equal(50, Life(m));
+    }
+
+    [Fact]
+    public void Recovery_does_not_bank_time_or_restart_on_zero_damage()
+    {
+        if (!Ready) return;
+        var s = World(1);
+        s.UndamagedHealPercent = 10;
+        object m = Minions(s)[0]!;
+        Put(m, "Persistent", true);
+        void Hurt(int amount, double at) => _ = ((IEnumerable<byte[]>)SkillsEastWorldPoe2.Call(s, "HurtMinion", m, amount, at, true)!).Count();
+        Hurt(60_000, 1);
+        Run(s, 1.01, 8.5);
+        Hurt(0, 8.5);
+        Run(s, 8.5, 10);
+        Assert.InRange(Life(m), 49_500, 50_500);
+        Run(s, 10, 17);
+        Assert.Equal(100_000, Life(m));
+        Hurt(40_000, 17);
+        Run(s, 17.01, 24.99);
+        Assert.Equal(60_000, Life(m));
+    }
+
+    // The delay is known. Use a fixed local rate for these boundaries.
     [Theory]
     [InlineData(10, true, 10_000)]
     [InlineData(10, false, 0)]        // a minion that does not revive

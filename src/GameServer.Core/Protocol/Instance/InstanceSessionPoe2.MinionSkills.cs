@@ -309,10 +309,41 @@ public sealed partial class InstanceSessionPoe2
                 var cursing = Begin();
                 double curses = CastRelease(use.SkillId, cursing, 0);
                 if (kind.Info.Kind == Poe2SkillKinds.Kind.Mark) _markUsedAt = now;
-                else CurseUsed(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, at, UpcomingSequence(PlayerId), CastRelease(use.SkillId, cursing, SkillCastDelay), Math.Max(now, curses));
+                // Capture the action now, but only a released curse can echo, cascade or call spirits.
+                // Both times are absolute: a copy waits only its own delay after the contact.
+                var curseAction = UpcomingSequence(PlayerId);
+                double spiritRelease = CastRelease(use.SkillId, cursing, SkillCastDelay);
+                double[] curseReleases = [curses];
+                int broken = 0;
+                // The action pays once. A mark or an unsupported animation must not spend the
+                // staff's pending empowerment. Each actual release has its own delayed curse.
+                if (kind.Info.Kind == Poe2SkillKinds.Kind.Curse && cooling is { Triggered: false, Effect: { } hex }
+                    && hex.Is("Spell") && hex.Is("Unleashable") && !NotUnleashed.Any(hex.Is)
+                    && (Seals(use.SkillId) > 0 || ReadiedSpellRepeats(cursing.Start) > 0 || BagStat(ExtraSpellRepeat) > 0)
+                    && SkillStatBag(use.SkillId).GetValueOrDefault("skill_not_used_yourself") == 0
+                    && PlayerClips.Repeats(ClassRow.ObjectType, hex.Id, MainHand?.Stance, OffHand?.Stance, cursing.Seconds, 1, slowed: true).Timing is not null)
+                {
+                    var hexCast = cooling with { Start = cursing.Start, Seconds = cursing.Seconds, Sequence = curseAction };
+                    broken = BreakSeals(use.SkillId, now);
+                    curseReleases = SpellReleases(hexCast, hex.Id, curses, broken, UnleashedRepeats(hexCast), out double longer);
+                    if (longer > 0)
+                    {
+                        _attackFreeAt += longer;
+                        NoteActionTiming(use.SkillId, cursing.Start, cursing.Seconds + longer);
+                    }
+                }
+                IEnumerable<byte[]> ReleaseCurse(double t)
+                {
+                    if (kind.Info.Kind == Poe2SkillKinds.Kind.Curse)
+                        CurseUsed(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, at, curseAction, curseReleases.Length > 1 ? t : spiritRelease, t, broken);
+                    return Curse(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, at, use.TargetId, t);
+                }
                 _held = new(use.SkillId, use.Flags, use.TargetId, aim);      // HeldCurse starts the next one
-                if (curses > now) Schedule(curses, t => Curse(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, at, use.TargetId, t), cancellable: true);
-                effect = [.. spentCurse, .. curses > now ? [] : Curse(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, at, use.TargetId, now)];
+                var curseMessages = new List<byte[]>(spentCurse);
+                foreach (double contact in curseReleases)
+                    if (contact > now) Schedule(contact, ReleaseCurse, cancellable: true);
+                    else curseMessages.AddRange(ReleaseCurse(now));
+                effect = curseMessages;
                 break;
             case Poe2SkillKinds.Kind.Tame:
                 if (use.TargetId is not uint tamed || MonsterIndex(tamed) is not int beast || !CanTame(beast)) return Nothing();
@@ -834,7 +865,14 @@ public sealed partial class InstanceSessionPoe2
             _resummons.RemoveAt(r--);
             if (SkillKind(skillId) is not { Info.Variety: { } variety } kind || SkillMinionType(variety, kind.Combat) is not { } type) continue;
             var rolled = TamedRolled(skillId);
-            if (rolled is not null) type = type with { Object = type.Object with { Rarity = rolled.Rarity, Mods = rolled.Mods } };
+            if (rolled is not null) type = type with
+            {
+                Object = type.Object with
+                {
+                    Rarity = rolled.Rarity, Mods = rolled.Mods,
+                    Skills = Poe2MonsterRarity.WithSkillModifiers(type.Object.Skills, rolled),
+                },
+            };
             if (kind.Gem.Effect.Id == Poe2SkillKinds.ManifestWeapon) type = type with { Object = type.Object with { Held = ManifestedWeapon(kind.Gem) } };
             bool magus = kind.Gem.Effect.Id is Poe2SkillKinds.DemonMagus or Poe2SkillKinds.KeeperOfTheFlame;
             if (magus) type = type with { Object = type.Object with { Skills = [.. MagusSpells(skillId).Select(id => _socketedSkills[id])] } };
@@ -874,13 +912,16 @@ public sealed partial class InstanceSessionPoe2
 
     // A minion's hit on a monster: its elements, its offering's damage and the monster's curses (InstanceSessionPoe2.Curses.cs).
     // On a boss that is away it is none, whatever area it stands in.
-    private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now)
+    private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now) =>
+        ResolveMinionDamage(m, i, damage, now, 0);
+
+    private IEnumerable<byte[]> ResolveMinionDamage(Minion m, int i, int damage, double now, int projectileIncrease)
     {
         if (BossTakesNone(i, now)) return [];
         int before = _monsterLife[i];
         bool lived = MonsterAlive(i), marked = m.Companion && MonsterMarked(i, now);   // before the hit, which can use the mark up
         bool culls = lived && KitFlag(m, "grant_owner_a_frenzy_charge_when_culling_an_enemy") && InCullRange(i);
-        List<byte[]> sent = MinionHitsMonster(m, i, damage, now);
+        List<byte[]> sent = MinionHitsMonster(m, i, damage, now, projectileIncrease);
         if (culls) sent.AddRange(CompanionCulls(m, i, now));
         if (m.Companion && lived) sent.AddRange(AfterCompanionHit(m, i, damage, marked, now));
         sent.AddRange(MinionMaddens(m, i, before - _monsterLife[i], now));
@@ -934,9 +975,20 @@ public sealed partial class InstanceSessionPoe2
     {
         // While she moves it goes for where she will be, and has caught up when it is near that (InstanceSessionPoe2.ChaseLegs.cs).
         var goal = PlayerAhead(player, now);
-        if (Distance(at, player) > LeashCells(m)) m.Following = true;
+        // An idle follower on the other side of a wall can be inside even the stopping radius.
+        // Use the actual owner for that short detour, then resume normal spacing as soon as clear.
+        bool far = Distance(at, player) > LeashCells(m);
+        if (!far && CanReturnToOwner(m) && _walkable is { } ground && ground(player.X, player.Y) &&
+            !GridPath.Clear(ground, at, player))
+        {
+            m.Following = true;
+            foreach (var msg in WalkMinion(m, at, player, 0, now, separated: true)) yield return msg;
+            yield break;
+        }
+        if (far) m.Following = true;
         if (!m.Following || Distance(at, goal) <= FollowCells(m))
         {
+            m.Blocked = null;
             m.Following = false;
             if (m.Walk.Walking && m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
             yield break;
@@ -981,9 +1033,20 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in ShowBuff(hurt.Id, "skeleton_cleric_heal", tends.Seconds, now, values: [tends.LifePerMinute])) yield return msg;
             yield break;
         }
+        foreach (var msg in RaiseFallenSkeleton(m, id, now)) yield return msg;
+    }
+
+    // Only a dead, reserved skeleton can take the place of one pending revival. Recheck at contact
+    // in case another action used the corpse, the timer fired or the owner's reservation changed.
+    private IEnumerable<byte[]> RaiseFallenSkeleton(Minion m, uint id, double now)
+    {
         int k = _minionCorpses.FindIndex(c => c.Id == id);
         if (k < 0) yield break;
         var fallen = _minionCorpses[k];
+        if (_playerLife <= 0 || !fallen.Reviving || fallen.SkillId == 0 ||
+            _activePersistent.Values.FirstOrDefault(a => a.SkillId == fallen.SkillId) is not { } active ||
+            _minions.Count(other => other.SkillId == fallen.SkillId) >= active.Minions ||
+            SkillKind(fallen.SkillId)?.Info.Variety is not { } variety || !Poe2SkillKinds.IsSkeleton(variety)) yield break;
         int waiting = _reviving.FindIndex(dead => dead.SkillId == fallen.SkillId);
         if (waiting < 0) yield break;
         _reviving.RemoveAt(waiting);
@@ -993,7 +1056,7 @@ public sealed partial class InstanceSessionPoe2
         _resummons.Add((fallen.SkillId, now, true));
         foreach (var msg in ResummonTick(now, fallen.Cell)) yield return msg;
         // "Revived Skeletons immunity duration" (the Cleric gem's quality): no damage (inferred: the stat has no longer text).
-        if (_minions.LastOrDefault(r => r.SkillId == fallen.SkillId && r.RevivedAt == now) is { } risen)
+        if (m.Healer && _minions.LastOrDefault(r => r.SkillId == fallen.SkillId && r.RevivedAt == now) is { } risen)
             risen.ImmuneUntil = now + MinionGemStat(m.SkillId, "skeletal_cleric_revived_skeletons_immune_for_X_ms") / 1000.0;
     }
 
@@ -1198,16 +1261,22 @@ public sealed partial class InstanceSessionPoe2
     private double MinionDamageMore(Minion m, double now) => MinionDamageMoreOn(m, -1, now);
 
     // On the i-th monster (-1: whatever it hits).
-    private double MinionDamageMoreOn(Minion m, int i, double now) => m.SupportDamageMore * PerSocketedSkill(m) * MinionSupportMore(m, now) * AllyChaosGain(m, now) * CompanionDamageMore(m) * PackleaderMore(m, now) * (1 + MinionRage(m, now) * m.RageEffect / 100)
-        * (IsSquire(m) ? SquireMore(m, now) : MinionDamageIncreaseOn(m, i, now)) * AllyDamageMore(m, now) * CommandMore(m) * UndeadMore(m) * (m.TotemRadius <= 0 ? 1 + BagStat(CovenantMinionDamage) / 100.0 : 1) * (IsUndead(m) ? 1 + PassiveStat("undead_minion_damage_+%_final_from_archon_of_undeath") / 100.0 : 1);
+    private double MinionDamageMoreOn(Minion m, int i, double now) =>
+        MinionBeforeGains(m, i, now) * (1 + AllyChaosPercent(m, now) / 100.0);
+
+    private double MinionBeforeGains(Minion m, int i, double now, int projectileIncrease = 0) => m.SupportDamageMore * PerSocketedSkill(m) * MinionSupportMore(m, now) * CompanionDamageMore(m) * PackleaderMore(m, now) * (1 + MinionRage(m, now) * m.RageEffect / 100)
+        * (IsSquire(m) ? SquireMore(m, now) : MinionIncreaseWithShot(m, i, now, projectileIncrease)) * AllyDamageMore(m, now) * CommandMore(m) * UndeadMore(m) * (m.TotemRadius <= 0 ? 1 + BagStat(CovenantMinionDamage) / 100.0 : 1) * (IsUndead(m) ? 1 + PassiveStat("undead_minion_damage_+%_final_from_archon_of_undeath") / 100.0 : 1);
 
     // The increases alone: the Squire's are in his attack's own sum (SquireDamage).
-    private double MinionDamageIncreaseOn(Minion m, int i, double now) => MinionIncrease(m.TotemRadius > 0 ? "totem_damage_+%" : "minion_damage_+%", OfferingsOn(m, now).Sum(o => o.DamageMore - 1) + CompanionDamageIncrease(m, i, now) / 100.0
+    private double MinionDamageIncreaseOn(Minion m, int i, double now) => MinionIncreaseWithShot(m, i, now, 0);
+
+    private double MinionIncreaseWithShot(Minion m, int i, double now, int projectileIncrease) => MinionIncrease(m.TotemRadius > 0 ? "totem_damage_+%" : "minion_damage_+%",
+            projectileIncrease / 100.0 + OfferingsOn(m, now).Sum(o => o.DamageMore - 1) + CompanionDamageIncrease(m, i, now) / 100.0
             + (m.TotemRadius <= 0 && _playerMana < _maximumMana ? PassiveStatBag().GetValueOrDefault(MissingManaMinionDamage) / 100.0 : 0)
             + AllyDamageIncrease(m, now) + MinionMomentIncrease(m, now) / 100
             + (m.StrengthAPercent > 0 ? CurrentSheet().Strength / m.StrengthAPercent / 100.0 : 0));
     private double MinionSpeedMore(Minion m, double now) => Math.Max(0.01, (1 - MinionChill(m, now)) * (HitSupports(m) is { } own ? CastsSpells(m) ? own.CastSpeedMore : own.AttackSpeedMore : 1) *
-        MinionIncrease(m.TotemRadius > 0 ? null : "minion_attack_and_cast_speed_+%", OfferingsOn(m, now).Sum(o => o.SpeedMore - 1) + PresenceSpeed(m, now) + SoulsOf(m, now) / 100.0 + (m.TotemRadius > 0 ? 0 : Puppet(PuppetSkillSpeed, now) / 100) + (HasOnslaught(m, now) ? OnslaughtSkillSpeed / 100.0 : 0) + UndyingSpeed(m, now) / 100.0 + MinionRage(m, now) * m.RageSpeed
+        MinionIncrease(m.TotemRadius > 0 ? null : "minion_attack_and_cast_speed_+%", OfferingsOn(m, now).Sum(o => o.SpeedMore - 1) + PresenceSpeed(m, now) + HolyRareStat(m, now, "attack_and_cast_speed_+%") / 100.0 + SoulsOf(m, now) / 100.0 + (m.TotemRadius > 0 ? 0 : Puppet(PuppetSkillSpeed, now) / 100) + (HasOnslaught(m, now) ? OnslaughtSkillSpeed / 100.0 : 0) + UndyingSpeed(m, now) / 100.0 + MinionRage(m, now) * m.RageSpeed
             + (HitSupports(m) is { } faster ? (CastsSpells(m) ? faster.CastSpeedIncrease : faster.AttackSpeedIncrease) / 100.0 : 0)
             + (m.TotemRadius <= 0 && Poe2PassiveStats.Enabled && !CastsSpells(m) ? (MinionStat(m, "minion_attack_speed_+%") + CompanionStat(m, "companion_attack_speed_+%") + SquireAttackSpeed(m)
                 + PerAttribute(m, "active_skill_minion_1%_attack_speed_+%_per_X_player_dexterity", sheet => sheet.Dexterity)
@@ -1218,7 +1287,7 @@ public sealed partial class InstanceSessionPoe2
         + (stat is not null && Poe2PassiveStats.Enabled ? (PassiveStatBag().GetValueOrDefault(stat) + FromAmulet(stat)
             // virtual_totem_damage_+%.
             + (stat == "totem_damage_+%" && _rage > 0 ? S(PassiveStatBag(), "totem_damage_+%_per_rage") * RagePoe2.Effective(RageStat, _rage) : 0)) / 100.0 : 0));
-    private double MinionTakenMore(Minion m, double now) => m.OnlyCommanded ? 0 : OfferingsOn(m, now).Aggregate(m.SupportTakenMore * SquireTaken(m) * (m.DiesAt is null ? Math.Max(0, 1 - 2 * SoulsOf(m, now) / 100.0) : 1),
+    private double MinionTakenMore(Minion m, double now) => m.OnlyCommanded ? 0 : OfferingsOn(m, now).Aggregate((HolyLinked(m, now) ? _holyTaken : 1) * m.SupportTakenMore * SquireTaken(m) * (m.DiesAt is null ? Math.Max(0, 1 - 2 * SoulsOf(m, now) / 100.0) : 1),
         (a, o) => o.Lost.TryGetValue(m.Id, out double at) && now >= at + o.Lingers ? a : a * o.TakenMore);
 
     // What Bone Offering's shield leaves of a hit on the minion.

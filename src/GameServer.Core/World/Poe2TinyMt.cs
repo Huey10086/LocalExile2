@@ -23,6 +23,11 @@ public sealed class Poe2TinyMt
 
     private readonly uint[] _s = new uint[4];
 
+    // The next draw of a projectile that branches in flight. Siblings must not advance each other.
+    internal readonly record struct Cursor(uint A, uint B, uint C, uint D);
+    internal Cursor Save() => new(_s[0], _s[1], _s[2], _s[3]);
+    internal Poe2TinyMt(Cursor c) => (_s[0], _s[1], _s[2], _s[3]) = (c.A, c.B, c.C, c.D);
+
     /// <summary>The state words (tests).</summary>
     public IReadOnlyList<uint> State => _s;
 

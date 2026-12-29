@@ -236,17 +236,17 @@ divine_strikes_buff_grant_while_armour_fully_broken	server	UniqueArmourLimitsPoe
 gain_wildwood_empowerment_bonus_per_charm	open	not in our data: how often the beasts of the Azmeri Spirits come; the bonus of every charm is in (UniqueArmourPragmatismPoe2Tests)
 has_spirit_of_the_boar_player	open	not in our data: how often its boars come; its damage, bleeding and defence are in (UniqueArmourPragmatismPoe2Tests)
 share_charges_with_allies_in_your_presence	open	the client reads it nowhere (no code asks for 0x4a2d); the text says that allies get the charges you gain, but not what a charge gives a minion
-the_wendigo_manifests_every_x_seconds	open	not in our data: the Bodach's six attacks are in GrantedEffects 4392 to 4397 with their damage at level 1, but neither their areas nor how it grows with the wearer; no client has been sent them
-the_wendigo_manifestation_delay_randomisation_ms	open	not in our data: the Bodach's six attacks are in GrantedEffects 4392 to 4397 with their damage at level 1, but neither their areas nor how it grows with the wearer; no client has been sent them
-the_wendigo_manifests_+%_faster_per_enemy_power_in_your_presence	open	not in our data: the Bodach's six attacks are in GrantedEffects 4392 to 4397 with their damage at level 1, but neither their areas nor how it grows with the wearer; no client has been sent them
+the_wendigo_manifests_every_x_seconds	open	BodachPoe2Tests covers the six server hits and acceleration in 1.0.1. The apparition actor and attack weights are unverified
+the_wendigo_manifestation_delay_randomisation_ms	open	BodachPoe2Tests covers the six server hits and acceleration in 1.0.1. The apparition actor and attack weights are unverified
+the_wendigo_manifests_+%_faster_per_enemy_power_in_your_presence	open	BodachPoe2Tests covers the six server hits and acceleration in 1.0.1. The apparition actor and attack weights are unverified
 unique_reveal_weakness	server	AscendancyGrantsPoe2Tests.The_Masters_Reach_eats_souls_and_recoups_from_open_weaknesses
 gain_soul_eater_when_hitting_a_rare_or_unique_enemy_that_has_open_weakness	server	AscendancyGrantsPoe2Tests.The_Masters_Reach_eats_souls_and_recoups_from_open_weaknesses
 recoup_%_of_damage_taken_from_enemies_with_open_weakness_as_life	server	AscendancyGrantsPoe2Tests.The_Masters_Reach_eats_souls_and_recoups_from_open_weaknesses
 movement_speed_+%_while_in_stealth	server	StealthStatsPoe2Tests.An_increase_while_in_Stealth_counts_there_alone
-spotlight_marked_targets_and_self_while_not_in_stealth	open	only looks: a light on the marked and the player
+spotlight_marked_targets_and_self_while_not_in_stealth	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 unique_trigger_hold_your_applause_when_mark_activates	server	ConquerorTriggersPoe2Tests.Fidelio_plays_Curtain_Call_when_a_mark_activates
 unique_shadowstep	server	WornBlinksPoe2Tests.The_dodge_key_has_the_items_blink_while_it_is_worn
 unique_blink_sand	server	WornBlinksPoe2Tests.The_dodge_key_has_the_items_blink_while_it_is_worn
-enable_ancient_order_task	open	content we do not have: Spirit Vessel (Forgotten Warden), a companion that uses the socketed shapeshift skills, is not built
-link_skills_grant_random_linked_minion_rare_monster_mods_on_kill_centiseconds	open	content we do not have: the skill Holyflame Link
+enable_ancient_order_task	open	SpiritVesselPoe2Tests covers a server-only selection of equipped melee skills. Missing the native panel and shape-changing actor
+link_skills_grant_random_linked_minion_rare_monster_mods_on_kill_centiseconds	open	CasterWeaponGrantPoe2Tests covers link targeting and inherited stats. Rare monster actions and the native tether are unverified
 unique_kingsguard_endurance_art_variation	open	only looks: by its name; it has no text

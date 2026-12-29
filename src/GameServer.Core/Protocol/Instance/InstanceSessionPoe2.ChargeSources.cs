@@ -418,6 +418,10 @@ public sealed partial class InstanceSessionPoe2
     // forgets them without sending 0x1ec.
     private void OnPlayerDeath()
     {
+        _bodach = null;
+        _mistRaven = null;
+        _spiritVessel = null;
+        _dismissedVesselLife = 0;
         if (OnHardcoreDeath is { } told && !_hardcoreDead)
         {
             _hardcoreDead = true;

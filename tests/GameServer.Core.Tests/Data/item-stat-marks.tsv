@@ -507,28 +507,28 @@ non_skill_base_all_damage_%_to_gain_as_physical_with_attacks	server	ItemStatSing
 non_skill_base_physical_damage_%_to_gain_as_chaos_with_attacks	server	ItemStatSingleRulesPoe2Tests.Attacks_gain_damage
 non_skill_all_damage_%_to_gain_as_chaos_per_3_life_cost	server	ItemStatSingleRulesPoe2Tests.Damage_is_gained_as_chaos_for_the_life_a_skill_costs
 allies_in_your_presence_gain_x_mana_regen_per_second_equal_to_%_of_your_maximum_mana	open	content we do not have: no ally on this server has mana
-base_is_floating	open	only looks: by its name; it has no text
-bluetongue_sword_glows_blue	open	only looks: by its name; it has no text
+base_is_floating	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
+bluetongue_sword_glows_blue	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 redbeak_sword_glows_red	open	only looks: by its name; it has no text
-discipline_art_variation	open	only looks: by its name; it has no text
+discipline_art_variation	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 exposure_art_variation	open	only looks: by its name; it has no text
-mace_fire_skills_are_blue	open	only looks: by its name; it has no text
+mace_fire_skills_are_blue	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 visual_flaming_arrows	open	only looks: by its name; it has no text
-visual_use_power_charges_elemental_epk	open	only looks: by its name; it has no text
+visual_use_power_charges_elemental_epk	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 enable_lioneyes_glow_task	open	only looks: by its name; it has no text
 enable_grand_design_clip_handling	open	only looks: by its name; it has no text
-enable_unfettered_authority_roll_variation	open	only looks: by its name; it has no text
+enable_unfettered_authority_roll_variation	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 play_makoto_chaos_slash_effects_on_strikes	open	only looks: by its name; it has no text
 local_sheath_displays_as_if_one_handed	open	only looks: by its name; it has no text
-parry_skill_art_variation_from_item	open	only looks: by its name; it has no text
-power_siphon_unique_elemental_art_variation	open	only looks: by its name; it has no text
-totem_art_variation_from_ancestral_commander_unique	open	only looks: by its name; it has no text
+parry_skill_art_variation_from_item	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
+power_siphon_unique_elemental_art_variation	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
+totem_art_variation_from_ancestral_commander_unique	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 unique_oros_sacrifice_frenzy_art_variation	open	only looks: by its name; it has no text
-unique_reveal_weakness_art_variation	open	only looks: by its name; it has no text
+unique_reveal_weakness_art_variation	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 werewolf_art_variation_from_unique	open	only looks: by its name; it has no text
 blood_price_surge	open	only looks: by its name; it has no text
-feast_of_entropy_surge	open	only looks: by its name; it has no text
-rathpith_surge	open	only looks: by its name; it has no text
+feast_of_entropy_surge	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
+rathpith_surge	server	UniqueVisualSelectorsPoe2Tests.A_real_item_sets_its_visual_selector_and_taking_it_off_clears_it (stat only, rendering unverified)
 sacrifice_%_life_to_gain_as_guard_on_dodge_roll	open	not in our data: how long the Guard lasts is in neither the text nor the data
 abyss_socketable_movement_speed_is_only_base_+%_per_15_spirit_up_to_+40%	server	ItemStatSingleRulesPoe2Tests.Movement_goes_by_the_spirit_alone
 projectile_chance_to_fork_%	server	ItemStatSingleRulesPoe2Tests.Projectiles_fork_by_chance

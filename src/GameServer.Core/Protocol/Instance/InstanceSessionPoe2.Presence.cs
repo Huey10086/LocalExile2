@@ -36,6 +36,19 @@ public sealed partial class InstanceSessionPoe2
     private double PresenceCells() => _stealthUntil is not null ? -0.001 :
         AreaCells(PresenceRadius * (BagStat("unique_double_presence_radius") != 0 ? 2 : 1)) * Math.Sqrt(Math.Max(0, 100 + PassiveStatBag().GetValueOrDefault("presence_area_+%")) / 100.0);
 
+    // Ramako's Solstice: the delay belongs to each totem, and the Presence is its own (neither
+    // the player's modified radius nor the totem's attack area). A null recipient is its owner.
+    private bool TotemOnslaught(Minion? recipient, double now)
+    {
+        if (!CombatRules || _minions.Count == 0 || BagStat("totems_grant_onslaught_to_allies_in_presence_after_X_ms") is not (> 0 and var ms)) return false;
+        var at = recipient is null ? Walk.Look(now) : MinionCell(recipient, now);
+        foreach (var source in _minions)
+            if (source != recipient && source.IsTotem && source.Life > 0 && !source.Held && now < source.Expires
+                && now >= source.SummonedAt + ms / 1000.0 && Distance(at, MinionCell(source, now)) <= AreaCells(PresenceRadius))
+                return true;
+        return false;
+    }
+
     // A stat of the player's for its allies, on this one: 0 outside the presence.
     private int PresenceStat(Minion m, string stat, double now) =>
         Poe2PassiveStats.Enabled && PassiveStatBag().GetValueOrDefault(stat) is not 0 and var value
@@ -46,46 +59,57 @@ public sealed partial class InstanceSessionPoe2
     private static bool CastsSpells(Minion m) => m.Healer || m.Casts || m.Monster.VarietyId.Contains("SkeletonFrostMage", StringComparison.Ordinal)
         || m.Monster.VarietyId.Contains("SkeletonStormMage", StringComparison.Ordinal);
 
-    private static readonly string[] PresenceAddedTypes = ["physical", "fire", "cold", "lightning", "chaos"];
+    // Scalar callers need only the sum. A full hit keeps each added type through gains, mitigation and ailments.
+    private double PresenceAddedDamage(Minion m, double now) => PresenceAttackParts(m, now).Total;
 
-    // "Allies in your Presence deal {0} to {1} added Attack ... Damage", rolled. Ours: the whole of it counts (the damage
-    // effectiveness of the minions' attacks is not read) and it keeps the hit's own element.
-    private double PresenceAddedDamage(Minion m, double now)
-    {
-        if (CastsSpells(m)) return 0;
-        int low = 0, high = 0;
-        foreach (string type in PresenceAddedTypes)
-        {
-            low += PresenceStat(m, $"allies_in_presence_attack_minimum_added_{type}_damage", now);
-            high += PresenceStat(m, $"allies_in_presence_attack_maximum_added_{type}_damage", now);
-        }
-        var (rallyLow, rallyHigh) = Rally(m, now);
-        (low, high) = (low + rallyLow, high + rallyHigh);
-        // Watch How I Do It, "Allies in your Presence gain added Attack Damage equal to {0}% of your main hand Weapon's damage": the weapon's
-        // own damage, with its local modifiers alone.
-        if (PresenceStat(m, "aura_grant_%_base_main_hand_attack_damage_to_nearby_allies", now) is > 0 and var share && MainHand?.Weapon is { } hand)
-            (low, high) = (low + hand.MinimumDamage * share / 100, high + hand.MaximumDamage * share / 100);
-        return (high <= 0 ? 0 : _random.Next(low, Math.Max(low, high) + 1)) + GrantedWeaponDamage(m);
-    }
+    private static readonly (string Low, string High)[] PresenceAttackStats =
+        [.. new[] { "physical", "fire", "cold", "lightning", "chaos" }.Select(type =>
+            ($"allies_in_presence_attack_minimum_added_{type}_damage", $"allies_in_presence_attack_maximum_added_{type}_damage"))];
 
-    // "Rallies for {0}% of Weapon Damage": "Rallying provides Allies in your Presence added Attack damage equal to the Rallied value", each
-    // hand's own weapon's, to the nearest whole point (ours).
-    private (int Low, int High) Rally(Minion m, double now)
+    // The effectiveness of a minion's attack is still taken as 100%. A spell uses none of these attack stats.
+    private DamagePoe2 PresenceAttackParts(Minion m, double now)
     {
-        const string Rallies = "local_aura_grant_%_base_attack_damage_to_nearby_allies";
-        int main = MainHandLocal(Rallies), off = OffHandLocal(Rallies);
-        if (!Poe2PassiveStats.Enabled || main == 0 && off == 0 || Distance(MinionCell(m, now), Walk.Look(now)) > PresenceCells()) return (0, 0);
-        (int Low, int High) Of(int percent, IReadOnlyList<(uint Key, int Value)>? hand)
+        if (CastsSpells(m) || !Poe2PassiveStats.Enabled) return default;
+        int companion = CompanionStat(m, "weapon_damage_%_granted_to_companions");
+        var weapon = companion > 0 ? MainHand?.Weapon : null;
+        if (Distance(MinionCell(m, now), Walk.Look(now)) > PresenceCells())
+            return weapon is null ? default : CompanionWeaponParts(weapon, companion);
+        var bag = PassiveStatBag();
+        int share = bag.GetValueOrDefault("aura_grant_%_base_main_hand_attack_damage_to_nearby_allies");
+        if (share > 0) weapon ??= MainHand?.Weapon;
+        const string rallies = "local_aura_grant_%_base_attack_damage_to_nearby_allies";
+        int main = MainHandLocal(rallies), off = OffHandLocal(rallies);
+        var mainStats = main == 0 ? null : HandOf(_player.Skills).Stats;
+        var offStats = off == 0 || OffHand is not { } other ? null : Poe2StartingSkills.MainHandStats(ClassRow, other);
+
+        static int Rally(int percent, IReadOnlyList<(uint Key, int Value)>? hand, uint key) =>
+            hand == null ? 0 : (int)Math.Round(hand.FirstOrDefault(x => x.Key == key).Value * percent / 100.0, MidpointRounding.AwayFromZero);
+
+        int Added(int index, DamageType type)
         {
-            int Share(Func<(uint Min, uint Max), uint> end) => (int)Math.Round(InstanceGemsPoe2.DamageKeys.Values.Sum(k => (hand ?? []).FirstOrDefault(s => s.Key == end(k)).Value) * percent / 100.0, MidpointRounding.AwayFromZero);
-            return percent == 0 ? (0, 0) : (Share(k => k.Min), Share(k => k.Max));
+            var keys = PresenceAttackStats[index];
+            int low = bag.GetValueOrDefault(keys.Low), high = bag.GetValueOrDefault(keys.High);
+            if (main != 0 || off != 0)
+            {
+                var (min, max) = InstanceGemsPoe2.DamageKeys[type];
+                low += Rally(main, mainStats, min) + Rally(off, offStats, min);
+                high += Rally(main, mainStats, max) + Rally(off, offStats, max);
+            }
+            if (share > 0 && weapon != null)
+            {
+                var range = SharedWeaponRange(weapon, type);
+                low += range.Low * share / 100;
+                high += range.High * share / 100;
+            }
+            return high <= 0 ? 0 : _random.Next(low, Math.Max(low, high) + 1);
         }
-        var (a, b) = (Of(main, HandOf(_player.Skills).Stats), Of(off, off == 0 || OffHand is not { } other ? null : Poe2StartingSkills.MainHandStats(ClassRow, other)));
-        return (a.Low + b.Low, a.High + b.High);
+        var rolled = new DamagePoe2(Added(0, DamageType.Physical), Added(1, DamageType.Fire), Added(2, DamageType.Cold),
+            Added(3, DamageType.Lightning), Added(4, DamageType.Chaos));
+        return companion > 0 && weapon != null ? rolled + CompanionWeaponParts(weapon, companion) : rolled;
     }
 
     private double PresenceSpeed(Minion m, double now) =>
-        (AllyStat(m, CastsSpells(m) ? "cast_speed_+%" : "attack_speed_+%", now) + AllyStat(m, "skill_speed_+%", now) + UniqueTamedStat(m, "tame_beasts_unique_skill_speed_+%") + (m.Tamed?["attack_and_cast_speed_+%"] ?? 0)) / 100.0;
+        (AllyStat(m, CastsSpells(m) ? "cast_speed_+%" : "attack_speed_+%", now) + AllyStat(m, "skill_speed_+%", now) + UniqueTamedStat(m, "tame_beasts_unique_skill_speed_+%") + AllyStat(m, "attack_and_cast_speed_+%", now)) / 100.0;
 
     private const double PresenceStepSeconds = 1;
     private double _presenceFrom = double.NaN;

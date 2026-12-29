@@ -49,23 +49,33 @@ public sealed partial class InstanceSessionPoe2
         return true;
     }
 
-    private bool _channelBoosted;
+    internal const string KaomsBlessing = "passive_notable_kaomsblessing_fire_spells_ancestral_boosted_when_you_warcry";
+    private bool _kaomFireReady;
+    private double _channelBoost;
 
     // Ancestral Inferno: "Supported Fire Spells are Ancestrally Boosted, no more than once every {0} seconds": the use that finds the
     // time up has it (spell_has_ancestral_damage_boost, 0x141d82323), a held spell all its repeats.
-    private SpellCast AncestralSpell(SpellCast c)
+    private SpellCast AncestralSpell(SpellCast c, bool alreadyBoosted)
     {
+        if (c.Cast.Triggered) return c;
         var m = ModifiersOf(c.Cast);
         int ms = m.Stat("support_infernal_ancestors_spells_have_ancestral_boost_when_cast_interval_ms"), charges = m.Stat("spells_consume_x_endurance_charges_to_become_ancestrally_boosted");
-        if (ms <= 0 && charges <= 0 || c.Cast.Triggered) return c;
         bool again = IsChannel(c.Def) && c.Cast.Repeat;
-        bool boosted = again ? _channelBoosted : ms > 0 && c.Cast.Start >= _ancestralSlamReady.GetValueOrDefault(c.Cast.SkillId, double.NegativeInfinity);
+        bool kaom = _kaomFireReady && !c.Cast.Repeat && !c.Cast.ByTotem && c.Cast.Caster is null && IsFireSpell(c);
+        if (kaom)
+        {
+            _kaomFireReady = false;
+            kaom = !alreadyBoosted && BagStat(KaomsBlessing) > 0;
+        }
+        bool boosted = !again && ms > 0 && c.Cast.Start >= _ancestralSlamReady.GetValueOrDefault(c.Cast.SkillId, double.NegativeInfinity);
         // Ngamahu's Fire: "Supported Fire Spells consume an Endurance Charge to become Ancestrally Boosted": the charge this use took
         // (ConsumeSupportCharges).
         if (!again && !boosted && charges > 0 && SupportCharges(c.Cast.SkillId, ChargeTypePoe2.Endurance) > 0) boosted = true;
-        else if (boosted && !again) _ancestralSlamReady[c.Cast.SkillId] = c.Cast.Start + ms / 1000.0;
-        if (IsChannel(c.Def)) _channelBoosted = boosted;
-        return boosted ? c with { More = c.More * (1 + AncestralBoostDamage), Area = c.Area * AreaWith(m, AncestralBoostArea) } : c;
+        else if (boosted) _ancestralSlamReady[c.Cast.SkillId] = c.Cast.Start + ms / 1000.0;
+        // Two sources of Ancestral Boost on the same use do not multiply Kaom's bonus again.
+        double effect = again ? _channelBoost : kaom ? AncestralBoostEffect() : boosted ? 1 : 0;
+        if (IsChannel(c.Def)) _channelBoost = effect;
+        return effect > 0 ? c with { More = c.More * (1 + AncestralBoostDamage * effect), Area = c.Area * AreaWith(m, AncestralBoostArea * effect) } : c;
     }
 
     // How much of an Ancestral Boost this use has: Fist of War, "no more than once every {0} seconds", doubled by its third

@@ -450,7 +450,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var place = bolt.At(now);
             bolt.End = now;
-            bolt.Used = true;
+            bolt.Consumed = true;
             var first0 = c.Def.First;
             double wide = SpellRadius(first0.Stat("active_skill_base_secondary_area_of_effect_radius"), c);
             Schedule(SnapDelay(first0, now), x =>
@@ -499,7 +499,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _frostbolts.RemoveAll(b => now >= b.End);
         var from = Walk.Cell(now);
-        return _frostbolts.Where(b => Distance(b.At(now), aim) <= SnapBoltReach && LineBlockedAt(from, b.At(now)) is null)
+        return _frostbolts.Where(b => b.Active(now) && Distance(b.At(now), aim) <= SnapBoltReach && LineBlockedAt(from, b.At(now)) is null)
             .OrderBy(b => Distance(b.At(now), aim)).FirstOrDefault();
     }
 

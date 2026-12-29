@@ -20,6 +20,15 @@ public sealed partial class InstanceSessionPoe2
 {
     private const string UnleashEffect = "UnleashPlayer";
 
+    /// <summary>Use the equipped staff's normal cost, empower window and cooldown without sending
+    /// the unverified client empowerment action. Does not enable other guarded skills.</summary>
+    public bool ServerOnlyStaffUnleash { get; set; }
+
+    private bool StaffEmpowerOnly(uint skill) => ServerOnlyStaffUnleash && Poe2Build.Is101
+        && skill == Poe2StartingSkills.WeaponGrantedSkillId && CastEffect(skill)?.Id == UnleashEffect
+        && ClientEnderRefused(skill);
+
+
     private sealed record ReadiedSpell(SkillCastPoe2 Cast, int Repeats, double Until);
 
     private ReadiedSpell? _unleash;

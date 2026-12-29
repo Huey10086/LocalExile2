@@ -715,7 +715,6 @@ public class ItemBuffsPoe2Tests : SharedState
     [
         "AncientGiftsPlayer", "BeetleSwarmPlayer",
         "BonespearFieldPlayer", "DancingMiragesPlayer",
-        "HolyflameLinkPlayer",
         "OakswornFlamePlayer", "PowerLeylinesPlayer", "SacredGroundPlayer", "ShadowIllusionPlayer",
         "SpiritVesselPlayer",
     ];

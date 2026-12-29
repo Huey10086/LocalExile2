@@ -38,7 +38,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The pin build-up of a hit of the player's skill on the i-th monster. `stunMore`: what the hit's stun is multiplied by (its
     // physical and melee parts, the player's and the supports' modifiers), which counts with the Pin support alone (0x1427e90b5).
-    private IEnumerable<byte[]> PinMonster(int i, int damage, double stunMore, double now)
+    private IEnumerable<byte[]> PinMonster(int i, int damage, double stunMore, double now, bool critical)
     {
         if (_hitBy is not null || _hitSourceSet || _lastHitSkill.GetValueOrDefault(i) is not (not 0 and var skillId)) return [];
         var bag = SkillStatBag(skillId);
@@ -46,7 +46,9 @@ public sealed partial class InstanceSessionPoe2
         // virtual_physical_damage_can_pin and its like: cannot_pin takes every one of them away.
         bool all = S("base_all_damage_can_pin") != 0 || _hitAllPins || BagStat("all_projectile_damage_can_pin") != 0 && HittingGem(skillId)?.Effect.Is("Projectile") == true
             || _tribute.Stacks > 0 && now < _tribute.Until && GemOf(skillId)?.Gem.Effect.Is("Spell") == true;      // Tribute of Beidat
-        if (S("cannot_pin") != 0 || NeverImmobilises || !all && S("support_pin_physical_damage_can_pin") == 0 && S("base_physical_damage_can_pin") == 0
+        // Only the physical part of this spell critical builds Pin. A later hit must not inherit the previous roll.
+        bool spellCrit = critical && BagStat("physical_spell_damage_can_pin_on_critical_hit") != 0 && HittingGem(skillId)?.Effect.Is("Spell") == true;
+        if (S("cannot_pin") != 0 || NeverImmobilises || !all && !spellCrit && S("support_pin_physical_damage_can_pin") == 0 && S("base_physical_damage_can_pin") == 0
             && CombatStatsLocked(now).GetValueOrDefault("base_physical_damage_can_pin") == 0) return [];
         if (PinOf(i, now) is not null || MonsterModStat(i, "base_cannot_be_pinned") != 0 || MonsterModStat(i, "cannot_be_pinned") != 0) return [];
         double physical = _hitPhysicalShare ?? Poe2MonsterModEffects.Types(_playerHitElements).Average(t => t == Poe2DamageType.Physical ? 1.0 : 0);

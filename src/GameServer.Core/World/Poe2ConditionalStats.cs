@@ -325,6 +325,7 @@ public static class Poe2ConditionalStats
         new("cast_speed_+%_if_have_crit_recently", Cast, "have_crit_recently"),
         new("cast_speed_+%_if_you_have_used_a_mana_flask_in_past_8_seconds", Cast, "number_of_mana_flasks_used_in_past_8_seconds"),
         new("cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds", Cast, "num_unique_spells_cast_in_last_8_seconds", Per: true),
+        new("cast_speed_+%_per_spell_echoed_recently_up_to_30%", Cast, "number_of_spells_echoed_recently", Per: true, Most: 30),
         new("cast_speed_+%_per_num_unique_spells_cast_recently", Cast, "num_unique_spells_cast_recently", Per: true),
         // The text says "during any Flask Effect"; the calculator (0x142712150) counts it with using_mana_flask, and only with that.
         new("cast_speed_+%_during_mana_flask_effect", Cast, "using_mana_flask"),

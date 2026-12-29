@@ -88,6 +88,8 @@ def main():
                   "Against the Darkness": [{"min": DARKNESS_ROLLS, "max": DARKNESS_ROLLS, "mods": darkness}],
                   "Heart of the Well": [{"min": HEART_ROLLS, "max": HEART_ROLLS, "mods": pool} for pool in hearts],
                   "Rite of Passage": [{"min": 1, "max": 1, "mods": [mod(by_id[f"UniqueCharm{s}Possess1"]) for s in SPIRITS]}],
+                  "Cursecarver": [{"min": 1, "max": 1, "mods": [mod(by_id[f"Unique{curse}GemLevel1"]) for curse in
+                                                                  ("ElementalWeakness", "Vulnerability", "Despair", "Enfeeble", "TemporalChains")]}],
                   "Morior Invictus": [{"min": PER_SOCKET_ROLLS, "max": PER_SOCKET_ROLLS, "mods": sockets}]},
         "hatches": {"Serpent's Egg": {"kills": EGG_KILLS, "mods": egg}},
         "tiers": [selects[i] for i in range(len(tiers))],

@@ -525,3 +525,25 @@ Without the rerun the old files still load: bones, fluxes and emotions are refus
 - Desecrated and corrupted weights (poe2db shows "not known"); the exclusive-mod weights ("uneven", unpublished).
 - `scripts/re/poe2/poe2db_mods.py` can no longer refresh `poe2db-mods.json` (poe2db's links no longer carry the Mods
   Id); today's file still matches poe2db exactly (`compare_items.py`).
+
+## Weapon skills and random curse levels
+
+A weapon carries its own skill at the level selected by the higher of item level and base drop level, bounded by the available skill tiers. Keep its saved supports on that entry. A second skill from a unique modifier belongs to a distinct grant. Crafting can replace the latter without removing the base skill. See `CasterWeaponGrantPoe2Tests` for both hands, two grants and weapon swaps.
+
+[Cursecarver](https://www.poe2wiki.net/wiki/Cursecarver) rolls one +4 modifier for Elemental Weakness, Vulnerability, Despair, Enfeeble or Temporal Chains. The client rows give the five values. The server uses equal weights in the absence of weights in this pool. Version 1.0.1 can also read older jewel tables that lack the group. A wand already saved without a roll stays unchanged. `CursecarverPoe2Tests` checks generation, restoration, gem selection and removal.
+
+Triggered damage for Shattered Moon, Dusk Vigil, Earthbound and Choir of the Storm can resolve on the server while the unverified client actions are withheld. This path still checks the grant and cooldown. The Mist Raven actor is still withheld by default. See the companion commands below.
+
+[The Hallowed Monarch](https://poe2db.tw/us/The_Hallowed_Monarch) grants [Holyflame Link](https://poe2db.tw/us/Holyflame_Link). Use `/holyflame` to list nearby damageable minions, `/holyflame <id>` to link one and `/holyflame off` to end the links. Explicitly opting into `HolyflameLinkPlayer` through `Game_POE2_UNTRIED` also enables the existing helmet skill record, hotbar binding and targeted use handler. The server accepts the clicked ally's ID through the ordinary skill request. It never guesses a target from a ground click. The dedicated action and tether animation remain unverified and are withheld.
+
+The server uses presence range and the gem's five-second grace period. Both input paths share the cast delay, upkeep, duplicate suppression and equipment checks. Linked minions gain fire damage on attacks and take less damage. A rare kill by the player transfers supported effects to a single randomly chosen linked minion. These include critical modifiers, added projectiles, chains, ailments, stun, armour break, impale, regeneration, energy shield, armour, evasion, area and weaker chill. Ordinary ranged minion volleys can gain damage from distance and [chain from terrain](https://www.poe2wiki.net/wiki/Chain) once. Distance uses the same inferred ramp as the wild monster. The terrain chance uses an ordinary chain on a successful redirect, distinct from the player's extra-chain stat. These rules do not apply to custom monster spells. Effects end at expiry or disconnection. Custom monster actions, death triggers and hostile auras are not reproduced. See `CasterWeaponGrantPoe2Tests` for the opt-in and fallback paths.
+
+### Server-only equipment effects in 1.0.1
+
+* [The Auspex](https://poe2db.tw/us/The_Auspex) uses the recorded Mist Raven attack with a free companion slot. Use `/raven` for status, `/raven dive` for Mirror Breaker, and `/raven off` or `/raven on` to pause or resume. A visible enemy in culling range takes priority. No unverified actor is created.
+* Forgotten Warden's [Spirit Vessel](https://poe2db.tw/us/Spirit_Vessel) lists eligible equipped skill slots with `/vessel`. Pass the displayed numbers, for example `/vessel 1 2`, to select different skills. Use `/vessel off` to dismiss it.
+  A recalled vessel keeps its remaining life, capped at its new maximum, even if you change the selected skills.
+  Dismissing a dead vessel leaves its revival timer running. It returns at full life once the timer ends.
+  This session-only substitute uses the first melee impact of supported bear, wolf and wyvern skills. It leaves saved gems alone and omits the socket panel, shape changes and further skill phases.
+* [Vestige of Darkness](https://www.poe2wiki.net/wiki/Vestige_of_Darkness) uses the equipped interval, per-power acceleration and delay variation. The server chooses among the six recorded physical attacks, applying their geometry and timing. The nearest visible target, uniform selection and symmetric random delay are local assumptions. The apparition has no client actor.
+* `UniqueVisualSelectorsPoe2Tests` checks equipment stat changes and removal. These checks establish the values sent to the client. They do not verify rendering.

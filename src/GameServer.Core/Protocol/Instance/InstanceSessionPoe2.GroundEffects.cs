@@ -20,6 +20,8 @@ public sealed record GroundSpecPoe2(string Type, int Variation, (double X, doubl
     public bool Seen { get; init; } = true;
     /// <summary>What a monster's Consecrated Ground gives its side (life_regeneration_rate_per_minute_%).</summary>
     public int LifeRegenerationPerMinute { get; init; }
+    /// <summary>The movement penalty (%) suffered by monsters while standing on a friendly tar patch.</summary>
+    public int MovementPenalty { get; init; }
     /// <summary>How much its radius grows a second and at most, as shares of it (Encroaching Ground).</summary>
     public (double PerSecond, double Most) Grows { get; init; }
 
