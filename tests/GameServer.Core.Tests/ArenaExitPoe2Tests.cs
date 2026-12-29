@@ -1,10 +1,13 @@
+using GameServer.TestSupport;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>The way on behind an arena in which the client shows no exit (InstanceSessionPoe2.ArenaExits.cs): Ogham Village's gate to the Manor.</summary>
-public class ArenaExitPoe2Tests
+/// <summary>The ways on that the client hides in a boss's arena until his death (InstanceSessionPoe2.ArenaExits.cs), by Ogham Village's gate to
+/// the Manor.</summary>
+[Collection(SharedState.Name)]
+public class ArenaExitPoe2Tests : SharedState
 {
     const ushort Manor = 0x6123;
     const string Animated = "Metadata/MiscellaneousObjects/AreaTransition_Animate", Gate = "Metadata/Terrain/Gallows/Act1/1_13/Rooms/Unique/exit_manor_02.arm";
@@ -46,6 +49,24 @@ public class ArenaExitPoe2Tests
         Assert.Null(Exit("G1_14", "entrance1").ArenaBoss);
     }
 
+    // The way on is found by what opens it, or by where it leads; the area's others are none.
+    [Theory]
+    [InlineData("G2_3", null, "OpenTheDesertGatesKilledBoss", null, "PerennialKingHumanBoss")]
+    [InlineData("G2_3", "G2_2", null, null, null)]
+    [InlineData("G3_5", "G3_6_1", null, null, "ChimeraWetlandsBoss/ChimeraWetlandsBoss")]
+    [InlineData("G3_5", "G3_2_1", null, null, null)]
+    [InlineData("G3_12", "G3_town", Poe2ScriptedWays.LiftFlag, null, "VaalSunWorshipper/VaalSunWorshipperBoss")]
+    [InlineData("G3_12", "G3_town", null, null, null)]
+    [InlineData("G6_6_2", null, null, Poe2ScriptedWays.BeastPhase1, "TheBeast/Phase1/TheBeastPhase1")]
+    [InlineData("G6_6_2", null, null, Poe2ScriptedWays.BeastArenaDoor, null)]
+    public void The_later_acts_have_such_ways_too(string area, string? to, string? flag, string? by, string? boss)
+    {
+        Poe2Areas.ServeLaterActs([new("G3_6_1", 0x7101, 33, []), new("G2_2", 0x7102, 18, []), new("G3_2_1", 0x7103, 33, []),
+            new("G3_town", 0x7104, 33, []), new(area, 0x7105, 40, [])]);
+        var exit = new AreaTransitionObjectPoe2(250, 200, Poe2Areas.ById(to ?? area)!.Hash, InAreaTarget: to is null ? (900, 900) : null, OpenFlag: flag, OpenedBy: by);
+        Assert.Equal(boss is null ? null : "Metadata/Monsters/" + boss, Poe2ScriptedWays.ArenaBoss(area, exit));
+    }
+
     // His death shows the gate (the test below): it is clicked then, and no step takes the player from his items.
     [Fact]
     public void The_gate_is_not_walked_through_on_the_visit_the_boss_stands_on()
@@ -79,6 +100,31 @@ public class ArenaExitPoe2Tests
     // On a later visit the boss is not placed again (Poe2Bosses.Place).
     [Fact]
     public void The_gate_is_open_when_the_boss_was_killed_before() => Assert.True(Walks(Village(220, bossLife: 0), WalkEast, 0, 4));
+
+    // The canyon, the Beast's second arena: the way ends in the same area.
+    [Fact]
+    public void A_way_within_the_area_is_walked_into_as_well()
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 220, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            exits: [new(250, 200, Manor, InAreaTarget: (900, 200)) { ArenaBoss = Act1BossScripts.Executioner }], walkable: (cx, _) => cx is >= 0 and <= 248 or >= 850);
+        s.Handle(AreaGenerated, 0);
+        Assert.False(Walks(s, WalkEast, 0, 4));   // the area is not left
+        Assert.True(s.Walk.Cell(4).X >= 900);
+    }
+
+    // The varieties whose room hides a way until they are dead, and the sector it lays (the Manor's boss.arm: the second kind).
+    [Theory]
+    [InlineData("GuillotineExecutioner/GuillotineExecutioner", 1)]
+    [InlineData("Baron/BaronBossCorruptedWolfForm", 2)]
+    [InlineData("PerennialKingHumanBoss", 1)]
+    [InlineData("ChimeraWetlandsBoss/ChimeraWetlandsBoss", 1)]
+    [InlineData("VaalSunWorshipper/VaalSunWorshipperBoss", 1)]
+    public void The_scripts_of_these_bosses_end_their_arenas_sector(string boss, int sector) =>
+        Assert.Equal([("arena_sector_id", sector), ("am_final_boss_in_fight", 1)], InstanceSessionPoe2.BossScripts.Find("Metadata/Monsters/" + boss)!.FixedStates);
+
+    // A first form's end is not the fight's: the wolf still stands in Count Geonor's arena.
+    [Fact]
+    public void Count_Geonors_human_form_does_not() => Assert.Empty(InstanceSessionPoe2.BossScripts.Find(Act1BossScripts.Geonor)!.FixedStates);
 
     [Fact]
     public void Who_arrives_in_the_gate_stays_until_he_walks_in_again()

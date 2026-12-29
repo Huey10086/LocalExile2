@@ -88,6 +88,7 @@ public sealed partial class InstanceSessionPoe2
             var script = LikeCampaign(r, b, Act5(b, LateScript(b)));
             // No move to pick (a trap variety, a boss whose every move is triggered): the framework's FromData.
             if (script.Phases.All(p => p.Moves.Count == 0)) continue;
+            if (Poe2BossesLate.EndArenaSector.Contains(b.Id)) script = script with { FixedStates = BossScriptPoe2.EndsArenaSector() };
             r.Add(b.Id, script);
             added++;
         }

@@ -152,7 +152,7 @@ public class BossEndsPoe2Tests
     public void The_Risen_King_is_beaten_at_his_last_point_of_life_and_leaves()
     {
         var kills = new List<string>();
-        var session = Fight(RisenKing, "", states: ["end_fight", "hide_me"], kills: kills);
+        var session = Fight(RisenKing, "", states: ["end_fight", "hide_me", "retreat_caravan", "arena_sector_id"], kills: kills);
         Run(session, 0, 1);
         for (double t = 1; t < 40 && !session.QuestFlags.Contains("BossKilled"); t += 1) { Damage(session, 1_000_000, t); Run(session, t, t + 1); }
 
@@ -163,6 +163,8 @@ public class BossEndsPoe2Tests
         Run(session, 40, 44.9);
         Assert.Equal(0, session.MonsterLife(0));   // his flight is his stance's Death (below)
         Assert.Equal((0, 1, 1), (session.BossStateValue(0, "dead"), session.BossStateValue(0, "end_fight"), session.BossStateValue(0, "hide_me")));
+        // The two with which his .ot shows the way into the canyon (retreat_caravan 1 deletes the sector arena_sector_id names).
+        Assert.Equal((1, 1), (session.BossStateValue(0, "retreat_caravan"), session.BossStateValue(0, "arena_sector_id")));
         // Out of the fight: nothing hurts him, he hurts nobody, and he is not beaten twice.
         int life = session.PlayerLife;
         Damage(session, 1_000_000, 45);

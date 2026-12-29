@@ -103,6 +103,18 @@ public class BossesLateScriptsPoe2Tests
         Assert.Equal(4, r.Find("Metadata/Monsters/YamaBoss/YamaBossMAP_")!.Phases.Count);
     }
 
+    // Their rooms hide a way of the area until they are dead (Poe2BossesLate.EndArenaSector); another boss's states stay as they were.
+    [Fact]
+    public void The_bosses_whose_arena_hides_a_way_end_its_sector()
+    {
+        var r = new BossRegistryPoe2();
+        string[] ids = ["Metadata/Monsters/YamaBoss/YamaBossMAP_", .. Poe2BossesLate.EndArenaSector];
+        Assert.Equal(ids.Length, InstanceSessionPoe2.RegisterLate(r, ids.ToDictionary(id => id, id => Yama() with { Id = id })));
+        Assert.Empty(r.Find(ids[0])!.FixedStates);
+        Assert.Equal(5, Poe2BossesLate.EndArenaSector.Count);
+        Assert.All(ids[1..], id => Assert.Equal([("arena_sector_id", 1), ("am_final_boss_in_fight", 1)], r.Find(id)!.FixedStates));
+    }
+
     // A session as wave 75's tests set one up: a boss (Beira's variety, level 2) 30 cells from the player.
     const string Beira = "Metadata/Monsters/Hags/UrchinHagBoss";
     static readonly Poe2Monsters.LevelStats Level2 = new(2, 20, 10, 10, 0, 0, 0);
