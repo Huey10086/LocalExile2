@@ -16,6 +16,33 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<byte[]> _equipmentChanges = [];
     private Poe2Items.ItemType? _startingWeapon;
 
+    // A grant uses the hand's actor id, which even a different item can reuse. A hold or
+    // a queued press must stay with its original source, including a swap to the same base.
+    private (Item? Main, Item? Off) _pressSources;
+
+    private (Item? Main, Item? Off) ActiveHandSources() =>
+        (Equipment[Poe2Equipment.MainRow(_weaponSet)].Items.FirstOrDefault()?.Item,
+         Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault()?.Item);
+
+    private void ForgetReplacedWeaponPresses()
+    {
+        var sources = ActiveHandSources();
+        bool mainChanged = !ReferenceEquals(_pressSources.Main, sources.Main);
+        bool offChanged = !ReferenceEquals(_pressSources.Off, sources.Off);
+        _pressSources = sources;
+        if (!mainChanged && !offChanged) return;
+
+        bool Replaced(uint id) => id switch
+        {
+            Poe2StartingSkills.WeaponGrantedSkillId or Poe2StartingSkills.WeaponAttackId or Poe2StartingSkills.PunchId => mainChanged,
+            Poe2StartingSkills.OffHandGrantedSkillId => offChanged,
+            _ => false,
+        };
+        if (_held is { } held && Replaced(held.SkillId)) _held = null;
+        if (_heldCast is { } cast && Replaced(cast.SkillId)) _heldCast = null;
+        if (_queuedUse is { } queued && Replaced(queued.Use.SkillId)) DropQueuedUse(queued, observationTime);
+    }
+
     // A craft or a swap between two copies of the same base can change the attack's values.
     private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon, bool Reflection, int SwordLevels, Item? InherentSkill,
         Poe2Items.WeaponValues? OffWeapon, string? Blocking, byte Set, int Triggers, (bool, int, int)? Unarmed, int UnarmedRange) _handsWorn;
@@ -230,6 +257,7 @@ public sealed partial class InstanceSessionPoe2
                 _equipmentChanges.Insert(1, second);
         }
         if (WrapGloves() is { } wrapped) _equipmentChanges.Add(wrapped);
+        _pressSources = ActiveHandSources();
         _handsWorn = EquippedHands();
         _player = _player with { WeaponSetStats = HandWieldables() };
         // Also for a player left as the Gateway built it: a starting bow comes with its arrow and quiver.
@@ -514,6 +542,7 @@ public sealed partial class InstanceSessionPoe2
         ForgetUnequippedCompanions();
         if (WrapGloves() is { } wrapped) return [wrapped, .. EquipmentChanged()];
         _player = _player with { WeaponSetStats = HandWieldables() };   // before any stats go out: EquipmentStatsMessages
+        ForgetReplacedWeaponPresses();
         var hands = EquippedHands();
         if (hands == _handsWorn)
         {

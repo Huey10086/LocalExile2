@@ -259,7 +259,7 @@ public sealed partial class InstanceSessionPoe2
         // The Storm Lord, "Targets you Electrocute are Shocked": without a roll, else as any shock (its magnitude inferred).
         bool mustShock = _hitBy is null && Own("enemies_are_shocked_when_electrocuted") && _electrocutedUntil.GetValueOrDefault(i) > heldUntil;
         if ((shocking > 0 || mustShock) && !none && !flag("never_shock") && !ConsumedLately(i, "shocked", now)
-            && (mustShock || _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier) * Applied(AilmentPoe2.Shock))
+            && (mustShock || ShockDrenched(mods, i, now) || _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier) * Applied(AilmentPoe2.Shock))
                 * (1 + stat("active_skill_shock_chance_+%_final") / 100.0) * (1 + DrenchedOf(i, now).Shock / 100.0) * FieldShockChance(now) / 100))
         {
             double shock = ShockMore * (1 + stat("active_skill_shock_effect_+%_final") / 100.0) * Magnitude(AilmentPoe2.Shock) * (1 + S(player, "stormweaver_shock_effect_+%_final") / 100.0);

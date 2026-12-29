@@ -43,21 +43,24 @@ public sealed partial class InstanceSessionPoe2
         var oversized = new List<SavedItem>();
         foreach (var saved in items ?? [])
         {
-            if (RestorableType(saved.TypeHash) is not { } type || saved.Stack > Math.Max(1, type.MaxStack)
+            if (RestorableType(saved.TypeHash, saved) is not { } type || saved.Stack > Math.Max(1, type.MaxStack)
                 || IsUnresolvedUnique(saved))
             {
-                bool splits = RestorableType(saved.TypeHash) is { MaxStack: > 1 } && !IsUnresolvedUnique(saved)
+                bool splits = RestorableType(saved.TypeHash, saved) is { MaxStack: > 1 } && !IsUnresolvedUnique(saved)
                     && (saved.InventoryId == _mainInventory.InventoryId || saved.InventoryId == _cursor.InventoryId);
                 (splits ? oversized : _itemOverflow).Add(saved);
                 continue;
             }
             var item = Restored(type, saved);
-            // Refill on entry, to what the flask holds with its mods, while keeping its saved mods and quality.
-            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask
-                && _flasks.Restore(item with { Charges = FlaskMaxCharges(item, type, flask) }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
+            // Only refill a flask without a saved count, and only if it actually returns to the bar.
+            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
             {
-                _flaskChanges.Add(refilled);
-                continue;
+                var onBar = saved.FlaskCharges is null ? item with { Charges = FlaskMaxCharges(item, type, flask) } : item;
+                if (_flasks.Restore(onBar, type.Width, type.Height, saved.X, saved.Y) is { } changeOnBar)
+                {
+                    _flaskChanges.Add(changeOnBar);
+                    continue;
+                }
             }
             if (saved.InventoryId == _treeJewels.InventoryId && Poe2Items.IsJewel(type) && _treeJewels.Restore(item, 1, 1, saved.X, 0) is { } socketed)
             {
@@ -116,6 +119,7 @@ public sealed partial class InstanceSessionPoe2
             return;
         }
         if (!SaveWithGuildStash() && !SaveWithStash()) _onItems?.Invoke(SaveItems());
+        _savedFlaskRevision = _flasks.Revision;
         if (_owedWeaponGiven) WeaponNoLongerOwed();
         if (measure is not null) MeasureLoadout();
     }

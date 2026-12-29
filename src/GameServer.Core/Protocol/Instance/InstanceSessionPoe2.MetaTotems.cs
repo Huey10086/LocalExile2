@@ -15,7 +15,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// (InstanceSessionPoe2.TotemCosts.cs).
 /// Its AI (Metadata/Monsters/Totems/MetaTotem.ais) is not in the bundles. Inferred: it takes the nearest enemy in range it can see, the
 /// socketed skills in turn, and the effect comes at ContactPoint of the time; Power Charges are taken before Endurance Charges; its hits
-/// are the player's; a warrior stands its weapon's reach before the enemy, on the totem's side. Not here: what comes later than a skill's own hits (Earthquake's aftershock); what the client shows of its skills is unseen.
+/// are the player's; a warrior stands its weapon's reach before the enemy, on the totem's side. Earthquake uses the same
+/// ground and aftershock as the player's cast. Other follow-ups and what the client shows of the warrior's skills remain unverified.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -191,7 +192,9 @@ public sealed partial class InstanceSessionPoe2
         {
             var (hit, set) = (hits[k], use.SetOfHit(k));
             var (min, max) = use.Damage(set, hit.Multiplier);
-            Schedule(HitTime(null, k, hits.Count, now, seconds, gem.Effect.Id), t => hit.Radius > 0 ? [.. AttackArea(use, set, aimed, SetRadius(use, set), t)]
+            bool quake = use.ByTotem && k == 0 && use.Count > 1 && use.Id(1) == EarthquakeAftershock;
+            Schedule(HitTime(null, k, hits.Count, now, seconds, gem.Effect.Id), t => hit.Radius > 0
+                ? [.. AttackArea(use, set, aimed, SetRadius(use, set), t), .. quake ? AttackFollowUps(use, aimed, null, way, t) : []]
                 : MonsterAlive(target) ? HitMonster(target, min, max, hit.Stun, stands, melee: false, t, use, set) : []);
         }
     }

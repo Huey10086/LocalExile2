@@ -23,6 +23,10 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>What Drenched adds to the chance to shock the monster and to the freeze that hits build up on it, in percent; 0 and 0: it is not.</summary>
     internal (int Shock, int Freeze) DrenchedOf(int i, double now) => _drenched.TryGetValue(i, out var on) && now < on.Until ? (on.Shock, on.Freeze) : default;
 
+    // Shock Conduction II guarantees a shock only on a hit that could already shock.
+    private bool ShockDrenched(SkillModifiers mods, int i, double now) =>
+        mods.ShockDrenched && !mods.NeverInflicts.Contains(AilmentPoe2.Shock) && _drenched.TryGetValue(i, out var on) && now < on.Until;
+
     /// <summary>For tests: the monster is Drenched until a time.</summary>
     internal void DrenchForTest(int i, double until, int shock, int freeze) { lock (_lock) _drenched[i] = (until, until, shock, freeze); }
 

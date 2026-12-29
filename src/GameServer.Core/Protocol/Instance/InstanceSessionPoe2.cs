@@ -201,6 +201,7 @@ public sealed partial class InstanceSessionPoe2
         InitStashFolders(stashFolders, onStashFolders);
         InitStashSettings(stashSettings, onStashSettings);
         InitFlasks(startingFlasks && items is null);
+        _savedFlaskRevision = _flasks.Revision;
         InitGems(gems, savedGems, gemTable, onGems, startingGem, startingUncutGem);
         InitPassiveSkillRecords();   // the passives' attack / cast speed, area, costs in the gem skills' records
         InitHandSkills();   // the second skills of War Banner and others

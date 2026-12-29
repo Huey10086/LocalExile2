@@ -642,6 +642,41 @@ public class TrapsPoe2Tests : SharedState
         Assert.InRange(Struck("Shrapnel Trap", 8, (stat, chance)) / once, times - 0.1, times + 0.1);
     }
 
+    [Fact]
+    public void Trap_arming_duration_changes_the_delay_after_flight_but_not_the_flight()
+    {
+        if (!Ready) return;
+        static double Delay(int percent)
+        {
+            var s = World("Shrapnel Trap", (260, 200));
+            s.BonusPlayerStats["trap_arming_duration_+%"] = percent;
+            Throw(s, 1, 2.1, 20);
+            var traps = (System.Collections.IEnumerable)typeof(InstanceSessionPoe2)
+                .GetField("_traps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(s)!;
+            var trap = Assert.Single(traps.Cast<object>());
+            double Read(string name) => (double)trap.GetType().GetProperty(name)!.GetValue(trap)!;
+            return Read("ArmedAt") - Read("LandsAt");
+        }
+        Assert.Equal(0.4, Delay(0), 6);
+        Assert.Equal(0.34, Delay(-15), 6);
+        Assert.Equal(0.26, Delay(-35), 6);
+        Assert.Equal(0, Delay(-120), 6);
+    }
+
+    [Fact]
+    public void Explosives_Expert_adds_critical_damage_only_to_traps()
+    {
+        if (!Ready) return;
+        var s = World("Shrapnel Trap", (225, 200));
+        s.CombatRules = true;
+        uint id = InstanceGemsPoe2.GemSkillId(0);
+        int Bonus(uint skill, double at) => s.PlayerAttackCriticalBonus(at, skill);
+        int plain = Bonus(0, 1), trap = Bonus(id, 1);
+        s.BonusPlayerStats["trap_critical_strike_multiplier_+"] = 40;
+        Assert.Equal(trap + 40, Bonus(id, 2));
+        Assert.Equal(plain, Bonus(0, 2));
+    }
+
     // The Lead Trap's "Trap Rearm time is 4 seconds": it lands and arms within two seconds, and is set off once more four later.
     [Fact]
     public void A_trap_rearms_after_its_own_time()

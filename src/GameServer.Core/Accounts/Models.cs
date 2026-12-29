@@ -172,7 +172,8 @@ public sealed record SavedCosmeticPoe2(byte Slot, uint Hash, byte Option = 0) : 
 public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, int Stack, byte ItemLevel = 0, byte Rarity = 0,
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
     IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, string? Note = null,
-    int GemExperience = 0, SavedTamed? Tamed = null) : SavedPart;
+    int GemExperience = 0, SavedTamed? Tamed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FlaskCharges = null) : SavedPart;
 
 /// <summary>The monster in a "Companion: {0}" or "Spectre: {0}" gem: its MonsterVarieties HASH16, rarity and modifiers.</summary>
 public sealed record SavedTamed(ushort Monster, byte Rarity, IReadOnlyList<SavedMod> Mods) : SavedPart;

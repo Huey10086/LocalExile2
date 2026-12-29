@@ -482,7 +482,7 @@ public static partial class Poe2Crafting
         if (c.Has(OmenCorruption)) omens.Add(OmenCorruption); else outcomes.Add(0);
         var enchant = item.Mods.Any(m => m.Section == ModSection.Enchant) ? null : RollCorruption(item, type, c);
         if (enchant is not null) outcomes.Add(1);
-        if (!Poe2Items.IsBejewelled(type) && item.Components.Contains("Sockets")
+        if (!Poe2Items.IsBejewelled(type, item) && item.Components.Contains("Sockets")
             && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
             outcomes.Add(2);
         // Only when the Divine Orb would change something: without the rules a unique's modifiers have no ranges.
@@ -578,7 +578,7 @@ public static partial class Poe2Crafting
 
     /// <summary>The client's own limit of an item (0x142910e60): the base's and "+1 to maximum Sockets" (Runic Shortsword), never more than
     /// the item's cells (0x1429109c0).</summary>
-    public static int MaximumSockets(Item item, Poe2Items.ItemType type, Context c) => Poe2Items.IsBejewelled(type) ? 0
+    public static int MaximumSockets(Item item, Poe2Items.ItemType type, Context c) => Poe2Items.IsBejewelled(type, item) ? 0
         : Math.Min(MaximumSockets(type) + Poe2ItemProperties.Stats(item, type, c.Mods, c.Uniques ?? Poe2Uniques.Current)
             .Where(s => s.Id == "local_item_max_sockets_+").Sum(s => s.Value), type.Width * type.Height);
 
@@ -630,7 +630,7 @@ public static partial class Poe2Crafting
     static Item? FillAugmentSocket(Item item, Poe2Items.ItemType type, Poe2Items.ItemType coreType, bool jewellery, Func<Item, bool>? bound = null, int? at = null)
     {
         if (!item.Identified) return null;
-        if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type)) return null;
+        if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type, item)) return null;
         if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
             || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();

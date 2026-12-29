@@ -500,6 +500,13 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? ClaimReward(uint itemId, uint? inventory = null, byte x = 0, byte y = 0)
     {
         if (_rewardOffer is not { } open || !_rewardChoices.TryGetValue(itemId, out var choice)) return null;
+        string[] taken = open.Offer.Taken is { } flag ? [flag]
+            : [.. (open.Talk.Excludes ?? []).Where(f => f.EndsWith("RewardTaken", StringComparison.Ordinal))];
+        // The character's flags can change after the window opens. Expire the old choice
+        // before creating an item or paying out gold, also for offers using dialogue flags.
+        byte[] EmptyGrid() => InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.RewardInventoryId, 2,
+            [.. _rewardChoices.Keys], [], InstanceNpcsPoe2.ShopManager);
+        if (taken.Any(_questFlags.Contains)) return [EmptyGrid(), .. EndDialogue()];
         if (inventory is uint into && into != _mainInventory.InventoryId) return [];
         byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1
             ? _mainInventory.Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;
@@ -513,12 +520,8 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(GoldMessage());
             ProgressChanged();
         }
-        sent.Add(InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.RewardInventoryId, 2, [.. _rewardChoices.Keys], [],
-            InstanceNpcsPoe2.ShopManager));
-        _rewardChoices.Clear();
-        _rewardOffer = null;
-        string[] taken = open.Offer.Taken is { } flag ? [flag]
-            : [.. (open.Talk.Excludes ?? []).Where(f => f.EndsWith("RewardTaken", StringComparison.Ordinal))];
+        sent.Add(EmptyGrid());
+        CloseRewardWindow();
         var quest = _quests.QuestItemOf(choice.Type.Id);
         sent.AddRange(SetQuestFlags(quest is null ? taken : [.. taken, quest.Held]));
         sent.AddRange(EndDialogue());

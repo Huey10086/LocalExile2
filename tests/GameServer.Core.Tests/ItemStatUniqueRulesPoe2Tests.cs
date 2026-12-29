@@ -141,6 +141,11 @@ public class ItemStatUniqueRulesPoe2Tests : SharedState
         (string, int)[] lightning = [("base_lightning_damage_resistance_%", 10)];
         Assert.Equal((0, 0, 0), More(Wearing("Amulet", [("base_fire_damage_resistance_%", 10)])));
         Assert.Equal((7, 7, 0), More(Wearing("Amulet", lightning)));
+        // All-element resistance qualifies for each element, but the same item must only count once.
+        (string, int)[] all = [("base_resist_all_elements_%", 15)];
+        Assert.Equal((7, 7, 0), More(Wearing("Amulet", all)));
+        Assert.Equal((7, 7, 0), More(Wearing("Amulet", all, lightning)));
+        Assert.Equal((14, 14, 0), More(Wearing("Amulet", all), Wearing("Belt", all)));
         Assert.Equal((14, 14, 0), More(Wearing("Amulet", lightning), Wearing("Belt", lightning)));
     }
 

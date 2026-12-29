@@ -119,6 +119,18 @@ public class QuestRewardWindowPoe2Tests
     }
 
     [Fact]
+    public void The_window_cannot_pay_again_if_the_reward_was_already_taken()
+    {
+        var session = Session(["MillerDefeated"], RenlyType);
+        session.Handle(Option(1), 4);
+        uint gem = Assert.Single(session.RewardChoices);
+        _ = session.SetQuestFlags(["MillerRewardTaken"]).ToList();
+        session.Handle(Buy(gem, MainInventoryId, 3, 2), 5);
+        Assert.Empty(session.MainInventory);
+        Assert.Empty(session.RewardChoices);
+    }
+
+    [Fact]
     public void A_pick_into_another_inventory_gives_nothing()
     {
         var session = Session(["MillerDefeated"], RenlyType);

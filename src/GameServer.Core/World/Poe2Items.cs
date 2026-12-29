@@ -64,6 +64,10 @@ public static class Poe2Items
     // augment rings and the client suppresses jewel insertion before sending a request.
     public const SocketColour JewelSocketColour = (SocketColour)2;
 
+    // Some uniques use a plain ring base. Only their own sockets take jewels.
+    internal static bool IsBejewelled(ItemType type, Item item) => IsBejewelled(type)
+        || item.Rarity == ItemRarity.Unique && item.Sockets is [{ Colour: JewelSocketColour }, ..];
+
     /// <summary>The kind a support gem's socket is sent with, on a skill gem and on a weapon's granted skill. The 1.0 client keeps
     /// the socket byte's upper seven bits as its kind (<c>0x1429101ff</c>, build 27491293). A click on the skill panel with a
     /// support gem on the cursor (<c>0x140c01390</c>) goes through the test <c>0x14290f9b0</c>, which takes a support gem into

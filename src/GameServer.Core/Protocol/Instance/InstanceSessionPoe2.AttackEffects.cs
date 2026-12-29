@@ -138,6 +138,7 @@ public sealed partial class InstanceSessionPoe2
         public int ColdGain { get; init; }
         // The aftershocks Seismic Cry adds to a slam, and how much more all of its aftershocks deal, percent.
         public (int Count, int More) Aftershocks { get; init; }
+        public int? TimedSlamChance { get; init; }
 
         // The blade it is, made from an extracted Impale (InstanceSessionPoe2.MaligarosExtraction.cs).
         public ImpaleBlade? Blade { get; init; }
@@ -352,6 +353,11 @@ public sealed partial class InstanceSessionPoe2
         _ => Poe2DamageType.Physical,
     };
 
+    // Snapshot both effects before either ailment is applied. The target and the supported hit can belong to a minion too.
+    private (double Poison, double Bleed) AdmixtureOn(SkillModifiers mods, int i, double now) =>
+        (mods.PoisonVsBleeding != 1 && HasBuff(MonsterId(i), "bleeding", now) ? mods.PoisonVsBleeding : 1,
+         mods.BleedVsPoisoned != 1 && HasBuff(MonsterId(i), "poison", now) ? mods.BleedVsPoisoned : 1);
+
     // Poison (of a hit's physical and chaos damage) and bleeding (of its physical damage): the chance is the skill's, the
     // supports' and the player's; the amounts are GameConstants' (Poe2AilmentConstants).
     private IEnumerable<byte[]> ApplyPoisonAndBleeding(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
@@ -371,6 +377,9 @@ public sealed partial class InstanceSessionPoe2
         double Applied(AilmentPoe2 a) => Math.Max(0, 1 + Poe2HitStats.AilmentIncrease(a, increase, mods.SkillTypes.Contains("Projectile")) / 100.0);
         // "Ambushing Hits inflict Poison": as global_poison_on_hit does (0x1427f0c80).
         Func<string, bool> poison = _hitBy is null && Ambushes(skillId) && BagStat("poison_on_ambushing_hit") != 0 ? f => f == "global_poison_on_hit" || flag(f) : flag;
+        var more = AdmixtureOn(mods, i, now);
+        venom *= more.Poison;
+        wound *= more.Bleed;
         if (venom > 0 && !PoisonBarred(i, now) && PoisonChance(stat, poison, mods, attack, now, i) is var poisons && poisons >= 0)
         {
             if (Rolled(poisons / 100))

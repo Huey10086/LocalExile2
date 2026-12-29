@@ -223,14 +223,16 @@ public sealed partial class InstanceSessionPoe2
         List<byte[]> sent = [.. ApplyBuff(MonsterId(i), Poe2ModHelper.RegenBuff, seconds, now, sourceId: owner)];
         IEnumerable<byte[]> Step(double t)
         {
-            if (!MonsterAlive(i) || !HasBuff(MonsterId(i), Poe2ModHelper.RegenBuff, t))
+            if (!MonsterAlive(i) || _neverRecovers.Contains(i) || !HasBuff(MonsterId(i), Poe2ModHelper.RegenBuff, t))
             {
                 _regains.Remove(i);
                 return [];
             }
             Schedule(t + RegainStep, Step);
-            int most = (int)_monsters[i].Object.Life, was = _monsterLife[i];
-            _monsterLife[i] = Math.Min(most, was + (int)Math.Round(most * _regains[i] / 100.0 / 60 * RegainStep));
+            // The same restrictions as MonsterRegenTick, including debuffs applied after the pulse.
+            int most = SpellMaximumLife(i), was = _monsterLife[i];
+            double gained = most * (double)_regains[i] / 100 / 60 * RegainStep * RegenerationFactor(i, t);
+            _monsterLife[i] = (int)Math.Min(most, was + Math.Round(gained));
             return _monsterLife[i] == was ? [] : [InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i])];
         }
         if (!running) Schedule(now + RegainStep / 2, Step);

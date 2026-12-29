@@ -94,24 +94,33 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
+    private void ForgetFightHealing(int i)
+    {
+        _monsterRegenFraction.Remove(i);
+        if (_monsterHealing.Count > 0)
+            foreach (var key in _monsterHealing.Keys.Where(k => k.Monster == i).ToList()) _monsterHealing.Remove(key);
+    }
+
     private IEnumerable<byte[]> CureMonster(int i, string ailment, double now)
     {
-        if (ailment == "ignited") EndFlammability(i);
-        if (!HasBuff(MonsterId(i), ailment, now)) return [];
-        var a = SpellAilmentOf(i);
+        // A missing buff icon does not mean the monster is free of the ailment.
+        _spellAilments.TryGetValue(i, out var a);
         switch (ailment)
         {
-            case "ignited": _spellDots.RemoveAll(d => d.Monster == i && d.Key == "ignite"); break;
-            case "chilled": a.ChillUntil = now; break;
-            case "shocked": a.ShockUntil = now; a.Shocks.Clear(); break;
-            case "frozen":
+            case "ignited":
+                if (a is not null) EndFlammability(i);
+                _spellDots.RemoveAll(d => d.Monster == i && d.Key == "ignite");
+                break;
+            case "chilled" when a is not null: a.ChillUntil = a.SecondChillUntil = now; break;
+            case "shocked" when a is not null: a.ShockUntil = now; a.Shocks.Clear(); break;
+            case "frozen" when a is not null && a.FrozenUntil > now:
                 var s = _monsterStates[i];
                 if (s.FreeAt == a.FrozenUntil) s.FreeAt = now;
                 if (s.NextDecision == a.FrozenUntil) s.NextDecision = now;
                 a.FrozenUntil = now;
                 break;
         }
-        return HideBuff(MonsterId(i), ailment, now);
+        return HasBuff(MonsterId(i), ailment, now) ? HideBuff(MonsterId(i), ailment, now) : [];
     }
 
     // Whom the i-th monster's healing move is for: the ally in its range that has the smallest share of its life, itself too

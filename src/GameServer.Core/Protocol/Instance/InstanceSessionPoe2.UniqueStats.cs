@@ -131,7 +131,9 @@ public sealed partial class InstanceSessionPoe2
 
     private int ItemsWithResistance(string type) => ActiveRows.Count(row => !UnmetRows().Contains(row) && Equipment[row].Items.FirstOrDefault() is { } worn
         && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } of
-        && Poe2ItemProperties.Stats(worn.Item, of, _modTable, Poe2Uniques.Current).Any(s => s.Item1.Contains(type) && s.Item1.Contains("resistance_%") && !s.Item1.Contains("penetrat")));
+        && Poe2ItemProperties.Stats(worn.Item, of, _modTable, Poe2Uniques.Current).Any(s =>
+            s.Item2 != 0 && (s.Item1 == "base_resist_all_elements_%" ||
+                s.Item1.Contains(type) && s.Item1.Contains("resistance_%") && !s.Item1.Contains("penetrat"))));
 
     private (int Armour, int Evasion, int EnergyShield) WornDefences(byte row) =>
         !UnmetRows().Contains(row) && Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type

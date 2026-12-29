@@ -774,6 +774,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // Nor does the clip it is in move it on from where it was (InstanceSessionPoe2.ClipMoves.cs).
         (_monsterStates[i].ClipMove, _monsterStates[i].ClipMovedFrom) = (null, null);
+        ForgetFightHealing(i);
         _spellDots.RemoveAll(d => d.Monster == i);
         _decay.Remove(i);        // told by the damage over time's next tick (ShowDecay)
         _debuffs.Remove(i);

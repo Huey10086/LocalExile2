@@ -37,6 +37,64 @@ public class InstanceFlasksPoe2Tests
 
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(18, 18)]
+    [InlineData(99, 60)]
+    public void Legacy_flask_charges_survive_item_rebuild_and_relogin(int stored, int expected)
+    {
+        var json = $$"""
+            [{"InventoryId":12,"X":0,"Y":0,"TypeHash":2593649162,"Stack":1,"FlaskCharges":{{stored}}},
+             {"InventoryId":12,"X":1,"Y":0,"TypeHash":2132925928,"Stack":1},
+             {"InventoryId":1,"X":0,"Y":0,"TypeHash":2593649162,"Stack":1,"FlaskCharges":11}]
+            """;
+        for (int i = 0; i < 2; i++)
+        {
+            var session = InWorld(items: System.Text.Json.JsonSerializer.Deserialize<SavedItem[]>(json), startingFlasks: false);
+            Assert.Equal(expected, session.Flasks.Single(f => f.X == 0).Item.Charges);
+            Assert.Equal(60, session.Flasks.Single(f => f.X == 1).Item.Charges);
+            Assert.Equal(11, Assert.Single(session.MainInventory).Item.Charges);
+            json = System.Text.Json.JsonSerializer.Serialize(session.SavedItems);
+        }
+    }
+
+    [Fact]
+    public void A_flask_missing_its_charge_table_stays_in_the_save_until_the_table_returns()
+    {
+        var saved = new SavedItem(FlaskBar, 0, 0, LifeFlask.Hash, 1, FlaskCharges: 17);
+        var partial = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48),
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [LifeFlask.Id] = LifeFlask with { Flask = null } },
+            items: [saved]);
+        Assert.Empty(partial.Flasks);
+        Assert.Equal(saved, Assert.Single(partial.SavedItems));
+        Assert.Equal(17, Assert.Single(InWorld(items: partial.SavedItems).Flasks).Item.Charges);
+    }
+
+    [Fact]
+    public void A_used_flask_keeps_the_remaining_charges()
+    {
+        var s = InWorld();
+        s.Handle(Use(FlaskBar, s.Flasks[0].Id), 0);
+        Assert.Equal(50, InWorld(items: s.SavedItems).Flasks.Single(f => f.X == 0).Item.Charges);
+    }
+
+    [Fact]
+    public void An_unchanged_flask_bar_does_not_write_and_multiple_uses_flush_one_snapshot()
+    {
+        var saves = new List<IReadOnlyList<SavedItem>>();
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: WarriorSkills),
+            itemTypes: Types, startingFlasks: true, onItems: saves.Add);
+        s.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        s.FlushFlaskCharges();
+        Assert.Empty(saves);
+        s.Handle(Use(FlaskBar, s.Flasks[0].Id), 0);
+        s.Handle(Use(FlaskBar, s.Flasks[0].Id), 1);
+        Assert.Empty(saves);
+        s.FlushFlaskCharges();
+        s.FlushFlaskCharges();
+        Assert.Equal(40, InWorld(items: Assert.Single(saves)).Flasks.Single(f => f.X == 0).Item.Charges);
+    }
+
     [Fact]
     public void The_use_request_is_read()
     {

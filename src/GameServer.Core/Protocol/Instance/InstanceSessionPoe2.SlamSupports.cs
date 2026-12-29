@@ -130,7 +130,8 @@ public sealed partial class InstanceSessionPoe2
         double radius = Math.Max(0, hit.Radius - AreaSlack);
         double delay = (use.Value(0, "aftershock_delay_ms") is > 0 and var own ? own : AftershockDelayMs) / 1000.0;
         if (use.Stages > 0) delay = use.Value(1, "aftershock_delay_ms") / 1000.0;
-        for (int n = Aftershocks(m.Stat("slam_aftershock_chance_%") + use.Value(0, "slam_aftershock_chance_%") + EmpoweredAftershock(use), use.Sequence, PlayerId) + use.Aftershocks.Count + (use.Stages ?? 0) + SprintAftershocks(use, now); n > 0; n--)
+        int chance = use.TimedSlamChance ?? (m.Stat("slam_aftershock_chance_%") + use.Value(0, "slam_aftershock_chance_%"));
+        for (int n = Aftershocks(chance + EmpoweredAftershock(use), use.Sequence, PlayerId) + use.Aftershocks.Count + (use.Stages ?? 0) + SprintAftershocks(use, now); n > 0; n--)
             ScheduleAftershock(use, use.Stages > 0 ? hit with { Radius = ChargedAftershock(use, n - 1) + AreaSlack } : hit, hit.Centre, now + n * delay);
         // Jagged Ground: "Supported Skills create Jagged Ground lasting {1} seconds when consuming an Endurance Charge", where the
         // slam lands and as wide as it (inferred, as the aftershocks' is).

@@ -185,6 +185,22 @@ public class MetaTotemsPoe2Tests(Xunit.Abstractions.ITestOutputHelper output) : 
 
     [Fact]
     [Trait("Confirms", Warrior)]
+    public void Ancestral_Warrior_Earthquake_erupts_once_without_paying_for_a_second_slam()
+    {
+        if (!Ready) return;
+        var s = Totem(Warrior, 1, "EarthquakePlayer", Mace);
+        _ = s.GainCharges(ChargeTypePoe2.Endurance, 3, 1).Count();
+        var (_, _, _, hits, at) = Stands(s, 1.1, each: () =>
+        {
+            if (s.MonsterLife(0) < 100_000_000) WornStats.Set(s, "_playerMana", 0);
+        });
+        Assert.Equal(2, hits.Count);
+        Assert.InRange(at[1] - at[0], 3.98, 4.05);
+        Assert.True(hits[1] > hits[0] * 2);
+    }
+
+    [Fact]
+    [Trait("Confirms", Warrior)]
     public void No_more_than_ten_Ancestral_Warrior_Totems_stand()
     {
         if (!Ready) return;

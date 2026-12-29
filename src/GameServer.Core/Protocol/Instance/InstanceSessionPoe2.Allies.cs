@@ -249,13 +249,14 @@ public sealed partial class InstanceSessionPoe2
         if (own <= 0) return 1;
         var supports = HitSupports(m);
         if (supports?.CannotCrit == true) return 1;
+        var blindside = BlindsideOn(supports, i, now);
         var (often, hard) = PerAttackCritical(m, now);
-        double chance = own / 100.0 * Math.Max(0, 1 + (OwnStat(m, "minion_critical_strike_chance_+%") + AllyStat(m, "critical_strike_chance_+%", now) + SquireStat(m, "critical_strike_chance_+%") + (supports?.CriticalChanceIncrease ?? 0) + often) / 100.0)
-            * (supports?.CriticalChanceMore ?? 1)
+        double chance = own / 100.0 * Math.Max(0, 1 + (OwnStat(m, "minion_critical_strike_chance_+%") + AllyStat(m, "critical_strike_chance_+%", now) + SquireStat(m, "critical_strike_chance_+%") + (supports?.CriticalChanceIncrease ?? 0) + LeverageOn(supports, i, now) + often) / 100.0)
+            * (supports?.CriticalChanceMore ?? 1) * blindside.Chance
             + MonsterCriticalWeakness(i, now);
         int bonus = Poe2OffenceCalc.CriticalBonus(Poe2CombatRules.PlayerMinionCriticalBonus, 0,
             OwnStat(m, "minion_critical_strike_multiplier_+") + AllyStat(m, "base_critical_strike_multiplier_+", now) + SquireStat(m, "base_critical_strike_multiplier_+") + (supports?.Stat("base_critical_strike_multiplier_+") ?? 0) + ownBonus + hard, 0);
-        bonus = CriticalBonusOn(i, bonus);
+        bonus = CriticalBonusOn(i, (int)Math.Round(bonus * blindside.Bonus, MidpointRounding.AwayFromZero));
         bool critical = CombatRandom.NextDouble() * 100 < chance;
         measure?.Emit("monster_critical", now, m.Id, MonsterId(i), new { chance_percent = chance, bonus, critical }, m.SkillId);
         if (critical) { m.CriticalAt = now; MinionCritical(m, i, now); }

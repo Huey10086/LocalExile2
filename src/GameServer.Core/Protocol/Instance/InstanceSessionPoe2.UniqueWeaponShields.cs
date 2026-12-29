@@ -19,6 +19,7 @@ public sealed partial class InstanceSessionPoe2
     public const int ChallengePower = 5;
     private const double ChallengeEvery = 2;    // "no more than once every 2 seconds"
 
+    private double _bastionAt = double.NegativeInfinity;
     private double _windowAt = double.NegativeInfinity, _challengedAt = double.NegativeInfinity;
     private readonly HashSet<int> _challenged = [];
     private int _boasts;
@@ -49,7 +50,17 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> RaisedShieldTick(IReadOnlyDictionary<string, int> s, double now)
     {
-        if (_block is not { } block || now - _windowAt < WindowEvery || S(s, "unique_shield_window_of_paradise_apply_elemental_exposure_while_raised") == 0) yield break;
+        if (_block is not { } block) yield break;
+        // Bastion of Light and Window of Paradise can be active at the same time.
+        if (RaiseShieldHeld && ShieldUp(now) && now - _bastionAt >= 0.25
+            && S(s, "inflict_blind_on_enemies_within_x_meters_while_shield_is_raised") is > 0 and var metres)
+        {
+            _bastionAt = now;
+            foreach (int i in BeforeTheShield(block, metres * 10, now))
+                if (MonsterTargetable(i, now))
+                    foreach (var m in BlindMonster(i, now, block.SkillId)) yield return m;
+        }
+        if (now - _windowAt < WindowEvery || S(s, "unique_shield_window_of_paradise_apply_elemental_exposure_while_raised") == 0) yield break;
         _windowAt = now;
         foreach (int i in BeforeTheShield(block, WindowUnits, now)) foreach (var m in ExposeMonster(i, ExposureSeconds, now)) yield return m;
     }

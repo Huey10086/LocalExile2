@@ -153,11 +153,11 @@ public static class TrapsPoe2
 public sealed partial class InstanceSessionPoe2
 {
     // Planned: Calculated Traps, which no enemy sets off. EndsAfter: Delayed Reaction, the seconds after it is armed at which it goes off by
-    // itself; an enemy sets such a one off only the moment it is armed. Waits: Controlled Hazard. Rearm: the chance left, in percent.
+    // itself; an enemy sets such a one off only the moment it is armed. ArmDelay includes Controlled Hazard. Rearm: the chance left, in percent.
     private sealed record Trap(uint SkillId, TrapsPoe2.Detonation Detonation, (int X, int Y) Cell, double ArmedAt, bool Planned)
     {
         public double EndsAfter { get; init; }
-        public double Waits { get; init; }
+        public double ArmDelay { get; init; }
         public int Rearm { get; init; }
         public double RearmSeconds { get; init; }
         public uint Rearmed { get; init; }
@@ -218,11 +218,14 @@ public sealed partial class InstanceSessionPoe2
         {
             var m = skill == use.SkillId ? use.Modifiers : GemModifiers(skill);   // Weaver's Trap throws others with their own supports
             // "Hazards cannot be triggered for {0} seconds after being created": on top of the arming (0x141ed1980).
-            double waits = m.Stat("hazards_cant_trigger_x_seconds_after_creation");
-            _traps.Add(new(skill, detonation, cell, t + TrapsPoe2.FlightSeconds(Distance(from, cell)) + TrapsPoe2.ArmingSeconds + waits,
+            const string arming = "trap_arming_duration_+%";
+            int change = m.Stat(arming) + (Poe2PassiveStats.Enabled ? PassiveStatBag().GetValueOrDefault(arming) : 0);
+            double delay = TrapsPoe2.ArmingSeconds * Math.Max(0, 1 + change / 100.0)
+                + m.Stat("hazards_cant_trigger_x_seconds_after_creation");
+            _traps.Add(new(skill, detonation, cell, t + TrapsPoe2.FlightSeconds(Distance(from, cell)) + delay,
                 m.Stat("support_planned_trap_cannot_be_triggered_by_enemies") != 0)
             {
-                Waits = waits, Sequence = use.Sequence,
+                ArmDelay = delay, Sequence = use.Sequence,
                 Detection = TrapsPoe2.DetectionOf(m.Stat("trap_detonation_radius_+%") + PassiveStatBag().GetValueOrDefault("trap_detonation_radius_+%")),
                 LandsAt = t + TrapsPoe2.FlightSeconds(Distance(from, cell)), Legs = m.Stat("traps_have_legs") != 0 ? (cell.X, cell.Y) : null,
                 EndsAfter = m.Stat("hazards_trigger_at_end_of_duration_instead") != 0
@@ -348,7 +351,7 @@ public sealed partial class InstanceSessionPoe2
         if (at < 0) return;
         _hazardsTriggered.Add(now);
         if (trap.Rearm <= 0 || trap.Rearm < 100 && new Poe2TinyMt(trap.Sequence, 0, PlayerId, trap.Rearmed, 0, 0, 0, 0).Range(0, 99) >= trap.Rearm) _traps.RemoveAt(at);
-        else _traps[at] = trap with { ArmedAt = now + trap.RearmSeconds + TrapsPoe2.ArmingSeconds + trap.Waits, Rearm = trap.Rearm - 100, Rearmed = trap.Rearmed + 1, Checked = false };
+        else _traps[at] = trap with { ArmedAt = now + trap.RearmSeconds + trap.ArmDelay, Rearm = trap.Rearm - 100, Rearmed = trap.Rearmed + 1, Checked = false };
     }
 
     private IEnumerable<byte[]> BurstBomb(TrapBomb bomb, double now) => AttackArea(bomb.Use, 1, bomb.Cell, SetRadius(bomb.Use, 1), now);
