@@ -2422,7 +2422,11 @@ Missing: the bear's clip times (`metadata/characters/timelines/uniques/vesselofw
     invisible monster whose creation draws it; the server creates it at the move's contact, lets it stand, then glides it (S→C 0x1e0), and the hit goes where it is, once for
     each move. The Vaal statue and its map copies, Mektul, Jamanra, Phanos, Nero, Caelus, the Vermin Lord, Siro, and the maps' blood pool, snowball and sand
     tornado. Inferred: what the columns of MoveDaemon mean (from the rows that mirror each other). Ours: how wide a beam strikes, six marks for the
-    statue's three attacks that have no daemon (wall to ball, triangle slam, snake barrage), one hit for a whole barrage. Caelus' sword and the vomit only show.
+    statue's three attacks that have no daemon (wall to ball, triangle slam, snake barrage), one hit for a whole barrage. The vomit only shows.
+    Caelus' sword strikes by the one skill of its own monster (`GAImperialGraveyardKnightTrackingSwordSlash`): GeometryAttack row 1391, a rectangle 5 cells ahead and 2 wide, with
+    that monster's attack (67 % damage) and no more often than its attack time (1.5 s, MonsterVarieties). MoveDaemon row 5: 50 cells a second for 300 cells, so 6 s. Inferred: that it
+    turns after the player by the row's 0.05, although the switch beside that number (`_31`) is off (no other row with one daemon has the number without it). Ours: at a wall it is over,
+    and after his death it goes on for at most one step (0.33 s) without striking.
     One with a body of its own (Jamanra's ball) rises first (its type's Emerge) when that fits before it moves, and its state `move_daemon` is 1 on its way
     (its type's .ot plays the loop by it). The scripts keep the daemons back when they are made, and each travel
     with a seed makes a new area, whatever the seed (seen on 2026-12-27: 62 adds kept back instead of 61, the ball created twice).

@@ -8438,8 +8438,8 @@
     "test": "BossesAct5FightsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct5FightsPoe2Tests.Caelus_s_sword_turns_after_a_walking_player, Caelus_s_sword_strikes_no_more_often_than_its_attack_time_and_is_gone_at_its_end, Caelus_s_sword_is_gone_with_him_and_strikes_no_more (his death, a reset) and Caelus_s_sword_has_the_numbers_of_the_data passed. That it turns is inferred from its name and its row. Not seen in the real client."
   },
   {
     "id": "BOSS-56",
