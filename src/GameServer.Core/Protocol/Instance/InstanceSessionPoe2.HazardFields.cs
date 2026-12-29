@@ -8,7 +8,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// Grasp (breach hands). Each hazard is a clone of the skill's action, which the client makes and draws itself; the server keeps the same
 /// places and times by the same rolls. A hazard is armed a moment after it is there, and its duration runs from then on, anew after each time
 /// it rearms. None of the four has a fuse.
-/// Not seen in a real client yet. Inferred: a spore cloud over another one of the same skill deals its damage once; "increased Hazard Duration" lengthens all four.
+/// Seen in a real client (1.0.1, 2026-12-29): the spears, 18 of 18 on these cells in the open for both skills, once the record counts them
+/// (Poe2SkillRecordStats.SpearStats); its rings come up later than here. The other two are not seen. Inferred: a spore cloud over another one of the same skill deals its damage once; "increased Hazard Duration" lengthens all four.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {

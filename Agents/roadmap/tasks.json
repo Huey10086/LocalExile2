@@ -8820,8 +8820,8 @@
     "test": "HazardFieldsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on PoE2 1.0.1 (build 27643583), 2026-12-28 and 29, level 1 gems. On main 1b5ccd15 the client drew no spear for Spearfield or Bonespear Field in 51 uses, in the open or beside a wall: the skill's record lacked spear_wall_num_spears, the limit, the duration and the spear's own radius. With them sent, one use of each in the open drew 18 of 18 spears on the server's cells. The wall was not repeated with the fix. HazardFieldsPoe2Tests.The_record_tells_the_client_of_the_spears passed. See 'Hazard skills' in Agents/docs/poe2-gem-mechanics.md."
   },
   {
     "id": "SKILL-36",

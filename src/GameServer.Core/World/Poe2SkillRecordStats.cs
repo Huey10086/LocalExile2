@@ -430,6 +430,18 @@ public static class Poe2SkillRecordStats
     public static bool SharedActionStatsEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SHARED_ACTION_STATS") != "0";
 
     /// <summary>
+    /// What the action of Spearfield and Bonespear Field reads beside its area (client keys of 1.0.0), which the generated table lacks: how many
+    /// spears a use makes (0x141e8cd00 on build 27643583: a seventh of it, rounded up, in each ring), how many stay (0x141e8da30: at 0 the client
+    /// keeps the newest), how long one lasts (0x141ee0510: at 0 it never ends) and its own radius. Without the first the client drew no spear, live 2026-12-28.
+    /// A spear is a clone with the second set, which ignores the spacing: its list says 0 spears (<see cref="Poe2FurtherSetStats"/>), or each would lay its own.
+    /// </summary>
+    private static readonly (string Name, uint Key)[] SpearStats =
+    [
+        ("spear_wall_num_spears", 0x44ea), ("spear_wall_maximum_active_spears", 0x3388), ("bonespear_field_maximum_active_spears", 0x3389),
+        ("skill_effect_duration", 0x160), ("active_skill_base_secondary_area_of_effect_radius", 0x42b8), ("active_skill_secondary_area_of_effect_radius", 0x42b9),
+    ];
+
+    /// <summary>
     /// What the skill's action class reads (<see cref="Poe2ActionStatReads100"/>): the main set's own stats and flags, and the
     /// finals of them as the client's calculators make them: the radii (0x142738930), the durations (0x14272e9a0, 0x14272ef40),
     /// the longest wall (0x14277c4d0), the fuse, the most stages (0x1427cd070-0x1427cd350: at least 1), the limits (0x142761a50:
@@ -457,6 +469,9 @@ public static class Poe2SkillRecordStats
         var flags = effect.Sets is [var set, ..] ? set.Flags : [];
         foreach (string name in names)
             if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value) yield return (Protocol.Poe2Build.Stat(Poe2ActionStatReads100.Keys[name]), value);
+        if (!own.ContainsKey("spear_wall_cm_per_spear")) yield break;
+        foreach (var (name, key) in SpearStats)
+            if (Final(name, own, flags, stat, area, lasts, limitAdded) is not 0 and var value) yield return (Protocol.Poe2Build.Stat(key), value);
     }
 
     /// <summary>Whether a grenade's record says when it goes off (<c>grenade_fuse_duration</c>): env <c>Game_POE2_GRENADE_FUSE</c>, on
@@ -484,6 +499,10 @@ public static class Poe2SkillRecordStats
             "virtual_projectiles_cannot_chain" => Flag("base_projectiles_cannot_chain"),
             "virtual_projectiles_cannot_pierce" => Flag("cannot_pierce"),
             "virtual_always_pierce" => Flag("always_pierce"),
+            // 0x14280e1f0 on build 27643583, in whole numbers; none for a set without the spacing.
+            "spear_wall_num_spears" => own.GetValueOrDefault("spear_wall_cm_per_spear") is > 0 and var cm
+                ? Protocol.Instance.SkillModifiers.Radius(own.GetValueOrDefault("active_skill_base_area_of_effect_radius"), area) * 10 / cm : 0,
+            "spear_wall_maximum_active_spears" or "bonespear_field_maximum_active_spears" => Limit(name),
             "galvanic_field_beam_delay_ms" => (int)(own.GetValueOrDefault("base_galvanic_field_beam_delay_ms") / (1 + stat("galvanic_field_beam_frequency_+%") / 100f)),
             "virtual_galvanic_field_maximum_number_of_spheres" => Limit("galvanic_field_maximum_number_of_spheres"),   // 0x142760bb0
             "solar_orb_pulse_frequency_ms" => own.GetValueOrDefault("solar_orb_base_pulse_frequency_ms"),
