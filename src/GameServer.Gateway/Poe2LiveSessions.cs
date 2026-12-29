@@ -28,4 +28,10 @@ internal sealed class Poe2LiveSessions
         lock (_sessions)
             if (ReferenceEquals(_sessions.GetValueOrDefault(session.Character), session)) _sessions.Remove(session.Character);
     }
+
+    public bool IsOnline(string character)
+    {
+        if (string.IsNullOrWhiteSpace(character)) return false;
+        lock (_sessions) return _sessions.ContainsKey(character);
+    }
 }

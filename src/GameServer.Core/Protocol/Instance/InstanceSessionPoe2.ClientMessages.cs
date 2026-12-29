@@ -23,6 +23,10 @@ public sealed partial class InstanceSessionPoe2
     public Action? OnHardcoreDeath { get; set; }
     private bool _hardcoreDead;
 
+    /// <summary>Set by the Gateway (Poe2LiveSessions.IsOnline) to check whether an invited character is
+    /// currently online in the world (PARTY-02).</summary>
+    public Func<string, bool>? IsCharacterOnline { get; set; }
+
     /// <summary>Called with each error the client reports (C→S 0x31e, "Buffer Underflow" when a server message ran short).
     /// The Gateway logs them; a report says some S→C message the client just read does not match its reader.</summary>
     public Action<string>? ClientErrorLog { get; set; }
@@ -69,6 +73,17 @@ public sealed partial class InstanceSessionPoe2
         if (HandleStashSettings(message, now) is { } stashSettings) return stashSettings;
         // The held item dropped (0x2b) or destroyed (/destroy, 0x17): InstanceSessionPoe2.Drop.cs.
         if (HandleDrop(message, now) is { } dropped) return dropped;
+        // PartyInvite (0x00b6, wire 0x00c3 on 1.0.1): refuse unknown, offline or own character names without creating a party (PARTY-02).
+        if (Poe2ClientMessages.ReadPartyInvite(message) is { } invitee)
+        {
+            string name = invitee.Trim();
+            if (string.IsNullOrEmpty(name)) return [InstanceShopPoe2.ChatLine("Party: no character name given.")];
+            if (string.Equals(name, _player.Name, StringComparison.OrdinalIgnoreCase))
+                return [InstanceShopPoe2.ChatLine("Party: you cannot invite yourself.")];
+            if (IsCharacterOnline?.Invoke(name) != true)
+                return [InstanceShopPoe2.ChatLine($"Party: {name} is not online.")];
+            return [];
+        }
         // The Merchant panel's request (TRADE-08); its Earnings withdrawal (0x2e4) moves nothing: no balance is kept there.
         if (InWorld && InstanceAsyncTradePoe2.IsHistoryRequest(message)) return [SalesHistory()];
         // The others this wave frames (chat channel joins, the input mode, target lock, the tutorial panel, settings, the

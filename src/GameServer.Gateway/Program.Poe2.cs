@@ -597,6 +597,7 @@ partial class Program
                 };
                 if (Poe2HardcoreDeathsOn && ticket.Hardcore) session.OnHardcoreDeath = () => SavePoe2HardcoreDeath(remote, inventorySaves, ticket.Character);
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
+                session.IsCharacterOnline = Poe2Live.IsOnline;
                 session.WaitForClient = true;
                 var groundVisit = new Poe2InstanceItems.Visit($"{instanceKey}|{ticket.MemoryKey}", session.TakeGroundItems, inventorySaves.Drain);
                 leaveInstance = saved =>

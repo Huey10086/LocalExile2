@@ -132,6 +132,73 @@ public class Poe2GatewaySessionsTests
     }
 
     [Fact]
+    public void Party_invite_refuses_unknown_offline_and_own_names_without_closing_or_messaging_others()
+    {
+        var live = new Poe2LiveSessions();
+        bool aliceClosed = false, bobClosed = false;
+        var aliceLive = live.Enter("Alice", 1, () => aliceClosed = true);
+        var bobLive = live.Enter("Bob", 2, () => bobClosed = true);
+        var offlineLive = live.Enter("OfflineChar", 3, () => { });
+        live.Leave(offlineLive);
+
+        Assert.True(live.IsOnline("Alice"));
+        Assert.True(live.IsOnline("bob"));
+        Assert.False(live.IsOnline("OfflineChar"));
+        Assert.False(live.IsOnline("NoSuchPlayer"));
+
+        var alice = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 58, Name: "Alice"), walkSpeed: 10)
+        {
+            IsCharacterOnline = live.IsOnline,
+        };
+        var bob = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, Life: 58, Name: "Bob"), walkSpeed: 10)
+        {
+            IsCharacterOnline = live.IsOnline,
+        };
+        byte[] areaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+        alice.Handle(areaGenerated, 0);
+        bob.Handle(areaGenerated, 0);
+
+        static byte[] Invite(string name) =>
+            new LoginWriter().U16(Poe2ClientMessages.PartyInviteId).U8(0).WStr(name).ToArray();
+
+        static string ReadChat(byte[] m)
+        {
+            var r = new LoginReader(m);
+            Assert.Equal(InstanceShopPoe2.ChatLineId, r.U16());
+            r.U8();
+            r.WStr();
+            return r.WStr();
+        }
+
+        // Unknown name -> exactly one refusal chat line, connection stays open, Bob receives nothing.
+        var unknownReply = alice.Handle(Invite("NoSuchPlayer"), 1);
+        Assert.Contains("NoSuchPlayer", ReadChat(Assert.Single(unknownReply)));
+        Assert.False(alice.ExitRequested);
+        Assert.False(aliceClosed);
+        Assert.False(bobClosed);
+        Assert.Empty(bob.Tick(1));
+
+        // Offline character -> exactly one refusal chat line, connection stays open, Bob receives nothing.
+        var offlineReply = alice.Handle(Invite("OfflineChar"), 2);
+        Assert.Contains("OfflineChar", ReadChat(Assert.Single(offlineReply)));
+        Assert.False(alice.ExitRequested);
+        Assert.False(aliceClosed);
+        Assert.False(bobClosed);
+        Assert.Empty(bob.Tick(2));
+
+        // Sender's own name (case-insensitive) -> exactly one refusal chat line, connection stays open, Bob receives nothing.
+        var selfReply = alice.Handle(Invite("alice"), 3);
+        Assert.Contains("yourself", ReadChat(Assert.Single(selfReply)));
+        Assert.False(alice.ExitRequested);
+        Assert.False(aliceClosed);
+        Assert.False(bobClosed);
+        Assert.Empty(bob.Tick(3));
+
+        live.Leave(aliceLive);
+        live.Leave(bobLive);
+    }
+
+    [Fact]
     public async Task Two_characters_of_one_league_share_the_same_town_instance_while_another_league_gets_its_own()
     {
         string folder = Path.Combine(Path.GetTempPath(), $"party04-{Guid.NewGuid():N}");
