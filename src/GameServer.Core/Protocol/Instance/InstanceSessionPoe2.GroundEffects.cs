@@ -269,6 +269,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, bool pastShield = false, int chaos = 0, double elemental = 0, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         if (_playerLife <= 0 || damage <= 0 || InScene(now) || CannotBeDamaged) yield break;   // a Divine Shrine and a scene: no damage over time
+        if (TrialRoutesOn && TrialChallengesOn && (SekhemasChoosing || SekhemasImmune(now))) yield break;
         (damage, chaos) = HeartstopperTakes(damage, chaos, now);
         if (damage <= 0) yield break;
         using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
@@ -286,9 +287,19 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
             foreach (var m in ShieldDepleted(now)) yield return m;
         }
-        if (toLife == 0 || LifeHeld) yield break;
-        foreach (var m in WardTakes(ref toLife, now)) yield return m;
-        toLife = Undying(toLife + PlayerBloodLoss(toLife), now);
+        bool reachedLife = toLife != 0 && !LifeHeld;
+        if (reachedLife)
+        {
+            foreach (var m in WardTakes(ref toLife, now)) yield return m;
+            toLife = Undying(toLife + PlayerBloodLoss(toLife), now);
+        }
+        if (TrialRoutesOn && TrialChallengesOn)
+        {
+            if (_chaosRun is not null && reachedLife && toLife >= _playerLife)
+                foreach (var m in FailChaosTrial()) yield return m;
+            foreach (var m in ResolveSekhemasDamage(damage, reachedLife ? toLife : 0, now, overTime: true)) yield return m;
+        }
+        if (!reachedLife) yield break;
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - toLife);
         LostLife(before - _playerLife);

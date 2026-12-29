@@ -106,7 +106,8 @@ public sealed partial class InstanceSessionPoe2
 
     // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player. Without StunMessages only a hit while
     // sprinting stuns it (InstanceSessionPoe2.SprintFall.cs).
-    private bool PlayerStunBlocks(double now) => PlayerHeldAt(now);
+    private bool PlayerStunBlocks(double now) =>
+        PlayerHeldAt(now) || _sekhemas is { } run && now < run.PetrifiedUntil;
     private bool PlayerHeldAt(double now) => _playerPoise.Stunned(now) || PlayerFrozen(now) || InScene(now);
 
     // A stun or a freeze holds the player's walk until `until`, its direction kept: InterruptActionsForDuration

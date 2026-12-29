@@ -381,6 +381,8 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0)
         {
             bool first = !_playerDeathSeen;
+            if (first && TrialRoutesOn)
+                foreach (var m in FailTrialRoute()) yield return m;
             if (first) OnPlayerDeath();
             _playerDeathSeen = true;
             _stunnedBy.Clear();

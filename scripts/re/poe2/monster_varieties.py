@@ -89,6 +89,10 @@ TRIALS = ["Metadata/Monsters/LeagueAncestral/Standalone" + t for t in (
     "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderSoldier_ChurchAmbush",
     "Metadata/Monsters/TwilightOrderSoldiers/TwilightOrderOfficer_ChurchAmbush",
     "Metadata/Monsters/TwilightOrderSorceror/TwilightOrderSorcererChurchAmbush"]
+# The local Sekhemas room plan uses explicit placements. Campaign packs never select these five guards.
+SEKHEMAS_GUARDS = ["Metadata/Monsters/" + kind + "SanctumTrial" for kind in (
+    "DemonSpiders/MeleeSpider", "SerpentClanMonster/SerpentClan1", "RisenArbalest",
+    "SaltGolem/SaltGolemNoEmerge", "SerpentClanMonster/SerpentClanCaster")]
 # The rares a room places by a named point, "rare:", "rare-" or "rarenoname:" and the variety's Id, and the Feral Mutt of the
 # Ogham Farmlands' dog encounter (Poe2ArenaTests.cs). In no pack. A list: finding them reads every .arm of Metadata/Terrain.
 NAMED_RARES_ACT1 = ["Metadata/Monsters/" + t for t in (
@@ -627,7 +631,7 @@ def main():
     area_packs = strongbox_packs() if strongbox else packs(areas, links)
     in_areas = {variety for rows in area_packs.values() for r in rows for variety in members(r)} | (set() if strongbox else bosses(areas))
     placed = sorted(in_areas if strongbox else in_areas | set(NAMED_RARES_MAPS) if endgame else placed | in_areas | ROOM_CORPSES | ROOMS_ACT1 | set(MINIONS) | set(boss_varieties()) | boss_adds() | mod_helpers()
-                    | set(NAMED_RARES_ACT1) | set(TRIALS + NAMED_RARES_LATER if later else ())
+                    | set(NAMED_RARES_ACT1) | set(TRIALS + SEKHEMAS_GUARDS + NAMED_RARES_LATER if later else ())
                     | ({"Metadata/Monsters/" + n for n in FIGHTERS} if later else set()))
     table = varieties()
     wanted = [t for t in placed if t in table]

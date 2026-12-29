@@ -131,7 +131,12 @@ public sealed record Character(
     byte WeaponSet = 0, IReadOnlyList<SavedCosmeticPoe2>? Poe2Cosmetics = null,
     IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null, SavedAtlasPoe2? Poe2Atlas = null,
     IReadOnlyList<SavedGem>? SkillGems = null, SavedAreaPoe2? Poe2LastArea = null,
-    IReadOnlyList<int>? Poe2SkillSwitches = null, string? Poe2CaravanStop = null) : SavedPart;
+    IReadOnlyList<int>? Poe2SkillSwitches = null, string? Poe2CaravanStop = null) : SavedPart
+{
+    /// <summary>Versioned Sekhemas checkpoint from the Gateway. Absent on old saves and after an attempt ends.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Poe2SekhemasCheckpoint { get; init; }
+}
 
 /// <summary>A PoE2 area instance as the character record keeps it: the area's WorldAreas HASH16 and its seed.</summary>
 public sealed record SavedAreaPoe2(ushort Area, uint Seed) : SavedPart;

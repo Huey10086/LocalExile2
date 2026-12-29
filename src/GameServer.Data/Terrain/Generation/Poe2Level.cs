@@ -128,9 +128,12 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <paramref name="worldMapSeed"/> from S→C 0x1e: both sides need the same.</summary>
     public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false,
         int? league = null, uint worldMapSeed = 0, string? leagueSite = null)
+        => GenerateArea(files, read, LoadArea(read, areaId) with { WorldMapSeed = worldMapSeed, Conquerors = leagueSite }, seed, tileSetNpcs, league);
+
+    internal static Poe2Level GenerateArea(TerrainCache files, Func<string, byte[]?> read, AreaInfo area, uint seed, bool tileSetNpcs, int? league = null)
     {
         var clock = Stopwatch.StartNew();
-        var area = LoadArea(read, areaId) with { WorldMapSeed = worldMapSeed, Conquerors = leagueSite };
+        string areaId = area.Id;
         var notes = new List<string>();
         var result = LevelGenerator.Generate(files, area, seed, league ?? DefaultVariant, notes: notes);
         var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));

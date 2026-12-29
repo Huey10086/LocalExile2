@@ -547,7 +547,7 @@ public sealed partial class InstanceSessionPoe2
         if (saved.Rarity == (byte)ItemRarity.Unique && saved.Name is [uint word, ..])
             return WithCraft(WithInherentSkill(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
                 .Select(m => RestoredMod(ModSection.Explicit, m)), !saved.Unidentified) ?? item), saved.Craft);
-        var mods = (saved.Mods ?? []).Select(m => RestoredMod(ModSection.Explicit, m)).Where(_modTable.Fits).ToList();
+        var mods = (saved.Mods ?? []).Select(m => RestoredMod(ModSection.Explicit, m)).Where(m => _modTable.Fits(m) || TrialsEnabled && Poe2Relics.Fits(type, m)).ToList();
         // A magic or rare item an Orb of Annulment emptied keeps its rarity (its save has no mods at all); one whose mods the
         // table no longer knows is shown as a normal one.
         if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || !item.Components.Contains("Mods")

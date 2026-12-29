@@ -33,6 +33,7 @@ partial class Program
     internal static string UsePoe2LaterActs(Func<string, byte[]?> read)
     {
         var (areas, caravan) = Poe2Campaign.Load(read);
+        if (TrialRoutesEnabled) IncludeTrialAreas(areas, read, TrialChallengesEnabled, TrialExpeditionsEnabled);
         Poe2Areas.ServeLaterActs(areas);
         Poe2Travel.Current = caravan;
         Poe2Travel.Enabled = true;

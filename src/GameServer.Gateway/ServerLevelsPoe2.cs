@@ -35,6 +35,8 @@ sealed class ServerLevelsPoe2
         /// <summary>The projectile grid (Poe2Level.Projectile): what a shot, a leap or a charge crosses. A capture takes its generation's
         /// (<see cref="WithPoints"/>), or has none.</summary>
         public byte[]? ShotCells { get; init; }
+        public IReadOnlyList<Poe2TrialRoom> TrialRooms { get; init; } = [];
+        public Poe2TrialTerrain.BossRoomRoute? Sekhemas { get; init; }
         /// <summary>Whether <see cref="ShotCells"/> is closed by the client's rule (Poe2Level.ShotShapes).</summary>
         public bool ShotShapes { get; init; }
         /// <summary>The placed objects that close the ground once they are sent (Poe2Level.Hulls). A capture has none: its walk grid is the
@@ -199,8 +201,13 @@ sealed class ServerLevelsPoe2
         return (new TerrainCache(Read), Read, path => fs.Index.TryGetFile(path, out _));
     });
 
-    static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed,
-        league: Poe2MapWorld.League, worldMapSeed: Poe2MapWorld.Seed, leagueSite: Poe2MapWorld.SiteOf(area).Feature);
+    static Poe2Level GenerateFromGameFiles(string area, uint seed) =>
+        Program.GenerateTrialFloor(area)
+            ? Program.TrialExpeditionsEnabled
+                ? Poe2TrialTerrain.GenerateExpedition(GameFiles.Value.Files, GameFiles.Value.Read, area, seed)
+                : Poe2TrialTerrain.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed)
+            : Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed,
+                league: Poe2MapWorld.League, worldMapSeed: Poe2MapWorld.Seed, leagueSite: Poe2MapWorld.SiteOf(area).Feature);
 
     /// <summary>The generated level of (area, seed), or null when the generation is off or fails (logged once).</summary>
     public Task<Poe2Level?> Generated(string area, uint seed)
