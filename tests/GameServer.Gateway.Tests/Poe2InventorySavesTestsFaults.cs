@@ -316,4 +316,67 @@ public sealed partial class Poe2InventorySavesTestsOverlap
         Assert.False(Ask(new() { Op = "set_hardcore_death", Ticket = again.Loaded.Ticket, Session = again.Loaded.Session }).Ok);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_hardcore_death_through_a_session_moves_the_character_to_the_parent_league_on_exit_and_disconnect(bool disconnectImmediately)
+    {
+        var owner = _accounts.FindCharacter("Stranger")!.AccountId;
+        Assert.True(_accounts.CreateCharacter(owner, "Doomed", CharacterClass.Witch, "Hardcore").Ok);
+        var hcStashItem = new SavedItem(Tab, 0, 0, 789, 3);
+        var playing = await Enter("Other", 1, "Doomed");
+        Assert.True(playing.Loaded.Hardcore);
+        Assert.Equal("Hardcore", playing.Loaded.League);
+        playing.Saves.Save([Gem, Coin], [hcStashItem]);
+        Assert.True(await playing.Saves.Drain(), string.Join(", ", playing.Errors));
+
+        // Kill the Hardcore character through a live InstanceSessionPoe2 wired like Gateway's OnHardcoreDeath.
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
+        var killer = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(60, 60, 2000, 7, 21391, 26777));
+        string? moved = null;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58),
+            walkSpeed: 10, monsters: [killer], random: new Random(1))
+        {
+            OnHardcoreDeath = () => playing.Saves.Report(new() { Op = "set_hardcore_death" },
+                saved => moved = saved.League ?? saved.Error),
+        };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        session.Tick(1);
+        Assert.Equal(0, session.PlayerLife);
+
+        if (!disconnectImmediately)
+        {
+            // Normal exit to character selection (C->S 0x173) drains saves before closing.
+            session.Handle(Convert.FromHexString("017300"), 2);
+            Assert.True(session.ExitRequested);
+        }
+        // Both exit and immediate disconnect drain the session's save queue in Gateway.
+        Assert.True(await playing.Saves.Drain(), string.Join(", ", playing.Errors));
+        Assert.Equal("Standard", moved);
+
+        // Character selection lists Doomed exactly once, in the parent league.
+        var login = new LoginServerSession(_accounts);
+        login.Handle(new AccountLogin(2, "Other", new byte[32], AccountService.ClientPasswordDigest("pw1234"),
+            new byte[32], false, false, 0x40, 0));
+        var list = Assert.IsType<CharacterListPoe2>(Assert.Single(login.Handle(new U32Message(0x18, 1))));
+        var entry = Assert.Single(list.Entries, e => e.Name == "Doomed");
+        Assert.Equal("Standard", entry.League);
+
+        // Cannot transfer or re-enter the old Hardcore instance via the old ticket.
+        Assert.False(Ask(new() { Op = "transfer", Ticket = playing.Loaded.Ticket, Area = 0x9875 }).Ok);
+        Assert.False(Ask(new() { Op = "resolve", Ticket = playing.Loaded.Ticket }).Ok);
+
+        // Re-entering loads Doomed in Standard with its items intact and a new non-Hardcore instance.
+        var again = await Enter("Other", 1, "Doomed");
+        Assert.Equal((false, "Standard"), (again.Loaded.Hardcore, again.Loaded.League));
+        Assert.Equal([Gem, Coin], again.Loaded.Items!);
+        Assert.NotEqual(playing.Loaded.Instance, again.Loaded.Instance);
+
+        // Account's Hardcore stash is unchanged.
+        Assert.Equal([hcStashItem], _accounts.GetAccount(owner)!.Poe2Stash ?? []);
+    }
+
 }

@@ -260,6 +260,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "resolve":
             {
                 var inst = registry.Get(info.Instance);
+                if (inst is not null && info.League is { Name: var league } && !string.Equals(inst.League, league, StringComparison.OrdinalIgnoreCase))
+                    return new ControlResponse { Ok = false, Error = "instance belongs to another league" };
                 if (_latest.GetValueOrDefault(info.Character) == req.Ticket) registry.Arrive(info.Instance, info.Character, info.CharacterId?.ToString("N"));
                 // The Gateway resolves a ticket once the client connects to its instance: a town is entered, so it is
                 // where the character's next login starts.
