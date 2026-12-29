@@ -272,4 +272,103 @@ public class CheckpointsPoe2Tests
         Assert.Equal(0, session.LastCheckpoint);
         Assert.Equal([1, 0], session.ActivatedCheckpoints);
     }
+
+    [Fact]
+    public void Two_areas_restore_independent_revive_points_across_visits_and_reset_on_login()
+    {
+        const ushort clearfell = 0x9875, grelwood = 0xcf6a;
+        var memory = new Poe2LitCheckpoints();
+
+        // Area 1: checkpoint 0 is at (210, 210) and checkpoint 1 at (260, 210). Walking east along y = 200 lights 0 then 1.
+        var visit1 = memory.Enter("Hero", clearfell, 7, login: false);
+        var area1 = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            walkSpeed: 10, serverObjects: [Checkpoint(210, 210), Checkpoint(260, 210)], random: new Random(1),
+            checkpoints: visit1.Before, onCheckpoints: visit1.Keep);
+        area1.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        area1.Handle(WalkEast, 0);
+        area1.Tick(0.5);                                       // lights checkpoint 0
+        area1.Tick(4.0);                                       // lights checkpoint 1
+        Assert.Equal([0, 1], area1.ActivatedCheckpoints);
+        Assert.Equal(1, area1.LastCheckpoint);
+
+        // Area 2: same checkpoint numbers 0 and 1, placed in reverse order so walking east lights 1 then 0.
+        var visit2 = memory.Enter("Hero", grelwood, 9, login: false);
+        var area2 = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            walkSpeed: 10, serverObjects: [Checkpoint(260, 210), Checkpoint(210, 210)], random: new Random(1),
+            checkpoints: visit2.Before, onCheckpoints: visit2.Keep);
+        area2.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        area2.Handle(WalkEast, 0);
+        area2.Tick(0.5);                                       // lights checkpoint 1
+        area2.Tick(4.0);                                       // lights checkpoint 0
+        Assert.Equal([1, 0], area2.ActivatedCheckpoints);
+        Assert.Equal(0, area2.LastCheckpoint);
+
+        // Return to Area 1 (second visit): restores [0, 1] and resurrects beside checkpoint 1 at (260, 200).
+        var return1 = memory.Enter("Hero", clearfell, 7, login: false);
+        Assert.Equal([0, 1], return1.Before);
+        var revisit1 = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            walkSpeed: 10, serverObjects: [Checkpoint(260, 400), Checkpoint(310, 200)], monsters: [Killer()], random: new Random(1),
+            checkpoints: return1.Before, onCheckpoints: return1.Keep);
+        revisit1.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Assert.Equal(1, revisit1.LastCheckpoint);
+        revisit1.Tick(0);
+        revisit1.Tick(1);
+        Assert.Equal(0, revisit1.PlayerLife);
+        var revive1 = revisit1.Handle(Convert.FromHexString("006C0000"), 3);
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 304, 200), revive1[2]);
+        Assert.Equal((304, 200), revisit1.Walk.Cell(3));
+
+        // Return to Area 2 (second visit): restores [1, 0] and resurrects beside checkpoint 0 at (360, 200).
+        var return2 = memory.Enter("Hero", grelwood, 9, login: false);
+        Assert.Equal([1, 0], return2.Before);
+        var revisit2 = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            walkSpeed: 10, serverObjects: [Checkpoint(360, 200), Checkpoint(260, 400)], monsters: [Killer()], random: new Random(1),
+            checkpoints: return2.Before, onCheckpoints: return2.Keep);
+        revisit2.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Assert.Equal(0, revisit2.LastCheckpoint);
+        revisit2.Tick(0);
+        revisit2.Tick(1);
+        Assert.Equal(0, revisit2.PlayerLife);
+        var revive2 = revisit2.Handle(Convert.FromHexString("006C0000"), 3);
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 354, 200), revive2[2]);
+        Assert.Equal((354, 200), revisit2.Walk.Cell(3));
+
+        // Next login forgets both areas' lit checkpoints (current login-reset rule), so revive returns to entry.
+        var afterLogin1 = memory.Enter("Hero", clearfell, 7, login: true);
+        var afterLogin2 = memory.Enter("Hero", grelwood, 9, login: false);
+        Assert.Null(afterLogin1.Before);
+        Assert.Null(afterLogin2.Before);
+        var fresh1 = Session(new Saved(), activated: afterLogin1.Before, monsters: [Killer()],
+            objects: [Checkpoint(260, 400), Checkpoint(310, 200)]);
+        fresh1.Tick(0);
+        fresh1.Tick(1);
+        var freshRevive = fresh1.Handle(Convert.FromHexString("006C0000"), 3);
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 200, 200), freshRevive[2]);
+    }
+
+    [Fact]
+    public void Out_of_range_checkpoint_markers_leave_each_areas_last_valid_revive_point_intact()
+    {
+        var area1 = Session(new Saved(), activated: [0, 1, 99], monsters: [Killer()],
+            objects: [Checkpoint(260, 400), Checkpoint(310, 200)]);
+        Assert.Equal([0, 1], area1.ActivatedCheckpoints);
+        Assert.Equal(1, area1.LastCheckpoint);
+        area1.Tick(0);
+        area1.Tick(1);
+        var revive1 = area1.Handle(Convert.FromHexString("006C0000"), 3);
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 304, 200), revive1[2]);
+
+        var area2 = Session(new Saved(), activated: [1, 0, 99], monsters: [Killer()],
+            objects: [Checkpoint(360, 200), Checkpoint(260, 400)]);
+        Assert.Equal([1, 0], area2.ActivatedCheckpoints);
+        Assert.Equal(0, area2.LastCheckpoint);
+        area2.Tick(0);
+        area2.Tick(1);
+        var revive2 = area2.Handle(Convert.FromHexString("006C0000"), 3);
+        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 354, 200), revive2[2]);
+    }
 }
