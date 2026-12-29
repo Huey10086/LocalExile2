@@ -4,7 +4,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
-/// <summary>Currency used on items (PORTING-POE2.md, wave 39): C鈫扴 0x8f names the orb and the target, the server rolls
+/// <summary>Currency used on items (PORTING-POE2.md, wave 39): C→S 0x8f names the orb and the target, the server rolls
 /// the change (<see cref="Poe2Currency"/>), replaces the target and spends one orb, each as an inventory change (0xde).
 /// The crafted item is saved with its rarity and mods (<see cref="SavedItem"/>), the main hand's too.</summary>
 public sealed partial class InstanceSessionPoe2
@@ -54,13 +54,13 @@ public sealed partial class InstanceSessionPoe2
     public static bool IsOmen(Poe2Items.ItemType type) =>
         type.Components.Contains("Toggleable") || type.Id.Contains("/Omens/", StringComparison.Ordinal);
 
-    // C鈫扴 0x70 on an omen: it becomes active, or inactive again. The client shows it from the item's own data, so the
+    // C→S 0x70 on an omen: it becomes active, or inactive again. The client shows it from the item's own data, so the
     // item is replaced. An active omen only counts in the main inventory (ClientStrings: "Omens can only be triggered while
     // in your main inventory").
     private IReadOnlyList<byte[]> ToggleOmen(Poe2Inventory.Entry omen) =>
         _mainInventory.Replace(omen.Id, omen.Item with { Active = !omen.Item.Active }) is { } change ? [change] : [];
 
-    // C鈫扴 0x90: the used item is named by its type and its cell. The client sends it instead of 0x8f when it goes on using a
+    // C→S 0x90: the used item is named by its type and its cell. The client sends it instead of 0x8f when it goes on using a
     // currency whose item id it cannot know any more (0x140513b00: byte +0x30 of the use; the cursor's repeated use 0x140bff270).
     private IReadOnlyList<byte[]> UseItemOn(InstanceItemsPoe2.UseTypeOn use, ushort? preview = null)
     {
@@ -119,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
         if (made) ItemsChanged();
     }
 
-    // C鈫扴 0x8f: the target is replaced by what the orb makes of it (a new item id, as PoE1's server does: the client
+    // C→S 0x8f: the target is replaced by what the orb makes of it (a new item id, as PoE1's server does: the client
     // replaces an item only by a removal and an addition), then one orb leaves its stack. An unknown item, an orb used on
     // itself, a currency without an effect here or a target it cannot change gets no answer and spends nothing, but a line in
     // the log (CurrencyLog). A gem in the skill panel is a target too (CraftSlottedGem). Wave 72:
@@ -292,7 +292,7 @@ public sealed partial class InstanceSessionPoe2
 
     private static ItemMod RestoredMod(ModSection section, SavedMod m) => new(section, m.Hash, [.. m.Values]) { Flags = m.Flags, Veil = m.Veil };
 
-    // C鈫扴 0x2ce, or 0x2d0 by the currency's type: what a currency would make of a locked item. Nothing changes; a use the server
+    // C→S 0x2ce, or 0x2d0 by the currency's type: what a currency would make of a locked item. Nothing changes; a use the server
     // would refuse is answered as failed, and so is the form with a second item, whose use it does not know (0x2cf).
     private IReadOnlyList<byte[]> Foresee(InstanceForesightPoe2.Request request)
     {
