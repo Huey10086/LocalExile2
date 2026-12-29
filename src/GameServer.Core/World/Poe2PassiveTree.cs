@@ -63,6 +63,11 @@ public sealed class Poe2PassiveTree
     public IReadOnlyDictionary<int, IReadOnlyDictionary<ushort, ushort>> Overrides { get; init; } =
         new Dictionary<int, IReadOnlyDictionary<ushort, ushort>>();
 
+    /// <summary>By Characters row, the nodes that count as another node for that class (ClassPassiveSkillOverrides): Ricochet, a
+    /// projectile notable, is Armed to the Teeth for the Duelist.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyDictionary<ushort, ushort>> ClassOverrides { get; init; } =
+        new Dictionary<int, IReadOnlyDictionary<ushort, ushort>>();
+
     /// <summary>The jewel sockets, from the file beside the tree's.</summary>
     public Poe2JewelSockets Jewels { get; init; } = Poe2JewelSockets.Empty;
 
@@ -93,10 +98,12 @@ public sealed class Poe2PassiveTree
     /// 0x1422b3cbf and 0x1422b47ab). Null without an ascendancy.</summary>
     public int? NodesRow(int characterRow, int classNo) => AscendancyOf(characterRow, classNo) is { } own ? own.Base ?? own.Row : null;
 
-    /// <summary>The node whose stats an allocated node grants: its override in a variant ascendancy
-    /// (AscendancyPassiveSkillOverrides, 0x1422bde80), else itself.</summary>
+    /// <summary>The node whose stats an allocated node grants, in the client's order (0x1422d7900): its override in a variant
+    /// ascendancy (AscendancyPassiveSkillOverrides), its override for the class (ClassPassiveSkillOverrides), else itself. Only the
+    /// stats are the other node's: its place, its connections and its kind stay its own.</summary>
     public ushort EffectOf(ushort graphId, int characterRow, int classNo) =>
         AscendancyOf(characterRow, classNo) is { } own && Overrides.TryGetValue(own.Row, out var nodes) && nodes.TryGetValue(graphId, out ushort other)
+        || ClassOverrides.TryGetValue(characterRow, out nodes) && nodes.TryGetValue(graphId, out other)
             ? other : graphId;
 
     /// <summary>
@@ -262,14 +269,17 @@ public sealed class Poe2PassiveTree
             : [];
         var flags = root.TryGetProperty("ascendancyPointFlags", out var f)
             ? f.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt32()) : [];
-        var overrides = root.TryGetProperty("overrides", out var o)
-            ? o.EnumerateObject().ToDictionary(p => int.Parse(p.Name), p => (IReadOnlyDictionary<ushort, ushort>)p.Value.EnumerateObject()
-                .ToDictionary(n => ushort.Parse(n.Name), n => (ushort)n.Value.GetUInt32())) : [];
         return new(nodes, roots, ascendancies, flags)
         {
-            Overrides = overrides, Jewels = Poe2JewelSockets.Load(Path.Combine(Path.GetDirectoryName(path) ?? "", Poe2JewelSockets.FileName)),
+            Overrides = ByRow("overrides"), ClassOverrides = ByRow("classOverrides"),
+            Jewels = Poe2JewelSockets.Load(Path.Combine(Path.GetDirectoryName(path) ?? "", Poe2JewelSockets.FileName)),
             AscendancyRefundFactor = root.TryGetProperty("ascendancyRespecCost", out var cost) ? cost.GetInt32() : DefaultAscendancyRefundFactor,
         };
+
+        // A table's row -> node -> the node that counts instead; empty in a file from before the script wrote it.
+        Dictionary<int, IReadOnlyDictionary<ushort, ushort>> ByRow(string name) => root.TryGetProperty(name, out var o)
+            ? o.EnumerateObject().ToDictionary(p => int.Parse(p.Name), p => (IReadOnlyDictionary<ushort, ushort>)p.Value.EnumerateObject()
+                .ToDictionary(n => ushort.Parse(n.Name), n => (ushort)n.Value.GetUInt32())) : [];
     }
 
     static bool Flag(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

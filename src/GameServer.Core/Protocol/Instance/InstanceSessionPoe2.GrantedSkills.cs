@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var granted = new List<Poe2Gems.Gem>();
         foreach (var (node, choice) in allocated.OrderBy(p => p.Key))
-            if (_passiveNodes.Effective(_passiveTree.EffectOf(node, _player.ClassRow, _ascendancyClass), choice)?.GrantedGem is { } id
+            if (_passiveNodes.Effective(GrantedBy(node), choice)?.GrantedGem is { } id
                 && _gemTable.Gems.FirstOrDefault(g => g.Id == id) is { } gem && granted.All(g => g.Row != gem.Row))
                 granted.Add(gem);
         return granted;

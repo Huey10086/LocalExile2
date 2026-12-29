@@ -97,8 +97,8 @@ public sealed partial class InstanceSessionPoe2
             var before = CurrentSheet();
             (_passiveTree, _passiveRules, _ascendancyOn, _passiveDamage) = (tree ?? Poe2PassiveTree.Empty, rules || ascendancy, ascendancy, damage);
             bool dropped = dropGone && DropGoneNodes();
-            if (dropped || _passives.Keys.Any(n => _passiveTree.EffectOf(n, _player.ClassRow, _ascendancyClass) != n)
-                || _passiveNodes.SmallEffect(ActiveAllocations()) != 0 || _treeJewels.Items.Count > 0 || _coins.Items.Count > 0) EnterWithOverrides(before);
+            if (dropped || _passives.Keys.Any(n => GrantedBy(n) != n)
+                || _passiveNodes.SmallEffect(ActiveAllocations(), GrantedBy) != 0 || _treeJewels.Items.Count > 0 || _coins.Items.Count > 0) EnterWithOverrides(before);
             EnterWithGrantedGems();
         }
     }
@@ -308,7 +308,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     private List<(string Id, uint Key, int Value)> MakeNodeModifiers(Poe2Passives.JewelEffects? jewels) =>
-        [.. WithBodyArmourGrants(_passiveNodes.Modifiers(ActiveAllocations().Concat(InstilledPassives()), _passiveTree, jewels))];
+        [.. WithBodyArmourGrants(_passiveNodes.Modifiers(ActiveAllocations().Concat(InstilledPassives()), _passiveTree, jewels, GrantedBy))];
 
     private static bool Same<T>(KeyValuePair<ushort, T>[] kept, IReadOnlyCollection<KeyValuePair<ushort, T>> now) where T : struct, IEquatable<T>
     {
@@ -321,7 +321,10 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<(ushort Node, ushort Choice)> ActiveAllocations() =>
         _passives.Where(p => !_passiveSets.TryGetValue(p.Key, out byte s) || s == _weaponSet + 1)
-            .Select(p => (_passiveTree.EffectOf(p.Key, _player.ClassRow, _ascendancyClass), p.Value));
+            .Select(p => (p.Key, p.Value));
+
+    // The node whose stats this one grants to the character: another for some classes and for a variant ascendancy.
+    private ushort GrantedBy(ushort node) => _passiveTree.EffectOf(node, _player.ClassRow, _ascendancyClass);
 
     // The nodes the client would drop from these allocations though connected (Poe2PassiveTree.Locked).
     private IReadOnlySet<ushort> LockedNodes(IReadOnlyDictionary<ushort, byte> allocations, IEnumerable<ushort> choices) =>
