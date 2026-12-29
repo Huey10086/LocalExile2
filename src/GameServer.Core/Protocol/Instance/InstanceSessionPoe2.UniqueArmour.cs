@@ -215,6 +215,7 @@ public sealed partial class InstanceSessionPoe2
         CountPresence(double.IsNegativeInfinity(_nextPresenceAura) ? 0 : Math.Min(2 * PresenceAuraStep, now - _nextPresenceAura + PresenceAuraStep), now);
         _nextPresenceAura = now + PresenceAuraStep;
         AggravateOnEntering(s, now);
+        if (Poe2Build.Is101) BodachPresence(s, now);
         foreach (var m in ReserveEnemyLife(s, now)) yield return m;
         bool blinds = S(s, "enemies_in_presence_are_blinded") != 0 || S(s, "enemies_in_presence_are_blinded_by_the_wendigo") != 0,
             intimidates = S(s, "enemies_in_presence_are_intimidated") != 0;

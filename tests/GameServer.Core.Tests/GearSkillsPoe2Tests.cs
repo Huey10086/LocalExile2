@@ -97,6 +97,21 @@ public class GearSkillsPoe2Tests
     }
 
     [Theory]
+    [InlineData("elemental", "Fire", true)]
+    [InlineData("elemental", "Chaos", false)]
+    [InlineData("elemental", "Physical", false)]
+    [InlineData("curse", "Curse", true)]
+    [InlineData("curse", "Mark", false)]
+    [InlineData("totem", "Totem", true)]
+    [InlineData("totem", "Minion", false)]
+    [InlineData("nova", "Nova", true)]
+    [InlineData("plant", "Plant", true)]
+    [InlineData("herald", "Herald", true)]
+    [InlineData("warcry", "Warcry", true)]
+    public void Missing_gem_tags_use_the_matching_active_type(string kind, string type, bool expected) =>
+        Assert.Equal(expected, InstanceSessionPoe2.RaisesLevelOf(kind + "_skill_gem_level_+", t => t == type));
+
+    [Theory]
     [InlineData("chaos_spell_skill_gem_level_+", true)]
     [InlineData("spell_skill_gem_level_+", true)]
     [InlineData("chaos_skill_gem_level_+", true)]

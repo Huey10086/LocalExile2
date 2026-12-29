@@ -337,8 +337,15 @@ public sealed partial class InstanceSessionPoe2
         return added;
 
         // A gem table without tags has the skill's types alone.
-        int Worked() => _gemTable.Tags(gem) is { Count: > 0 } tags ? Poe2SkillKinds.GemLevelsAdded(stats, tags)
-            : stats.Where(s => RaisesLevelByType(s.Key, gem)).Sum(s => s.Value);
+        int Worked() => CurseLevels() + (_gemTable.Tags(gem) is { Count: > 0 } tags ? Poe2SkillKinds.GemLevelsAdded(stats, tags)
+            : stats.Where(s => RaisesLevelByType(s.Key, gem)).Sum(s => s.Value));
+
+        int CurseLevels()
+        {
+            foreach (var curse in Poe2UniqueJewels.NamedCurses)
+                if (gem.Effect.Id == curse.Effect) return stats.FirstOrDefault(x => x.Key == curse.Stat).Value;
+            return 0;
+        }
     }
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<KeyValuePair<string, int>>, Dictionary<Poe2Gems.Gem, int>> _levelsAdded = [];
@@ -355,7 +362,7 @@ public sealed partial class InstanceSessionPoe2
     private List<KeyValuePair<string, int>>? _gemLevelStats;
 
     private List<KeyValuePair<string, int>> GemLevelStats() =>
-        [.. CombatStatsLocked(observationTime).Where(s => s.Value != 0 && (s.Key.EndsWith("_skill_gem_level_+", StringComparison.Ordinal) || s.Key.StartsWith(SpecificSkillLevel, StringComparison.Ordinal) || s.Key is "all_skill_gem_quality_+" or Thaumaturgy))];
+        [.. CombatStatsLocked(observationTime).Where(s => s.Value != 0 && (s.Key.EndsWith("_gem_level_+", StringComparison.Ordinal) || s.Key.StartsWith(SpecificSkillLevel, StringComparison.Ordinal) || s.Key is "all_skill_gem_quality_+" or Thaumaturgy))];
 
     // Gemling Legionnaire's Advanced Thaumaturgy, "Gem Quality grants Socketed Skills an additional effect".
     private const string Thaumaturgy = "ascendancy_gemling_enable_thaumaturgy_quality_stats";

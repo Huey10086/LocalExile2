@@ -162,9 +162,9 @@ public sealed partial class InstanceSessionPoe2
     private bool LuckySpellCritical() => LastSpellCritical && _hitBy is null && Poe2PassiveStats.Enabled
         && S(PassiveStatBag(), "spell_critical_hit_chance_%_for_lucky_damage") is > 0 and var lucky && Chance(lucky);
 
-    // "Allies in your Presence Gain {0}% of Damage as Extra Chaos Damage": a minion's hit has no types of its own here and meets no
-    // resistance, so what it gains is as much more damage.
-    private double AllyChaosGain(Minion m, double now) => 1 + PresenceStat(m, "allies_in_presence_non_skill_base_all_damage_%_to_gain_as_chaos", now) / 100.0;
+    // Evergrasping Ring. A full hit gains chaos alongside other gains, from the same base.
+    private int AllyChaosPercent(Minion m, double now) =>
+        PresenceStat(m, "allies_in_presence_non_skill_base_all_damage_%_to_gain_as_chaos", now);
 
     // "Reflects opposite Ring" (Kalandra's Touch): the other ring's stats in the place of its own, none beside another of its kind.
     // "Can't use other Rings" (Thief's Torment): the other ring gives nothing (inferred: it may still be worn). The ring in the row.

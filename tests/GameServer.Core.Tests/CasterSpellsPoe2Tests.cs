@@ -705,6 +705,7 @@ public class CasterSpellsPoe2Tests
             var s = Tended(level, cleric);
             var m = MinionOf(s, Warriors(s)[0]);
             Field(m, "Life").SetValue(m, 1000);
+            Field(m, "DamagedAt").SetValue(m, 4.0);   // The injury at t=4 also starts the eight-second delay.
             double t = 4, until = 0;
             for (; t < 12 && (until == 0 || t < until + 0.05); t += 0.05)
             {

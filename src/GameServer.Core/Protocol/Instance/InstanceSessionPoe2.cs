@@ -542,6 +542,15 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstancePassivesPoe2.ReadAllocate(message) is { } allocate) return AllocatePassive(allocate);
         if (InWorld && InstancePassivesPoe2.ReadRefund(message) is { } refund) return RefundPassive(refund.Node);
         if (InWorld && InstancePassivesPoe2.IsRefundAll(message)) return RefundAllPassives();
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } vessel
+            && (vessel.Equals("/vessel", StringComparison.OrdinalIgnoreCase) || vessel.StartsWith("/vessel ", StringComparison.OrdinalIgnoreCase)))
+            return VesselOrder(vessel[7..].Trim(), now);
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } raven
+            && (raven.Equals("/raven", StringComparison.OrdinalIgnoreCase) || raven.StartsWith("/raven ", StringComparison.OrdinalIgnoreCase)))
+            return MistOrder(raven[6..].Trim(), now);
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } holy
+            && (holy.Equals("/holyflame", StringComparison.OrdinalIgnoreCase) || holy.StartsWith("/holyflame ", StringComparison.OrdinalIgnoreCase)))
+            return HolyCommand(holy[10..].Trim(), now);
         if (InWorld && HandlePassiveExtras(message) is { } passiveExtra) return passiveExtra;   // wave 101
         if (InWorld && InstanceGemsPoe2.ReadCutGem(message) is { } cut) return CutGem(cut);
         if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click)
@@ -587,7 +596,16 @@ public sealed partial class InstanceSessionPoe2
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
         // Before all that answers with the used skill's action, also on a chest, an item or a person.
-        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } ender && ClientEnderRefused(ender.SkillId)) return [];
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } ender && ClientEnderRefused(ender.SkillId))
+        {
+            // A staff empowerment needs no target. Never let a blocked client action proceed to the
+            // chest/ground/monster handlers, which can echo its unverified action even on failure.
+            if (!StaffEmpowerOnly(ender.SkillId) || GemUnusable(ender.SkillId, now) || _playerLife <= 0 ||
+                LeavingTo is not null || _area?.Town == true || PlayerStunBlocks(now)) return [];
+            return UseRegistered(ender.SkillId, ender.Flags, null, (0, 0), now) ?? [];
+        }
+        // A linked ally is a skill target. A rejected use cannot activate a door, loot or NPC.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } linkUse && UseHolyflame(linkUse, now) is { } linked) return linked;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rideUse && HandleRide(rideUse, now) is { } ride) return ride;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } exitUse && UseOnExit(exitUse, now) is { } clicked) return clicked;
         // An in-area lift (Ogham Manor's): a click walks up and rides it.
@@ -1229,7 +1247,7 @@ public sealed partial class InstanceSessionPoe2
         if (absorbed > 0) yield return TellShield(i);
         foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
-        if (hit && !_dotDamage) foreach (var m in StunMonster(i, damage, stun, now, stunScale)) yield return m;
+        if (hit && !_dotDamage) foreach (var m in StunMonster(i, damage, stun, now, stunScale, critical)) yield return m;
         if (hit) foreach (var m in MirageOfHit(i, now)) yield return m;
         if (_monsterLife[i] == 0 || beaten)
             foreach (var m in KillCharms(i, now).Concat(_noRewards.Contains(i) ? [] : (MonsterModStat(i, Poe2ItemFind.NoDropsOrExperience) != 0 ? [] : GainExperience(i)).Concat(DropLoot(i, now, critical))).Concat(KillRewards(i, now, blow: killingBlow)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
@@ -1332,6 +1350,9 @@ public sealed partial class InstanceSessionPoe2
         RollTick(now);
         ApproachTick(now);
         var sent = LandAndRunQueue(now);
+        HolyTick(now, sent);
+        MistTick(now, sent);
+        VesselTick(now);
         if (_clickPath is not null && ClickMoveTick(now) is { } order) sent.Add(order);
         sent.AddRange(ItemSightTick(now));
         sent.AddRange(GoldTick(now));   // gold near the player, before the kills of this tick drop theirs

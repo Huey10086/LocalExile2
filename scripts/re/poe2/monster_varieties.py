@@ -169,6 +169,7 @@ MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
            # Demon Magus and Keeper of the Flame.
            "Metadata/Monsters/SummonedChayulaClone",
            "Metadata/Monsters/Companions/DemonMagusPlayerSummoned",
+           "Metadata/Monsters/Companions/SpiritVessel",
            # The totems that use socketed skills (ActiveSkills SkillTotemId 15, 26 and 27 in SkillTotemVariations).
            "Metadata/Monsters/Totems/SlamTotem",
            "Metadata/Monsters/Totems/SpellTotem",

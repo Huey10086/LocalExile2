@@ -13,9 +13,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// (monster_no_life_es_scaling_from_rarity). Everything else is as for the other companions (InstanceSessionPoe2.Companions.cs).</item>
 /// <item>It reserves a share of the maximum Spirit by its experience (<see cref="TamedReservationPermyriad"/>).</item>
 /// </list>
-/// With The Natural Order it takes Unique Beasts too, of which one can be out. Not built: the modifiers beyond their plain stats
-/// (ailments, auras, grounds), the Azmeri Spirits that possess the Unique ones, and the buffs captured_beast_success and
-/// beast_companion, whose time and place are not known.
+/// With The Natural Order it takes Unique Beasts too, of which one can be out. The kept hit modifiers include their damage types and
+/// ailments. Allied auras reach the owner and nearby minions. Grounds and Hinder affect enemies. Not built: the other hostile
+/// auras (which do not roll), the Azmeri Spirits that possess the Unique ones, and the buffs
+/// captured_beast_success and beast_companion, whose time and place are not known.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -100,6 +101,61 @@ public sealed partial class InstanceSessionPoe2
     private Poe2MonsterRarity.Rolled? TamedRolled(uint skillId) =>
         GemOf(skillId)?.Gem.Effect.Id == TamedBeastEffect && _gemItems.GetValueOrDefault((byte)InstanceGemsPoe2.SlotOf(skillId))?.Tamed is { } beast
             ? Poe2MonsterRarity.Create(MonsterMods, (MonsterRarity)beast.Rarity, [.. beast.Mods.Take(TamedModifiers)], []) : null;
+
+    // Only the kept modifiers, never the wild monster's rarity or auras from its former pack.
+    private int TamedHitStat(Minion m, string id) => MonsterHitModifiers ? m.Tamed?[id] ?? 0 : 0;
+
+    private static int TamedArea(Minion m) => Poe2MonsterRarity.SkillModifiers ? m.Tamed?["rare_monster_mod_area_of_effect_+%_final"] ?? 0 : 0;
+
+    private static int TamedProjectiles(Minion m) => Poe2MonsterRarity.SkillModifiers && Poe2SkillRecordStats.AdditionalCount
+        ? m.Tamed?["number_of_additional_projectiles"] ?? 0 : 0;
+
+    // As for a wild monster, the skill decides if extra projectiles can change its volley.
+    private static Poe2MonsterVolley TamedVolley(Minion m, Poe2MonsterVolley volley) =>
+        TamedProjectiles(m) is > 0 and var extra ? volley.WithMore?.Invoke(extra) ?? volley : volley;
+
+    // Each of these four friendly aura templates has its own stats. The bearer has its own modifier already
+    // and a second aura with the same buff cannot stack (the same rule as AuraTick).
+    private int TamedAuraOn(Minion target, string stat, double now)
+    {
+        if (stat is not ("base_resist_all_elements_%" or "physical_damage_+%" or "attack_and_cast_speed_+%"
+            or "base_movement_velocity_+%" or "base_maximum_life_%_to_gain_as_total_energy_shield")) return 0;
+        foreach (var bearer in _minions)
+        {
+            if (bearer == target || bearer.Held || bearer.Life <= 0 || bearer.Tamed is not { } rolled || rolled[stat] == 0) continue;
+            foreach (var mod in rolled.Affixes)
+            {
+                if (Poe2MonsterModEffects.AuraOf(mod) is not { Allies: true } aura) continue;
+                var value = mod.Stats.FirstOrDefault(s => s.Stat == stat).Min;
+                if (value == 0 || Distance(MinionCell(bearer, now), MinionCell(target, now)) > AreaCells(aura.RadiusUnits)) continue;
+                if (target.Tamed?.Affixes.Any(a => Poe2MonsterModEffects.AuraOf(a)?.Buff == aura.Buff) == true) return 0;
+                return value;
+            }
+        }
+        return 0;
+    }
+
+    // Same templates and trail limits as a wild beast, now on the player's side. Unsummoning a live beast is not a death.
+    private IEnumerable<byte[]> TamedGrounds(Minion m, bool death, double now)
+    {
+        if (m.Tamed is not { } rolled) yield break;
+        var cell = MinionCell(m, now);
+        var at = cell;
+        if (!death)
+        {
+            if (m.TamedTrail is not { } last) { m.TamedTrail = (now, cell); yield break; }
+            if (now - last.Time < Poe2MonsterModEffects.TrailSeconds || Distance(last.Cell, cell) < Poe2MonsterModEffects.TrailStepCells) yield break;
+            at = last.Cell;
+            m.TamedTrail = (now, cell);
+        }
+        foreach (var id in rolled.ModIds)
+        {
+            if (!Poe2MonsterModEffects.Grounds.TryGetValue(id, out var ground) || ground.OnDeath != death) continue;
+            int max = m.Monster.Attack?.MaximumDamage ?? m.Monster.Ranged?.MaximumDamage ?? 0;
+            var spec = MonsterModGround(ground, at, max, $"tamed:{m.Id}:{id}", death ? 1 : Poe2MonsterModEffects.TrailLimit);
+            foreach (var msg in AddGround(spec with { Hostile = false }, now)) yield return msg;
+        }
+    }
 
     // The types of damage its hits have.
     private Poe2SkillKinds.Element HitElements(Poe2Monster m)

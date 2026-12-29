@@ -478,9 +478,7 @@ public static class Poe2MonsterRarity
         if (attack is not null && skills is { Count: > 0 } && skills[0].Stats is not null)
             skills = [skills[0] with { Stats = Poe2StartingSkills.WeaponStats(attack.MinimumDamage, attack.MaximumDamage, attack.AttackMs, attack.Reach) },
                 .. skills.Skip(1)];
-        if (SkillModifiers && skills is not null && (rolled["number_of_additional_projectiles"] != 0 || rolled["rare_monster_mod_area_of_effect_+%_final"] != 0))
-            skills = [.. skills.Select(s => s with { SkillStats = Poe2SkillRecordStats.WithMonsterModifiers(s.SkillStats,
-                rolled["number_of_additional_projectiles"], rolled["rare_monster_mod_area_of_effect_+%_final"]) })];
+        skills = WithSkillModifiers(skills, rolled);
         if (skills is not null && rolled["attack_and_cast_speed_+%"] + rolled["attack_speed_+%"] is int faster and not 0)
             skills = [.. skills.Select(s => s with { SkillStats = Poe2MonsterSpeeds.Faster(s.SkillStats, faster) })];
         var variety = m.Variety is { } v
@@ -503,6 +501,15 @@ public static class Poe2MonsterRarity
             ExtraStats = ClientStats(rolled, visuals ?? ModsOn, Poe2MonsterSpeeds.Default.Attack(m.VarietyId, null)),
         };
         return m with { Object = o, Attack = attack, Variety = variety, Rolled = rolled };
+    }
+
+    // A captured beast keeps the same skill modifiers but must not inherit the wild monster's rarity scaling.
+    internal static IReadOnlyList<GrantedSkillPoe2>? WithSkillModifiers(IReadOnlyList<GrantedSkillPoe2>? skills, Rolled rolled)
+    {
+        if (SkillModifiers && skills is not null && (rolled["number_of_additional_projectiles"] != 0 || rolled["rare_monster_mod_area_of_effect_+%_final"] != 0))
+            skills = [.. skills.Select(s => s with { SkillStats = Poe2SkillRecordStats.WithMonsterModifiers(s.SkillStats,
+                rolled["number_of_additional_projectiles"], rolled["rare_monster_mod_area_of_effect_+%_final"]) })];
+        return skills;
     }
 
     /// <summary>Whether "of Splintering" and "of Giants" change the monster's projectiles and areas, on the server and in the records the

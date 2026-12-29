@@ -17,7 +17,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// larger monsters will destroy Ice Crystals in their path") and is let through; what breaks in its first half second by "something other than you"
 /// deals ice_crystals_damage_+%_final_for_first_500_ms_when_not_killed_by_self. A hit of the player's that knocks back breaks it too; that
 /// it must move the crystal by a whole cell, with its pushiness of 40, is ours. "Skills which Consume Freeze will instantly shatter Ice Crystals".</para>
-/// <para>Not here: a monster standing where one comes up, Spark and Ball Lightning against them.</para>
+/// <para>The same body test applies as each segment rises. Spark uses its collision path. Ball Lightning
+/// discharges at the nearest target in range (including a crystal), without stopping the ball.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -91,13 +92,26 @@ public sealed partial class InstanceSessionPoe2
                 if (_walkable?.Invoke(cell.X, cell.Y) == false) continue;
                 var segment = new IceSegment(c, cell, now + k * delay, now + seconds, life);
                 _iceWall.Add(segment);
-                Schedule(segment.From, t =>
-                {
-                    if (_iceWall.Contains(segment)) segment.Id = PlaceSkillObject(FrostWallObject, cell, t, owner: PlayerId);
-                    return [];
-                });
+                Schedule(segment.From, t => RaiseIceSegment(segment, t));
             }
     }
+
+    // Resolve occupancy at each segment's own rise, not at cast start. A large body already
+    // on the cell counts as a monster push even while standing still. The new crystal is
+    // visible before its shatter and the normal early-break damage reduction applies once.
+    private IEnumerable<byte[]> RaiseIceSegment(IceSegment segment, double now)
+    {
+        if (!_iceWall.Contains(segment) || now >= segment.Until) return [];
+        segment.Id = PlaceSkillObject(FrostWallObject, segment.Cell, now, owner: PlayerId);
+        for (int i = 0; i < _monsters.Count; i++)
+            if (BreaksIce(i) && MeetsShots(i) && !WaitingToEmerge(i) && !_dormant[i]
+                && OverlapsIce(i, MonsterCell(i, now), segment))
+                return StrikeIce(segment, double.MaxValue, now, byOther: true);
+        return [];
+    }
+
+    private bool OverlapsIce(int i, (int X, int Y) cell, IceSegment o) =>
+        Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)CrystalSize));
 
     private void FrostWallTick(double now)
     {
@@ -167,19 +181,61 @@ public sealed partial class InstanceSessionPoe2
         foreach (var o in _iceWall.Where(o => now >= o.From && now < o.Until).ToList())
             for (int i = 0; i < _monsters.Count; i++)
             {
-                if (_monsterLife[i] <= 0 || !BreaksIce(i)) continue;
+                if (!BreaksIce(i) || !MeetsShots(i) || WaitingToEmerge(i) || _dormant[i]) continue;
                 var cell = MonsterCell(i, now);
-                if (cell == MonsterCell(i, now - 0.1) || !Poe2Bodies.Blocks(cell, MonsterBody(i).Size, new(o.Cell.X, o.Cell.Y, (int)CrystalSize))) continue;
+                if (cell == MonsterCell(i, now - 0.1) || !OverlapsIce(i, cell, o)) continue;
                 sent.AddRange(StrikeIce(o, double.MaxValue, now, byOther: true));
                 break;
             }
         return sent;
     }
 
+    // A crystal is a blocking body. As for other projectiles, the path ends on contact.
+    // Simultaneous Sparks share their hit interval, so only one of them can damage the
+    // same crystal within it. A later window is allowed to hit it again.
+    private bool SparkMeetsIce(SpellCast c, SpellPayload part, ProjectileContinuationPoe2 flight,
+        (int X, int Y) cell, double size, double now, Dictionary<IceSegment, long> struck, long window)
+    {
+        if (IceAt(cell, size, now) is not { } ice) return false;
+        if (struck.TryGetValue(ice, out long last) && last == window) return true;
+        struck[ice] = window;
+        int steps = flight.Trail.Count;
+        Schedule(now, t => WithFlameWall(c, flight, steps, () => ProjectileHitsIce(ice, c, part, t)));
+        return true;
+    }
+
+    // Follow the existing single-target rule per pulse, preferring an enemy on a tie.
+    // Sample at discharge time so a melted or shattered segment never absorbs later hits.
+    private IEnumerable<byte[]> BallLightningPulse(SpellCast c, SpellPayload part, (double X, double Y) p,
+        double radius, double now)
+    {
+        var cell = ((int)Math.Round(p.X), (int)Math.Round(p.Y));
+        int? enemy = SpellNearest(cell, radius, [], now);
+        if (_iceWall.Count != 0)
+        {
+            double nearest = enemy is int target ? Distance(MonsterCell(target, now), cell) : double.MaxValue;
+            IceSegment? found = null;
+            foreach (var ice in _iceWall)
+            {
+                if (now < ice.From || now >= ice.Until) continue;
+                double distance = Distance(ice.Cell, cell);
+                if (distance <= radius + CrystalSize && distance < nearest) (nearest, found) = (distance, ice);
+            }
+            if (found is not null) return ProjectileHitsIce(found, c, part, now);
+        }
+        return enemy is int m ? SpellHit(c, part, m, p, now, projectile: true) : [];
+    }
+
+    private IEnumerable<byte[]> ProjectileHitsIce(IceSegment ice, SpellCast c, SpellPayload part, double now)
+    {
+        if (!_iceWall.Contains(ice) || now < ice.From || now >= ice.Until) return [];
+        return StrikeIce(ice, SpellDamageToIce(c, part, now), now);
+    }
+
     // A spell's hit on a crystal, which has no resistances.
     private double SpellDamageToIce(SpellCast c, SpellPayload part, double now)
     {
-        var hits = (OffenceCalc ? SpellDamageOf(PlayerOffenceLocked(c.Cast, now, part, 0)) : null) ?? part.Hit;
+        var hits = (OffenceCalc ? SpellDamageOf(PlayerOffenceLocked(c.Cast, now, part, wall: _wallAdded)) : null) ?? part.Hit;
         return hits.Sum(h => Roll((h.Minimum, h.Maximum)) * c.More);
     }
 

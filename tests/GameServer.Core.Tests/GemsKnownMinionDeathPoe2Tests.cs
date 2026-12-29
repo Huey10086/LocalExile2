@@ -55,6 +55,63 @@ public class GemsKnownMinionDeathPoe2Tests : SpiritKitPoe2
         Assert.Equal(0, brief.EnergyOf(Slot(1)));
     }
 
+    [Theory]
+    [InlineData("death", 44)]
+    [InlineData("dismiss", 0)]
+    [InlineData("expire", 0)]
+    [InlineData("totem", 0)]
+    public void Last_Gasp_only_credits_a_delayed_minion_kill_once(string ending, double expected)
+    {
+        if (!Ready) return;
+        var gems = PresetWorldPoe2.Gems;
+        var s = PresetWorldPoe2.Bare(gems, CharacterClass.Witch, [
+            new(gems.Gems.First(g => g.Name == Warrior).Hash, 1, 0),
+            new(gems.Gems.First(g => g.Name == "Last Gasp").Hash, 1, 0, 0),
+            new(Gem(Meta).Hash, 1, 1), new(Gem("CometPlayer").Hash, 1, 1, 0)
+        ], [Still(500, 1_000_000)]);
+        Run(s, 0.1, 2);
+        var m = (InstanceSessionPoe2.Minion)First(s);
+        WornStats.Call(s, "HurtMinion", m, 1_000_000, 2.0, true);
+        Assert.Equal(6.0, m.DiesAt);
+        Run(s, 2.01, 5.9);
+        Assert.Equal(1, m.Life);
+        Assert.Contains(m.Id, s.MinionsOf(Slot(0)));
+        Assert.Equal(0, s.EnergyOf(Slot(1)));
+
+        if (ending == "dismiss")
+            WornStats.Call(s, "Unsummon", ((IList)SkillsEastWorldPoe2.Field(s, "_minions")!).IndexOf(m), 5.91);
+        if (ending == "expire") m.Expires = 5.95; // the next tick crosses both deadlines
+        if (ending == "totem") m.TotemRadius = 5; // Last Tremor shares the delay field
+        s.Tick(6.01);
+        Assert.DoesNotContain(m.Id, s.MinionsOf(Slot(0)));
+        Assert.Equal(expected, s.EnergyOf(Slot(1)), 6);
+        Run(s, 6.05, 7);
+        Assert.Equal(expected, s.EnergyOf(Slot(1)), 6);
+    }
+
+    [Theory]
+    [InlineData(1, 0, 1)]
+    [InlineData(1, 9, 1)]
+    [InlineData(1, 10, 0.5)]
+    [InlineData(6, 58, 0.5)]
+    [InlineData(12, 58, 1)]
+    [InlineData(20, 99, 1)]
+    [InlineData(25, 100, 1)]
+    public void Only_low_summoning_levels_in_a_higher_area_reduce_energy(int gem, int area, double expected) =>
+        Assert.Equal(expected, InstanceSessionPoe2.MinionDeathEnergyFactor(gem, area), 6);
+
+    [Theory]
+    [InlineData(1, 1.0)]
+    [InlineData(20, 1.57)]
+    public void High_meta_level_cannot_remove_a_low_level_summons_penalty(int metaLevel, double bonus)
+    {
+        if (!Ready) return;
+        var s = World(Warrior, metaLevel, "CometPlayer");
+        s._area = new Poe2Areas.Area("test", 1, 58, []);
+        WornStats.Call(s, "HurtMinion", First(s), 1_000_000, 2.0);
+        Assert.Equal(44.0 * bonus / 12, s.EnergyOf(Slot(1)), 6);
+    }
+
     // Comet asks for 240: five warriors give 220, the sixth is enough. All the energy is lost, and the comet falls where the last one was, out of the player's reach.
     [Fact]
     [Trait("Confirms", Meta)]

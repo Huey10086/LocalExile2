@@ -42,6 +42,7 @@ public sealed class Poe2GemLevelStats
         {
             _keys[All] = Poe2Build.Stat(0x376f);
             _keys[Elemental] = Poe2Build.Stat(0x4f55);
+            foreach (var curse in Poe2UniqueJewels.NamedCurses) _keys[curse.Stat] = Poe2Build.Stat(curse.Key100);
         }
         _clientKeys.UnionWith(_keys.Values);
 

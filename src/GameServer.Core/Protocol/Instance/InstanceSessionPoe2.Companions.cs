@@ -92,17 +92,29 @@ public sealed partial class InstanceSessionPoe2
     private double DeadCompanionsMore(Minion m) => CompanionStat(m, "companion_damage_+%_final_from_idol_per_different_dead_companion") is not 0 and var each
         ? 1 + each * _reviving.Select(dead => dead.SkillId).Where(id => SkillKind(id) is { } k && k.Gem.Effect.Is(CreatesCompanion)).Distinct().Count() / 100.0 : 1;
 
-    // "Companions gain added Attack damage equal to {0}% of your main hand Weapon's damage" (The Mórrigan's Balance; the client does
-    // not read the stat): of the weapon in hand with its own modifiers, all its types together, as the hit's own type (ours).
-    private double GrantedWeaponDamage(Minion m) =>
-        CompanionStat(m, "weapon_damage_%_granted_to_companions") is > 0 and var percent && MainHand?.Weapon is { MaximumDamage: > 0 } w
-            ? _random.Next(w.MinimumDamage, Math.Max(w.MinimumDamage, w.MaximumDamage) + 1) * percent / 100.0 : 0;
+    // The weapon's damage after local modifiers. A weapon with only physical damage stores the total alone.
+    private static (int Low, int High) SharedWeaponRange(Poe2Items.WeaponValues weapon, DamageType type) => weapon.DamageByType is not { } w
+        ? type == DamageType.Physical ? (weapon.MinimumDamage, weapon.MaximumDamage) : (0, 0)
+        : type switch
+        {
+            DamageType.Physical => (w.PhysicalMinimum, w.PhysicalMaximum),
+            DamageType.Fire => (w.FireMinimum, w.FireMaximum),
+            DamageType.Cold => (w.ColdMinimum, w.ColdMaximum),
+            DamageType.Lightning => (w.LightningMinimum, w.LightningMaximum),
+            _ => (w.ChaosMinimum, w.ChaosMaximum),
+        };
 
-    // "Gain {0}% of Damage as Extra Chaos (Cold, random Element) Damage": each extra part meets the monster's resistance to its own
-    // type, so it is weighed against the one the hit itself met.
-    private double CompanionGains(Minion m, int i, double now)
+    // The Mórrigan's Balance gives companions this share even outside the player's presence.
+    private DamagePoe2 CompanionWeaponParts(Poe2Items.WeaponValues weapon, int percent) => DamagePoe2.From(type =>
     {
-        if (!m.Companion) return 1;
+        var (low, high) = SharedWeaponRange(weapon, type);
+        return high <= 0 ? 0 : _random.Next(low, Math.Max(low, high) + 1) * percent / 100.0;
+    });
+
+    // One roll of any random element per hit. Each percentage applies to the original amount, never to another gain.
+    private DamagePoe2 CompanionGainPercents(Minion m, double now)
+    {
+        if (!m.Companion) return default;
         int chaos = CompanionStat(m, "companion_%_damage_as_chaos"), cold = CompanionStat(m, "companion_%_damage_as_cold"),
             random = CompanionStatInPresence(m, "companions_in_presence_non_skill_base_all_damage_%_to_gain_as_random_element", now);
         int fire = 0, lightning = 0;
@@ -111,11 +123,23 @@ public sealed partial class InstanceSessionPoe2
             fire += beast["non_skill_base_all_damage_%_to_gain_as_fire"]; cold += beast["non_skill_base_all_damage_%_to_gain_as_cold"];
             lightning += beast["non_skill_base_all_damage_%_to_gain_as_lightning"]; chaos += beast["non_skill_base_all_damage_%_to_gain_as_chaos"];
         }
-        if ((chaos | cold | random | fire | lightning) == 0 || MonsterTakenMore(i, m.Elements, now) is not (> 0 and var own)) return 1;
-        double extra = chaos * MonsterTakenMore(i, Poe2SkillKinds.Element.Chaos, now) + cold * MonsterTakenMore(i, Poe2SkillKinds.Element.Cold, now)
-            + fire * MonsterTakenMore(i, Poe2SkillKinds.Element.Fire, now) + lightning * MonsterTakenMore(i, Poe2SkillKinds.Element.Lightning, now);
         if (random != 0)
-            extra += random * MonsterTakenMore(i, _random.Next(3) switch { 0 => Poe2SkillKinds.Element.Fire, 1 => Poe2SkillKinds.Element.Cold, _ => Poe2SkillKinds.Element.Lightning }, now);
+            switch (_random.Next(3))
+            {
+                case 0: fire += random; break;
+                case 1: cold += random; break;
+                default: lightning += random; break;
+            }
+        return new(0, fire, cold, lightning, chaos);
+    }
+
+    // Without typed combat the old single hit still needs each gain weighted by its target's resistance.
+    private double CompanionGains(Minion m, int i, double now)
+    {
+        var gains = CompanionGainPercents(m, now);
+        if (gains == default || MonsterTakenMore(i, m.Elements, now) is not (> 0 and var own)) return 1;
+        double extra = gains.Chaos * MonsterTakenMore(i, Poe2SkillKinds.Element.Chaos, now) + gains.Cold * MonsterTakenMore(i, Poe2SkillKinds.Element.Cold, now)
+            + gains.Fire * MonsterTakenMore(i, Poe2SkillKinds.Element.Fire, now) + gains.Lightning * MonsterTakenMore(i, Poe2SkillKinds.Element.Lightning, now);
         return 1 + extra / 100 / own;
     }
 
@@ -139,6 +163,26 @@ public sealed partial class InstanceSessionPoe2
         int spectres = S(stats, "damage_removed_from_spectres_before_life_or_es_%");   // "{0}% of Damage from Hits is taken from your Spectres' Life before you"
         var player = Walk.Cell(now);
         int hit = damage;
+        if (any > 0 && VesselAt(now) is { } vessel && !_minions.Any(m => m.Companion && m.Life > 0 && !m.Untargetable &&
+            !m.Ridden && m.DiesAt is null && !Undamageable(m, now)))
+        {
+            var ally = vessel.Ally;
+            int share = Math.Min(Math.Min(ally.Life, damage), (int)Math.Round(hit * any / 100.0, MidpointRounding.AwayFromZero));
+            damage -= share;
+            ally.Life -= share;
+            if (ally.Life <= 0)
+            {
+                ally.Recoups.Clear();
+                ally.Leeches.Clear();
+                ally.Owed = 0;
+                _vesselRevive = now + ReviveSeconds / ReviveFaster(ally);
+            }
+            else if (share > 0)
+            {
+                ally.DamagedAt = now;
+                MinionRecoups(ally, share);
+            }
+        }
         Func<Minion, int> loyal = m => m.Companion ? m.Supports?.Stat("support_loyalty_parent_damage_takes_%_from_companion_life") ?? 0 : 0;
         foreach (var of in new Func<Minion, int>[] { m => m.Companion ? any : 0, m => m.Companion && IsWildProtector(m) ? bear : 0,
             loyal, m => IsSpectre(m) ? spectres : 0 })
@@ -149,7 +193,7 @@ public sealed partial class InstanceSessionPoe2
             int taken = Math.Min(Math.Min(m.Life, damage), (int)Math.Round(hit * share / 100.0, MidpointRounding.AwayFromZero)), before = m.Life;
             if (taken <= 0) continue;
             damage -= taken;
-            LoseLife(m, taken, now);
+            if (LoseLife(m, taken, now) > 0) m.DamagedAt = now;
             if (of == loyal) RecoupRedirected(m, taken, now);
             measure?.Emit("pool", now, null, m.Id, new { pool = "life", cause = "damage_before_player", before, after = m.Life, maximum = m.MaximumLife, owner = PlayerId });
             if (m.Life > 0) { sent.Add(InstanceCombatPoe2.LifeUpdate(m.Id, m.Life)); sent.AddRange(EmergencyAid(m, before, now)); continue; }
@@ -200,6 +244,8 @@ public sealed partial class InstanceSessionPoe2
     // Each tick: the flasks drunk, the leech, and Sacred Unity's regeneration of the Wild Protector.
     private IEnumerable<byte[]> CompanionRecoveryTick(double now)
     {
+        // Loss of the last companion must remove its bonuses as well.
+        foreach (var message in TamedAurasTick(now)) yield return message;
         double dt = double.IsNaN(_companionRecoveryFrom) ? 0 : Math.Max(0, now - _companionRecoveryFrom);
         _companionRecoveryFrom = now;
         var companions = _minions.Where(m => m is { Companion: true, Life: > 0 }).ToList();
@@ -227,14 +273,14 @@ public sealed partial class InstanceSessionPoe2
     public const double OnslaughtSeconds = 4;
 
     // "Companions in your Presence have Onslaught while you are Shapeshifted" lasts as long as that holds, without the buff on it.
-    private bool HasOnslaught(Minion m, double now) => OnslaughtOfLowWard(m, now) || m.Companion
+    private bool HasOnslaught(Minion m, double now) => OnslaughtOfLowWard(m, now) || TotemOnslaught(m, now) || m.Companion
         && (now < m.OnslaughtUntil || Shapeshifted && CompanionStatInPresence(m, "companions_in_presence_have_onslaught_while_you_are_shapeshifted", now) != 0);
 
     private IEnumerable<byte[]> GiveOnslaught(Minion m, double seconds, double now)
     {
         if (m.Life <= 0 || now + seconds <= m.OnslaughtUntil) return [];
         m.OnslaughtUntil = now + seconds;
-        return ShowBuff(m.Id, "onslaught", seconds, now);
+        return m == _mistRaven || m == _spiritVessel?.Ally ? [] : ShowBuff(m.Id, "onslaught", seconds, now);
     }
 
     private IEnumerable<byte[]> AfterCompanionHit(Minion m, int i, int damage, bool marked, double now)

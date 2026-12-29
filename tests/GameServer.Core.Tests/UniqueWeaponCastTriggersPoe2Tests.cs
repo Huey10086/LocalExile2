@@ -53,11 +53,13 @@ public class UniqueWeaponCastTriggersPoe2Tests : SharedState
     }
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(45, 11)]
-    public void Casting_a_spell_puts_an_ember_above_the_player(int itemLevel, int level)
+    [InlineData(1, 1, false)]
+    [InlineData(45, 11, false)]
+    [InlineData(45, 11, true)]
+    public void Casting_a_spell_puts_an_ember_above_the_player(int itemLevel, int level, bool defaults)
     {
         if (Off) return;
+        if (defaults) InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(null);
         const string Stat = "local_display_triggers_level_x_ember_fusillade_on_spell_cast";
         var (least, most) = Level("UniqueDuskVigilTriggeredBlazingClusterPlayer", level).Sets![0].Damage!["fire"];
         // The nova itself does not reach the monster.
@@ -70,12 +72,15 @@ public class UniqueWeaponCastTriggersPoe2Tests : SharedState
     }
 
     [Theory]
-    [InlineData("Earthbound", 1, 1)]
-    [InlineData("Earthbound", 45, 11)]
-    [InlineData("Choir of the Storm", 45, 11)]
-    public void A_critical_hit_calls_a_lightning_bolt(string unique, int itemLevel, int level)
+    [InlineData("Earthbound", 1, 1, false)]
+    [InlineData("Earthbound", 45, 11, false)]
+    [InlineData("Choir of the Storm", 45, 11, false)]
+    [InlineData("Earthbound", 45, 11, true)]
+    [InlineData("Choir of the Storm", 45, 11, true)]
+    public void A_critical_hit_calls_a_lightning_bolt(string unique, int itemLevel, int level, bool defaults)
     {
         if (Off) return;
+        if (defaults) InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(null);
         const string Stat = "local_display_triggers_level_x_lightning_bolt_on_critical_strike";
         var (least, most) = Level("UniqueBreachLightningBoltPlayer", level).Sets![0].Damage!["lightning"];
         // The monster beside the one attacked: only the bolt's area reaches it.
