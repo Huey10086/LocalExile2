@@ -59,6 +59,19 @@ public class PinSupportsPoe2Tests
     static uint Pinnable => (uint)Slam(World(Many, 0), 1).Damage * 3;
 
     [Fact]
+    public void Bone_Shrapnel_bars_pin_buildup_only_on_the_supported_hit()
+    {
+        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        var s = World(Many, 0, "Bone Shrapnel");
+        s.BonusPlayerStats["base_physical_damage_can_pin"] = 1;
+        Assert.True(Slam(s, 1).Damage > 0);
+        Assert.Equal(0, s.MonsterPinShare(0));
+        Assert.True(Slam(s, 4, slot: 1).Damage > 0);
+        Assert.True(s.MonsterPinShare(0) > 0);
+        SupportProof.Of("Bone Shrapnel", "cannot_pin");
+    }
+
+    [Fact]
     public void Pin_buildup_grows_by_the_players_increase()
     {
         if (!Ready) return;

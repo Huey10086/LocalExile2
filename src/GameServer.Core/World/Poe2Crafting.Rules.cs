@@ -207,7 +207,7 @@ public static partial class Poe2Crafting
         bool fits = item.Components.Contains("Sockets") && (item.Components.Contains("Weapon") || item.Components.Contains("Armour")
             || HasTag(type, "wand", "staff", "sceptre"));
         // A bejewelled base takes no augments, and its save would make a jewel socket of it.
-        if (!fits || Poe2Items.IsBejewelled(type) || item.Sockets.Count >= type.Width * type.Height) return item;
+        if (!fits || Poe2Items.IsBejewelled(type, item) || item.Sockets.Count >= type.Width * type.Height) return item;
         return item with { Sockets = [.. item.Sockets, new ItemSocket(AugmentSocketColour)] };
     }
 

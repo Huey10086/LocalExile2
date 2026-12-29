@@ -42,9 +42,10 @@ public sealed partial class InstanceSessionPoe2
         Poe2Build.Is100 && CastEffect(skillId)?.Id is { } effect
             && (UntriedSkillRefused(effect) || RefusesClientEnders && HangRefused(effect, Untried, World.Poe2FurtherSetStats.Enabled));
 
-    private bool ChargesRefused(uint skillId, double now)
+    private bool ChargesRefused(uint skillId, double now) => ClientEnderRefused(skillId) || MissingCharges(skillId, now);
+
+    private bool MissingCharges(uint skillId, double now)
     {
-        if (ClientEnderRefused(skillId)) return true;
         if (!Poe2Build.Is100 || GemOf(skillId) is not { } g) return false;
         if (g.Gem.Effect.Id == PinnacleOfPowerEffect && _charges.Count(ChargeTypePoe2.Power, now) == 0) return true;   // HasUsageCondition: nothing to consume
         if (SkillSlotClosed(InstanceGemsPoe2.SlotOf(skillId))) return true;

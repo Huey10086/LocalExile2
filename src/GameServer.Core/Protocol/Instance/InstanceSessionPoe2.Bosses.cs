@@ -1410,6 +1410,8 @@ public sealed partial class InstanceSessionPoe2
         (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current, b.ChangingUntil) = (false, 0, null, double.NaN, null, double.NegativeInfinity);
         (b.UntargetableUntil, b.LeftCreationStance, b.BarAway) = (double.NegativeInfinity, false, false);
         b.Attempt++;   // what the attempt scheduled (hits, telegraphs, script steps) is dropped
+        // Projectiles already in flight are advanced separately from the scheduled callbacks.
+        _monsterShots.RemoveAll(shot => shot.Monster == i);
         b.Ready.Clear();
         (b.Heading, b.Turned, b.Opening) = (null, null, null);
         (b.SpeaksUntil, b.RestsUntil, b.Rested) = (double.NegativeInfinity, double.NegativeInfinity, false);
@@ -1494,6 +1496,7 @@ public sealed partial class InstanceSessionPoe2
     {
         foreach (int k in b.Woken)
         {
+            _monsterShots.RemoveAll(shot => shot.Monster == k);
             bool away = _bosses.TryGetValue(k, out var own) && own.Away;   // a middle form whose object is gone (LeaveFight)
             if (_dormant[k] && !away) continue;
             if (own is not null)

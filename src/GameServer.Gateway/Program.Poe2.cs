@@ -38,6 +38,7 @@ partial class Program
         public ulong Session { get; init; }
         /// <summary>The persistent skills' switches as saved; null: a save from before they were kept.</summary>
         public IReadOnlyList<int>? SkillSwitches { get; init; }
+        public string? SekhemasCheckpoint { get; init; }
         /// <summary>The character is in a Hardcore league.</summary>
         public bool Hardcore { get; init; }
         /// <summary>The area the character's caravan stands by ("set_caravan_stop"); null: none saved.</summary>
@@ -176,6 +177,7 @@ partial class Program
         Poe2InventorySaves? inventorySaves = null;
         Poe2AtlasSaves? atlasSaves = null;
         Task frameLoop = Task.CompletedTask;
+        Action? flushFlasks = null;
         Action<bool>? leaveInstance = null;   // wave 107; whether everything was saved
         uint entered = 0;   // the ticket whose character Auth has in the instance
         Poe2LiveSessions.Entry? live = null;
@@ -317,6 +319,15 @@ partial class Program
                 // without it the experience is 0, the client shows level 1 and kills level nobody up.
                 var tour = Poe2TourState.Value;
                 if (Poe2Walkmap.Recording || tour is not null) Poe2Announce(area, seed);
+                var floorCleared = Poe2AreaId(area) == TrialFloor && ticket.QuestFlags.Contains(Poe2PassiveTree.FirstTrialFlag) &&
+                    ticket.QuestFlags.Contains("Sanctum-KillFloorBossCompleted");
+                bool trialsEnabled = TrialRoutesEnabled;
+                var trials = trialsEnabled && TrialArea(Poe2AreaId(area));
+                var sessionArea = areaRow;
+                if (trials && TrialExpeditionsEnabled) sessionArea = TrialSessionArea(sessionArea, ticket.QuestFlags);
+                bool trialDrops = !trials && TrialExpeditionsEnabled && tour is null &&
+                    Poe2Areas.ByHash(area) is { Town: false } dropArea && (mapRun?.Level ?? dropArea.Level) >= 60;
+                var attempt = trials && (Poe2AreaId(area) == Poe2ChaosTrial.Arena || GenerateTrialFloor(Poe2AreaId(area)));
                 var layout = await areaData;
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 var serverObjects = Poe2AreaServerObjects(remote, area,
@@ -338,15 +349,17 @@ partial class Program
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable, layout.Points,
                     Poe2ScriptedWays.ComesBeforeTheZiggurat(Poe2AreaId(area), ticket.QuestFlags.ToHashSet(StringComparer.Ordinal)) ? Poe2ScriptedWays.BeforeTheZiggurat : null,
                     prepared?.Spawn);
+                if (layout.Sekhemas is { } route) spawn = floorCleared ? route.RewardLanding : layout.TrialRooms.FirstOrDefault()?.Entry ?? route.Entry;
                 // The tour only waits for the client's capture: no monsters on the way.
                 // Wave 107: a map's instance, with Game_POE2_PROGRESSION_RULES=1 every one, keeps its monsters (the killed ones stay dead).
                 if (prepared is not null) Poe2KeepPlaced(PreparedKey(area, ticket.Seed), instanceKey);
-                var (monsters, monsterVisit) = tour is null
-                    ? Poe2InstanceMonstersFor(remote, areaRow, instanceKey, ticket.Lifetime, () => prepared?.Monsters ??
+                (IReadOnlyList<Poe2Monster> monsters, Poe2InstanceMonsters.Visit? monsterVisit) = tour is not null
+                    ? ([], null) : attempt
+                    ? (Poe2AreaMonsters(remote, area, seed, objects, layout, spawn, exits, instanceKey, mapRun, sessionArea?.Level, ticket.Class, serverObjects), null)
+                    : Poe2InstanceMonstersFor(remote, areaRow, instanceKey, ticket.Lifetime, () => prepared?.Monsters ??
                         [.. Poe2AreaMonsters(remote, area, seed, objects, layout, spawn, exits, instanceKey, mapRun, areaRow?.Level, ticket.Class, serverObjects),
                             .. Poe2BuriedMonsters(remote, area, Poe2BuriedTargets(area, seed, instance, objects, layout), layout, areaRow?.Level)],
-                        keepForMap: prepared is not null)
-                    : ([], null);
+                        keepForMap: prepared is not null);
                 // The strongboxes are drawn with the monsters: from here on they are walls too, for the chests' places, the walks and the shots.
                 if (Poe2StrongboxWalls && tour is null && Poe2Strongboxes.Enabled)
                 {
@@ -354,8 +367,13 @@ partial class Program
                     walkable = layout.Walkable ?? walkable;
                 }
                 var questFlagSet = new HashSet<string>(ticket.QuestFlags, StringComparer.Ordinal);
+                if (floorCleared && layout.Sekhemas is not null) monsters = [];
+                if (trials && Poe2AreaId(area) == "G2_13")
+                    serverObjects = [.. serverObjects.Select(o => InstanceSessionPoe2.PrepareRelicDevice(o, questFlagSet, TrialChallengesEnabled))];
                 // Chests and breakables (wave 68), only with Game_POE2_CHESTS=1: the level's (a capture's or a generated
                 // level's placed objects) and the area's pool scattered.
+                var chaosRooms = trials && TrialExpeditionsEnabled && tour is null && Poe2AreaId(area) == Poe2ChaosTrial.Arena
+                    ? ChaosExpeditionRooms(layout) : null;
                 var chests = tour is null
                     ? Poe2InstanceChests(instanceKey, () => Poe2AreaChests(remote, area, seed, instance, Poe2ChestPlaces(objects, layout), layout,
                         [spawn, .. exits.Select(e => (e.GridX, e.GridY))],
@@ -370,6 +388,7 @@ partial class Program
                 if (tour is null && Poe2Strongboxes.Enabled)
                     chests = [.. chests, .. (Poe2PlacedStrongboxes.GetValueOrDefault(instanceKey) ?? []).Select(b => Poe2Strongboxes.ObjectOf(b, Poe2ChestTable.Value)).OfType<ChestObjectPoe2>().Select(b => b with { Blocking = Poe2StrongboxWalls })];
                 int levels = serverObjects.Count();
+                if (chaosRooms?.Chest is { } chaosChest) chests = [.. chests, chaosChest];
                 if (tour is null) serverObjects = [.. serverObjects, .. Poe2PrisonObjects(instanceKey)];
                 if (tour is null) serverObjects = [.. serverObjects, .. Poe2ShrineObjects(remote, Poe2AreaId(area), instanceKey, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))],
                     [.. monsters.Where(m => !m.Dormant).Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY)), .. chests.Select(c => (c.GridX, c.GridY))])];
@@ -410,10 +429,16 @@ partial class Program
                     minion: Poe2Minion(remote, (byte)Math.Clamp(ticket.Level, 1, 100)), minionAt: level => Poe2Minion(remote, level),
                     levelStarts: Poe2Experience.LevelStarts, onLevel: level => SavePoe2Level(remote, inventorySaves, level),
                     itemTypes: Poe2ItemTypes.Value, weapon: weapon, serverObjects: serverObjects,
-                    questFlags: [.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags], waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: areaRow,
-                    onQuestFlags: flags => SavePoe2List(remote, inventorySaves, "set_quest_flags", flags),
+                    questFlags: [.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags], waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: sessionArea,
+                    onQuestFlags: flags => {
+                        if (trialsEnabled) inventorySaves.SaveTrialFlags(flags);
+                        else SavePoe2List(remote, inventorySaves, "set_quest_flags", flags);
+                    },
                     onWaypoints: list => SavePoe2List(remote, inventorySaves, "set_waypoints", list),
-                    passives: ticket.Passives, onPassives: nodes => SavePoe2Passives(remote, inventorySaves, nodes),
+                    passives: ticket.Passives, onPassives: nodes => {
+                        if (trialsEnabled) inventorySaves.SaveTrialPassives(nodes);
+                        else SavePoe2Passives(remote, inventorySaves, nodes);
+                    },
                     questPassivePoints: Poe2QuestPassivePoints, passiveNodes: Poe2PassiveNodes.Value,
                     gold: ticket.Gold == 0 ? Poe2StartingGold : ticket.Gold,
                     onProgress: inventorySaves.SaveProgress,
@@ -435,7 +460,7 @@ partial class Program
                     stashFolders: ticket.StashFolders, onStashFolders: folders => SavePoe2StashFolders(remote, inventorySaves, folders),
                     stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => SavePoe2StashTabs(remote, inventorySaves, tabs, points),
                     stashSettings: ticket.StashSettings, onStashSettings: settings => SavePoe2StashSettings(remote, inventorySaves, settings),
-                    chests: chests, openedChests: Poe2OpenedOf(instanceKey, chests),
+                    chests: chests, openedChests: Poe2OpenedOf(instanceKey, chests).Where(k => chaosRooms?.Chest is null || k != chests.Count - 1).ToArray(),
                     onChests: list =>
                     {
                         Poe2KeepOpened(instanceKey, chests, list);
@@ -445,7 +470,8 @@ partial class Program
                     stashLayouts: Poe2StashLayoutTable.Value,
                     bossKillFlags: Poe2BossKillFlags,
                     heldBlockers: Poe2HeldBlockers(remote, area, objects, Poe2QuestObjectTypes.Value),   // the caravan's side ramp
-                    entered: rescue is null)
+                    entered: rescue is null,
+                    trialMode: trials ? TrialModePoe2.Encounter : trialsEnabled ? TrialModePoe2.Campaign : TrialModePoe2.Off)
                 {
                     ClientDevice = (byte)opening.Flag,
                     DoorGrounds = doorGrounds, SwitchesUsedBefore = Poe2SwitchesUsed(instanceKey),
@@ -459,6 +485,20 @@ partial class Program
                     StrongboxStates = Poe2StrongboxStates(instanceKey), StrongboxTable = Poe2StrongboxesServed(instanceKey),
                     OnStrongbox = state => Poe2OpenedStrongboxes[(instanceKey, state.Box)] = state,
                     SkillSwitches = ticket.SkillSwitches, OnSkillSwitches = switches => SavePoe2SkillSwitches(remote, inventorySaves, switches),
+                    TrialChallengesOn = trials && TrialChallengesEnabled,
+                    TrialExpeditionsOn = trials && TrialExpeditionsEnabled,
+                    ChaosRooms = chaosRooms,
+                    TrialSaves = trials || trialDrops ? inventorySaves : null,
+                    TrialCheckpoint = TrialExpeditionsEnabled ? TrialCheckpointFor(ticket.CharacterId, ticket.Session,
+                        ticket.SekhemasCheckpoint, inventorySaves.SaveSekhemasCheckpoint) : null,
+                    TrialBranchingOn = TrialPathsEnabled,
+                    TrialRooms = layout.TrialRooms,
+                    TrialSelectorOn = trials && TrialExpeditionsEnabled &&
+                        Environment.GetEnvironmentVariable("Game_POE2_TRIAL_NATIVE_SELECTOR") == "1",
+                    TrialBossEntry = layout.Sekhemas?.Entry,
+                    TrialTicketDrops = trialDrops,
+                    SekhemasCarry = TrialExpeditionsEnabled ? TrialCarryFor(ticket.CharacterId, Poe2AreaId(area)) : null,
+                    SekhemasRewardLanding = layout.Sekhemas?.RewardLanding,
                     OnTrade = inventorySaves.SaveTrade, CommitWaystone = inventorySaves.CommitWaystone, OnGemsWithItems = inventorySaves.GemsWithNextItems, OnWithItems = inventorySaves.WithNextItems,
                     OnNextItemsLost = inventorySaves.IfNextItemsLost,
                     // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
@@ -491,6 +531,7 @@ partial class Program
                     // Contagion's debuff with its implementation data (off: the server keeps it unseen; the empty list
                     // crashed the client, PORTING-POE2.md "Contagion crash").
                     ContagionDebuffVisual = Environment.GetEnvironmentVariable("Game_POE2_CONTAGION_DEBUFF") == "1",
+                    ServerOnlyStaffUnleash = Environment.GetEnvironmentVariable("Game_POE2_STAFF_EMPOWER") != "0",
                     // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
                     BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty, LootPlaces = Poe2Bosses.LootPlaces(objects, exits),
                     ArenaTests = Poe2ArenaTests.In(Poe2AreaId(area), objects),
@@ -642,6 +683,7 @@ partial class Program
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_VERBOSE") == "1" ||
                         Environment.GetEnvironmentVariable("Game_POE2_MEASURE_AREA") == Poe2AreaId(area)) : null;
                 if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
+                flushFlasks = session.FlushFlaskCharges;
                 double? leavingSince = null;
                 string? refused = null;
                 uint tourSeed = 0;
@@ -719,6 +761,8 @@ partial class Program
                         // The client may choose Play again as soon as it has the reason: that login has to find everything saved.
                         playing.Cancel();
                         await frameLoop;
+                        session.FlushFlaskCharges();
+                        flushFlasks = null;
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
                         bool told = await inventorySaves.TransferOnceSaved(() =>
                             Send(InstanceProtocolPoe2.Disconnect(InstanceProtocolPoe2.NoDisconnectReason), "0x28 disconnect"));
@@ -737,6 +781,8 @@ partial class Program
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
                     {
                         transferred = true;
+                        session.FlushFlaskCharges();
+                        flushFlasks = null;   // the outgoing area must not save over the new one
                         if (atlasSaves is not null && !await atlasSaves.Drain()) { reason = "Atlas save failed"; break; }
                         bool sent = false;
                         bool saved = await inventorySaves.TransferOnceSaved(async () =>
@@ -795,7 +841,7 @@ partial class Program
             finally
             {
                 closed.Cancel();
-                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason;
+                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves, replaced ? null : flushFlasks) ?? reason;
                 leaveInstance?.Invoke(inventorySaves is null || await inventorySaves.Drain());
                 // Auth counts the instance's lifetime from here, also when the game was closed. One who went on to another area it
                 // has moved already; a session that took this one's place is still in the instance.
@@ -808,9 +854,11 @@ partial class Program
     }
 
     // A final frame can still enqueue a save. Observe both queues only after it has stopped.
-    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas)
+    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas,
+        Action? flushFlasks = null)
     {
         await frameLoop;
+        flushFlasks?.Invoke();
         bool itemsOk = inventory is null || await inventory.Drain();
         bool atlasOk = atlas is null || await atlas.Drain();
         return !atlasOk ? "Atlas save failed" : !itemsOk ? "inventory save failed" : null;
@@ -840,6 +888,7 @@ partial class Program
             { Account = resolved.Account, CharacterId = resolved.CharacterId, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Merchant = resolved.Merchant,
               StashSettings = resolved.StashSettings ?? [],
               Atlas = resolved.Atlas,
+              SekhemasCheckpoint = resolved.SekhemasCheckpoint,
               SavedGems = resolved.SkillGems, SkillSwitches = resolved.SkillSwitches, Session = resolved.Session, Hardcore = resolved.Hardcore,
               CaravanStop = resolved.CaravanStop, AreaFlags = resolved.AreaFlags, Created = resolved.Created, Lifetime = TimeSpan.FromSeconds(resolved.Lifetime) };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}): the connection is closed");
@@ -1191,6 +1240,23 @@ partial class Program
     static async Task<ServerLevelsPoe2.AreaData> LoadPoe2Layout(string area, uint seed)
     {
         var levels = ServerLevelsPoe2.Shared;
+        if (GenerateTrialFloor(area))
+        {
+            // An invalid or ambiguous boss room must take the normal later-act rescue path.
+            if (await levels.Generated(area, seed) is { } arena)
+            {
+                try
+                {
+                    return ServerLevelsPoe2.From(arena) with
+                    {
+                        Sekhemas = GameServer.Data.Terrain.Generation.Poe2TrialTerrain.BossFloor(arena),
+                        TrialRooms = TrialExpeditionsEnabled ? TrialRoomPlan(arena) : []
+                    };
+                }
+                catch (InvalidDataException ex) { Console.WriteLine($"[gateway] {area} trial unavailable ({ex.Message})"); }
+            }
+            return new("none", null, 0, 0, null, new Dictionary<string, int>());
+        }
         var layout = await levels.Load(area, seed);
         if (area is "G1_1" or "G1_town" || Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn || Poe2ChestsOn || Poe2QuestMarkers.Enabled)
             layout = await levels.WithPoints(layout, area, seed);
@@ -1231,6 +1297,7 @@ partial class Program
         // A lift's transition also has a target of its own (Poe2InAreaExits.Pair): the lift is the one served.
         AreaTransitionObjectPoe2[] lifts = [.. Poe2Lifts(area, layout, notes)];
         exits = [.. exits.Where(e => e.InAreaTarget is null || !lifts.Any(l => (l.GridX, l.GridY) == (e.GridX, e.GridY))), .. lifts];
+        if (TrialRoutesEnabled) exits = TrialExits(area, layout, exits);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
             string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → " +
@@ -1426,6 +1493,8 @@ partial class Program
             Console.WriteLine($"[gateway] {remote} {id}: no packs in {Poe2MonsterPacks.DefaultPath} (scripts/re/poe2/monster_varieties.py)");
         // The area's bosses at their rooms' "mapboss" points (wave 75, Game_POE2_BOSSES=1).
         objects = Poe2BossObjects(remote, id, instanceKey ?? $"{hash:x4}", objects, layout, run is null ? null : layout);
+        if (layout.Sekhemas is { } route)
+            objects = [.. SekhemasBossPlacement(route), .. TrialRoomEnemies(layout.TrialRooms)];
         // Those of a room's own objects that wait come with the ones of its points, below.
         Poe2Areas.PlacedObject[] waiting = Poe2RoomMonsters.Enabled ? [.. objects.Where(Poe2RoomMonsterTable.Value.Waits)] : [];
         if (waiting.Length > 0) objects = [.. objects.Except(waiting)];
@@ -1435,6 +1504,10 @@ partial class Program
         monsters = [.. monsters, .. Poe2NamedRareMonsters(remote, id, [.. layout.Points.Select(p => new Poe2Bosses.RoomPoint(p.Name, p.X, p.Y, p.Angle, p.Room))], level, random),
             .. Poe2ArenaTestMonsters(remote, id, objects, level, random)];
         monsters = Poe2BossMonsters(remote, id, monsters, level, random);
+        if (layout.TrialRooms.Count > 0)
+            monsters = PrepareRoomGuards(monsters, layout.TrialRooms, random);
+        if (TrialRoutesEnabled && id == Poe2ChaosTrial.Arena)
+            monsters = ChaosTrialMonsters(remote, monsters, level, layout, random);
         var walkable = layout.Walkable;
         if (Poe2Strongboxes.Enabled && instanceKey is not null && walkable is not null)
         {
@@ -1493,7 +1566,7 @@ partial class Program
         // the camp's bench, which Poe2Benches owns). Wave 106: the crafting stations, unless Game_POE2_BENCHES=0.
         try
         {
-            types = Poe2QuestObjectsOn ? Poe2QuestObjects.Merge(Poe2ObjectTypes.Value, Poe2QuestObjectTypes.Value) : Poe2ObjectTypes.Value;
+            types = Poe2QuestObjectsOn ? Poe2QuestObjects.Merge(Poe2ObjectTypes.Value, Poe2QuestObjectTypes.Value, trials: TrialRoutesEnabled) : Poe2ObjectTypes.Value;
             if (Poe2Benches.Enabled) types = Poe2Benches.With(types);
             types = Poe2WithControllerType(types);
         }

@@ -266,19 +266,32 @@ public sealed partial class InstanceSessionPoe2
         return SpellHit(c, part, i, from, now, projectile: true);
     }
 
-    private sealed record FlyingBolt((double X, double Y) From, (double X, double Y) Way, double Speed, double Start)
+    internal sealed class FlyingBolt((double X, double Y) From, (double X, double Y) Way, double Speed, double Start, FlyingBolt? parent)
     {
         public double End { get; set; }
-        // Snap has used it up: what the flight still had to do is off.
-        public bool Used { get; set; }
+        // Continuations are planned at launch. Consuming a bolt cancels its future branches too,
+        // without consuming its siblings or a different missile of the same cast.
+        public bool Consumed { get; set; }
+        public bool Used => Consumed || parent?.Used == true;
+        public bool Active(double now) => Start + Shift <= now && now < End && !Used;
         public double Shift { get; set; }
         public (int X, int Y) At(double t) => ((int)Math.Round(From.X + Way.X * Speed * (t - Start - Shift)), (int)Math.Round(From.Y + Way.Y * Speed * (t - Start - Shift)));
     }
 
     private readonly List<FlyingBolt> _frostbolts = [];
 
+    private FlyingBolt? TrackBolt(SpellCast c, (double X, double Y) from, (double X, double Y) dir, double speed, double now, double end)
+    {
+        if (c.Def.EffectId != "FrostboltPlayer") return null;
+        // A chain or fork can start in the future while its parent is still in flight.
+        _frostbolts.RemoveAll(b => b.Used || observationTime >= b.End);
+        var bolt = new FlyingBolt(from, dir, speed, now, c.Bolt) { End = end };
+        _frostbolts.Add(bolt);
+        return bolt;
+    }
+
     /// <summary>Where the player's Frostbolts are now (tests).</summary>
-    internal IReadOnlyList<(int X, int Y)> Frostbolts(double now) { lock (_lock) return [.. _frostbolts.Where(b => now < b.End).Select(b => b.At(now))]; }
+    internal IReadOnlyList<(int X, int Y)> Frostbolts(double now) { lock (_lock) return [.. _frostbolts.Where(b => b.Active(now)).Select(b => b.At(now))]; }
 
     // The player's own Frostbolt a spell aimed at `aim` is cast on, as the client's Ice Nova takes it (0x141dfee40): of those in
     // flight with a clear line from the player, the one nearest the aim, when it is nearer to it than the player is.
@@ -286,7 +299,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _frostbolts.RemoveAll(b => now >= b.End);
         var from = Walk.Cell(now);
-        var bolt = _frostbolts.Where(b => LineBlockedAt(from, b.At(now)) is null)
+        var bolt = _frostbolts.Where(b => b.Active(now) && LineBlockedAt(from, b.At(now)) is null)
             .OrderBy(b => Distance(b.At(now), aim)).FirstOrDefault();
         return bolt is not null && Distance(bolt.At(now), aim) <= Distance(from, aim) ? bolt : null;
     }

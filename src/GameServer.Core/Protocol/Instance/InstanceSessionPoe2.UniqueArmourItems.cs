@@ -52,8 +52,8 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> UniqueArmourTick(Dictionary<string, int> s, double now)
     {
-        // "Onslaught": for as long as the item is worn. A timed one takes its place and it is back after that.
-        bool always = S(s, "base_should_have_onslaught_from_stat") != 0;
+        // One Onslaught while equipped or near a qualifying totem. A timed grant takes its place until it expires.
+        bool always = S(s, "base_should_have_onslaught_from_stat") != 0 || TotemOnslaught(null, now);
         if (always && !HasBuff(PlayerId, OnslaughtBuff, now))
             foreach (var m in GrantSupportBuff(0, OnslaughtBuff, double.PositiveInfinity, now, ("skill_speed_+%", Poe2Build.Stat(19624), 20), ("base_movement_velocity_+%", 173, 10))) yield return m;
         else if (!always && _supportBuffs.TryGetValue(OnslaughtBuff, out double until) && double.IsPositiveInfinity(until)) _supportBuffs[OnslaughtBuff] = now;

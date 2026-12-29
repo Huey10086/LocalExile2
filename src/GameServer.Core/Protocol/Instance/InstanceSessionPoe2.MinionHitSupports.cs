@@ -65,10 +65,16 @@ public sealed partial class InstanceSessionPoe2
         if (!m.Ranged || !Fires(m) || m.Healer || m.Spiritfire || m.Bolts is not null || m.Monster.Kit?.Bomb is not null) return false;
         // "Minions have {0:+d}% Surpassing chance to fire an additional Projectile", rolled for each shot.
         int more = m.TotemRadius > 0 ? 0 : Chances(PassiveStat("minion_chance_to_fire_1_additional_projectile_%_with_rollover"));
-        if ((HitSupports(m) ?? (more > 0 ? new SkillModifiers() : null)) is not { } s) return false;
         var own = m.Monster.Kit?.Own;
-        ProjectileContinuationPoe2 Budget(Func<int> roll) => ProjectileContinuationPoe2.Of(s, n => own?.Stat(n) ?? 0, f => own?.Has(f) == true, roll);
-        if (s.AdditionalProjectiles + more <= 0 && Budget(() => 0) is { PiercesAll: false, PiercesLeft: 0, ForksLeft: 0, ChainsLeft: 0 }) return false;
+        int granted = HolyRareStat(m, released, "number_of_additional_projectiles");
+        int chains = HolyRareStat(m, released, "number_of_chains");
+        if (TamedProjectiles(m) + granted is > 0 and var added && (own is null || !Poe2ProjectileCount.KeepsCount.Any(n => own.Stat(n) != 0 || own.Has(n))))
+            more += added;
+        bool far = HolyRareStat(m, released, "projectile_damage_+%_max_as_distance_travelled_increases") > 0;
+        if ((HitSupports(m) ?? (more > 0 || chains > 0 || far ? new SkillModifiers() : null)) is not { } s) return false;
+        ProjectileContinuationPoe2 Budget(Func<int> roll) => ProjectileContinuationPoe2.Of(s,
+            n => (own?.Stat(n) ?? 0) + (n == "number_of_chains" ? chains : 0), f => own?.Has(f) == true, roll);
+        if (!far && s.AdditionalProjectiles + more <= 0 && Budget(() => 0) is { PiercesAll: false, PiercesLeft: 0, ForksLeft: 0, ChainsLeft: 0 }) return false;
         if (Poe2Projectiles.Fire(from, aim, null, Poe2Projectiles.Facing(from, aim) ?? 0f, new(false, false, false)) is not { } release) return false;
         var struck = new HashSet<int>();
         // The fan's points give the directions; an arrow flies on as far as the minion shoots.
@@ -77,13 +83,13 @@ public sealed partial class InstanceSessionPoe2
         foreach (var point in Poe2Projectiles.Fan(release, 1 + Math.Max(0, s.AdditionalProjectiles + more), new()))
         {
             var way = (point - release.Spawn).Unit();
-            FlyMinionShot(new(m, attack, struck, Budget(() => _random.Next(100))), start, (way.X, way.Y), reach - Distance(from, start), released + Distance(from, start) / MinionShotCellsPerSecond);
+            FlyMinionShot(new(m, attack, struck, Budget(() => _random.Next(100)), Distance(from, start)), start, (way.X, way.Y), reach - Distance(from, start), released + Distance(from, start) / MinionShotCellsPerSecond);
         }
         return true;
     }
 
     // One projectile of a minion's volley: the volley's hit list, and what it may still do after a hit.
-    private sealed record MinionShot(Minion By, Poe2Monsters.Attack Attack, HashSet<int> Struck, ProjectileContinuationPoe2 Goes);
+    private sealed record MinionShot(Minion By, Poe2Monsters.Attack Attack, HashSet<int> Struck, ProjectileContinuationPoe2 Goes, double Flown, bool Bounced = false);
 
     // It flies from a cell in a direction for so many cells, until it strikes and stops, or a wall stops it.
     private void FlyMinionShot(MinionShot shot, (int X, int Y) from, (double X, double Y) way, double length, double start, bool made = true)
@@ -100,7 +106,31 @@ public sealed partial class InstanceSessionPoe2
                 var cell = k < 0 ? from : cells[k];
                 double along = Distance(from, cell), there = start + along / MinionShotCellsPerSecond;
                 if (there > now + 1e-9) { Step(k, there); return sent; }
-                if (k >= 0 && _walkable?.Invoke(cell.X, cell.Y) == false) return sent;
+                if (k >= 0 && _walkable?.Invoke(cell.X, cell.Y) == false)
+                {
+                    // As for the player's shots, redirect at the last open cell.
+                    // Only this linked rare stat can turn a plain minion shot here.
+                    if (!shot.Bounced && shot.Goes.ChainsLeft > 0 && _holyLinks.Count > 0)
+                    {
+                        var foot = k > 0 ? cells[k - 1] : from;
+                        var state = shot.Goes;
+                        var m = shot.By;
+                        int chance = HolyRareStat(m, now, "projectile_chain_from_terrain_chance_%");
+                        if (chance <= 0) return sent;
+                        state.Struck.UnionWith(shot.Struck);
+                        if (ChainCandidate(state, foot, foot, now) is int targetIndex && !shot.Struck.Contains(targetIndex)
+                            && state.TryChainFromTerrain(chance, _random.Next(100)))
+                        {
+                            var enemy = MonsterCell(targetIndex, now);
+                            double leg = Distance(foot, enemy);
+                            double travelled = Distance(from, foot);
+                            FlyMinionShot(shot with { Bounced = true, Flown = shot.Flown + travelled }, foot,
+                                leg < 1e-9 ? way : ((enemy.X - foot.X) / leg, (enemy.Y - foot.Y) / leg),
+                                Math.Max(length - travelled, leg + 2), now, made: false);
+                        }
+                    }
+                    return sent;
+                }
                 if (k >= 0) shot.Goes.Trail.Add((there, cell));
                 int hit = Enumerable.Range(0, _monsters.Count).FirstOrDefault(i => MeetsShots(i) && !shot.Struck.Contains(i)
                     && ProjectileTouches(i, cell, k < 0 ? Poe2Projectiles.StartRadius : Poe2Spells.BaseProjectileCollisionRadius, now), -1);
@@ -109,7 +139,7 @@ public sealed partial class InstanceSessionPoe2
                 if (BossTakesNone(hit, now)) return sent;   // a boss that is away for a moment stops it and is not struck
                 var goes = shot.Goes;
                 int flames = FlameWallMet(goes.Trail, goes.Trail.Count, Poe2Spells.BaseProjectileCollisionRadius) is { } wall ? RollFlames(wall) : 0;
-                sent.AddRange(WithHitConditions(goes.HitConditions, goes.PiercedEnemies, () => MinionShotHits(shot.By, shot.Attack, hit, from, now, flames)));
+                sent.AddRange(WithHitConditions(goes.HitConditions, goes.PiercedEnemies, () => MinionShotHits(shot.By, shot.Attack, hit, from, now, flames, shot.Flown + along)));
                 var target = MonsterCell(hit, now);
                 goes.Struck.UnionWith(shot.Struck);
                 int? next = goes.ChainsLeft > 0 ? ChainCandidate(goes, target, target, now, hit) : null;
@@ -120,13 +150,13 @@ public sealed partial class InstanceSessionPoe2
                         continue;
                     case ProjectileContinuationPoe2.Step.Fork:
                         foreach (var d in ProjectileContinuationPoe2.ForkDirections(way, goes.ForkSpread))
-                            FlyMinionShot(shot with { Goes = goes.Child() }, target, d, length - along, now);
+                            FlyMinionShot(shot with { Goes = goes.Child(), Flown = shot.Flown + along }, target, d, length - along, now);
                         return sent;
                     case ProjectileContinuationPoe2.Step.Chain:
                         var to = MonsterCell(next!.Value, now);
                         double far = Distance(target, to);
                         // Far enough for whom it chains to, as the player's (ChainOn).
-                        FlyMinionShot(shot, target, far < 1e-9 ? way : ((to.X - target.X) / far, (to.Y - target.Y) / far), Math.Max(length - along, far + 2), now, made: false);
+                        FlyMinionShot(shot with { Flown = shot.Flown + along }, target, far < 1e-9 ? way : ((to.X - target.X) / far, (to.Y - target.Y) / far), Math.Max(length - along, far + 2), now, made: false);
                         return sent;
                     default: return sent;
                 }
@@ -135,13 +165,14 @@ public sealed partial class InstanceSessionPoe2
         });
     }
 
-    private List<byte[]> MinionShotHits(Minion m, Poe2Monsters.Attack attack, int i, (int X, int Y) from, double now, int flames = 0)
+    private List<byte[]> MinionShotHits(Minion m, Poe2Monsters.Attack attack, int i, (int X, int Y) from, double now, int flames = 0, double flown = 0)
     {
         Provoke(i, m.Id);
         var target = MonsterCell(i, now);
         var sent = new List<byte[]> { TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags,
             InstanceSkillsPoe2.HitAngle(target.X - from.X, target.Y - from.Y)), i, now) };
-        sent.AddRange(MinionDamagesMonster(m, i, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) + flames, now));
+        sent.AddRange(ResolveMinionDamage(m, i, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) + flames,
+            now, flown > 0 ? HolyFarShot(m, now, flown) : 0));
         sent.AddRange(AllyCold(m, i, now));
         return sent;
     }
@@ -154,7 +185,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (m.Monster.Kit?.Own is not { } own || !own.Is("Chains")) return [];
         var s = HitSupports(m);
-        int chains = s?.CannotChain == true ? 0 : own.Stat("number_of_chains") + (s?.Chains ?? 0);
+        int chains = s?.CannotChain == true ? 0 : own.Stat("number_of_chains") + (s?.Chains ?? 0)
+            + HolyRareStat(m, now, "number_of_chains");
         double reach = AreaCells(own.Stat("arc_chain_distance"));
         var sent = new List<byte[]>();
         var struck = new HashSet<int> { first };
@@ -173,17 +205,21 @@ public sealed partial class InstanceSessionPoe2
     // a cull. The minion is the supported skill's user, so the life is its own; it has no mana.
     private List<byte[]> AfterMinionHit(Minion m, int i, int before, DamagePoe2 taken, double now)
     {
-        if (HitSupports(m) is not { } s) return [];
+        var s = HitSupports(m);
+        // A sceptre's Bat Idol applies to physical minion attacks even with no linked gem.
+        int rate = (s?.LifeLeechPermyriad ?? 0) + (m.TotemRadius == 0 && Poe2PassiveStats.Enabled
+            ? S(PassiveStatBag(), "minion_base_life_leech_from_physical_attack_damage_permyriad") : 0);
+        if (s is null && rate <= 0) return [];
         int dealt = Math.Max(0, before - _monsterLife[i]);
         var sent = new List<byte[]>();
-        bool culled = s.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), before / (double)Math.Max(1, (int)_monsters[i].Object.Life));
+        bool culled = s is not null && s.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), before / (double)Math.Max(1, (int)_monsters[i].Object.Life));
         if (culled && _monsterLife[i] > 0) sent.AddRange(DamageMonster(i, _monsterLife[i], now, mitigated: true));
-        if (s.LifeLeechPermyriad > 0 && !CastsSpells(m) && taken.Total > 0)
+        if (rate > 0 && !CastsSpells(m) && m.Casting is null && taken.Physical > 0 && taken.Total > 0)
         {
-            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * s.LifeLeechPermyriad / 10_000.0;
+            double leech = Poe2CombatRules.LeechDamage(dealt) * taken.Physical / taken.Total * Poe2CombatRules.LeechFactor(MonsterLeechResistance(i)) * rate / 10_000.0;
             if (leech > 0) m.Leeches.Add((leech / Poe2CombatRules.LeechSeconds, Poe2CombatRules.LeechSeconds));
         }
-        if (culled && s.LifeOnCullPercent > 0) m.CullRecovery = (m.MaximumLife * s.LifeOnCullPercent / 100.0 / CullRecoverySeconds, CullRecoverySeconds);
+        if (culled && s is { LifeOnCullPercent: > 0 }) m.CullRecovery = (m.MaximumLife * s.LifeOnCullPercent / 100.0 / CullRecoverySeconds, CullRecoverySeconds);
         return sent;
     }
 

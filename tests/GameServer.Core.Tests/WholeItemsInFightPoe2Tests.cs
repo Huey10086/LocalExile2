@@ -434,8 +434,14 @@ public partial class WholeItemsInPlayPoe2Tests
             var kinds = new[] { "physical", "fire", "cold", "lightning" };
             double Dealt(double roll, double own)
             {
-                int low = kinds.Sum(k => Of($"allies_in_presence_attack_minimum_added_{k}_damage")), high = kinds.Sum(k => Of($"allies_in_presence_attack_maximum_added_{k}_damage"));
-                return (own + low + Math.Min(high - low, Math.Floor(roll * (high - low + 1)))) * (100 + Of("minion_damage_+%", "allies_in_presence_damage_+%")) / 100;
+                // The fixed draw applies separately to each damage range, before adding the types.
+                double added = kinds.Sum(k =>
+                {
+                    int low = Of($"allies_in_presence_attack_minimum_added_{k}_damage");
+                    int high = Of($"allies_in_presence_attack_maximum_added_{k}_damage");
+                    return Math.Min(high, low + Math.Floor(roll * (high - low + 1)));
+                });
+                return (own + added) * (100 + Of("minion_damage_+%", "allies_in_presence_damage_+%")) / 100;
             }
             Same("damage", hit.Dealt, Dealt(Usual, plain.Dealt), 1.01 + plain.Dealt * 0.01);
             if (Of("minion_critical_strike_chance_+%", "minion_critical_strike_multiplier_+", "allies_in_presence_critical_strike_chance_+%", "allies_in_presence_critical_strike_multiplier_+") != 0)

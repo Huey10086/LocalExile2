@@ -106,10 +106,13 @@ public sealed partial class InstanceSessionPoe2
 
     private RollSums TravelSumsAt(double now)
     {
-        if (!RollStats || !Poe2Build.Is100 || !World.Poe2PassiveStats.Enabled) return PlainRoll;
+        if (!RollStats) return PlainRoll;
+        int relic = _sekhemas is null ? 0 : RelicStat(World.Poe2Relics.Effect.RollDistance);
+        if (!Poe2Build.Is100 || !World.Poe2PassiveStats.Enabled)
+            return new(PlainRoll.Base + relic, PlainRoll.Distance + relic, 0);
         var bag = PassiveStatBag();
         bool recently = PlayerStateOf["have_dodge_rolled_recently"](this, now) != 0;
-        int whole = DodgeRollBaseTravelDistance + S(bag, "dodge_roll_base_travel_distance");
+        int whole = DodgeRollBaseTravelDistance + relic + S(bag, "dodge_roll_base_travel_distance");
         int more = S(bag, recently ? "dodge_roll_travel_distance_+_if_dodge_rolled_recently" : "dodge_roll_travel_distance_+_if_not_dodge_rolled_recently");
         int surrounded = S(bag, "dodge_roll_travel_distance_+_while_surrounded");
         if (surrounded != 0 && PlayerStateOf["virtual_is_surrounded"](this, now) == 0) surrounded = 0;

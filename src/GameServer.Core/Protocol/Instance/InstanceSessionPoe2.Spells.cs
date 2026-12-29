@@ -58,6 +58,7 @@ public sealed partial class InstanceSessionPoe2
     // SpellSupports) and its radius factor.
     internal sealed record SpellCast(SkillCastPoe2 Cast, SpellDef Def, double More, double Area)
     {
+        public FlyingBolt? Bolt { get; init; }
         public uint SkillId => Cast.SkillId;
         public int? Target => Cast.Monster;
         public (int X, int Y) Aim => Cast.Aim;
@@ -80,6 +81,7 @@ public sealed partial class InstanceSessionPoe2
         public (int X, int Y)? Origin { get; init; }
         // Which release of the player's own cast it is (0, then its repeats); null for a copy, a trigger or another's cast.
         public int? Release { get; init; }
+        public uint RepeatsLeft { get; init; }
         public bool With(InfusionPoe2 type) => Infused?.Contains(type) == true;
     }
 
@@ -162,11 +164,13 @@ public sealed partial class InstanceSessionPoe2
         if (SpellDefOf(cast) is not { } def) return [];
         def = SupportMechanicsPoe2.WithDuration(def, cast.DurationMore);   // the supports' skill effect duration
         var (more, area) = SpellSupports(cast);
-        if (!cast.Repeat && TakeSpellBoost(cast.SkillId, ModifiersOf(cast).AreaIncrease, cast.Now) is var boost && boost != (1, 1)) (more, area) = (more * boost.More, area * boost.Area);
+        var boost = cast.Repeat ? (More: 1.0, Area: 1.0) : TakeSpellBoost(cast.SkillId, ModifiersOf(cast).AreaIncrease, cast.Now);
+        (more, area) = (more * boost.More, area * boost.Area);
         // A projectile aimed at the player's own cell goes where the client's action start sends it (StartAim).
         if (def.Kind == SpellKind.Projectile && StartAim(cast, def.First.Has("projectiles_rain")) is { } moved)
             cast = cast with { Aim = (moved.X - cast.From.X, moved.Y - cast.From.Y) };
-        var c = FromStance(AncestralSpell(new SpellCast(cast, def, more * DrainedMore(cast.SkillId), area) { Way = WayOf(cast.SkillId), Overgrown = GrowsOvergrown(cast.SkillId) }));
+        var c = FromStance(AncestralSpell(new SpellCast(cast, def, more * DrainedMore(cast.SkillId), area)
+            { Way = WayOf(cast.SkillId), Overgrown = GrowsOvergrown(cast.SkillId) }, alreadyBoosted: boost != (1, 1)));
         // Lightning Warp can go to a ball at the aimed cell as well (SpellWarpAt), which no enemy is picked before.
         int? picked = cast.Monster is null && !(def.Kind == SpellKind.Travel && BallAt(cast.AimCell, cast.Now) is not null) ? SpellPickAtStart(c) : null;
         if (picked is int enemy) c = c with { Cast = c.Cast with { Monster = enemy } };
@@ -219,7 +223,7 @@ public sealed partial class InstanceSessionPoe2
         var repeated = releases.Length > 1 ? c with { More = c.More * (1 + ModifiersOf(cast).Stat("support_spell_rapid_fire_repeat_use_damage_+%_final") / 100.0) } : c;
         for (int n = 0; n < releases.Length; n++)
         {
-            var one = (n == 0 ? c : repeated) with { Release = n };
+            var one = (n == 0 ? c : repeated) with { Release = n, RepeatsLeft = (uint)(releases.Length - 1 - n) };
             bool first = n == 0;
             Schedule(releases[n], t => first ? [.. SuspendInTime(one, t), .. EmbersOnCast(one, t), .. SpellReleaseAt(one, t)] : SpellReleaseAt(one, t), cancellable: true);
         }
@@ -618,7 +622,7 @@ public sealed partial class InstanceSessionPoe2
 
     // One projectile's flight, decided now from the monsters' estimated positions along the way: it strikes the first
     // live monster within ProjectileWidth (each once: a piercing one goes on), a wall stops it, and an explosion part
-    // bursts where it stops. Ball Lightning does not strike: it discharges at the nearest monster in its radius every
+    // bursts where it stops. Ball Lightning does not strike: it discharges at the nearest target in its radius every
     // ball_lightning_base_hit_frequency_ms.
     private void SpellFly(SpellCast c, SpellPayload part, (double X, double Y) origin, (double X, double Y) dir, double speed, double range, double now,
         ProjectileContinuationPoe2? carried = null) => Fly(now, SpellFlight(c, part, origin, dir, speed, range, now, carried));
@@ -653,8 +657,8 @@ public sealed partial class InstanceSessionPoe2
                 (double X, double Y) p = (origin.X + dir.X * along, origin.Y + dir.Y * along);
                 Flown(t, along);
                 int flown = flight.Trail.Count;
-                Schedule(now + t, at => !ball.Destroyed && SpellNearest(((int)Math.Round(p.X), (int)Math.Round(p.Y)), radius, [], at) is int m
-                    ? WithFlameWall(c, flight, flown, () => SpellHit(c, part, m, p, at, projectile: true)) : []);
+                Schedule(now + t, at => ball.Destroyed ? [] :
+                    WithFlameWall(c, flight, flown, () => BallLightningPulse(c, part, p, radius, at)));
             }
             if (infused)
             {
@@ -666,16 +670,29 @@ public sealed partial class InstanceSessionPoe2
         }
         var state = carried ?? SpellContinuation(c, part);
         var struck = state.Struck;
+        var bolt = TrackBolt(c, origin, dir, speed, now, now + range / speed);
+        if (bolt is not null) c = c with { Bolt = bolt };
         double end = range;
         bool continued = false;
         int? last = null;
         var open = ShotOpen(ProjectileCollisionRadius(c.Def));
+        double untouched = NoTouchCells(ModifiersOf(c.Cast)), flownBefore = state.Flown;
         for (double along = 0; along <= range; along += FlightStep)
         {
             double t = now + along / speed, bx = origin.X + dir.X * along, by = origin.Y + dir.Y * along;
             yield return t;
+            var cell = ((int)Math.Round(bx), (int)Math.Round(by));
+            if (IceAt(cell, ProjectileWidth, t) is { } ice)
+            {
+                int steps = state.Trail.Count;
+                Schedule(t, at => bolt?.Used == true ? [] : WithFlameWall(c, state, steps, () => ProjectileHitsIce(ice, c, part, at)));
+                end = along;
+                break;
+            }
             if (along > 2 && open?.Invoke((int)Math.Floor(bx), (int)Math.Floor(by)) == false) { end = along; break; }
-            state.Trail.Add((t, ((int)Math.Round(bx), (int)Math.Round(by))));
+            state.Trail.Add((t, cell));
+            state.Flown = flownBefore + along;
+            if (state.Flown <= untouched) continue;
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
             {
@@ -688,7 +705,8 @@ public sealed partial class InstanceSessionPoe2
             state.Hits.Aimed.Remove(state);
             Provoke(monster);
             var (met, pierced, flown) = (state.HitConditions, state.PiercedEnemies, state.Trail.Count);
-            Schedule(t, at => WithFlameWall(c, state, flown, () => WithHitConditions(met, pierced, () => c.Eye is not null ? EyeShardHit(c, part, monster, origin, at) : SpellHit(c, part, monster, origin, at, projectile: true))));
+            Schedule(t, at => bolt?.Used == true ? [] : WithFlameWall(c, state, flown, () => WithHitConditions(met, pierced, () => c.Eye is not null ? EyeShardHit(c, part, monster, origin, at) : SpellHit(c, part, monster, origin, at, projectile: true))));
+            TempestSplit(c, part, state, monster, speed, range, t);
             var step = SpellNextStep(state, monster, ((int)Math.Round(bx), (int)Math.Round(by)), t, out int? chainTo);
             if (step == ProjectileContinuationPoe2.Step.Pierce) continue;
             (end, last) = (along, monster);
@@ -696,12 +714,13 @@ public sealed partial class InstanceSessionPoe2
             break;
         }
         if (!continued) state.Hits.Aimed.Remove(state);
+        if (bolt is not null) bolt.End = now + end / speed;
         if (!continued && SpellReturn(c, part, state, (origin.X + dir.X * end, origin.Y + dir.Y * end), last, speed, now + end / speed)) yield break;
         if (continued || part == c.Def.Secondary || c.Def.Explosion is not { } explosion) yield break;
         (double X, double Y) stop = (origin.X + dir.X * end, origin.Y + dir.Y * end);
         var damage = explosion.Hit.Count > 0 ? explosion : part;
         double blast = SpellRadius(explosion.Radius, c);
-        SpellBurst(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, state, now + end / speed);
+        SpellBurst(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, state, now + end / speed, bolt);
         FireballRing(c, part, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), state, now + end / speed);
     }
 
@@ -845,8 +864,8 @@ public sealed partial class InstanceSessionPoe2
         double end = 0;
         bool continued = false;
         int? last = null;
-        FlyingBolt? bolt = null;
-        if (c.Def.EffectId == "FrostboltPlayer") _frostbolts.Add(bolt = new((start.X, start.Y), (u.X, u.Y), speed, now) { End = now + total });
+        var bolt = TrackBolt(c, (start.X, start.Y), (u.X, u.Y), speed, now, now + total);
+        if (bolt is not null) c = c with { Bolt = bolt };
         var open = ShotOpen(radius);
         double untouched = NoTouchCells(ModifiersOf(c.Cast)), flown = state.Flown;   // the way before a chain or a fork counts (+0x560, 0x141d021ce)
         var way = seeker is byte clone && speed > 0 ? SeekingCells(c, state, clone, spawn, u, speed, range, now) : cells.Select((cell, k) => (cell, (k + 1) * per));
@@ -863,7 +882,9 @@ public sealed partial class InstanceSessionPoe2
             state.Flown = flown + Distance(stop, start);
             if (IceAt(cell, size, t) is { } ice)
             {
-                Schedule(t, at => bolt?.Used == true ? [] : StrikeIce(ice, SpellDamageToIce(c, part, at), at));
+                int trailLength = state.Trail.Count;
+                Schedule(t, at => bolt?.Used == true ? [] :
+                    WithFlameWall(c, state, trailLength, () => ProjectileHitsIce(ice, c, part, at)));
                 end = after;
                 break;
             }
@@ -925,6 +946,7 @@ public sealed partial class InstanceSessionPoe2
         if (!state.TurnBack(on)) return false;
         Schedule(when, t =>
         {
+            if (c.Bolt?.Used == true) return [];
             var home = Walk.Cell(t);
             double dx = home.X - at.X, dy = home.Y - at.Y, length = Math.Sqrt(dx * dx + dy * dy);
             SpellFlyFrom(c, part, at, length < 1 ? (1, 0) : (dx / length, dy / length), speed, length < 1 ? 0 : length, t, state, made: false);
@@ -1008,19 +1030,26 @@ public sealed partial class InstanceSessionPoe2
         return candidates.Count == 0 ? null : candidates.MinBy(i => MonsterCell(i, t) is var m ? (m.X - at.X) * (m.X - at.X) + (m.Y - at.Y) * (m.Y - at.Y) : 0);
     }
 
+    private delegate void RedirectSpark((double X, double Y) way, ProjectileContinuationPoe2 child, double directedDistance, bool made);
+
     // A fork's or chain's new flights from `at` (cells) at time t with the range left; false when it stops.
     private bool SpellContinue(SpellCast c, SpellPayload part, ProjectileContinuationPoe2 state, ProjectileContinuationPoe2.Step step,
-        (double X, double Y) at, (double X, double Y) dir, int? chainTo, double speed, double rangeLeft, double t)
+        (double X, double Y) at, (double X, double Y) dir, int? chainTo, double speed, double rangeLeft, double t, RedirectSpark? redirect = null)
     {
         if (step == ProjectileContinuationPoe2.Step.Stop || rangeLeft <= 1) return false;
+        void Launch((double X, double Y) way, ProjectileContinuationPoe2 child, double? chainDistance = null)
+        {
+            if (redirect is not null) redirect(way, child, chainDistance ?? 0, made: chainDistance is null);
+            else SpellFlyFrom(c, part, at, way, speed, rangeLeft, t, child, made: chainDistance is null);
+        }
         if (step == ProjectileContinuationPoe2.Step.Fork)
         {
-            foreach (var d in ProjectileContinuationPoe2.ForkDirections(dir, state.ForkSpread, state.ForkCount)) SpellFlyFrom(c, part, at, d, speed, rangeLeft, t, state.Child());
+            foreach (var d in ProjectileContinuationPoe2.ForkDirections(dir, state.ForkSpread, state.ForkCount)) Launch(d, state.Child());
             return true;
         }
         if (step == ProjectileContinuationPoe2.Step.Split)
         {
-            foreach (var d in SplitDirections(at, state, t)) SpellFlyFrom(c, part, at, d, speed, rangeLeft, t, state.SplitChild());
+            foreach (var d in SplitDirections(at, state, t)) Launch(d, state.SplitChild());
             return true;
         }
         if (chainTo is not int target) return false;
@@ -1028,7 +1057,7 @@ public sealed partial class InstanceSessionPoe2
         double dx = to.X - at.X, dy = to.Y - at.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length < 1e-9) return false;
         state.Hits.Aimed[state] = target;
-        SpellFlyFrom(c, part, at, (dx / length, dy / length), speed, rangeLeft, t, state, made: false);
+        Launch((dx / length, dy / length), state, length);
         return true;
     }
 
@@ -1087,18 +1116,25 @@ public sealed partial class InstanceSessionPoe2
         float speed = (float)(SpellProjectileSpeed(c) * UnitsPerCell);
         var flown = new List<(Poe2SparkPath.Seed, Poe2SparkPath.Flight)>();
         var sparks = new List<(Poe2SparkPath.Flight, ProjectileContinuationPoe2)>();
+        var volley = new VolleyHitsPoe2();
+        Dictionary<IceSegment, long>? struckIce = _iceWall.Count > 0 ? new() : null;
+        // Dynamic ice is tested at flight time, not as static terrain when tracing each leg.
+        var terrain = ShotGrid is null && _openGround is not null ? _openGround : ShotOpen(ProjectileCollisionRadius(c.Def));
         for (int k = 0; k < n; k++)
         {
-            var seed = new Poe2SparkPath.Seed(c.Cast.Sequence, (byte)(2 + k), 0, PlayerId);
-            var flight = Poe2SparkPath.Fly(seed, from, aims[k], speed, stats, ShotOpen(ProjectileCollisionRadius(c.Def)));
+            var seed = new Poe2SparkPath.Seed(c.Cast.Sequence, (byte)(2 + k), c.Release.HasValue ? c.RepeatsLeft : 0, PlayerId);
+            var flight = Poe2SparkPath.Fly(seed, from, aims[k], speed, stats, terrain);
             flown.Add((seed, flight));
-            // Each spark's pierces (its own always_pierce, the supports' Pierce: ProjectileContinuationPoe2); its forks and
-            // chains are not ported (the client's spark paths after a fork or chain are not traced), so they stop it.
             var state = SpellContinuation(c, part);
-            if (ProjectileGeometry) sparks.Add((flight, state));
-            else SparkFly(c, part, flight, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, state, now);
+            if (ProjectileGeometry)
+            {
+                state.Share(volley);   // Spark's own per-window hit limit also applies to its continuations.
+                sparks.Add((flight, state));
+            }
+            else SparkFly(c, part, flight, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, state, now, struckIce);
         }
-        SparksFlyCells(c, part, sparks, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, now);
+        if (sparks.Count > 0) Fly(now, SparksFlyCells(c, part, sparks,
+            new SparkVolley(from, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, now, terrain, struckIce)));
         LastSparks = flown;
     }
 
@@ -1107,11 +1143,14 @@ public sealed partial class InstanceSessionPoe2
     // on; its own hit list forgets the monsters it struck every spark_min_time_between_target_clearing_ms since its spawn
     // (build 27491293, 0x141f48667: +0x7d4), so a spark that goes on can strike a monster again in a later window. An explosion part
     // bursts where it stops.
-    private void SparkFly(SpellCast c, SpellPayload part, Poe2SparkPath.Flight flight, double clearSeconds, ProjectileContinuationPoe2 state, double now)
+    private void SparkFly(SpellCast c, SpellPayload part, Poe2SparkPath.Flight flight, double clearSeconds, ProjectileContinuationPoe2 state, double now,
+        Dictionary<IceSegment, long>? struckIce)
     {
         double cellsPerSecond = SpellProjectileSpeed(c);
         double step = cellsPerSecond > 0 ? FlightStep / cellsPerSecond : 0.01;
-        var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
+        var struck = state.Struck;
+        long activeWindow = 0;
+        double untouched = NoTouchCells(ModifiersOf(c.Cast));
         double end = flight.End;
         int? last = null;
         for (double t = 0; t <= end; t += step)
@@ -1119,21 +1158,33 @@ public sealed partial class InstanceSessionPoe2
             long window = double.IsInfinity(clearSeconds) ? 0 : (long)(t / clearSeconds);
             var (bx, by) = Poe2SparkPath.At(flight, t);
             double at = now + t;
-            state.Trail.Add((at, ((int)Math.Round(bx), (int)Math.Round(by))));
+            var cell = ((int)Math.Round(bx), (int)Math.Round(by));
+            if (struckIce is not null && SparkMeetsIce(c, part, state, cell, ProjectileWidth, at, struckIce, window))
+            {
+                end = t;
+                break;
+            }
+            state.Trail.Add((at, cell));
+            if (window != activeWindow) { struck.Clear(); activeWindow = window; }
+            state.Flown = flight.Legs.Count > 0 ? Distance(flight.Legs[0].From, cell) : 0;
+            if (state.Flown <= untouched) continue;
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
             {
-                if (!MeetsShots(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                if (!MeetsShots(i) || struck.Contains(i)) continue;
                 var m = MonsterPosition(i, at);
                 if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
             }
             if (hit is not int monster) continue;
-            struck[monster] = window;
+            struck.Add(monster);
             Provoke(monster);
             var point = (bx, by);
             var (met, pierced, flown) = (state.HitConditions, state.PiercedEnemies, state.Trail.Count);
             Schedule(at, x => WithFlameWall(c, state, flown, () => WithHitConditions(met, pierced, () => SpellHit(c, part, monster, point, x, projectile: true))));
-            if (!SparkPierces(state)) { (end, last) = (t, monster); break; }
+            if (SparkPierces(c, part, state, flight, monster, cell, t, at, out bool continued)) continue;
+            if (continued) return;
+            (end, last) = (t, monster);
+            break;
         }
         var turned = Poe2SparkPath.At(flight, end);
         if (SpellReturn(c, part, state, turned, last, cellsPerSecond, now + end)) return;
@@ -1144,26 +1195,58 @@ public sealed partial class InstanceSessionPoe2
         SpellBurst(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, state, now + end);
     }
 
-    private static bool SparkPierces(ProjectileContinuationPoe2 state) =>
-        state.Next(hasChainTarget: false, forkable: false) == ProjectileContinuationPoe2.Step.Pierce;
+    // All the branches of a volley share its launch clock, hit resets and crystal contacts.
+    private sealed record SparkVolley((int X, int Y) Origin, double ClearSeconds, double Launched,
+        Func<int, int, bool>? Terrain, Dictionary<IceSegment, long>? StruckIce)
+    {
+        public long Window;
+    }
+
+    // A pierce keeps the seeded path. Redirect just the remaining legs on a fork, split or chain.
+    // The legacy mode without cell geometry keeps its straight continuation.
+    private bool SparkPierces(SpellCast c, SpellPayload part, ProjectileContinuationPoe2 state, Poe2SparkPath.Flight flight,
+        int monster, (int X, int Y) cell, double elapsed, double at, out bool continued, SparkVolley? volley = null)
+    {
+        double speed = SpellProjectileSpeed(c), remaining = Math.Max(0, flight.Duration - elapsed) * speed;
+        void Redirect((double X, double Y) way, ProjectileContinuationPoe2 child, double directedDistance, bool made)
+        {
+            // As on launch, Spark's shared cooldown is independent of the generic volley switch.
+            child.Share(state.Hits);
+            var path = Poe2SparkPath.Redirect(flight, elapsed, volley!.Origin, MonsterCell(monster, at),
+                way, directedDistance, volley.Terrain);
+            Fly(at, SparksFlyCells(c, part, [(path, child)], volley, made));
+        }
+        RedirectSpark? redirect = volley is null ? null : Redirect;
+        TempestSplit(c, part, state, monster, speed, remaining, at, redirect);
+        var step = SpellNextStep(state, monster, cell, at, out int? chainTo);
+        continued = false;
+        if (step == ProjectileContinuationPoe2.Step.Pierce) return true;
+        if (step == ProjectileContinuationPoe2.Step.Stop) return false;
+        var leg = flight.Legs.FirstOrDefault(l => l.End >= elapsed);
+        var dir = ((double)leg.To.X - leg.From.X, (double)leg.To.Y - leg.From.Y);
+        continued = SpellContinue(c, part, state, step, MonsterPosition(monster, at), dir, chainTo, speed, remaining, at, redirect);
+        return false;
+    }
 
     // The sparks of one cast, their legs stepped as the client's move does (Poe2Projectiles.LineCells, the k-th cell of a leg at
     // k / steps of it), all of them in the order of time: each cell is tested against the monsters there then with the spark's
     // collision radius (Spark's Projectiles row: 1) before it is entered. They share the list of whom they struck, cleared every
     // spark_min_time_between_target_clearing_ms: "Projectiles fired at the same time can Hit the same target no more than once per
     // second"; one that meets a monster struck in this window flies on through it.
-    private void SparksFlyCells(SpellCast c, SpellPayload part, List<(Poe2SparkPath.Flight Flight, ProjectileContinuationPoe2 State)> sparks,
-        double clearSeconds, double now)
+    private IEnumerable<double> SparksFlyCells(SpellCast c, SpellPayload part, List<(Poe2SparkPath.Flight Flight, ProjectileContinuationPoe2 State)> sparks,
+        SparkVolley volley, bool made = true)
     {
         int radius = ProjectileCollisionRadius(c.Def);
+        double now = volley.Launched;
+        var flownBefore = sparks.Select(s => s.State.Flown).ToArray();
         var steps = new List<(double At, int Spark, (int X, int Y) Cell)>();
-        var stops = new ((int X, int Y) Cell, double At, int On)?[sparks.Count];
+        var stops = new ((int X, int Y) Cell, double At, int? On)?[sparks.Count];
         var last = new (int X, int Y)[sparks.Count];
         for (int n = 0; n < sparks.Count; n++)
         {
             var flight = sparks[n].Flight;
             last[n] = flight.Legs.Count > 0 ? flight.Legs[0].From : default;
-            if (flight.Legs.Count > 0) steps.Add((0, n, last[n]));   // the cell it is made in (Poe2Projectiles.StartTouches)
+            if (made && flight.Legs.Count > 0) steps.Add((flight.Legs[0].Start, n, last[n]));   // the cell it is made in (Poe2Projectiles.StartTouches)
             foreach (var leg in flight.Legs)
             {
                 var cells = Poe2Projectiles.LineCells(leg.From, leg.To);
@@ -1171,42 +1254,60 @@ public sealed partial class InstanceSessionPoe2
                 for (int k = 0; k < cells.Count && leg.Start + (k + 1) * per is var t && t <= flight.End; k++) steps.Add((t, n, cells[k]));
             }
         }
-        var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
+        var struck = sparks[0].State.Struck;
+        double untouched = NoTouchCells(ModifiersOf(c.Cast));
+        var continued = new bool[sparks.Count];
         var left = new HashSet<int>();
         foreach (var (t, n, cell) in steps.OrderBy(x => x.At))   // a stable sort: a spark's own steps stay in order
         {
-            if (stops[n] is not null) continue;
-            bool starts = left.Add(n);
-            long window = double.IsInfinity(clearSeconds) ? 0 : (long)(t / clearSeconds);
             double at = now + t;
-            if (!starts) sparks[n].State.Trail.Add((at, cell));
+            yield return at;   // interleave chain and fork flights with the other sparks in this volley
+            long window = (long)(t / volley.ClearSeconds);
+            if (window != volley.Window) { struck.Clear(); volley.Window = window; }
+            if (stops[n] is not null) continue;
+            bool starts = made && left.Add(n);
+            if (volley.StruckIce is { } struckIce && SparkMeetsIce(c, part, sparks[n].State, cell,
+                starts ? Poe2Projectiles.StartRadius : radius, at, struckIce, window))
+            {
+                stops[n] = (last[n], t, null);
+                continue;
+            }
+            var state = sparks[n].State;
+            if (!starts) state.Trail.Add((at, cell));
+            state.Flown = flownBefore[n] + Distance(sparks[n].Flight.Legs[0].From, last[n]);
+            if (state.Flown <= untouched) { last[n] = cell; continue; }
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
-                if (MeetsShots(i) && !(struck.TryGetValue(i, out long w) && w == window) && ProjectileTouches(i, cell, starts ? Poe2Projectiles.StartRadius : radius, at)) hit = i;
+                if (MeetsShots(i) && !struck.Contains(i) && ProjectileTouches(i, cell, starts ? Poe2Projectiles.StartRadius : radius, at)) hit = i;
             if (hit is int monster)
             {
-                struck[monster] = window;
+                struck.Add(monster);
+                state.Hits.Aimed.Remove(state);
                 Provoke(monster);
-                var state = sparks[n].State;
                 (double X, double Y) point = (last[n].X, last[n].Y);
                 var (met, pierced, flown) = (state.HitConditions, state.PiercedEnemies, state.Trail.Count);
                 Schedule(at, x => WithFlameWall(c, state, flown, () => WithHitConditions(met, pierced, () => SpellHit(c, part, monster, point, x, projectile: true))));
-                TempestSplit(c, part, state, monster, SpellProjectileSpeed(c), SpellProjectileSpeed(c) * (sparks[n].Flight.End - t), at);
-                if (!SparkPierces(state)) { stops[n] = (last[n], t, monster); continue; }
+                if (!SparkPierces(c, part, state, sparks[n].Flight, monster, last[n], t, at, out continued[n], volley))
+                {
+                    stops[n] = (last[n], t, monster);
+                    continue;
+                }
             }
             last[n] = cell;
         }
         for (int n = 0; n < sparks.Count; n++)
         {
+            if (continued[n]) continue;
+            sparks[n].State.Hits.Aimed.Remove(sparks[n].State);
             var ((x, y), at) = stops[n] is { } s ? (s.Cell, s.At) : (last[n], sparks[n].Flight.End);
             SpellReturn(c, part, sparks[n].State, (x, y), stops[n]?.On, SpellProjectileSpeed(c), now + at);
         }
-        if (c.Def.Explosion is not { } explosion) return;
+        if (c.Def.Explosion is not { } explosion) yield break;
         var damage = explosion.Hit.Count > 0 ? explosion : part;
         double blast = SpellRadius(explosion.Radius, c);
         for (int n = 0; n < sparks.Count; n++)
         {
-            if (sparks[n].State.Returning) continue;   // at the end of its way back
+            if (continued[n] || sparks[n].State.Returning) continue;   // at the end of its way back
             var (stop, end) = stops[n] is { } s ? (s.Cell, s.At) : (last[n], sparks[n].Flight.End);
             SpellBurst(c, damage, stop, blast, sparks[n].State, now + end);
         }

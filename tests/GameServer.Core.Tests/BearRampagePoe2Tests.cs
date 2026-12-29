@@ -33,7 +33,7 @@ public class BearRampagePoe2Tests
         public (int X, int Y) Place(double at) { var p = Places.Last(p => p.At <= at + 1e-6); return (p.X, p.Y); }
     }
 
-    static Seen Play(InstanceSessionPoe2 s, double until, int monsters = 0, double release = double.NaN, Action<double>? each = null, double from = 1, (int X, int Y)? aim = null)
+    static Seen Play(InstanceSessionPoe2 s, double until, int monsters = 0, double release = double.NaN, Action<double>? each = null, double from = 1, (int X, int Y)? aim = null, double tick = 0.01)
     {
         var seen = new Seen([], [], [], []);
         double[] life = [.. Enumerable.Range(0, monsters).Select(i => (double)s.MonsterLife(i))];
@@ -47,7 +47,7 @@ public class BearRampagePoe2Tests
             }
         }
         Take(from, s.Handle(PresetWorldPoe2.UseAt(Slot(), x, y), from));
-        for (double t = from + 0.01; t < until; t += 0.01)
+        for (double t = from + tick; t < until; t += tick)
         {
             if (t >= release) { Take(t, s.Handle(Release, t)); release = double.NaN; }
             each?.Invoke(t);
@@ -61,6 +61,30 @@ public class BearRampagePoe2Tests
             }
         }
         return seen;
+    }
+
+    [Fact]
+    public void Stomping_Ground_follows_the_bears_four_footsteps_apart_from_the_two_paw_hits()
+    {
+        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        double runs = 1 + StartClip();
+        Seen Run(string? support)
+        {
+            var s = WarriorWorldPoe2.Fight(Rampage, 20, 0, [Still(212, 200), Still(239, 200), Still(239, 240)],
+                wear: [Base(26)], support: support);
+            s.Arrange("mana", 0.02, "on");
+            // The first paw and second footstep are just 15 ms apart.
+            return Play(s, runs + Round, 3, tick: 0.001);
+        }
+        var plain = Run(null);
+        var with = Run("Stomping Ground");
+        Assert.Contains(plain.Hits, h => h.Monster == 0 && Math.Abs(h.At - runs - Left) < 0.025);
+        foreach (var (step, target) in new[] { (0d, 0), (0.049, 0), (0.44, 1), (0.5125, 1) })
+        {
+            Assert.DoesNotContain(plain.Hits, h => h.Monster == target && Math.Abs(h.At - runs - step) < 0.005);
+            Assert.Contains(with.Hits, h => h.Monster == target && Math.Abs(h.At - runs - step) < 0.005);
+        }
+        Assert.DoesNotContain(with.Hits, h => h.Monster == 2);
     }
 
     // One action for the whole hold: before, the server began a new one every 70 to 100 ms.
@@ -98,6 +122,27 @@ public class BearRampagePoe2Tests
             Assert.Contains(at, t => Math.Abs(t - (runs + k * Round + Right)) < 0.025);
         }
         Assert.All(seen.Hits, h => Assert.True(Enumerable.Range(0, 4).Any(k => Math.Abs(h.At - (runs + k * Round + Left)) < 0.025 || Math.Abs(h.At - (runs + k * Round + Right)) < 0.025), $"{h.At - runs}"));
+    }
+
+    [Fact]
+    public void Stomping_Ground_stops_with_the_running_clip_even_mid_round()
+    {
+        if (!Ready || !Protocol.Poe2Build.Is101) return;
+        Seen Run(bool release)
+        {
+            var s = WarriorWorldPoe2.Fight(Rampage, 20, 0, [Still(312, 200)], wear: [Base(26)], support: "Stomping Ground");
+            s.Arrange("mana", 0.02, "on");
+            return Play(s, 4.84, 1, release: release ? 1.1 : double.NaN,
+                each: _ => WornStats.Set(s, "_rage", 30), tick: 0.001);
+        }
+        var shortRun = Run(true);
+        double end = Assert.Single(shortRun.Ends);
+        Assert.InRange(end, 4.64, 4.68);
+        // The last two footsteps of round three straddle the transition to the stopping animation.
+        double third = 1 + StartClip() + 2 * Round;
+        Assert.Contains(shortRun.Hits, h => Math.Abs(h.At - third - 0.44) < 0.005);
+        Assert.Contains(Run(false).Hits, h => Math.Abs(h.At - third - 0.5125) < 0.005);
+        Assert.DoesNotContain(shortRun.Hits, h => h.At > end);
     }
 
     // Let go early she runs on for 3 s, and 0.65 s more for the change of form; then the end clip slows her down over 0.51 s: 14 cells.

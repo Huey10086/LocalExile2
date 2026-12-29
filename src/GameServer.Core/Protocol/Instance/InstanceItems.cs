@@ -121,9 +121,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         init => InherentSkills = value is null ? [] : [value];
     }
 
+    // Conflicting old support records cannot be reduced to one SavedItem per socket.
+    // Keep this layout verbatim until it can be read unambiguously.
+    internal SavedCraft? UnresolvedCraft { get; init; }
+
     /// <summary>A socket of the item or of its inherent skill holds an <see cref="UnresolvedSocket"/>. It may be moved,
     /// but not crafted on, copied, sold or salvaged: that would lose or double what the player cannot see.</summary>
-    public bool HasUnresolvedSocket => Sockets.Any(s => s.Unresolved is not null) || InherentSkills.Any(s => s.HasUnresolvedSocket);
+    public bool HasUnresolvedSocket => UnresolvedCraft is not null || Sockets.Any(s => s.Unresolved is not null || s.Gem?.HasUnresolvedSocket == true)
+        || InherentSkills.Any(s => s.HasUnresolvedSocket);
 
     /// <summary>The GemEffects index of the SkillGem component.</summary>
     public int GemVariant { get; init; }

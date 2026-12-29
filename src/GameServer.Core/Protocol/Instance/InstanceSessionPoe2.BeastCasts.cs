@@ -8,7 +8,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// effects. They strike monsters in place of the player, with the types and stats of their own skill. A spell takes the monster spell
 /// damage of the beast's level and rarity, without the monsters' share of it (DamageScalePercent), as its attacks do.
 /// <para>Ours: when each is used (CompanionActs); that one volley strikes an enemy once.</para>
-/// <para>Not here: what does no damage itself (curses, grounds, summons, enrages, a Soulrend's damage over time) and the dashes that are no
+/// <para>For spectres only, also handles curse auras, cold, blood and tar grounds, and Soulrend. Not here: other grounds, summons, enrages and the dashes that are no
 /// <see cref="CompanionMoveKind.Leap"/>.</para>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -33,11 +33,12 @@ public sealed partial class InstanceSessionPoe2
         finally { m.Casts = had; }
     }
 
-    private List<byte[]> BeastUses(Minion m, MonsterMove x, int target, (int X, int Y) at, double now)
+    private List<byte[]> BeastUses(Minion m, MonsterMove x, int target, (int X, int Y) at, double now,
+        (int X, int Y)? corpseAim = null)
     {
         var sent = new List<byte[]>();
         if (m.Walk.Stop(now) is { } stop) sent.Add(SendWalk(m.Id, m.Walk, stop, now));
-        var c = MonsterCell(target, now);
+        var c = corpseAim ?? MonsterCell(target, now);
         ushort sequence = NextActionSequence(m.Id);
         double more = As(m, x, () => MinionSpeedMore(m, now)), seconds = x.ActionSeconds / more, delay = x.DelaySeconds / more;
         var swing = ClockedSwing(m.Monster, x.Animation, at, c, (int)Math.Round(x.ActionSeconds * 1000), melee: false, sequence);
@@ -56,10 +57,45 @@ public sealed partial class InstanceSessionPoe2
         string effect = x.HitEffect ?? x.Effect;
         double scale = m.Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1, radius = x.RadiusCells * MinionReach(m);
         bool Acts() => m.Life > 0 && _minions.Contains(m);
-        List<byte[]> Hits(IEnumerable<int> whom, double t) => As(m, x, () => MoveHits(m, effect, whom, x.Damage, t, shown: true));
+        if (corpseAim is not null && m.Spectre && IsSpectreDetonation(x))
+        {
+            Schedule(now + delay, t => Acts() ? SpectreDetonates(m, x, c, t) : []);
+            return sent;
+        }
+        if (m.Spectre && IsSpectreGround(m, x))
+        {
+            Schedule(now + delay, t => Acts() ? SpectreGround(m, x, c, t) : []);
+            return sent;
+        }
+        if (m.Spectre && IsFabricationAura(x))
+        {
+            Schedule(now + delay, t =>
+            {
+                if (Acts()) m.SpectreAura = (FabricationDebuff(x.Curse!), radius);
+                return [];
+            });
+            return sent;
+        }
+        List<byte[]> Hits(IEnumerable<int> whom, double t) => As(m, x, () => m.Spectre && IsSpectreSoulrend(x)
+            ? SpectreSoulrend(m, x, whom, t) : MoveHits(m, effect, whom, x.Damage, t, shown: true));
         IEnumerable<int> Round((int X, int Y) centre, double t) => [.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && InArea(i, centre, radius, t))];
         if (x.Kind == MonsterMoveKind.Area)
         {
+            if (m.Spectre && x.Effect == "EAAHarvestSpiderLacerate")
+            {
+                SpectreLacerate(m, x, c, now, more);
+                return sent;
+            }
+            if (m.Spectre && swing is { Source: "contact", ContactsSeconds.Count: 1 } &&
+                SpectreWavePart(m, x, out var trigger, out var wave) && (trigger.Origin != 3 || swing.ContactAt is not null))
+            {
+                Schedule(now + contacts[0], t =>
+                {
+                    if (Acts() && !m.Held) SpectreWaves(m, trigger, wave, c, swing.ContactAt, t, scale, more, Hits);
+                    return [];
+                });
+                return sent;
+            }
             Schedule(now + delay, t =>
             {
                 if (!Acts()) return [];
@@ -69,7 +105,7 @@ public sealed partial class InstanceSessionPoe2
                     return ReleasedEffectObjects ? [ReleasedEffectObject(released, c, t)] : [];
                 }
                 if (x.Geometry is not { } shape) return Hits(Round(c, t), t);
-                if (shape.Place(MinionCell(m, t), c, scale) is not { } cast) return [];
+                if (shape.WithMoreArea(AllyAreaModifier(m, t)).Place(MinionCell(m, t), c, scale) is not { } cast) return [];
                 var hit = new HashSet<int>();
                 foreach (var (after, band) in Poe2GeometryAttack.Steps(cast, more))
                     Schedule(t + after, s => Hits([.. Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i)
@@ -78,7 +114,9 @@ public sealed partial class InstanceSessionPoe2
             });
             return sent;
         }
-        if (x.Shot?.Volley is not { } volley) return sent;
+        if (x.Shot?.Volley is not { } original) return sent;
+        int linked = HolyRareStat(m, now, "number_of_additional_projectiles");
+        var volley = linked > 0 ? original.WithMore?.Invoke(TamedProjectiles(m) + linked) ?? original : TamedVolley(m, original);
         int fired = 0;
         for (int n = 0; n < contacts.Count; n++)
         {

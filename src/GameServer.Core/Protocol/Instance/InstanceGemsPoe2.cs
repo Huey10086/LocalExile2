@@ -594,7 +594,7 @@ public static class InstanceGemsPoe2
             projectile = [.. projectile, (fuseKey, fuse)];
         projectile = [.. projectile, .. RolledStats(modifiers).Where(s => !projectile.Any(p => p.Key == s.Key))];
         projectile = [.. projectile, .. InstanceSessionPoe2.SeriesStats(gem, cooldown).Where(s => sent.Add(s.Key))];
-        projectile = [.. projectile, .. SlamStats(modifiers, bomb, playerStats).Concat(FissureStats(modifiers, bomb)).Where(s => !projectile.Any(p => p.Key == s.Key))];
+        projectile = [.. projectile, .. SlamStats(modifiers, bomb, stats).Concat(FissureStats(modifiers, bomb)).Where(s => !projectile.Any(p => p.Key == s.Key))];
         if (PanelSpiritCost(gem, level, supports, playerStats) is > 0 and var spirit) projectile = [.. projectile, (InstanceSessionPoe2.SpiritReservationKey, spirit)];
         var record = new GrantedSkillPoe2(GemSkillId(slot), rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
@@ -672,12 +672,14 @@ public static class InstanceGemsPoe2
 
     // What the client's slams read of the record for the aftershocks they roll and place themselves (0x141e773e0, 0x141e77f60,
     // 0x141e77b90): the chance of either hand, Tectonic Slams' pairs and area, and the skill's own delays, distance and angle.
-    private static IEnumerable<(uint Key, int Value)> SlamStats(SkillModifiers m, IReadOnlyDictionary<string, int>? own, IReadOnlyDictionary<string, int>? player)
+    private static IEnumerable<(uint Key, int Value)> SlamStats(SkillModifiers m, IReadOnlyDictionary<string, int>? own, IReadOnlyList<(uint Key, int Value)>? stats)
     {
         if (!Poe2Build.Is100 || !m.SkillTypes.Contains("Slam")) return [];
         int Own(string stat) => own?.GetValueOrDefault(stat) ?? 0;
         // The gem's own chance is its quality's (Volcanic Fissure, Stampede).
         int chance = m.Stat("slam_aftershock_chance_%") + Own("slam_aftershock_chance_%"), pairs = m.Stat("number_of_dual_cascade_aftershocks");
+        if (m.Stat(AftershockPerQuarter) is > 0 and var each && stats is not null)
+            chance += TimedAftershockChance(each, stats, Own("skill_minimum_use_time_ms"));
         if (chance == 0 && pairs == 0) return [];
         return new (uint Key, int Value)[]
         {
@@ -686,6 +688,20 @@ public static class InstanceGemsPoe2
             (Poe2Build.Stat(0x5d0e), Own("cascade_aftershock_additional_offset_distance")), (Poe2Build.Stat(0x5d0f), Own("cascade_aftershock_angle_offset_override")),
             (Poe2Build.Stat(0x5d10), Own("cascade_aftershock_spacing_area_%_override")),
         }.Where(s => s.Value != 0);
+    }
+
+    internal const string AftershockPerQuarter = "chance_to_aftershock_+%_per_250_ms_attack_time";
+
+    // Aftershock III: each complete 250 ms of the attack time used for stat scaling. These durations already include
+    // the skill's added attack time. As for the skill panel, round each hand to ms before averaging a pair.
+    internal static int TimedAftershockChance(int each, IReadOnlyList<(uint Key, int Value)> stats, int minimum)
+    {
+        int Read(uint key) => stats.FirstOrDefault(p => p.Key == key).Value;
+        int Time(uint duration, uint speed) => Math.Max(minimum, Round(1000 * Poe2AttackTime.Seconds(Read(duration), Read(speed))));
+        int ms = Time(Poe2AttackTime.MainHandTotalBaseAttackDurationStat, Poe2AttackTime.MainHandAttackSpeedStat);
+        if (stats.Any(p => p.Key == Poe2AttackTime.OffHandTotalBaseAttackDurationStat))
+            ms = Average(ms, Time(Poe2AttackTime.OffHandTotalBaseAttackDurationStat, Poe2AttackTime.OffHandAttackSpeedStat));
+        return each * (ms / 250);
     }
 
     // What the client counts and places the fissures of a use by (0x141c24820, 0x141c248b0): the chance, its surpassing part and
@@ -894,7 +910,7 @@ public static class InstanceGemsPoe2
     public static Dictionary<int, SortedList<int, (Poe2Gems.Gem Gem, int Level)>> SavedSupports(Poe2Gems table, IEnumerable<int> gems)
     {
         var bySlot = new Dictionary<int, SortedList<int, (Poe2Gems.Gem Gem, int Level)>>();
-        var saved = gems.ToList();
+        var saved = Poe2SavedGems.FoldSupportPairs(gems as IReadOnlyCollection<int> ?? gems.ToList());
         var metaSlots = saved.Where(v => !Poe2Gems.IsSupport(v) && !Poe2Gems.IsSupportState(v)).Select(Poe2Gems.Decode)
             .Where(g => table.FindRow(g.Row)?.Effect.Is("Meta") == true).Select(g => g.Slot).ToHashSet();
         foreach (var (row, level, slot, socket) in saved.Where(v => Poe2Gems.IsSupport(v) && !Poe2Gems.IsSupportState(v)).Select(Poe2Gems.DecodeSupport))

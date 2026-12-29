@@ -451,4 +451,23 @@ public class BossResetPoe2Tests
         Assert.InRange(1000 - session.MonsterLife(0), 190, 210);
         Assert.InRange(life - session.PlayerLife, 380, 410);
     }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 100)]
+    public void An_arena_reset_cancels_a_shot_already_in_flight(bool reset, int loss)
+    {
+        var s = InWorld(new BossScriptPoe2
+        {
+            Immobile = true, Arena = new() { RadiusCells = reset ? 30 : 120, ResetAfterSeconds = .5 }
+        });
+        Run(s, 0, 1);
+        Assert.True(s.BossFighting(0));
+        int life = s.PlayerLife;
+        s.BossShoot(0, "test", (300, 200), 20, 1, 100, (100, 100), 1);
+        s.Walk.Place(300, 200, 1);
+        Run(s, 1.05, 6);
+        Assert.Equal(!reset, s.BossFighting(0));
+        Assert.Equal(loss, life - s.PlayerLife);
+    }
 }

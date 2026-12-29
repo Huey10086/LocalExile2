@@ -75,16 +75,17 @@ public sealed partial class InstanceSessionPoe2
         {
             foreach (var group in _fragments.ToList())
             {
-                var near = group.Cells.Where(c => Distance(c, at) <= radius).ToList();
+                bool Nearby(FragmentFlight f) => f.Down <= now && Distance(f.Cell, at) <= radius;
+                var near = group.Flights.FindAll(Nearby);
                 if (near.Count == 0) continue;
                 broken += near.Count;
-                group.Cells.RemoveAll(c => Distance(c, at) <= radius);
-                if (group.Cells.Count == 0) _fragments.Remove(group);
+                group.Flights.RemoveAll(Nearby);
+                if (group.Flights.Count == 0) _fragments.Remove(group);
                 var due = new FragmentGroup(group.Use, near, now);
                 _fragments.Add(due);
                 sent.AddRange(DetonateFragments(due, now));
             }
-            foreach (var pieces in _pieces.Where(p => p.Ice && Distance(p.Cell, at) <= radius).GroupBy(p => p.Skill).ToList())
+            foreach (var pieces in _pieces.Where(p => p.Ice && p.Down <= now && Distance(p.Cell, at) <= radius).GroupBy(p => p.Skill).ToList())
             {
                 var near = pieces.Where(_pieces.Remove).ToList();
                 broken += near.Count;

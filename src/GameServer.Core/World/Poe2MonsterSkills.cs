@@ -469,7 +469,15 @@ public sealed class Poe2MonsterSkills
         if (EquipAll(m, minion, ends) is not { } made) return null;
         var (playable, dropped) = Poe2ActionStart.Of(clips ?? Poe2AnimationClips.Shared, made);
         Poe2ActionStart.Note(m.VarietyId, dropped.Select(d => $"{d.Effect} ({d.Why})"));
-        return minion ? playable : Poe2SelfEnds.Of(clips ?? Poe2AnimationClips.Shared, Find(m.VarietyId), playable);
+        var ended = Poe2SelfEnds.Of(clips ?? Poe2AnimationClips.Shared, Find(m.VarietyId), playable);
+        if (!minion) return ended;
+        if (m.Variety is not { Spectre: not 0 } || playable.Kit is not { } kit) return playable;
+        // A minion does not end by its moves, so a spectre leaves out what a wild one ends by or does when it dies.
+        var stays = ended.Kit!.Moves.Where(x => !x.EndsIt).Select(x => x.SkillId).ToHashSet();
+        playable = playable with { Kit = kit with { EndsUser = kit.Moves.Where(x => !x.Generic
+            && (!stays.Contains(x.SkillId) || x.Animation?.StartsWith("Death", StringComparison.Ordinal) == true)).Select(x => x.SkillId).ToHashSet() } };
+        // Skills it cannot fight with would take its plain attack away.
+        return Poe2SkillKinds.OnlyAsSpectre(m.VarietyId, m.Variety) && !InstanceSessionPoe2.SpectreFights(playable) ? null : playable;
     }
 
     // The monsters that are there for one action, which names no end in the tables. Lachlann's surge: her own attack is BitterGuyWifeSwim
@@ -933,6 +941,9 @@ public sealed record MonsterKit(string VarietyId, bool Immobile, Poe2MonsterSkil
     /// <summary>The skill it walks out of its hiding place by (walk_emerge) and its cast time in ms. No move: its spawner starts it
     /// (<see cref="Poe2RoomSpawners"/>).</summary>
     public (uint SkillId, int CastMs)? WalksOut { get; init; }
+
+    /// <summary>The skills a wild monster ends by, or does when it dies: a spectre does not use them (<see cref="Poe2MonsterSkills.Equip"/>).</summary>
+    public IReadOnlySet<uint> EndsUser { get; init; } = new HashSet<uint>();
 
     /// <summary>It never takes the generic melee swing: what fills its attack slot is no swing.</summary>
     public bool SuppressBasicSwing { get; init; }

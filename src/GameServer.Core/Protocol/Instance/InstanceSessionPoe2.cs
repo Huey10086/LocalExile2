@@ -83,7 +83,7 @@ public sealed partial class InstanceSessionPoe2
     internal PlayerObjectPoe2 _player;
     private readonly string _objectType;
     internal readonly IReadOnlyList<AreaTransitionObjectPoe2> _exits;
-    internal readonly IReadOnlyList<Poe2Monster> _monsters;
+    internal IReadOnlyList<Poe2Monster> _monsters;
     internal int[] _monsterLife;
     internal readonly Random _random;
 
@@ -142,7 +142,8 @@ public sealed partial class InstanceSessionPoe2
         Poe2StashLayouts? stashLayouts = null, IReadOnlySet<string>? bossKillFlags = null, int extraMovementPercent = 0,
         Poe2QuiverLooks? quiverLooks = null, Poe2CraftingData? craftingData = null,
         IReadOnlyList<Poe2QuestBlocking.Held>? heldBlockers = null, bool entered = true,
-        IEnumerable<SavedStashTabSettings>? stashSettings = null, Action<IReadOnlyList<SavedStashTabSettings>>? onStashSettings = null)
+        IEnumerable<SavedStashTabSettings>? stashSettings = null, Action<IReadOnlyList<SavedStashTabSettings>>? onStashSettings = null,
+        TrialModePoe2 trialMode = TrialModePoe2.Off)
     {
         if (craftingData is not null) CraftingData = craftingData;   // before the saved items: a catalyst's quality is named by it
         _heldBlockers = heldBlockers ?? [];
@@ -162,6 +163,7 @@ public sealed partial class InstanceSessionPoe2
         }
         _onProgress = onProgress;
         (_player, _objectType, PlayerId, _exits, _monsters) = (player, objectType, playerId, exits ?? [], monsters ?? []);
+        _trialMode = trialMode;   // InitQuests checks carried items before any object initializer runs.
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints, bossKillFlags, CarriedTypes(items, itemTypes), entered);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
@@ -201,6 +203,7 @@ public sealed partial class InstanceSessionPoe2
         InitStashFolders(stashFolders, onStashFolders);
         InitStashSettings(stashSettings, onStashSettings);
         InitFlasks(startingFlasks && items is null);
+        _savedFlaskRevision = _flasks.Revision;
         InitGems(gems, savedGems, gemTable, onGems, startingGem, startingUncutGem);
         InitPassiveSkillRecords();   // the passives' attack / cast speed, area, costs in the gem skills' records
         InitHandSkills();   // the second skills of War Banner and others
@@ -309,6 +312,7 @@ public sealed partial class InstanceSessionPoe2
             NoteOpenGround(now);
             if (StateStatsChanged(now) is { Count: > 0 } states) answers = [.. answers, .. states];
             NotePlayerActions(answers, now);
+            if (TrialExpeditionsOn) CheckpointSekhemas();
             answers = ShieldUpkeep(answers, now);   // InstanceSessionPoe2.RaiseShield.cs
             if (measure is not null) MeasurePackets(answers, now);
             return AfterStarts(sprint.Count == 0 ? answers : [.. sprint, .. answers], came);
@@ -394,6 +398,7 @@ public sealed partial class InstanceSessionPoe2
             // What they show needs the levels' table, which the session gets after the records were made.
             if (ShowsPanelDamage && _player.Skills is { } skills) _player = _player with { Skills = WithPanelDamage(skills) };
             var entered = EnterWorld();
+            if (TrialRoutesOn) entered = [.. entered, .. EnterTrialRoute(now)];
             return GiveMapBack() is { Count: > 0 } givenBack ? [.. entered, .. givenBack] : entered;
         }
         if (InWorld && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == LoadedId) NoteClientReady(now);
@@ -409,7 +414,8 @@ public sealed partial class InstanceSessionPoe2
             return [];
         }
         if (InWorld && InstanceCombatPoe2.IsResurrect(message))
-            return _playerLife <= 0 || _pausedAt is not null ? Resurrect(now) : [];
+            return _playerLife > 0 && _pausedAt is null ? [] :
+                TrialRoutesOn ? [.. FailTrialRoute(), .. Resurrect(now)] : Resurrect(now);
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
@@ -542,6 +548,15 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstancePassivesPoe2.ReadAllocate(message) is { } allocate) return AllocatePassive(allocate);
         if (InWorld && InstancePassivesPoe2.ReadRefund(message) is { } refund) return RefundPassive(refund.Node);
         if (InWorld && InstancePassivesPoe2.IsRefundAll(message)) return RefundAllPassives();
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } vessel
+            && (vessel.Equals("/vessel", StringComparison.OrdinalIgnoreCase) || vessel.StartsWith("/vessel ", StringComparison.OrdinalIgnoreCase)))
+            return VesselOrder(vessel[7..].Trim(), now);
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } raven
+            && (raven.Equals("/raven", StringComparison.OrdinalIgnoreCase) || raven.StartsWith("/raven ", StringComparison.OrdinalIgnoreCase)))
+            return MistOrder(raven[6..].Trim(), now);
+        if (InWorld && InstanceShopPoe2.ReadChat(message)?.Trim() is { } holy
+            && (holy.Equals("/holyflame", StringComparison.OrdinalIgnoreCase) || holy.StartsWith("/holyflame ", StringComparison.OrdinalIgnoreCase)))
+            return HolyCommand(holy[10..].Trim(), now);
         if (InWorld && HandlePassiveExtras(message) is { } passiveExtra) return passiveExtra;   // wave 101
         if (InWorld && InstanceGemsPoe2.ReadCutGem(message) is { } cut) return CutGem(cut);
         if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click)
@@ -566,6 +581,12 @@ public sealed partial class InstanceSessionPoe2
 
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
         // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
+        if (TrialRoutesOn && InWorld && InstanceShopPoe2.ReadChat(message) is { } trialChat)
+        {
+            if (TrialChallengesOn && (ChaosTrialChat(trialChat, now) ?? TrialEconomyChat(trialChat, now) ?? SekhemasChat(trialChat, now)) is { } challenge)
+                return challenge;
+            if (TrialChoiceChat(trialChat, now) is { } choice) return choice;
+        }
         if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
         // The Merchant's tabs' prices (C→S 0x1bb, 0x1bc) and the local buyer (/merchant sell), wave 109.
         if (InWorld && InstanceShopPoe2.ReadChat(message) is { } sellChat && IsMerchantSellCommand(sellChat)) return MerchantSellNow();
@@ -587,7 +608,16 @@ public sealed partial class InstanceSessionPoe2
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
         // Before all that answers with the used skill's action, also on a chest, an item or a person.
-        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } ender && ClientEnderRefused(ender.SkillId)) return [];
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } ender && ClientEnderRefused(ender.SkillId))
+        {
+            // A staff empowerment needs no target. Never let a blocked client action proceed to the
+            // chest/ground/monster handlers, which can echo its unverified action even on failure.
+            if (!StaffEmpowerOnly(ender.SkillId) || GemUnusable(ender.SkillId, now) || _playerLife <= 0 ||
+                LeavingTo is not null || _area?.Town == true || PlayerStunBlocks(now)) return [];
+            return UseRegistered(ender.SkillId, ender.Flags, null, (0, 0), now) ?? [];
+        }
+        // A linked ally is a skill target. A rejected use cannot activate a door, loot or NPC.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } linkUse && UseHolyflame(linkUse, now) is { } linked) return linked;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rideUse && HandleRide(rideUse, now) is { } ride) return ride;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } exitUse && UseOnExit(exitUse, now) is { } clicked) return clicked;
         // An in-area lift (Ogham Manor's): a click walks up and rides it.
@@ -1178,6 +1208,8 @@ public sealed partial class InstanceSessionPoe2
     internal IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool hit = true,
         bool lifeLoss = false, bool keepsBlood = false, bool pastShield = false, bool kill = false, double stunScale = 1)
     {
+        if (SekhemasApproaching && (_trialGuardian == i || _higherGuardians?.Contains(i) == true)) yield break;
+        if (TrialChallengesOn && TrialRoutesOn && SekhemasBossLocked(i)) yield break;
         double chaosShare = lifeLoss ? 0 : TakeChaosShare(i, now);   // for those whose fate is linked (InstanceSessionPoe2.LinkedFates.cs)
         // Pain Attunement's buff: 20 % more of all the player deals (not its minions). Here and nowhere else, so a hit, and
         // a tick of an ailment made from the hit's damage before this, each take it once.
@@ -1192,6 +1224,9 @@ public sealed partial class InstanceSessionPoe2
         if (!lifeLoss) damage = AdjustHit(i, damage, now, mitigated);
         if (!lifeLoss && !kill && !_dotDamage) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
+        if (TrialChallengesOn && TrialRoutesOn && !kill && !lifeLoss) damage = ChaosBossDamage(i, damage);
+        if (TrialRoutesOn && TrialChallengesOn && TrialExpeditionsOn && !kill && !lifeLoss)
+            damage = SekhemasDamageToMonster(i, damage, _dotDamage || !hit);
         int afterModifiers = damage;
         if (BossTakesNone(i, now)) damage = 0;
         int toLife = ShieldAbsorbs(i, damage, chaosShare, pastShield || lifeLoss || _pastShield, now), absorbed = damage - toLife;
@@ -1229,11 +1264,16 @@ public sealed partial class InstanceSessionPoe2
         if (absorbed > 0) yield return TellShield(i);
         foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
-        if (hit && !_dotDamage) foreach (var m in StunMonster(i, damage, stun, now, stunScale)) yield return m;
+        if (hit && !_dotDamage) foreach (var m in StunMonster(i, damage, stun, now, stunScale, critical)) yield return m;
         if (hit) foreach (var m in MirageOfHit(i, now)) yield return m;
-        if (_monsterLife[i] == 0 || beaten)
+        if (TrialTicketDrops && _monsterLife[i] == 0 && overkill < damage)
+            foreach (var m in EarnTrialTicket(i)) yield return m;
+        if ((_monsterLife[i] == 0 || beaten) &&
+            !(TrialExpeditionsOn && (ChaosExpeditionEnemy(i) || IsRoomEnemy(i) || ExpeditionGuardian(i))))
             foreach (var m in KillCharms(i, now).Concat(_noRewards.Contains(i) ? [] : (MonsterModStat(i, Poe2ItemFind.NoDropsOrExperience) != 0 ? [] : GainExperience(i)).Concat(DropLoot(i, now, critical))).Concat(KillRewards(i, now, blow: killingBlow)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
+        if (TrialRoutesOn && _monsterLife[i] == 0 && overkill < damage)
+            foreach (var m in TrialMonsterKilled(i, now)) yield return m;
         foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
         foreach (var m in ShareFate(i, chaosTaken, now)) yield return m;
         if (hit && !lifeLoss && _agonies.Count > 0) foreach (var m in TrackAgony(i, damage, now)) yield return m;
@@ -1332,6 +1372,9 @@ public sealed partial class InstanceSessionPoe2
         RollTick(now);
         ApproachTick(now);
         var sent = LandAndRunQueue(now);
+        HolyTick(now, sent);
+        MistTick(now, sent);
+        VesselTick(now);
         if (_clickPath is not null && ClickMoveTick(now) is { } order) sent.Add(order);
         sent.AddRange(ItemSightTick(now));
         sent.AddRange(GoldTick(now));   // gold near the player, before the kills of this tick drop theirs
@@ -1401,8 +1444,16 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(AimTick(now));   // the input mode and the cursor (InstanceSessionPoe2.WasdAim.cs)
         if (LeavingTo is null) sent.AddRange(OpeningTick());   // the map of a waystone, once its level is made
         sent.AddRange(ModsTick(now));   // before the exit: its change of area ends the session's frames
+        if (TrialChallengesOn && TrialRoutesOn)
+        {
+            sent.AddRange(ChaosTrialTick(now));
+            if (SekhemasApproaching) sent.AddRange(TickTrialRooms(now));
+            sent.AddRange(TickSekhemas(now));
+        }
         if (LeavingTo is null && ExitWalkTick(now) is { } change) sent.AddRange(change);
         if (LeavingTo is null && ArenaExitTick(now) is { } through) sent.AddRange(through);
+        if (TrialRoutesOn && _trialChoicePending && !FirstDeviceReady) CancelTrialAltar();
+        if (TrialExpeditionsOn) CheckpointSekhemas();
         sent.AddRange(StateStatsChanged(now));  // last: what all of the above made of the player
         NotePlayerActions(sent, now);
         ShieldUpkeep(sent, now);
@@ -1449,8 +1500,10 @@ public sealed partial class InstanceSessionPoe2
         if (exit.InAreaTarget is { } inArea)
             return InAreaLanding(inArea) is var to && _openGround?.Invoke(to.X, to.Y) == false ? [] : TakeInAreaTransition(inArea, now);
         if (CampLocked && exit.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash || HubLocked(exit.DestinationHash16)) return null;
+        if (TrialRoutesOn && TrialExit(exit.DestinationHash16) is { } refusal) return refusal;
+        var beforeLeaving = TrialRoutesOn ? LeavingTrialRoute(exit.DestinationHash16) : [];
         (LeavingBy, LeavingTo) = (exit, exit.DestinationHash16);
-        return [InstanceProtocolPoe2.ChangeArea(exit.DestinationHash16)];
+        return [.. beforeLeaving, InstanceProtocolPoe2.ChangeArea(exit.DestinationHash16)];
     }
 
     /// <summary>The local player (0x24), the player object (0x2f7), its inventories (0xdf), the starting weapon in

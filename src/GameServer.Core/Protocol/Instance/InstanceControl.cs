@@ -118,6 +118,8 @@ public sealed record ControlRequest
     /// <summary>"set_items": the character's total experience and gold after a vendor trade, a reward or a refund (null: unchanged), saved with
     /// <see cref="Items"/> in one write, so an item is never kept without its price or the other way round.</summary>
     public SavedProgress? Progress { get; init; }
+    /// <summary>set_trial only. Null keeps the old snapshot and an empty string clears it.</summary>
+    public string? SekhemasCheckpoint { get; init; }
     /// <summary>"set_weapon_set": the active weapon set (0 or 1).</summary>
     public int WeaponSet { get; init; }
     /// <summary>"set_items": the account's whole PoE2 stash (null: unchanged), saved with <see cref="Items"/> in one write
@@ -224,6 +226,7 @@ public sealed record ControlResponse
     public List<int>? SkillSlots { get; init; }
     /// <summary>"resolve": a PoE2 character's saved persistent skills' switches; null: never saved.</summary>
     public List<int>? SkillSwitches { get; init; }
+    public string? SekhemasCheckpoint { get; init; }
     /// <summary>"resolve": a PoE2 character's active weapon set (0 or 1; wave 48).</summary>
     public int WeaponSet { get; init; }
     /// <summary>"resolve": the PoE2 stash of the character's account (wave 47).</summary>

@@ -114,7 +114,8 @@ public sealed partial class InstanceSessionPoe2
             _plannedGrenades.Remove(grenade);
             foreach (double bursts in grenade.Twice ? new[] { now, now + SecondBlastSeconds } : [now])
             {
-                AddAreaHits(ByDetonator(grenade.Use), grenade.Hits, grenade.Weapon, bursts, grenade.Cell, null, grenade.Released);
+                AddAreaHits(StationaryGrenade(ByDetonator(grenade.Use), grenade.Down, bursts),
+                    grenade.Hits, grenade.Weapon, bursts, grenade.Cell, null, grenade.Released);
                 ScheduleAction(bursts, t => LeaveScraps(grenade.Cell, t));
             }
         }

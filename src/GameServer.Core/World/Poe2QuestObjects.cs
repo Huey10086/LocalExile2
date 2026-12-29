@@ -129,15 +129,33 @@ public static class Poe2QuestObjects
     /// <summary>The Grim Tangle's Una's .ot (NPCs row 288's Metadata), the id an older quest-objects.json has her under.</summary>
     public const string UnaGrimTangleOt = "Metadata/Monsters/NPC/UnaGrimTangleSummon";
 
+    // The gauntlets' goal: its .ot says that the client makes it itself, so it is never sent, whatever quest-objects.json has. The
+    // trial takes its place from the room's terrain.
+    private const string TrialGoal = "Metadata/Terrain/Leagues/Sanctum/Objects/SanctumProxGoal";
+
+    // Keep the generated trial devices out of the campaign unless its server has enabled the routes.
+    private static readonly HashSet<string> TrialObjects = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumRelicDevice",
+        "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumRelicDeviceDummy",
+        "Metadata/Terrain/Gallows/Act2/2_13/Objects/SanctumMapDevice",
+        "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumAscendancyDeviceFloor1",
+        "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumEncounterTimerLever",
+        "Metadata/Terrain/Gallows/Leagues/Sanctum/Objects/SanctumGenericLever",
+        "Metadata/Monsters/MarakethSanctumTrial/Hazards/HourglassLethal",
+        "Metadata/Monsters/MarakethSanctumTrial/Hazards/PortalRitual",
+    };
+
     /// <summary>The server objects' types with the quest objects' added (the server-objects table wins on a clash). The
     /// camp's bench, which quest-objects.json also holds, is left out: <see cref="Poe2Benches"/> serves it with its
     /// helpers, its transition and its window, only with Game_POE2_BENCHES=1, so one switch decides it. So are the types the
     /// client makes itself (<see cref="Poe2ServerObjects.ObjectType.ClientMade"/>), which must never be sent.</summary>
     public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Merge(IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types,
-        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> quest, bool? desertedPost = null, bool? explosives = null)
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> quest, bool? desertedPost = null, bool? explosives = null, bool trials = false)
     {
         var merged = new Dictionary<string, Poe2ServerObjects.ObjectType>(StringComparer.OrdinalIgnoreCase);
-        bool Served(string type) => ((desertedPost ?? Poe2DesertedPost.Enabled) || !Poe2DesertedPost.Types.Contains(type))
+        bool Served(string type) => (trials || !TrialObjects.Contains(type)) && !string.Equals(type, TrialGoal, StringComparison.OrdinalIgnoreCase)
+            && ((desertedPost ?? Poe2DesertedPost.Enabled) || !Poe2DesertedPost.Types.Contains(type))
             && ((explosives ?? Poe2Expedition.Enabled) || !Poe2Expedition.Types.Contains(type));
         foreach (var (k, v) in quest)
             if (Served(k) && !v.ClientMade && !Poe2Benches.Types.Any(b => string.Equals(b.Id, k, StringComparison.OrdinalIgnoreCase))) merged[k] = v;

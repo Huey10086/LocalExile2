@@ -242,7 +242,7 @@ public abstract class SkillSurveyKitPoe2
                 case Scene.Stunned:
                     if (i % 2 == 0 && t < 1) Damage(s, i, Many / 10 * 9, t);
                     _ = ((IEnumerable<byte[]>)Electrocute.Invoke(s, [i, t, 0u])!).Count();
-                    _ = ((IEnumerable<byte[]>)Stun.Invoke(s, [i, Many, 100, t, 1.0])!).Count();
+                    _ = ((IEnumerable<byte[]>)Stun.Invoke(s, [i, Many, 100, t, 1.0, false])!).Count();
                     break;
             }
     }

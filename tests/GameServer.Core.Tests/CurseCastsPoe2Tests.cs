@@ -107,6 +107,95 @@ public class CurseCastsPoe2Tests
         Assert.All(more, c => Assert.InRange(c.Value, 2 - 2 * Frame, 2 + 2 * Frame));
     }
 
+    [Theory]
+    [InlineData(-1)] // roll before contact
+    [InlineData(0)]  // no roll
+    [InlineData(1)]  // roll after contact, before the cascade or echo
+    public void Dodge_before_release_cancels_the_curse_and_its_copies(int roll)
+    {
+        if (!Ready || !Poe2AnimationClips.Enabled) return;
+        const string effect = "ElementalWeaknessPlayer";
+        var s = World(effect, 20, true, ["Spell Cascade"], Still(220, 200));
+        s.PlayerClips = PresetWorldPoe2.Clips;
+        s.BonusPlayerStats[InstanceSessionPoe2.EchoChance] = 100;
+        s.Handle(PresetWorldPoe2.UseAt(InstanceGemsPoe2.GemSkillId(0), 20, 0), 1);
+        double seconds = (double)SkillsEastWorldPoe2.Field(s, "_attackFreeAt")! - 1;
+        var (clip, gap) = s.PlayerClips.Contact(Poe2Classes.Of(CharacterClass.Witch).ObjectType, effect, null, null, seconds);
+        Assert.Null(gap);
+        double contact = 1 + clip!.Contacts[0];
+        Assert.True(contact > 1.1);
+        s.Handle(SkillsWestWorldPoe2.Release, 1.02);
+        if (roll != 0)
+        {
+            double when = contact + roll * 0.08;
+            s.Tick(when);
+            Assert.Contains(s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.DodgeRollId, 0, 15), when), m => m is [0x01, 0xc8, ..]);
+            s.Handle(SkillsWestWorldPoe2.Release, when + 0.01);
+        }
+        int most = 0;
+        double first = double.PositiveInfinity;
+        for (double t = contact + 0.11; t < contact + 3; t += Frame)
+        {
+            s.Tick(t);
+            most = Math.Max(most, s.MinionIds.Count);
+            int echoes = s.PlayerState("number_of_spells_echoed_recently", t);
+            Assert.Equal(roll >= 0 && t >= contact + 0.5 ? 1 : 0, echoes);
+            if (s.MonsterDebuffs(0, t).Contains(effect)) first = Math.Min(first, t);
+        }
+        Assert.Equal(roll >= 0, most > 0);
+        if (roll < 0) Assert.True(double.IsPositiveInfinity(first));
+        else Assert.InRange(first - contact, 1.5 - Frame, 1.5 + 2 * Frame);
+    }
+
+    [Theory]
+    [InlineData("Unleash", 0, 3)]
+    [InlineData("Tul's Avalanche", 2, 3)]
+    public void A_hand_cast_curse_spends_seals_once_and_distinguishes_echoes(string support, int echoes, int count)
+    {
+        if (!Ready || !PresetWorldPoe2.Clips.HasRepeatZones) return;
+        var s = World("DespairPlayer", 7, false, [support], Still(220, 200));
+        s.PlayerClips = PresetWorldPoe2.Clips;
+        SkillsWestWorldPoe2.Run(s, 1, 6);
+        if (echoes > 0) for (int k = 0; k < 4; ++k) WornStats.Call(s, "SealsOnBlock");
+        uint skill = InstanceGemsPoe2.GemSkillId(0);
+        Assert.Equal(2, s.Seals(skill));
+        s.Handle(PresetWorldPoe2.UseAt(skill, 20, 0), 6);
+        Assert.Equal(0, s.Seals(skill));
+        s.Handle(SkillsWestWorldPoe2.Release, 6.02);
+        SkillsWestWorldPoe2.Run(s, 6.03, 7.55);
+        Assert.Equal(count, ((System.Collections.ICollection)SkillsEastWorldPoe2.Field(s, "_pendingCurses")!).Count);
+        Assert.Equal(echoes, s.PlayerState("number_of_spells_echoed_recently", 7.55));
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public void A_roll_cuts_only_unreleased_hex_repeats_and_preserves_their_predecessors_echoes(bool interrupt, int released)
+    {
+        if (!Ready || !PresetWorldPoe2.Clips.HasRepeatZones) return;
+        const string effect = "EnfeeblePlayer";
+        var s = World(effect, 7, false, [], Still(220, 200));
+        s.PlayerClips = PresetWorldPoe2.Clips;
+        s.BonusPlayerStats[InstanceSessionPoe2.ExtraSpellRepeat] = 100;
+        s.BonusPlayerStats[InstanceSessionPoe2.EchoChance] = 100;
+        uint skill = InstanceGemsPoe2.GemSkillId(0);
+        double seconds = (double)WornStats.Call(s, "CastSeconds", skill, Gem(effect).At(7)!.Combat)!;
+        var timing = s.PlayerClips.Repeats(Poe2Classes.Of(CharacterClass.Witch).ObjectType, effect, null, null, seconds, 1, true).Timing!;
+        s.Handle(PresetWorldPoe2.UseAt(skill, 20, 0), 1);
+        Assert.Equal(1 + seconds + timing.Longer, (double)SkillsEastWorldPoe2.Field(s, "_attackFreeAt")!, 6);
+        s.Handle(SkillsWestWorldPoe2.Release, 1.02);
+        double mid = 1 + timing.Shots.Average();
+        s.Tick(mid);
+        if (interrupt)
+        {
+            s.Handle(PresetWorldPoe2.UseAt(Poe2StartingSkills.DodgeRollId, 0, 15), mid);
+            s.Handle(SkillsWestWorldPoe2.Release, mid + 0.01);
+        }
+        SkillsWestWorldPoe2.Run(s, mid + 0.02, 3.5);
+        Assert.Equal(released, s.PlayerState("number_of_spells_echoed_recently", 3.5));
+        Assert.Contains(effect, s.MonsterDebuffs(0, 3.5));
+    }
+
     // "Triggering a Skill does not count as using it" (KeywordPopups Trigger).
     [Fact]
     public void A_triggered_fire_spell_calls_no_raging_spirits()

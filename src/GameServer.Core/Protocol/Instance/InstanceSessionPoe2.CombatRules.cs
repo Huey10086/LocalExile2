@@ -194,7 +194,8 @@ public sealed partial class InstanceSessionPoe2
         double valour = 1 + _valour / 100.0;   // "1% more Armour and Evasion per 1 Valour"
         // The Standards' "to Total" comes after every increase and "more" (0x14272cebe, 0x142728135).
         var (a, e) = Poe2PassiveStats.ArmourAndEvasion(s, armour * valour * Math.Max(0, 1 + S(s, "armour_+%_final") / 100.0) * (1 + S(s, "arctic_tomb_total_armour_+%_final") / 100.0), evasion * WindDancerEvasionMore * Math.Max(0, 1 + S(s, Poe2CharacterStats.HandWrapsMore) / 100.0) * valour * (1 + (BlindOnYou(s) is not 0 and var own ? own : PlayerDebuffStat(BlindEvasion)) / 100.0));
-        return (a + S(s, "base_total_armour_+"), e + S(s, "base_total_evasion_+"));
+        return (SekhemasDefence(true, a + S(s, "base_total_armour_+")),
+            SekhemasDefence(false, e + S(s, "base_total_evasion_+")));
     }
 
     /// <summary>The player's evasion rating: 7 (Character.ot) plus the worn pieces' and base_evasion_rating, Ã— the
@@ -480,6 +481,8 @@ public sealed partial class InstanceSessionPoe2
         var t = OffenceBag(null, null, now, draw);
         if (offHand) t = OfOffHand(t, null);
         if (Ambushes(skillId)) t[AmbushingFlag] = 1;
+        // AttackOffence resolves the throwing gem's id even for the trap's triggered hit.
+        if (TrapsPoe2.Throws(effect.Id)) t["skill_is_triggered_by_trap"] = 1;
         var level = used?.Combat?.Sets?.FirstOrDefault(s => s.Set == 0);
         foreach (var (id, v) in (effect.Sets is [var own, ..] ? own.Stats : new Dictionary<string, int>()).Concat(level?.Stats ?? new Dictionary<string, int>()))
             t[id] = t.GetValueOrDefault(id) + v;
@@ -529,17 +532,30 @@ public sealed partial class InstanceSessionPoe2
     // "Never deal Critical Hits": Resolute Technique, and the supports that say so.
     private bool NeverCritical(SkillModifiers? m) => m?.CannotCrit == true || Keystone(Poe2PassiveStats.ResoluteTechnique);
 
+    // Blindside belongs to the hit, not the skill sheet: the same use can hit both blinded and unblinded enemies.
+    private (double Chance, double Bonus) BlindsideOn(SkillModifiers? m, int i, double now) =>
+        m is not null && (m.BlindsideChanceMore != 1 || m.BlindsideBonusMore != 1) && MonsterBlinded(i, now)
+            ? (m.BlindsideChanceMore, m.BlindsideBonusMore) : (1, 1);
+
+    // Leverage adds to increased critical chance, before more multipliers, on immobilised targets only.
+    private int LeverageOn(SkillModifiers? mods, int i, double now) =>
+        mods is { CriticalVsImmobilised: not 0 } && MonsterImmobilised(i, now) ? mods.CriticalVsImmobilised : 0;
+
     // Rolls whether a spell's hit is a critical one: what its damage is multiplied by. Each hit rolls its own.
     private double SpellCriticalFactor(SkillCastPoe2 cast, Poe2OffenceStats stats, int i, double now, bool projectile = false)
     {
         LastSpellCritical = false;
         _criticalOn.Remove(i);
         ProwessSpellHit(now);
-        if (!CombatRules || NeverCritical(ModifiersOf(cast)) || cast.Effect?.FlagsOf(0).Contains("global_cannot_crit") == true) return 1;
+        if (!CombatRules) return 1;
+        var mods = ModifiersOf(cast);
+        if (NeverCritical(mods) || cast.Effect?.FlagsOf(0).Contains("global_cannot_crit") == true) return 1;
+        var blindside = BlindsideOn(mods, i, now);
         stats = WithSupportCriticals(stats, null, vsBonus: TargetCriticalBonus(i, projectile, now));
-        var critical = SpellCritical(stats, ModifiersOf(cast), PinCriticalIncrease(i, now) + TargetCriticalIncrease(i, now) + CriticalOfRage(ModifiersOf(cast)) + (projectile ? PiercedCritical(now) : 0));
+        var critical = SpellCritical(stats, mods, PinCriticalIncrease(i, now) + TargetCriticalIncrease(i, now) + LeverageOn(mods, i, now) + CriticalOfRage(mods) + (projectile ? PiercedCritical(now) : 0));
+        critical.Bonus = (int)Math.Round(critical.Bonus * blindside.Bonus, MidpointRounding.AwayFromZero);
         // Potential's charge multiplies it; Critical Weakness on the monster is added to the result, to a chance of 0 too.
-        double chance = S(PassiveStatBag(), "always_crit") > 0 ? 100 : Math.Min(100, critical.Chance * ChargedCritical(cast.SkillId) + MonsterCriticalWeakness(i, now));
+        double chance = S(PassiveStatBag(), "always_crit") > 0 ? 100 : Math.Min(100, critical.Chance * ChargedCritical(cast.SkillId) * blindside.Chance + MonsterCriticalWeakness(i, now));
         if (chance <= 0) return 1;
         (LastSpellCritical, double kept) = Inevitably(CombatRandom.NextDouble() * 100 < chance, chance);
         measure?.Emit("spell_critical", now, PlayerId, MonsterId(i), new { Chance = chance, critical.Bonus, critical = LastSpellCritical }, cast.SkillId);
@@ -612,11 +628,13 @@ public sealed partial class InstanceSessionPoe2
                 return null;
             }
         }
-        double chance = PlayerAttackCriticalChance(skillId, now, PinCriticalIncrease(i, now) + AimedShot() + TargetCriticalIncrease(i, now) + PiercedCritical(now) + FinalStrikeCritical(now), offHand, excess);
-        // On top of the total, so an attack without a chance of its own gets it too, one that can never be critical does not.
-        if (!NeverCritical(skillId == 0 ? null : GemModifiers(skillId))) chance = Math.Min(100, chance + MonsterCriticalWeakness(i, now));
-        // Garukhan's Resolve: a most of its own, and the second roll below.
         var by = skillId == 0 ? null : GemModifiers(skillId);
+        double chance = PlayerAttackCriticalChance(skillId, now, PinCriticalIncrease(i, now) + AimedShot() + TargetCriticalIncrease(i, now)
+            + LeverageOn(by, i, now) + PiercedCritical(now) + FinalStrikeCritical(now), offHand, excess);
+        var blindside = BlindsideOn(by, i, now);
+        // On top of the total, so an attack without a chance of its own gets it too, one that can never be critical does not.
+        if (!NeverCritical(by)) chance = Math.Min(100, chance * blindside.Chance + MonsterCriticalWeakness(i, now));
+        // Garukhan's Resolve: a most of its own, and the second roll below.
         if (by?.Stat("maximum_critical_strike_chance_is_%_from_support_garukhans_resolve") is > 0 and var most) chance = Math.Min(chance, most);
         // "Always deals Critical Hits against Heavy Stunned Enemies" of the weapon.
         if (_hitBy is null && StrikingHandLocal("local_always_crit_heavy_stunned_enemies") != 0 && MonsterHeavyStunned(i, now) && !NeverCritical(by)) chance = 100;
@@ -638,7 +656,10 @@ public sealed partial class InstanceSessionPoe2
             NoteCritical(now);
             _criticalOn.Add(i);
             if (_hitBy is null) { SurgeOnCritical(now); NoteAttackCritical(now); }
-            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(CriticalBonusOn(i, succeeded * (int)Math.Round(bonusKept * PlayerAttackCriticalBonus(now, skillId, (_hitArrow == Arrows.Diamond ? ArrowCriticalBonus : 0) + TargetCriticalBonus(i, _hitFlown is not null || (IsAmmunition(skillId) ? HittingGem(skillId) : GemAttackOf(skillId)?.Gem ?? WeaponAttackGem) is { } g && !IsMelee(g) && g.Effect.Is("Projectile"), now), offHand), MidpointRounding.AwayFromZero)) * kept), MidpointRounding.AwayFromZero);
+            bool projectile = _hitFlown is not null || (IsAmmunition(skillId) ? HittingGem(skillId) : GemAttackOf(skillId)?.Gem ?? WeaponAttackGem) is { } g && !IsMelee(g) && g.Effect.Is("Projectile");
+            int vsTarget = (_hitArrow == Arrows.Diamond ? ArrowCriticalBonus : 0) + TargetCriticalBonus(i, projectile, now);
+            int bonus = (int)Math.Round(bonusKept * blindside.Bonus * PlayerAttackCriticalBonus(now, skillId, vsTarget, offHand), MidpointRounding.AwayFromZero);
+            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(CriticalBonusOn(i, succeeded * bonus) * kept), MidpointRounding.AwayFromZero);
             ActivateSnipersMark(i, now);
         }
         return new(damage, chance, critRoll, critical);
@@ -778,6 +799,8 @@ public sealed partial class InstanceSessionPoe2
         if (byPlayer && InvertsResistance(i, t, now)) resistance = -resistance;
         if (byPlayer) resistance = PenetratedBy(t, resistance, penetration);
         if (byPlayer && CriticalIgnoresResistance(t)) resistance = 0;
+        // Fire Penetration II ignores the resistance altogether, including a negative one. Never applies to damage over time.
+        if (byPlayer && t == Poe2DamageType.Fire && skillId != 0 && GemModifiers(skillId).IgnoreFireResistance) resistance = 0;
         if (t == Poe2DamageType.Chaos && ChaosResistanceGone(i, now) || ElementalResistancesGone(i, t, now)) resistance = 0;
         measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = CurseLowering(i, t, now),
             curse_share = MonsterCurseShare(i), afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });

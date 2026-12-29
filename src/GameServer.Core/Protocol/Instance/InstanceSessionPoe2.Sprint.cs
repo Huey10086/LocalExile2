@@ -231,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The final movement_velocity_+permyriad the player has without the sprint (its stat list's, as last sent).
-    private int MovementPermyriad =>
+    private int MovementPermyriad => 100 * (_sekhemas?.LastSpeed ?? 0) +
         (_player.Stats ?? []).Where(s => s.Key == Poe2CharacterStats.MovementVelocityPermyriad).Select(s => s.Value).FirstOrDefault();
 
     /// <summary>The movement speed increase the sprint gives now: <see cref="SprintMovementPercent"/>, halved by 1.0's
@@ -268,7 +268,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The final movement_velocity_+permyriad while sprinting: the sprint's increase is one of the increases (the client
     // reads virtual_effective_sprint_movement_speed_+% into their sum, 0x142640c83), so the worn armour slows it too.
-    private int SprintPermyriad() => CurrentSheet().MovementPermyriadWith(SprintBonusPercent());
+    private int SprintPermyriad() => 100 * (_sekhemas?.LastSpeed ?? 0) + CurrentSheet().MovementPermyriadWith(SprintBonusPercent());
 
     // The walk speed while sprinting.
     private double SprintSpeed() => _baseWalkSpeed * Math.Max(1000, 10000 + SprintPermyriad()) / 10000 * PlayerActionSpeed;

@@ -208,7 +208,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     {
         yield return req.Op;
         if (req.Op is "set_shop" or "set_character_slots" || req.Op == "set_stash_tabs" && req.StashTabPoints is not null) yield return "shop points";
-        if (req.Op != "set_items") yield break;
+        if (req.Op is not ("set_items" or "set_trial")) yield break;
+        if (req.Op == "set_trial" && req.Items is not null) yield return "set_items";
         if (req.Progress is not null) yield return "set_progress";
         if (req.SkillGems is not null) yield return "set_gems";
         if (req.Flags is not null) yield return "set_quest_flags";
@@ -286,6 +287,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Experience = character?.Experience ?? 0, Gold = character?.Gold ?? 0,
                     Gems = [.. character?.Gems ?? []], SkillGems = character?.SkillGems is { } gems ? [.. gems] : null,
                     Items = character?.Items is { } items ? [.. items] : null,
+                    SekhemasCheckpoint = character?.Poe2SekhemasCheckpoint,
                     SkillSwitches = character?.Poe2SkillSwitches is { } switches ? [.. switches] : null,
                     SkillSlots = [.. character?.SkillSlots ?? []], WeaponSet = character?.WeaponSet ?? 0,
                     Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
@@ -360,6 +362,17 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 Console.WriteLine($"[auth] {info.Character}: passives {(req.Values ?? []).Count}");
                 return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_trial":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                if (req.Session == 0 || req.Stash is not null || req.GuildStash is not null ||
+                    req.SekhemasCheckpoint is { Length: > 65536 } ||
+                    (req.Flags is null && req.Values is null && req.Items is null && req.Progress is null && req.SekhemasCheckpoint is null))
+                    return new ControlResponse { Ok = false, Error = "invalid trial snapshot" };
+                var r = accounts.SetTrial(info.Character, req.Items, req.Flags, req.Values, req.Progress, req.SekhemasCheckpoint);
+                return r.Ok ? new ControlResponse { Ok = true, Character = info.Character }
+                    : new ControlResponse { Ok = false, Error = r.Error.ToString() };
             }
             case "set_items":
             {

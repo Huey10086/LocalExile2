@@ -208,6 +208,29 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    /// <summary>Commit the changed parts of one campaign trial interaction as a single character update.
+    /// The flags include the one-use devices and points. The passive list carries the chosen ascendancy.</summary>
+    public Result<Character> SetTrial(string characterName, IReadOnlyList<SavedItem>? items,
+        IReadOnlyList<string>? flags, IReadOnlyList<int>? passives, SavedProgress? progress, string? checkpoint = null)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var updated = c with
+            {
+                Poe2SekhemasCheckpoint = checkpoint switch { null => c.Poe2SekhemasCheckpoint, "" => null, _ => checkpoint },
+                Items = items is null ? c.Items : [.. items],
+                QuestFlags = flags is null ? c.QuestFlags : [.. flags.Distinct().Order()],
+                Passives = passives is null ? c.Passives : [.. passives.Distinct().Order()],
+                Experience = progress?.Experience ?? c.Experience,
+                Gold = progress?.Gold ?? c.Gold,
+            };
+            store.UpdateCharacter(updated);
+            return Result<Character>.Success(updated);
+        }
+    }
+
     /// <summary>Replaces a PoE2 character's quest flags (QuestFlags Ids), found by name.</summary>
     public Result<Character> SetQuestFlags(string characterName, IReadOnlyList<string> flags)
     {

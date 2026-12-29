@@ -8,8 +8,9 @@ namespace GameServer.Core.World;
 /// of Kalandra has its Reflection. The client's price of an item reads the skill and its level from there (1.0:
 /// 0x142b93a9f), and a click on the skill panel names it for a support.
 /// <para>That the real server sends it for these bases is inferred (29 of the 30 skills with a price are theirs). The
-/// real client showed the tooltips on 2026-12-27, no support in one yet; <c>Game_POE2_GRANTED_SKILL_ITEMS=0</c> leaves it out. The level is the first one, as the
-/// skill itself has it (ours: no table gives the level by the item). Three amulets are left out: each has a list of 7 to 42
+/// real client showed the tooltips on 2026-12-27, no support in one yet. <c>Game_POE2_GRANTED_SKILL_ITEMS=0</c> leaves it out.
+/// The card, support sockets and price use the weapon's base skill level before the wearer's requirements and bonuses.
+/// Three amulets are left out: each has a list of 7 to 42
 /// skills to grant one of, and the server does not choose one.</para>
 /// </summary>
 public sealed class Poe2GrantedSkillItems
@@ -22,7 +23,7 @@ public sealed class Poe2GrantedSkillItems
 
     const string PriceTable = "GoldInherentSkillPricesPerLevel";
 
-    readonly Dictionary<uint, Item> _byBase = [];
+    readonly Dictionary<uint, (Poe2Items.ItemType Type, Item[] Levels)> _byBase = [];
     readonly Poe2Gems _gems;
     readonly IReadOnlyDictionary<(int SkillGemsRow, int Level), int> _prices;
 
@@ -33,13 +34,23 @@ public sealed class Poe2GrantedSkillItems
         (_gems, _prices) = (gems, prices ?? new Dictionary<(int, int), int>());
         var byEffect = gems.Gems.GroupBy(g => g.Effect.Id).ToDictionary(g => g.Key, g => g.First());
         foreach (var type in types.Values)
-            if (type is { ClassName: not "Amulet", Grants: { Levels: [[var level, ..], ..] } grants } && byEffect.TryGetValue(grants.Id, out var gem)
+            if (type is { ClassName: not "Amulet", Grants: { Levels: [[_, ..], ..] } grants } && byEffect.TryGetValue(grants.Id, out var gem)
                 && types.TryGetValue(gem.Id, out var item) && item.Hash == gem.Hash)
-                _byBase.TryAdd(type.Hash, new(gem.Hash, item.Components, item.VisualIdentity)
+            {
+                // Keep immutable templates. Item serialization, pricing and the off-hand aura all ask
+                // for these, including while the player is in combat. Never share a player's supports.
+                var levels = new Item[Poe2Gems.RegularRequiredLevel.Count];
+                for (int tier = 1; tier <= levels.Length; tier++)
                 {
-                    GemExperience = gem.ItemExperience(level),
-                    Sockets = [.. Enumerable.Repeat(new ItemSocket(Poe2Items.SupportSocketColour), SupportSockets(level))],
-                });
+                    int level = (grants.Levels.LastOrDefault(l => l.Length > 0 && l[0] <= tier) ?? grants.Levels[0])[0];
+                    levels[tier - 1] = new(gem.Hash, item.Components, item.VisualIdentity)
+                    {
+                        GemExperience = gem.ItemExperience(level),
+                        Sockets = [.. Enumerable.Repeat(new ItemSocket(Poe2Items.SupportSocketColour), SupportSockets(level))],
+                    };
+                }
+                _byBase.TryAdd(type.Hash, (type, levels));
+            }
     }
 
     /// <summary>With the prices of the client-tables stage; without that stage every price is 0.</summary>
@@ -62,7 +73,11 @@ public sealed class Poe2GrantedSkillItems
     public static int SupportSockets(int level) => level >= 20 ? 5 : level >= 15 ? 4 : level >= 10 ? 3 : 2;
 
     /// <summary>The skill the item's base grants, without supports; null for a base without one.</summary>
-    public Item? For(Item item) => item.Components.Contains("Mods") ? _byBase.GetValueOrDefault(item.TypeHash) : null;
+    public Item? For(Item item) => item.Components.Contains("Mods") && _byBase.TryGetValue(item.TypeHash, out var own)
+        ? own.Levels[InstanceSessionPoe2.BaseSkillGemLevel(item, own.Type) - 1] : null;
+
+    internal bool IsBaseSkill(Item item, Item nested) =>
+        _byBase.TryGetValue(item.TypeHash, out var own) && own.Levels[0].TypeHash == nested.TypeHash;
 
     /// <summary>What the item's nested skill adds to its base price (1.0: 0x142b93a7a to 0x142b93b9a): the row of its skill and
     /// level, 0 without one. An unidentified item is sent without its skill, so it has no such part.</summary>

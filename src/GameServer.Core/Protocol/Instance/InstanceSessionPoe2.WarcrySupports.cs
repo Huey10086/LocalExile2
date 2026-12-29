@@ -80,6 +80,8 @@ public sealed partial class InstanceSessionPoe2
             Schedule(now + n * delay / 1000.0, t => _playerLife > 0 ? Warcry(skillId, gem, info, c, t, echo, place) : []);
         }
         PactUsed(skillId, now);
+        // Only the original use arms Kaom's Blessing. Echoes and socketed cries go directly to Warcry.
+        _kaomFireReady = BagStat(KaomsBlessing) > 0;
         return Warcry(skillId, gem, info, c, now, place: place);
     }
 

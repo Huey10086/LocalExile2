@@ -172,10 +172,10 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // One step's shockwave (StompingGroundShockwavePlayer at the gem's level) round the player's place.
-    private void Stomp(AttackUse use, double at, (int X, int Y)? stands)
+    private void Stomp(AttackUse use, double at, (int X, int Y)? stands, Func<bool>? stillRunning = null)
     {
         if (_gemTable.Triggered("StompingGroundShockwavePlayer") is not { } gem) return;
-        Schedule(at, t => (stands ?? Walk.Cell(t)) is var place && TriggeredUse(use.SkillId, gem, t) is { } wave
+        Schedule(at, t => stillRunning?.Invoke() != false && (stands ?? Walk.Cell(t)) is var place && TriggeredUse(use.SkillId, gem, t) is { } wave
             ? [.. ShowSupportAction(use.SkillId, gem, StompSkill, NextActionSequence(PlayerId), place), .. AttackArea(wave, 0, place, SetRadius(wave, 0), t)] : [], cancellable: true);
     }
 

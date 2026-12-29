@@ -338,20 +338,27 @@ public static class Poe2Areas
     {
         // Of several, one its own line names an open entrance, else one no line names (G3_12: entrance1, not the doors of
         // the boss's room), else a closed one.
-        if (exits.Where(e => e.DestinationHash16 == cameFrom).MinBy(e => e.Way is null ? 1 : e.Way.Contains("disabled", StringComparison.Ordinal) ? 2 : 0)
-            is not { } back) return null;
-        if (objects.Any(o => o.Type == Poe2Travel.ShipLadder && (o.X, o.Y) == (back.GridX, back.GridY))
-            && objects.FirstOrDefault(o => o.Type == Poe2Travel.LandingType) is { } landing) return Near(landing.X, landing.Y, walkable);
-        var marker = objects.Where(o => o.Type == ArrivalType && Chebyshev(o.X, o.Y, back) <= ArrivalMarkerReach)
-            .MinBy(o => Chebyshev(o.X, o.Y, back));
-        if (walkable is null) return marker is not null ? (marker.X, marker.Y) : Near(back.GridX, back.GridY, null);
-        var trigger = InstanceSessionPoe2.ExitTrigger(back.GridX, back.GridY, walkable);
-        // No ground within reach of the exit (G5_1's way back to Act 4, "entrance1disabled", out at sea): not arrived at.
-        if (!walkable(trigger.X, trigger.Y)) return null;
-        if (EntrancePoint(back, trigger, objects, walkable, points) is { } named) return named;
-        return marker is not null && walkable(marker.X, marker.Y)
-            && Math.Max(Math.Abs(marker.X - trigger.X), Math.Abs(marker.Y - trigger.Y)) > InstanceSessionPoe2.ExitReach
-            ? (marker.X, marker.Y) : BesideTrigger(trigger, walkable);
+        foreach (var back in exits.Where(e => e.DestinationHash16 == cameFrom)
+            .OrderBy(e => e.Way is null ? 1 : e.Way.Contains("disabled", StringComparison.Ordinal) ? 2 : 0))
+        {
+            if (objects.Any(o => o.Type == Poe2Travel.ShipLadder && (o.X, o.Y) == (back.GridX, back.GridY))
+                && objects.FirstOrDefault(o => o.Type == Poe2Travel.LandingType) is { } landing)
+                return Near(landing.X, landing.Y, walkable);
+            var markers = objects.Where(o => o.Type == ArrivalType && Chebyshev(o.X, o.Y, back) <= ArrivalMarkerReach);
+            if (walkable is null)
+                return markers.MinBy(o => Chebyshev(o.X, o.Y, back)) is { } first
+                    ? (first.X, first.Y) : Near(back.GridX, back.GridY, null);
+            var trigger = InstanceSessionPoe2.ExitTrigger(back.GridX, back.GridY, walkable);
+            // A gate out at sea (G5_1) is not usable. Keep looking when several gates lead to the same area.
+            if (!walkable(trigger.X, trigger.Y)) continue;
+            if (EntrancePoint(back, trigger, objects, walkable, points) is { } named) return named;
+            var marker = markers.Where(o => walkable(o.X, o.Y) &&
+                Math.Max(Math.Abs(o.X - trigger.X), Math.Abs(o.Y - trigger.Y)) > InstanceSessionPoe2.ExitReach)
+                .MinBy(o => Chebyshev(o.X, o.Y, back));
+            if (marker is not null) return (marker.X, marker.Y);
+            if (BesideTrigger(trigger, walkable) is { } beside) return beside;
+        }
+        return null;
     }
 
     // The walkable "entranceK" point of an exit's room for the entranceK its line serves, else the nearest "entrance", out of

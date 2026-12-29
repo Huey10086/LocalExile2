@@ -434,6 +434,21 @@ public class DropsPoe2Tests
     }
 
     [Fact]
+    public void Chance_and_Ancients_cannot_grant_a_source_restricted_unique_or_variant()
+    {
+        var catalogue = SourceCatalogue();
+        var restricted = catalogue.ByName("Hag's")!;
+        var only = new Poe2Uniques([restricted]);
+        Assert.Null(only.ChanceUnique(Ring, RingTypes, new Random(1)));
+        Assert.Null(only.ClassUnique(Ring, RingTypes, new Random(1), 100));
+
+        var global = catalogue.ByName("Old")!;
+        var variants = new Poe2Uniques([global, restricted with { Name = global.Name }]);
+        foreach (int seed in Enumerable.Range(0, 12))
+            Assert.Equal(global.Word, Assert.Single(variants.ChanceUnique(Ring, RingTypes, new Random(seed))!.NameWords));
+    }
+
+    [Fact]
     public void A_gamble_never_gives_a_unique_with_a_source()
     {
         var gamble = Ring with { Id = "Metadata/Items/Rings/FourRingGamble" };

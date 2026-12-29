@@ -112,6 +112,17 @@ public sealed class ProjectileContinuationPoe2
 
     /// <summary>It chains at a wall, to a target that was found.</summary>
     public void ChainAtWall() { TerrainChainsLeft--; Chained = true; }
+
+    // projectile_chain_from_terrain_chance_% allows an ordinary chain to start
+    // at a wall. It does not grant a separate extra chain (TerrainChainChance).
+    internal bool TryChainFromTerrain(int chance, int roll)
+    {
+        if (ChainsLeft <= 0 || roll >= chance) return false;
+        ChainsLeft--;
+        Chained = true;
+        return true;
+    }
+
     /// <summary>The chaining distance in whole cells; a target is in it up to its targeting size farther.</summary>
     public double ChainRangeCells { get; }
     /// <summary>The projectiles a fork of it makes.</summary>

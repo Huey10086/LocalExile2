@@ -173,4 +173,69 @@ public class MonsterHealsPoe2Tests
             Assert.Equal(left, s.MonsterFlammability(0, 2));
         }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_monster_cleanse_removes_both_chills_and_freeze_even_without_a_visible_buff(bool visible)
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), monsters: [At(220), At(221), At(340)]);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        for (int j = 1; j <= 2; j++)
+        {
+            WornStats.Call(s, "SpellFreeze", j, 12.0);
+            var ailment = WornStats.Call(s, "SpellAilmentOf", j)!;
+            foreach (var (name, value) in new[] { ("Slow", 0.2), ("SecondSlow", 0.1), ("ChillUntil", 9.0), ("SecondChillUntil", 10.0) })
+                ailment.GetType().GetField(name)!.SetValue(ailment, value);
+            if (visible)
+                foreach (string buff in new[] { "chilled", "frozen" }) _ = s.ApplyBuff(s.MonsterId(j), buff, 11, 1).ToList();
+            Assert.True(s.IsMonsterFrozen(j, 1));
+            Assert.True(s.MonsterChillSlow(j, 1) > 0);
+        }
+        var cleanse = new Poe2MonsterHeals.Heal("test_heal", 20, 3, 300, false, null, ["chilled", "frozen"]);
+        WornStats.Call(s, "HealMonsters", 0, cleanse, (220d, 200d), 2d);
+        Assert.Single(s.MonsterHealingOn(1, 2));
+        Assert.Equal(0, s.MonsterChillSlow(1, 2));
+        Assert.False(s.IsMonsterFrozen(1, 2));
+        Assert.False(s.HasBuff(s.MonsterId(1), "chilled", 2));
+        Assert.False(s.HasBuff(s.MonsterId(1), "frozen", 2));
+        Assert.Empty(s.MonsterHealingOn(2, 2));
+        Assert.True(s.IsMonsterFrozen(2, 2));
+        Assert.True(s.MonsterChillSlow(2, 2) > 0);
+    }
+
+    [Fact]
+    public void A_fight_reset_removes_the_healing_rate_only_from_the_returning_monster()
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), monsters: [At(220), At(221)]);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        var heal = new Poe2MonsterHeals.Heal("test_heal", 20, 10, 120, true, null, []);
+        WornStats.Call(s, "HealMonsters", 0, heal, (220d, 200d), 1d);
+        Assert.Equal(120, s.MonsterHealingOn(0, 1)["test_heal"]);
+        _ = ((IEnumerable<byte[]>)WornStats.Call(s, "EndFightEffects", 0)!).ToList();
+        Assert.Empty(s.MonsterHealingOn(0, 2));
+        Assert.Equal(120, s.MonsterHealingOn(1, 2)["test_heal"]);
+        SetLife(s, 0, Hurt);
+        SetLife(s, 1, Hurt);
+        foreach (double at in new[] { 2d, 3d }) _ = ((IEnumerable<byte[]>)WornStats.Call(s, "MonsterRegenTick", at)!).ToList();
+        Assert.Equal(Hurt, s.MonsterLife(0));
+        Assert.Equal(Hurt + Full / 50, s.MonsterLife(1));
+    }
+
+    [Fact]
+    public void Helper_regeneration_rechecks_wasting_and_permanent_recovery_prevention_each_step()
+    {
+        var s = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 100), monsters: [At(220), At(221)]);
+        s.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        SetLife(s, 1, Hurt);
+        WornStats.Call(s, "MonsterRegains", 1, 120, 4.0, s.MonsterId(0), 1d);
+        Run(s, 1, 1.5);
+        Assert.Equal(Hurt + Full / 100, s.MonsterLife(1));
+        _ = ((IEnumerable<byte[]>)WornStats.Call(s, "WasteMonster", 1, new Dictionary<string, int>(), 1.5)!).ToList();
+        Run(s, 1.55, 2);
+        Assert.Equal(Hurt + Full / 100 + Full / 200, s.MonsterLife(1));
+        ((HashSet<int>)SkillsEastWorldPoe2.Field(s, "_neverRecovers")!).Add(1);
+        Run(s, 2.05, 5.5);
+        Assert.Equal(Hurt + Full / 100 + Full / 200, s.MonsterLife(1));
+    }
 }

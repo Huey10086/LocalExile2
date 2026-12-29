@@ -131,7 +131,12 @@ public sealed record Character(
     byte WeaponSet = 0, IReadOnlyList<SavedCosmeticPoe2>? Poe2Cosmetics = null,
     IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null, SavedAtlasPoe2? Poe2Atlas = null,
     IReadOnlyList<SavedGem>? SkillGems = null, SavedAreaPoe2? Poe2LastArea = null,
-    IReadOnlyList<int>? Poe2SkillSwitches = null, string? Poe2CaravanStop = null) : SavedPart;
+    IReadOnlyList<int>? Poe2SkillSwitches = null, string? Poe2CaravanStop = null) : SavedPart
+{
+    /// <summary>Versioned Sekhemas checkpoint from the Gateway. Absent on old saves and after an attempt ends.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Poe2SekhemasCheckpoint { get; init; }
+}
 
 /// <summary>A PoE2 area instance as the character record keeps it: the area's WorldAreas HASH16 and its seed.</summary>
 public sealed record SavedAreaPoe2(ushort Area, uint Seed) : SavedPart;
@@ -172,7 +177,8 @@ public sealed record SavedCosmeticPoe2(byte Slot, uint Hash, byte Option = 0) : 
 public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, int Stack, byte ItemLevel = 0, byte Rarity = 0,
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
     IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, string? Note = null,
-    int GemExperience = 0, SavedTamed? Tamed = null) : SavedPart;
+    int GemExperience = 0, SavedTamed? Tamed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? FlaskCharges = null) : SavedPart;
 
 /// <summary>The monster in a "Companion: {0}" or "Spectre: {0}" gem: its MonsterVarieties HASH16, rarity and modifiers.</summary>
 public sealed record SavedTamed(ushort Monster, byte Rarity, IReadOnlyList<SavedMod> Mods) : SavedPart;

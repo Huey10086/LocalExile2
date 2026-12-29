@@ -47,10 +47,10 @@
   ],
   "Adhesive Grenades II": [
    "when the grenade comes to rest: its flight is not known to the server: the client takes the launch angle from an event of the player's animation (0x141d07911), with the hand's height and the terrain's",
-   "the text says per second, the stat per half second"
+   "the 1.0.0 notes and the gem text specify whole seconds despite the stat name. The bonus uses the server's estimated first landing"
   ],
   "Stomping Ground": [
-   "only the steps of a leap, a jump back, Stampede and Shield Charge: not Rampage and the other runs",
+   "tested on a leap, a jump back, Stampede, Shield Charge and the four footsteps per round of Rampage. Other runs remain unverified",
    "the client is sent the shockwave; not seen in the real client"
   ],
   "Upheaval": [
@@ -83,6 +83,9 @@
   ],
   "Skitterbots": [
    "the client shows the trap lying where it landed: the Skitterbot is not sent"
+  ],
+  "Scattered Fragments": [
+   "the native angle spread and ballistic path are not known. Only scattered ice fragments have an estimated time of arrival for warcries and Freezing Salvo"
   ],
   "Selfless Remnants": [
    "allies have only the life of Life Remnants: what an infusion, mana, a blood remnant or an illusion's remnant does to a minion is not known; life over the maximum (Overflow) is not given to minions"
@@ -118,10 +121,13 @@
    "\"nearby\" has no distance in the data: not built"
   ],
   "Olroth's Conviction": [
-   "only the warcries, Barrage and Primal Bounty: the other skills that empower a number of skills (Unleash, Ice-Tipped Arrows, Temper Weapon and more) are not built, or not counted, on the server"
+   "Warcries, Barrage, Ice-Tipped Arrows and Primal Bounty are covered. Other skills with limited uses such as Unleash and Temper Weapon still need verification."
   ]
  },
  "inferred": {
+  "Scattered Fragments": [
+   "two standard deviations span half a sector, with the usual speed variation roll per clone. The existing fuse bounds the time in flight"
+  ],
   "Ancestral Call I": [
    "each skill counts its own interval, from the boosted use"
   ],

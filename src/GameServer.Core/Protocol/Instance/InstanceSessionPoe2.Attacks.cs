@@ -474,6 +474,8 @@ public sealed partial class InstanceSessionPoe2
             Sequence = _timedEnd is null && !_beatGoesOn ? UpcomingSequence(PlayerId) : _clientSequence, FireGain = (_empoweredUse ? _empowerFire : 0) + SpendForgedInFlame(g.Gem, now), ChaosGain = (_empoweredUse ? _empowerChaos : 0) + (mantra?.Chaos ?? 0) + (ammo ? 0 : TakeEndurance(gem, modifiers, now)),
             ColdAdded = _empoweredUse ? _empowerCold : default, ChillsSeconds = _empoweredUse ? _empowerChillsSeconds : 0,
             LightningGain = ChargedShotGain(skillId, modifiers, now) + SpendVolt(skillId, modifiers, now) + tempest.Gain, TempestSplits = tempest.Splits, ColdGain = QuenchCold(skillId),
+            // Keep the same chance the client received, even if a later weapon swap changes the skill record before impact.
+            TimedSlamChance = modifiers.Stat(InstanceGemsPoe2.AftershockPerQuarter) > 0 && RecordOf(skillId)?.SkillStats?.FirstOrDefault(p => p.Key == InstanceGemsPoe2.AftershockChanceStat).Value is > 0 and var chance ? chance : null,
             Aftershocks = _empoweredUse ? (_empowerAftershocks, _empowerAftershockMore) : default, Way = OpenUseWay(skillId, now), Runic = !ammo && _runicBoosted.Contains(skillId),
             EmpoweredBreaks = _empoweredUse ? _empowerBreaks : 0, EmpoweredDamage = _empoweredUse ? _empowerDamage : 0,
             PhysicalGain = minion, Reckoning = reckoning, Chords = ammo ? default : PlayChord(gem, now), PhysicalAdded = ammo || gem != g.Gem ? 0 : FlaskForArrows(gem),
@@ -1046,6 +1048,9 @@ public sealed partial class InstanceSessionPoe2
         foreach (var due in landed)
         {
             var hit = WhereItLands(due);
+            // An early detonator can move At after the grenade was queued. Use the actual burst time, not the fuse or tick time.
+            if (hit is { Down: double down, Use: { } grenade })
+                hit = hit with { Use = StationaryGrenade(grenade, down, hit.At) };
             if (hit.Carry is { } carry) CarryPlayer(hit.Use?.Way, carry, now);
             foreach (var msg in Enrage(hit, now)) yield return msg;
             var player = Walk.Cell(now);

@@ -36,6 +36,90 @@ public class MinionHitSupportsPoe2Tests
         return before - s.MonsterLife(0);
     }
 
+    [Theory]
+    [InlineData("Blindside", 11.5, 2.15)]
+    [InlineData("Leverage", 15, 2)]
+    public void A_minion_checks_its_own_critical_support_against_the_victim(string support, double chance, double multiplier)
+    {
+        if (!Ready) return;
+        var s = World("Skeletal Warrior", support, 1);
+        var minion = Minion(s);
+        double Critical(double roll, double now)
+        {
+            s.CombatRandom = new ItemWorldPoe2.Always(roll / 100);
+            return (double)WornStats.Call(s, "AllyCritical", minion, 0, now, 1000, 0)!;
+        }
+        Assert.Equal(1, Critical(10.1, 1));
+        if (support == "Blindside") Assert.NotEmpty(s.BlindMonster(0, 1.1));
+        else s.FreezeMonster(0, 3);
+        Assert.Equal(multiplier, Critical(chance - 0.01, 1.2), 6);
+        Assert.Equal(1, Critical(chance + 0.01, 1.3));
+        Assert.Equal(1, Critical(10.1, 20));
+    }
+
+    [Fact]
+    public void Fire_penetration_II_ignores_fire_resistance_for_a_minions_fire_hit_only()
+    {
+        if (!Ready) return;
+        var target = Still(400, 200) with
+        {
+            Rolled = new(MonsterRarity.Magic, [], [], new Dictionary<string, int>
+            {
+                ["base_fire_damage_resistance_%"] = 40, ["base_cold_damage_resistance_%"] = 40,
+            }),
+        };
+        int Dealt(string? support, DamagePoe2 parts)
+        {
+            var s = World("Skeletal Warrior", support, 1, target);
+            var minion = Minion(s);
+            minion.GetType().GetField("Casting")!.SetValue(minion, parts);
+            int before = s.MonsterLife(0);
+            WornStats.Call(s, "MinionHitDamage", minion, 0, 1000, 1d);
+            return before - s.MonsterLife(0);
+        }
+        var fire = new DamagePoe2(0, 1000, 0, 0, 0);
+        Assert.Equal(600, Dealt(null, fire));
+        Assert.Equal(1000, Dealt("Fire Penetration II", fire));
+        Assert.Equal(600, Dealt("Fire Penetration II", new(0, 0, 1000, 0, 0)));
+    }
+
+    [Fact]
+    public void Shock_Conduction_II_on_a_minion_still_needs_damage_that_can_shock()
+    {
+        if (!Ready) return;
+        bool Shocked(double until, bool lightning)
+        {
+            var s = World("Skeletal Warrior", "Shock Conduction II", 1);
+            s.DrenchForTest(0, until, 50, 50);
+            var hit = new DamagePoe2(1, 0, 0, lightning ? 1 : 0, 0);
+            s.AilmentRandom = new ItemWorldPoe2.Always(0.99);
+            WornStats.Call(s, "AllyAilments", Minion(s), 0, hit, hit, 1.1);
+            return s.MonsterShockFactor(0, 1.2) > 1;
+        }
+        Assert.False(Shocked(1, true));
+        Assert.False(Shocked(4, false));
+        Assert.True(Shocked(4, true));
+    }
+
+    [Fact]
+    public void Poison_III_on_a_minion_checks_for_bleeding_before_its_hit()
+    {
+        if (!Ready) return;
+        double Poison(bool bleeding)
+        {
+            var s = World("Skeletal Warrior", "Poison III", 1);
+            if (bleeding) WornStats.Call(s, "SpellAddDot", 0, "bleeding", 10d, 4d, 1d, "bleeding");
+            double before = s.MonsterSpellDot(0);
+            var hit = new DamagePoe2(1000, 0, 0, 0, 0);
+            s.AilmentRandom = new ItemWorldPoe2.Always(0);
+            WornStats.Call(s, "AllyAilments", Minion(s), 0, hit, hit, 1.1);
+            return s.MonsterSpellDot(0) - before;
+        }
+        var plain = Poison(false);
+        Assert.True(plain > 0);
+        Assert.Equal(plain * 1.2, Poison(true), 6);
+    }
+
     // Holy Descent's Consecrated Ground: "You and Allies standing on your Consecrated Ground Regenerate 5% of their maximum Life per second".
     [Theory]
     [InlineData(false, false, 0)]
@@ -281,14 +365,18 @@ public class MinionHitSupportsPoe2Tests
 
     // "Leech 12% of Physical Attack Damage as Life": the minion's own life, over a second; not for its spells.
     [Theory]
-    [InlineData("Skeletal Warrior", "Life Leech I", 0.12)]
-    [InlineData("Skeletal Warrior", null, 0)]
-    public void A_minion_leeches_for_itself(string skill, string? support, double share)
+    [InlineData("Skeletal Warrior", "Life Leech I", 0.12, 0)]
+    [InlineData("Skeletal Warrior", null, 0, 0)]
+    [InlineData("Skeletal Warrior", null, 0.08, 800)]
+    [InlineData("Skeletal Warrior", "Life Leech I", 0.20, 800)]
+    [InlineData("Skeletal Storm Mage", null, 0, 800)]
+    public void A_minion_leeches_for_itself(string skill, string? support, double share, int fromSceptre)
     {
         if (!Ready) return;
         foreach (int level in new[] { 1, 20 })
         {
             var s = World(skill, support, level);
+            s.BonusPlayerStats["minion_base_life_leech_from_physical_attack_damage_permyriad"] = fromSceptre;
             object minion = Minion(s);
             var type = (Poe2Monster)minion.GetType().GetField("Monster")!.GetValue(minion)!;
             Set(minion, "Monster", type with { Object = type.Object with { Life = 1_000_000 } });

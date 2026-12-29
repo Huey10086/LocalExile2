@@ -66,6 +66,8 @@ public static class Poe2Pathfinder
     public delegate Result FallbackSearch(Area area, (int X, int Y) start, (int X, int Y) goal, int size, int bodySize,
         IReadOnlyList<Body> bodies, bool afterMiss);
 
+    // The cell test in PORTING-POE2.md, "The client's monster path search" (0x141ee13f0).
+    internal const int MaximumEllipse = 136;
     const int Window = 0x110, Half = 0x88, Tile = 23, MaxWaypoints = 0x88, TileSpan = 17;
     // 0x142f1f5d0: the 8 directions (dx, dy); a node keeps the one pointing back to its parent.
     static readonly (int X, int Y)[] Dirs = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, -1), (-1, 1)];
@@ -510,7 +512,7 @@ public static class Poe2Pathfinder
             float bestH = _h0;
 
             float span = MathF.Sqrt(vx * vx + vy * vy) * 2f;
-            float clamped = 136f < span ? 136f : span;
+            float clamped = MaximumEllipse < span ? MaximumEllipse : span;
             _ellipse = clamped < _minEllipse ? _minEllipse : clamped;
             _mid = ((_goal.X + _start.X) / 2, (_goal.Y + _start.Y) / 2);
             float c = _ellipse * 0.433f;
@@ -752,7 +754,7 @@ public static class Poe2Pathfinder
             _gen = ++t_gen;
             _heap.Clear();
             int vx = goal.X - start.X, vy = goal.Y - start.Y;
-            float span = MathF.Sqrt(vx * vx + vy * vy) * 2f, clamped = 136f < span ? 136f : span;
+            float span = MathF.Sqrt(vx * vx + vy * vy) * 2f, clamped = MaximumEllipse < span ? MaximumEllipse : span;
             float ellipse = clamped < 20f ? 20f : clamped;
             bool startBlocked = TooNarrow(start.X, start.Y) || InBody(start.X, start.Y);
             int Index(int x, int y) => (x - start.X + Half) * Window + (y - start.Y + Half);

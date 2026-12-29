@@ -100,6 +100,7 @@ public class CompanionStatsPoe2Tests : IDisposable
     {
         if (!Ready) return;
         var s = With(Wolf, ("companion_takes_%_damage_before_you", 100), ("keystone_emergency_aid", keystone));
+        s.UndamagedHealPercent = 0;   // Measure this source alone beyond the eight-second recovery delay.
         int charges = Charges(s), whole = Whole(s);
         SetLife(s, (int)(whole * from));
         Hit(s, (int)(whole * 0.1));
@@ -118,6 +119,7 @@ public class CompanionStatsPoe2Tests : IDisposable
     {
         if (!Ready) return;
         var s = With(Wolf, ("companion_takes_%_damage_before_you", 100), ("keystone_emergency_aid", 1));
+        s.UndamagedHealPercent = 0;   // Measure this source alone beyond the eight-second recovery delay.
         var own = With(Wolf);
         own.SetPools(life: 1000);
         own.Handle(Convert.FromHexString("008C0000000000"), 3);
@@ -138,6 +140,7 @@ public class CompanionStatsPoe2Tests : IDisposable
     {
         if (!Ready) return;
         var s = With(effect, ("life_recovery_from_flasks_applies_to_companions", stat));
+        s.UndamagedHealPercent = 0;   // Measure this source alone beyond the eight-second recovery delay.
         s.SetPools(life: 1000);
         SetLife(s, 1);
         s.Handle(Convert.FromHexString("008C0000000000"), 3);
@@ -167,11 +170,33 @@ public class CompanionStatsPoe2Tests : IDisposable
     {
         if (!Ready) return;
         var s = With(effect, ("ascendancy_bear_companion_life_regeneration_rate_per_minute_%", 120));
+        s.UndamagedHealPercent = 0;   // Measure this source alone beyond the eight-second recovery delay.
         CompanionMovesPoe2Tests.EverydayOnly(s);     // the bear leeches with its slam: one it has begun is over by 6
         Bench.Play(s, 3, 6);
         SetLife(s, 1);
         Bench.Play(s, 6, 16);
         Assert.Equal(Whole(s) * perMinute / 100.0 / 6, Life(s) - 1, Whole(s) * 0.003 + 1);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Flasks_and_rapid_recovery_start_at_different_times_after_a_shared_hit(int share)
+    {
+        if (!Ready) return;
+        var s = With(Wolf, ("life_recovery_from_flasks_applies_to_companions", share), ("companion_takes_%_damage_before_you", 100));
+        s.UndamagedHealPercent = 10;
+        s.SetPools(life: 1000);
+        SetLife(s, Whole(s) / 2);
+        Hit(s, (int)(Whole(s) * 0.1), 3);
+        int left = Life(s);
+        s.Handle(Convert.FromHexString("008C0000000000"), 3);
+        Bench.Play(s, 3, 10.9);
+        int fromFlask = s.PlayerLife - 1000;
+        Assert.True(fromFlask > 0);
+        Assert.Equal(left + share * fromFlask, Life(s), 2.0);
+        Bench.Play(s, 10.9, 12);
+        Assert.Equal(left + share * fromFlask + 0.1 * Whole(s), Life(s), Whole(s) * 0.006 + 2);
     }
 
     [Theory]

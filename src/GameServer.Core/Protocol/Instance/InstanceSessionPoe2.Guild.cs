@@ -83,7 +83,7 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             var oversized = new List<(Poe2Items.ItemType Type, SavedItem Saved)>();
             foreach (var s in saved)
             {
-                if (RestorableType(s.TypeHash) is not { } type || IsUnresolvedUnique(s)) _guildOverflow.Add(s);
+                if (RestorableType(s.TypeHash, s) is not { } type || IsUnresolvedUnique(s)) _guildOverflow.Add(s);
                 else if ((_guild is not null && s.InventoryId >= GuildPageBase) || (InstanceGuildPoe2.TabIndex(s.InventoryId) is int idx &&
                     _guild?.TabTypes?.ElementAtOrDefault(idx) is > 0))
                 {

@@ -59,7 +59,7 @@ public static class Poe2ItemProperties
     {
         foreach (var (_, id, value) in ModValues(item, type, mods, uniques)) yield return (id, value);
         if (socketTypes is null || item.Sockets.Count == 0) yield break;
-        bool bejewelled = Poe2Items.IsBejewelled(type);
+        bool bejewelled = Poe2Items.IsBejewelled(type, item);
         Dictionary<string, int>? effect = null;
         // "Other Idols socketed in this item gain the benefits of their Bonded modifiers": not the idol that says so.
         bool GivesOthers(Poe2Items.ItemType guest) => SocketedStats(guest, type).Any(x => x.Id == "local_non_fox_idols_gain_additional_socketable_mods");

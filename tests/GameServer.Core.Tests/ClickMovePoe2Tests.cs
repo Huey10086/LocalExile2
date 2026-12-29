@@ -106,6 +106,27 @@ public class ClickMovePoe2Tests
         Assert.Equal((197, 200), s.Walk.Cell(1.2));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_short_click_around_a_long_wall_only_uses_a_complete_detour(bool sealedWall)
+    {
+        bool Open(int x, int y) => x != 205 || (!sealedWall && y >= 220);
+        var s = Start(Open);
+        var area = new Poe2Pathfinder.Area(460, 460, (x, y) => Open(x, y) ? 255 : 0);
+        var first = Poe2Pathfinder.Find(area, (200, 200), (210, 200), 0, Poe2ClientReach.Player.Size, monster: false, player: true);
+        Assert.False(first.Reached);
+        s.Handle(Click(10, 0), 0);
+        s.Handle(Convert.FromHexString("01AD002000290900"), .05);
+        for (int k = 1; k <= 160; k++)
+        {
+            s.Tick(k * .05);
+            var p = s.Walk.Cell(k * .05);
+            Assert.True(Open(p.X, p.Y));
+        }
+        Assert.Equal(sealedWall ? first.End((200, 200)) : (210, 200), s.Walk.Cell(8));
+    }
+
     [Fact]
     public void Route_goes_around_a_wall()
     {

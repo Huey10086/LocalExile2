@@ -15,7 +15,10 @@ public sealed partial class InstanceSessionPoe2
 
     // Ground uses and 0x1a8 give offsets. The other cursor updates name absolute cells.
     // Release ends retargeting, but a short click still walks all the way to the destination.
-    private IReadOnlyList<byte[]> ClickMove(int x, int y, double now, bool absoluteCell = false)
+    private IReadOnlyList<byte[]> ClickMove(int x, int y, double now, bool absoluteCell = false) =>
+        FollowClick(x, y, now, absoluteCell, trialExit: false);
+
+    private IReadOnlyList<byte[]> FollowClick(int x, int y, double now, bool absoluteCell, bool trialExit)
     {
         var from = Walk.Cell(now);
         long dx = absoluteCell ? (long)x - from.X : x, dy = absoluteCell ? (long)y - from.Y : y;
@@ -23,8 +26,23 @@ public sealed partial class InstanceSessionPoe2
         var goal = (X: from.X + (int)dx, Y: from.Y + (int)dy);
         IReadOnlyList<(int X, int Y)> path = [goal];
         if (PlayerGround is { } ground)
-            path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, Outside(from, BodiesNear(from, now)), monster: false, player: true).Waypoints;
+        {
+            var bodies = Outside(from, BodiesNear(from, now));
+            var first = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, bodies, monster: false, player: true);
+            path = first.Waypoints;
+            // A nearby click behind a long wall can miss the short search ellipse. Only accept
+            // a complete detour to the original cell, observing the same body and terrain checks.
+            const int ceiling = Poe2Pathfinder.MaximumEllipse;
+            if (!first.Reached && dx * dx + dy * dy < ceiling * ceiling / 4 &&
+                (uint)goal.X < ground.Width && (uint)goal.Y < ground.Height && ground.Walk(goal.X, goal.Y) > 0)
+            {
+                var wider = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, bodies,
+                    monster: false, minEllipse: ceiling, player: true);
+                if (wider.Reached && wider.End(from) == goal) path = wider.Waypoints;
+            }
+        }
         _clickHeld = true;
+        if (trialExit && _walkArea is not null) path = TrialEntrancePath(from, goal, path, BodiesNear(from, now));
         PrepareMove((int)dx, (int)dy, now);
         _clickPath = new(path.SkipWhile(p => p == from));
         return [NextClickLeg(now)];

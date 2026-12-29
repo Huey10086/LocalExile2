@@ -65,6 +65,20 @@ public sealed partial class InstanceSessionPoe2
                 _flaskChanges.Add(change);
     }
 
+    private uint _savedFlaskRevision;
+
+    // Drinking, kills and passive regeneration can all change charges several times in one frame. Save the final
+    // inventory once through the same ordered queue as an item move, before handing off or closing this session.
+    public void FlushFlaskCharges()
+    {
+        lock (_lock)
+        {
+            if (_onItems is null || _savedFlaskRevision == _flasks.Revision) return;
+            _onItems(SaveItems());
+            _savedFlaskRevision = _flasks.Revision;
+        }
+    }
+
     private IEnumerable<byte[]> FlaskMessages() => _flaskChanges;
 
     /// <summary>Mana regenerates this share of the maximum per second: Character.ot

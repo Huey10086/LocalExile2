@@ -57,11 +57,18 @@ public sealed partial class InstanceSessionPoe2
 
     private static bool IsItemSkill(uint skillId) => skillId - ItemSkillId(0) < (uint)ItemSkills.All.Length;
 
+    // These trigger-only spells resolve through the ordinary hit, cooldown and delayed damage paths.
+    // They need no item slot, visible skill or action to do so. Keep the unverified client actions
+    // withheld and never fall back for a skill that needs a command, buff or object from the client.
+    private static bool SimulatedItemSpell(int k) => k is BloodMoonCrystals or EmbersAbove or LightningBolt;
+
     // The k-th skill while the main hand gives it, at the level the item level gives (Poe2ModSkills). The "+N to Level of all ...
     // Skills" count on top.
     private (Poe2Gems.Gem Gem, int Level)? ItemSkill(int k)
     {
-        if (!Poe2PassiveStats.Enabled || ItemSkillWithheld(ItemSkills.All[k].Effect)) return null;
+        // Raise Husk already runs in SpellDrains independently of its visible record. It still
+        // needs the actual wand's level when its record is withheld, not the fixed fallback level.
+        if (!Poe2PassiveStats.Enabled || k != HuskRaiser && !SimulatedItemSpell(k) && ItemSkillWithheld(ItemSkills.All[k].Effect)) return null;
         // A sceptre can be in either hand; the Lightning Bolt is an amulet's too (Choir of the Storm), the flasks' skills a belt's, and boots and body armour have their own.
         string stat = ItemSkills.All[k].Stat;
         byte row = new[] { Poe2Equipment.MainRow(_weaponSet), Poe2Equipment.OffRow(_weaponSet), Poe2Equipment.AmuletRow, Poe2Equipment.BeltRow, Poe2Equipment.BootsRow, Poe2Equipment.BodyArmourRow, Poe2Equipment.HelmRow }.FirstOrDefault(r => stat.Length > 0 ? WeaponLocal(r, stat) != 0 || stat == DecomposeStat && WeaponLocal(r, ConquerorsDecompose) != 0 : HasGrant(r, k == Moonbeam ? BlessingEffect : ItemSkills.All[k].Effect));
@@ -77,8 +84,14 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<GrantedSkillPoe2> ItemSkillGrants(InstanceGemsPoe2.Hand hand)
     {
         for (int k = 0; k < ItemSkills.All.Length; k++)
-            if (ItemSkill(k) is { } own && InstanceGemsPoe2.Skill(own.Gem, own.Level, 0, hand, playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats()) is { } skill)
-                yield return skill with { Id = ItemSkillId(k) };
+            if (!ItemSkillWithheld(ItemSkills.All[k].Effect) && ItemSkill(k) is { } own && TriggerRecord(k, own, hand) is { } skill)
+                yield return skill;
+    }
+
+    private GrantedSkillPoe2? TriggerRecord(int k, (Poe2Gems.Gem Gem, int Level) own, InstanceGemsPoe2.Hand hand)
+    {
+        var skill = InstanceGemsPoe2.Skill(own.Gem, own.Level, 0, hand, playerRecoveryPercent: PlayerCooldownRecovery(), playerStats: SkillPlayerStats());
+        return skill is null ? null : skill with { Id = ItemSkillId(k) };
     }
 
     // Which of them the main hand gives (EquippedHands: a change of them alone is a change of the hands).
@@ -90,14 +103,18 @@ public sealed partial class InstanceSessionPoe2
     private SkillCastPoe2? TriggerItemSkill(int k, int i, double now, List<byte[]> sent, (int X, int Y)? aimed = null)
     {
         uint id = ItemSkillId(k);
-        if (_playerLife <= 0 || ItemSkill(k) is not { } own || _player.Skills?.FirstOrDefault(s => s.Id == id) is not { } record) return null;
+        if (_playerLife <= 0 || ItemSkill(k) is not { } own) return null;
+        bool silent = ItemSkillWithheld(own.Gem.Effect.Id);
+        if (silent && (!SimulatedItemSpell(k) || !own.Gem.Is("Triggered") || !own.Gem.Is("Spell"))) return null;
+        var record = silent ? TriggerRecord(k, own, HandNow()) : _player.Skills?.FirstOrDefault(s => s.Id == id);
+        if (record is null) return null;
         var from = Walk.Cell(now);
         var at = aimed ?? (i < 0 ? from : MonsterCell(i, now));
         var cast = CastOf(record, own.Gem.Effect.Id, 0, i >= 0 && MonsterAlive(i) ? MonsterId(i) : null, (at.X - from.X, at.Y - from.Y), now, repeat: false, null)
             with { Start = now, Seconds = 0, Triggered = true };
         if (!CooldownReady(cast, now)) return null;
         StartCooldown(cast);
-        sent.Add(InstanceSkillsPoe2.TriggeredAction(PlayerId, id, _itemSequence = NextActionSequence(PlayerId), at.X, at.Y, TriggeredPartFlags));
+        if (!silent) sent.Add(InstanceSkillsPoe2.TriggeredAction(PlayerId, id, _itemSequence = NextActionSequence(PlayerId), at.X, at.Y, TriggeredPartFlags));
         return cast;
     }
 
@@ -238,7 +255,7 @@ public sealed partial class InstanceSessionPoe2
         if (damage <= 0) return sent;
         var (more, area) = SpellSupports(cast);
         var from = MonsterCell(i, now);
-        double least = first.Stat("skill_fragment_min_firing_distance"), most = first.Stat("skill_fragment_max_firing_distance");
+        var (least, most) = FragmentRange(ModifiersOf(cast), first.Stat("skill_fragment_min_firing_distance"), first.Stat("skill_fragment_max_firing_distance"));
         int count = first.Projectiles;
         var group = new Crystals(new SpellCast(cast, def, more, area), first with { Hit = [new SpellDamage(Poe2DamageType.Physical, damage, damage)] }, []);
         for (int n = 0; n < count; n++)

@@ -774,6 +774,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // Nor does the clip it is in move it on from where it was (InstanceSessionPoe2.ClipMoves.cs).
         (_monsterStates[i].ClipMove, _monsterStates[i].ClipMovedFrom) = (null, null);
+        ForgetFightHealing(i);
         _spellDots.RemoveAll(d => d.Monster == i);
         _decay.Remove(i);        // told by the damage over time's next tick (ShowDecay)
         _debuffs.Remove(i);
@@ -1210,6 +1211,7 @@ public sealed partial class InstanceSessionPoe2
         LastDefence = DefenceOutcome.None;
         if (InScene(now) || CannotBeDamaged) yield break;   // a scene, a Divine Shrine: no roll, no stun, no ailment
         if (_pacified.ContainsKey(monster)) yield break;
+        if (TrialRoutesOn && TrialChallengesOn && (SekhemasChoosing || SekhemasImmune(now))) yield break;
         if (RollAvoids(attack, monster, avoidable, Math.Max(now, strikeAt ?? now))) { LastDefence = DefenceOutcome.Rolled; yield break; }
         if (attack.ColdDot is { } cold)
         {
@@ -1313,9 +1315,16 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in IntoTheShadows(now)) yield return m;
         foreach (var m in Scapegoat(now)) yield return m;
         damage = hurt.Damage;
-        SorceryWardTakes(ref damage, now);
+        if (TrialRoutesOn && TrialChallengesOn)
+        {
+            damage = ChaosIncomingDamage(monster, damage);
+            if (TrialExpeditionsOn && _sekhemas is not null)
+                damage = SekhemasDamageToPlayer(monster, damage, now);
+            if (damage == 0) yield break;
+        }
+        if (!TrialBypassesAbsorption) SorceryWardTakes(ref damage, now);
         if (SorceryWardImpact(monster, now) is { } impact) yield return impact;
-        int guarded = GuardTakes(ref damage, now);
+        int guarded = TrialBypassesAbsorption ? 0 : GuardTakes(ref damage, now);
         if (guarded > 0)
         {
             measure?.Emit("pool", now, null, PlayerId, new { pool = "guard", cause = "damage", before = _guard + guarded, after = _guard });
@@ -1341,8 +1350,23 @@ public sealed partial class InstanceSessionPoe2
         if (LifeHeld) toLife = 0;
         toLife -= ReserveNightguard(toLife, now);
         toLife -= SpreadLifeLoss(toLife, now);
-        if (toLife == 0)
+        bool reachedLife = toLife != 0;
+        if (reachedLife)
         {
+            foreach (var m in WardTakes(ref toLife, now)) yield return m;
+            toLife = Undying(AvoidDeath(toLife + PlayerBloodLoss(toLife)), now);
+        }
+        // Retaliation must not complete a failed trial, but a hit absorbed by mana,
+        // Nightguard or another defence is not a lethal hit.
+        if (TrialRoutesOn && TrialChallengesOn && damage > 0)
+        {
+            foreach (var m in ChaosTrialHit(monster, now, toLife)) yield return m;
+            foreach (var m in ResolveSekhemasDamage(damage, toLife, now, monster: monster)) yield return m;
+        }
+        if (!reachedLife)
+        {
+            if (shield > 0 && _sekhemas is not null)
+                foreach (var m in AfterSekhemasHit(monster, damage, now)) yield return m;
             if (bubble) foreach (var m in BubbleLosesWard(pools - PlayerPools, now)) yield return m;
             // A shield that took it all keeps no stun off: "Any Hit has a chance to cause a Light Stun" (KeywordPopups rows 57, 58), and the
             // client's cannot_be_stunned (0x142778880) asks for the shield only with a stat of its own
@@ -1351,8 +1375,6 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in AilmentsOnPlayer(now, monster)) yield return m;
             yield break;
         }
-        foreach (var m in WardTakes(ref toLife, now)) yield return m;
-        toLife = Undying(AvoidDeath(toLife + PlayerBloodLoss(toLife)), now);
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - toLife);
         LostLife(before - _playerLife);
@@ -1361,6 +1383,8 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife > 0) foreach (var m in OnLifeLostToHit(before - _playerLife, now)) yield return m;
         if (_playerLife > 0)
         {
+            if (_sekhemas is not null)
+                foreach (var m in AfterSekhemasHit(monster, damage, now)) yield return m;
             // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN), its types inflict their ailments.
             if (bubble) foreach (var m in BubbleLosesWard(pools - PlayerPools, now)) yield return m;
             foreach (var m in StunPlayer(monster, Math.Max(damage, stopped), attack, now, light)) yield return m;

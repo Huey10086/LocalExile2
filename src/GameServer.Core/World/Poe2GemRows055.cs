@@ -33,7 +33,10 @@ public static class Poe2GemRows055
         var old = Named(gems, Find);
         if (before100) return old;
         if (ReferenceEquals(current, Poe2Gems.Empty)) return null;
-        var now = Named(gems, row => current.FindRow(row) is { } gem ? (gem.Hash, gem.Kind == Poe2Gems.SupportKind) : null);
+        var folded = Poe2SavedGems.FoldSupportPairs(gems);
+        var now = Named(folded, row => current.FindRow(row) is { } gem ? (gem.Hash, gem.Kind == Poe2Gems.SupportKind) : null);
+        // The paired format was introduced on 1.0.1. Never reinterpret these rows as 0.5.5 gems.
+        if (!ReferenceEquals(folded, gems)) return now;
         if (old is null || now is null) return old ?? now;
         return old.SequenceEqual(now) ? now : null;
     }

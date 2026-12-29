@@ -102,6 +102,14 @@ public sealed partial class InstanceSessionPoe2
         if (_shieldLost.Remove(i)) yield return TellShield(i);
     }
 
+    // Discard only the interval under the curse. Do not restart the normal recharge delay or
+    // pay back the suppressed recovery on expiry, even if the next tick is after the curse ends.
+    private void PauseCursedRecharge(int i, double until)
+    {
+        if (_shieldLost.TryGetValue(i, out var loss) && loss.Counted < until && BagStat("enemies_you_curse_cannot_recharge_energy_shield") != 0)
+            loss.Counted = until;
+    }
+
     // 750 % of the maximum a minute (Monster.ot), as the player's.
     private IEnumerable<byte[]> MonsterShieldTick(double now)
     {
@@ -109,6 +117,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var (i, s) in _shieldLost.ToList())
         {
             if (_monsterLife[i] <= 0) { _shieldLost.Remove(i); continue; }
+            if (now > s.Counted && _debuffs.ContainsKey(i) && MonsterCursed(i, now)) PauseCursedRecharge(i, now);
             if (now <= s.Counted) continue;
             int had = ShieldOf(i);
             s.Lost -= MonsterMaximumShield(i) * Poe2CombatRules.EnergyShieldRechargePerSecond * (now - s.Counted);

@@ -105,6 +105,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (use.TargetId is not uint id || ChestIndex(id) is not int i) return null;
         if (_chests[i].Opened || _chests[i].Started || _chests[i].Locked || StillBuried(_chests[i])) return [];
+        if (TrialExpeditionsOn && IsChaosChest(i) && !CanApproachChaosChest(i, now)) return [];
         if (_chests[i].Breakable && GemUnusable(use.SkillId, now)) return [];
         CancelAttack(now);
         EndObjectWalks(now);
@@ -166,6 +167,11 @@ public sealed partial class InstanceSessionPoe2
     // WorldItems).
     private IEnumerable<byte[]> OpenChest(int i)
     {
+        if (TrialExpeditionsOn && IsChaosChest(i))
+        {
+            foreach (var packet in OpenChaosChest(i)) yield return packet;
+            yield break;
+        }
         if (_chests[i].Opened || !_openedChests.Add(i)) yield break;
         var closed = _chests[i];
         var chest = _chests[i] = closed.Open();

@@ -74,7 +74,9 @@ public sealed partial class InstanceSessionPoe2
                 _questFlags.Add("SamuelDyingWords")) entered++;
             // A quest item carried but never counted (QuestItemHeld): lifted out of a stash and still on the cursor when the player
             // left, or a save from before 2026-12-26. Before the objects are made: its obelisk is created open.
-            foreach (string flag in Poe2LaterQuests.WithImplied((carried ?? []).Select(UncountedItemFlag).OfType<string>().ToList()))
+            foreach (string flag in Poe2LaterQuests.WithImplied((carried ?? [])
+                // Only the opt-in routes reconcile trial keys explicitly in their lobbies.
+                .Where(id => !TrialsEnabled || id is not (SekhemasQuestKey or Poe2ChaosTrial.Key)).Select(UncountedItemFlag).OfType<string>().ToList()))
                 if (_questFlags.Add(flag)) entered++;
             // A save in which a rune was dropped before its count was taken back.
             foreach (string flag in Poe2QuestTriggers.Outdated(_questFlags)) if (_questFlags.Remove(flag)) entered++;

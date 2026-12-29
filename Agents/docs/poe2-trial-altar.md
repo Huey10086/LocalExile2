@@ -27,6 +27,6 @@ The tests supply trial flags directly. They exercise the server's choice handler
 
 ## Remaining evidence
 
-The first floor device inherits the interaction from `AscendancyDevice`. The two NPC options above are for respecs. They do not establish which argument opens a first selection, what input cancels it or when the point flags are awarded. The Gateway does not serve `Sanctum_1`. Rattlecage also appears in Geode, so a kill credited from the monster identity alone would grant misleading progress.
+The first floor device inherits the interaction from `AscendancyDevice`. The two NPC options above are for respecs. They do not establish which argument opens a first selection, what input cancels it or when the point flags are awarded. The Gateway serves `Sanctum_1` only on the [opt-in trial routes](poe2-trials-local.md). Rattlecage also appears in Geode, so a kill credited from the monster identity alone would grant misleading progress.
 
-Record a completed first floor, cancellation, selection, reward use and re-entry on the same build. Compare to an unfinished floor and a Geode kill. Verify the class, device and point flags after each step before connecting the altar.
+Record a completed first floor, cancellation, selection, reward use and re-entry on the same build. Compare to an unfinished floor and a Geode kill. Verify the class, device and point flags after each step before enabling the native selector by default.

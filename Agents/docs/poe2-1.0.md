@@ -473,6 +473,20 @@ cell. Switching to direction input keeps the position reached during the click.
 The existing direction controls remain available. The packed slot value uses 0xff2909
 for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
 
+## Carried gems and flask charges
+
+A loose skill gem saves supports under `InherentSupports`. Older socket hashes and complete records in
+`Jewels` or `GemSupports` are combined only when they agree. If two records claim the same socket or
+the layout cannot be read, the character can still enter and move the gem. Its sockets remain inactive
+and the original crafting record is written back unchanged. The gem cannot be equipped, sold or crafted
+while its layout is unresolved. See [the save round trips](../../tests/GameServer.Core.Tests/SavedGemFormsPoe2Tests.cs).
+A separate row-based format paired a level-15 fallback with a tagged high support level. Only a matching
+row, skill slot and socket qualify for that import.
+
+A flask without a saved count still starts full on the bar and empty elsewhere. An explicit zero stays empty.
+The Gateway queues changed charges with the inventory before transfer and after the last frame on disconnect.
+A flask missing its data stays in the save until it can be restored.
+
 ## Characters from 0.5.5
 
 BaseItemTypes rows moved in 1.0: of the 1188 gem rows of 0.5.5, 934 name another gem and 248 none. The item hash

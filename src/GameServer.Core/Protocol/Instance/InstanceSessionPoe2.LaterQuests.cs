@@ -22,6 +22,11 @@ public sealed partial class InstanceSessionPoe2
     // The quest items of a boss past Act 1, each once (as Act 1's, Poe2Drops.BossQuestItem).
     private IEnumerable<Item> LaterBossQuestItems(string varietyId)
     {
+        if (LaterActsQuests && TrialRoutesOn && ChaosTrialKeyDrop(varietyId) is { } key)
+        {
+            yield return key;
+            yield break;
+        }
         if (!LaterActsQuests) yield break;
         foreach (var items in new[] { Poe2LaterQuests.BossQuestItems, Poe2LaterQuests.BossRewardItems })
             if (items.TryGetValue(varietyId, out var id) && _itemTypes.TryGetValue(id, out var type)

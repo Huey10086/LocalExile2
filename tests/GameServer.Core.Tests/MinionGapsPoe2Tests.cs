@@ -236,6 +236,26 @@ public class MinionGapsPoe2Tests
     }
 
     [Fact]
+    public void Bone_offering_absorbs_a_hit_without_restarting_rapid_recovery()
+    {
+        if (!Ready) return;
+        var s = World("BoneOfferingPlayer", 20, [Still(300, 300, Big, level: 1)], [Warriors]);
+        Use(s, 1, 3, 10);
+        var m = Minions(s, "SkeletonWarrior").First();
+        s.MonsterCriticals = false;
+        s.CombatRandom = new ItemWorldPoe2.Always(0);
+        Set(m, "DamagedAt", 0.1);
+        int life = Get<int>(m, "Life");
+        var hit = new Poe2Monsters.Attack(Most(m), Most(m), 1000, 7, 21391, 26777);
+        MinionAilmentsPoe2Tests.Swing(s, m, hit, 3.0);
+        Assert.Equal(life, Get<int>(m, "Life"));
+        Assert.Equal(0.1, Get<double>(m, "DamagedAt"));
+        MinionAilmentsPoe2Tests.Swing(s, m, hit, 3.25);
+        Assert.True(Get<int>(m, "Life") < life);
+        Assert.Equal(3.25, Get<double>(m, "DamagedAt"));
+    }
+
+    [Fact]
     public void Bone_offerings_explosion_reaches_24_units()
     {
         if (!Ready) return;

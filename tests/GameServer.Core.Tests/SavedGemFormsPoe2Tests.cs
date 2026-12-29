@@ -82,6 +82,75 @@ public class SavedGemFormsPoe2Tests
         Assert.Equal(JsonSerializer.Serialize(first.SavedGems), JsonSerializer.Serialize(again.SavedGems));
     }
 
+    // Before loose gems used InherentSupports, Sockets was a list of hashes and GemSupports held the full records.
+    const string LegacyBagGem = """
+        [{"InventoryId":1,"X":0,"Y":0,"TypeHash":1001,"Stack":1,"Craft":{"Sockets":[0,1003,0,0],
+          "GemSupports":{"1":{"InventoryId":0,"X":0,"Y":0,"TypeHash":1003,"Stack":1,"GemExperience":23,
+            "Craft":{"Quality":12,"Corrupted":true}}}}}]
+        """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_legacy_bag_gem_keeps_its_support_and_empty_sockets_through_relogin(bool missingType)
+    {
+        var c = new Character { Items = LegacyBagGem };
+        var first = c.Enter(noType: missingType ? Support : null);
+        if (missingType) Assert.Null(Assert.Single(first.MainInventory).Item.Sockets[1].Gem);
+        var craft = Assert.Single(first.SavedItems).Craft!;
+        Assert.Null(craft.Sockets);
+        Assert.Equal(4, craft.GemSockets);
+        Assert.Equal(23, craft.InherentSupports![1].GemExperience);
+        c.Items = JsonSerializer.Serialize(first.SavedItems);
+        Assert.DoesNotContain("GemSupports", c.Items);
+        var second = c.Enter();
+        var sockets = Assert.Single(second.MainInventory).Item.Sockets;
+        Assert.Equal(4, sockets.Count);
+        Assert.All(sockets, s => Assert.Equal(Poe2Items.SupportSocketColour, s.Colour));
+        var support = Assert.Single(sockets, s => s.Gem is not null).Gem!;
+        Assert.Same(support, sockets[1].Gem);
+        Assert.Equal((Support.Hash, 23, 12, true), (support.TypeHash, support.GemExperience, (int)support.Quality, support.Corrupted));
+        Assert.Equal(c.Items, JsonSerializer.Serialize(second.SavedItems));
+    }
+
+    [Fact]
+    public void A_legacy_bag_gem_with_only_hashes_or_unresolved_records_keeps_both()
+    {
+        var c = new Character { Items = LegacyBagGem.Replace("GemSupports", "Jewels").Replace("[0,1003", "[1003,1003") };
+        var first = c.Enter(noGem: Support);
+        c.Items = JsonSerializer.Serialize(first.SavedItems);
+        var slots = Assert.Single(c.Enter().MainInventory).Item.Sockets;
+        Assert.Equal(Support.Hash, slots[0].Gem!.TypeHash);
+        Assert.Equal(23, slots[1].Gem!.GemExperience);
+    }
+
+    [Theory]
+    [InlineData("[0,1003", "[0,1002")]
+    [InlineData("[0,1003", "[0,0")]
+    [InlineData("[0,1003", "[0,0,0,0,1003")]
+    [InlineData("\"1\":", "\"9\":")]
+    [InlineData("\"1\":", "\"invalid\":")]
+    [InlineData("\"GemSupports\":", "\"InherentSupports\":{\"1\":{\"TypeHash\":1003,\"GemExperience\":8}},\"GemSupports\":")]
+    [InlineData("\"GemSupports\":", "\"Jewels\":{\"1\":{\"TypeHash\":1002}},\"GemSupports\":")]
+    public void Conflicting_legacy_sockets_stay_unresolved_without_blocking_entry(string before, string after)
+    {
+        var c = new Character { Items = LegacyBagGem.Replace(before, after) };
+        var original = JsonSerializer.Serialize(JsonSerializer.Deserialize<SavedItem[]>(c.Items)![0].Craft);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var session = c.Enter();
+            var gem = Assert.Single(session.MainInventory);
+            Assert.True(gem.Item.HasUnresolvedSocket);
+            Assert.DoesNotContain(gem.Item.Sockets, socket => socket.Gem is not null);
+            session.Handle(Take(Main, gem.Id), 0);
+            Assert.Empty(session.Handle(Put(Slots, 0), 0));
+            Assert.NotNull(session.Held);
+            var saved = Assert.Single(session.SavedItems);
+            Assert.Equal(original, JsonSerializer.Serialize(saved.Craft));
+            c.Items = JsonSerializer.Serialize(session.SavedItems);
+        }
+    }
+
     // The first form: rows of the gem table.
     [Fact]
     public void Rows_load()
@@ -89,6 +158,55 @@ public class SavedGemFormsPoe2Tests
         var s = new Character { Rows = [Poe2Gems.Encode(589, 12, 2), Poe2Gems.EncodeSupport(4100, 3, 2, 1)] }.Enter();
         Assert.Equal((0, 2, 12, Support.Hash), Of(s, Arrow));
         StaysTheSame(s);
+    }
+
+    // Version 1.0.1 row saves with a level-15 entry beside a tagged high level (#242).
+    static int Tagged(int row, int level, int slot, int socket) =>
+        int.MinValue | (slot | 0x30) << 24 | (level & 15) << 20 | (socket | (level >> 4) << 1) << 16 | row;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Paired_high_support_levels_survive_row_import_and_relogin(bool descending)
+    {
+        int[] rows = [Poe2Gems.Encode(Arrow.Row, 12, 2),
+            Poe2Gems.EncodeSupport(Support.Row, 15, 2, 0), Tagged(Support.Row, 16, 2, 0),
+            Poe2Gems.EncodeSupport(Support.Row, 15, 2, 1), Tagged(Support.Row, 40, 2, 1),
+            Poe2Gems.EncodeSupportState(17, true, 2, 0), Poe2Gems.EncodeSupportState(7, false, 2, 1)];
+        Array.Sort(rows);
+        if (descending) Array.Reverse(rows);
+        var imported = Poe2GemRows055.Read(rows, Table, before100: false);
+        Assert.NotNull(imported);
+        Assert.Equal(3, imported.Count);
+        foreach (var c in new[] { new Character { Rows = rows }, new Character(JsonSerializer.Serialize(imported)) })
+        {
+            var session = c.Enter();
+            Assert.Equal(3, session.SavedGems.Count);
+            foreach (var (socket, level, quality, corrupted) in new[] { (0, 16, 17, true), (1, 40, 7, false) })
+            {
+                var saved = Assert.Single(session.SavedGems, g => g.Slot == 2 && g.Socket == socket);
+                Assert.Equal(Support.Hash, saved.TypeHash);
+                Assert.Equal(level, saved.Level);
+                Assert.Equal(level, saved.Item!.GemExperience);
+                Assert.Equal(quality, saved.Item.Craft!.Quality);
+                Assert.Equal(corrupted, saved.Item.Craft.Corrupted);
+            }
+            StaysTheSame(session);
+        }
+    }
+
+    [Fact]
+    public void Support_tags_need_the_same_level_15_fallback_and_leave_modern_rows_alone()
+    {
+        int[] rows = [Poe2Gems.Encode(Arrow.Row, 12, 2),
+            Poe2Gems.EncodeSupport(Support.Row, 7, 2, 0), Tagged(Support.Row, 16, 2, 0),
+            Poe2Gems.EncodeSupport(Support.Row, 15, 2, 1), Tagged(Support.Row + 1, 40, 2, 1),
+            Poe2Gems.EncodeSupport(Support.Row, 40, 2, 4), Poe2Gems.EncodeSupport(Support.Row, 37, 17, 1)];
+        var sockets = InstanceGemsPoe2.SavedSupports(Table, rows);
+        Assert.Equal(7, sockets[2][0].Level);
+        Assert.Equal(15, sockets[2][1].Level);
+        Assert.Equal(40, sockets[2][4].Level);
+        Assert.Equal(37, sockets[17][1].Level);
     }
 
     // bot/main: hash, level, slot, socket.

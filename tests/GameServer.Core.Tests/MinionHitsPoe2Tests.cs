@@ -244,10 +244,29 @@ public class MinionHitsPoe2Tests
     }
 
     [Fact]
+    public void Recoup_finishes_before_rapid_recovery_adds_its_first_full_second()
+    {
+        if (!Ready) return;
+        var s = World(Warriors, 20, [], ("minion_damage_taken_%_recouped_as_their_life", 20));
+        s.UndamagedHealPercent = 10;
+        Run(s, 0.1, 1);
+        var m = First(s);
+        int whole = (int)m.GetType().GetProperty("MaximumLife")!.GetValue(m)!;
+        Set(m, "Life", 10);
+        Set(m, "DamagedAt", 1.0);
+        SkillsEastWorldPoe2.Call(s, "MinionRecoups", m, 500);
+        Run(s, 1, 8.95);
+        Assert.InRange(Get<int>(m, "Life"), 107, 111);
+        Run(s, 8.95, 10);
+        Assert.Equal(110 + whole * 0.1, Get<int>(m, "Life"), whole * 0.006 + 2);
+    }
+
+    [Fact]
     public void A_minion_recoups_what_it_lost_over_eight_seconds()
     {
         if (!Ready) return;
         var s = World(Warriors, 20, [], ("minion_damage_taken_%_recouped_as_their_life", 20));
+        s.UndamagedHealPercent = 0;   // Measure recoup alone even after it has ended.
         Run(s, 0.1, 1);
         var m = First(s);
         Set(m, "Life", 10);

@@ -168,11 +168,13 @@ public class UniqueWeaponSkillsPoe2Tests : SharedState
     }
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(45, 11)]
-    public void Crystals_of_the_blood_moon_take_their_share_of_the_bleeding(int required, int level)
+    [InlineData(1, 1, false)]
+    [InlineData(45, 11, false)]
+    [InlineData(45, 11, true)]
+    public void Crystals_of_the_blood_moon_take_their_share_of_the_bleeding(int required, int level, bool defaults)
     {
         if (Off) return;
+        if (defaults) InstanceSessionPoe2.UntriedDefault = InstanceSessionPoe2.UntriedFrom(null);
         const string Stat = "trigger_blood_moon_crystals_on_hitting_bleeding_frozen_enemy";
         int permille = PresetWorldPoe2.Gems.Gems.First(g => g.Effect.Id == "TriggeredBloodMoonCrystalPlayer").At(level)!.Combat!.Sets![0].Stats
             ["triggered_blood_moon_crystals_physical_damage_equal_to_x_permilliage_of_remaining_bleed_damage"];

@@ -54,6 +54,47 @@ public class JewelSocketsPoe2Tests : SharedState
     }
 
     [Fact]
+    public void A_unique_on_a_plain_ring_base_accepts_only_its_jewel_and_restores_the_socket()
+    {
+        var type = new Poe2Items.ItemType("Plain", 1, "Plain", 123009, 1, 1, 1, 1, ["Base", "LocalStats", "Mods", "Sockets"],
+            ClassName: "Ring", RuneSockets: 0);
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [type.Id] = type };
+        var unique = new Poe2Uniques.Unique("Test Ring", 987, type.Id, null, null, 1, null, "other", null, false,
+            [new("OnlyRuby", 9876, [new("local_can_socket_x_ruby_jewels_exclude_disallowed_types", 1, 1)])]);
+        var old = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = new([unique]);
+            Assert.Empty(Poe2Items.Create(type).Sockets);
+            var item = new SavedItem(Main, 0, 0, type.Hash, 1, ItemLevel: 70, Rarity: 3, Name: [987],
+                Mods: [new(9876, [1])]);
+            {
+                var oldSave = Enter([item with { Craft = new(Sockets: [Rune.Hash]) }], types: types);
+                var socket = Assert.Single(oldSave.MainInventory).Item.Sockets[0];
+                Assert.Equal(Poe2Crafting.AugmentSocketColour, socket.Colour);
+                Assert.Equal(Rune.Hash, socket.Gem!.TypeHash);
+            }
+            var s = Enter([item, new(Main, 1, 0, Ruby.Hash, 1, Rarity: 2, Mods: [new(101, [16])])], types: types);
+            var host = s.MainInventory.Single(e => e.Item.TypeHash == type.Hash);
+            Assert.Equal(Poe2Items.JewelSocketColour, Assert.Single(host.Item.Sockets).Colour);
+            Assert.False(Poe2Crafting.JewelAllowed(Emerald.Hash, host.Item, type, Mods, Poe2Uniques.Current));
+            s.Handle(Pick(Main, s.MainInventory.Single(e => e.Item.TypeHash == Ruby.Hash).Id), 0);
+            var wire = s.Held!.Item.Wire();
+            s.Handle(Put(Main, host.Id, 0), 0);
+            Assert.Null(s.Held);
+            var next = Enter(JsonSerializer.Deserialize<SavedItem[]>(JsonSerializer.Serialize(s.SavedItems))!, types: types);
+            var loaded = Assert.Single(next.MainInventory);
+            Assert.Equal(Ruby.Hash, loaded.Item.Sockets[0].Gem!.TypeHash);
+            Assert.Equal(Poe2Items.JewelSocketColour, loaded.Item.Sockets[0].Colour);
+            Assert.Contains(Poe2ItemProperties.Stats(loaded.Item, type, Mods, Poe2Uniques.Current,
+                types.Values.ToDictionary(t => t.Hash)), v => v is ("base_maximum_life", 16));
+            next.Handle(Take(Main, loaded.Id, 0), 0);
+            Assert.Equal(wire, next.Held!.Item.Wire());
+        }
+        finally { Poe2Uniques.Current = old; }
+    }
+
+    [Fact]
     public void A_rolled_jewel_round_trips_through_the_equipped_sword_and_the_save()
     {
         var saves = new List<IReadOnlyList<SavedItem>>();

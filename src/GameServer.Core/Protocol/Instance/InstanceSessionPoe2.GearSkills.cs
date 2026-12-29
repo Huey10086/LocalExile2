@@ -27,7 +27,10 @@ public sealed partial class InstanceSessionPoe2
         {
             "fire" => isType("Fire"), "cold" => isType("Cold"), "lightning" => isType("Lightning"), "chaos" => isType("Chaos"),
             "physical" => isType("Physical"),
+            "elemental" => isType("Fire") || isType("Cold") || isType("Lightning"),
             _ when elementOnly => false,
+            "curse" => isType("Curse"), "totem" => isType("Totem"), "nova" => isType("Nova"),
+            "herald" => isType("Herald"), "warcry" => isType("Warcry"), "plant" => isType("Plant"),
             "all" => true, "spell" => isType("Spell"), "attack" => isType("Attack"), "melee" => isType("Melee"),
             "projectile" => isType("Projectile"), "minion" => isType("Minion"), "mark" => isType("Mark"), "trap" => isType("ThrowsTrap"),
             _ => false,
