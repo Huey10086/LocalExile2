@@ -13,7 +13,7 @@ public sealed class SelfEndsPoe2Tests : SharedState
     public SelfEndsPoe2Tests() => MonsterObjectPoe2.AllowNoDataExtras = true;
 
     const string Scarab = "EtchedBeetles/MediumEtchedBeetleSummon", Baby = "MamaMonster/MamaBaby", Miner = "DrudgeMiners/DrudgeBedrockBlaster",
-        Wisp = "Wisp/TitanBossWisp", Fanatic = "TerracottaKamikaze/TerracottaKamikaze";
+        Boar = "KaruiBoar/ExplosivePigOnFire", Wisp = "Wisp/TitanBossWisp", Fanatic = "TerracottaKamikaze/TerracottaKamikaze";
     static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Varieties = new(() =>
     {
         var all = new Dictionary<string, Poe2Monsters.Variety>();
@@ -52,6 +52,7 @@ public sealed class SelfEndsPoe2Tests : SharedState
         "DrudgeMiners/DrudgeBedrockBlaster: MeleeAtAnimationSpeed",                            // the clip's "delete"
         "DrudgeMiners/DrudgeBedrockBlasterStrongbox: MeleeAtAnimationSpeed",
         "EtchedBeetles/MediumEtchedBeetleSummon: GSVolatileScarabExplode",                     // its part plays the death clip
+        "KaruiBoar/ExplosivePigOnFire: GSExplodingPigExplode",                                 // its .ot takes the body away at the clip's contact
         "LeagueExpeditionNew/Uhtred/Volatile: UhtredVolatileSuicideExplosion",                 // before
         "MamaMonster/MamaBaby: MeleeAtAnimationSpeed, GSMamaBabyExplode",                      // the clips' "die"
         "MonsterMods/VolatilePlantsVolatile: MonsterModPlantVolatile",                         // before
@@ -67,6 +68,7 @@ public sealed class SelfEndsPoe2Tests : SharedState
     [Theory]
     [InlineData(Scarab, "GSVolatileScarabExplode", 206)]
     [InlineData(Scarab, "GSVolatileScarabExplode", 240)]
+    [InlineData(Boar, "GSExplodingPigExplode", 225)]         // (its clip runs on 55 cells: next to it he is run past)
     [InlineData(Baby, null, 206)]
     [InlineData(Miner, null, 206)]
     [InlineData(Wisp, "TitanGrottoWispSuicideExplode", 240)]

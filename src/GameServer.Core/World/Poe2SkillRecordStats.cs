@@ -97,6 +97,10 @@ public static class Poe2SkillRecordStats
     public static int KnownDistanceBonus(IReadOnlyList<(uint Key, int Value)> record) =>
         Poe2SkillStatKeys.ByName.TryGetValue(DistanceBonus, out uint key) ? record.FirstOrDefault(s => s.Key == key).Value : 0;
 
+    /// <summary>How far a WalkEmerge action shows its user from its cell, in world units (read from the skill's stats as the action is made, 1.0.1:
+    /// 0x141c78a00).</summary>
+    public const string WalkEmergeDistance = "walk_emerge_distance";
+
     /// <summary>The ActiveSkills kinds of the client's MonsterMortar class (ActionTypes "MonsterMortar", id 0x8af4).</summary>
     public static readonly IReadOnlySet<string> MortarKinds = new HashSet<string>(StringComparer.Ordinal) { "monster_mortar", "monster_mortar_attack" };
 
@@ -231,7 +235,8 @@ public static class Poe2SkillRecordStats
         bool variations = Enabled && VariationStats && (skillId != 0 || artVariation != 0 || hitEffect != 0);
         int bonus = SendsDistanceBonus ? Value(stats, flags, DistanceBonus) : 0;
         int dodge = DodgeDirections && active == "monster_dodge" ? Value(stats, flags, "monster_dodge_direction") : 0;
-        if (!(shells || geometry || variations || commanded || bonus != 0 || dodge != 0)) return [];
+        int walk = Enabled && active == "walk_emerge" ? Value(stats, flags, WalkEmergeDistance) : 0;
+        if (!(shells || geometry || variations || commanded || bonus != 0 || dodge != 0 || walk != 0)) return [];
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
         var seen = new HashSet<uint>();
@@ -267,6 +272,7 @@ public static class Poe2SkillRecordStats
         }
         if (bonus != 0) Add(DistanceBonus, bonus);
         if (dodge != 0) Add("monster_dodge_direction", dodge);
+        if (walk != 0) Add(WalkEmergeDistance, walk);
         // One list, each key once, in key order (the record's stats are binary-searched, 0x1426bf120).
         return [.. list.OrderBy(s => s.Key)];
     }

@@ -1522,16 +1522,18 @@ public sealed partial class InstanceSessionPoe2
         {
             // A boss's add or second stage kept back (wave 75): its type is registered above, the object comes when woken.
             // One killed on an earlier visit is not there; Resurrect at Checkpoint brings it back (RespawnMonster).
-            if (_dormant[i] || _monsters[i].Killed) continue;
+            // Nor is one that has not come out of its spawner yet (Rise).
+            if (_dormant[i] || _monsters[i].Killed || InItsSpawner(i)) continue;
             foreach (var m in MonsterCreated(i)) yield return m;
         }
     }
 
     // The i-th monster's object: its creation, its hands, its rarity's glow.
-    private IEnumerable<byte[]> MonsterCreated(int i)
+    private IEnumerable<byte[]> MonsterCreated(int i, (int X, int Y)? at = null)
     {
+        var o = CurrentObject(i);
         yield return InstanceProtocolPoe2.CreateObject(MonsterId(i), InstanceEntities.ObjectTypeHash(_monsters[i].TypePath),
-            CreationBlob(i, CurrentObject(i)));
+            CreationBlob(i, at is { } cell ? o with { GridX = cell.X, GridY = cell.Y } : o));
         // The Actor's hands: left as the blob's empty records, no skill passes the client's weapon check, and the
         // client builds no action for the monster's swings (0x141e97870 refuses an unusable skill; live 2026-11-29).
         // The types are those of what it holds (MonsterHeld.MainType: a bow's makes its default attack a shot),

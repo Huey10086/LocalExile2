@@ -7,7 +7,7 @@ found only here is missing on the server unless it is added by name. The client 
 further types, since a tile set holds more tiles than one level uses.
 
 Served today: the relic altar (MedallionUI), the shrine (KinarhaActivator), the wounded man, Leitis (ExecutionerFemaleNPC) and the three TreeOfSoulsNailStakes (`Poe2QuestTileTypes`),
-the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), the chests, and the secret doors of G1_8 with their switches (`Poe2SwitchDoors`, below). The rest falls into these groups:
+the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; GargoyleGlyph with them), the chests, the secret doors of G1_8 with their switches (`Poe2SwitchDoors`, below), and the monsters of three kinds of spawner (`Poe2RoomSpawners`, below). The rest falls into these groups:
 
 - **Chests** (`Metadata/Chests/...`, T2_WeaponDrop, LandmarkSwordChest): served since 2026-12-24 (`Poe2TileChests`),
   with the model the client holds for the record ([poe2-npcs.md](poe2-npcs.md), "Where the client gets the model").
@@ -16,7 +16,45 @@ the glyphs and other NPC types that are in server-objects.json (`Poe2TileNpcs`; 
 - **Parts of a boss fight or an event** (medallions, StoneCircle, BeastCage, MudGolemWallAnimated, RoofTarget,
   ArenaCrystal ...): need that fight's script.
 - **Switches and quest objects** (KnightGraveSword, TitanValley_Switch, WaterGoddess ...): need the action behind the click.
-- **Spawners and markers** (MudGolemSpawnerBase, TombWallSpawner, TargetMarker1 ...): server-side only, nothing to draw.
+- **Spawners** (MudGolemSpawnerBase, ExplodingPigSpawner, SmallScarabSpawner, TombWallSpawner ...): the object itself is
+  server_only, nothing to draw. The monster it brings is the server's to send ("Monster spawners", below).
+- **Markers** (TargetMarker1 ...): server-side only, nothing to draw.
+
+## Monster spawners
+
+Which monster a spawner brings is in the client's `Data/Balance/TableMonsterSpawners` (321 rows, build 27643583; `python
+scripts/re/poe2/dat.py TableMonsterSpawners`): the spawner's type, an area level, the MonsterVarieties rows, two scripts for the monster, and
+columns without a name. It holds for the one spawner recorded on the official server: rows 93 to 97 name the Mud Burrow's
+MudGolemWetEncased1 and, for each of the five spawner types, the stance that was recorded.
+
+| Spawner | Area | Row | Monster | How it comes out | On the server |
+|---|---|---|---|---|---|
+| `1_3/…/MudGolemSpawnerBase…` | G1_3 | 93 to 97 | MudGolemWetEncased1 (Mud Simulacrum), 1 | `ChangeToStance1` out of its own stance | waits frozen, in sight |
+| `1_13/Objects/ExplodingPigSpawner` | G1_13_2 | 114 | KaruiBoar/ExplosivePigOnFire (Volatile Boar), 1 | `DoAction( WalkEmergeExplodingPig )`: skill 8915, cast time 0.8 s, `walk_emerge_distance` 450 | created as it comes out |
+| `2_4/Objects/SmallScarabSpawner` | G2_4_1, G2_4_2, G2_4_3 | 23 | EtchedBeetles/SmallEtchedBeetleArmoured (Adorned Beetle), 2 | `DoAction( Emerge )`: `emerge_01`, 0.83 s | created as it comes out, the second after the first |
+| `1_9/Objects/TombWallSpawner` | G1_9 | none | not known | not known | not served |
+
+- **From the client's files:** the monster, the action, and that neither the boar nor the beetle has a state that hides it (no
+  Transitionable, no hiding shared state). So they are not in the world until they come out.
+- **Inferred from the unnamed columns' values over all rows:** how many (`_33` and `_34`, 1 for the golems and the boar, 2 for the scarabs),
+  0.75 s before the first scarab (`_3`) and 0.25 to 1.25 s before the next (`_6`, `_7`).
+- **Inferred from the golems:** that they come out once she is within 30 cells. No column gives a distance.
+- **Inferred:** that the boar's explosion ends it. Its .ot hides its meshes at the contact of `charge_explode_end_01`.
+- **Read in the client (1.0.1, 0x141c78a00 and its slots):** a WalkEmerge action plays Run for its cast time and never changes its user's cell: the distance is only
+  drawn. That it is drawn from behind the spawner up to it, and not away from it, is inferred: the boars' spawners stand in the houses'
+  doorways, with closed ground behind them.
+- A monster comes out at the spawner's cell, or at the nearest open one. In the levels of G2_4_1 checked (seeds 1 to 3) four of the eight scarab spawners stand in
+  closed ground 40 cells or more from any open cell, so they are never woken.
+- Generated levels (seeds 1 to 3): G1_13_2 33, 25 and 28 spawners, G2_4_1 8 each, G2_4_2 300, 281 and 348, G2_4_3 64, 85 and 52.
+- They need `monster-varieties.json`, `monster-skills.json` and `animation-clips.json` written with the boar, and
+  `Game_POE2_MONSTER_SKILLS=1` for its walk; without them it is left out. `Game_POE2_ROOM_SPAWNERS=0` leaves all of them out.
+
+**The Tomb of the Consort's TombWallSpawner names no monster.** Searched on build 27643583: TableMonsterSpawners and every other table of
+`Data/Balance` (the path as a string and the .ot's name in 3,497 files), and all 12,772 .ot and .act types. Found: its own .ot (extends
+"nothing", server_only, object_size 0) and `TombWallCoffin.ot` (server_only, an InteractionAction, a Transitionable whose `on_transition` plays
+its animation, the display text TombCoffinAmbush = "Coffin"). In seeds 1 to 3 of G1_9 there are 22, 8 and 20 spawners and as many
+TombWallCoffins 7 to 9 cells behind them in the wall. That a click on a coffin starts the ambush fits both, but which monster comes is
+only on the official server: a recording of one opened coffin there would tell. No monster is guessed.
 
 ## The secret doors of G1_8
 

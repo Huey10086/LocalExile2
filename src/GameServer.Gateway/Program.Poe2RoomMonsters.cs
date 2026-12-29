@@ -39,9 +39,8 @@ partial class Program
         var spawned = Poe2RoomSpawners.In(objects);
         if (spawned.Count == 0) return monsters;
         var notes = new List<string>();
-        var made = Poe2SkilledMonsters(remote, area, Poe2Monsters.InArea([.. spawned.Select(s => s.Monster)], Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes))
-            .Select(m => spawned.First(s => (s.Monster.X, s.Monster.Y) == (m.Object.GridX, m.Object.GridY)) is var s
-                ? m with { Emerge = Poe2RoomSpawners.Wait, WaitStance = (s.Stance, s.Number), RisesAt = s.RisesAt } : m).ToList();
+        var made = Poe2RoomSpawners.Waiting(spawned, Poe2SkilledMonsters(remote, area,
+            Poe2Monsters.InArea([.. spawned.Select(s => s.Monster)], Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes)));
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {area}: spawner {note}");
         Console.WriteLine($"[gateway] {remote} {area}: {made.Count} monsters wait at {spawned.Count} spawners of its rooms");
         return [.. monsters, .. made];

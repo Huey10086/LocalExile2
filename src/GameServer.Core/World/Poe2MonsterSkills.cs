@@ -389,6 +389,7 @@ public sealed class Poe2MonsterSkills
             Commands = [.. e.Skills.Where(IsCommandable).Select(s => CommandOf(e, m, s))],
             Unasked = [.. e.Skills.Where(s => s.Active is "djinn_fire_slice" or "djinn_triggered_wave").Select(s => CommandOf(e, m, s))],
             DeathCloud = DeathCloudOf(e, m),
+            WalksOut = e.Skills.FirstOrDefault(s => s.Active == "walk_emerge" && s.RowAt(level) is not null) is { } walk ? (ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, walk), walk.CastMs) : null,
             Own = e.Skills.FirstOrDefault(s => s.Effect == v.AttackEffect) is { } basic ? new(basic, level) : null,
             Rows = minion ? e.Skills : null, CompanionMoves = minion ? Poe2CompanionMoves.Of(e, m) : [],
             // A granted slot can be a triggered buff, a projectile or a spinning blade.
@@ -928,6 +929,10 @@ public sealed record MonsterKit(string VarietyId, bool Immobile, Poe2MonsterSkil
     /// <summary>Its variety's own attack (MonsterVarieties' attack effect) is a projectile move of the kit (a bow's
     /// default attack, the Undertaker's Soulrend): it never takes the generic melee swing.</summary>
     public bool BasicShot { get; init; }
+
+    /// <summary>The skill it walks out of its hiding place by (walk_emerge) and its cast time in ms. No move: its spawner starts it
+    /// (<see cref="Poe2RoomSpawners"/>).</summary>
+    public (uint SkillId, int CastMs)? WalksOut { get; init; }
 
     /// <summary>It never takes the generic melee swing: what fills its attack slot is no swing.</summary>
     public bool SuppressBasicSwing { get; init; }

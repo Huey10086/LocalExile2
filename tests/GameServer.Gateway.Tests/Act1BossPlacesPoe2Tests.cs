@@ -9,6 +9,8 @@ public sealed class Act1BossPlacesPoe2Tests(LocalBundles bundles) : IClassFixtur
 {
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
+
     static string Stage(string path) => LocalStage.Of(path);
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -51,6 +53,38 @@ public sealed class Act1BossPlacesPoe2Tests(LocalBundles bundles) : IClassFixtur
             Assert.All(golems, m => Assert.Equal(Poe2RoomSpawners.MudGolem, m.VarietyId));
         }
     }
+
+    // Those of Ogham Village's houses and of Keth, the Lost City and the Buried Shrines, from the client's TableMonsterSpawners.
+    [LocalWorldTheory]
+    [InlineData("G1_13_2", Poe2RoomSpawners.ExplodingPigSpawner, 1)]
+    [InlineData("G2_4_1", Poe2RoomSpawners.SmallScarabSpawner, 2)]
+    [InlineData("G2_4_2", Poe2RoomSpawners.SmallScarabSpawner, 2)]
+    [InlineData("G2_4_3", Poe2RoomSpawners.SmallScarabSpawner, 2)]
+    public void A_boar_and_two_scarabs_wait_at_each_of_their_spawners(string area, string spawner, int each)
+    {
+        var varieties = Poe2Monsters.Load(Stage(Poe2Monsters.LaterPath));
+        var levels = Poe2Monsters.LoadLevels(Stage(Poe2Monsters.DefaultLevelsPath));
+        var skills = Poe2MonsterSkills.Load(Stage(Poe2MonsterSkills.DefaultPath));
+        for (uint seed = 1; seed <= 3; seed++)
+        {
+            var layout = ServerLevelsPoe2.From(bundles.Generate(area, seed));
+            var there = layout.TileSpawners.Where(s => s.Type == spawner).ToList();
+            Assert.True(there.Count >= 8 && there.Count == layout.TileSpawners.Count, $"{area} seed {seed}: {there.Count} of {layout.TileSpawners.Count}");
+            var spawned = Poe2RoomSpawners.In(layout.TileSpawners);
+            var waiting = Poe2RoomSpawners.Waiting(spawned, Poe2Monsters.InArea([.. spawned.Select(s => s.Monster)], varieties, 20, levels, []).Select(m => skills.Equip(m)!));
+
+            Assert.Equal(there.SelectMany(s => Enumerable.Repeat((s.X, s.Y), each)), waiting.Select(m => (m.Object.GridX, m.Object.GridY)));
+            Assert.All(waiting, m => Assert.True(m is { Emerge.Emerges: true, ComesAfter: not null, RisesAt: 30, Dormant: false }));
+            Assert.Equal(waiting.Count, waiting.Select(m => (m.Object.GridX, m.Object.GridY, m.ComesAfter)).Distinct().Count());
+        }
+    }
+
+    // The Tomb of the Consort's own spawner is named by no table of the client.
+    [LocalWorldTheory]
+    [InlineData("G1_9")]
+    [InlineData("G1_2")]
+    public void A_level_without_a_known_spawner_has_none(string area) =>
+        Assert.Empty(ServerLevelsPoe2.From(bundles.Generate(area, 1)).TileSpawners);
 
     // Fifteen of the three kinds recorded for each obelisk, kept back.
     [LocalWorldFact]
