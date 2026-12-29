@@ -12458,6 +12458,13 @@ keep clear of:
   the chests and the clusters is a reading. Of the 30 files whose second number is 0, 19 list no cluster; of the 282 others, 34.
 - *The densities stay ours.* The first two numbers run from 0 to 1 (Clearfell 0.025 and 0.01, the Mausoleum 0.5 and 0.5), so they are no count, and
   nothing found says per what. Two or three more numbers follow, 0 to 100 (0.01 0.1 0 60): unknown.
+- *Two recordings of the official game (27 and 28 December) show more in the crypts than we scatter.* Seen, against the header's first two numbers
+  and the walkable cells within 250 of her way (the level's own chests left out): the Mausoleum 4 chests and 91 urns and jugs (0.5 0.5; 347,000
+  cells), the Tomb of the Consort 5 and 161 (0.4 1.0; 168,000), the Grimtangle 5 and 16 (0.5 0.5; 324,000), the Cemetery 4 and 8 (0.5 0.3; 303,000),
+  the Red Vale 8 and 16 to 18 (0.01 0.05; 525,000), Clearfell 2 and 8 to 10 (0.025 0.01; 608,000 to 660,000), the Mud Burrow 1 and 0 (1.0 0.0;
+  151,000 to 181,000). No one factor makes the header give these counts, per walkable cell, per cell near a wall, per cell far from one or per level,
+  versions 2 and 3 of the file each taken alone: 1.0 stands beside one chest and 0.01 beside eight. So the densities are still ours, and
+  too low for G1_8 and G1_9.
 - *Left out.* The lists for a named ground (Clearfell's `WoodsTrim`, the Cemetery's `FirePots`, the farmlands' `ScarecrowChest_01`), because the
   level does not say which ground that is. The files of rooms with a master of their own (`1_7_subarea`, G1_9's `Necropolis`). Ogham Manor's
   chests, which are walls (`closesGround`): the server closes the ground under the level's own chests only.
