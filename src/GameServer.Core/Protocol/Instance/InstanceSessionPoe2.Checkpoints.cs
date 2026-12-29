@@ -44,8 +44,8 @@ public sealed partial class InstanceSessionPoe2
     /// in the client gives the real server's range.</summary>
     public const int CheckpointApproachRange = WaypointActivationReach;
 
-    /// <summary>How near (in cells, each axis) the player must stand to a checkpoint to use it (travel): the .ot's
-    /// interaction_distance_override 10 plus its object_size 2.</summary>
+    /// <summary>How near (in cells, each axis) the player must come to a checkpoint for it to refill him: the .ot's
+    /// interaction_distance_override 10 plus its object_size 2. A travel asks for the interaction's range instead (<see cref="StandsAt"/>).</summary>
     public const int CheckpointActivationReach = 12;
 
     /// <summary>How far from a checkpoint's centre (in cells) Resurrect at Checkpoint and a travel place the player: past
@@ -333,13 +333,13 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!CheckpointTravel || !InWorld || _playerLife <= 0) return Refused(number, "travel off, or not in the world");
         var here = Walk.Cell(now);
-        if (!_activatedCheckpoints.Any(j => WithinReach(_objects[_checkpoints[j]], here)))
+        if (!_activatedCheckpoints.Any(j => StandsAt(_objects[_checkpoints[j]], here)))
             return Refused(number, $"the player at ({here.X}, {here.Y}) stands at no lit checkpoint");
         if (number == InstanceCheckpointsPoe2.WaypointNumber)
         {
             if (!WaypointIsDestination) return Refused(number, "the area's waypoint is not activated");
             var w = _objects[_waypointObject];
-            if (WithinReach(w, here)) return Refused(number, "already at the waypoint");
+            if (StandsAt(w, here)) return Refused(number, "already at the waypoint");
             CheckpointLog?.Invoke($"checkpoint travel to the waypoint at ({w.GridX}, {w.GridY})");
             ReachedWaypoint();
             return TravelBeside(_waypointObject, now);
@@ -347,7 +347,7 @@ public sealed partial class InstanceSessionPoe2
         int k = number - 1;
         if (k >= _checkpoints.Length || !_activatedCheckpoints.Contains(k)) return Refused(number, "not a lit checkpoint");
         var c = _objects[_checkpoints[k]];
-        if (WithinReach(c, here)) return Refused(number, "already at it");
+        if (StandsAt(c, here)) return Refused(number, "already at it");
         CheckpointLog?.Invoke($"checkpoint travel to checkpoint {k} at ({c.GridX}, {c.GridY})");
         return TravelToCheckpoint(k, now);
     }
@@ -358,8 +358,10 @@ public sealed partial class InstanceSessionPoe2
         return [];
     }
 
-    private static bool WithinReach(ServerObjectPoe2 checkpoint, (int X, int Y) cell) =>
-        Math.Abs(checkpoint.GridX - cell.X) <= CheckpointActivationReach && Math.Abs(checkpoint.GridY - cell.Y) <= CheckpointActivationReach;
+    // Where a click on the object uses it without a step: the walk-up to a checkpoint ends there and opens the map, so a pick
+    // counts from there too (with a fixed 12 cells each axis it was refused at (12, 16) and (4, 19) from one, live 2026-12-29).
+    private bool StandsAt(ServerObjectPoe2 o, (int X, int Y) cell) =>
+        ReachedFrom(cell, (o.GridX, o.GridY), o.InteractionSize, InteractionDistanceOf(o));
 
     /// <summary>Travels to the area's k-th checkpoint if it is lit: the player's actions end, it is put beside the
     /// checkpoint (S→C 0x1dd) and the checkpoint becomes its current one (0x6b). Empty for an unlit or unknown one.</summary>
