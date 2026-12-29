@@ -8330,8 +8330,8 @@
     "test": "Poe2LevelGenStopsTests",
     "suite": "Data",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "New count on 1.0.1 (2026-12-29): the same twelve of the seeds 1 to 240 of G1_4 stop, with the same messages. There is no differing step: the client, run on seed 30 (recorded 2026-12-27), stops at the port’s place with its message, and the routing, tiling and ground check of that seed’s river path agree with 1.0.1’s code. So the client cannot build seed 30, and no fix follows. The other eleven were not run in the client. Steps, addresses and the tile each seed stops at: Agents/docs/re/011-level-generation.md, Seeds that stop the generator. Poe2LevelGenStopsTests passed (3)."
   },
   {
     "id": "WORLD-51",
