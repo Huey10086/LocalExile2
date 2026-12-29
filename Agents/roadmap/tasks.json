@@ -8220,8 +8220,8 @@
     "test": "RoomMonstersPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-tile-objects.md, 'The prison's spawners': type, room, monster, trigger, door and source, inferred cells marked, from build 27643583 (TableMonsterSpawners rows 54 to 56, 238 and 239). With the private stage, PrisonSpawnersPoe2Tests.Each_prison_spawner_but_the_prowlers_has_its_door_behind_it passed on generated G4_5_1, seeds 1 to 3: Ground 30, 22, 18; Upper 13, 14, 8; Prowler 4, 2, 2; Prox 79, 60, 66. No client file names a trigger, so each trigger is inferred. Not seen in the real client."
   },
   {
     "id": "WORLD-45",
