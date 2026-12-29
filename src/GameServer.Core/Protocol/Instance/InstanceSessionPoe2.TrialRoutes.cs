@@ -203,7 +203,7 @@ public sealed partial class InstanceSessionPoe2
             if (argument.Equals("status", StringComparison.OrdinalIgnoreCase)) return [RoomHint(now)];
             if (argument.Equals("next", StringComparison.OrdinalIgnoreCase)) return WalkToTrialGoal(now);
         }
-        if (TrialExpeditionsOn && argument.Equals("recover", StringComparison.OrdinalIgnoreCase))
+        if (argument.Equals("recover", StringComparison.OrdinalIgnoreCase))
             return SaveTrial(RecoverTrialKeyFlag);
         if (argument.Equals("cancel", StringComparison.OrdinalIgnoreCase)) { _pendingRelic = null; CancelTrialAltar(); return []; }
         if (!FirstDeviceReady || !ClearedFirstFloor ||
@@ -217,7 +217,7 @@ public sealed partial class InstanceSessionPoe2
     // repair only a flag backed by existing evidence. Missing items still require fresh drops.
     private IReadOnlyList<byte[]> RecoverTrialKeyFlag()
     {
-        if (!TrialRoutesOn || !TrialChallengesOn || !LaterActsTravel || !InWorld || LeavingTo is not null ||
+        if (!TrialRoutesOn || !LaterActsTravel || !InWorld || LeavingTo is not null ||
             _playerLife <= 0 || _area?.Id is not ("G2_13" or Poe2ChaosTrial.Airlock)) return [];
         bool first = _area.Id == "G2_13";
         var reward = first ? FirstDevice : SecondDevice;

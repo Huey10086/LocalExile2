@@ -1,5 +1,6 @@
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
@@ -24,8 +25,10 @@ public class TrialSwitchTests
         SavedItem item = new(cursor ? InstanceItemsPoe2.CursorInventoryId : bag, 0, 0, hash, 1);
         var writes = new List<IReadOnlyCollection<string>>();
         InstanceSessionPoe2 Enter(string[] flags, TrialModePoe2 mode = TrialModePoe2.Off) => new(
-            new PlayerObjectPoe2(200, 200, Life: 80, Mana: 70), area: new Poe2Areas.Area("G2_13", 123, 22, [], Act: 2),
-            items: [item], itemTypes: types, quests: quests, questFlags: flags, onQuestFlags: writes.Add, trialMode: mode);
+            new PlayerObjectPoe2(200, 200, Life: 80, Mana: 70),
+            area: new Poe2Areas.Area(key == Key ? "G2_13" : Poe2ChaosTrial.Airlock, 123, 22, [], Act: key == Key ? 2 : 3),
+            items: [item], itemTypes: types, quests: quests, questFlags: flags, onQuestFlags: writes.Add, trialMode: mode)
+            { LaterActsTravel = true };
 
         var rejoined = Enter([]);
         Assert.Single(rejoined.MainInventory);
@@ -33,8 +36,20 @@ public class TrialSwitchTests
         Assert.Contains(held, Assert.Single(writes));
         Assert.DoesNotContain(held, Enter([used]).QuestFlags);
         Assert.DoesNotContain(held, Enter([], TrialModePoe2.Campaign).QuestFlags);
-        Assert.DoesNotContain(held, Enter([], TrialModePoe2.Encounter).QuestFlags);
+        var lobby = Enter([], TrialModePoe2.Encounter);
+        lobby.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+        Assert.DoesNotContain(held, lobby.QuestFlags);
         Assert.Single(writes);
+
+        // The basic trial switch reserves both keys, even without the optional challenges or expeditions.
+        var recover = new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr("/trial recover").U8(0).ToArray();
+        lobby.Handle(recover, 1);
+        lobby.Handle(recover, 2);
+        Assert.Contains(held, lobby.QuestFlags);
+        Assert.DoesNotContain(used, lobby.QuestFlags);
+        Assert.Single(lobby.MainInventory);
+        Assert.Equal(2, writes.Count);
+        Assert.Contains(held, writes[^1]);
     }
 
     [Fact]

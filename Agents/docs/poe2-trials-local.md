@@ -44,7 +44,8 @@ entrance. Clearing Chaos before Sekhemas never substitutes for the first pair.
   invalid checkpoint or one without the matching character and ticket state.
   `/trial abandon` ends the current attempt and removes its checkpoint.
 * `/trial recover` in the appropriate lobby repairs a held flag from the
-  carried quest item. It cannot create a missing ticket or award points.
+  carried quest item. This works with the base trial switch, even without
+  challenges or expeditions. It cannot create a missing ticket or award points.
 * If a legacy character retained the class confirmation flag but lost the
   class before claiming its first points, revisit the first altar. Recovery
   requires the floor clear and consumed key, with no conflicting held flag
