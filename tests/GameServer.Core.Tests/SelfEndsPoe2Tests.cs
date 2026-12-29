@@ -68,12 +68,12 @@ public sealed class SelfEndsPoe2Tests : SharedState
     [Theory]
     [InlineData(Scarab, "GSVolatileScarabExplode", 206)]
     [InlineData(Scarab, "GSVolatileScarabExplode", 240)]
-    [InlineData(Boar, "GSExplodingPigExplode", 225)]         // (its clip runs on 55 cells: next to it he is run past)
+    [InlineData(Boar, "GSExplodingPigExplode", 225, 60)]     // (its clip runs on 55 cells, past him, and it is gone at its end)
     [InlineData(Baby, null, 206)]
     [InlineData(Miner, null, 206)]
     [InlineData(Wisp, "TitanGrottoWispSuicideExplode", 240)]
     [InlineData(Fanatic, "TerracottaKamikazeSuicideExplode", 206)]
-    public void It_explodes_once_and_is_gone(string name, string? explosion, int x)
+    public void It_explodes_once_and_is_gone(string name, string? explosion, int x, int past = 0)
     {
         if (!Ready) return;
         var monster = Made("Metadata/Monsters/" + name, x);
@@ -93,7 +93,7 @@ public sealed class SelfEndsPoe2Tests : SharedState
         Assert.True(end > 0, $"{name} never ended, {explosions} explosions, {before - s.PlayerLife} hurt; attack {monster.Attack?.Reach}; {string.Join(" ; ", monster.Kit.Moves)}");
         if (explosion is not null) Assert.Equal(1, explosions);
         Assert.True(s.PlayerLife < before, "it hurt nobody");
-        Assert.InRange(s.MonsterCell(0, end).X - 200, 0, 18);         // near him, not from its spell's range
+        Assert.InRange(s.MonsterCell(0, end).X - 200, -past, 18);         // near him, not from its spell's range
         Assert.Equal(experience, s.Experience);
 
         static bool Has(byte[] m, uint skill)

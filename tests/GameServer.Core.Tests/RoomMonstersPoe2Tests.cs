@@ -155,7 +155,7 @@ public class RoomMonstersPoe2Tests
         var made = Poe2RoomSpawners.In([new(spawner, null, null, 700, 400, 1.5f), new(spawner, null, null, 800, 400, 0), new(spawner, null, null, 900, 500, 0)]);
 
         Assert.Equal([.. new[] { (700, 400, 1.5f), (800, 400, 0f), (900, 500, 0f) }.SelectMany(c => Enumerable.Repeat(c, each))], made.Select(s => (s.Monster.X, s.Monster.Y, s.Monster.Rotation)));
-        Assert.All(made, s => Assert.Equal((variety, 30, true), (s.Monster.Type, s.RisesAt, s.ComesAfter is not null)));
+        Assert.All(made, s => Assert.Equal((variety, spawner == PigSpawner ? 70 : 30, true), (s.Monster.Type, s.RisesAt, s.ComesAfter is not null)));
     }
 
     const uint PigWalk = 0x105;
@@ -206,6 +206,16 @@ public class RoomMonstersPoe2Tests
             Assert.Equal(near ? 20 : 0, session.MonsterLife(i));
             if (near) Assert.InRange(session.MonsterCell(i, 0).X, 200, 225 + 10);
         }
+    }
+
+    // Recorded on the official server on 2026-12-28: one came at 69 cells, five spawners at 124 cells or more brought none.
+    [Theory]
+    [InlineData(69, true)]
+    [InlineData(124, false)]
+    public void A_boar_comes_from_as_far_as_the_recorded_one(int cells, bool comes)
+    {
+        var (session, _) = EnterAt(200, InSpawners(PigSpawner, 200 + cells));
+        Assert.Equal(comes ? 1 : 0, Times(Play(session, 0, 1), InstanceProtocolPoe2.CreateObjectId, 0).Count);
     }
 
     [Fact]

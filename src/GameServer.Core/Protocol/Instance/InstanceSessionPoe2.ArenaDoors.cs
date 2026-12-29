@@ -167,8 +167,9 @@ public sealed partial class InstanceSessionPoe2
         {
             var field = _arenaFights.GetValueOrDefault(boss) is null && state == DoorClosed ? null : FieldOf(o);
             var after = _objects[o] with { TransitionState = state, Shut = field is not null && state == DoorClosed };
-            sent.AddRange(InPlaceUpdates(o, _objects[o], after));
+            // The ground before the picture, as the official server sends them (the Executioner's field at the start and at his death, 2026-12-28).
             if (after.Shut != _objects[o].Shut) sent.Add(ChestObjectPoe2.BlockageMessage(ServerObjectId(o), after.Shut));
+            sent.AddRange(InPlaceUpdates(o, _objects[o], after));
             field?.Set(after.Shut, FieldGrounds);
             _objects[o] = after;
         }

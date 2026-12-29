@@ -10,7 +10,7 @@ namespace GameServer.Core.World;
 /// spawner's name ends in (<c>01_02</c>: <c>emerge_slam_v01_02</c>), frozen in it (<c>encase_at_start</c>). It came out as she got within 30 cells
 /// (seven of seven at 28.2 to 29.7, the nearest she had been before 28.6 to 30.3), in place, for the clip's 3.7 s.
 /// <para>The table's other two here, Ogham Village's exploding boars and the scarabs of Keth, name a monster that has no hiding state: it is created only
-/// when it comes out (<see cref="Poe2Monster.ComesAfter"/>). Not recorded: that they wait for the golems' distance is inferred.</para>
+/// when it comes out (<see cref="Poe2Monster.ComesAfter"/>). The boar's distance is recorded (<see cref="ExplodingPigComesAt"/>); that the scarabs wait for the golems' is inferred.</para>
 /// <c>Game_POE2_ROOM_SPAWNERS=0</c> leaves them out.
 /// </summary>
 public static class Poe2RoomSpawners
@@ -23,6 +23,9 @@ public static class Poe2RoomSpawners
 
     /// <summary>Ogham Village's burning boar (TableMonsterSpawners row 114, one of each): out of a house's door by its WalkEmergeExplodingPig.</summary>
     public const string ExplodingPig = "Metadata/Monsters/KaruiBoar/ExplosivePigOnFire";
+    /// <remarks>Recorded once on the official server (2026-12-28, build 1.0.1): one came as she was 69 cells from its spawner, and five spawners that she
+    /// passed at 124 cells or more brought none. The distance is between the two.</remarks>
+    public const int ExplodingPigComesAt = 70;
     public const string ExplodingPigSpawner = "Metadata/Terrain/Gallows/Act1/1_13/Objects/ExplodingPigSpawner";
 
     /// <summary>The scarabs of Keth and the Lost City (row 23, two of each): out of the ground by their Emerge.</summary>
@@ -61,7 +64,7 @@ public static class Poe2RoomSpawners
         if (o.Type.StartsWith(MudGolemSpawner, StringComparison.OrdinalIgnoreCase))
             return Array.IndexOf(MudGolemClips, o.Type[MudGolemSpawner.Length..]) is >= 0 and var n
                 ? [new(Placed(MudGolem), ($"stance{n + 2}", (byte)(n + 1)), MudGolemRisesAt)] : [];
-        if (o.Type.Equals(ExplodingPigSpawner, StringComparison.OrdinalIgnoreCase)) return [new(Placed(ExplodingPig), null, MudGolemRisesAt, (0, 0))];
+        if (o.Type.Equals(ExplodingPigSpawner, StringComparison.OrdinalIgnoreCase)) return [new(Placed(ExplodingPig), null, ExplodingPigComesAt, (0, 0))];
         if (o.Type.Equals(SmallScarabSpawner, StringComparison.OrdinalIgnoreCase))
             return ScarabsComeAfter.Select(after => new Spawned(Placed(SmallScarab), null, MudGolemRisesAt, after));
         return [];

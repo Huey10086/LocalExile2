@@ -11,8 +11,6 @@ public sealed partial class Act1BossPlacesPoe2Tests(ITestOutputHelper output, Lo
     sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
     sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
 
-    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = RealWorldPoe2Tests.SkipReason; }
-
     static string Stage(string path) => LocalStage.Of(path);
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -76,7 +74,7 @@ public sealed partial class Act1BossPlacesPoe2Tests(ITestOutputHelper output, Lo
             var waiting = Poe2RoomSpawners.Waiting(spawned, Poe2Monsters.InArea([.. spawned.Select(s => s.Monster)], varieties, 20, levels, []).Select(m => skills.Equip(m)!));
 
             Assert.Equal(there.SelectMany(s => Enumerable.Repeat((s.X, s.Y), each)), waiting.Select(m => (m.Object.GridX, m.Object.GridY)));
-            Assert.All(waiting, m => Assert.True(m is { Emerge.Emerges: true, ComesAfter: not null, RisesAt: 30, Dormant: false }));
+            Assert.All(waiting, m => Assert.True(m is { Emerge.Emerges: true, ComesAfter: not null, Dormant: false } && m.RisesAt == (each == 1 ? 70 : 30)));
             Assert.Equal(waiting.Count, waiting.Select(m => (m.Object.GridX, m.Object.GridY, m.ComesAfter)).Distinct().Count());
         }
     }

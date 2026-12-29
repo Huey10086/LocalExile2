@@ -38,8 +38,11 @@ MudGolemWetEncased1 and, for each of the five spawner types, the stance that was
   Transitionable, no hiding shared state). So they are not in the world until they come out.
 - **Inferred from the unnamed columns' values over all rows:** how many (`_33` and `_34`, 1 for the golems and the boar, 2 for the scarabs),
   0.75 s before the first scarab (`_3`) and 0.25 to 1.25 s before the next (`_6`, `_7`).
-- **Inferred from the golems:** that they come out once she is within 30 cells. No column gives a distance.
-- **Inferred:** that the boar's explosion ends it. Its .ot hides its meshes at the contact of `charge_explode_end_01`.
+- **Recorded once (official server, 2026-12-28, 1.0.1):** a boar came as she was 69 cells from its spawner; five spawners that she passed at 124 cells or
+  more brought none. The server takes 70. It ran at her 0.82 s after it came, as the walk's 0.8 s say.
+- **Inferred from the golems:** that the scarabs come out once she is within 30 cells. No column gives a distance.
+- **Inferred:** that the boar's explosion ends it, as its action ends. Its .ot hides its meshes at the contact of `charge_explode_end_01` (0.504 s of
+  1.866), but the recorded boar was still alive 1.19 s after it began its explosion, and she killed it then.
 - **Read in the client (1.0.1, 0x141c78a00 and its slots):** a WalkEmerge action plays Run for its cast time and never changes its user's cell: the distance is only
   drawn. That it is drawn from behind the spawner up to it, and not away from it, is inferred: the boars' spawners stand in the houses'
   doorways, with closed ground behind them.
