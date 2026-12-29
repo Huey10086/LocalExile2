@@ -22,7 +22,7 @@ FINALS = ["active_skill_area_of_effect_radius", "active_skill_secondary_area_of_
           "skill_detonation_time", "grenade_fuse_duration", "virtual_wall_maximum_length", "virtual_main_hand_melee_dash_range",
           "virtual_projectiles_nova", "virtual_projectiles_cannot_fork", "virtual_projectiles_cannot_chain", "virtual_projectiles_cannot_pierce",
           "virtual_always_pierce", "galvanic_field_beam_delay_ms", "virtual_galvanic_field_maximum_number_of_spheres", "solar_orb_pulse_frequency_ms", "virtual_detonating_arrow_max_number_of_stages",
-          "virtual_sandstorm_swipe_max_stages", "virtual_blade_vortex_maximum_number_of_hits_per_blade",
+          "virtual_sandstorm_swipe_max_stages", "virtual_blade_vortex_maximum_number_of_hits_per_blade", "spear_wall_num_spears",
           "base_skill_effect_duration", "base_secondary_skill_effect_duration", "base_skill_detonation_time"]
 
 

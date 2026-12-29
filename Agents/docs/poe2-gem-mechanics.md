@@ -1445,7 +1445,15 @@ may drop: `UniqueStashTypes` does not disable Trap as it does Claw, Axe and Flai
   - Chayula's Grasp: one hand at the aim, set off within 15 units, bursting over 25 (`0x141dae690`); the damage gained as chaos per curse is added to the
     other gains (`0x142e29e80`), additional curses to its limit.
   - Inferred: clouds of one skill do not add up; Spearfield's 10 % is added to the maim's own slow; "increased Hazard Duration" lengthens all four.
-    Not seen in a real client.
+  - The client counts, keeps and times its spears by the skill's record alone and works out no final from it (27643583: `0x141e8cd00`, `0x141e8da30`,
+    `0x141ee0510`). So the record has `spear_wall_num_spears` (radius x 10 / `spear_wall_cm_per_spear`, `0x14280e1f0`), the limit, `skill_effect_duration`
+    and the spear's own radius. A spear is a clone with the second set (`0x141e8d130`), whose list says 0 spears.
+  - Seen live on 2026-12-28 and 29 (1.0.1, build 27643583, level 1 gems, no supports). Without those stats the client drew no spear in 51 uses, in the
+    open or beside a wall, while the server's hazards went off. With them, one use of each skill in the open drew 18 of 18 spears on the server's cells
+    (feet read by eye in the picture; one camera for both skills, 300 other rolls all fit worse), and the client went on normally.
+  - Open: Bonespear Field's rings came up 0.1 s apart from about 0.65 to 1.15 s after the use, but the server counts them from the start of the swing and
+    has them all by 0.5 s. The spears sank away from about 11 s and were gone by 12.5; the server ends them at 10.5. Not seen with the stats: a wall,
+    a spear that goes off, the limit, other levels, supports. Fungal Terrain and Chayula's Grasp are not seen in a real client.
 - **Calculated Traps**: no enemy sets such a trap off; a Detonator skill's area that covers it does, once it is armed (that the area
   decides is inferred). It takes every armed trap, sorts them by the throw's sequence and then the trap's number in it, and sets them off in
   that order in one tick (`0x1423e31d0`, `0x141e362b0`); as an Ambush (`skill_can_ambush`) the first three get the bonuses of "first / second /

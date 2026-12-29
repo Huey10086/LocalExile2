@@ -56,6 +56,8 @@ public static class Poe2FurtherSetStats
         ["detonating_arrow_max_number_of_stages"] = ["virtual_detonating_arrow_max_number_of_stages"],
         // Whirling Slash's and Whirlwind Lance's storm: the client's radius (0x141db9320) and stages (0x141db8960) are the set's own; without it none.
         ["sandstorm_swipe_max_stages"] = ["virtual_sandstorm_swipe_max_stages"],
+        // The set of Spearfield's spears ignores the spacing: a spear, a clone of the action, then lays none of its own.
+        ["spear_wall_cm_per_spear"] = ["spear_wall_num_spears"],
     };
 
     /// <summary>One list for each further set of the effect, in the order of the record's rows; null without one, or when off.</summary>

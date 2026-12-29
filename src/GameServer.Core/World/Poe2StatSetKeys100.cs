@@ -469,6 +469,7 @@ internal static class Poe2StatSetKeys100
         ["spawned_object_ailment_threshold"] = 0x45fd,
         ["spawned_object_poise_threshold"] = 0x45fe,
         ["spear_wall_cm_per_spear"] = 0x31b9,
+        ["spear_wall_num_spears"] = 0x44ea,
         ["spectral_bells_maximum_active_bells"] = 0x5788,
         ["spell_damage_modifiers_apply_to_skill_dot"] = 0xda6,
         ["spell_maximum_base_chaos_damage"] = 0x5ba,
