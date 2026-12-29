@@ -130,8 +130,13 @@ public sealed partial class InstanceSessionPoe2
             .OrderBy(p => string.Equals(p.o.TypePath, ServerObjectPoe2.CheckpointPath, StringComparison.OrdinalIgnoreCase) ? 0 : 1).Select(p => p.i)];
         foreach (int k in activated ?? [])
         {
-            _waypointLast = k == WaypointLastMark && _waypointObject >= 0;
+            if (k == WaypointLastMark)
+            {
+                _waypointLast = _waypointObject >= 0;
+                continue;
+            }
             if (k < 0 || k >= _checkpoints.Length || _activatedCheckpoints.Contains(k)) continue;
+            _waypointLast = false;
             _activatedCheckpoints.Add(k);
             if (RelightCheckpoints) _relight.Add(k);
             else _objects[_checkpoints[k]] = Lit(_objects[_checkpoints[k]]);

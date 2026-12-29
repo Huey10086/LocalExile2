@@ -1741,8 +1741,8 @@
     "needs": [
       "WORLD-13"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · CheckpointsPoe2Tests.Two_areas_restore_independent_revive_points_across_visits_and_reset_on_login and Out_of_range_checkpoint_markers_leave_each_areas_last_valid_revive_point_intact passed (22/22 checkpoint tests): two areas with matching checkpoint numbers lit in opposite orders each restore their own last valid revive point on revisit, ignore out-of-range markers without clobbering _waypointLast/_lastCheckpoint, and reset to entry on next login."
   },
   {
     "id": "WORLD-16",
