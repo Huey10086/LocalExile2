@@ -30,5 +30,38 @@ class ClosesGround(unittest.TestCase):
         self.assertEqual([True, True, False, False], [chests.has_hull(p, files.get) for p in ("own.ao", "child.ao", "bare.ao", "loop.ao")])
 
 
+class AreaKinds(unittest.TestCase):
+    CHESTS = ["Metadata/Chests/ForestCache/ForestCache01", "Metadata/Chests/ForestCache/ForestCache02", "Metadata/Chests/EzomyteChest_01",
+              "Metadata/Chests/EzomyteStatueGreen6", "Metadata/Chests/FlameUrn01"]
+    CLUSTERS = {"MossyBoulders", "FigurineGreen"}
+    TEXT = """version 2
+0.01 {second} 0 60
+3 "ForestCache/ForestCache01, forestcache/ForestCache02"
+1 "EzomyteChest_01"
+
+5 "EzomyteStatueGreen6"
+
+2 "MossyBoulders"
+
+"FirePots" 1.0
+1 "FlameUrn01"
+"""
+
+    def test_a_line_s_weight_is_shared_and_a_later_list_goes_with_the_clusters(self):
+        kinds = chests.area_kinds(self.TEXT.format(second="0.1").replace("\n", "\r\n"), self.CHESTS, self.CLUSTERS)
+        self.assertEqual((self.CHESTS[:3], [3, 3, 2], [self.CHESTS[3], "MossyBoulders"], [5, 2]), kinds)
+
+    def test_a_list_whose_number_is_0_is_off(self):
+        self.assertEqual(([], []), chests.area_kinds(self.TEXT.format(second="0.0"), self.CHESTS, self.CLUSTERS)[2:])
+
+    def test_a_kind_of_neither_table_is_an_error(self):
+        with self.assertRaises(ValueError):
+            chests.area_kinds('version 2\n1 1 0 0\n1 "Unknown"', self.CHESTS, self.CLUSTERS)
+
+    def test_a_file_name_is_taken_from_the_folder_of_the_file_that_has_it(self):
+        self.assertEqual("Metadata/Terrain/1_2/chests.cht", chests.beside("Metadata/Terrain/1_2/master.tsi", "chests.cht"))
+        self.assertEqual("Metadata/Terrain/Maps/chests.cht", chests.beside("Metadata/Terrain/1_9/master.tsi", "Metadata/Terrain/Maps/chests.cht"))
+
+
 if __name__ == "__main__":
     unittest.main()

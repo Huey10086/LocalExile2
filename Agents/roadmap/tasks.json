@@ -8711,8 +8711,8 @@
     "test": "ChestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ChestsPoe2Tests.An_area_scatters_the_kinds_of_its_own_chest_file_by_their_weights, A_chest_that_is_a_wall_is_not_scattered and A_magic_twin_the_area_names_itself_has_only_the_weight_it_has_there passed. The kinds come from the .cht each area's master file names; the table for all of Act 1, with the counts on seeds 1 to 3, is in PORTING-POE2.md, wave 68 (The kinds of an area). The densities have no source and stay marked as chosen. Not seen in the real client."
   },
   {
     "id": "CLIENT-33",

@@ -26,14 +26,19 @@ area captures place), with the components the client deserializes for them, and 
   * `minLevel` / `maxLevel`; `effects` the ChestEffects Id (61 "RareChest" on the mossy chests: rarity glows);
     `rarity` the .ot Chest section's rarity (Magic, Rare), "magicOrRare" for the *MagicAndRare rows.
 - Clusters: ChestClusters Id, chests, weights (_2, often empty: equal), min / max count (_3, _4), spread (_5, cells).
+- Areas (Act 1): the kinds scattered over an area. WorldAreas.Topologies -> the graph's MasterFile (.tsi) -> its ChestData
+  (.cht), which lists Chests rows and ChestClusters rows with weights (area_kinds below). The client keeps the .cht's name
+  and never opens it (1.0.1, 0x142404bf0), so nothing in it says what the numbers of the header mean.
 
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
 """
 import glob
 import json
+import math
 import os
 import re
 import sys
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -85,6 +90,80 @@ def closes_ground(components, static, destroyed, hulls):
     destroy it, it has no TriggerableBlockage and every one of its models has a Hull. A static object without a
     TriggerableBlockage lays its model's Hull on the ground, whatever its state is (0x1421df5c0, 0x14218be80)."""
     return "TriggerableBlockage" not in components and (static or not destroyed) and bool(hulls) and all(hulls)
+
+
+def area_kinds(text, chest_ids, cluster_ids):
+    """The scattered kinds of a .cht: (chests, their weights, clusters, their weights).
+
+        version 2
+        0.01 0.1 0 60                                   the header
+        3 "ForestCache/ForestCache01, ForestCache/..."  a weight and the kinds that share it
+
+        5 "EzomyteStatueGreen6, EzomyteStatueGreen8"    a later list: single figurines and boulders
+        2 "MossyBoulders"                               ChestClusters rows, written the same way
+        "WoodsTrim" 0.06 0.18 0 80                      a named ground with lists of its own: left out
+
+    A reading of the 312 files, not of a program: a line's weight is shared by its kinds, a later list goes with the
+    clusters, and the header's first two numbers belong to the chests and to the clusters. Of the 30 files whose
+    second number is 0, 19 list no cluster at all, as 34 of the 282 others do; the other eleven switch theirs off.
+    What the numbers count, and what the later ones are, is not known."""
+    lines = [line.strip() for line in text.lstrip("\ufeff").splitlines()]
+    header = [float(n) for n in lines[1].split()]
+    known = {i.lower(): i for i in chest_ids}
+    found, later = {"chest": {}, "cluster": {}}, False
+    for line in lines[2:]:
+        if line.startswith('"'):
+            break
+        later = later or not line and any(found.values())
+        if not (m := re.match(r'([\d.]+)\s+"([^"]*)"', line)):
+            continue
+        names = [n.strip() for n in m[2].split(",") if n.strip()]
+        for n in names:
+            chest = known.get(f"metadata/chests/{n}".lower())
+            if chest is None and n not in cluster_ids:
+                raise ValueError(f"neither a chest nor a cluster: {n}")
+            kinds = found["chest" if chest and not later else "cluster"]
+            kinds[chest or n] = kinds.get(chest or n, 0) + Fraction(m[1]) / len(names)
+
+    def lists(kinds, on):
+        if not on or not kinds:
+            return [], []
+        whole = math.lcm(*(w.denominator for w in kinds.values()))
+        return list(kinds), [int(w * whole) for w in kinds.values()]
+    return *lists(found["chest"], header[0]), *lists(found["cluster"], header[1])
+
+
+def beside(path, name):
+    """A file named in another one: a whole path, or one from that file's folder."""
+    return name if name.lower().startswith("metadata/") else path.rsplit("/", 1)[0] + "/" + name
+
+
+def named_files(paths, key):
+    """What each file names after `key`, as whole paths; a file without the key is left out."""
+    monster_varieties.fetch(paths)
+    found = {p: re.search(rf'^\s*{key}:?\s+"([^"]+)"', monster_varieties.read_text(p) or "", re.M) for p in paths}
+    return {p: beside(p, m[1]) for p, m in found.items() if m}
+
+
+def areas(prefix, chest_ids, cluster_ids):
+    """The scattered kinds of the areas whose Id starts with `prefix`; an area without a .cht is left out."""
+    topologies = dat.table("Topologies")
+    graphs = {a["Id"]: [topologies[t]["DGRFile"] for t in a["Topologies"]] for a in dat.table("WorldAreas") if a["Id"].startswith(prefix)}
+    masters = named_files(sorted({g for files in graphs.values() for g in files}), "MasterFile")
+    sources = named_files(sorted(set(masters.values())), "ChestData")
+    monster_varieties.fetch(sorted(set(sources.values())))
+    out = []
+    for area, files in graphs.items():
+        named = {sources.get(masters.get(g)) for g in files} - {None}
+        if not named:
+            continue
+        if len(named) > 1:
+            raise ValueError(f"{area}: its graphs name different chest files: {sorted(named)}")
+        source = named.pop()
+        chests, chest_weights, clusters, cluster_weights = area_kinds(monster_varieties.read_text(source), chest_ids, cluster_ids)
+        out.append({"id": area, "source": source, "chests": chests, "chestWeights": chest_weights,
+                    "clusters": clusters, "clusterWeights": cluster_weights})
+    return out
 
 
 def main():
@@ -177,12 +256,14 @@ def main():
     ids = {r["_row"]: r["Id"] for r in rows}
     out_clusters = [{"id": c["Id"], "chests": [ids[i] for i in c["ChestsKeys"] if i in ids], "weights": c["_2"],
                      "min": c["_3"], "max": c["_4"], "spread": c["_5"]} for c in clusters if c["ChestsKeys"]]
+    out_areas = areas("G1_", [r["Id"] for r in rows], {c["Id"] for c in clusters})
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write('{\n "types": [\n' + ",\n".join("  " + json.dumps(e, separators=(",", ":")) for e in out_types)
                 + '\n ],\n "clusters": [\n' + ",\n".join("  " + json.dumps(c, separators=(",", ":")) for c in out_clusters)
+                + '\n ],\n "areas": [\n' + ",\n".join("  " + json.dumps(a, separators=(",", ":")) for a in out_areas)
                 + "\n ]\n}\n")
-    print(f"{len(out_types)} chest types, {len(out_clusters)} clusters -> {OUT}", file=sys.stderr)
+    print(f"{len(out_types)} chest types, {len(out_clusters)} clusters, {len(out_areas)} areas -> {OUT}", file=sys.stderr)
 
 
 if __name__ == "__main__":
