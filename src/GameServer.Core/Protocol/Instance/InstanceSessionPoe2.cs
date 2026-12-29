@@ -1445,9 +1445,9 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]>? TakeExit(AreaTransitionObjectPoe2 exit, double now)
     {
         _wayTaken = _area is null ? null : Poe2ScriptedWays.Of(_area.Id, exit);
-        // Wave 86: stairs within the area; none is taken to where the player could not stand.
+        // Wave 86: stairs within the area; none is taken to where the player could not stand. His own ice crystals do not stop him.
         if (exit.InAreaTarget is { } inArea)
-            return InAreaLanding(inArea) is var to && _walkable?.Invoke(to.X, to.Y) == false ? [] : TakeInAreaTransition(inArea, now);
+            return InAreaLanding(inArea) is var to && _openGround?.Invoke(to.X, to.Y) == false ? [] : TakeInAreaTransition(inArea, now);
         if (CampLocked && exit.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash || HubLocked(exit.DestinationHash16)) return null;
         (LeavingBy, LeavingTo) = (exit, exit.DestinationHash16);
         return [InstanceProtocolPoe2.ChangeArea(exit.DestinationHash16)];

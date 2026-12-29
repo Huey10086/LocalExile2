@@ -1543,8 +1543,8 @@
     "test": "InAreaStairsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27643583 with main 1b5ccd15, 2026-12-28, seed 1, loopback, disposable character: nine clicks over all four manor stairs, each with one arrival on its landing, no second transfer and, when walking, the stop before it. Walking over them took nothing. Checkpoint then stair and stair then checkpoint did only the later one. A closed landing cell (aid in private data) gave the cell beside it. A walk order sent after a click ends the way to the stair. The player's own ice on a landing, found in a server replay, no longer stops a stair (not checked in a client). Steps: 'Ogham Manor stairs (WORLD-05)' in Agents/docs/poe2-1.0.md. InAreaStairsPoe2Tests and InAreaStairClicksPoe2Tests pass."
   },
   {
     "id": "WORLD-06",

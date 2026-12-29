@@ -55,7 +55,7 @@ public sealed partial class InstanceSessionPoe2
     private (int X, int Y) InAreaLanding((int X, int Y) target)
     {
         var (x, y) = ExitTrigger(target.X, target.Y, _playerWalkable);
-        return _playerWalkable?.Invoke(x, y) == false ? ExitTrigger(target.X, target.Y, _walkable) : (x, y);
+        return _playerWalkable?.Invoke(x, y) == false ? ExitTrigger(target.X, target.Y, _openGround) : (x, y);
     }
 
     // Takes an in-area transition to `target` (the partner's cell, or a telepad point): the player at the walkable cell
