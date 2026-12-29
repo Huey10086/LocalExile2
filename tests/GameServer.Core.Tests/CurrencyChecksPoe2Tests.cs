@@ -113,6 +113,7 @@ public class CurrencyChecksPoe2Tests
         s.Handle(Convert.FromHexString("003900" + Main.ToString("X8") + s.MainInventory[1].Id.ToString("X8") + "00000000FF0000"), 0.2);
         s.Handle(Convert.FromHexString("003800" + Main.ToString("X8") + "0000000000000000" + "00FF0000"), 0.3);
         s.Tick(0.4);
+        s.Tick(0.4 + InstanceSessionPoe2.ShardsSettleSeconds + 0.01);
         var orb = Assert.Single(s.MainInventory);
         Assert.Equal((Exalt.Hash, (ushort)1, (byte)0), (orb.Item.TypeHash, orb.Item.StackSize, orb.X));
         Assert.Equal(Exalt.Hash, Assert.Single(s.SavedItems).TypeHash);

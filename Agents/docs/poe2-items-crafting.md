@@ -373,7 +373,9 @@ Targets are the 1.0 client's checks (`scripts/re/poe2/currency_actions.py`), odd
 A full stack of shards in the main inventory becomes the item CurrencyItems' FullStack names (31 shards, `shards` in
 crafting.json; `ShardsTick`), and so does one in a stash or guild tab (the guild's once it was opened). In a slotted tab the orb goes to its
 own slot, or stays a stack of shards when that slot is full; Breach Splinters stay as they are there, since the Currency tab stacks
-5000 of them (CurrencyItems' CurrencyTab_StackSize; the shards' is 0). An inventory or tab is looked through once after each change of it.
+5000 of them (CurrencyItems' CurrencyTab_StackSize; the shards' is 0). An inventory or tab is looked through once after each change of it,
+0.3 s later (`ShardsSettleSeconds`, ours): with the orb sent in the same frame as the full stack the client kept drawing the ten shards
+in a free cell (live 2026-12-29).
 
 | Omen (`InstanceSessionPoe2.Omens.cs`) | Acts and is spent |
 |---|---|
