@@ -70,10 +70,46 @@ public class MinionPlacesPoe2Tests
         Run(s, 0.1, 1);
         var first = ((IList)Of(s, "_minions"))[0]!;
         var player = Player(s, 1);
-        ((MonsterWalk)Of(first, "Walk")).Place((player.X + 60, player.Y), 1);
+        ((MonsterWalk)Of(first, "Walk")).Place((player.X + 44, player.Y), 1);
         Run(s, 1, 12);
         var minion = Minions(s, 12)[0];
         double far = Math.Sqrt(Math.Pow(minion.Cell.X - player.X, 2) + Math.Pow(minion.Cell.Y - player.Y, 2));
         Assert.InRange(far, minion.Size + Poe2ClientReach.Player.Size, 40);
+    }
+
+    static double Far(InstanceSessionPoe2 s, double t)
+    {
+        var (minion, player) = (Minions(s, t)[0], Player(s, t));
+        return Math.Sqrt(Math.Pow(minion.Cell.X - player.X, 2) + Math.Pow(minion.Cell.Y - player.Y, 2));
+    }
+
+    // Outrun by the player it is put beside him, as a pet; nearer it walks.
+    [Theory]
+    [InlineData("SummonSkeletalWarriorsPlayer", 45, false)]
+    [InlineData("SummonSkeletalWarriorsPlayer", 47, true)]
+    [InlineData("SummonSkeletalArsonistsPlayer", 170, true)]
+    public void A_minion_left_far_behind_is_put_beside_the_player(string effect, int behind, bool put)
+    {
+        var s = World(effect);
+        Run(s, 0.1, 1);
+        var player = Player(s, 1);
+        ((MonsterWalk)Of(((IList)Of(s, "_minions"))[0]!, "Walk")).Place((player.X + behind, player.Y), 1);
+        Run(s, 1, 1.2);
+        if (put) Assert.InRange(Far(s, 1.2), 0, 20); else Assert.InRange(Far(s, 1.2), 30, behind);
+    }
+
+    // In the middle of an action it stays: what it does lands where it is drawn.
+    [Fact]
+    public void A_minion_left_far_behind_ends_what_it_does_first()
+    {
+        var s = World("SummonSkeletalWarriorsPlayer");
+        Run(s, 0.1, 1);
+        var (minion, player) = (((IList)Of(s, "_minions"))[0]!, Player(s, 1));
+        ((MonsterWalk)Of(minion, "Walk")).Place((player.X + 60, player.Y), 1);
+        minion.GetType().GetField("FreeAt", Any)!.SetValue(minion, 2.0);
+        Run(s, 1, 1.9);
+        Assert.InRange(Far(s, 1.9), 55, 65);
+        Run(s, 1.9, 2.2);
+        Assert.InRange(Far(s, 2.2), 0, 20);
     }
 }
