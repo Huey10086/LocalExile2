@@ -60,9 +60,11 @@ LATER_OUT = os.path.join(REPO, "data", "poe2", "server-objects-later.json")
 PREFIXES = ("Metadata/NPC/", "Metadata/MiscellaneousObjects/")
 # Written elsewhere: the exits and their arrival markers.
 SKIP = ("Metadata/MiscellaneousObjects/AreaTransition",)
-# The Ziggurat Encampment's waypoints (they extend MiscellaneousObjects/Waypoint; no NPCs row): its only ones.
+# The waypoints outside those folders (they extend MiscellaneousObjects/Waypoint; no NPCs row): the Ziggurat Encampment's
+# only ones, and the one on the deck of Act 4's ship.
 TOWN_WAYPOINTS = ("Metadata/Terrain/Gallows/Act3/3_town/Objects/WaypointTimePresent",
-                  "Metadata/Terrain/Gallows/Act3/3_town/Objects/WaypointTimePast")
+                  "Metadata/Terrain/Gallows/Act3/3_town/Objects/WaypointTimePast",
+                  "Metadata/Terrain/Gallows/Act4/4_town/Objects/WaypointBoat")
 
 # Objects without an NPCs row that the rooms past Act 1 place: "campaign-npcs" does not run the generation that would list them.
 LATER_OBJECTS = ("Metadata/MiscellaneousObjects/CheckpointBoss", "Metadata/MiscellaneousObjects/CheckpointBoss_Blackjaw")

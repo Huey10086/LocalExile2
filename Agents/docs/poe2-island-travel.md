@@ -2,7 +2,7 @@
 
 How a character gets from Kingsmarch (`G4_town`) to an island and back: what the client's files say, and what the server
 does with `Game_POE2_LATER_ACTS=1`. The example is the Isle of Kin (`G4_1_1`). Build 27491293, generated levels, a private
-stage. Nothing here has been seen in a live client.
+stage. Only "Return to Ship" and what is marked so has been seen in a live client.
 
 ## The route in the files
 
@@ -56,21 +56,22 @@ All stand in Kingsmarch and click the Isle of Kin's pin (C→S `0x5b`).
 - The return works because a town's waypoint is active from the first visit. The player appears by the port's waypoint.
 - Refused: an area the port has no connection to (`G4_1_2`, the Volcanic Warrens behind the isle), an island from another
   island, the Warrens from the isle (they are reached on foot), the isle from Act 1's camp. With its waypoint a pin works from anywhere.
-- WorldAreas says that the islands have a waypoint, but the levels with a row boat place none. Nothing on the ground
-  activates it there.
+- WorldAreas says that the islands have a waypoint, but the levels with a row boat place none on the island itself. The one on the
+  deck of the ship beside it (`WaypointBoat`) opens the World panel and activates the island's waypoint by a click. It is not where a
+  player arrives, and walking by it activates nothing (ours).
 
 **The condition is not asked for (ours).** With it no character could reach an island today:
 
 - Rog and Alva are not among the objects served by default (their layouts have not been seen live), so nobody gives the
   charter. `Game_POE2_LATER_OBJECTS=all` serves them.
-- Makoru is served, but on the ship's deck, which is ground of its own. No walk from the port reaches it, and the server
-  has no way on board.
+- Makoru is served, but on the ship's deck, which is ground of its own. The port's player clicks her second object on the pier
+  ([the ship at the pier](poe2-npcs.md)), and without the charter she has no talk that sets sail.
 
 Ask for `RequiredFlags` once both work, or once a live client shows what a pin does without the flag.
 
 ## Landing
 
-The server has no ship: a player appears on the island at once. Without an exit back to the port that was by the first
+The crossing is not served: a player appears on the island at once. Without an exit back to the port that was by the first
 exit, which on the Isle of Kin leads on to the Volcanic Warrens at the far end (seed 1: (1177, 1826), with the boat at
 (825, 649)). Now it is on the ground next to `RowBoatEnd`. In every level tried the island's checkpoints and exits can be
 reached from there. A player who comes back on foot from the area behind still appears by that exit.
@@ -81,6 +82,15 @@ reached from there. A player who comes back on foot from the area behind still a
 | the ship's `WaypointBoat` or a waypoint | `G4_5_1`, `G4_8a`, `G4_8b` |
 | an exit the server takes for the way to the port (not checked) | `G4_4_1`, `G4_9_`, `G4_13` |
 
+## Return to Ship
+
+The shore's crew (`KaruiFirstMateDinghyShore` on the Isle of Kin) offers it while `SettingSail` is not set. NPCTalk asks for no other
+flag: a character without `MakoruSetSail` is taken aboard too, and there Makoru's "Set Sail" is what asks for the flag. One use puts
+the player on the deck beside the ship's waypoint, in the same level, with the same flags and inventory
+(`Poe2Travel.RowBoatWays`; `Game_POE2_ROW_BOAT=0` turns it off). Seen live on 2026-12-27. From the deck Makoru's
+"Set Sail" opens the panel for the next place: while it is open a pin goes to Kingsmarch or wherever Kingsmarch's own pins lead. The
+waypoint beside her opens the ordinary panel, with the rules of a waypoint.
+
 ## Visits that were none
 
 Entering Kingsmarch granted the visits of the islands that connect to it alone (`G4_6`, `G4_7`, `G4_8a`, `G4_9_`,
@@ -90,14 +100,15 @@ visit that is already saved stays.
 
 ## Not supported
 
-- The ship: `G4_ship`, boarding in the port, "Travel to Shore" and "Return to Ship". The option is offered on the isle and
-  does nothing.
+- The ship as an area (`G4_ship`) and boarding in the port. "Travel to Shore" is served, but nobody the levels place aboard offers it.
 - `SettingSail`, `MakoruHaveSetSail` and the crew's lines on the way.
-- Sailing from one island to another.
+- Sailing from one island to another by a pin of the shore. From the ship's panel it works.
 
 ## Tests
 
-- `LaterActsPoe2TestsIslands` (Core): the three characters, the refused pins, the visits, the landing.
-- `LaterActsPoe2TestsIslands` (Gateway): the isle entered from the port, by its waypoint, at a login and on foot.
+- `LaterActsPoe2TestsIslands` (Core): the three characters, the refused pins, the visits, the landing, the ship's waypoint
+  at the pier and beside an island.
+- `LaterActsPoe2TestsIslands` (Gateway): the isle entered from the port, by its waypoint, at a login and on foot; "Return to Ship" and the
+  panel on the deck.
 - `RealWorldPoe2TestsIslands` (Gateway, needs a private stage made with `install_data.py --later-acts`): seven islands'
   landings, the return, Makoru's deck, "Return to Ship" and the tracker.

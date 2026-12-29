@@ -247,6 +247,8 @@ class NpcRules(unittest.TestCase):
         self.assertTrue(so.served("Metadata/MiscellaneousObjects/CheckpointBoss", ["Positioned", "InteractionAction"]))
         # No NPCs row lists them, so the "campaign-npcs" run (install_data.py) has to name them.
         self.assertIn("Metadata/MiscellaneousObjects/CheckpointBoss", so.LATER_OBJECTS)
+        # Nor the ship's waypoint of Act 4 (4_town/Objects/WaypointBoat.ot), which stands in neither of the folders.
+        self.assertIn("Metadata/Terrain/Gallows/Act4/4_town/Objects/WaypointBoat", so.TOWN_WAYPOINTS)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ namespace GameServer.Core.World;
 /// <item><b>Town travel</b>: from a town, a 0x5b to one of the town's own WorldAreas connections travels there even
 /// without that area's waypoint (Act 1's camp to Act 2's Vastiri Outskirts, the Act 4 port's islands, the caravan's
 /// stops). An island's own condition (WorldAreas RequiredFlags, MakoruSetSail for most) is not asked for: a character
-/// cannot earn it here (Agents/docs/poe2-island-travel.md). The ship and its row boat are not served.</item>
+/// cannot earn it here (Agents/docs/poe2-island-travel.md). The crossing itself is not served.</item>
 /// </list>
 /// </summary>
 public static class Poe2Travel

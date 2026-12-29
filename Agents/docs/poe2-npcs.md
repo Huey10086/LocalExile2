@@ -467,7 +467,9 @@ itself with the flag that brings the other one.
 Makoru and her crew stand on her ship, a room of its own beside Kingsmarch that the client draws at the pier as a subscene. The
 player walks on the pier's own copy of the deck, where the server puts a second object of each of them (`Poe2Ghosts`): the shared
 state `ghost` 1 hides it, a click on it is a click on them, and its variable `next` (S→C `0x2fe`) names the drawn one. The boat's
-waypoint (`4_town/Objects/WaypointBoat`) has the same state and no ghost yet (open).
+waypoint (`4_town/Objects/WaypointBoat`) has the same state and gets a ghost the same way: a click on it from the pier opens the World
+panel, with the ghost's object id (ours). Its `.ot` has no `on_talk`, so nothing in it reads `next`. It is served since `server_objects.py`
+lists it; data generated before that has neither object. Not seen live.
 
 "Set Sail" (`SendOpenScreen( WaypointScreen, 0, 3 )`, needs `Game_POE2_OPEN_SCREENS=1`) has no condition on the area, and Makoru
 stands at other docks too. While that panel is open (until the player walks or uses something else) a pin's `0x5b` goes to

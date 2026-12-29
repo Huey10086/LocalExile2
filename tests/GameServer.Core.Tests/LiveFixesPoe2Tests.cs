@@ -30,6 +30,7 @@ public class LiveFixesPoe2Tests
     [Theory]
     [InlineData("Metadata/MiscellaneousObjects/Waypoint", true)]
     [InlineData("Metadata/MiscellaneousObjects/Waypoint_LongActivationRadius", true)]
+    [InlineData("Metadata/Terrain/Gallows/Act4/4_town/Objects/WaypointBoat", true)]
     [InlineData("Metadata/MiscellaneousObjects/WaypointMarker", false)]
     [InlineData("Metadata/MiscellaneousObjects/Checkpoint", false)]
     public void Waypoint_variants_are_waypoints(string type, bool waypoint) =>

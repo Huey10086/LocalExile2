@@ -412,13 +412,20 @@ public static class Poe2Areas
     /// object (<see cref="Near"/>); null when the capture places none. Any waypoint type counts: the Grelwood's is
     /// Waypoint_LongActivationRadius (live 2026-11-30: matching only Waypoint put the player at the camp's spawn cell).</summary>
     public static (int X, int Y)? WaypointArrival(IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable) =>
-        objects.FirstOrDefault(o => IsWaypointType(o.Type) && !o.Type.EndsWith(PastWaypoint, StringComparison.Ordinal)) is { } w
+        objects.FirstOrDefault(o => IsAreaWaypointType(o.Type)) is { } w
             ? Near(w.X, w.Y, walkable) : null;
 
     /// <summary>Whether an object type is a waypoint: Waypoint.ot, its variants, and the Ziggurat Encampment's
-    /// (Terrain/Gallows/Act3/3_town/Objects: WaypointTimePresent.ot and WaypointTimePast.ot, which extend Waypoint.ot).</summary>
+    /// (Terrain/Gallows/Act3/3_town/Objects: WaypointTimePresent.ot and WaypointTimePast.ot, which extend Waypoint.ot), and
+    /// the ship's (<see cref="Poe2Travel.ShipWaypoint"/>, which extends it too).</summary>
     public static bool IsWaypointType(string type) => type[(type.LastIndexOf('/') + 1)..] is var name
-        && (name is "Waypoint" or "WaypointTimePresent" || name == PastWaypoint || name.StartsWith("Waypoint_", StringComparison.Ordinal));
+        && (name is "Waypoint" or "WaypointTimePresent" || name == PastWaypoint || name.StartsWith("Waypoint_", StringComparison.Ordinal))
+        || type == Poe2Travel.ShipWaypoint;
+
+    /// <summary>Whether a waypoint type is the area's own, where a player arrives and which walking up to activates: not the
+    /// encampment's in the past, nor the one on the deck of the ship, which lies apart from the ground of the area.</summary>
+    public static bool IsAreaWaypointType(string type) =>
+        IsWaypointType(type) && !type.EndsWith(PastWaypoint, StringComparison.Ordinal) && type != Poe2Travel.ShipWaypoint;
 
     /// <summary>The encampment's waypoint in the past (its MinimapIcon shows with G3InThePast, the other's hides): nobody
     /// arrives at it.</summary>

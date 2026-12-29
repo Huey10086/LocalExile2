@@ -8276,15 +8276,15 @@
     "test": "LaterActsPoe2TestsIslands",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · LaterActsPoe2TestsIslands.The_ships_waypoint_is_clicked_through_its_ghost_at_the_pier passed: one hidden waypoint on the pier, linked to the drawn one; a click beside it opens the world panel once, and a click from 200 cells away walks there first. With a private stage, RealWorldPoe2TestsIslands.The_port_takes_a_player_back_but_cannot_set_sail finds the pair in the generated port. Not seen live."
   },
   {
     "id": "WORLD-48",
     "title": "Return to the ship from an island’s shore",
     "priority": "P1",
     "kind": "Implementation",
-    "evidence": "The island travel notes describe the talk option “Return to Ship” and its ruleset event returntoboat. They list the way back as unsupported, so an island is left by its waypoint.",
+    "evidence": "The talk option “Return to Ship” and its ruleset event returntoboat were already served by Poe2Travel.RowBoatWays and seen live on 2026-12-27; the island travel notes still listed the way back as unsupported, and no Gateway test covered it. NPCTalk asks for no flag there: it hides the option while SettingSail is set, and MakoruSetSail is what Makoru’s “Set Sail” on the deck asks for.",
     "task": "Serve the option at the landed row boat for one island, the Isle of Kin. Send the player where the panel for the next island opens.",
     "verify": "A character without the needed flag is refused and stays. With it, one use leaves the island once, and the return keeps the quest flags and inventory.",
     "files": [
@@ -8294,8 +8294,8 @@
     "test": "LaterActsPoe2TestsIslands",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0.1 · Gateway LaterActsPoe2TestsIslands.The_shores_return_to_ship_ends_beside_the_next_islands_panel passed: with SettingSail the option is refused and the player stays; without it one use puts the player on the deck once, flags and inventory kept, where Makoru’s panel sails on only with MakoruSetSail. With a private stage, RealWorldPoe2TestsIslands.The_shore_crews_return_to_ship_goes_to_the_deck_beside_its_waypoint passed on the generated Isle of Kin."
   },
   {
     "id": "WORLD-49",
